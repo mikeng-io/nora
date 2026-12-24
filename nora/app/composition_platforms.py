@@ -375,7 +375,8 @@ def policies(
         # A bot cannot list a group's members: a group's roster is unavailable, never smaller.
         from nora.platform.telegram.roster import TelegramRoster
 
-        rosters["telegram"] = TelegramRoster()
+        rosters["telegram"] = TelegramRoster(BridgeRoster("telegram", BridgeEndpoint(
+            cfg.platforms.telegram.base_url, cfg.credentials.get(cfg.bridges.token_env, ""))))
     if as_of is not None:
         from nora.app.audience import RecordedRosterAt
 
@@ -384,8 +385,12 @@ def policies(
         # Each membership a read sees is recorded on change, so presence can
         # be read through the roster of a past time (`nora.app.audience`).
         from nora.app.audience import record_rosters
+        from nora.app.room_names import NamingRoster
+        from nora.infra.sql.room_names import SqlRoomNames
         from nora.infra.sql.room_roster import SqlRoomRosterStore
 
+        names = SqlRoomNames(engine)
+        rosters = {name: NamingRoster(source, store=names) for name, source in rosters.items()}
         rosters = record_rosters(rosters, store=SqlRoomRosterStore(engine), metrics=metrics)
     # Share current policy and adapters across presence, ingest, tag and fire paths.
     presence_reader = _presence_reader(cfg, allowlist, registry, rosters)

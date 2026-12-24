@@ -153,19 +153,19 @@ class AccountItem(BaseModel):
 
 
 class RoomItem(BaseModel):
-    """One group room the asking person may view: carries no conversation or guild id."""
+    """One group room the asking person may view: carries no conversation or guild id. `name` is
+    what its platform shows, as last seen, and `server` the name of the Discord server it is in."""
 
     id: str
     name: str | None = None
     platform: str
     unit: str
+    server: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_missing_name(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
-        if data.get("name") is None:
-            data.pop("name", None)
-        return data
+        return {k: v for k, v in data.items() if v is not None or k not in ("name", "server")}
 
 
 def _now_utc() -> datetime:
@@ -254,6 +254,7 @@ def _project_room(room: ViewableRoom) -> RoomItem:
         name=room.name,
         platform=room.platform,
         unit=room.unit,
+        server=room.server,
     )
 
 
@@ -575,6 +576,7 @@ def rooms_route(
     topology: TopologySource,
     authority: AuthorityService,
     room_label: RoomLabel,
+    server_label: RoomLabel | None = None,
     people: PeopleInReach | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[RoomItem]:
@@ -600,6 +602,7 @@ def rooms_route(
             topology=topology,
             authority=authority,
             room_label=room_label,
+            server_label=server_label,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ROOMS_SOURCE, observed_at)
@@ -621,6 +624,7 @@ def rooms_route(
             topology=topology,
             authority=authority,
             room_label=room_label,
+            server_label=server_label,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ROOMS_SOURCE, observed_at)

@@ -104,4 +104,6 @@ class InstagramRoster:
                 room_id,
             )
             return Roster(available=False)
-        return Roster(available=True, members=tuple(members))
+        title = body.get("title")
+        return Roster(available=True, members=tuple(members),
+                      room_name=title if isinstance(title, str) else "")

@@ -34,6 +34,9 @@ from nora.platform.signal.directory import ids_of
 
 log = logging.getLogger("nora.platform.bridge.client")
 
+#: What a bridge says of a session that only a person can open again.
+_ENDED_SESSIONS = ("checkpointed", "logged_out")
+
 
 class BridgeUnavailableError(RuntimeError):
     """Transport failure reaching the bridge — distinct from a platform
@@ -387,6 +390,8 @@ class BridgeAdapter(DegradeLatch):
                 platform=self.platform, connected=bool(data.get("ok")),
                 degraded=bool(data.get("degraded", False)),
                 detail=str(data.get("detail") or ""),
+                signed_out=(data.get("paired") is False or data.get("token") == "refused"
+                            or data.get("session") in _ENDED_SESSIONS),
                 set_aside=aside if type(aside) is int else None,
                 set_aside_oldest_seconds=(float(oldest) if isinstance(oldest, int | float)
                                           and not isinstance(oldest, bool) else None))
@@ -455,13 +460,15 @@ class BridgeRoster:
         if not isinstance(data, dict):
             return Roster(available=False)
         members = data.get("members")
+        name = data["name"] if isinstance(data.get("name"), str) else ""
         if data.get("available") is not True or not isinstance(members, list):
-            return Roster(available=False)
+            return Roster(available=False, room_name=name)
         if self.platform == "whatsapp":
             if any(not isinstance(m, list) or not m
                    or any(not isinstance(i, str) or not i for i in m) for m in members):
                 return Roster(available=False)
-            return Roster(available=True, members=tuple(frozenset(m) for m in members))
+            return Roster(available=True, members=tuple(frozenset(m) for m in members),
+                          room_name=name)
         if any(not _member_record(m) for m in members):
             return Roster(available=False)
-        return Roster(available=True, members=tuple(ids_of(m) for m in members))
+        return Roster(available=True, members=tuple(ids_of(m) for m in members), room_name=name)

@@ -47,6 +47,8 @@ async def written_in_time(
 
 
 def state_of(health: AdapterHealth, *, stale_after: float = STALE_AFTER_SECONDS) -> str:
+    if health.signed_out:
+        return "signed_out"
     if not health.connected:
         return "down"
     if health.degraded:

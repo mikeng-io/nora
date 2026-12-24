@@ -170,4 +170,5 @@ class InstagramAdapter(DegradeLatch):
             last_event_age_seconds=None if last is None else time.monotonic() - last,
             degraded=self.degraded,
             detail=self.degraded_reason,
+            signed_out=self._listener.session_state in ("checkpointed", "logged_out"),
         )

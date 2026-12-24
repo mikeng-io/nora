@@ -1419,6 +1419,7 @@ class DiscordBridge:
                 value: Any = None if not roster.available else {
                     "members": [sorted(ids) for ids in roster.members],
                     "member_names": dict(roster.member_names),
+                    "room_name": roster.room_name, "server_name": roster.server_name,
                 }
                 return reply(
                     roster.available, value,

@@ -39,6 +39,7 @@ async def test_whatsapp_roster_decodes_the_bridge_response(aiohttp_server):
     assert known.available
     assert all(isinstance(m, frozenset) for m in known.members)
     assert known.members == tuple(frozenset(m) for m in FIXTURE["response"]["members"])
+    assert known.room_name == FIXTURE["subject"]
     assert seen[0] == ("Bearer generated-token", {
         "op": "roster", "params": {"conversation_id": FIXTURE["conversation_id"]}})
     assert not (await roster.roster(conversation_id="x")).available

@@ -15,7 +15,7 @@ from nora.memory import MemberPosts
 def door_gallery(
     cfg: Any, engine: Any, shared: Any, policy: Any, registration: Any,
     screen: Callable[[str], str | None], thread_graph: Callable[[Any], Any],
-    beside: Callable[[str, int], Any],
+    beside: Callable[[str, int], Any], room_names: Callable[[str, str], str],
 ) -> Callable[[Any, LineFileReads], Any]:
     """The gallery, once given the portal's member access and the reads of a direct line's files,
     which alone say what of a direct room is shown and open it whole. `beside` opens connections
@@ -32,7 +32,8 @@ def door_gallery(
             told=None if references is None else memory.told_sightings(
                 engine, registration, policy, access, timezone=cfg.cognition.timezone),
             rooms=media.room_authority(**room_rules(
-                shared, policy, screen, viewer, line_files, source="files.media")),
+                shared, policy, screen, viewer, line_files, source="files.media",
+                room_names=room_names)),
             faces=room_picture_names(cfg, engine, access), writes=writes,
             finder=media.face_finder(cfg.media.recognition),
             posts=MemberPosts(

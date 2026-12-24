@@ -112,6 +112,10 @@ class FakeBotApi:
                          "can_read_all_group_messages": self.can_read_all_group_messages,
                          "supports_inline_queries": False})
 
+    async def _m_getChat(self, params: dict[str, Any]) -> web.Response:  # noqa: N802
+        chat = self.chats.get(params.get("chat_id") or 0)
+        return self._ok(chat) if chat else self._error(400, "Bad Request: chat not found")
+
     async def _m_getUpdates(self, params: dict[str, Any]) -> web.Response:  # noqa: N802
         if self.webhook_url:
             return self._error(409, "Conflict: can't use getUpdates method while webhook is "
