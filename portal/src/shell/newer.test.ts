@@ -188,3 +188,10 @@ test("nobody on the way in begins again", async () => {
   await go("/");
   expect(again).not.toHaveBeenCalled();
 });
+
+test("a version that broke off on its way in does not hide the whole one before it", async () => {
+  kept.set("app-new", page("new")).set("app-broken", "");
+  const { again, go } = await open();
+  await go("/you");
+  expect(again).toHaveBeenCalledTimes(1);
+});

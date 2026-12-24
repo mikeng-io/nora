@@ -7,6 +7,7 @@ import { people } from "../api/sample/common";
 import { routes } from "../api/sample/fetch";
 import { matching, useNamed } from "./records";
 import { present } from "./session";
+import { onceDone } from "../testWait";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -25,7 +26,7 @@ test("everybody Nora names is found though nothing else does, and a list without
   const All = () => { named = useNamed(); return null; };
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(<QueryClientProvider client={newCache()}><All /></QueryClientProvider>));
-  await vi.waitFor(() => act(async () => expect([named.known.filter((r) => r.kind === "person").map((r) => r.id).sort(), named.waits, named.error]).toEqual([Object.values(people).map((p) => p.id).sort(), false, undefined])));
+  await vi.waitFor(() => onceDone(() => expect([named.known.filter((r) => r.kind === "person").map((r) => r.id).sort(), named.waits, named.error]).toEqual([Object.values(people).map((p) => p.id).sort(), false, undefined])));
   await act(async () => root.unmount());
   routes.splice(routes.indexOf(places), 1);
 });

@@ -1410,7 +1410,7 @@ class ClaimReviserConfig(BaseModel):
     enabled: bool = False
     #: Between two model calls, each about at most ten claims.
     pause_seconds: float = Field(default=60.0, gt=0)
-    max_tokens: int = Field(default=6000, ge=1000)
+    max_tokens: int = Field(default=20000, ge=1000)
 
 
 class CognitionConfig(BaseModel):

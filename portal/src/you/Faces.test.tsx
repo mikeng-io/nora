@@ -10,6 +10,7 @@ import { t } from "../i18n";
 import { ProofAsked } from "../shell/proof";
 import { askAgain, facesAsked, present, signedOut } from "../shell/session";
 import { FacesAsked, facesLed } from "./Faces";
+import { onceDone } from "../testWait";
 
 vi.mock("glisse", () => ({
   SegmentedControl: () => null, Switch: () => null, Glass: "div",
@@ -25,7 +26,7 @@ async function open(at = "/") {
   const page = (path: string, what: ReactNode) => createRoute({ getParentRoute: () => top, path, staticData: { called: "Nora" }, component: () => what });
   const router = createRouter({ routeTree: top.addChildren([page("/", <a href="/x">A full page</a>), page("/first", <div className="nothing begins">What will stand here</div>), page("/you", <div hidden><div className="faceq" /></div>), page("/you/control", <div className="faceq" />), page("/loading", <div className="tacked" />), page("/window", <><a href="/x">A page</a><dialog open>A picture</dialog></>), ...BESIDE.map((what) => page(`/${what}`, <><a href="/x">A page</a><p className={what} /></>))]), history: createMemoryHistory({ initialEntries: [at] }) });
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={(client = newCache())}><RouterProvider router={router as never} /></QueryClientProvider>); });
-  await vi.waitFor(() => act(async () => expect(client.getQueryState(["recognition"])?.status).not.toBe("pending")), 5_000);
+  await vi.waitFor(() => onceDone(() => expect(client.getQueryState(["recognition"])?.status).not.toBe("pending")), 5_000);
   await rest();
   return (to: string) => act(async () => { await router.navigate({ to: to as never }); await new Promise((go) => setTimeout(go, 20)); });
 }
@@ -111,11 +112,11 @@ test("a yes asks for fresh proof, and is not said before it", async () => {
   await open();
   await press("Yes");
   expect(sent).toEqual(["turn_on_recognition"]);
-  await vi.waitFor(() => act(async () => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull()), 15_000);
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull()), 15_000);
   // One question at a time: its own waits meanwhile, and stands there again for whoever leaves the other.
   expect(card()!.matches("[hidden]")).toBe(true);
   await press(t("proof.leave"));
-  await vi.waitFor(() => act(async () => expect([box.querySelector("[role=dialog]"), card()!.matches("[hidden]"), card()!.textContent!.includes(t("faces.title"))]).toEqual([null, false, true])), 15_000);
+  await vi.waitFor(() => onceDone(() => expect([box.querySelector("[role=dialog]"), card()!.matches("[hidden]"), card()!.textContent!.includes(t("faces.title"))]).toEqual([null, false, true])), 15_000);
   expect(sent).toEqual(["turn_on_recognition"]);
 });
 

@@ -22,8 +22,12 @@ addEventListener("fetch", (e) => {
 
 /** The page of the newest version that is wholly on this device: the one that waits for its turn, or else this one. It is the same for every address and says nothing of anybody. */
 async function held() {
-  const all = (await caches.keys()).filter((n) => n.startsWith("app-"));
-  return caches.match("/", { ...SAME, cacheName: registration.waiting ? all.at(-1) : NAME });
+  const all = registration.waiting ? (await caches.keys()).filter((n) => n.startsWith("app-")).reverse() : [NAME];
+  // One that broke off while it was taken in has left an empty place, which is no version.
+  for (const cacheName of all) {
+    const page = await caches.match("/", { ...SAME, cacheName });
+    if (page) return page;
+  }
 }
 
 /** A page opens from the device at once. While it is open a newer version is looked for, and the next page to be loaded has that (src/shell/newer.ts). Where none is kept the server is asked. */

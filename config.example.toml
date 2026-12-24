@@ -192,7 +192,7 @@ disposition = "ride_along"              # fixed: a crossing never starts a wake
 [cognition.reviser]
 enabled = false                         # true: gives claims that lack one a title, summary and attribute
 pause_seconds = 60                      # between two of its model calls, each about ten claims at most
-max_tokens = 6000
+max_tokens = 20000
 
 [dreamer]
 dir = "nora/prompts/reflection"
