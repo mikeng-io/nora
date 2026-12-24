@@ -32,7 +32,7 @@
       }
     },
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:427cd2acb590611ced165e018e5a5e6f42dd363d6397d7787fd7f263ef04eba9",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:9137fe567bcee2519d737042674253d7c36b5509a3e31af38236bdd4e894329f",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -86,7 +86,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:b55d61b7141a0042e368c6dc9d0a693a93fe693f635450b4e2bd62df698f8262",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:111cadc6bb34ed456bf33dbf79cfe3aaab82b50dd8919406628adcdcc42334f0",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -143,7 +143,7 @@
       }
     },
     "whatsapp-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:5b823650ad818aa76cac16a990fb5a5fc1a9de7975390d1b7c8acf6c1e8f5e78",
+      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:916ede5552bc85ae8a0a7298108e07ede146ee3ea76ddc106da39c4bc11fd730",
       "container_name": "whatsapp-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -200,7 +200,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:39c55aa9b5458ca31d0d9740b90406b3f5d195230b65203f71f8ceff4f6b9522",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:b2bf79ac1ed55174f45ca5c8f20d7f4fdc4cd1ed5c327d62c5a1887908dcc0b0",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -261,7 +261,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:c8651794c829537739a2338339a507338e1b2b921853839bc3d7abd131f9e06d",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:6e5fcbfbdfd512163439b234b51d23a1e0d8601db58bb03ca01305c5b43bb79a",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -311,7 +311,7 @@
       }
     },
     "nora": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:3879c40e048d0a66b14abc9943774cda58a52405ea66037c913353f001e64732",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:9677c931c3f1921485ed88d350186b5e8d13b4da487486ba99536685a7ee1d21",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -401,7 +401,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:39b93171cac896f8ea031d2c615c3b26d2d7637ad473af99a4561d71e1c7472e",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:ad33bb9d06c960dbf1fb773c6ba69b4085da72c43876af89a52b1f91f3b7533f",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -454,7 +454,7 @@
       ]
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:3879c40e048d0a66b14abc9943774cda58a52405ea66037c913353f001e64732",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:9677c931c3f1921485ed88d350186b5e8d13b4da487486ba99536685a7ee1d21",
       "container_name": "presence",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -486,6 +486,7 @@
         "LIFE360_USERNAME=${LIFE360_USERNAME:-}",
         "LIFE360_PASSWORD=${LIFE360_PASSWORD:-}",
         "LIFE360_AUTH_TOKEN=${LIFE360_AUTH_TOKEN:-}",
+        "NORA_PRESENCE_DIRECTORY_KEY=${NORA_PRESENCE_DIRECTORY_KEY:-}",
         "TZ=Asia/Hong_Kong"
       ],
       "volumes": [
@@ -507,7 +508,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:3879c40e048d0a66b14abc9943774cda58a52405ea66037c913353f001e64732",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:9677c931c3f1921485ed88d350186b5e8d13b4da487486ba99536685a7ee1d21",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -858,7 +859,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-stt@sha256:45e26b6fa1d32d8e7aac21ac114aabfc56a829bc36f831e6479bee0e300da886",
+      "image": "ghcr.io/mikeng-io/nora-stt@sha256:aecfc3266e2d1af0e26a01364050ae91b2855d265092b96f68be5b289bfef4e4",
       "container_name": "stt",
       "restart": "unless-stopped",
       "networks": [
@@ -995,7 +996,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:3879c40e048d0a66b14abc9943774cda58a52405ea66037c913353f001e64732",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:9677c931c3f1921485ed88d350186b5e8d13b4da487486ba99536685a7ee1d21",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1074,7 +1075,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:386c413791ad6218cc19549479bb1317e94e8bc2503cff016b07f680b86ae6dc",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:6cc571c5cca135f319609bad8fa517bce4b88b3fa2617ce3ee456625a25f5fff",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1173,6 +1174,83 @@
           "io.nora.release.portal": "true"
         }
       }
+    }
+  },
+  "x-nora-social-write": {
+    "services": {
+      "social-write": {
+        "image": "nora:latest",
+        "container_name": "nora-social-write",
+        "labels": {
+          "io.nora.release.social-write": "true"
+        },
+        "restart": "unless-stopped",
+        "networks": [
+          "nora"
+        ],
+        "entrypoint": [
+          "/app/.venv/bin/python",
+          "-m",
+          "nora.infra.social.write_bridge_server"
+        ],
+        "command": [],
+        "environment": {
+          "NORA_SOCIAL_WRITE_TOKEN": "${NORA_SOCIAL_WRITE_TOKEN:-}",
+          "NORA_SOCIAL_ACTION_SECRET": "${NORA_SOCIAL_ACTION_SECRET:-}",
+          "NORA_SOCIAL_RECOVERY_TOKEN": "${NORA_SOCIAL_RECOVERY_TOKEN:-}",
+          "NORA_INSTAGRAM_WRITE_TOKEN": "${NORA_INSTAGRAM_WRITE_TOKEN:-}",
+          "NORA_INSTAGRAM_BRIDGE_URL": "http://instagram-bridge:18082",
+          "NORA_SOCIAL_WRITE_STATE_DIR": "/app/data",
+          "NORA_SOCIAL_WRITE_BRIDGE_HOST": "0.0.0.0",
+          "TZ": "Asia/Hong_Kong"
+        },
+        "volumes": [
+          "social-write-state:/app/data"
+        ],
+        "read_only": true,
+        "tmpfs": [
+          "/tmp:size=16m"
+        ],
+        "cap_drop": [
+          "ALL"
+        ],
+        "security_opt": [
+          "no-new-privileges:true"
+        ],
+        "pids_limit": 128,
+        "mem_limit": "512m",
+        "stop_grace_period": "40s",
+        "healthcheck": {
+          "test": [
+            "CMD",
+            "curl",
+            "-sS",
+            "-o",
+            "/dev/null",
+            "http://127.0.0.1:19827/v1/health"
+          ],
+          "interval": "30s",
+          "timeout": "5s",
+          "start_period": "30s",
+          "start_interval": "2s",
+          "retries": 3
+        },
+        "logging": {
+          "driver": "json-file",
+          "options": {
+            "max-size": "10m",
+            "max-file": "3"
+          }
+        }
+      },
+      "instagram-bridge": {
+        "environment": {
+          "NORA_INSTAGRAM_WRITE_TOKEN": "${NORA_INSTAGRAM_WRITE_TOKEN:-}"
+        }
+      }
+    },
+    "volumes": {
+      "social-write-state": {}
     }
   },
   "x-nora-ory": {
