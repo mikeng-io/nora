@@ -145,7 +145,8 @@ async def apply(url: str, policy: Policy, plan: Path, *, back: bool) -> int:
 
 
 def _planned(plan: Path) -> list[dict[str, str]]:
-    return json.loads(plan.read_text())["ends"]
+    ends: list[dict[str, str]] = json.loads(plan.read_text())["ends"]
+    return ends
 
 
 def _lines(path: Path) -> list[dict[str, str]]:
