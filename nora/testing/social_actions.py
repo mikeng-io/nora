@@ -17,6 +17,7 @@ from nora.domain.social_actions import (
     ActionOutcome,
     ActionToken,
     ActProgress,
+    HaltState,
     PendingFollowRequest,
     RateLimit,
     RequestsReadResult,
@@ -124,8 +125,8 @@ class FakeSocialActionAdapter:
             return RequestsReadResult(status="nothing_found", requests=())
         return RequestsReadResult(status="ok", requests=shown)
 
-    async def is_halted(self) -> bool:
-        return self.halted
+    async def halt_state(self) -> HaltState:
+        return "halted" if self.halted else "clear"
 
 
 class FakeRecordedSocialItems:

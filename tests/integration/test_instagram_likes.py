@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from aiohttp import web
-from aiohttp.test_utils import TestServer
+from aiohttp.test_utils import TestServer, unused_port
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
@@ -90,6 +90,7 @@ class _Nora:
             "enabled": True, "write_bridge_url": url, "enabled_networks": ("instagram",),
             "tier1_enabled": True, "permitted_rooms": (_ROOM,), "permitted_callers": ("casey",),
             **settings})
+        self.url = url
         social = example_config.social
         cfg = example_config.model_copy(update={"social": social.model_copy(update={
             "actions": actions,
@@ -256,6 +257,23 @@ async def test_one_pushback_stops_every_like_after_it(
         answer = await restarted.turn(_said(f"like {_LINK}"))(link=_LINK)
         assert answer["reason"] == "account_halted"
     assert instagram.asked == [("like", "post:ABC123")] and instagram.liked == set()
+
+
+@pytest.mark.parametrize("bridge_there", [True, False], ids=["bearer refused", "not running"])
+async def test_a_write_bridge_that_cannot_be_asked_is_not_a_halt(
+    example_config: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge_there: bool,
+) -> None:
+    instagram = _Instagram()
+    async with _installation(tmp_path, example_config, instagram) as nora:
+        if bridge_there:
+            monkeypatch.setenv("NORA_SOCIAL_WRITE_TOKEN", "generated-other-token")
+            nora = _Nora(nora.url, example_config)
+        else:
+            nora = _Nora(f"http://127.0.0.1:{unused_port()}", example_config)
+        answer = await nora.turn(_said(f"like {_LINK}"))(link=_LINK)
+    assert (answer["status"], answer["reason"]) == ("unavailable", "unavailable")
+    assert "stopped" not in answer["note"]
+    assert instagram.asked == [] and nora.acts.acts == {}
 
 
 @pytest.mark.parametrize(("answers", "reason", "asked"), [

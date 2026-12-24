@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
-from aiohttp import web
-from aiohttp.test_utils import TestServer
+from aiohttp import ClientConnectorError, ClientSession, web
+from aiohttp.test_utils import TestServer, unused_port
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
@@ -26,6 +28,7 @@ from nora.infra.social.write_bridge import (
     UpstreamStateRead,
     UpstreamWriteResult,
 )
+from nora.infra.social.write_bridge_server import REQUIRED_ENV
 from nora.memory import ActEnvelope
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -222,3 +225,32 @@ async def test_an_act_still_waiting_on_the_bridge_is_uncertain_until_it_ends(
             "ok", "reconciled_done", "done")
         assert len(waits) == 1
         assert [o.verdict for o in acts.outcomes[act_id]] == ["uncertain", "done"]
+
+
+async def test_the_served_bridge_logs_no_post(tmp_path: Path) -> None:
+    """The process a release runs, asked about one post: its log never names it."""
+    port = unused_port()
+    env = {name: f"generated-{name}" for name in REQUIRED_ENV} | {
+        "PATH": os.environ["PATH"], "NORA_SOCIAL_WRITE_STATE_DIR": str(tmp_path),
+        "NORA_INSTAGRAM_BRIDGE_URL": f"http://127.0.0.1:{unused_port()}",
+        "NORA_SOCIAL_WRITE_BRIDGE_PORT": str(port)}
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "nora.infra.social.write_bridge_server", env=env,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    query = "network=instagram&account=primary&verb=like&canonical_target_id=post:ABC123"
+    try:
+        async with asyncio.timeout(20), ClientSession(headers={
+                "Authorization": f"Bearer {env['NORA_SOCIAL_WRITE_TOKEN']}"}) as client:
+            while True:
+                try:
+                    answer = await client.get(f"http://127.0.0.1:{port}/v1/state?{query}")
+                    break
+                except ClientConnectorError:
+                    assert process.returncode is None
+                    await asyncio.sleep(0.05)
+            assert (await answer.json())["error"]["code"] == "unavailable"
+    finally:
+        if process.returncode is None:
+            process.terminate()
+        logged, _ = await process.communicate()
+    assert b"ABC123" not in logged, logged.decode()

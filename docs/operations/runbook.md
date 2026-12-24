@@ -1256,7 +1256,9 @@ again is refused as well. Read why it failed, then clear the record under the de
 ([how](../../deploy/komodo/README.md#failure-and-recovery)) and deploy once more.
 
 Switched off again, the container goes, `instagram-bridge` forgets the bearer, and the volume
-`social-write-state` keeps the halt, the spent tokens and the day's count.
+`social-write-state` keeps the halt, the spent tokens and the day's count. Switching off while a like
+is under way leaves the halt marker, so the account is halted when it is switched on again
+(`halt_store_unreadable` below).
 
 **A first live test** is one like and one unlike, on a post of your own test account or of a
 member who agreed. The two calls to Instagram are built from how its web client is known to

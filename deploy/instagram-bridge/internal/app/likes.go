@@ -58,25 +58,36 @@ func (s *Service) SetLiked(ctx context.Context, code domain.Shortcode, liked boo
 		return err
 	}
 	err = s.likes.SetLiked(ctx, media, liked)
-	var blocked *domain.ActionBlocked
-	if errors.As(err, &blocked) {
-		slog.ErrorContext(ctx, "instagram signalled an action block on a like; every write is latched off",
-			"reason", blocked.Reason)
-		if lerr := s.ledger.Update(s.now(), func(led *domain.CommentLedger) error {
-			led.Block(blocked.Reason, s.now())
-			return nil
-		}); lerr != nil {
-			slog.ErrorContext(ctx, "the writes-off latch could not be stored", "code", ledgerCode(lerr))
-		}
-	}
+	s.latchBlock(ctx, err)
 	return err
 }
 
-// Liked reads whether this account likes the post now.
+// latchBlock stops every write when err is Instagram's action block, and does nothing otherwise.
+func (s *Service) latchBlock(ctx context.Context, err error) {
+	var blocked *domain.ActionBlocked
+	if !errors.As(err, &blocked) {
+		return
+	}
+	slog.ErrorContext(ctx, "instagram signalled an action block on a like; every write is latched off",
+		"reason", blocked.Reason)
+	if lerr := s.ledger.Update(s.now(), func(led *domain.CommentLedger) error {
+		led.Block(blocked.Reason, s.now())
+		return nil
+	}); lerr != nil {
+		slog.ErrorContext(ctx, "the writes-off latch could not be stored", "code", ledgerCode(lerr))
+	}
+}
+
+// Liked reads whether this account likes the post now. A block it earns latches like a like's.
 func (s *Service) Liked(ctx context.Context, code domain.Shortcode) (bool, error) {
 	media, err := s.likeTarget(code)
 	if err != nil {
 		return false, err
 	}
-	return s.likes.Liked(ctx, media)
+	if s.ledger == nil {
+		return false, domain.ErrLedgerUnavailable
+	}
+	is, err := s.likes.Liked(ctx, media)
+	s.latchBlock(ctx, err)
+	return is, err
 }

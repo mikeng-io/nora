@@ -55,6 +55,7 @@ def main() -> None:
         host=parse_bind_hosts(os.environ.get("NORA_SOCIAL_WRITE_BRIDGE_HOST", "127.0.0.1")),
         port=int(os.environ.get("NORA_SOCIAL_WRITE_BRIDGE_PORT", "19827")),
         print=None,
+        access_log=None,  # its lines would name the post of every state read
     )
 
 

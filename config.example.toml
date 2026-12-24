@@ -519,7 +519,7 @@ enabled = false
 enabled = false
 
 [social.actions]
-enabled = false
+enabled = false                                   # one Instagram login: a checkpoint a like earns also stops her messages
 # write_bridge_url = "http://social-write:19827"  # a release runs it while enabled (never the read bridge)
 # auth_token_env = "NORA_SOCIAL_WRITE_TOKEN"
 # signing_secret_env = "NORA_SOCIAL_ACTION_SECRET"

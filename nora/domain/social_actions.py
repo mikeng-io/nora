@@ -22,6 +22,9 @@ TargetProvenance = Literal["unit_member", "user_explicit", "untrusted_external"]
 #: answer; `unknown` may still be on its way to the bridge.
 ActProgress = Literal["in_flight", "done", "not_done", "uncertain", "unknown"]
 
+#: Whether an account may act; `unavailable` when nobody could say.
+HaltState = Literal["clear", "halted", "unavailable"]
+
 #: Occasions recognised by social action permit checks.
 ActionOccasion = Literal["called", "proactive", "reflection", "subagent", "public_summons"]
 
@@ -460,7 +463,7 @@ class SocialActionAdapter(Protocol):
 
     async def list_requests(self, *, limit: int = 20) -> RequestsReadResult: ...
 
-    async def is_halted(self) -> bool: ...
+    async def halt_state(self) -> HaltState: ...
 
 
 __all__ = [
@@ -481,6 +484,7 @@ __all__ = [
     "ActionOccasion",
     "ActionOutcome",
     "ActionToken",
+    "HaltState",
     "PendingFollowRequest",
     "RateLimit",
     "RecordedSocialItems",

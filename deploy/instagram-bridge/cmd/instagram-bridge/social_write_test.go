@@ -231,6 +231,33 @@ func TestAnActionBlockStopsLikesAndCommentsAcrossARestart(t *testing.T) {
 	}
 }
 
+func TestABlockOnTheStateReadStopsLikesAndComments(t *testing.T) {
+	for name, tc := range map[string]struct {
+		answer fakeig.RESTAnswer
+		status int
+		code   string
+	}{
+		"block": {fakeig.RESTAnswer{Status: 400, Body: `{"message":"feedback_required"}`}, http.StatusForbidden, "writes_blocked"},
+		"429":   {fakeig.RESTAnswer{Status: 429, Body: `{}`}, http.StatusTooManyRequests, "http_429"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rest := summonsREST()
+			rest.Answer("GET "+mediaInfoURL, tc.answer)
+			b := newTestBridgeWithComments(t, summonsIG(), writesOn(), withREST(rest))
+			summon(t, b)
+			wantFailure(t, stateOf(b), tc.status, tc.code)
+
+			before := len(rest.Calls())
+			wantFailure(t, likeOf(b), http.StatusForbidden, "writes_blocked")
+			wantFailure(t, request(t, b, http.MethodPost, commentsPath(fakeig.CarouselShortcode), replyBody(fakeig.MentionCommentID, "hi")),
+				http.StatusForbidden, "writes_blocked")
+			if n := len(rest.Calls()); n != before {
+				t.Fatalf("%d requests after the block", n-before)
+			}
+		})
+	}
+}
+
 func TestALikeLeavesNoPostInTheLogOrTheError(t *testing.T) {
 	var logged bytes.Buffer
 	old := slog.Default()
