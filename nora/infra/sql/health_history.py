@@ -85,8 +85,7 @@ def _readings(
 
 
 def _told_apart(readings: Any, silence_ms: int) -> tuple[Any, Any]:
-    """The readings that can tell something: of a span too short to hold a silence, in which all
-    say the same, only the first and the last."""
+    """Of each span too short to hold a silence, in which all say the same, its two ends."""
     r = readings.subquery().c
     spans = sa.select(
         r.track, r.part, r.silence_ms, r.stands_ms,
