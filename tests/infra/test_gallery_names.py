@@ -298,14 +298,14 @@ async def heard(clean_pg_url: str) -> AsyncIterator[_Heard]:
 
 
 async def _published(world: GalleryWorld, heard: _Heard) -> list[Change]:
-    """What the gallery's feed published up to now; Postgres keeps commit order."""
+    """What was published of the posts, so of a whole unit; Postgres keeps commit order."""
     marker = media_lost("marker")
     async with world.engine.begin() as conn:
         await publish(conn, marker)
     seen = []
     while (change := await asyncio.wait_for(heard.changes.get(), 15)) != marker:
         seen.append(change)
-    return [change for change in seen if change.collections == ("media",)]
+    return [c for c in seen if c.collections == ("media",) and len(c.scope) == 1]
 
 
 async def test_turning_off_tells_only_the_units_whose_pictures_showed_the_name(

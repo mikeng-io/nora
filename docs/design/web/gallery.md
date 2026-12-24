@@ -22,6 +22,17 @@ A person sees the pictures of the rooms they may view now, the recorded posts th
 rooms may be shown, and their own direct rooms' pictures, which nobody else sees. They narrow it by person,
 thing, room, time or words. A picture whose bytes have expired leaves it.
 
+- **Posts and rooms are one list**, by when each was posted or sent. What Nora sent herself, stickers
+  and the cover of a shared link are not in it.
+- **Somebody who joined a room later sees its older pictures too**, as they do its
+  [files](../media/custody.md#files-people-sent): the room is asked who may view it now, never since when.
+- **A direct room's picture is its line's.** It is here as long as the conversation shows its holder
+  the line, and the picture itself is opened there.
+- **Nobody is named in a room's picture**, because recognition looks at posts alone. Its marks say that
+  she did not look, and the picture that she never does, so that nobody is told of a fault.
+- **A shared room's video is a still with its length** and cannot be played here: the file may say
+  where it was filmed. What else is held back is in [custody](../media/custody.md#files-people-sent).
+
 The list shows small copies, under the same access as the picture. Opening one shows the
 picture and its reading at once. Its marks are a read of their own, because finding the faces
 again takes time; if that fails, the names already known still show, without their places, and the

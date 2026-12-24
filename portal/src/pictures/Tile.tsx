@@ -11,9 +11,9 @@ import { ratioOf, type Choosing, type Item } from "./data";
 
 export const lasts = (seconds: number) => { const all = Math.max(1, Math.round(seconds)); return `${Math.floor(all / 60)}:${String(all % 60).padStart(2, "0")}`; };
 /** The post a picture came with. Of any other kind of source this page knows nothing to say. */
-export const postOf = ({ source }: Item) => ((source.kind as string) === "post" ? source : null);
+export const postOf = ({ source }: Item) => (source.kind === "post" ? source : null);
 /** Where a picture came from, in a few words. Somebody who can no longer be named is left out of them. */
-export const cameFrom = (i: Item, names: ReturnType<typeof useNames>) => { const post = postOf(i); return post && (post.posted_by ? t("pictures.from", { name: names([post.posted_by]), network: platformName(post.network) }) : t("pictures.on", { network: platformName(post.network) })); };
+export const cameFrom = (i: Item, names: ReturnType<typeof useNames>) => { const post = postOf(i), { source } = i; if (source.kind === "direct") return t("pictures.direct"); if (source.kind === "room") return source.room.name ? t("pictures.room", { room: source.room.name }) : t("pictures.someRoom"); return post && (post.posted_by ? t("pictures.from", { name: names([post.posted_by]), network: platformName(post.network) }) : t("pictures.on", { network: platformName(post.network) })); };
 const dayOf = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 /** Everything a picture is known by, for whoever does not see it. */
@@ -29,7 +29,7 @@ export function Back({ item: i }: { item: Item }) {
   const names = useNames(), post = postOf(i);
   return (
     <span className="back-of" aria-hidden="true">
-      <span className="from">{post && <Brand of={post.network} />}{post?.posted_by && names([post.posted_by])}</span>
+      <span className="from">{post && <Brand of={post.network} />}{post ? post.posted_by && names([post.posted_by]) : cameFrom(i, names)}</span>
       <span><b>{clock(i.shared_at)}</b><Film item={i} /></span>
       <Avatars people={i.people} />
     </span>

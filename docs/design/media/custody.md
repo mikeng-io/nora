@@ -104,12 +104,13 @@ Retention is [storage's](../cognition/storage.md): past an item source's
 horizon the content is deleted and the row becomes a tombstone. Bytes that no
 row names are not kept.
 
-A **small copy** of each picture and video in a recorded post is made for a list, which need not
-send the originals. Nora has each made in a process of its own, which holds nothing of hers and is
+A **small copy** of each picture and video in a recorded post, and of each that somebody sent in a
+room and that whoever may view it can still be shown, is made for a list, which need not send the originals. Nora has each made in a process of its own, which holds nothing of hers and is
 stopped at a limit on time and memory, never by the public door. It is upright, a still for a video, and
 carries nothing the original says about itself, such as where it was taken. It goes with its
-original, whatever ends that: expiry, removal at the source, forgetting or revocation. Whoever may
-see the original may see it, and nobody else.
+original, whatever ends that: expiry, removal at the source, forgetting or revocation; and it stays
+while any post or room still shows the same picture. Whoever may see the original may see it, and
+nobody else.
 
 ## Scope
 
@@ -123,7 +124,7 @@ A file that somebody sent in a room, other than a picture or a video, can be fou
 downloaded in the portal, with its name, who sent it and when.
 
 - **The room decides who sees it, now.** A group room's files are seen by whoever may view the
-  room, and one sent in a direct room by the person who held that room when it was sent, and by
+  room, what was sent before they joined too, and one sent in a direct room by the person who held that room when it was sent, and by
   nobody else. A room is always named with its platform: two platforms may use one id.
 - **A direct room's file is its line's.** What the conversation shows its holder of a line decides
   whether a file of it is listed, and the file is opened there alone, under one key and in the way
@@ -150,8 +151,13 @@ downloaded in the portal, with its name, who sent it and when.
   wherever in it that stands. The type its sender's app gave is shown only when it is a plain type.
 - **From a shared room it leaves only as a download**, typed by its own beginning and never by what its sender said. A
   page or a drawing that could run in a browser has no type at all.
-- **Pictures and videos are not among them**, and one sent under another type is not handed out:
-  the original may still say where it was taken. Its own bytes tell which it is: a file whose
+- **Pictures and videos are not among them** but in the [gallery](../web/gallery.md#what-it-shows), under
+  these same rules of who sees one and when it goes. There WhatsApp's from before its bridge passed on
+  what was meant to vanish are left out, because a picture is what is most often sent to be seen once.
+  A shared room's picture is given whole only when its bytes hold no notes of a camera's, and a shared
+  room's video never: whoever joined later did not have them from the app, and they may say where it was
+  taken. Whoever opens such a one is told that this is why. The holder of a direct room has their own as it is stored.
+- A picture or video sent under another type is not handed out: the original may still say where it was taken. Its own bytes tell which it is: a file whose
   tracks are all sound leaves, one that has a picture track does not.
 
 ## The evaluation harness reads, and nothing more

@@ -47,7 +47,7 @@ export const picturesQuery = ({ unit, person = "", month = "", words = "" }: { u
     queryKey: ["pictures", unit, person, month, words],
     queryFn: async ({ pageParam: cursor }) => {
       if (!words) return read(api.GET("/v1/files/media", { params: { query: { ...some, ...(cursor ? { cursor } : {}) } } }));
-      const { payload, ...found } = await read(api.POST("/v1/files/queries", { body: { collection: "media", words, person: null, since: null, until: null, ...some, cursor } }));
+      const { payload, ...found } = await read(api.POST("/v1/files/queries", { body: { collection: "media", words, person: null, room: null, since: null, until: null, ...some, cursor } }));
       return { ...found, payload: payload && { ...payload, items: payload.items.filter((i) => "shared_at" in i) } };
     },
     initialPageParam: null as string | null,
