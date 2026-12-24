@@ -52,7 +52,7 @@ Prepare candidate copies of `config.toml`, `policy.toml` and `identity.toml` out
 root, mode 0600. Apply every `BREAKING CHANGE` footer between the running version and the release:
 
 ```bash
-git log "$RUNNING_SHA..$RELEASE_SHA" --format='%h %s%n%(trailers:key=BREAKING CHANGE)' \
+git log "$RUNNING_SHA..$RELEASE_SHA" --format='%h %s%n%b' \
   --grep='BREAKING CHANGE'
 git diff "$RUNNING_SHA" "$RELEASE_SHA" -- \
   config.example.toml policy.example.toml identity.example.toml secret.example.toml .env.example
