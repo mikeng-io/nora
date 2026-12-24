@@ -32,7 +32,8 @@ def _fixes(*heard: tuple[float, float, float]) -> list[PresenceFix]:
     """Positions by minute, latitude and longitude, the last two in hundredths of a step."""
     return [PresenceFix(
         circle_id="c", person_id="p", ts=int(minute * 60_000),
-        lat=lat * STEP / 100, lng=lng * STEP / 100, accuracy_m=10.0, wire_state=WireState.LIVE, recorded_at=0) for minute, lat, lng in heard]
+        lat=lat * STEP / 100, lng=lng * STEP / 100, accuracy_m=10.0,
+        wire_state=WireState.LIVE, recorded_at=0) for minute, lat, lng in heard]
 
 
 def _told(trip: list[PresenceFix], *lines: RailLine) -> list[list[tuple[str, list[str]]]]:
