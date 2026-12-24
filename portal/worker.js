@@ -5,9 +5,11 @@ const SAME = { ignoreVary: true }; // a server may vary on who asks from where; 
 
 addEventListener("install", (e) => e.waitUntil(caches.open(NAME).then((c) => c.addAll(["/", ...APP.files]))));
 
-// A new version starts once every page of the old one is closed, never in the middle of use.
+// A new version has its turn once every page of the old one is closed, for it throws away the files that those still need. A page that is loaded anew has it sooner.
 addEventListener("activate", (e) => e.waitUntil(
-  caches.keys().then((all) => Promise.all(all.filter((n) => n !== NAME && n !== "notice").map((n) => caches.delete(n)))),
+  caches.keys().then((all) => Promise.all(all.filter((n) => n !== NAME && n !== "notice").map((n) => caches.delete(n))))
+    // The page that brought the first of them here is its own from now on, or the next version would not wait for it to close.
+    .then(() => clients.claim()),
 ));
 
 addEventListener("fetch", (e) => {
@@ -24,7 +26,7 @@ async function held() {
   return caches.match("/", { ...SAME, cacheName: registration.waiting ? all.at(-1) : NAME });
 }
 
-/** A page opens from the device at once. While it is open the browser looks for a newer version by itself, and the next page to open has that. Where none is kept the server is asked. */
+/** A page opens from the device at once. While it is open a newer version is looked for, and the next page to be loaded has that (src/shell/newer.ts). Where none is kept the server is asked. */
 const page = async (request) => (await held()) ?? fetch(request);
 
 /** A built file never changes under its name, so one copy is enough, whichever version took it in. */

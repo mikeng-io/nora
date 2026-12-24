@@ -2,6 +2,7 @@
 import { acted, api } from "./client";
 import type { paths } from "./contract.gen";
 import type { Act } from "./proposed";
+import { onlyHere } from "../shell/onlyHere";
 
 type Door = "/v1/files/operations" | "/v1/intake/operations" | "/v1/management/operations" | "/v1/music/operations";
 type Body<D extends Door> = paths[D]["post"]["requestBody"]["content"]["application/json"];
@@ -14,6 +15,7 @@ type Payload<D extends Door> = NonNullable<Said<D>["payload"]>;
 type Try = { id: string; open: boolean };
 /** Those tries by person and all they are about, then by kind. */
 const unheard = new Map<string, Map<string, Try>>();
+onlyHere(() => [...unheard.values()].some((tries) => tries.size > 0));
 
 const matter = (door: Door, person: string, rest: object) => JSON.stringify([door, person, Object.entries(rest).sort()]);
 /** What it is about, and which of the things asked of that it is. Each look takes the place of the one before, so all of them are about one thing. */

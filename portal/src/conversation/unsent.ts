@@ -2,6 +2,7 @@
 // wrote it, each message under a key of its own, so two open pages never write over each other.
 import type { Answering, Carried } from "../api/messages";
 import type { AskedAbout } from "../api/proposed";
+import { onlyHere } from "../shell/onlyHere";
 import { attempt, store } from "../shell/store";
 
 /** Why a file cannot go: too large, it could not be read, nothing in it, not taken by Nora, or changed on its way. */
@@ -55,6 +56,8 @@ const bare = <T extends Subject>(w: T): T => ({ ...w, about: w.about && { ...w.a
 
 const NOBODY: Unsent = { who: null, draft: "", ...NOTHING, files: [], waiting: [] };
 export const unsent = store(NOBODY);
+// The words come back from the device, but not the bytes of a file, and what is being sent is not broken off.
+onlyHere(() => unsent.get().files.length > 0 || unsent.get().waiting.some((w) => !w.sent && !w.refused));
 const put = (waiting: Waiting[]) => unsent.set({ ...unsent.get(), waiting });
 /** One queue for all open pages of a person: what the device keeps, whichever page wrote it, with what only this one knows. A refusal seen by any of them stands. */
 function joined(who: string): Waiting[] {

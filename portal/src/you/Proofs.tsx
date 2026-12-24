@@ -10,6 +10,7 @@ import { AppCode } from "../gate/AppCode";
 import { Came, useGone, type End } from "../gate/Passkey";
 import { canPasskey, makePasskey } from "../gate/webauthn";
 import { parts, t, type MessageKey } from "../i18n";
+import { useOnlyHere } from "../shell/onlyHere";
 import { Row } from "../shell/panes";
 import { withProof } from "../shell/proof";
 import { session } from "../shell/session";
@@ -39,6 +40,7 @@ export function Proofs() {
   const [asked, setAsked] = useState<{ id: string; now: boolean } | null>(null);
   /** What is being added, with what Nora opened for it. It goes with the page, and is written nowhere. */
   const [adding, setAdding] = useState<{ kind: Proof["kind"]; opened: Opened } | null>(null);
+  useOnlyHere(!!adding);
   const [added, setAdded] = useState(false);
   const { each, under, failure } = useEachHere(WHY);
   const begin = useActHere();

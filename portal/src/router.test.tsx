@@ -111,7 +111,7 @@ test("whoever narrows the pictures stays where they are, and a name on an opened
   expect(await go({ person: "b" }, 900)).toBe(0);
 });
 
-// Last, for the second copy of the page that it opens takes over what tells whether anything may be read.
+// These are the last, for the second copy of the page that each opens takes over what tells whether anything may be read.
 test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.resetModules();
@@ -122,4 +122,19 @@ test("a request that nobody made is never put to anybody: without the sample its
   expect([box.textContent!.includes("command line"), document.title]).toEqual([false, "There is no page here · Nora"]);
   vi.unstubAllEnvs();
   vi.resetModules();
+}, 60_000);
+
+test("a page that was left before the app was loaded anew is gone back to where it was left, which only the browser's step knows by then", async () => {
+  history.pushState({ place: 1_400 }, "", "/privacy");
+  history.pushState(null, "", "/terms");
+  const put = vi.fn();
+  vi.stubGlobal("scrollTo", put);
+  vi.stubGlobal("ResizeObserver", class { constructor(private readonly tell: () => void) {} observe(on: Element) { if (on === document.body) this.tell(); } unobserve() {} disconnect() {} });
+  vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(5_000);
+  vi.resetModules();
+  const [anew, { newCache: cache }] = await Promise.all([import("./router"), import("./api/cache")]);
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={cache()}><RouterProvider router={anew.router} /></QueryClientProvider>));
+  await act(async () => { const gone = new Promise((went) => addEventListener("popstate", went, { once: true })); history.back(); await gone; });
+  await vi.waitFor(() => act(async () => expect([location.pathname, put.mock.calls.at(-1)]).toEqual(["/privacy", [0, 1_400]])), SLOW);
+  vi.restoreAllMocks();
 }, 60_000);

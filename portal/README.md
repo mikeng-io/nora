@@ -114,8 +114,11 @@ The sample plays invented tunes on a list that follows the same rules as hers (`
 
 The build is an app a person can install: `installable.ts` writes its manifest, its icons and
 the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
-kept once one has been seen. The worker never keeps an answer from `/v1`. It opens every page from the device at once, and the
-browser looks for a newer version meanwhile, which the next opening has. `theme.js` sets light or dark before anything is drawn, `asker.js`
+kept once one has been seen. The worker never keeps an answer from `/v1`. It opens every page from the device at once.
+`src/shell/newer.ts` has a newer version looked for as the app opens, when it is looked at again and when the change notices begin again, as
+after a release. It loads the page anew with it at the next change of page or when somebody comes back, but not while a field holds
+something, a window is open, music plays or something is on its way to Nora, and never at sign-in. What only an open page has, such as a
+link code, a recording or a chosen file, says so in `src/shell/onlyHere.ts` and is waited for. `theme.js` sets light or dark before anything is drawn, `asker.js`
 asks who is signed in while the rest of the app still loads (`src/api/early.ts` hands the answer on), and
 `src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
 where that one's addresses lead now. What someone wrote and has not sent stays in the browser's storage under

@@ -1,5 +1,6 @@
 // Records a voice note. The microphone is asked for when somebody presses for it, and let go of as soon as it ends.
 import type { MessageKey } from "../i18n";
+import { onlyHere } from "../shell/onlyHere";
 import { store } from "../shell/store";
 import { bringFiles, giveSeat, keepSeat, type Limits } from "./files";
 import { talk } from "./state";
@@ -10,6 +11,7 @@ const OFF: Voice = { on: false, seconds: 0, why: null };
 const now = store<Voice>(OFF);
 /** The recording under way: how it ends, and whether what was said is kept. */
 let ending: ((keep: boolean) => void) | null = null, asking = 0;
+onlyHere(() => !!ending);
 
 export const spelt = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, "0")}`;
 export const canRecord = () => typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
