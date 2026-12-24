@@ -192,16 +192,20 @@ def _in_view(
     if refs is None or any(ref not in places for ref in refs):
         return False
     rooms = {places[ref] for ref in refs}
-    if len(rooms) > 1:
-        return False
     if not rooms:
         # A location row needs a room with location on; a roomless one has none.
         return exposure != "location" and shows_roomless(scope)
-    ((room, holder),) = rooms
+    if len(rooms) > 1 and any(holder is not None for _, holder in rooms):
+        return False
+    return all(_room_in_view(scope, image, place, exposure=exposure) for place in rooms)
+
+
+def _room_in_view(
+    scope: MemberScope, image: Mapping[str, Any], place: Place, *, exposure: Any,
+) -> bool:
+    room, holder = place
     if holder is not None:
         allowed = scope.direct and holder in scope.viewer_ids
     else:
         allowed = image.get("conversation_type") != "dm" and room in scope.rooms
-    if exposure == "location":
-        return allowed and room in scope.location_rooms
-    return allowed
+    return allowed and (exposure != "location" or room in scope.location_rooms)

@@ -120,6 +120,24 @@ def test_location_row_passes_only_where_its_room_has_location_on():
     assert _permits(_row(exposure="location"), scope=located)
 
 
+def test_a_row_from_several_rooms_passes_only_who_may_view_every_one():
+    other = "signal:other"
+    row = _row(origin_room=None, lineage=_lineage(GROUP, other))
+
+    def passes(image: dict[str, Any], **scope: Any) -> bool:
+        return member_permits(
+            replace(SCOPE, **scope), source="edge", image=image, removed=False,
+            places={**PLACES, other: (other, None)}, social_blocked=False)
+
+    assert passes(row, rooms=frozenset({GROUP, other}))
+    assert not passes(row, rooms=frozenset({GROUP}))
+    # Where somebody is stays out as soon as one of the rooms has location off.
+    located = {**row, "exposure": "location"}
+    both = frozenset({GROUP, other})
+    assert passes(located, rooms=both, location_rooms=both)
+    assert not passes(located, rooms=both, location_rooms=frozenset({GROUP}))
+
+
 def test_evidence_rooms_reads_origin_and_every_entry():
     nested = [LineageEntry("message", None, GROUP, (message(OWN_DM),)).to_json()]
     assert evidence_rooms(GROUP, nested) == frozenset({GROUP, OWN_DM})
