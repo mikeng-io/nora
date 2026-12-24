@@ -8,6 +8,7 @@ import { q } from "../api/queries";
 import { nowMs } from "../now";
 import { store, type Store } from "../shell/store";
 import { unitsOf } from "../threads/data";
+import { group } from "../threads/group";
 import { DAY, type Graph, type Knot } from "./model";
 import { weaver, type Found } from "./weave";
 
@@ -15,8 +16,8 @@ import { weaver, type Found } from "./weave";
 export const WINDOW = 90, SLICES = 6, FARTHEST = 4 * WINDOW;
 /** How near to the end of what was read a hand may come before the next part is asked for, in days. */
 const AHEAD = 30;
-/** Rows of a page, few enough that no page runs out of room for their lines or out of time; those of the very first one, which somebody waits for; and rows whose words are asked for together. */
-const PAGE = 125, FIRST_PAGE = 40, BATCH = 50;
+/** Rows of a page, few enough that no page runs out of room for their lines or out of time; and rows whose words are asked for together. */
+const PAGE = 125, BATCH = 50;
 /** How many questions are out at once, whatever they are for, since each takes Nora longer the more of them there are; and how many of them for words while somebody waits for those. */
 export const OUT = 4;
 const AT_ONCE = 2;
@@ -29,7 +30,7 @@ const AGAIN = [500, 1_500];
 /** How long the picture waits at most for a row whose address was opened and what that rests on, in ms. */
 const FIRST = 1_500;
 /** How long the first rows wait at most for the list of matters, which says who has a strip, in ms. */
-const GRACE = 500;
+const GRACE = 300;
 /** What another try may answer. That nobody is signed in, or that it may not be read, it will say again; and what was broken off was not wanted any more. */
 const passing = (error: unknown) => !(error instanceof SignedOut) && !(error instanceof Refused) && !(error instanceof CancelledError);
 
@@ -162,7 +163,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       for (let one; (one = left.shift());) {
         try {
           for (let cursor: string | null = null; ;) {
-            const got: Holdings | null = await page({ unit: one.unit, ...one.stretch, cursor, limit: first && !one.n && !cursor ? FIRST_PAGE : PAGE }, first);
+            const got: Holdings | null = await page({ unit: one.unit, ...one.stretch, cursor, limit: PAGE }, first);
             answered = true;
             for (const row of got?.items ?? []) one.found.push(foundIn(got!, row, one.unit));
             if (!all(got) && !cuts(got!)) whole = false;
@@ -260,9 +261,10 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
   /** Goes on once it is known which matters go on, or that nobody can say. */
   let known = Promise.resolve(), knows = () => {}, asks = false;
   let matters: readonly ThreadItem[] | null = null;
+  let anchors = Promise.resolve();
   /** The matters and their next steps are in the picture however old they are. They are few, and read by name. */
   async function anchor() {
-    if (!matters) return;
+    if (!matters || !units.length) return;
     const there = (id: string) => graph.get().of(id)?.layer !== undefined, away = new Map<string, string[]>();
     for (const m of matters) for (const id of [m.anchor, ...m.next.map((s) => s.id)]) if (!there(id) && !gone.has(id)) away.set(m.unit, [...(away.get(m.unit) ?? []), id]);
     for (const [unit, ids] of away) {
@@ -280,27 +282,32 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
   let woven = 0;
   const filled = () => woven > SLICES;
   /** Whatever is still open, however old. Threads says which matters are, so all of it is only read where that is not to be had. */
-  const alive = (): Stretch[][] => (matters || asks ? [] : [[{ open: true }]]);
+  const alive = (): Stretch[][] => (matters ? [] : [[{ open: true }]]);
   /** Reads what is not in the picture yet of the last months, and shows each part once it and all that is newer came. A place that was left is read on from there. */
   async function fill() {
     const began = performance.now(), done = woven;
     reading.set(true);
     try {
-      const more = await rows([...months, ...alive()].slice(done), true, async (found, n, all, ends) => {
+      const more = await rows(months.slice(done), true, async (found, n, all, ends) => {
         whole &&= all;
         if (!graph.get().knots.length) await Promise.race([known, new Promise((go) => setTimeout(go, GRACE))]);
-        await weave(found, { ...(ends && { since: Math.max(-WINDOW, (-WINDOW * (done + n + 1)) / SLICES) }) }, done + n + 1);
+        await weave(found, { ...(ends && { since: (-WINDOW * (done + n + 1)) / SLICES }) }, done + n + 1);
         tell();
-        if (ends) woven = Math.min(SLICES, done + n + 1);
+        if (ends) woven = done + n + 1;
       });
       whole &&= more.whole;
-      // Whether the matters can be told is known by now, or it came out just then that they cannot.
-      if (asks) { await known; const { whole: all, found } = await rows(alive(), true); whole &&= all; await weave(found); }
-      // Whether there is anything to go back to. Where that cannot be asked there may be.
-      const older = await Promise.all(units.map((unit) => page({ unit, since: iso(-FARTHEST), until: iso(-WINDOW), cursor: null, limit: 1 }, true).then(
-        (got) => !!got?.items.length || !all(got),
-        (error: unknown) => { if (!passing(error)) throw error; return true; },
-      )));
+      // By now it is known whether the matters can be told.
+      await known;
+      const [open, ...older] = await Promise.all([
+        rows(alive(), true).catch((error: unknown) => { if (!passing(error)) throw error; return { found: [], whole: false }; }),
+        // Whether there is anything to go back to. Where that cannot be asked there may be.
+        ...units.map((unit) => page({ unit, since: iso(-FARTHEST), until: iso(-WINDOW), cursor: null, limit: 1 }, true).then(
+          (got) => !!got?.items.length || !all(got),
+          (error: unknown) => { if (!passing(error)) throw error; return true; },
+        )),
+      ] as const);
+      whole &&= open.whole;
+      if (open.found.length) await weave(open.found);
       woven = SLICES + 1;
       graph.set({ ...graph.get(), since: older.some(Boolean) ? -WINDOW : -FARTHEST, whole: whole && !lacks });
       // What took long is not read all over again by the first notice after it.
@@ -382,11 +389,11 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
   const held: Held = {
     graph, came, trouble, back: reading, say,
     name(now) {
-      if (now === undefined) { asks = true; known = new Promise((go) => { knows = go; }); return; }
+      if (now === undefined) { if (!asks && !matters) (asks = true, known = new Promise((go) => { knows = go; })); return; }
       [matters, asks] = [now, false];
       named(now);
       knows();
-      anchor().catch(() => {});
+      anchors = anchors.then(anchor).catch(() => {});
     },
     only(is) { void only(is); },
     hers() { searched = true; quietly(); },
@@ -417,6 +424,10 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
     new Promise((go) => setTimeout(go, FIRST)),
   ]);
   units = unitsOf((await client.fetchQuery(q.rooms)).payload?.items ?? []).map((u) => u.id);
+  // The group that is shown everywhere else is asked for first.
+  const shown = group.get();
+  if (shown && units.includes(shown)) units = [shown, ...units.filter((u) => u !== shown)];
+  anchors = anchors.then(anchor).catch(() => {});
   await early;
   // The first rows that come open the place, and the rest of the months join them there. Whoever asks for a reading meanwhile has it after that.
   const opens = new Promise<void>((go) => { const off = graph.subscribe(() => { if (graph.get().knots.length) (off(), go()); }); });

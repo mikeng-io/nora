@@ -27,6 +27,8 @@ export function Listed({ held, kinds, open, close }: { held: Held; kinds: readon
     return matching(rows.map((k) => ({ k, name: k.read ? wordsOf(k) : "", note: [k.row.summary, k.row.text, ...k.row.people.map((p) => p.name)].filter(Boolean).join(" ") })), text).map((r) => r.k);
   }, [rows, text, text && came]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = found.slice(0, most);
+  // Whoever has the list is about to search in it.
+  useEffect(() => held.hers(), [held]);
   // The next ones, too, so they are there when one gets to them.
   useEffect(() => held.say(found.slice(0, most + PAGE)), [held, found, most]);
   // Where the search box does not take the keyboard by itself, the list does: what had it is hidden behind the list.

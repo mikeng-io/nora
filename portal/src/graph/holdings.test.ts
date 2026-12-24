@@ -1,6 +1,8 @@
 import { onlineManager, QueryObserver } from "@tanstack/react-query";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
+import { group } from "../threads/group";
 import { breakOff, graphQuery, openingQuery, OUT, SLICES, WINDOW, type Held } from "./holdings";
 import { lineSize, markSize } from "./loom";
 import type { Graph, Knot } from "./model";
@@ -57,6 +59,54 @@ test("the newest weeks and what is open are there first, and the weeks before th
   await pass(5_000);
   expect([ids(graph.get().knots).slice(0, 3), graph.get().whole, client.getQueryData<Held>(["graph"])!.back.get()]).toEqual([["before", "last month", "this month"], true, false]);
   for (const { k, at } of places) expect([graph.get().of(k.row.id), [k.t, k.y, k.z]]).toEqual([k, at]);
+});
+
+/** A matter as Threads lists it, by the row it hangs on. */
+const matterOf = (anchor: string, more: Partial<ThreadItem> = {}) => ({ id: `thread-of-${anchor}`, unit: "unit", anchor, title: `title of ${anchor}`, text: null, summary: null, people: [], next: [], next_delivery_at: null, ...more }) as unknown as ThreadItem;
+
+test("the first answer is drawn while all others are still on their way, and nothing that stands moves as the rest comes", async () => {
+  nora.begin([...matter(), ...Array.from({ length: 400 }, (_, i) => said(`said-${i}`, 0.5 + i / 30, { by: i % 2 ? "ann" : "ben" }))]);
+  nora.lag = (asked) => ("since" in asked && !asked.until && asked.cursor === null ? 100 : 60_000);
+  const { page } = await look();
+  await pass(150);
+  const { graph } = page.getCurrentResult().data!, first = graph.get(), places = first.knots.map((k) => ({ k, at: [k.t, k.y, k.z] }));
+  expect([first.knots.length, first.of("aim") !== undefined, first.lanes.length]).toEqual([125, true, 4]);
+  nora.lag = null;
+  await pass(400_000);
+  expect([graph.get().knots.length, graph.get().since, graph.get().lanes]).toEqual([406, -4 * WINDOW, first.lanes]);
+  for (const { k, at } of places) expect([graph.get().of(k.row.id), [k.t, k.y, k.z]]).toEqual([k, at]);
+  // Each stretch is one drawing, however many answers it came in.
+  expect(graph.get().layers).toHaveLength(SLICES + 1);
+});
+
+test("the group that the other pages show is asked for first", async () => {
+  nora.begin([said("here", 1), said("there", 1)]);
+  nora.units = { there: "other" };
+  group.set("other");
+  onTestFinished(() => group.set(null));
+  await look(memory("unit", "other"));
+  expect(nora.shapes[0]).toMatchObject({ unit: "other" });
+});
+
+test("what goes on is what Threads lists, by its name before its words came and however old it is, and then not everything that is open is read", async () => {
+  const old = row("old plan", "claim", "situation", day(200), { state: "current" }), quiet = row("noise", "claim", "situation", 3, { state: "current" });
+  nora.begin([...matter(), old, quiet]);
+  nora.takes = 100;
+  const client = memory(), page = new QueryObserver(client, graphQuery("ben"));
+  left.push(page.subscribe(() => {}));
+  await pass(1);
+  const held = client.getQueryData(openingQuery.queryKey)!();
+  held.name();
+  held.name([matterOf("old plan"), matterOf("aim", { people: [{ id: "cleo", name: "Cleo" }] })]);
+  await pass(101);
+  const { matters, lanes, of } = held.graph.get();
+  expect(ids(matters!)).toContain("aim");
+  expect([wordsOf(of("aim")!), lanes.map((l) => l.by)]).toEqual(["title of aim", expect.arrayContaining(["cleo"])]);
+  await pass(10_000);
+  expect([ids(held.graph.get().matters!), nora.shapes.some((a) => "open" in a)]).toEqual([["old plan", "aim"], false]);
+  // Where the list cannot be read any more the picture goes by what it holds itself.
+  held.name(null);
+  expect(held.graph.get().matters).toBeNull();
 });
 
 test("never more than a few questions are out at once, words and all, and the newest weeks are asked for first", async () => {

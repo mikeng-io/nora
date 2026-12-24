@@ -8,8 +8,7 @@ NORA = Path(__file__).resolve().parents[2] / "nora"
 CALLS = {"endpoint", "route_model", "model_endpoint"}
 CENSUS = {
     # Commands the operator runs with the model they name; no subject asks them.
-    "app/end_situations_cli.py": {"find": 1},
-    "app/join_matters_cli.py": {"find": 1},
+    "app/operator_asking.py": {"asking": 1},
     "app/revise_cli.py": {"revise_claims": 1},
     "app/composition_agent.py": {"backend": 1},
     "app/composition_dreamer.py": {"_dreamer_runtime": 1},

@@ -425,10 +425,10 @@ class _Faulty(_ManagedOutage):
         super().__init__(file_persons=scenario.persons, file_policy=scenario.policy)
         self.down, self.read = False, read
 
-    async def direct_addresses(self, platform):
+    async def direct_addresses_on(self, platforms):
         if self.read == "rights":
             raise RuntimeError("fixture fault")
-        return await super().direct_addresses(platform)
+        return await super().direct_addresses_on(platforms)
 
     async def lineage_snapshot(self, scopes):
         if self.read == "members":
