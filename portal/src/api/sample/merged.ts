@@ -83,7 +83,7 @@ export function held(now = clockNow()): S["ClaimItem"][] {
   /** A fact as a card tells it, with the one message it was told in. */
   const told = (id: string, attribute: string, value: string, title: string, days: number, summary: string, note: string, words: string): S["ClaimItem"] => ({
     ...base, id: `claim-${id}`, part: "fact", reasoning: "told", attribute, value, title, summary, text: note, asserted_at: ago(24 * days, now), from_direct_room: false, room: roomRef(rooms.flat),
-    sources: [{ text: words, sent_at: ago(24 * days, now), sent_by: ines }],
+    sources: [{ text: words, sent_at: ago(24 * days, now), sent_by: ines, attached: [] }],
   });
   const all: S["ClaimItem"][] = [
     told("home", "home", "Flat 12, with Theo", "Shares Flat 12 with Theo", 70, "Ines shares Flat 12 with Theo.", "Ines lives in Flat 12 and shares it with Theo. Nothing says that either plans to move.", "theo and i are both home, flat 12, top bell"),
@@ -96,51 +96,51 @@ export function held(now = clockNow()): S["ClaimItem"][] {
     {
       ...base, id: "claim-vegetarian", part: "fact", reasoning: "told", attribute: "constraint", value: "No meat", title: "Vegetarian", text: "You are vegetarian.",
       asserted_at: ago(24 * 49, now), from_direct_room: true, room: null,
-      sources: [{ text: "still vegetarian btw", sent_at: ago(24 * 49, now), sent_by: ines }],
+      sources: [{ text: "still vegetarian btw", sent_at: ago(24 * 49, now), sent_by: ines, attached: [] }],
     },
     {
       ...base, id: "claim-knee", part: "situation", reasoning: "told", title: "Sore left knee", until: inDays(12),
       summary: "Your left knee is sore, so no steep descents this month.",
       text: "Your left knee is sore, so no steep descents this month. It was sore in spring as well and passed after some weeks. Stairs are to be asked about first.",
       asserted_at: ago(24 * 5, now), from_direct_room: true, room: null,
-      sources: [{ text: "knee is playing up again, no more stairs for me till january", sent_at: ago(24 * 5, now), sent_by: ines }],
+      sources: [{ text: "knee is playing up again, no more stairs for me till january", sent_at: ago(24 * 5, now), sent_by: ines, attached: [] }],
     },
     {
       ...base, id: "claim-kyoto", part: "situation", reasoning: "told", confidence: "medium", since: inDays(74), until: inDays(81),
       text: "You are going to Kyoto in March. The days off are booked for its first week; flights were not mentioned, so the dates may still move.",
       asserted_at: ago(24 * 16, now), from_direct_room: false, room: roomRef(rooms.flat),
-      sources: [{ text: "booked the days off for kyoto, first week of march", sent_at: ago(24 * 16, now), sent_by: ines }],
+      sources: [{ text: "booked the days off for kyoto, first week of march", sent_at: ago(24 * 16, now), sent_by: ines, attached: [] }],
     },
     {
       ...base, id: "claim-bills", part: "trait", reasoning: "induced", title: "Pays the flat's bills", summary: "You pay the flat's bills and split them after.", text: "You are the one who pays the flat's bills and splits them after: the electricity every month, and the internet.",
       asserted_at: ago(24 * 12, now), from_direct_room: false, room: roomRef(rooms.flat),
       sources: [
-        { text: "paid the electric, ill send the split", sent_at: ago(24 * 12, now), sent_by: ines },
-        { text: "internet is done too", sent_at: ago(24 * 41, now), sent_by: ines },
+        { text: "paid the electric, ill send the split", sent_at: ago(24 * 12, now), sent_by: ines, attached: [] },
+        { text: "internet is done too", sent_at: ago(24 * 41, now), sent_by: ines, attached: [] },
       ],
     },
     {
       ...base, id: "claim-plan-ahead", state: "disputed", disputed_at: ago(24 * 2, now), part: "trait", reasoning: "induced", confidence: "medium", title: "Likes a plan settled early", text: "You like a plan settled a day ahead.",
       asserted_at: ago(24 * 9, now), from_direct_room: false, room: roomRef(rooms.hikers),
       sources: [
-        { text: "can we lock it in tonight so i can sleep", sent_at: ago(24 * 9, now), sent_by: ines },
-        { text: "ok settled, thanks all", sent_at: ago(24 * 23, now), sent_by: ines },
+        { text: "can we lock it in tonight so i can sleep", sent_at: ago(24 * 9, now), sent_by: ines, attached: [] },
+        { text: "ok settled, thanks all", sent_at: ago(24 * 23, now), sent_by: ines, attached: [] },
       ],
     },
     ...([["hills", "Hill walks", "You go up a hill with the others most Sundays."], ["tea", "Milk tea, less sugar", "You order milk tea with less sugar whenever the room stops for one."], ["film", "Film photography", "You photograph on film and wait for the prints before you show them."]] as const).map(([id, title, text], i): S["ClaimItem"] => ({
       ...base, id: `claim-${id}`, part: "trait", reasoning: "induced", title, text,
       asserted_at: ago(24 * (20 + i * 6), now), from_direct_room: false, room: roomRef(rooms.hikers),
-      sources: [{ text: "Seen on four occasions.", sent_at: ago(24 * (20 + i * 6), now), sent_by: null }],
+      sources: [{ text: "Seen on four occasions.", sent_at: ago(24 * (20 + i * 6), now), sent_by: null, attached: [] }],
     })),
     {
       ...base, id: "claim-mornings", part: "guess", reasoning: "abduced", confidence: "low", title: "Prefers mornings", until: inDays(9), text: "You prefer mornings.",
       asserted_at: ago(48, now), from_direct_room: false, room: roomRef(rooms.hikers),
-      sources: [{ text: "You answered before eight on nine of the last ten days.", sent_at: ago(48, now), sent_by: null }],
+      sources: [{ text: "You answered before eight on nine of the last ten days.", sent_at: ago(48, now), sent_by: null, attached: [] }],
     },
     {
       ...base, id: "claim-window", part: "guess", reasoning: "abduced", confidence: "low", title: "Ferry over train", until: inDays(20), text: "You would rather take the ferry than the train when there is time.",
       asserted_at: ago(24 * 3, now), from_direct_room: false, room: roomRef(rooms.hikers),
-      sources: [{ text: "You took the longer way over the water three times this month.", sent_at: ago(24 * 3, now), sent_by: null }],
+      sources: [{ text: "You took the longer way over the water three times this month.", sent_at: ago(24 * 3, now), sent_by: null, attached: [] }],
     },
   ];
   return all.sort((a, b) => Date.parse(b.asserted_at) - Date.parse(a.asserted_at));

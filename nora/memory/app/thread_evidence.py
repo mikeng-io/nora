@@ -7,6 +7,7 @@ from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 
 from nora.memory.app.member_reads import NORA, Walk
+from nora.memory.app.sent_things import carried_by
 from nora.memory.app.thread_shape import linked
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
@@ -41,12 +42,16 @@ async def evidence_of(
         rows |= {row.graph_id: row for row in opened}
     pictures = {row.graph_id: native for row in rows.values() if row.source == "media_item"
                 and isinstance(native := (row.image or {}).get("message_id"), int)}
-    there = {native for native, _, gone in walk.take(
+    there = {native for native, _, gone, _ in walk.take(
         await read.holding_messages(tuple(sorted(set(pictures.values())))))
         if not gone} if pictures else set()
+    # A message that is there itself says what it was sent with.
+    told = {(row.image or {}).get("id") for row in rows.values() if row.source == "messages"
+            and shows(read, row) and carried_by(row)}
     kept = [row for row in rows.values() if row.source != "graph_exchange"
             and shows(read, row, ("media_item",))
-            and (row.source != "media_item" or pictures.get(row.graph_id) in there)]
+            and (row.source != "media_item" or (
+                pictures.get(row.graph_id) in there - told))]
     kept.sort(key=lambda row: (row.event_time or row.asserted_at or _OLDEST, row.graph_id),
               reverse=True)
     return tuple(kept[:MOST])

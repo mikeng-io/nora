@@ -357,6 +357,7 @@ test("what a row is and whose stands there at once, and its words when they were
   expect(await seen(row("g", "item", "some new kind", 2))).toEqual(["Heard from outside", "…"]);
 });
 
+const came = (kind: Holding["attached"][number]["kind"], description: string | null = null) => [{ kind, description }];
 const sent = (text: string, more: Partial<Holding> = {}) => ({ text, words: "sent" as const, ...more });
 test.each<[string, Holding, string[]]>([
   ["a conversation with a name", row("a", "aggregate", "exchange", 2, sent("who comes?", { title: "The harbour walk", lines: line("cites", "b", "c") })), ["A conversation of 2 messages", "The harbour walk"]],
@@ -370,7 +371,14 @@ test.each<[string, Holding, string[]]>([
   ["a page", row("a", "item", "page", 2, sent("example.test/wiki/Peak Tram", { by: "nora" })), ["Nora looked it up", "example.test/wiki/Peak Tram"]],
   ["a post", row("a", "item", "post", 2, sent("home at last", { by: "ann" })), ["Ann posted", "“home at last”"]],
   ["a post without words", row("a", "item", "post", 2, { by: "ann" }), ["Ann posted", "A picture or a film without a caption"]],
-  ["a picture nobody described", row("a", "item", "media", 2, { by: "ann", text: null, words: "none" }), ["Ann shared", "A picture or a film that is not described yet"]],
+  ["a picture nobody described", row("a", "item", "media", 2, { by: "ann", text: null, words: "none", attached: came("image") }), ["Ann shared", "A picture"]],
+  ["one that was", row("a", "item", "media", 2, sent("a dog on a beach", { by: "ann", attached: came("image", "a dog on a beach") })), ["Ann shared", "a dog on a beach"]],
+  ["a message that is only a voice", row("a", "item", "message", 2, { by: "ann", text: null, words: "none", attached: came("voice") }), ["Ann said", "A voice message"]],
+  ["one with words and a file", row("a", "item", "message", 2, sent("the plan", { by: "ann", attached: came("document") })), ["Ann said", "“the plan”"]],
+  ["a reaction to a voice message", row("a", "item", "reaction", 2, { by: "ann", emoji: "❤️", of: "b", attached: came("voice") }), ["Ann reacted", "❤️ to this: A voice message"]],
+  ["a conversation of pictures", row("a", "aggregate", "exchange", 2, sent("a dog on a beach", { lines: line("cites", "b", "c"), attached: came("image", "a dog on a beach") })), ["A conversation of 2 messages", "a dog on a beach"]],
+  ["a message that is only a link", row("a", "item", "message", 2, sent("https://store.example.com/app/730/Night_Boat/?snr=1", { by: "ann" })), ["Ann said", "store.example.com · Night Boat"]],
+  ["a link beside words", row("a", "item", "message", 2, sent("this one? https://example.com/x9f3k2ab", { by: "ann" })), ["Ann said", "“this one? example.com”"]],
   ["a pinned message", row("a", "item", "change", 2, sent("the door code is new", { what: "pinned", of: "b" })), ["A message was pinned", "“the door code is new”"]],
   ["a room's name", row("a", "item", "change", 2, sent("Hikers", { what: "room" })), ["What a room is called", "Hikers"]],
   ["a poll", row("a", "aggregate", "object", 2, sent("Which day?", { what: "poll" })), ["A poll", "Which day?"]],

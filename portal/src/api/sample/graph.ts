@@ -52,7 +52,7 @@ function tell(now: Date): HoldingWhole[] {
     const words = row.kind === "item" && !row.room ? "direct_room" : row.text ? "sent" : "none";
     const made: HoldingWhole = {
       id: row.id ?? `row-${(seq++).toString(36)}`, by: null, people: Object.values(people).filter((p) => p.id === row.by), room: null, reasoning: null, confidence: null, state: null,
-      due_at: null, ended_at: null, ending: null, lines: [], thread: null, unit: UNIT, title: null, summary: null, attribute: null, value: null, of: null, what: null, emoji: null, replies: null, reactions: null, at: new Date(at).toISOString(), ...row, words, text: words === "sent" ? row.text! : null,
+      due_at: null, ended_at: null, ending: null, lines: [], thread: null, unit: UNIT, title: null, summary: null, attribute: null, value: null, of: null, attached: row.form === "media" ? [{ kind: "image", description: row.text ?? null }] : [], what: null, emoji: null, replies: null, reactions: null, at: new Date(at).toISOString(), ...row, words, text: words === "sent" ? row.text! : null,
     };
     rows.push(made);
     return made;
@@ -217,7 +217,7 @@ function open(now: Date, { add, line, mine }: Hand) {
     const more = BEFORE[th.id];
     const ago = (hours: number) => now.getTime() - hours * HOUR;
     const said = (more?.said ?? []).map(([by, h, text]) => add({ kind: "item", form: "message", text, by: by.id, room }, ago(h)));
-    const told = th.rests_on.filter((r) => r.by).map((r) => add({ kind: "item", form: r.form ?? "message", text: room ? r.text! : null, by: r.by!.id, room }, Date.parse(r.at!)));
+    const told = th.rests_on.filter((r) => r.by).map((r) => add({ kind: "item", form: r.form ?? "message", text: room ? r.text : null, attached: r.attached, by: r.by!.id, room }, Date.parse(r.at!)));
     const read = more?.looked && add({ kind: "item", form: "page", by: nora.id, room, text: "openstreetmap.org/search" }, ago(more.looked));
     // Nothing rests on what was only said after it.
     const words = [...said, ...told].sort((a, b) => a.at!.localeCompare(b.at!));
@@ -266,7 +266,7 @@ export function holdings({ unit, cursor, limit, ...asked }: HoldingsAsked): Hold
   const rows = from ? all.filter((r) => r.at! > from && (!to || r.at! <= to)) : all.filter(goesOn).sort((a, b) => (a.id < b.id ? -1 : 1));
   const at = cursor ? rows.findIndex((r) => r.id === cursor) + 1 : 0;
   const items = rows.slice(at, at + Math.min(limit, PAGE));
-  return page(items.map((r) => ({ ...r, text: null, words: "not_sent", title: null, summary: null, attribute: null, value: null, of: null, emoji: null, replies: null, reactions: null })), from ? "at desc,id" : "id", at + items.length < rows.length ? items.at(-1)!.id : null);
+  return page(items.map((r) => ({ ...r, text: null, words: "not_sent", title: null, summary: null, attribute: null, value: null, of: null, attached: [], emoji: null, replies: null, reactions: null })), from ? "at desc,id" : "id", at + items.length < rows.length ? items.at(-1)!.id : null);
 }
 export const holdingWords = (unit: string, ids: string[]): Holdings => page(ids.slice(0, NAMED).flatMap((id) => (unit === UNIT && everything().get(id)) || []), "ids");
 export const holding = (id: string): HoldingWhole | null => everything().get(id) ?? null;

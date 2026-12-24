@@ -7,6 +7,7 @@ import { t, tn, type MessageKey } from "../i18n";
 import { useNames } from "../shell/people";
 import { Evidence, type Seen } from "../threads/Evidence";
 import { Note } from "../threads/Note";
+import { Sent } from "../threads/sent";
 import { useRoomName } from "../shell/rooms";
 import { clock } from "../time";
 import { labelOf } from "../you/profile";
@@ -51,7 +52,8 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
         <div className="gself swap" key={r.id}>
           <i className="gpin" data-pin={r.id} />
           <p className="gkind">{words.what(r)}</p>
-          <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined}><Words k={knot} /></h2>
+          <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined}><Words k={knot} links /></h2>
+          {r.form === "message" && r.text && <Sent things={r.attached} />}
           {noted(r) && <Note note={r} name={wordsOf(knot)} />}
           <p className="small soft">{talk ? words.talked(knot) : words.when(r)}</p>
           {facts.map((f) => <p key={f} className="small">{f}</p>)}
@@ -78,8 +80,8 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
 }
 
 /** A message as it was seen. */
-const seenOf = ({ row: { id, at, by, people, form, text } }: Knot): Seen =>
-  ({ id, at, text, as: form === "media" ? "sent" : "said", by: by === NORA ? "nora" : people.find((p) => p.id === by) ?? null });
+const seenOf = ({ row: { id, at, by, people, form, text, attached } }: Knot): Seen =>
+  ({ id, at, text: form === "media" ? null : text, sent: attached, as: "said", by: by === NORA ? "nora" : people.find((p) => p.id === by) ?? null });
 
 const LINE: Record<Edge["as"], MessageKey | null> = { cites: null, draws_on: "graph.line.drawsOn", rests_on: null, serves: "graph.line.serves", closed_by: "graph.line.closed" };
 
@@ -93,10 +95,10 @@ function Whence({ rows, open, cut }: { rows: Beside; open: (k: Knot) => void; /*
   const words = useRowWords();
   if (!rows.length && !cut) return <div className="gside none" />;
   const seen = rows.map((r): Seen => {
-    const { k } = r, { id, at, room, by, people } = k.row, form = k.row.kind === "item" ? k.row.form : null;
+    const { k } = r, { id, at, by, people, form } = k.row;
     const who = by === NORA || k.row.kind !== "item" ? "nora" as const : people.find((p) => p.id === by) ?? null;
-    if (form === "message" && k.row.text) return { id, at, room, by: who, text: k.row.text, as: "said" };
-    return form === "media" ? { id, at, room, by: who, text: wordsOf(k), as: "sent" } : { id, at, by: k.row.form === "exchange" ? null : who, text: saidOf(k), as: "told", below: besideOf(r, words) };
+    if ((form === "message" || form === "media") && (k.row.text || k.row.attached.length)) return { ...seenOf(k), room: k.row.room };
+    return { id, at, by: form === "exchange" ? null : who, text: saidOf(k), as: "told", below: besideOf(r, words) };
   });
   return (
     <div className="gside">

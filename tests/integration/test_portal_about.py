@@ -327,6 +327,13 @@ async def test_a_thread_is_named_shown_with_where_it_stands_and_anchors_the_pass
     assert prompt.index("<asked_about ") < prompt.index("<message_to_consider ")
 
 
+async def test_nora_keeps_the_handle_of_what_a_message_was_sent_with(about):
+    key = await about.said("message:about", f"{SAID} [document c97e2c]")
+    await about.send({"kind": "row", "id": key})
+    assert await about.name() == SAID
+    assert f"{SAID} [document c97e2c]" in _block(await about.prompt())
+
+
 async def test_a_row_is_shown_with_who_said_it_and_anchors_the_pass(about):
     key = await about.said("message:about", SAID)
 

@@ -195,7 +195,7 @@ function Belief({ said: { claim, glance, when }, wrong, keep }: { said: Said; wr
           </p>
           {claim.sources.length > 0 && <div className="from-where">
             <h4>{t("seen.title")}</h4>
-            <Evidence seen={claim.sources.map((s, i) => ({ id: String(i), as: "said", by: s.sent_by ?? null, text: s.text, at: s.sent_at }))} />
+            <Evidence seen={claim.sources.map((s, i) => ({ id: String(i), as: "said", by: s.sent_by ?? null, text: s.text, sent: s.attached, at: s.sent_at }))} />
           </div>}
           {forgetting && <p className="forgets small soft">{t("you.forgetNote")}</p>}
           <div className="r">

@@ -18,6 +18,7 @@ from nora.domain.identity import room_handle
 from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
 from nora.domain.models import emoji_display
+from nora.domain.sent import SentThing
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     ActivePerson,
@@ -44,6 +45,7 @@ from nora.memory.app.member_reads import (
     row_people,
 )
 from nora.memory.app.row_words import SOURCES_OF_WORDS, about_of, lead_ids, own_words, what_of
+from nora.memory.app.sent_things import Sent, carried_by, said_in, screened, sent_with
 from nora.memory.app.threads import thread_of
 from nora.memory.domain.holdings import (
     FORMS,
@@ -119,6 +121,9 @@ class ShownHolding:
     names: ClaimNames = field(default_factory=ClaimNames)
     thread: str | None = None
     unit: str | None = None
+    #: What the message it is, or is of, was sent with; and a message as Nora has it, for her.
+    attached: tuple[SentThing, ...] = ()
+    kept: str | None = None
     #: Whom an intention is owed to: a person's id or `nora`.
     owed_to: str | None = None
     #: The message a reaction, an edit, a pin or a count is of, where the viewer may see it.
@@ -154,10 +159,11 @@ class _Found:
     threads: Mapping[str, str | None] = field(default_factory=dict)
     #: The messages the rows name.
     messages: Mapping[int, _Message] = field(default_factory=dict)
-    #: Of each row about messages, the first of them that has words; and of a conversation, its
+    #: Of each row about messages, the first of them that says something; and of a conversation, its
     #: notes, newest first.
     about: Mapping[str, GraphRow] = field(default_factory=dict)
     notes: Mapping[str, tuple[GraphRow, ...]] = field(default_factory=dict)
+    sent: Sent = field(default_factory=dict)
     #: The rows said in a direct room: their holder's, whose words stay in it.
     direct: frozenset[str] = frozenset()
 
@@ -359,12 +365,13 @@ class HoldingReads:
             key for row in rows for key in (_native(row), about_of(row) if words else None)))
         about, notes = ({}, {}) if not words else (
             await _about(read, rows, messages), await _notes(read, rows))
+        sent = await sent_with(read, (*rows, *about.values())) if words else {}
         return _Found(
             rows=rows, lines={key: tuple(edges) for key, edges in by_row.items()},
             rooms=self._rooms(read, rows), now=self._guard.read_clock(),
             complete=lines.status == "ok" and not result.rows_withheld,
             more=len(result.values) > limit, stopped=result.status != "ok",
-            messages=messages, about=about, notes=notes,
+            messages=messages, about=about, notes=notes, sent=sent,
             direct=frozenset(row.graph_id for row in rows if read.from_direct_room(row)),
         )
 
@@ -392,6 +399,7 @@ class HoldingReads:
         confidence = image.get("confidence") if claim else None
         text, said = self._words(row, found) if words else (None, "not_sent")
         about = found.about.get(row.graph_id)
+        attached = self._attached(about or row, found) if row.graph_id not in found.direct else ()
         counted = image if words and row.source == "rollup_response" else {}
         emoji = image.get("emoji") if row.source == "message_reaction" else None
         return ShownHolding(
@@ -416,7 +424,20 @@ class HoldingReads:
                 emoji, str) and row.graph_id not in found.direct else None,
             replies=_number(counted.get("replies")),
             reactions=_number(counted.get("reactions")),
+            attached=attached, kept=self._kept(row, attached) if words else None,
         )
+
+    def _attached(self, row: GraphRow, found: _Found) -> tuple[SentThing, ...]:
+        message = found.messages.get(_native(row))  # type: ignore[arg-type]
+        things = () if message is None or message.gone else found.sent.get(row.graph_id, ())
+        return screened(things, self._guard.safe_text)
+
+    def _kept(self, row: GraphRow, attached: tuple[SentThing, ...]) -> str | None:
+        """A message as Nora reads it: with the handles of what it was sent with."""
+        if row.source == "media_item":
+            return attached[0].marker if attached else None
+        raw = raw_text(row) if row.source == "messages" and attached else None
+        return self._guard.safe_text(raw) if raw else None
 
     def _names(self, row: GraphRow, text: str | None, found: _Found) -> ClaimNames:
         """What a claim is called; and a conversation by the newest of its notes that is."""
@@ -482,7 +503,7 @@ async def _messages(read: MemberRead, natives: Iterable[object]) -> dict[int, _M
 async def _about(
     read: MemberRead, rows: tuple[GraphRow, ...], messages: dict[int, _Message],
 ) -> dict[str, GraphRow]:
-    """The first message with words each row is about; `messages` gains those it opened."""
+    """The first message that says something each row is about; `messages` gains those it opened."""
     asked: dict[str, tuple[str, ...]] = {}
     for row in rows:
         native = about_of(row)
@@ -498,9 +519,15 @@ async def _about(
         raise Unsettled
     messages |= await _messages(read, (_native(row) for row in opened.values))
     by_id = {row.graph_id: row for row in opened.values}
-    return {key: found for key, ids in asked.items() if (found := next(
-        (by_id[told[one]] for one in ids
-         if one in told and _item_text(by_id[told[one]], messages)), None)) is not None}
+    about = {}
+    for key, ids in asked.items():
+        held = [by_id[told[one]] for one in ids if one in told]
+        # Without words anywhere, what the first of them was sent with says it.
+        found = next((row for row in held if _item_text(row, messages)), None) or next(
+            (row for row in held if row.source == "media_item" or carried_by(row)), None)
+        if found is not None:
+            about[key] = found
+    return about
 
 
 async def _notes(
@@ -527,7 +554,7 @@ def _item_text(row: GraphRow, messages: Mapping[int, _Message]) -> str | None:
     if message is None or message.gone:
         return None
     if row.source == "messages":
-        return raw_text(row)
+        return said_in(row)
     value = (row.image or {}).get("description")
     return value if isinstance(value, str) else None
 

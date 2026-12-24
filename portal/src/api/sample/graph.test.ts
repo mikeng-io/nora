@@ -94,8 +94,8 @@ test("every matter Threads lists is there and open, and leads to its thread by t
 
 test("every row says something, as Nora serves them, and no conversation is of one message", () => {
   expect(rows.every((r) => (r.text === null) === (r.words !== "sent"))).toBe(true);
-  // A photo may wait for its description, and what was counted has its numbers.
-  expect(new Set(rows.filter((r) => r.words === "none").map((r) => r.form))).toEqual(new Set(["count"]));
+  // A voice message says what it is, and what was counted has its numbers.
+  expect(new Set(rows.filter((r) => r.words === "none" && !r.attached.length).map((r) => r.form))).toEqual(new Set(["count"]));
   expect(rows.filter((r) => r.form === "count" && !r.replies && !r.reactions)).toEqual([]);
   expect(rows.filter((r) => r.form === "exchange" && r.lines.length < 2)).toEqual([]);
   expect(rows.filter((r) => r.of && of.get(r.of)?.text !== r.text)).toEqual([]);

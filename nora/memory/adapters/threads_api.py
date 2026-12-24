@@ -23,10 +23,12 @@ from nora.domain.api import (
 from nora.domain.managed_ports import BindingStore
 from nora.memory.adapters.api import (
     ClaimListParams,
+    SentWith,
     _map_page_read,
     _viewer_id,
     person_ref,
     room_ref,
+    sent_with,
 )
 from nora.memory.adapters.offers_api import OfferItem, offer_item
 from nora.memory.app.api_reads import (
@@ -108,6 +110,8 @@ class ThreadRow(BaseModel):
     reasoning: str | None = None
     state: ClaimState | None = None
     items_since: int | None = None
+    attached: list[SentWith] = Field(default=[], description=(
+        "What a message was sent with, or what a `media` row is."))
 
 
 class ThreadNext(BaseModel):
@@ -239,7 +243,7 @@ def _row(row: ShownRow) -> ThreadRow:
         id=row.id, text=row.text, title=row.title, summary=row.summary, at=row.at,
         by=person_ref(row.by) if row.by else None, form=row.form, by_nora=row.by_nora,
         room=room_ref(row.room), part=row.part, reasoning=row.reasoning, state=row.state,
-        items_since=row.items_since,
+        items_since=row.items_since, attached=sent_with(row.attached),
     )
 
 
