@@ -34,11 +34,13 @@ func (s *Server) handleSocialAction(w http.ResponseWriter, r *http.Request) {
 	if _, ok := readJSON(w, r, socialBodyLimit, &req); !ok {
 		return
 	}
-	var liked bool
+	// Named again here, so that the log never holds a word of the caller's.
+	var operation string
 	switch req.Operation {
 	case "media_like":
-		liked = true
+		operation = "media_like"
 	case "media_unlike":
+		operation = "media_unlike"
 	default:
 		writeErrorEnvelope(w, http.StatusNotImplemented, "unsupported", "this bridge likes and unlikes, nothing else")
 		return
@@ -47,8 +49,8 @@ func (s *Server) handleSocialAction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.app.SetLiked(r.Context(), code, liked); err != nil {
-		failSocial(w, r, req.Operation, err)
+	if err := s.app.SetLiked(r.Context(), code, operation == "media_like"); err != nil {
+		failSocial(w, r, operation, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
