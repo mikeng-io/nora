@@ -21,6 +21,7 @@ from nora.memory.domain.proactive import (
     RECHECK_UNAVAILABLE,
     DueIntention,
     ProactiveClaim,
+    Unfinished,
 )
 
 S = GRAPH_STIMULUS.c
@@ -35,9 +36,9 @@ _MATCH = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "proactive")
 #: further failure: tries at 0, 1, 3, 7 ... 511 minutes, so an outage of a night loses nothing.
 _FIRST_REST = timedelta(minutes=1)
 _ATTEMPT_LIMIT = 10
-#: A pass held back before it could speak, as while a stranger is in the room, waits and is no
-#: failure. Its claim says so in front of the pass id, so every process gives it the same rest.
-_HELD, _HELD_REST = "held:", timedelta(minutes=5)
+#: What is given back without a failure says why in front of its pass id, `held:` or `stopped:`,
+#: so every process gives it the same rest: this one, or none.
+_HELD_REST = timedelta(minutes=5)
 
 
 def _silence(unit: sa.ColumnElement, pass_id: sa.ColumnElement, reason: sa.ColumnElement):
@@ -80,13 +81,14 @@ def _waiting() -> sa.Select:
 
 
 def free_at() -> sa.ColumnElement[datetime]:
-    """When an occurrence may be tried. A restart counts no failure, so alone it asks no rest."""
+    """When an occurrence may be tried. A stop or a restart counts no failure and asks no rest,
+    since the rest of the failures before it had ended."""
     rest = sa.literal(_FIRST_REST).op("*", return_type=sa.Interval())(
         sa.func.power(2, C.attempts - 1))
     released = C.state == "released"
     return sa.case(
-        (sa.and_(released, C.pass_id.startswith(_HELD)), C.settled + _HELD_REST),
-        (sa.and_(released, C.attempts > 0), C.settled + rest),
+        (sa.and_(released, C.pass_id.startswith("held:")), C.settled + _HELD_REST),
+        (sa.and_(released, C.attempts > 0, ~C.pass_id.startswith("stopped:")), C.settled + rest),
         else_=S.eligible_at,
     )
 
@@ -160,14 +162,13 @@ class SqlProactiveClaims:
 
     async def settle(
         self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,
-        held: bool = False,
+        unfinished: Unfinished = "failed",
     ) -> str | None:
-        """Settle a pass that ended; `held` when it decided before it began that it may not
-        speak now."""
+        """Settle a pass that ended; `unfinished` is why, should it have left no reply outcome."""
         unmarked = LostRecords(lost, room, claim.due.intention) if lost else None
         async with self._engine.begin() as conn:
             results = await _settle_claims(
-                conn, now, *_claim_key(claim), count=not held, held=held, lost=unmarked,
+                conn, now, *_claim_key(claim), unfinished=unfinished, lost=unmarked,
             )
             return results[0][2] if results else None
 
@@ -182,18 +183,19 @@ def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:
 
 async def _settle_claims(
     conn: AsyncConnection, now: datetime, *where: sa.ColumnElement[bool],
-    count: bool = False, held: bool = False, lost: LostRecords | None = None,
+    unfinished: Unfinished = "stopped", lost: LostRecords | None = None,
 ) -> list[tuple[str, str, str]]:
     recorded = _reply_recorded(C.unit, C.pass_id)
-    attempts = C.attempts + sa.case((~recorded, 1), else_=0) if count else C.attempts
+    failed, mark = unfinished == "failed", f"{unfinished}:"
+    attempts = C.attempts + sa.case((~recorded, 1), else_=0) if failed else C.attempts
     updated = await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(*where).values(
         state=sa.case((recorded, "closed"), (attempts >= _ATTEMPT_LIMIT, "parked"),
                       else_="released"),
         attempts=attempts,
         settled=now,
-        pass_id=_HELD + C.pass_id if held else C.pass_id,
+        pass_id=C.pass_id if failed else sa.case((recorded, C.pass_id), else_=mark + C.pass_id),
     ).returning(C.unit, C.pass_id, C.state))
-    results = [(unit, pass_id, state) for unit, pass_id, state in updated]
+    results = [(unit, pass_id.removeprefix(mark), state) for unit, pass_id, state in updated]
     for unit, pass_id, _ in results:
         if lost:
             # Folding now would publish a whole-looking deed; recovery marks it first.

@@ -57,7 +57,8 @@ To tell "quiet" from "broken":
    their tenth failed pass, about nine hours after they were due. Until then a
    failed one rests twice as long after each try and is not a backlog. One held
    back by who is in the room is no failure: it is looked at every five minutes
-   and never parked, and the `pass_id` of its claim begins with `held:`.
+   and never parked, and the `pass_id` of its claim begins with `held:`. `stopped:` marks
+   one whose process ended in the turn; it counts nothing and is tried at once.
 
    ```bash
    curl -s http://127.0.0.1:9100/metrics \

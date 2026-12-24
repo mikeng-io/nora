@@ -12,7 +12,7 @@ from nora.domain.models import ConversationTarget
 from nora.domain.work_nudges import WorkKind, send_nudge
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.engagement.slots import ConversationSlots
-from nora.memory import DueIntention, ProactiveClaim
+from nora.memory import DueIntention, ProactiveClaim, Unfinished
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
 
@@ -26,7 +26,7 @@ class ClaimStore(Protocol):
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None: ...
     async def settle(
         self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,
-        held: bool = False,
+        unfinished: Unfinished = "failed",
     ) -> str | None: ...
 
 

@@ -4,10 +4,15 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 
 RECHECK_UNAVAILABLE = "recheck_unavailable"
 #: The item that made the intention due was withdrawn or forgotten.
 WITNESS_GONE = "witness_gone"
+
+#: Why a pass left its reminder unsettled: its turn failed, it was held back before it could
+#: speak, as while a stranger is in the room, or its process stopped. Only a failure counts.
+Unfinished = Literal["failed", "held", "stopped"]
 
 
 @dataclass(frozen=True, slots=True)

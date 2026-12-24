@@ -1,6 +1,7 @@
 """A due reminder whose turn cannot run: one that keeps failing, one its room may
 not be shown now, and one whose item is gone."""
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -18,6 +19,7 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import moving_semantic_clock
 from nora.subject.window_run import run_window
 from nora.testing.room_slots import FakeRoomSlots
+from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_condition_matcher import _health
 from tests.infra.test_condition_triggers import _PERSON_TRIGGER, _TEXT, _schedule
@@ -27,6 +29,7 @@ from tests.infra.test_proactive_pass import (
     _SEND,
     NOW,
     ScriptedRunner,
+    UncertainSender,
     _group_with_roster,
     _rested,
     _unavailable_poll,
@@ -149,6 +152,75 @@ async def test_a_reminder_held_back_is_never_parked_and_is_said_once_the_room_ma
     assert (claim["state"], claim["attempts"]) == ("closed", 1)
     assert len(runner.calls) == 2 and sender.texts == ["Generated reminder"]
     assert services.metrics.get("nora_proactive_stimulus_parked_total") == 0
+
+
+async def _nine_failures(scenario):
+    runner = _Failing()
+    poller, _, _ = setup(scenario, runner)
+    for _ in range(9):
+        await poller.look(UNIT)
+        await _rested(scenario)
+
+
+async def _cut_off(scenario, runner, **settings):
+    """Look once in a process that is stopped while its turn runs."""
+    poller, sender, _ = setup(scenario, runner, **settings)
+    look = asyncio.ensure_future(poller.look(UNIT))
+    await runner.began.wait()
+    look.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await look
+    return poller, sender
+
+
+class _Stopped(ScriptedRunner):
+    """A turn that has done its script and has not ended."""
+
+    def __init__(self, *scripts):
+        super().__init__(*scripts)
+        self.began = asyncio.Event()
+
+    async def invoke(self, **call):
+        await super().invoke(**call)
+        self.began.set()
+        await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize("ends", ["a clean stop", "a crash"])
+async def test_a_turn_cut_off_at_the_ninth_failure_counts_none_and_is_said_after_the_restart(
+    scenario, ends,
+):
+    await seed_due(scenario)
+    await _nine_failures(scenario)
+    store = SqlProactiveClaims(scenario.engine)
+    if ends == "a clean stop":
+        _, silent = await _cut_off(scenario, _Stopped(()))
+        assert silent.sent == []
+    else:
+        [due] = await store.due_intentions(NOW)
+        assert await store.claim(due, NOW) is not None
+        await store.recover(NOW + timedelta(minutes=1), timedelta(seconds=30))
+    [claim] = await claim_rows(scenario)
+    assert (claim["state"], claim["attempts"]) == ("released", 9)
+
+    poller, sender, services = setup(scenario, ScriptedRunner((_SEND,)))
+    await poller.look(UNIT)
+    await poller.look(UNIT)
+    [claim] = await claim_rows(scenario)
+    assert (claim["state"], claim["attempts"]) == ("closed", 9)
+    assert sender.texts == ["Generated reminder"]
+    assert services.metrics.get("nora_proactive_stimulus_parked_total") == 0
+
+
+@pytest.mark.parametrize("sender", [SinkSender, UncertainSender], ids=["sent", "outcome unknown"])
+async def test_a_turn_cut_off_after_it_spoke_is_never_said_again(scenario, sender):
+    await seed_due(scenario)
+    runner = _Stopped((_SEND,))
+    poller, spoken = await _cut_off(scenario, runner, sender=sender())
+    [claim] = await claim_rows(scenario)
+    assert (claim["state"], claim["attempts"], len(spoken.sent)) == ("closed", 0, 1)
+    assert claim["pass_id"] == runner.calls[0]["ctx"].tag_id
+    assert await poller.left(UNIT) is None
 
 
 async def test_a_reminder_that_could_not_be_read_has_failed_and_is_not_held_back(scenario):

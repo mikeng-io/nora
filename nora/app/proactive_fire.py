@@ -43,6 +43,7 @@ from nora.memory import (
     ProactiveClaim,
     ProactiveInput,
     ReadingRoom,
+    Unfinished,
     act_pass,
     record_pass_failure,
     record_pass_lost_tools,
@@ -184,12 +185,16 @@ class ProactiveFire:
 
     async def run(self, claim: ProactiveClaim, target: ConversationTarget | None) -> None:
         agent = self._agent
+        unfinished: Unfinished = "failed"
         if target is None:
             try:
                 unit_authority = self._authority(claim, None, "")
                 await self._acts.record_silence(unit_authority, reason="no_destination")
+            except asyncio.CancelledError:
+                unfinished = "stopped"
+                raise
             finally:
-                await self._claims.settle(claim, self._clock())
+                await self._claims.settle(claim, self._clock(), unfinished=unfinished)
             return
         bind_tag_id(claim.pass_id)
         try:
@@ -200,7 +205,6 @@ class ProactiveFire:
                 "nora.platform": target.platform, "nora.conversation_id": target.conversation_id,
             }):
                 authority = self._authority(claim, target, "")
-                held = False
                 lost = [0]  # tool records lost whose marker the pass could not store
                 try:
                     async with agent.timeout(agent.timeout_seconds):
@@ -209,21 +213,27 @@ class ProactiveFire:
                         adapter = self._room.adapters[target.platform]
                         identity = await adapter.resolve_identity()
                         ctx = await self._context(claim, target, identity.aliases)
-                        held = await self._turn(
+                        if await self._turn(
                             claim, ctx, authority, doctrine, adapter, identity, lost,
-                        )
+                        ):
+                            unfinished = "held"
                 except TimeoutError:
                     await self._acts.record_failure(authority, "timeout")
+                    raise
+                except asyncio.CancelledError:
+                    unfinished = "stopped"  # The process ended the turn, as a crash would.
                     raise
                 finally:
                     unmarked = await self._mark_lost(authority, lost[0])
                     settled = await agent.wait_for(
                         self._claims.settle(
-                            claim, self._clock(), lost=unmarked, room=authority.room, held=held,
+                            claim, self._clock(), lost=unmarked, room=authority.room,
+                            unfinished=unfinished,
                         ),
                         timeout=agent.timeout_seconds,
                     )
-                    annotate(**{"nora.outcome": "held" if held else settled or "unavailable"})
+                    outcome = "held" if unfinished == "held" else settled or "unavailable"
+                    annotate(**{"nora.outcome": outcome})
                     if settled == "parked":
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
         finally:
