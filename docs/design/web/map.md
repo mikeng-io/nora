@@ -30,7 +30,7 @@ is not drawn, and neither is what would only act on it; one quiet line names wha
 
 | layer | read from | drawn as |
 |---|---|---|
-| **people now** | the current position of each person sharing with the viewer | their picture, with the age of the position; at the edge of the map, on the side they are on, when they are out of view |
+| **people now** | the current position of each person sharing with the viewer | their picture, with the age of the position; at the edge of the map, on the side they are on, when they are out of view: there the picture alone, without words |
 | **stays** | computed stays | a place, from when to when, and who of those visible was there too |
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
 | **together** | [times together](../location/README.md#the-map-read) among those visible | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
@@ -38,9 +38,13 @@ is not drawn, and neither is what would only act on it; one quiet line names wha
 | **places** | homes and other [saved places](../location/README.md#place-resolution) | a mark for what it is. While somebody is there it is lit: their pictures stand on it as one group, and under it are its name, theirs and how long each has been there. It opens who saved it, who may see it and what happens there. Of one that a person saved it says who is there now, and nothing of the days gone by, which do not name it |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
-**It opens near.** It opens on the area the installation chose, framed on the people in it
-from near enough to see streets and buildings, inside what the page leaves free. Whoever is
-too far off for that stands at the edge until everyone is asked for.
+**It opens on most of the people.** It opens on the area the installation chose, framed on the
+people in it inside what the page leaves free. A few who are far off, a third at most, stand at
+the edge until everyone is asked for, where the rest can be seen from much nearer then. The
+ground a place covers is drawn quietly, and more so the nearer one is.
+
+**Words give way to faces.** No card covers a face or another card, and none is cut off by the
+edge. Where there is no room for one the picture stands alone, and a press on it brings its words.
 
 **One time for everything.** The map shows one moment. Moving it through a past day
 moves every person at once, and the list says the same in words; a past day can also

@@ -325,7 +325,7 @@ test("somebody whose name cannot be told has a word for it everywhere, the day b
   await nothingOf(people.theo.id, page.moment.dateOf(0));
   await positions((read) => { read.items.find((p) => p.person.id === people.theo.id)!.person.name = null; });
   await says("Somebody");
-  expect([...box.querySelectorAll(".lane b")].map((b) => b.textContent)).toEqual(["I", "S", "M"]);
+  expect([...box.querySelectorAll<HTMLElement>(".lane .av")].map((face) => face.title)).toEqual([people.you.name, "somebody", people.mei.name]);
 });
 
 test("a stay goes on by the newest position alone, and has ended once that is in it no more, in the day and at the place", async () => {
@@ -358,7 +358,7 @@ test("a day that cannot be read, or only in part, says so and is not told as an 
   await says("This day can't be read right now.");
   expect(words()).not.toContain("There is nothing to show");
   await act(async () => page.moment.showDay(-5));
-  await says("Part of this day can't be read.");
+  await says("Part of this day is not known.");
   expect(words()).toContain("Theo's office");
   await quiet(page, { place: "place-peak" });
   await says("Can't tell who was here at 12:00");

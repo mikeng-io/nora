@@ -104,8 +104,11 @@ export function Unread({ week, days }: { week: Week; days: readonly number[] }) 
   return what.length > 0 && <ReadNotice error={error && !people ? error : failed[0]?.error} what={t(what.length > 1 ? "read.map" : what[0]!)} />;
 }
 
-/** That a day came only in part. Where a read of it failed, the notice says so already. */
-const Partly = ({ week, day }: { week: Week; day: number }) => week.day(day).part === "partly" && !failedOf(week, [day]).some((f) => f.day === day) && <p className="soft dayword">{t("circle.dayPartly")}</p>;
+/** That a day came only in part. Where a read of it failed, the notice says so already; and today, where somebody's phone has no signal, it is said of them alone. */
+const Partly = ({ week, day }: { week: Week; day: number }) => {
+  const quiet = day === 0 && [...signal.use().heard.values()].some((h) => h.stale);
+  return week.day(day).part === "partly" && !quiet && !failedOf(week, [day]).some((f) => f.day === day) && <p className="soft dayword">{t("circle.dayPartly")}</p>;
+};
 
 function Everyone({ week }: { week: Week }) {
   const { day, hidden: off, live } = view.use();
