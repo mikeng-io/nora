@@ -132,7 +132,7 @@ class ManagedPresenceAccounts:
                     for identifier in account.identifiers
                     if identifier.kind == "member_id" and identifier.value in member_ids}
             standings = await self._bindings.standings_of(set(held.values()))
-            usable = [p for p, standing in standings.items() if standing.usable]
+            usable = sorted({s.person.person_id for s in standings.values() if s.usable})
             states = dict(zip(usable, await asyncio.gather(*(
                 self._registry.identity_state(external_id=person) for person in usable)),
                 strict=True))
@@ -141,7 +141,9 @@ class ManagedPresenceAccounts:
             after = await self._bindings.standings_of(usable)
             if all(person in after and after[person].person.person_id == person
                    for person in usable):
-                return {member: person for member, person in held.items()
+                owners = {member: standings[person].person.person_id
+                          for member, person in held.items() if person in standings}
+                return {member: person for member, person in owners.items()
                         if person in states and states[person].verdict is Verdict.ALLOWED}
         raise RuntimeError("managed presence identity changed during resolution")
 
