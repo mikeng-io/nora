@@ -21,6 +21,7 @@ from nora.infra.sql.graph_replay_schema import (
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
+from nora.infra.sql.schema import SOCIAL_POLL
 from nora.infra.sql.social_item_writes import SocialItemWrites
 from nora.memory.domain.wake import SourceWakeRule, WakeClosed, WakeFailed, WakeGroup
 from nora.persons import Persons
@@ -183,6 +184,35 @@ async def test_a_withheld_stimulus_neither_strands_a_window_nor_needs_a_place(wo
     assert (step.status, groups, claimed) == ("done", ((), 0), None)
     step, groups, _ = await outcome(world, ORDINARY)
     assert (step.status, groups[1]) == ("unplaced", 1)
+
+
+async def test_a_feed_check_stored_without_an_event_kind_is_no_input_and_starts_no_wake(world):
+    """Migration 0170 names only the platform of the checks an earlier version raised."""
+    await SocialItemWrites(world.engine, registration=_registration()).record_poll(
+        network="instagram", person=_PERSON, stage="probe", outcome="unchanged",
+    )
+    async with world.engine.begin() as conn:
+        check = await conn.scalar(sa.select(SOCIAL_POLL.c.graph_id))
+        await SqlGraphStimuli.append_in(conn, GraphStimulus(
+            _UNIT, "new_item", check, _AT, "social_poll", platform="instagram",
+        ))
+    step, groups, claimed = await outcome(world, ORDINARY)
+    assert (step.status, step.unclaimed_context, groups, claimed) == ("done", 0, ((), 0), None)
+    assert await rebuild(world.engine, ORDINARY) == set()
+
+    # A message and a failed act name no event kind either, and both still wake.
+    said = await say(world.engine)
+    async with world.engine.begin() as conn:
+        await SqlGraphStimuli.append_in(conn, GraphStimulus(
+            _UNIT, "failed_act", said, _AT, "nora_act_outcome", room=_ROOM,
+        ))
+    policy = replace(ORDINARY, source_rules={})
+    groups = await claim_store(world).groups(NOW, policy)
+    claim = await claim_store(world).claim(GROUP, NOW, policy)
+    assert groups == ((GROUP,), 0)
+    assert {(s.kind, s.graph_id) for s in claim.stimuli} == {
+        ("new_item", said), ("failed_act", said),
+    }
 
 
 async def test_pre_0170_story_backfilled_on_upgrade_is_suppressed_and_preserves_receipts(world):
