@@ -609,6 +609,22 @@ in two steps. Nothing runs it by itself.
    changed since is left as it is. `--undo PLAN` takes back what was written, from
    `<plan>.applied.json`.
 
+## Open matters that are one
+
+`nora memory join-matters` hangs open matters that turn out to be [one](../design/cognition/claims.md#one-matter-one-situation)
+under one of them, in the same two steps. Run it after `revise-claims`, which says which
+situations are matters. `--find PLAN` asks the reflection's model, prints counts and writes
+every group by name to `<plan>.examples.txt`; `--apply PLAN` writes the links and `--undo PLAN`
+takes them back. Nothing is merged or deleted, and nothing runs it by itself.
+
+## Notes that begin with a copied header
+
+`nora memory clean-notes` takes the header of a rendered row, such as "Do not share. Room …",
+off notes whose writer copied it. No model is asked. `--find PLAN` prints counts and writes each
+note before and after to the plan, which only its owner may read; keep it on the host. `--apply
+PLAN` writes them where they stand, and leaves one that changed since as it is. `--undo PLAN`
+puts back what was there.
+
 ## Files in Amazon S3
 
 Files go to a folder beside the record, to an S3 service reached by `endpoint` and a key, or

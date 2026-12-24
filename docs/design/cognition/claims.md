@@ -61,8 +61,11 @@ or an open intention rests on it.
 
 ### One matter, one situation
 
-What comes in about a matter that is open revises it. A second plan in a unit on the same day with
-some of the same people is refused, unless its writer says what makes it another event. Something
+What comes in about a matter that is open revises it. Reflection is shown the open matters, each by
+its name, its day, its sort and where it stands. A new one that may be the same as an open one of
+some of the same people is refused with the one to revise: a plan for the same day, or, where one of
+them has no day, one whose words are found in the other's note. Words that many open matters share
+count for nothing. Its writer may answer what sets it apart, for likeness only asks. Something
 that has a life of its own inside a matter, such as who is coming or a question about the bill, may
 be a situation that **hangs under** it: it [draws on](graph.md#rows-edges-and-two-axes) the matter,
 which is its premise, so it is weighed again when the matter changes. It keeps hanging there when it

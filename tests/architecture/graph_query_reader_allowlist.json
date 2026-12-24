@@ -4159,17 +4159,6 @@
   },
   {
     "module": "nora.memory.adapters.admission_store",
-    "symbol": "_carry_inferred_about",
-    "fingerprint": "4b9ac035c640fd6843c5",
-    "count": 1,
-    "tables": "E",
-    "purpose": "Read inferred subject edges before carrying them to successor",
-    "guard": "excused",
-    "excuse": "write-lock",
-    "proof": "Locks the exact inferred ABOUT edges copied to the newly admitted revision. This is the structural write base."
-  },
-  {
-    "module": "nora.memory.adapters.admission_store",
     "symbol": "_computed_about",
     "fingerprint": "0093e2e285c3bd93ae30",
     "replaces": "98356b8fe82e6d0b1735",
