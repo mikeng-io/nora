@@ -49,6 +49,7 @@ log = logging.getLogger("nora.app.status_api")
 _SOURCE = "system.health"
 _INSTALLATION_SCOPE = Scope(kind=ScopeKind.INSTALLATION)
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
+_PLATFORM = "platform."
 #: More than a few readings missed, and never less than an ordinary restart takes.
 _READINGS_MISSED = 4
 _SHORTEST_SILENCE_MS = 300_000
@@ -83,6 +84,15 @@ class RecordedHealth:
     parts: tuple[RecordedPart, ...]
     history: HealthHistory
 
+    async def platforms_well(self) -> frozenset[str]:
+        """The platforms whose newest reading is good and not too old. Raises when the record
+        cannot be read."""
+        parts = tuple(part for part in self.parts if part.id.startswith(_PLATFORM))
+        found = await self.history.present(
+            parts, now_ms=_ms(_now_utc()), state_only=[part.id for part in parts])
+        return frozenset(
+            part.id.removeprefix(_PLATFORM) for part in parts if found[part.id].state == "ok")
+
 
 def _silence(pace_seconds: float) -> int:
     return max(_SHORTEST_SILENCE_MS, int(pace_seconds * 1000) * _READINGS_MISSED)
@@ -92,7 +102,7 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     """The parts of this installation that are switched on and leave a record, by id."""
     on = {name for name, platform in cfg.platforms if platform.enabled}
     silence = _silence(STEADY_READING_INTERVAL_MS / 1000)
-    parts = [RecordedPart(f"platform.{name}", (HealthTrack(name),), silence, silence,
+    parts = [RecordedPart(f"{_PLATFORM}{name}", (HealthTrack(name),), silence, silence,
                           everyone="state_and_since") for name in on]
     parts.append(RecordedPart("model", (HealthTrack(MODEL, STATUS_SCOPE),), silence, silence,
                               everyone="state_and_since"))

@@ -49,6 +49,7 @@ from nora.people import (
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.persons import load_persons
 from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from nora.testing.sign_in_codes import CODE_PLATFORMS, every_platform_well
 from tests.integration.managed_ory import _docker, kratos_service
 from tests.test_doctrine_loader import write
 
@@ -239,6 +240,7 @@ async def live_world(
             codes=otp,
             opener=opener,
             account_sessions=AccountSessions(bindings, registry),
+            platforms=CODE_PLATFORMS, well=every_platform_well,
         )
         door = build_public_door(
             routes=public_routes(bindings=bindings, sessions=authority),
@@ -564,6 +566,7 @@ async def test_stopped_kratos_answers_503_and_no_secret_leaks_to_logs_metrics_or
                 codes=otp,
                 opener=opener,
                 account_sessions=AccountSessions(bindings, registry),
+                platforms=CODE_PLATFORMS, well=every_platform_well,
             )
             door = build_public_door(
                 routes=public_routes(bindings=bindings, sessions=authority),

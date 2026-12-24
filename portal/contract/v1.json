@@ -14517,7 +14517,7 @@
     "type": "object"
    },
    "sign_in.code.response": {
-    "description": "Response body for `POST /v1/sign-in/code` (always 202).",
+    "description": "Response body for `POST /v1/sign-in/code` (202, whoever holds the account).",
     "properties": {
      "challenge_id": {
       "title": "Challenge Id",
@@ -14837,12 +14837,17 @@
     "description": "The ways this installation offers, never whether anybody has set one up.",
     "properties": {
      "code_platforms": {
-      "description": "Where a sign-in code can be sent, by platform; empty when no codes are.",
+      "description": "Where a sign-in code can be sent right now, by platform; empty when none can.",
       "items": {
        "type": "string"
       },
       "title": "Code Platforms",
       "type": "array"
+     },
+     "codes_unavailable": {
+      "description": "Whether codes are sent here, but on no platform right now.",
+      "title": "Codes Unavailable",
+      "type": "boolean"
      },
      "passkey": {
       "description": "Whether a passkey signs in here.",
@@ -14860,6 +14865,7 @@
     },
     "required": [
      "code_platforms",
+     "codes_unavailable",
      "passkey",
      "providers"
     ],

@@ -45,6 +45,7 @@ from nora.testing.fakes import FakeAdapter, FakeRecordStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
+from nora.testing.sign_in_codes import CODE_PLATFORMS, every_platform_well
 from tests.test_doctrine_loader import write
 
 T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
@@ -194,7 +195,8 @@ def _sign_in(world: _World, codes: OtpService) -> tuple[CodeSignIn, FakeSessionA
     authority = FakeSessionAuthority()
     authority.admitted.add(PERSON)
     return CodeSignIn(codes=codes, opener=FakeSessionOpener(authority),
-                      account_sessions=AccountSessions(world.bindings, world.registry)), authority
+                      account_sessions=AccountSessions(world.bindings, world.registry),
+                      platforms=CODE_PLATFORMS, well=every_platform_well), authority
 
 
 async def test_a_door_without_platforms_records_and_nora_sends_a_code_that_signs_in(world):
