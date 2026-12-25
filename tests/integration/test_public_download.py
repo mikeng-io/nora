@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import docker
@@ -22,10 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CGNAT = ipaddress.IPv4Network((0x64404D00, 24))
 
 
-@pytest.fixture(scope="module")
-def downloader_image(tmp_path_factory):
-    """Both cases probe from the same image, so it is built once."""
-    context = tmp_path_factory.mktemp("downloader")
+def _downloader(context: Path) -> str:
+    context.mkdir()
     shutil.copytree(Path(yt_dlp.__file__).parent, context / "yt_dlp")
     for source in [
         ROOT / "tests/fixtures/download-egress/Dockerfile",
@@ -39,38 +38,56 @@ def downloader_image(tmp_path_factory):
             path=str(context), network_mode="host", rm=True,
             buildargs={"NORA_CI_IMAGE_PREFIX": os.environ.get("NORA_CI_IMAGE_PREFIX", "")},
         )
-        yield image
-        client.images.remove(image.id)
+        return image.id
     finally:
         client.close()
 
 
+def _gateway(context: Path, short_idle: bool) -> str:
+    source = ROOT / "deploy/http-egress"
+    if short_idle:
+        shutil.copytree(source, context)
+        main = context / "main.go"
+        original = main.read_text()
+        assert original.count("c.IdleTimeout = 5 * time.Minute") == 1
+        main.write_text(
+            original.replace("c.IdleTimeout = 5 * time.Minute", "c.IdleTimeout = time.Second")
+        )
+        source = context
+    tag = f"nora-http-egress-test:{'idle' if short_idle else 'production'}-amd64"
+    prefix = os.environ.get("NORA_CI_IMAGE_PREFIX", "")
+    subprocess.run(  # noqa: S603 -- fixed local image recipe, no publish
+        ["docker", "buildx", "build", "--load", "--platform", "linux/amd64", "--network=host",
+         "--build-arg", f"NORA_CI_IMAGE_PREFIX={prefix}", "-t", tag, str(source)],
+        check=True,
+        capture_output=True,
+    )
+    return tag
+
+
+@pytest.fixture(scope="module")
+def images(tmp_path_factory):
+    """The prober and both gateways, built at the same time and each once."""
+    root = tmp_path_factory.mktemp("images")
+    with ThreadPoolExecutor(3) as pool:
+        prober = pool.submit(_downloader, root / "downloader")
+        gateways = [pool.submit(_gateway, root / "gateway", short) for short in (False, True)]
+        built = prober.result(), [tag.result() for tag in gateways]
+    yield built
+    client = docker.from_env()
+    client.images.remove(built[0])
+    client.close()
+
+
 @pytest.mark.parametrize("short_idle", [False, True], ids=["production", "idle-1s"])
-def test_real_downloader_boundary(tmp_path, downloader_image, short_idle):
+def test_real_downloader_boundary(images, short_idle):
+    prober, gateways = images
     client = docker.from_env()
     range_networks = []
     ipv6_network = None
     container = gateway = network = private_network = None
     try:
-        prefix = os.environ.get("NORA_CI_IMAGE_PREFIX", "")
-        gateway_context = ROOT / "deploy/http-egress"
-        if short_idle:
-            gateway_context = tmp_path / "gateway"
-            shutil.copytree(ROOT / "deploy/http-egress", gateway_context)
-            source = gateway_context / "main.go"
-            original = source.read_text()
-            assert original.count("c.IdleTimeout = 5 * time.Minute") == 1
-            source.write_text(
-                original.replace("c.IdleTimeout = 5 * time.Minute", "c.IdleTimeout = time.Second")
-            )
-        subprocess.run(  # noqa: S603 -- fixed local image recipe, no publish
-            ["docker", "buildx", "build", "--load", "--platform", "linux/amd64", "--network=host",
-             "--build-arg", f"NORA_CI_IMAGE_PREFIX={prefix}",
-             "-t", "nora-http-egress-test:amd64", str(gateway_context)],
-            check=True,
-            capture_output=True,
-        )
-        gateway_image = client.images.get("nora-http-egress-test:amd64")
+        gateway_image = client.images.get(gateways[short_idle])
         assert gateway_image.attrs["Architecture"] == "amd64"
         network = client.networks.create(
             "nora-egress-" + uuid.uuid4().hex[:10],
@@ -132,7 +149,7 @@ def test_real_downloader_boundary(tmp_path, downloader_image, short_idle):
         ipv6_network.connect(gateway, ipv6_address="fd00:77::3")
         gateway.start()
         container = client.containers.create(
-            downloader_image.id,
+            prober,
             environment={"FIXTURE_SHORT_IDLE": "1" if short_idle else ""},
             network_mode=network.name,
             security_opt=["seccomp=unconfined"],

@@ -5,6 +5,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir /control && chmod 0777 /control
 COPY yt_dlp /usr/local/lib/python3.12/site-packages/yt_dlp
+# The probe's user may not write here, so without this each of its 30 starts compiles it again.
+RUN python3 -m compileall -q -j 0 /usr/local/lib/python3.12/site-packages/yt_dlp
 COPY public-download.py /repo/app/scripts/public-download.py
 COPY probe_public_download.py /repo/tests/integration/probe_public_download.py
 ENV HOME=/tmp
