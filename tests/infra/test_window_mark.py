@@ -18,7 +18,7 @@ from nora.domain.models import EditTarget, PersonRef, Touch
 from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import stay_to_json
-from nora.domain.social_stream import SocialItem
+from nora.domain.social_stream import PARTLY_READ, SocialItem
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -84,8 +84,10 @@ async def _stamp_health_recorded(engine: AsyncEngine) -> None:
         ))
 
 
+@pytest.mark.parametrize(("outcome", "reason"), [
+    ("ok", None), ("unavailable", f"{PARTLY_READ}vision")], ids=["read", "read in part"])
 async def test_window_mark_strong_cue_new_item_excludes_own_and_is_idempotent(
-    engine: AsyncEngine,
+    engine: AsyncEngine, outcome, reason,
 ) -> None:
     now = _AT + timedelta(minutes=1)
     reg = _registration(clock=lambda: now)
@@ -145,7 +147,8 @@ async def test_window_mark_strong_cue_new_item_excludes_own_and_is_idempotent(
     async with engine.begin() as conn:
         await conn.execute(sa.insert(SOCIAL_PERCEPTION).values(
             network="instagram", item_id="post-1", person=_PERSON, units=[_UNIT],
-            origin="poll", outcome="ok", calls=1, at=soc_at + timedelta(seconds=5),
+            origin="poll", outcome=outcome, reason=reason, calls=1,
+            at=soc_at + timedelta(seconds=5),
             recorded_at=soc_at + timedelta(seconds=5),
         ))
 

@@ -297,7 +297,9 @@ async def test_a_store_that_is_away_is_asked_for_one_picture_a_round(engine, lla
     blobs = _Failing({})
     blobs.error = ConnectionError()
     await _worker(engine, url, blobs).run_once()
-    assert (len(await _media_index_rows(engine)), blobs.asked) == (2, 1)
+    assert blobs.asked == 1
+    assert [row["embed_attempts"] for row in await _media_index_rows(engine)] == [1, 1], (
+        "the one not asked for waits its turn too, behind the text")
 
 
 async def test_a_picture_whose_stored_bytes_are_damaged_is_given_up(engine, llama):

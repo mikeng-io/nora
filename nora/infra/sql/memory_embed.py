@@ -96,8 +96,6 @@ class MemoryEmbedWorker:
         tried = 0
         self._store_away = False
         for item in picked:
-            if self._store_away and item.embed_input == "bytes":
-                continue  # Each would wait for the store in turn, and the text behind them all.
             outcome = await self._one(item)
             if outcome is None:
                 continue
@@ -150,8 +148,9 @@ class MemoryEmbedWorker:
             return "rejected"
         except _StoreAwayError as exc:
             # It says nothing of this picture, so it never counts.
+            if not self._store_away:
+                log.warning("memory embed: the media store is away (%s)", exc)
             self._store_away = True
-            log.warning("memory embed: the media store is away (%s)", exc)
             await self._failed(item, f"unavailable:media store ({exc})", counts=False)
             return "error"
         except Exception as exc:  # noqa: BLE001 — recorded on that row, never re-raised
@@ -168,10 +167,12 @@ class MemoryEmbedWorker:
         if found is None:
             raise EmbedderUnavailableError("media item unavailable")
         sha256, media_type = found
+        if self._store_away:  # Each would wait for it in turn, and the text behind them all.
+            raise _StoreAwayError("not asked again")
         try:
             data = await self._blobs.get(key=sha256)
-        except (InvalidTag, ValueError):
-            raise  # The bytes came and are damaged, which no later try changes.
+        except (InvalidTag, ValueError, EmbedderUnavailableError):
+            raise  # Damaged bytes, which no later try changes, or a store that names its outage.
         except Exception as exc:
             raise _StoreAwayError(type(exc).__name__) from exc
         if data is None:
