@@ -14,6 +14,7 @@ from nora.domain.lineage import (
     MESSAGE,
     PLAY,
     PORTAL,
+    PRESENCE,
     UNRESOLVED,
     Lineage,
     LineageEntry,
@@ -26,7 +27,12 @@ from nora.domain.lineage import (
 )
 from nora.domain.managed import AccessUnreadError, room_scope_id
 from nora.domain.management import Scope, ScopeKind
-from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
+from nora.memory.domain.retrieval import (
+    ReaderAuthority,
+    ReadingRoom,
+    RetrievalScope,
+    RetrievalUnavailableError,
+)
 
 
 def _rooms(room: RoomFacts) -> frozenset[str]:
@@ -112,6 +118,34 @@ class RetrievalAccess:
             replace(r, persons=snapshot.members[scope.id])
             for r, scope in zip(shared, scopes, strict=True)), snapshot.unknown
 
+    def _audience(self, target: RenderRoom, concerns: frozenset[str]) -> frozenset[str]:
+        people = concerns
+        if target.room is not None:
+            people |= target.room.in_room
+        if target.live is not None:
+            people |= target.live.person_ids
+        audience = frozenset(target.canonical(person) for person in people)
+        if self.access.is_file_backend:
+            return audience | frozenset(
+                alias for person in audience for alias in self.access.former_ids_for(person)
+            )
+        return audience | frozenset(
+            alias for alias in target.aliases if target.canonical(alias) in audience
+        )
+
+    def reuse(
+        self, held: ReaderAuthority, room: ReadingRoom, concerns: frozenset[str],
+        as_of: datetime | None,
+    ) -> tuple[RenderRoom, RetrievalScope, frozenset[str]]:
+        """`authority` from the answer `held`, its audience rebuilt for these `concerns`. One
+        made for another room or instant is refused."""
+        if held.reading != room or held.scope.as_of != as_of:
+            raise RetrievalUnavailableError("reading_authority_mismatch")
+        scope = held.scope
+        if not scope.whole_unit:
+            scope = replace(scope, audience=self._audience(held.target, concerns))
+        return held.target, scope, held.dm_rooms
+
     async def authority(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
     ) -> tuple[RenderRoom, RetrievalScope, frozenset[str]]:
@@ -157,19 +191,6 @@ class RetrievalAccess:
                     for r in rendered.rooms]))
                 # The room it was asked for, and no other person's: a portal room is direct.
                 rooms, dm_rooms = (*rooms, here), dm_rooms | _rooms(here)
-            live = rendered.live
-            people = concerns | here.in_room
-            if live is not None:
-                people |= live.person_ids
-            audience = frozenset(rendered.canonical(person) for person in people)
-            if self.access.is_file_backend:
-                audience |= frozenset(
-                    alias for person in audience for alias in self.access.former_ids_for(person)
-                )
-            else:
-                audience |= frozenset(
-                    alias for alias in rendered.aliases if rendered.canonical(alias) in audience
-                )
             key = room_key(here.platform, here.primary_id or room.conversation_id)
             room_keys = {
                 alias: room_key(r.platform, r.primary_id)
@@ -180,7 +201,8 @@ class RetrievalAccess:
                 if entry_permits(message(alias), rendered, origin=None)
             )
             scope = RetrievalScope(
-                here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
+                here.unit, key, key in dm_rooms, self._audience(rendered, concerns), frozenset(),
+                as_of, room_keys,
                 search_rooms=search_rooms,
                 search_dm_rooms=dm_rooms, document_rooms=self._document_rooms((here,)),
                 unsettled=self._lineage.unsettled(here.unit),
@@ -286,7 +308,7 @@ def _permits(
             target.room is None or target.room.persons != participants or len(participants) != 1
         ):
             return False
-    if source != "claim" or origin not in dm_rooms:
+    if source not in ("claim", "edge"):
         return all(
             section_permits(entries, target, origin=origin) for _, entries in lineage.sections
         )
@@ -295,12 +317,21 @@ def _permits(
 
     def crosses(source_room: str | None) -> bool:
         """The web app shows what came from a direct room to that room's holder alone."""
-        return here is None or here.platform != PORTAL or any(
-            room.persons == here.persons for room in target.resolve(source_room))
+        return here is None or here.platform != PORTAL or (bool(here.persons) and any(
+            room.persons == here.persons for room in target.resolve(source_room)))
+
+    def own_presence(entry: LineageEntry) -> bool:
+        """The web app shows its holder a claim, and its links, resting on where they were."""
+        return (entry.kind == PRESENCE and entry.subject is not None and here is not None
+                and here.platform == PORTAL
+                and (origin not in dm_rooms or here.is_room(origin) or crosses(origin))
+                and here.persons == frozenset({target.canonical(entry.subject)}))
 
     def claim_entry_permits(entry: LineageEntry) -> bool:
-        if (entry.origin in dm_rooms and entry.kind in (MESSAGE, UNRESOLVED)
-                and crosses(entry.origin)):
+        if own_presence(entry):
+            return True
+        if (source == "claim" and origin in dm_rooms and entry.origin in dm_rooms
+                and entry.kind in (MESSAGE, UNRESOLVED) and crosses(entry.origin)):
             # A claim may be read across a DM boundary while its evidence stays in the DM.
             return entry_permits(replace(entry, origin=reading_room), target, origin=reading_room)
         return entry_permits(entry, target, origin=origin)

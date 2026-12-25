@@ -14,7 +14,7 @@ workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required
 |---|---|---|---|
 | **CI** automatic baseline | every PR and master push | on a PR, static checks and component jobs by changed path; on a master push, every job except `graph-reader-pins` and `codeql-python`; both with the fast backend baseline below | its component is not selected |
 | **Affected** | a non-draft PR, on open, push, reopen or ready | the tests the PR's diff affects, sharded; ALL when a dependency record the change needs is missing or selection fails | draft or release PR |
-| **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch on `master` only | every backend test, sharded; it publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only |
+| **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch on `master` only | every backend test, sharded; it publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only; a push that a newer one includes, while another full run is at work |
 | **CI** dispatch, `default` | manual, at any branch or ref | every backend test, plus browser and Ory journeys with longer timeouts | — |
 | **CI** dispatch, `named` | manual, with up to 50 failed test IDs | only the named failures, validated against hosted failures, optionally repeated | — |
 
@@ -93,8 +93,8 @@ A miss is possible: a name built at run time is not followed, nor is a changed c
 test that names neither it nor a function that makes it. A method or property added to a class
 selects only the tests that import that class: one that forbids it on an object a store made is
 not selected. Complete runs every test after the merge and catches it. A red Complete run
-of a push reports each failed test as selected or `ESCAPED`: whether the merged change, with
-the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
+of a push reports each failed test as selected or `ESCAPED`: whether the change since the last
+push that had its own full run, with the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
 random, can show as `ESCAPED`: check the runs before it counts against the selection.
 
 A component job runs on a pull request for its own folder and for what its build or tests read

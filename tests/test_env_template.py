@@ -480,8 +480,11 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
         for service, svc in delivered.get("services", {}).items()
     }
 
+    # The wrapper adds the public door from a part of its own.
+    services = {**compose["x-nora-portal"]["services"], **compose["services"]}
+
     def passed(service):
-        return {e.split("=", 1)[0] for e in compose["services"][service]["environment"]}
+        return {e.split("=", 1)[0] for e in services[service]["environment"]}
 
     # Who reads each secret. Default: nora. The presence collector reads only
     # the Life360 login; geocoding (Google or HK-gov) runs in nora
@@ -491,6 +494,9 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
             "client_credential_env", "username_env", "password_env", "auth_token_env",
         ):
             return ("presence",)
+        # The door is Telegram's client itself; Nora never asks who signed in there.
+        if key.startswith("identity.managed.telegram_client_"):
+            return ("public-door",)
         return ("nora",)
 
     # Read only by `nora work-door`, which holds Telegram's bridge itself. Compose never runs it.

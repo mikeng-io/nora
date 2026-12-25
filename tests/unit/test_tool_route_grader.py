@@ -744,12 +744,14 @@ def test_args_last_grades_a_call_recorded_with_empty_arguments():
 def test_capture_reads_the_local_day_and_the_graph_status_from_the_rendered_request():
     from datetime import datetime
     from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
 
     from evals.backbone import _circle_execution_problem, _shown_now, date_shown
+    from nora.agent.clock import state_time
     from nora.language.context_render import render_graph_result
     from nora.subject.circle import CircleOverlay
 
-    stated = "2026-09-26T00:05+08:00 (Asia/Hong_Kong)"
+    stated = state_time(datetime(2026, 9, 26, 0, 5, tzinfo=ZoneInfo("Asia/Hong_Kong")))
     text = f"<clock>\n{stated}\n</clock>"
     span = SimpleNamespace(start_time=1, events=[], attributes={
         "gen_ai.operation.name": "chat", "messages": json.dumps([{"text": text}]),

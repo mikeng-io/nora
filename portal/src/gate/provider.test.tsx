@@ -122,6 +122,29 @@ test("the answer is out of the address before anything is fetched or drawn, is s
   expect([asked.some((a) => a.from.includes("SECRET")), history.length, sessionStorage.getItem(KEPT), everywhere().match(/SECRET|CEREMONY/), document.querySelector("meta[name=referrer]")!.getAttribute("content")]).toEqual([false, before, null, null, "same-origin"]);
 });
 
+test("Telegram is a way like Discord: its button leaves for it, and what it brought back is sent as its answer", async () => {
+  replies["/v1/sign-in/ways"] = { body: { code_platforms: ["signal"], passkey: false, providers: ["discord", "telegram"] } };
+  replies["/v1/sign-in/provider"] = { body: { ceremony: "CEREMONY", url: "https://telegram.example/auth?x=1" } };
+  await load("/sign-in?next=%2Fsettings");
+  const { leaving } = await import("./Provider"), to = vi.spyOn(leaving, "to").mockImplementation(() => {});
+  await sees(() => expect([button("Continue with Telegram"), button("Continue with Discord")].includes(undefined)).toBe(false));
+  await press("Continue with Telegram");
+  await sees(() => expect(to.mock.calls).toEqual([["https://telegram.example/auth?x=1"]]));
+  expect([asked.find((a) => a.path.endsWith("/provider"))!.body, JSON.parse(sessionStorage.getItem(KEPT)!)]).toEqual([{ provider: "telegram" }, { ...BEGUN, provider: "telegram" }]);
+});
+
+test.each([
+  [ANSWER, { status: 401, body: { error: "x" } }, "Signing in with Telegram did not work. Begin again, or choose another way."],
+  [`${BACK}?error=access_denied&state=s`, undefined, "You did not go on with Telegram."],
+  [`${BACK}?error=server_error&state=s`, undefined, "Telegram could not do it this time. Begin again, or choose another way."],
+])("what became of it is said of Telegram, not of Discord (%s)", async (address, reply, words) => {
+  begun({ provider: "telegram" });
+  if (reply) replies["/v1/sign-in/provider-session"] = reply;
+  await load(address);
+  await sees(() => expect(said()).toBe(words));
+  expect(sessions().map((a) => (a.body as { provider: string }).provider)).toEqual(reply ? ["telegram"] : []);
+});
+
 test.each([
   ["nothing was kept", ANSWER, false, "That sign-in was not finished, or it is over. Begin again."],
   ["they did not go on", `${BACK}?error=access_denied&error_description=SECRETWORDS&state=s`, true, "You did not go on with Discord."],

@@ -62,6 +62,7 @@ from nora.memory.domain.admission_proposals import (
     RoomReference,
     RowFacts,
     SourceReference,
+    keep_condition,
 )
 from nora.memory.domain.asked_change import (
     as_said_there,
@@ -347,8 +348,9 @@ class AdmissionService:
                 row = rows.get(key)
                 if (key in readable and row is not None and row.unit == context.unit
                         and row.kind == "entity" and row.state == "admitted"
-                        and row.pointer_kind == "identity" and row.pointer_ref):
-                    identities[ref] = await self._identity.identity(row.pointer_ref)
+                        and row.pointer_kind in ("identity", "nora") and row.pointer_ref):
+                    identities[ref] = ("nora" if row.pointer_kind == "nora" else
+                                       await self._identity.identity(row.pointer_ref))
             busy: dict[str, bool] = {}
             place, base = context, None
             if from_elsewhere(rows.get(changed_row(proposal)), context):
@@ -485,6 +487,8 @@ class AdmissionService:
         self, proposal: Proposal, context: PassContext, shown: set[str],
         rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
     ) -> Admitted | Refusal:
+        if isinstance(proposal, Revise) and (base := rows.get(proposal.base)) is not None:
+            proposal = keep_condition(proposal, base)
         data = fields(proposal)
         if isinstance(data, CreateIntention):
             for field in ("condition", "drop_when"):

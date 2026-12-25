@@ -22,6 +22,7 @@ from nora.domain.api import (
 from nora.domain.authentication import PersonSession
 from nora.domain.managed import OutcomeStatus
 from nora.domain.managed_ports import BindingStore
+from nora.people.app.account_session import opened_at_telegram
 from nora.people.app.authentication import list_own_sessions
 from nora.people.domain.sessions import Issuer, SessionAuthority
 from nora.web.v1 import CollectionRoute
@@ -53,16 +54,19 @@ class SessionItem(BaseModel):
     current: bool
 
 
-def _project_sessions(
+async def _project_sessions(
     sessions: tuple[PersonSession, ...],
     caller: Caller,
+    bindings: BindingStore,
 ) -> tuple[SessionItem, ...]:
     items = [
         SessionItem(
             id=item.session_id,
             opened_at=item.authenticated_at,
             expires_at=item.expires_at,
-            method=_project_method(item.methods),
+            # Kratos opens a session for a platform's word as it does for a code.
+            method="other" if await opened_at_telegram(bindings, item.session_id)
+            else _project_method(item.methods),
             current=(
                 caller.session_id is not None and item.session_id == caller.session_id
             ),
@@ -102,7 +106,7 @@ def sessions_route(
                 failed_sources=(_SESSIONS_SOURCE,),
                 complete=False,
             )
-        items = _project_sessions(found, request.caller)
+        items = await _project_sessions(found, request.caller, bindings)
         return Read(
             outcome=ReadOutcome.OK,
             payload=Page(items=items, order="opened_at,id", next_cursor=None, complete=True),
@@ -126,7 +130,7 @@ def sessions_route(
                 failed_sources=(_SESSIONS_SOURCE,),
                 complete=False,
             )
-        items = _project_sessions(found, request.caller)
+        items = await _project_sessions(found, request.caller, bindings)
         matched = next((item for item in items if item.id == request.item_id), None)
         if matched is None:
             return Read(

@@ -119,6 +119,8 @@ def test_workflow_join_and_trust_boundary():
     for key in ("github.workflow", "github.event_name", "github.sha"):
         assert key in ci["concurrency"]["group"]
     assert jobs["checks"]["if"] == "${{ always() && inputs.level != 'named' }}"
+    # `always()` outlives a cancel, so a replaced run would keep every job it had waiting.
+    assert all(jobs[name]["if"].startswith("${{ !cancelled() && ") for name in ci_plan.JOBS)
     assert set(jobs["checks"]["needs"]) == {
         "classify", *ci_plan.JOBS}
     assert jobs["checks"]["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify automatic"
@@ -710,22 +712,20 @@ def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch, s
                                     durations=lambda repo: RECORDED),
     )
     assert not reused and replanned["shards"] == []
-@pytest.mark.parametrize(("timeline", "prior", "judged", "result"), [
+@pytest.mark.parametrize(("snapshot", "prior", "judged", "result"), [
     ("success success success", "failure", "tip", "executed success"),
     ("success success skipped", "failure", "parent", "executed failure"),
     ("success success skipped", "success", "parent", "executed success"),
-    ("in_progress success in_progress/success success success", "success",
-     "tip", "executed success"),
+    ("in_progress success in_progress", "success", "tip", "executed pending"),
     ("in_progress in_progress queued", "success", "tip", "undecided pending"),
     ("in_progress failure skipped", "success", "tip", "failure failure"),
-    ("in_progress cancelled skipped", "success", "tip", "failure failure"),
+    ("in_progress cancelled skipped", "success", "tip", "undecided pending"),
     ("cancelled queued cancelled", "success", "tip", "failure failure"),
-    ("missing", "success", "tip", "undecided pending"),
+    ("missing", "success", "tip", "undecided failure"),
     ("success success skipped", "failure", "parent", "executed failure"),
     ("failure success success", "success", "tip", "executed failure"),
     ("in_progress success queued", "success", "tip", "undecided pending"),
-    ("in_progress success skipped/success success skipped", "success",
-     "parent", "executed success"),
+    ("in_progress success skipped", "success", "tip", "undecided pending"),
     ("unreadable", "success", "tip", "error unavailable"),
 ], ids=[
     "tip-green", "docs-over-red", "docs-over-green", "executed-waits", "classify-running",
@@ -733,24 +733,18 @@ def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch, s
     "tip-red", "plan-queued", "skip-awaits-run-success", "api-error",
 ])
 def test_release_verdict_follows_complete_push_evidence(
-    tmp_path, monkeypatch, capsys, request, timeline, prior, judged, result,
+    tmp_path, monkeypatch, capsys, request, snapshot, prior, judged, result,
 ):
     event = _release_repo(tmp_path, {"docs/note.md": "# Docs"})["pull_request"]
     parent, topic = event["base"]["sha"], event["head"]["sha"]
     tip = topic if request.node.callspec.id != "first-parent" else ci_plan._git(
         tmp_path, "commit-tree", f"{topic}^{{tree}}", "-p", parent, "-p", topic, "-m", "merge",
     ).strip()
-    snapshots, (state, verdict) = timeline.split("/"), result.split()
-    waits = []
+    state, verdict = result.split()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
     monkeypatch.setattr("sys.argv", ["ci_plan", "release-verdict", tip])
-    def sleep(seconds):
-        waits.append(seconds)
-        if len(waits) >= len(snapshots):
-            ci_plan.signal.raise_signal(ci_plan.signal.SIGALRM)
     def gh(_repo, _command, endpoint):
-        snapshot = snapshots[len(waits)]
         if snapshot == "unreadable":
             raise RuntimeError("GitHub API denied access")
         path = endpoint.removeprefix(f"repos/{REPO}/actions/")
@@ -776,9 +770,7 @@ def test_release_verdict_follows_complete_push_evidence(
                           conclusion=outcome if status == "completed" else None)
         return json.dumps({"workflow_runs": [] if outcome == "missing" else [run]})
     monkeypatch.setattr(ci_plan.testmon_record, "_gh", gh)
-    monkeypatch.setattr(ci_plan.time, "sleep", sleep)
-    assert ci_plan.main() == (0 if verdict == "success" else 1)
-    assert waits == [60] * (len(snapshots) - 1 + (verdict == "pending"))
+    assert ci_plan.main() == {"success": 0, "pending": ci_plan.ci_turn.LATER}.get(verdict, 1)
     output = capsys.readouterr()
     if verdict == "unavailable":
         assert f"on {tip} unavailable: GitHub API denied access" in output.err
@@ -786,6 +778,3 @@ def test_release_verdict_follows_complete_push_evidence(
     line = output.out.splitlines()[-1]
     sha, ids = (parent, "11 Complete=12") if judged == "parent" else (tip, "21 Complete=")
     assert f"on {sha}: CI={ids}" in line and line.endswith(f"state={state} verdict={verdict}")
-    assert ("25-minute wait bound reached" in output.err) == (verdict == "pending")
-    if len(snapshots) == 2:
-        assert ("executed" if judged == "tip" else "undecided") + " verdict=pending" in output.out

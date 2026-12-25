@@ -14,13 +14,36 @@ from nora.domain.authentication import (
     ProviderIdentity,
     SessionCodes,
 )
+from nora.domain.identity import Identifier
 from nora.domain.managed import Outcome
 
-#: Only a platform whose sign-in names an account by the identifier a binding holds. Telegram's
-#: names it by a `sub` that is not its user id, and Kratos v26.2.0 reads nothing else.
-Provider = Literal["discord"]
+#: Only a platform whose sign-in names an account by the identifier a binding holds.
+Provider = Literal["discord", "telegram"]
+#: Those at which Kratos signs people in. Telegram's `sub` is not its user id, and Kratos v26.2.0
+#: reads nothing else, so Nora asks Telegram herself.
 PROVIDER_METHODS: Mapping[str, AuthenticationMethod] = MappingProxyType(
     {"discord": "discord_oauth"})
+
+#: The one page of the portal that every platform sends a browser back to. The path is Kratos's own.
+CALLBACK_PATH = "/self-service/methods/oidc/callback"
+
+
+class AccountProvider(Protocol):
+    """A platform whose own sign-in tells Nora which account somebody holds."""
+
+    #: Whom the platform's word is from, as a session's record names it.
+    issuer: str
+
+    def page(self, *, state: str, nonce: str, challenge: str) -> str:
+        """The platform's page to send a browser to; it comes back to the portal alone."""
+        ...
+
+    async def account(
+        self, *, code: str, verifier: str, nonce: str,
+    ) -> tuple[Outcome, Identifier | None]:
+        """Whose account `code` is for. Denied for an answer that does not fit, unavailable where
+        the platform or its keys do not answer."""
+        ...
 
 
 class ProviderAuthority(Protocol):

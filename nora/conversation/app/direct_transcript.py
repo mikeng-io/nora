@@ -45,7 +45,13 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.asked_about import AboutKind, AboutNames, read_about
+from nora.domain.asked_about import (
+    AboutKind,
+    AboutNames,
+    AboutNamesPartlyReadError,
+    AboutReference,
+    read_about,
+)
 from nora.domain.cards import Card, card_lines, card_texts, read_card
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
@@ -330,17 +336,22 @@ class DirectTranscriptReads:
                 and (ref := read_about(h.row.raw_json)) is not None}
         if not refs:
             return {}, True
-        names = None
+        names: Mapping[AboutReference, str] = {}
+        read = False
         if self._about_names is not None:
             try:
                 # In half the page's time, so that a slow one leaves the lines standing.
                 async with asyncio.timeout(self._read_timeout / 2):
                     names = await self._about_names(viewer, frozenset(refs.values()))
+                read = True
+            except AboutNamesPartlyReadError as exc:
+                names = exc.found
+                log.warning("%s partly read: error=%s", _ABOUT, type(exc.__cause__).__name__)
             except Exception as exc:  # noqa: BLE001 — the lines stand; never log what was asked
                 log.warning("%s read failed: error=%s", _ABOUT, type(exc).__name__)
-        shown = {row_id: ShownAbout(ref.kind, ref.id, (names or {}).get(ref))
+        shown = {row_id: ShownAbout(ref.kind, ref.id, names.get(ref))
                  for row_id, ref in refs.items()}
-        return shown, names is not None
+        return shown, read
 
     async def _answers(
         self, owners: frozenset[str], hits: list[RecordHit],

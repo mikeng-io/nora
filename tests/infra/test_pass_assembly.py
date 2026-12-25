@@ -60,9 +60,9 @@ class CountedRetrieval(SqlRetrieval):
         super().__init__(scenario.engine, access, lineage, None)
         self.reads = []
 
-    def open_retrieval(self, room, concerns, as_of, bounds, now):
+    def open_retrieval(self, room, concerns, as_of, bounds, now, *, held=None):
         self.reads.append((room, concerns, as_of, bounds, now))
-        return super().open_retrieval(room, concerns, as_of, bounds, now)
+        return super().open_retrieval(room, concerns, as_of, bounds, now, held=held)
 
 
 def _assembler(scenario: Scenario) -> PassAssembler:
@@ -647,6 +647,22 @@ async def test_one_persons_many_facts_leave_places_for_another(scenario):
     blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
     assert "others-only-fact" in "".join(blocks.find("profiles").itertext())
     assert blocks.find("profiles").get("cause") == "claims_rows"
+
+
+async def test_an_old_fact_keeps_its_place_before_newer_habits(scenario):
+    data = await _called(scenario)
+    for subject, part, count in (("person-here", "trait", 40), ("nora-pointer", "trait", 40),
+                                 ("person-here", "fact", 20)):
+        for index in range(count):
+            key = f"{subject}-{part}-{index}."
+            await scenario.claim(key, part=part, exposure="external",
+                                 asserted_at=AT + timedelta(seconds=index))
+            await write_edge(scenario, key, subject, "about")
+    blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
+    shown = "".join(blocks.find("profiles").itertext())
+    # Of forty places each subject's twenty newest facts come before its eleventh habit.
+    assert "person-here-fact-0." in shown
+    assert "person-here-trait-39." in shown and "nora-pointer-trait-39." in shown
 
 
 async def test_lessons_and_learned_skills_take_no_place_from_each_other(scenario):
