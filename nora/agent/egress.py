@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache
 
 from ..doctrine.loader import Doctrine
@@ -197,6 +197,12 @@ def mask_coordinates(text: str) -> str:
             canonical = pattern.sub(LOCATION_WITHHELD, canonical)
         return canonical
     return text
+
+
+def released(text: str, screen: Callable[[str], str | None]) -> str | None:
+    """`text` with its coordinates masked, or None where `screen` stops what is left."""
+    masked = mask_coordinates(text)
+    return None if screen(masked) else masked
 
 
 def text_fragments(value: object) -> Iterator[str]:

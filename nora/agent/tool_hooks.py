@@ -362,7 +362,10 @@ class ReplyGuard(HookProvider):
 
     @property
     def answer_still_owed(self) -> bool:
-        return not (self._deliverer and self._deliverer.delivered) or self.reply_still_owed
+        """An answer that may have arrived is not owed: a second one could stand beside it."""
+        sent = self._deliverer and (self._deliverer.delivered or getattr(
+            self._deliverer, "may_have_answered", False))
+        return not sent or self.reply_still_owed
 
     @property
     def _unsent(self) -> Any:

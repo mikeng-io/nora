@@ -18,6 +18,7 @@ from aiohttp.test_utils import TestServer
 from nora.obs.metrics import Metrics
 from nora.platform import registry as reg
 from nora.platform.registry import AdapterRegistry
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 TOKEN = "test-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
 CREDENTIALS = dict.fromkeys(("signal", "discord", "whatsapp"), TOKEN)

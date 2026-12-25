@@ -51,7 +51,8 @@ File shape (the frozen `nora-bridge-wire` contract):
   admitted room; `{}` for every other platform.
 - `revision` — content hash bounded to `[0, 2^53-1]` (JS-exact integers).
 - `access_unknown` — only on a list the publisher withheld: `settings_unloaded`,
-  `grants_unreadable` or `account_mismatch`. It grants nothing, and it is not a denial: a bridge counts what
+  `grants_unreadable`, `account_mismatch` or `server_unread` (a server allowed as a whole whose
+  rooms its bridge has not told since the publisher started). It grants nothing, and it is not a denial: a bridge counts what
   it drops (`nora_bridge_access_unknown_drops_total`), and Telegram's holds it.
 - `enabled:false` artifacts still carry the contract's deny shape; consumers
   treat the file as authoritative either way.

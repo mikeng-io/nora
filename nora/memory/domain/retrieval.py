@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal, Protocol
 
-from nora.domain.lineage import LiveRoom
+from nora.domain.lineage import LiveRoom, RenderRoom
 from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES, SEARCHABLE_SOURCES
@@ -69,6 +69,19 @@ class RetrievalScope:
 
 
 @dataclass(frozen=True, slots=True)
+class ReaderAuthority:
+    """What the reader of one search may see, determined inside that search's request snapshot.
+    It is passed as an argument and never kept past the search."""
+
+    reading: ReadingRoom
+    target: RenderRoom
+    scope: RetrievalScope
+    dm_rooms: frozenset[str]
+    #: Which snapshot it was determined in: only ever compared by identity.
+    snapshot: object = field(repr=False, compare=False)
+
+
+@dataclass(frozen=True, slots=True)
 class RetrievalBounds:
     depth: int
     fan_out: int
@@ -84,6 +97,17 @@ class RetrievalBounds:
             raise ValueError("invalid graph time window")
         if self.ceiling is not None and self.ceiling.tzinfo is None:
             raise ValueError("invalid graph ceiling")
+
+
+ClaimShare = Literal["profiles", "situations", "lessons", "skills"]
+#: Each block's claims and their part of the row bound: no block's claims take another's places.
+#: Together they stay within the two bounds of rows one load opens.
+CLAIM_SHARES: Mapping[ClaimShare, tuple[tuple[ClaimPart, ...], float]] = {
+    "profiles": (("fact", "trait", "guess"), 1),
+    "situations": (("situation",), 0.5),
+    "lessons": (("lesson",), 0.25),
+    "skills": (("skill",), 0.25),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +231,14 @@ class RetrievalResult:
     coverage: Literal["complete", "partial"] | None = None
     raw_fallback: bool = False
     claims: RetrievalResult | None = None
+    #: The claim shares that held more than their places.
+    cut: frozenset[ClaimShare] = frozenset()
+
+    def of_share(self, share: ClaimShare) -> RetrievalResult:
+        """This claim read as the block showing `share` reports it."""
+        if share not in self.cut or self.status == "unavailable":
+            return self
+        return replace(self, status="partial", cause=self.cause or "claims_rows")
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +246,7 @@ class Candidates:
     ids: tuple[str, ...] = ()
     outside_window: bool = False
     cause: str | None = None
+    cut: frozenset[ClaimShare] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,5 +306,5 @@ class ScopedGraph(Protocol):
 class RetrievalReader(Protocol):
     def open_retrieval(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
-        bounds: RetrievalBounds, now: datetime,
+        bounds: RetrievalBounds, now: datetime, *, held: ReaderAuthority | None = None,
     ) -> AbstractAsyncContextManager[ScopedGraph]: ...

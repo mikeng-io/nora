@@ -139,6 +139,14 @@ class FakeStatementReads:
             found = found[place + 1:]
         return tuple(found[:limit])
 
+    async def _asked_by(self, operation_id: str) -> tuple[Identity | None, str]:
+        record = await self._bindings.operation(operation_id)
+        if record is None or record.actor is None:
+            return None, ""
+        by = await self._bindings.canonical_person(record.actor) or record.actor
+        person = await self._bindings.person(by)
+        return Identity(by), person.display_name if person is not None else ""
+
     async def changes_of(
         self, asked: SubjectsAsked, *, before: datetime | None, skip: int, limit: int,
     ) -> tuple[StatementChange, ...]:
@@ -152,7 +160,8 @@ class FakeStatementReads:
 
         stood: set[Statement] = set()
         found: list[StatementChange] = []
-        for at, released, added in self._statements.log:
+        for at, released, added, operation_id in self._statements.log:
+            by, by_name = await self._asked_by(operation_id)
             was = await now_is(stood)
             stood = (stood - released) | added
             now = await now_is(stood)
@@ -161,7 +170,8 @@ class FakeStatementReads:
                         asked.person is None or statement.subject == asked.person):
                     held = await self._held(statement)
                     found.append(StatementChange(
-                        held.holder, held.name, statement, statement in now, at))
+                        held.holder, held.name, statement, statement in now, at,
+                        by, by_name, operation_id))
         found.sort(key=lambda c: (statement_row(c.statement), c.given))
         found.sort(key=lambda c: c.at, reverse=True)
         kept = [c for c in found if before is None or c.at <= before]

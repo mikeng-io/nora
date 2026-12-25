@@ -13,8 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from nora.web.v1.services import issue_service_credential
-
 # The server of the release, with the extension Nora's schema needs.
 SERVER = (Path(__file__).resolve().parents[1] / "postgres/image").read_text().strip()
 AUTHORITIES = "/etc/ssl/certs/ca-certificates.crt"
@@ -690,7 +688,7 @@ user_id = "5000000101"
 """, "secret.toml": f"""[credentials]
 MEDIA_ENCRYPTION_KEY = "{MEDIA_KEY}"
 NORA_BRIDGE_TOKEN = "made-up"
-TELEGRAM_BRIDGE_CREDENTIAL = "{issue_service_credential()[0]}"
+TELEGRAM_BRIDGE_CREDENTIAL = "nora_service_{'a' * 43}"
 TELEGRAM_BOT_TOKEN = "7000000001:made-up"
 TELEGRAM_WEBHOOK_SECRET = "made-up-secret"
 NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"

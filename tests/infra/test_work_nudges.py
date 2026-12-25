@@ -34,7 +34,7 @@ from tests.infra.test_wake_claims import GROUP, POLICY, claim_store, stimulus
 
 ROOM_KEY = "signal:room-1"
 CHALLENGE = uuid.UUID(int=7)
-NOON = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+NOON = datetime(2098, 1, 1, 12, 0, tzinfo=UTC)
 
 
 class _Sent:

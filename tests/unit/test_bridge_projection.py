@@ -842,11 +842,11 @@ async def test_guild_scope_expands_through_live_directory(
         await runner.cleanup()
 
 
-async def test_guild_policy_denies_scope_when_directory_never_available(
+async def test_a_whole_server_that_was_never_read_is_unknown_not_empty(
     example_config_path: Path,
 ):
-    """First-boot with no reachable directory: the guild expands to nothing —
-    unknown scope denied, honest stale, file still carries the deny posture."""
+    """First boot with no reachable bridge: nothing is granted, and the list says that nobody
+    knows, so the bridge counts what it drops."""
     _sources(example_config_path.parent, policy=_POLICY_GUILD)
     _enable_discord(example_config_path)
     pub = _publisher(

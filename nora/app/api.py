@@ -94,6 +94,7 @@ from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
     MAX_TOKEN_LIFETIME,
     OPERATOR_TOKEN_ENV,
+    AppSignIn,
     AuthorityService,
     CodeSignIn,
     DoorPeople,
@@ -104,11 +105,13 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    ReplacedSessions,
     SessionAuthority,
     SocialChoiceOperations,
     SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
+    app_sign_in_steps,
     identify_bearer,
     identify_operator,
     identify_person_token,
@@ -128,7 +131,6 @@ from nora.people import (
     unavailable_sign_in_steps,
     viewer_scopes,
 )
-from nora.policy import Policy
 from nora.web.v1 import (
     BlobRoute,
     ChangeHub,
@@ -203,10 +205,11 @@ def build_public_door(
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
     identities: RoomHolds | None = None, apps: Sequence[App] = (), traces: PageTraces | None = None,
     in_a_unit: Callable[[str], Awaitable[bool]] | None = None,
+    app_sign_in: AppSignIn | None = None,
 ) -> web.Application:
-    """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
-    of `sign_in` (or each unavailable), `providers` and `proofs` bound to `portal_origin`; an
-    `issuer` adds its tokens for `resource_url`, metadata naming `issuer_url` and its hand-offs."""
+    """The instrumented door for person routes: a session (cookie or bearer, never both), and the
+    sign-in steps for `portal_origin`, of which one without its part is unavailable or refuses; an
+    `issuer` adds its tokens for `resource_url`, metadata of `issuer_url` and its hand-offs."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
@@ -246,7 +249,10 @@ def build_public_door(
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
     steps += () if providers is None else provider_sign_in_steps(providers)
     steps += () if proofs is None else proof_steps(proofs, codes=sign_in)
-    close_hooks = tuple(part.close for part in (sign_in, providers) if part is not None)
+    steps += () if portal_origin is None else app_sign_in_steps(app_sign_in)
+    replaced = ReplacedSessions(sessions)
+    close_hooks = tuple(
+        part.close for part in (sign_in, providers, replaced) if part is not None)
 
     app = build_door(
         routes=routes,
@@ -261,7 +267,7 @@ def build_public_door(
         operations=operations,
         record_operation=api_operation_recorder(metrics),
         blobs=blobs,
-        changes=changes, identities=identities, reports=reports,
+        changes=changes, identities=identities, reports=reports, replaced=replaced.end,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
@@ -280,14 +286,6 @@ def build_public_door(
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
     instrument_aiohttp_app(app, traces=traces)
     return app
-
-
-def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> str | None:
-    """Return a room's unit when the policy explicitly enables location disclosure, else None."""
-    convo = policy.conversation(platform, conversation_id)
-    if convo is None or convo.location is not True or not convo.unit:
-        return None
-    return convo.unit
 
 
 def recognition(
@@ -430,7 +428,7 @@ def public_routes(
     routes += _message_routes(
         direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
         screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
-        bindings=bindings, topology=topology, authority=authority,
+        bindings=bindings, topology=topology, authority=authority, people=people, places=places,
     )
     routes += _draft_routes(
         drafts=drafts, direct_access=direct_access, screen=screen, topology=topology,
@@ -456,6 +454,7 @@ def _message_routes(
     transcript: TranscriptRows | None, screen: Callable[[str], str | None] | None,
     owed_turns: OwedTurns | None, graph: Any, documents: DocumentStore | None,
     bindings: BindingStore, topology: TopologySource | None, authority: AuthorityService | None,
+    people: DoorPeople | None, places: DoorPlaces | None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """A person's own messages with Nora, or none where the door has no transcript."""
     if direct_access is None and transcript is None and owed_turns is None:
@@ -468,7 +467,8 @@ def _message_routes(
         access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
         turns=owed_turns, about_names=door_names(
             graph=graph, documents=documents, bindings=bindings, topology=topology,
-            authority=authority, primary_unit=primary_unit, screen=screen),
+            authority=authority, primary_unit=primary_unit, screen=screen,
+            people=people and people.reach, places=places and places.reads),
     ),)
 
 

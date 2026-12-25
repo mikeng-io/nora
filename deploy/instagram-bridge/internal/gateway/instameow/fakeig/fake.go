@@ -263,9 +263,9 @@ var MeasuredProfile = &slidetypes.User{
 	FullName:                 "Miles Novak",
 	LatestReelMedia:          1789935673,
 	FriendshipStatus: struct {
-		IsRestricted bool `json:"is_restricted"`
-		Blocking     bool `json:"blocking"`
-		Following    bool `json:"following"`
+		IsRestricted bool  `json:"is_restricted"`
+		Blocking     *bool `json:"blocking"`
+		Following    bool  `json:"following"`
 	}{Following: true},
 	Unrecognized: map[string]any{"is_private": true},
 }

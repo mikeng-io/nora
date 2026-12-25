@@ -30,6 +30,8 @@ from nora.web.v1 import HealthPart, build_part, measured_health_route
 from nora.web.v1.services import Services
 
 RECOGNISER_ENV = "NORA_BRIDGE_RECOGNISER"
+#: The bearer several services share, from before each caller had a credential of its own.
+SHARED_ENV = ("NORA_BRIDGE_API_TOKEN", "NORA_BRIDGE_TOKEN")
 PROJECTION_RECOGNISER_ENV = "NORA_BRIDGE_PROJECTION_RECOGNISER"
 OPERATOR_RECOGNISER_ENV = "NORA_BRIDGE_OPERATOR_RECOGNISER"
 
@@ -56,13 +58,18 @@ def bridge_services(
 
 
 def services_from_env(env: Mapping[str, str]) -> Services:
-    """`bridge_services` of a bridge in a container of its own. A recogniser it cannot read stops
-    its start: that is a setting to be put right, and nothing was captured yet."""
+    """`bridge_services` of a bridge in a container of its own. A recogniser it cannot read, or a
+    shared bearer that opens the contract too, stops its start: that is a setting to be put right,
+    and nothing was captured yet."""
     try:
-        return bridge_services(*(env.get(name, "").strip() for name in (
+        services = bridge_services(*(env.get(name, "").strip() for name in (
             RECOGNISER_ENV, PROJECTION_RECOGNISER_ENV, OPERATOR_RECOGNISER_ENV)))
     except ValueError as exc:
         raise SystemExit(f"a bridge's recogniser is not one: {exc}") from exc
+    for name in SHARED_ENV:
+        if services.identify(f"Bearer {env.get(name, '').strip()}") is not None:
+            raise SystemExit(f"{name} is the credential of one caller too: each needs its own")
+    return services
 
 
 def health_parts(
@@ -70,7 +77,8 @@ def health_parts(
     hand_over: Mapping[str, Any] | None = None,
 ) -> tuple[HealthPart, ...]:
     """The four parts of a bridge's health, each well (None) or with the one word that says why
-    not. `hand_over` is what the way to Nora reports, nothing for the queue."""
+    not. While the session is away nothing arrives, which is no fault of the capture: Nora takes
+    an ill capture for what a person must mend. `hand_over` is what the way to Nora reports."""
     def _part(name: str, reason: str | None, **more: Any) -> HealthPart:
         state = PartState.OK if reason is None else (
             PartState.DEGRADED if name == HAND_OVER else PartState.UNAVAILABLE)
@@ -81,7 +89,8 @@ def health_parts(
     if refused is not None and not _WORD.fullmatch(refused):
         refused = "refused"
     return (
-        _part(SESSION, session), _part(SIGN_IN, sign_in), _part(CAPTURE, capture),
+        _part(SESSION, session), _part(SIGN_IN, sign_in),
+        _part(CAPTURE, None if session else capture),
         _part(HAND_OVER, refused, set_aside=said.get("set_aside"),
               set_aside_oldest_seconds=said.get("set_aside_oldest_seconds")))
 
@@ -96,9 +105,10 @@ def bridge_part(
     platform: str, *, services: Services, reads: BridgeReads, records: OperationRecords,
     effect: Effect, offers: frozenset[str], files: BridgeFiles,
     health: Callable[[], Awaitable[Sequence[HealthPart]]], metrics: Metrics | None,
+    beside: Callable[[web.Request], bool] = lambda _request: False,
 ) -> web.Application:
     """What one bridge serves. A bridge that knows no caller is live, not ready, and answers
-    nobody."""
+    nobody. `beside` knows the callers of addresses that are not the contract's."""
     source = f"{platform}-bridge"
 
     async def _measure() -> tuple[datetime, Sequence[HealthPart]]:
@@ -131,5 +141,6 @@ def bridge_part(
         record_operation=None if metrics is None else api_operation_recorder(metrics),
         trace_id=current_trace_id,
         root={"/live": _live, "/ready": _ready, "/metrics": _metrics})
-    instrument_aiohttp_app(app, polled=True)
+    instrument_aiohttp_app(app, known=lambda request: beside(request) or services.identify(
+        request.headers.get("Authorization")) is not None)
     return app

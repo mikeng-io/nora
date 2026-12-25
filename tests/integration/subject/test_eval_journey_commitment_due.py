@@ -22,6 +22,7 @@ from tests.integration.subject.test_eval_journey_runner import (
     _proactive_runner,
     _receipt,
     _reminder_case,
+    frequent_observe,  # noqa: F401 — imported fixture
 )
 
 
@@ -34,7 +35,8 @@ def _credentials(monkeypatch):
     ("signal", False), ("signal", True), ("discord", True),
 ])
 async def test_commitment_comes_due_and_the_proactive_pass_settles(
-    clean_pg_url, pg_template, tmp_path, platform, with_url,
+    clean_pg_url, pg_template, tmp_path, frequent_observe,  # noqa: F811
+    platform, with_url,
 ):
     row = _reminder_case()
     row["stimuli"] += [

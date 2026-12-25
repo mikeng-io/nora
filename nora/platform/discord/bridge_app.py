@@ -27,7 +27,6 @@ from nora.domain.operation_records import OperationRecords
 from nora.domain.ports import (
     Mention,
     MusicToolOutcome,
-    OutboundAttachment,
     OutboundQuote,
 )
 from nora.infra.voice.http_controller import VoiceControllerError
@@ -35,7 +34,7 @@ from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import UnknownAccessDrops, unread_list
-from nora.platform.bridge.custody import Custody
+from nora.platform.bridge.custody import Custody, attached_file
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
@@ -60,7 +59,7 @@ from .bridge_reads import DiscordReads
 from .channels import ClientChannelDirectory, Placement, event_channel
 from .command_acts import DiscordCommandActs
 from .discord_presence import DiscordPresence
-from .listener import DiscordListener
+from .listener import DiscordListener, token_refused
 from .media import DEFAULT_ATTACHMENT_HOSTS
 from .music_commands import register as register_music_commands
 from .music_commands import resume_persisted_sessions
@@ -100,7 +99,9 @@ from .voice_presence import DiscordVoicePresence
 log = logging.getLogger("discord-bridge")
 PLATFORM = "discord"
 OFFERS = frozenset({"send", "react", "edit", "show_typing", "poll"})
-#: The same as the ledger's rows call them.
+#: Its own addresses, which the shared token opens and no contract holds.
+_BESIDE = ("/v1/music/", "/v1/voice/")
+#: The same as `OFFERS`, as the ledger's rows call them.
 ACTIONS = OFFERS - {"show_typing"} | {"typing"}
 
 # A spoken reply is a handful of seconds of PCM — the app's `_send_voice`
@@ -365,7 +366,9 @@ class DiscordBridge:
         self._reactor = DiscordReactor(bot_token, base_url=api_base)
 
         self.self_id = ""
+        self._told: Any = None  # the client that is, or was, on the gateway under that id
         self.connected_at_ms = 0
+        self._token_refused = False
         self._listener: DiscordListener | None = None
         # Serialize across channels and custody awaits so callbacks cannot observe the same
         # transition state concurrently.
@@ -502,22 +505,13 @@ class DiscordBridge:
         if self._publisher is not None and (
                 self._publisher_task is None
                 or self._publisher_task.done()):
-            self._publisher_task = asyncio.ensure_future(
-                self._publisher.run())
+            self._publisher_task = asyncio.ensure_future(self._publisher.run())
             self._publisher_task.add_done_callback(self._publisher_died)
         client = self._client
-        if client is None:
+        if client is None or client.is_closed():  # discord.py's clients are single-use
             if self._client_factory is None:
-                raise RuntimeError("no client and no client_factory")
-            client = self._client_factory()
-            self._client = client
-        if client.is_closed():
-            # discord.py clients are single-use; a fresh attempt needs a
-            # fresh one (DiscordAdapter.listen's own reasoning).
-            if self._client_factory is None:
-                raise RuntimeError("client is closed and cannot be restarted")
-            client = self._client_factory()
-            self._client = client
+                raise RuntimeError("no client to start, and no client_factory")
+            client = self._client = self._client_factory()
         # Capture dispatch sequence before parsed callbacks discard it.
         async def on_socket_raw_receive(payload: Any) -> None:
             await self._record_wire_frame(payload)
@@ -526,17 +520,21 @@ class DiscordBridge:
         self._listener = DiscordListener(
             client, token or self._bot_token,
             on_ready_extra=self.on_gateway_ready)
-        await self._listener.listen(
-            self._capture_message, self._capture_edit, self._capture_touch,
-            self._capture_observation)
+        try:
+            await self._listener.listen(
+                self._capture_message, self._capture_edit, self._capture_touch,
+                self._capture_observation)
+        except Exception as exc:
+            self._token_refused = token_refused(exc)
+            raise
 
     async def on_gateway_ready(self) -> None:
         """Attach gateway-dependent services on ready so reconnects restore the graph."""
         client = self._client
         user = getattr(client, "user", None) if client is not None else None
         if user is not None:
-            self.self_id = str(user.id)
-        self.connected_at_ms = int(time.time() * 1000)
+            self.self_id, self._told = str(user.id), client
+        self.connected_at_ms, self._token_refused = int(time.time() * 1000), False
         self._frames.clear()
         log.info("discord gateway connected as %s", self.self_id)
         if self._manager is not None and client is not None:
@@ -1250,17 +1248,14 @@ class DiscordBridge:
         app = bridge_part(
             PLATFORM, services=self._services, reads=self.reads, records=self._records,
             effect=platform_effect(DiscordRestActionService(self).run), offers=OFFERS,
-            files=self.custody.files(), health=self.health, metrics=self._metrics)
+            files=self.custody.files(), health=self.health, metrics=self._metrics,
+            beside=self._shares_token)
 
         @web.middleware
-        async def _beside(
-            request: web.Request, handler: typedefs.Handler,
-        ) -> web.StreamResponse:
-            if not request.path.startswith(("/v1/music/", "/v1/voice/")):
+        async def _beside(request: web.Request, handler: typedefs.Handler) -> web.StreamResponse:
+            if not request.path.startswith(_BESIDE):
                 return await handler(request)
-            told = request.headers.get("Authorization", "").encode(errors="surrogateescape")
-            if not self._voice_token or not hmac.compare_digest(
-                    told, f"Bearer {self._voice_token}".encode()):
+            if not self._shares_token(request):
                 return web.json_response({"error": "unauthorized"}, status=401)
             return await request.match_info.handler(request)
 
@@ -1278,6 +1273,11 @@ class DiscordBridge:
         app.router.add_post("/v1/voice/event", self.post_voice_event)
         return app
 
+    def _shares_token(self, request: web.Request) -> bool:
+        told = request.headers.get("Authorization", "").encode(errors="surrogateescape")
+        return (request.path.startswith(_BESIDE) and bool(self._voice_token)
+                and hmac.compare_digest(told, f"Bearer {self._voice_token}".encode()))
+
     def _channel(self, channel_id: Any) -> Any:
         client = self.current_client()
         if client is None:
@@ -1290,18 +1290,18 @@ class DiscordBridge:
     # ---- identity / health ----------------------------------------------------
 
     def _own_account(self) -> tuple[str, str | None] | None:
-        """Nora's id there and her handle, None before the gateway told them."""
-        if not self.self_id:
+        """Nora's id and handle, None until the client that lives now, no earlier one, is told."""
+        if self._told is None or self._told is not self.current_client():
             return None
-        user = getattr(self._client, "user", None) if self._client else None
-        return self.self_id, render_handle(
-            getattr(user, "name", None), getattr(user, "discriminator", None))
+        user = self._told.user
+        return self.self_id, render_handle(user.name, getattr(user, "discriminator", None))
 
     async def health(self) -> tuple[HealthPart, ...]:
         client = self.current_client()
         ready = client is not None and client.is_ready()
         return health_parts(
             session=None if ready else "gateway_down",
+            sign_in="token_refused" if self._token_refused else None,
             hand_over=self._publisher.report() if self._publisher is not None else None)
 
     def _member_rows(self, guild_id: str) -> list[dict] | None:
@@ -1448,11 +1448,10 @@ class DiscordRestActionService:
             return ActionReply("rejected", kind="thread_refused", message="thread not admitted")
         try:
             if op == "send":
-                attachments = [self._attachment(att) for att in r.get("attachments") or ()]
-                if None in attachments:
-                    # Never the words without the picture they promise.
-                    return ActionReply("rejected", kind="attachment_missing",
-                                       message="custody key absent")
+                asked = r.get("attachments") or ()
+                files = self._bridge.custody.files_of(asked)
+                if isinstance(files, str):  # never the words without the picture they promise
+                    return ActionReply("rejected", kind=files, message="nothing was sent")
                 result = await bridge._sender.send(
                     target, str(r.get("text") or ""),
                     mentions=tuple(
@@ -1462,7 +1461,7 @@ class DiscordRestActionService:
                             recipient=str(m.get("recipient") or ""),
                             handle=m.get("handle"))
                         for m in r.get("mentions") or ()),
-                    attachments=tuple(a for a in attachments if a is not None),
+                    attachments=tuple(map(attached_file, asked, files)),
                     quote=self._quote(r.get("quote")),
                     request_id=aid,
                 )
@@ -1537,13 +1536,3 @@ class DiscordRestActionService:
             ts=int(q.get("ts") or 0), author_id=str(q.get("author_id") or ""),
             platform_message_id=str(q["platform_message_id"]))
 
-    def _attachment(self, att: Any) -> OutboundAttachment | None:
-        """Read custody bytes so a stale reference cannot stand in for an attachment."""
-        path = (self._bridge.custody.path(str(att.get("key") or ""))
-                if isinstance(att, Mapping) else None)
-        if path is None or not path.is_file():
-            return None
-        return OutboundAttachment(
-            content=path.read_bytes(),
-            media_type=str(att.get("media_type") or "application/octet-stream"),
-            filename=str(att.get("file_name") or "attachment"))

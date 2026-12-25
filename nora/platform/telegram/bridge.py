@@ -341,11 +341,11 @@ class TelegramBridge:
         away = self.state in ("starting", "unreachable") or refused
         return health_parts(
             session=self.state if away else None, sign_in="token_refused" if refused else None,
-            capture=None if reading or away else self.conflict or self.state,
+            capture=None if reading else self.conflict or self.state,
             hand_over=self._publisher.report())
 
     async def own_accounts(self) -> Sequence[OwnAccountItem] | None:
-        if self.me is None:
+        if self.me is None or self.state == "token_refused":  # signed out: nobody's account now
             return None
         own = str(self.me.user_id)
         return [OwnAccountItem(id=own, name=None, accounts=[own])]

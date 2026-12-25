@@ -265,10 +265,13 @@ settings. It records and she acts:
   platform makes the code and sends it. A code asked for while she is away is sent
   if she is back while 30 seconds of the code's lifetime are left, or half of a
   lifetime shorter than a minute; after that the request lapses unsent.
-- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord"]` lets
-  people sign in with a Discord account Nora holds; it is empty by default, and both steps are
-  then unavailable. The deployment's Kratos needs [its part](ory.md#signing-in-with-discord)
-  first. The door gives Kratos the accounts itself, at its start and every minute.
+- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord", "telegram"]`
+  lets people sign in with a Discord or Telegram account Nora holds; it is empty by default, and
+  both steps are then unavailable. For Discord the deployment's Kratos needs
+  [its part](ory.md#signing-in-with-discord) first. The door gives Kratos the accounts itself, at
+  its start and every minute. For [Telegram](ory.md#signing-in-with-telegram) the door needs a client:
+  the credentials `AUTH_TELEGRAM_ID` and `AUTH_TELEGRAM_SECRET`, or those that
+  `telegram_client_id_env` and `telegram_client_secret_env` name. Without both it is not offered.
 - **Passkeys.** They are offered while the deployment's Kratos has them switched on for
   `portal_origin` ([settings](ory.md#kratos)). Nora has no switch of her own for them.
 - **Portal messages.** A message is recorded with the turn it is owed, and her work
@@ -427,6 +430,10 @@ name = "Example Game"
 url = "https://game.example/enter"
 redirect_url = "https://game.example/enter/back"
 stay_seconds = 43200
+
+[api.apps.example-game.discord]
+application_id = "100000000000000001"
+public_key = "64 hex digits"
 ```
 
 | key | meaning |
@@ -435,6 +442,7 @@ stay_seconds = 43200
 | `url` | where that leads, in a new tab: best the address at which the app begins its sign-in |
 | `redirect_url` | the one address people are sent back to |
 | `stay_seconds` | how long the app lets somebody stay, 300 to 86400; 3600 unless set. Its token lives as long, and [by it the app asks](ory.md#letting-an-app-know-who-somebody-is) whether they are still in |
+| `discord` | only where Discord shows the app as an Activity: that application's `application_id` and `public_key`, both public and both under General Information in Discord's developer portal. By the key Nora checks [who opened the app inside Discord](ory.md#an-app-inside-discord). Without it nobody comes in to the app that way, and no two apps may name one application |
 
 - It needs `[api.public] url`, and the issuer at `portal_origin` or on an `https` host of its own,
   neither the portal's nor that of `url` on another port. The pages that hand somebody on lead nowhere else.
@@ -825,10 +833,10 @@ picker; neither setting enables or chooses the agent's reaction.
 | RUSTFS_ROOT_USER/PASSWORD | credentials | RustFS native env; Nora custody refs | generated synthetic blob write/read/remove under operator scope |
 | DISCORD_CLIENT_ID/SECRET, AUTH_SECRET | credentials | portal AUTH_DISCORD_ID/SECRET, AUTH_SECRET | portal authentication using authorized operator session |
 | NORA_BRIDGE_TOKEN / NORA_BRIDGE_API_TOKEN | credentials | the Discord bridge's player and voice, the alert, social and voice services, and the Instagram bridge's own addresses (API_TOKEN is read first, TOKEN is the fallback) | `/v1/music/status` answers with it |
-| `<PLATFORM>_BRIDGE_CREDENTIAL` / `[platforms.<name>] credential_env` | credentials, printed by `nora auth service` | Nora only: what that bridge knows her by | Nora starts, and the platform is live in `nora get health` |
+| `<PLATFORM>_BRIDGE_CREDENTIAL` / `[platforms.<name>] credential_env` | credentials, printed by `nora auth service` | Nora only: what that bridge knows her by. One credential for two bridges stops her start | Nora starts, and the platform is live in `nora get health` |
 | `<PLATFORM>_BRIDGE_RECOGNISER` | credentials: the recogniser printed beside it | that bridge only, as `NORA_BRIDGE_RECOGNISER`; without it the bridge captures but `/ready` is 503, and with a malformed one it does not start | `/ready` answers 200 |
 | `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL`, `<PLATFORM>_BRIDGE_PROJECTION_RECOGNISER` | credentials: a second such pair | the projection publisher, and that bridge as `NORA_BRIDGE_PROJECTION_RECOGNISER`; it opens Nora's own accounts and the rooms, nothing else | the publisher's `/health` is not stale |
-| NORA_BRIDGE_OPERATOR_RECOGNISER | credentials, optional | every bridge: recognises an operator who reads its health by hand | `system/health` answers that credential |
+| `<PLATFORM>_BRIDGE_OPERATOR_RECOGNISER` | credentials, optional, of a pair of its own for each bridge | that bridge, as `NORA_BRIDGE_OPERATOR_RECOGNISER`: recognises an operator who reads its health by hand | `system/health` answers that credential |
 | NORA_SOCIAL_WRITE_TOKEN, NORA_SOCIAL_ACTION_SECRET | credentials | Nora and the social write bridge ([runbook](runbook.md#the-social-write-bridge)) | an act reaches the bridge |
 | NORA_SOCIAL_RECOVERY_TOKEN, NORA_INSTAGRAM_WRITE_TOKEN | credentials | the social write bridge alone, and instagram-bridge the second; never Nora | the halt can be read; instagram-bridge logs `social writes` enabled |
 | NORA_OPERATOR_TOKEN | credentials | Nora only (private API door on 127.0.0.1:9110, which stays closed while this is empty and no service is registered); a value in a service credential's form stops the start | `nora get health` inside the container |
@@ -836,7 +844,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | NORA_NOTIFICATIONS_KEY / `[api.notifications] private_key_env` | credentials: the private key `nora auth notifications` prints | Nora only (signs the notices to devices); the deployment's check refuses a missing or foreign one while notifications are on, and Nora runs without notices | a notice reaches a test browser |
 | NORA_REDIS_{PRODUCER,CONSUMER,INSPECTOR}_PASSWORD | credentials | the platform-bridge Redis ACL roles — producer enqueue/dedupe, consumer claim/ack/inspect, inspector read-only telemetry | scoped redis-cli probes per role |
 | TELEGRAM_WEBHOOK_SECRET | credentials | `nora work-door` with `[platforms.telegram] webhook`, and Telegram, which sends it with each call | a call without it is answered 401 |
-| TELEGRAM_BOT_TOKEN | credentials | telegram-bridge, or `nora work-door` with `[platforms.telegram] webhook`: the bot's whole Telegram credential, carried in every Bot API request path | its `system/health` part `sign_in` is ok |
+| TELEGRAM_BOT_TOKEN | credentials | telegram-bridge, or `nora work-door` with `[platforms.telegram] webhook`: the bot's whole Telegram credential, carried in every Bot API request path | its `system/health` part `sign-in` is ok |
 | *_BRIDGE_ACCOUNT_KEY | deployment env (opaque id, not a credential) | per-platform stream legs shared by each bridge's NORA_BRIDGE_ACCOUNT_KEY and the projection publisher's <PLATFORM>_BRIDGE_ACCOUNT_KEY | artifact account_key equals the configured leg |
 | LIFE360_* and maps refs | credentials | presence and configured Nora geocoding; scoped aliases | collector authenticated refresh/readback |
 | GOOGLE_OAUTH_*, Tavily/Exa, Steam, Giphy, MiniMax | credentials | Nora integration constructors / explicit native env | enabled integration's read-only functional operation |
@@ -847,6 +855,9 @@ picker; neither setting enables or chooses the agent's reaction.
 | XAI_OAUTH_REFRESH_TOKEN, OPENAI_CODEX_REFRESH_TOKEN | credentials bootstrap only | Nora; existing state/*.json current chain | OAuth contract and keeper tests; state file retained |
 | NORA_COMPUTER_TOKEN | credentials | host lifecycle resolves only this key; forwards only COMPUTERD_TOKEN | authenticated computer lifecycle status, then existing command canary |
 | operational script credential reads | common resolver | host-local Python process | synthetic/offline input tests; never print resolved mappings |
+
+Each process compares only the credentials it holds itself, so one that is used for two callers in
+different processes is noticed by nobody: print a new pair for each row.
 
 Existing Compose owns native image mappings; `scripts/secret_delivery.py` adds
 configured aliases to Nora, presence and analytics, plus the app backend, selected

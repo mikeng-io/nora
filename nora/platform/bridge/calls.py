@@ -82,6 +82,13 @@ def moment_ms(value: object) -> int | None:
     return milliseconds(at) if at.tzinfo is not None else None
 
 
+def held_twice(credentials: Mapping[str, str]) -> list[str]:
+    """The settings, by name, whose credential another of them has too: what one bridge was shown
+    would open the other."""
+    values = [value for value in credentials.values() if value]
+    return sorted(name for name, value in credentials.items() if value and values.count(value) > 1)
+
+
 class BridgeCalls:
     """The calls to one bridge over one session, which opens with the first and ends at `close`."""
 

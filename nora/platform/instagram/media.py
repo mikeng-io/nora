@@ -11,7 +11,7 @@ import aiohttp
 
 from nora.domain.media import MediaBytes, MediaRef
 from nora.domain.stream_read import read_limited
-from nora.platform.bridge.media import get_bounded
+from nora.platform.bridge.media import RefusedAddressError, get_bounded
 
 log = logging.getLogger("nora.platform.instagram.media")
 
@@ -75,7 +75,8 @@ class InstagramMediaSource:
     async def _get(self, url: str) -> MediaBytes:
         try:
             status, declared, data = await get_bounded(
-                url, timeout_seconds=self._timeout, max_bytes=self._max_bytes,
+                url, allowed=lambda host: _host_allowed(host, self._host_suffixes),
+                timeout_seconds=self._timeout, max_bytes=self._max_bytes,
             )
             if status == 404:
                 return MediaBytes(available=False, reason="not_found")
@@ -84,6 +85,9 @@ class InstagramMediaSource:
                 return MediaBytes(available=False, reason="unreachable")
             if declared is not None and declared > self._max_bytes:
                 return MediaBytes(available=False, reason="too_large")
+        except RefusedAddressError:
+            log.warning("instagram CDN led to an address it may not be read from")
+            return MediaBytes(available=False, reason="bad_token")
         except Exception as exc:                                   # noqa: BLE001
             # Blind and narrowly scoped: every transport failure is the same
             # answer to this caller, and the port forbids raising.

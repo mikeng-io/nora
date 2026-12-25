@@ -36,7 +36,7 @@ TransportState = Literal["up", "reconnecting", "needs_a_person", "not_running", 
 
 def transport_state(health: AdapterHealth) -> TransportState:
     """Report whether messages can get through without exposing adapter-specific diagnostic text."""
-    if health.degraded:
+    if health.degraded or health.signed_out:
         return "needs_a_person"
     return "up" if health.connected else "reconnecting"
 

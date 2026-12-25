@@ -6,10 +6,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Set
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
 from dataclasses import replace
 from typing import Any
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import aiohttp
 
@@ -29,6 +29,7 @@ from nora.domain.ports import (
     SendResult,
     TextStyle,
 )
+from nora.domain.utf16 import utf16_len
 from nora.platform.bridge.calls import (
     BridgeCalls,
     BridgeEndpoint,
@@ -38,6 +39,7 @@ from nora.platform.bridge.calls import (
 from nora.platform.bridge.contract import (
     CAPTURE,
     HAND_OVER,
+    MAX_TEXT_MARKS,
     RATE_LIMITED,
     SESSION,
     SIGN_IN,
@@ -52,8 +54,14 @@ __all__ = [
 
 log = logging.getLogger("nora.platform.bridge.client")
 
-#: An outcome that says what became of the act; after any other its record is asked.
-_SETTLED = ("complete", "rejected", "unsupported", "pending")
+#: What says that the act was not done and will not be.
+_REFUSED = ("rejected", "unsupported", "denied")
+#: What the bridge's door answers, without an outcome, to an operation it does not let in: of the
+#: wrong shape or too large, or of a caller or a kind it does not know. Nothing was begun.
+_TURNED_AWAY = (400, 401, 403, 404, 413)
+#: How long an act may take before nobody waits for its end, and how often its record is asked
+#: meanwhile. Signal gives a message with a file 60 seconds, Telegram 30 for each part.
+_ACT_SECONDS, _ASK_AGAIN_SECONDS = 90.0, 1.0
 
 
 def bridge_not_ready(exc: BaseException) -> bool:
@@ -65,6 +73,20 @@ def bridge_not_ready(exc: BaseException) -> bool:
     cause = exc.__cause__
     return (isinstance(cause, aiohttp.ClientConnectorError)
             and isinstance(cause.os_error, ConnectionRefusedError))
+
+
+def _that_fit(mentions: Iterable[Mention], text: str) -> list[Mention]:
+    """Without those a bridge refuses the whole message for: a wrong one costs the name, no more."""
+    kept: list[Mention] = []
+    end, limit = 0, utf16_len(text)
+    for mention in sorted(mentions, key=lambda m: m.start):
+        if mention.length < 1 or mention.start < end or mention.start + mention.length > limit:
+            log.error("a mention does not fit its text; left out (start=%s, length=%s)",
+                      mention.start, mention.length)
+            continue
+        kept.append(mention)
+        end = mention.start + mention.length
+    return kept
 
 
 def file_key(name: str) -> str:
@@ -90,6 +112,7 @@ class BridgeAdapter(DegradeLatch):
         self._calls = BridgeCalls(endpoint)
         self._transport_owner: BridgeAdapter | None = None
         self._ordinal = 0
+        self._unowned = uuid4().hex  # in the ids of acts that are nobody's work
 
     def bind_owner(self, owner: ActionOwner | None) -> BridgeAdapter:
         """A facade with a durable action owner — how a fenced work identity
@@ -138,24 +161,36 @@ class BridgeAdapter(DegradeLatch):
                 **said}
 
     async def _act(self, operation: Mapping[str, Any]) -> dict[str, Any]:
-        """What became of an act; after a lost answer its record says it, never a second try."""
+        """`complete`, one of `_REFUSED` or `uncertain`: its record ends it, never a second try."""
+        until = asyncio.get_running_loop().time() + _ACT_SECONDS
         try:
             outcome, item = await self._calls.submit(operation)
-        except BridgeUnavailableError:
-            return await self._reconcile(operation["id"])
-        if outcome in _SETTLED and item.get("reason") != "operation_conflict":
+        except BridgeUnavailableError as exc:
+            if exc.status in _TURNED_AWAY:
+                return {"outcome": "rejected"}
+            return await self._reconcile(operation["id"], until)
+        if outcome == "complete" or outcome in _REFUSED:
+            if item.get("reason") == "operation_conflict":
+                # The record under the id is of another act, whose end says nothing of this one.
+                log.warning("an act was refused: its id is spent on another; nothing was sent")
             return {**item, "outcome": outcome}
-        return await self._reconcile(operation["id"])
+        return await self._reconcile(operation["id"], until)
 
-    async def _reconcile(self, action_id: str) -> dict[str, Any]:
-        """Keep missing or mismatched records uncertain because the act may still be in flight."""
-        try:
-            item = await self._calls.operation(action_id)
-        except BridgeUnavailableError:
-            item = None
-        if item is None or (self._owner is not None and not self._mine(item)):
-            return {"outcome": "uncertain"}
-        return item
+    async def _reconcile(self, action_id: str, until: float) -> dict[str, Any]:
+        """Ask on while the act is under way; a missing or another's record leaves it in doubt."""
+        while True:
+            try:
+                item = await self._calls.operation(action_id)
+            except BridgeUnavailableError:
+                item = None
+            if item is None or (self._owner is not None and not self._mine(item)):
+                return {"outcome": "uncertain"}
+            if item.get("outcome") == "complete" or item.get("outcome") in _REFUSED:
+                return item
+            if (item.get("outcome") != "pending"
+                    or asyncio.get_running_loop().time() >= until):
+                return {"outcome": "uncertain"}
+            await asyncio.sleep(_ASK_AGAIN_SECONDS)
 
     def _mine(self, item: Mapping[str, Any]) -> bool:
         authority, owner = item.get("authority"), self._owner
@@ -212,7 +247,7 @@ class BridgeAdapter(DegradeLatch):
             name = (f"otp-{hashlib.sha256(self._owner.id.encode()).hexdigest()[:32]}"
                     if self._owner.kind == "otp_challenge" else self._owner.id)
             return f"{name}:{op}:{self._ordinal - 1}"
-        return f"live:{self.platform}:{id(self)}:{self._ordinal - 1}"
+        return f"live:{self.platform}:{self._unowned}:{self._ordinal - 1}"
 
     async def send(self, *, target: ConversationTarget, text: str,
                    mentions: tuple[Mention, ...] = (),
@@ -228,9 +263,13 @@ class BridgeAdapter(DegradeLatch):
         """Refuse an unadmitted 1:1 here, because the bridge has no policy file."""
         if target.conversation_type != "dm":
             return True
-        if self._dm_gate is not None:
+        if self._dm_gate is None:
+            return not self._dm_recipients or target.conversation_id in self._dm_recipients
+        try:
             return await self._dm_gate(target.conversation_id)
-        return not self._dm_recipients or target.conversation_id in self._dm_recipients
+        except Exception as error:  # noqa: BLE001 — raising would read as an uncertain act
+            log.error("recipient check failed; nothing sent: error=%s", type(error).__name__)
+            return False
 
     async def send_via_bridge(self, target: ConversationTarget, text: str,
                               *, mentions: tuple[Mention, ...] = (),
@@ -249,17 +288,17 @@ class BridgeAdapter(DegradeLatch):
             try:
                 await self._calls.put_file(key, a.content)
             except BridgeUnavailableError as exc:
-                if exc.status == 413:
-                    return SendResult(ok=False)
-                raise
+                # Nothing was asked to be sent yet.
+                log.warning("a file for a message was not taken; nothing sent: %s", exc)
+                return SendResult(ok=False)
             keys.append({"key": key, "name": a.filename, "media_type": a.media_type})
         item = await self._act(self._operation(
             "send", target, self._next_action_id("send"), subject=target.conversation_id,
             text=text,
             mentions=[{"start": m.start, "length": m.length, "account": m.recipient,
-                       "handle": m.handle} for m in mentions],
+                       "handle": m.handle} for m in _that_fit(mentions, text)[:MAX_TEXT_MARKS]],
             styles=[{"start": s.start, "length": s.length, "style": s.style.value.lower()}
-                    for s in styles],
+                    for s in styles[:MAX_TEXT_MARKS]],
             preview=vars(preview) if preview else None, attachments=keys,
             quote=None if quote is None else {
                 "id": quote.platform_message_id, "account": quote.author_id,
@@ -269,16 +308,14 @@ class BridgeAdapter(DegradeLatch):
             # The platform's own handle for the sent message lands on the audited row, so a later
             # reaction, edit or quote naming it resolves.
             return self._sent(item)
-        if outcome in ("rejected", "unsupported"):
+        if outcome in _REFUSED:
             limited = item.get("reason") == RATE_LIMITED
             wait = item.get("retry_after_seconds")
             return SendResult(ok=False, retryable=limited, retry_after=(
                 float(wait) if limited and isinstance(wait, int | float) else None))
-        if outcome == "uncertain":
-            # The send may have landed. The flag keeps the ambiguity REACHABLE
-            # — `Deliverer` records it as such and nothing retries blindly.
-            return SendResult(ok=False, uncertain=True)
-        raise BridgeUnavailableError(f"send left {outcome}")
+        # The send may have landed. The flag keeps the ambiguity REACHABLE — `Deliverer` records
+        # it as such and nothing retries blindly.
+        return SendResult(ok=False, uncertain=True)
 
     @staticmethod
     def _sent(item: Mapping[str, Any]) -> SendResult:
@@ -301,40 +338,26 @@ class BridgeAdapter(DegradeLatch):
 
     async def _settled(self, kind: str, target: ConversationTarget, **said: Any) -> SendResult:
         """Read a lost answer back by id; an unsupported kind is refused before any effect."""
-        try:
-            allowed = await self._recipient_allowed(target)
-        except Exception as error:  # noqa: BLE001 — raising would read as an uncertain act
-            log.error("recipient check failed; %s not sent: error=%s", kind, type(error).__name__)
-            allowed = False
-        if not allowed:
+        if not await self._recipient_allowed(target):
             return SendResult(ok=False)
         item = await self._act(self._operation(kind, target, self._next_action_id(kind), **said))
         outcome = item.get("outcome")
         if outcome == "complete":
             return self._sent(item)
-        if outcome == "uncertain":
-            return SendResult(ok=False, uncertain=True)
-        if outcome in ("rejected", "unsupported"):
-            return SendResult(ok=False, supported=outcome != "unsupported")
-        raise BridgeUnavailableError(f"{kind} left {outcome}")
+        return SendResult(ok=False, supported=outcome != "unsupported",
+                          uncertain=outcome not in _REFUSED)
 
     async def react(self, *, target: ConversationTarget, emoji: str,
                     to_author: str, to_timestamp: int,
                     to_message_id: str = "", remove: bool = False
                     ) -> ReactionResult:
-        outcome, item = await self._calls.submit(self._operation(
+        item = await self._act(self._operation(
             "react", target, self._next_action_id("react"), room=target.conversation_id,
             subject=to_message_id or None, account=to_author,
             sent_at=moment(to_timestamp).isoformat() if to_timestamp else None,
             emoji=emoji, remove=remove))
-        if outcome == "complete":
-            return ReactionResult(ok=True)
-        if outcome == "unsupported":
-            return ReactionResult(ok=False, supported=False)
-        if outcome == "uncertain" or (
-                outcome == "rejected" and item.get("reason") != "operation_conflict"):
-            return ReactionResult(ok=False)
-        raise BridgeUnavailableError(f"react left {outcome}")
+        return ReactionResult(ok=item.get("outcome") == "complete",
+                              supported=item.get("outcome") != "unsupported")
 
     async def health(self) -> AdapterHealth:
         try:

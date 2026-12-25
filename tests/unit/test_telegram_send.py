@@ -82,7 +82,8 @@ async def test_a_reply_quotes_on_the_first_post_and_stays_in_its_forum_topic(fak
     assert reply.state == "confirmed"
     params = [m["params"] for m in fake.sent]
     assert all(p["message_thread_id"] == 77 for p in params)
-    assert params[0]["reply_parameters"]["message_id"] == 41
+    # Telegram counts messages in each chat, and looks a number up in this one unless told another.
+    assert params[0]["reply_parameters"] == {"message_id": 41, "allow_sending_without_reply": True}
     assert all("reply_parameters" not in p for p in params[1:])
 
 
@@ -108,6 +109,13 @@ async def test_an_answer_lost_after_the_post_is_uncertain_and_never_resent(fake,
     reply = await executor(_send())
     assert reply.state == "uncertain"
     assert len(fake.sent) == 1, "the post landed once and was not resent"
+
+
+@pytest.mark.parametrize("code", [500, 502, 408])
+async def test_a_fault_of_telegrams_own_is_uncertain(fake, executor, code):
+    fake.refuse_next.append((code, "Internal Server Error", None))
+    reply = await executor(_send("hello"))
+    assert (reply.state, reply.platform_refs) == ("uncertain", ())
 
 
 async def test_a_later_post_refused_after_one_landed_is_uncertain(fake, executor):

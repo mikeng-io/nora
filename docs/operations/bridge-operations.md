@@ -2,7 +2,7 @@
 class: operations
 subject: how the platform bridges' queue, telemetry, rename and cutover are run
 owns:
-  - bridge operations: the queue's persistence and retention settings, the bridge metrics and lifecycle logs, and the cutover and backout order
+  - bridge operations: the queue's persistence and retention settings, the bridge metrics and lifecycle logs, the order in which bridges and Nora are replaced, and the cutover and backout order
 links:
   - {to: docs/design/platform/README.md, rel: derives}
 ---
@@ -65,6 +65,59 @@ fields. Verify a message's trace from its capture to the reply in SigNoz. Collec
 inspection during outage is unavailable, never “zero traces proves none ran.”
 Use the observability design's durable log path once installed; container log
 capture alone does not prove retention after recreation.
+
+## Replacing the bridges together with Nora
+
+A release that changes what Nora and her bridges say to each other is applied in this order, and
+the release before it is put back in the same order:
+
+1. **Stop Nora.** What people write waits in the bridges' journals and in the queue.
+2. **Replace all bridges** and wait until each answers `/ready` with 200. Signal and Telegram hold
+   what arrives meanwhile. Discord does not: what people write between the end of the old bridge
+   and the login of the new one is a gap, as at every release that replaces it.
+3. **Replace `bridge-projection`** and wait for its `/ready`. Until it has read the servers that
+   are allowed as a whole, the confirmed list stays.
+4. **Start Nora.** She answers what waited.
+
+A Nora who runs beside bridges of another release loses what she says to them. The bridge turns
+her away, nothing goes out, and an answer that is in doubt is never sent again.
+
+**On a host with the release wrapper**, for both directions:
+
+1. Turn `nora-release-poll` off. [Replace the installed wrapper](configuration.md#host-migration-and-installed-files)
+   with this release's, and set the two pairs of every platform in use: `<PLATFORM>_BRIDGE_CREDENTIAL`
+   and `_RECOGNISER`, `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `_RECOGNISER`. This wrapper names
+   what is missing before it replaces anything, and the release can be tried again. An older one
+   notices only Nora's own credential: a bridge without its recogniser stays unhealthy, Nora is not
+   started, and the same release is blocked for a second try.
+2. `docker stop nora`. Her own time to stop applies, so an answer she is sending still goes out.
+3. Run `DeployStack` with the release. The wrapper pulls and checks everything, then replaces it
+   with one `up`. Compose starts Nora only when Signal and every other bridge of the release is
+   healthy, which is its `/ready`, or when one of the others stays unhealthy.
+4. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
+
+If the wrapper refuses the release before it replaces anything, `docker start nora` ends the pause.
+
+With `[identity] backend = "managed"`, a server that is allowed as a whole has no rooms on the list
+from the start of the new publisher until the Discord bridge has answered it, because managed grants
+never rest on an earlier list. With the wrapper's one `up`, a bridge that is logged in already drops what
+people write there in that time, and counts it. In the order by hand below the bridge answers
+before the publisher starts, so this does not happen.
+
+Back to a release from before the `platform` contract, its publisher empties the list of a server
+that is allowed as a whole until it has asked the Discord bridge. For a second or two after the login
+that bridge drops what people write there. By hand, in the order below, this does not happen.
+
+**By hand**, with the Compose files of the release, and only the bridges the host runs:
+
+```sh
+docker compose stop nora
+docker compose up -d --no-deps --wait signal-bridge discord-bridge whatsapp-bridge instagram-bridge
+docker compose up -d --no-deps --wait bridge-projection
+docker compose up -d --no-deps nora
+```
+
+Without `--no-deps`, `up nora` also starts a bridge that somebody stopped on purpose.
 
 ## Rename and lifecycle cutover
 

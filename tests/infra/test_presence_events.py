@@ -391,6 +391,20 @@ async def test_a_tick_during_a_stay_does_not_prove_its_arrival_again(engine):
     assert not any("presence_member_state" in statement for statement in read)
 
 
+async def test_an_unchanged_sharing_state_locks_and_writes_nothing(engine):
+    """Nearly every poll finds the state it left; a row lock alone would reach the disk."""
+    record = RollupFixture(engine)
+    person = record.people[0]
+    await _located(record, person, 0)
+    asked: list[str] = []
+    sa.event.listen(engine.sync_engine, "before_cursor_execute",
+                    lambda *args: asked.append(args[2]))
+    await _located(record, person, 1)
+    assert asked and not any("FOR UPDATE" in s or s.startswith("INSERT") for s in asked)
+    await _located(record, person, 2, state="unavailable")
+    assert any(s.startswith("INSERT INTO presence_member_state") for s in asked)
+
+
 async def _travels(record) -> list[int]:
     """Two drives between three rests; return the minute of every fix."""
     person = record.people[0]

@@ -28,7 +28,7 @@
   "internal_docstrings": 2
  },
  "deploy/signal-bridge/wrapper.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 2,
   "internal_docstrings": 6
  },
  "deploy/stt/server.py": {
@@ -93,7 +93,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 220
+   "Deliverer.deliver": 219
   }
  },
  "nora/agent/registry.py": {
@@ -243,10 +243,10 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1506
+  "file_lines": 1507
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1549,
+  "file_lines": 1538,
   "functions": {
    "DiscordBridge._observation_events": 200
   }
@@ -270,7 +270,7 @@
   }
  },
  "nora/testing/fakes.py": {
-  "file_lines": 2125
+  "file_lines": 2128
  },
  "nora/web/api.py": {
   "functions": {
@@ -718,7 +718,7 @@
  },
  "tests/integration/test_public_download.py": {
   "functions": {
-   "test_real_downloader_boundary": 159
+   "test_real_downloader_boundary": 146
   }
  },
  "tests/integration/test_redis_acl_roles.py": {
@@ -982,7 +982,7 @@
  },
  "tests/test_vision.py": {
   "comment_blocks": 8,
-  "file_lines": 1023,
+  "file_lines": 1018,
   "internal_docstrings": 2
  },
  "tests/test_web_fetch_tool.py": {
@@ -1252,7 +1252,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 1,
-  "file_lines": 1346
+  "file_lines": 1377
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,

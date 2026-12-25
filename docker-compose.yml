@@ -105,7 +105,7 @@ services:
       # first the bridge captures as ever and is not ready, and answers nobody.
       - NORA_BRIDGE_RECOGNISER=${SIGNAL_BRIDGE_RECOGNISER:-}
       - NORA_BRIDGE_PROJECTION_RECOGNISER=${SIGNAL_BRIDGE_PROJECTION_RECOGNISER:-}
-      - NORA_BRIDGE_OPERATOR_RECOGNISER=${NORA_BRIDGE_OPERATOR_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${SIGNAL_BRIDGE_OPERATOR_RECOGNISER:-}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       # Opaque stream leg — must equal [platforms.signal] account_key in
@@ -168,7 +168,7 @@ services:
       # Who may ask the rest, as for the Signal bridge.
       - NORA_BRIDGE_RECOGNISER=${DISCORD_BRIDGE_RECOGNISER:-}
       - NORA_BRIDGE_PROJECTION_RECOGNISER=${DISCORD_BRIDGE_PROJECTION_RECOGNISER:-}
-      - NORA_BRIDGE_OPERATOR_RECOGNISER=${NORA_BRIDGE_OPERATOR_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${DISCORD_BRIDGE_OPERATOR_RECOGNISER:-}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       - NORA_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:?set DISCORD_BRIDGE_ACCOUNT_KEY in .env}
@@ -481,6 +481,11 @@ services:
         # act is to call the bridge's action API, so she must wait for the
         # daemon to be SERVING, not merely spawned.
         condition: service_healthy
+      # So that a release starts Nora after the bridges that understand her. One that stays
+      # unhealthy, or is left out, does not hold her back.
+      discord-bridge: {condition: service_healthy, required: false}
+      whatsapp-bridge: {condition: service_healthy, required: false}
+      instagram-bridge: {condition: service_healthy, required: false}
       db:
         condition: service_healthy
     environment:
@@ -524,14 +529,9 @@ services:
       # for substitution; they never appear in the image or this file (DEC-8).
       #   GOOGLE_MAPS_API_KEY   — the `route_search` tool (Routes+Places+Geocoding)
       #   MEDIA_ENCRYPTION_KEY  — AES-256-GCM at rest for attachment custody
-      #   LIFE360_USERNAME/PASSWORD — the presence collector's observer account
-      #   LIFE360_AUTH_TOKEN  — its browser-issued bearer, when Life360 refuses the password
       - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY:-}
       - NORA_PRESENCE_DIRECTORY_KEY=${NORA_PRESENCE_DIRECTORY_KEY:-}
       - MEDIA_ENCRYPTION_KEY=${MEDIA_ENCRYPTION_KEY:-}
-      - LIFE360_USERNAME=${LIFE360_USERNAME:-}
-      - LIFE360_PASSWORD=${LIFE360_PASSWORD:-}
-      - LIFE360_AUTH_TOKEN=${LIFE360_AUTH_TOKEN:-}
       # [media.rustfs] (DEC-136), off by default. Same OPTIONAL posture and
       # the SAME two values `rustfs:`'s own environment below already
       # requires (`:?`) whenever this compose file runs at all — reusing them
@@ -1450,6 +1450,8 @@ x-nora-portal:
         RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:-}
         MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:-}
         NORA_OTP_SECRET: ${NORA_OTP_SECRET:-}
+        AUTH_TELEGRAM_ID: ${AUTH_TELEGRAM_ID:-}
+        AUTH_TELEGRAM_SECRET: ${AUTH_TELEGRAM_SECRET:-}
         NORA_PRESENCE_DIRECTORY_KEY: ${NORA_PRESENCE_DIRECTORY_KEY:-}
         SENTRY_DSN: ${SENTRY_DSN:-}
         LANGFUSE_OTLP_HEADERS: ${LANGFUSE_OTLP_HEADERS:-}
