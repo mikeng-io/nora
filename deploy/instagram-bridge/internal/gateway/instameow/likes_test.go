@@ -40,7 +40,7 @@ func TestALikeIsSentOnceAndFollowsNoRedirect(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = setLiked(t.Context(), sessionDocs{h: h, actor: "1001"}, likeDoc("91"), media, "1001")
+			err = setLiked(t.Context(), sessionDocs{h: h, actor: "1001"}, likeDoc("91"), media, "1001", postReferer(media))
 			if (err == nil) != (tc.status == 0) || errors.Is(err, domain.ErrNeedsHuman) != tc.human ||
 				errors.Is(err, domain.ErrNotPosted) {
 				t.Errorf("err = %v", err)

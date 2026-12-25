@@ -303,6 +303,7 @@ type storyItemWire struct {
 	// Audience is whom the author shared the frame with, read leniently
 	// (audienceOf): whether this document carries it is not confirmed.
 	Audience json.RawMessage `json:"audience"`
+	HasLiked *bool           `json:"has_liked"`
 }
 
 // frameAudience is what a frame's `audience` said.
@@ -527,6 +528,7 @@ func storyFrame(item *storyItemWire) domain.StoryItem {
 		TakenAt:    item.TakenAt,
 		ExpiringAt: item.ExpiringAt,
 		AltText:    item.AccessibilityCaption,
+		HasLiked:   item.HasLiked,
 	}
 	out.Location, out.LocationKnown = storyLocation(item.StoryLocations)
 	out.Tagged = usertagsOf(item.Usertags)

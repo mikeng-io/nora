@@ -23,12 +23,16 @@ const (
 	mediaInfoURL    = "https://www.instagram.com/api/v1/media/"
 	testLikeDocID   = "91"
 	testUnlikeDocID = "92"
+
+	testStoryLikeDocID   = "93"
+	testStoryUnlikeDocID = "94"
 )
 
-// withLikes sends the bridge's likes to this fake, under two obviously fake doc_ids.
+// withLikes sends the bridge's likes to this fake, under obviously fake doc_ids.
 func withLikes(likes *fakeig.Likes) bridgeOpt {
 	return func(o *gateway.Options) {
 		o.DocIssuer, o.Docs.Like, o.Docs.Unlike = likes, testLikeDocID, testUnlikeDocID
+		o.Docs.StoryLike, o.Docs.StoryUnlike = testStoryLikeDocID, testStoryUnlikeDocID
 	}
 }
 
@@ -133,7 +137,9 @@ func TestEverythingButALikeIsRefusedWithoutARequest(t *testing.T) {
 		http.StatusNotImplemented, "unsupported")
 	// The slug of a private account's post is longer, and no media id can be read from it.
 	wantFailure(t, act(b, "media_like", "post:"+strings.Repeat("A", 39)), http.StatusNotImplemented, "unsupported")
-	for _, target := range []string{"", "post:", fakeig.CarouselShortcode, "account:1001", "post:a/b", "post:A"} {
+	for _, target := range []string{"", "post:", fakeig.CarouselShortcode, "account:1001", "post:a/b", "post:A",
+		"story:", "story:1001", "story:1001_", "story:01001_" + fakeig.StoryIGID, "1001_" + fakeig.StoryIGID,
+		"story:" + strings.Repeat("9", 20) + "_1"} {
 		wantFailure(t, act(b, "media_like", target), http.StatusBadRequest, "invalid_target")
 	}
 	if n := len(rest.Calls()) + len(likes.Calls()); n != 0 {

@@ -520,6 +520,9 @@ func socialContractCases() []contractCase {
 		}
 	}
 	taken := []bridgeOpt{withLikes(&fakeig.Likes{})}
+	story := request("media_like")
+	story["canonical_target_id"] = storyTarget
+	ended := []bridgeOpt{withLikes(showing(fakeig.RESTAnswer{Body: fakeig.NoStoryJSON}))}
 	checkpoint := fakeig.RESTAnswer{Status: http.StatusBadRequest, Body: `{"message":"checkpoint_required"}`}
 	cases := []contractCase{
 		{file: "social_like_ok.json", request: request("media_like"), opts: taken},
@@ -531,6 +534,7 @@ func socialContractCases() []contractCase {
 		{file: "social_like_refused_422.json", request: request("media_like"), opts: answering(fakeig.RESTAnswer{Status: 400, Body: `{}`})},
 		{file: "social_like_uncertain_502.json", request: request("media_like"), opts: answering(fakeig.RESTAnswer{Status: 500, Body: `{}`})},
 		{file: "social_like_rebuilding_503.json", request: request("media_like"), opts: []bridgeOpt{withLikes(&fakeig.Likes{}), withNoClient()}},
+		{file: "social_story_gone_404.json", request: story, opts: ended},
 		{file: "social_state_liked.json", rest: likedREST},
 		{file: "social_state_not_liked.json", rest: stateAnswering(fakeig.RESTAnswer{Body: likedJSON(fakeig.CarouselMediaID, "false")})},
 		{file: "social_state_checkpoint_409.json", rest: stateAnswering(checkpoint)},

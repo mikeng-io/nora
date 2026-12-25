@@ -9,24 +9,38 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 )
 
-// The web client's two like documents, and a clean answer to each, as its own code declares them.
+// The web client's like documents, and a clean answer to each, as its own code declares them.
 const (
 	LikeDocument   = "usePolarisLikeMediaXIGLikeMutation"
 	UnlikeDocument = "usePolarisLikeMediaXIGUnlikeMutation"
 
 	LikedJSON   = `{"data":{"xig_media_like":{"media":{"id":"1","has_liked":true}}},"extensions":{"is_final":true}}`
 	UnlikedJSON = `{"data":{"xig_media_unlike":{"media":{"id":"1","has_liked":false}}},"extensions":{"is_final":true}}`
+
+	StoryLikeDocument   = "usePolarisStoriesV4LikeMutationLikeMutation"
+	StoryUnlikeDocument = "usePolarisStoriesV4LikeMutationUnlikeMutation"
+
+	StoryLikedJSON   = `{"data":{"xig_send_story_like":{"status":true}},"extensions":{"is_final":true}}`
+	StoryUnlikedJSON = `{"data":{"xig_unsend_story_like":{"status":true}},"extensions":{"is_final":true}}`
 )
 
-// Likes is a gateway's DocIssuer that takes likes and unlikes and records every request. Any
-// other document is answered 400, as IG answers one it does not know.
+// Likes is a gateway's DocIssuer that takes likes and unlikes, shows MeasuredStoryJSON and records
+// every request. Any other document is answered 400, as IG answers one it does not know.
 type Likes struct {
 	mu     sync.Mutex
 	answer *RESTAnswer
+	story  *RESTAnswer
 	calls  []DocRequest
 }
 
-// Answer replaces the clean answer to both documents.
+// Story replaces the story that is shown.
+func (f *Likes) Story(a RESTAnswer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.story = &a
+}
+
+// Answer replaces the clean answer to every like and unlike.
 func (f *Likes) Answer(a RESTAnswer) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -49,9 +63,17 @@ func (f *Likes) MakeDocRequest(
 		Endpoint: endpoint, Referer: referer, FriendlyName: friendlyName,
 		DocID: docID, Variables: string(variables),
 	})
-	clean, known := map[string]string{LikeDocument: LikedJSON, UnlikeDocument: UnlikedJSON}[friendlyName]
+	clean, known := map[string]string{
+		LikeDocument: LikedJSON, UnlikeDocument: UnlikedJSON,
+		StoryLikeDocument: StoryLikedJSON, StoryUnlikeDocument: StoryUnlikedJSON,
+		StoryDocument: MeasuredStoryJSON,
+	}[friendlyName]
 	a := RESTAnswer{Body: clean}
 	switch {
+	case friendlyName == StoryDocument:
+		if f.story != nil {
+			a = *f.story
+		}
 	case !known:
 		a = RESTAnswer{Status: http.StatusBadRequest, Body: `{"errors":[{"message":"unknown document","code":1}]}`}
 	case f.answer != nil:

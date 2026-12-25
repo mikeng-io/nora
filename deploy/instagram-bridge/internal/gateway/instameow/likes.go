@@ -1,8 +1,8 @@
 package instameow
 
-// This account's own like on one post. The two writes are the web client's own GraphQL documents,
-// sent as its reads are (docs.go), because the older REST address answers 404. Whether a post is
-// liked is a REST read.
+// This account's own like on one post or story frame. The writes are the web client's own GraphQL
+// documents, sent as its reads are (docs.go), because the older REST address answers 404. Whether a
+// post is liked is a REST read; whether a frame is, its owner's story says (story_likes.go).
 
 import (
 	"bytes"
@@ -52,30 +52,32 @@ type likeInput struct {
 // setLiked sends one like or unlike, once, as the account `actor`. It has its own sender because
 // graphqlDoc refuses a mutation, so that no read can become one. ErrNotPosted means that Instagram
 // refused; any other failure may have taken effect.
-func setLiked(ctx context.Context, issuer DocIssuer, d webDoc, media domain.MediaID, actor string) error {
-	liked := d.env == EnvLikeDocID
+func setLiked(ctx context.Context, issuer DocIssuer, d webDoc, media domain.MediaID, actor, page string) error {
 	input := likeInput{MediaID: media.String(), ActorID: actor, ClientMutationID: "1"}
-	if liked {
+	variables := map[string]any{}
+	switch d.env {
+	case EnvLikeDocID:
 		input.ContainerModule = "single_post"
+		fallthrough
+	case EnvUnlikeDocID:
+		variables["include_hidden_likes_string_variant"] = false
 	}
-	payload, err := json.Marshal(map[string]any{"include_hidden_likes_string_variant": false, "input": input})
+	variables["input"] = input
+	payload, err := json.Marshal(variables)
 	if err != nil {
 		return err
 	}
 	ctx, span := startUpstream(ctx, "instagram.graphql "+d.friendlyName,
 		attribute.String("instagram.graphql.document", d.friendlyName))
 	defer span.End()
-	resp, raw, err := issuer.MakeDocRequest(ctx, d.endpoint, postReferer(media), d.friendlyName, d.docID, payload)
+	resp, raw, err := issuer.MakeDocRequest(ctx, d.endpoint, page, d.friendlyName, d.docID, payload)
 	status := 0
 	if resp != nil {
 		status = resp.StatusCode
 	}
-	reason := blockReason(status, raw)
-	if reason == "" && bytes.Contains(raw, []byte("feedback_required")) {
-		reason = domain.BlockFeedbackRequired // a GraphQL error names it deeper in the answer
-	}
-	is := likedIn(raw, d.root)
-	if status == http.StatusOK && is != nil && *is == liked {
+	reason := docBlockReason(status, raw)
+	is := takenIn(raw, d)
+	if status == http.StatusOK && is != nil && *is {
 		return nil // whatever else the answer complains of
 	}
 	if err == nil && status >= 300 && status < 400 {
@@ -108,20 +110,42 @@ func setLiked(ctx context.Context, issuer DocIssuer, d webDoc, media domain.Medi
 	return failed
 }
 
-// likedIn is the answer's own word on whether the post is liked, or nil. Without it no answer is
-// a success.
-func likedIn(raw []byte, root string) *bool {
-	var answer struct {
-		Data map[string]struct {
-			Media struct {
-				HasLiked *bool `json:"has_liked"`
-			} `json:"media"`
-		} `json:"data"`
+// docBlockReason is blockReason for a document: a GraphQL error names the block deeper in the answer.
+func docBlockReason(status int, raw []byte) string {
+	reason := blockReason(status, raw)
+	if reason == "" && bytes.Contains(raw, []byte("feedback_required")) {
+		reason = domain.BlockFeedbackRequired
 	}
-	if json.Unmarshal(raw, &answer) != nil {
+	return reason
+}
+
+// takenIn is the answer's own word on whether the act was taken, or nil: a post's `has_liked`, a
+// story's `status`, as the web client reads each. Without it no answer is a success.
+func takenIn(raw []byte, d webDoc) *bool {
+	var answer struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	var result struct {
+		Status any `json:"status"`
+		Media  struct {
+			HasLiked *bool `json:"has_liked"`
+		} `json:"media"`
+	}
+	if json.Unmarshal(raw, &answer) != nil || json.Unmarshal(answer.Data[d.root], &result) != nil {
 		return nil
 	}
-	return answer.Data[root].Media.HasLiked
+	switch d.env {
+	case EnvStoryLikeDocID, EnvStoryUnlikeDocID:
+		if taken, said := result.Status.(bool); said {
+			return &taken
+		}
+	case EnvLikeDocID, EnvUnlikeDocID:
+		if liked := result.Media.HasLiked; liked != nil {
+			taken := *liked == (d.env == EnvLikeDocID)
+			return &taken
+		}
+	}
+	return nil
 }
 
 // readLiked reads `has_liked` off the post. An answer about another post, or one without the
@@ -167,13 +191,20 @@ func likeFailure(err error) error {
 
 // SetLiked runs on a context detached from the caller's, so that a caller hanging up cannot
 // make a clean answer ambiguous.
-func (b *Bridge) SetLiked(ctx context.Context, media domain.MediaID, liked bool) error {
+func (b *Bridge) SetLiked(ctx context.Context, target domain.LikeTarget, liked bool) error {
 	if err := b.docs.Problem(); err != nil {
 		return err
 	}
-	d := unlikeDoc(b.docs.Unlike)
-	if liked {
+	var d webDoc
+	switch {
+	case target.IsStory() && liked:
+		d = storyLikeDoc(b.docs.StoryLike)
+	case target.IsStory():
+		d = storyUnlikeDoc(b.docs.StoryUnlike)
+	case liked:
 		d = likeDoc(b.docs.Like)
+	default:
+		d = unlikeDoc(b.docs.Unlike)
 	}
 	if d.docID == "" {
 		return d.unconfigured()
@@ -186,27 +217,42 @@ func (b *Bridge) SetLiked(ctx context.Context, media domain.MediaID, liked bool)
 	if own == 0 {
 		return domain.Classify(domain.ErrUnavailable, errors.New("the account's own id is not known yet"))
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), likeTimeout)
+	defer cancel()
+	page := postReferer(target.Media)
+	if target.IsStory() {
+		frame, err := b.storyBeforeLike(ctx, issuer, target)
+		if err != nil {
+			b.checkRejected(ctx, err)
+			return err
+		}
+		if frame.liked != nil && *frame.liked == liked {
+			return nil // The web client's one button would now do the opposite.
+		}
+		page = frame.page
+	}
 	actor := strconv.FormatInt(own, 10)
 	if live, ok := issuer.(sessionDocs); ok {
 		live.actor = actor
 		issuer = live
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), likeTimeout)
-	defer cancel()
-	err = setLiked(ctx, issuer, d, media, actor)
+	err = setLiked(ctx, issuer, d, target.Media, actor, page)
 	b.checkRejected(ctx, err)
 	return err
 }
 
-// Liked reads this account's own like on a post.
-func (b *Bridge) Liked(ctx context.Context, media domain.MediaID) (bool, error) {
+// Liked reads this account's own like on a post or a story frame.
+func (b *Bridge) Liked(ctx context.Context, target domain.LikeTarget) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, likeTimeout)
+	defer cancel()
+	if target.IsStory() {
+		return b.storyLiked(ctx, target)
+	}
 	issuer, err := b.rawREST()
 	if err != nil {
 		return false, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, likeTimeout)
-	defer cancel()
-	liked, err := readLiked(ctx, issuer, media)
+	liked, err := readLiked(ctx, issuer, target.Media)
 	b.checkRejected(ctx, err)
 	return liked, err
 }

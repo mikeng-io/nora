@@ -157,6 +157,8 @@ type StoryItem struct {
 	// Tagged is who the frame tags; Mentioned is who its mention stickers name.
 	Tagged    Tags
 	Mentioned Tags
+	// HasLiked is this account's own like, nil when the read did not say.
+	HasLiked *bool
 }
 
 // TagState is what one item's tagged or mentioned field said.

@@ -45,11 +45,11 @@ func (s *Server) handleSocialAction(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, http.StatusNotImplemented, "unsupported", "this bridge likes and unlikes, nothing else")
 		return
 	}
-	code, ok := socialPost(w, req.CanonicalTargetID)
-	if !ok {
-		return
+	target, err := domain.ParseLikeTarget(req.CanonicalTargetID)
+	if err == nil {
+		err = s.app.SetLiked(r.Context(), target, operation == "media_like")
 	}
-	if err := s.app.SetLiked(r.Context(), code, operation == "media_like"); err != nil {
+	if err != nil {
 		failSocial(w, r, operation, err)
 		return
 	}
@@ -57,32 +57,21 @@ func (s *Server) handleSocialAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSocialState(w http.ResponseWriter, r *http.Request) {
-	target := r.URL.Query().Get("canonical_target_id")
-	if strings.HasPrefix(target, "account:") {
+	raw := r.URL.Query().Get("canonical_target_id")
+	if strings.HasPrefix(raw, "account:") {
 		writeErrorEnvelope(w, http.StatusNotImplemented, "unsupported", "this bridge reads the state of a like, nothing else")
 		return
 	}
-	code, ok := socialPost(w, target)
-	if !ok {
-		return
+	var liked bool
+	target, err := domain.ParseLikeTarget(raw)
+	if err == nil {
+		liked, err = s.app.Liked(r.Context(), target)
 	}
-	liked, err := s.app.Liked(r.Context(), code)
 	if err != nil {
 		failSocial(w, r, "state", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"liked": liked})
-}
-
-// socialPost reads a `post:<shortcode>` target, answering 400 for anything else.
-func socialPost(w http.ResponseWriter, target string) (domain.Shortcode, bool) {
-	raw, isPost := strings.CutPrefix(target, "post:")
-	code, err := domain.ParseShortcode(raw)
-	if !isPost || err != nil {
-		writeErrorEnvelope(w, http.StatusBadRequest, "invalid_target", "the target must be post:<shortcode>")
-		return domain.Shortcode{}, false
-	}
-	return code, true
 }
 
 // socialFailure names a failure in the write bridge's own words, not in this bridge's table: a

@@ -11,10 +11,10 @@ import (
 // DetailStarting is the session's detail before its first check has ended.
 const DetailStarting = "starting"
 
-// Likes is this account's own like on one post.
+// Likes is this account's own like on one post or story frame.
 type Likes interface {
-	SetLiked(ctx context.Context, media domain.MediaID, liked bool) error
-	Liked(ctx context.Context, media domain.MediaID) (bool, error)
+	SetLiked(ctx context.Context, target domain.LikeTarget, liked bool) error
+	Liked(ctx context.Context, target domain.LikeTarget) (bool, error)
 }
 
 // WithLikes adds the like use cases; a service without them answers ErrUnsupported.
@@ -23,32 +23,31 @@ func (s *Service) WithLikes(port Likes) *Service {
 	return s
 }
 
-// likeTarget is the gate both like use cases pass before anything reaches Instagram.
-func (s *Service) likeTarget(code domain.Shortcode) (domain.MediaID, error) {
+// likesReady is the gate both like use cases pass before anything reaches Instagram.
+func (s *Service) likesReady() error {
 	if snap, err := s.ready(); err != nil {
 		if snap.State != domain.StateAuthenticated && snap.Detail == DetailStarting {
 			// Nobody has asked Instagram yet, so nothing says that a person is needed.
-			return domain.MediaID{}, ErrRebuilding
+			return ErrRebuilding
 		}
-		return domain.MediaID{}, err
+		return err
 	}
 	if s.likes == nil {
-		return domain.MediaID{}, domain.ErrUnsupported
+		return domain.ErrUnsupported
 	}
-	return code.MediaID()
+	return nil
 }
 
-// SetLiked likes or unlikes one post, once. One latch stops both kinds of write: an action
+// SetLiked likes or unlikes one target, once. One latch stops both kinds of write: an action
 // block earned by a like also stops comments, and the other way round.
-func (s *Service) SetLiked(ctx context.Context, code domain.Shortcode, liked bool) error {
-	media, err := s.likeTarget(code)
-	if err != nil {
+func (s *Service) SetLiked(ctx context.Context, target domain.LikeTarget, liked bool) error {
+	if err := s.likesReady(); err != nil {
 		return err
 	}
 	if s.ledger == nil {
 		return domain.ErrLedgerUnavailable
 	}
-	err = s.ledger.Update(s.now(), func(led *domain.CommentLedger) error {
+	err := s.ledger.Update(s.now(), func(led *domain.CommentLedger) error {
 		if led.Blocked != nil {
 			return blockedError(led.Blocked.Reason)
 		}
@@ -57,7 +56,7 @@ func (s *Service) SetLiked(ctx context.Context, code domain.Shortcode, liked boo
 	if !errors.Is(err, errNoChange) {
 		return err
 	}
-	err = s.likes.SetLiked(ctx, media, liked)
+	err = s.likes.SetLiked(ctx, target, liked)
 	s.latchBlock(ctx, err)
 	return err
 }
@@ -78,16 +77,15 @@ func (s *Service) latchBlock(ctx context.Context, err error) {
 	}
 }
 
-// Liked reads whether this account likes the post now. A block it earns latches like a like's.
-func (s *Service) Liked(ctx context.Context, code domain.Shortcode) (bool, error) {
-	media, err := s.likeTarget(code)
-	if err != nil {
+// Liked reads whether this account likes the target now. A block it earns latches like a like's.
+func (s *Service) Liked(ctx context.Context, target domain.LikeTarget) (bool, error) {
+	if err := s.likesReady(); err != nil {
 		return false, err
 	}
 	if s.ledger == nil {
 		return false, domain.ErrLedgerUnavailable
 	}
-	is, err := s.likes.Liked(ctx, media)
+	is, err := s.likes.Liked(ctx, target)
 	s.latchBlock(ctx, err)
 	return is, err
 }

@@ -1,0 +1,16 @@
+{
+  "route": "POST /social/actions",
+  "path": "/social/actions",
+  "request": {
+    "account": "primary",
+    "canonical_target_id": "story:1001_246967358",
+    "operation": "media_like"
+  },
+  "status": 404,
+  "body": {
+    "error": {
+      "code": "not_found",
+      "message": "that story is not up any more"
+    }
+  }
+}
