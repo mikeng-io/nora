@@ -28,9 +28,10 @@ class Stored:
     id: str
     base: str | None = None
     other_deliveries: tuple[str, ...] = ()
-    #: Of a revised claim: the names it lacks, and the value it kept because nobody said another.
+    #: Of a revised claim: the names it lacks, and the attribute and value that its writer did not
+    #: say again.
     unsaid: tuple[str, ...] = ()
-    kept_value: str | None = None
+    kept: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)

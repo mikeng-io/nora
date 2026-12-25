@@ -60,7 +60,7 @@ async def test_a_correction_keeps_the_value_aloud_and_is_asked_what_it_is_called
     assert (await _parts(scenario))[revised["id"]] == (
         "superseded", None, None, "work", "A bakery")
     assert "without its title and summary" in revised["note"], revised
-    assert "stays “A bakery”" in revised["note"]
+    assert "still says work: “A bakery”" in revised["note"]
     assert "repair" in second["note"] and "repair" not in third["note"]
     assert (await _parts(scenario))[third["operations"][0]["id"]] == (
         "live", *named.values(), None, None)

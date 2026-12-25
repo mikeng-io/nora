@@ -486,19 +486,20 @@ async def submit_operations(
             "note": "Use the operation results to repair individual refusals.",
         }
     _record(metrics, name, "ok")
-    asks = any(isinstance(outcome, Stored) and _told(outcome) for outcome in admission_outcomes)
+    asks = any(isinstance(outcome, Stored) and outcome.unsaid for outcome in admission_outcomes)
     return {"status": "ok", "operations": outcomes,
             "note": REPAIR_WHAT_IS_LEFT if asks else "All operations were admitted."}
 
 
 def _told(stored: Stored) -> str:
     """What the writer of a revised claim has yet to say, or may have to take back."""
-    lacks = (f"Stored without its {' and '.join(stored.unsaid)}. Revise it now with this ID as "
-             "base, citing the same records, and say what it is called now." if stored.unsaid
-             else "")
-    keeps = (f"Its value stays “{stored.kept_value}”. If that no longer holds, revise it now with "
-             "this ID as base and give the value that does, or an empty one."
-             if stored.kept_value is not None else "")
+    lacks = keeps = ""
+    if stored.unsaid:
+        lacks = (f"Stored without its {' and '.join(stored.unsaid)}. Revise it now with this ID as "
+                 "base, citing the same records, with its title and summary.")
+    if stored.kept is not None:
+        keeps = ("It still says {}: “{}”. If that no longer holds, revise it now with this ID as "
+                 "base and give the value that does, or an empty one.").format(*stored.kept)
     return " ".join(filter(None, (lacks, keeps)))
 
 

@@ -15,6 +15,7 @@ CONTEXT = PassContext("unit", None, False, "wake", "wake", "pass", "", "", "", "
 DAY, LAST = datetime(2026, 10, 1, 16, tzinfo=UTC), datetime(2026, 10, 2, 15, 59, tzinfo=UTC)
 PLAN = {"sort": "plan", "valid_from": DAY, "valid_to": LAST, "part_of_day": "evening"}
 FACT = {"attribute": "status", "value": "Waiting", "title": "Release", "summary": "It waits."}
+WAITS = ("status", "Waiting")
 NAMED = {"title": "Release 8", "summary": "What holds."}
 
 
@@ -45,10 +46,16 @@ def _revised(part: str, held: dict, **said: object) -> tuple[dict[str, object], 
     ({"valid_to": ""}, {"valid_to": None}),
     ({"valid_from": None, "valid_to": None, "sort": None}, {}),
     ({"valid_to": "2026-10-01T12:00+08:00"},
-     {"valid_from": None, "valid_to": datetime(2026, 10, 1, 4, tzinfo=UTC), "part_of_day": None}),
+     {"valid_to": datetime(2026, 10, 1, 4, tzinfo=UTC)}),
+    ({"valid_from": "2026-10-02T00:00+08:00", "valid_to": "2026-10-01T12:00+08:00"},
+     {"valid_to": datetime(2026, 10, 1, 4, tzinfo=UTC)}),
+    ({"valid_from": "2026-10-09T00:00+08:00", "valid_to": "2026-10-03T12:00+08:00"},
+     {"valid_from": datetime(2026, 10, 8, 16, tzinfo=UTC),
+      "valid_to": datetime(2026, 10, 3, 4, tzinfo=UTC), "part_of_day": None}),
 ], ids=["names nothing", "its sort", "part of the day", "the same day", "an hour of that day",
-        "another day", "no day any more", "no last day", "null", "called off before its day"])
-def test_a_situation_keeps_what_is_not_named_and_no_part_of_another_day(said, changed):
+        "another day", "no day any more", "no last day", "null", "called off before its day",
+        "called off with both days named", "called off with another day named"])
+def test_a_situation_stands_as_named_and_keeps_the_rest_but_no_part_of_another_day(said, changed):
     kept = {name: value for name, value in (PLAN | changed).items() if value is not None}
     assert _revised("situation", PLAN, **said) == (kept, ((), None))
 
@@ -62,11 +69,12 @@ def test_a_kept_end_never_comes_before_a_new_beginning_and_an_end_alone_stays():
 
 
 @pytest.mark.parametrize(("said", "kept", "told"), [
-    ({}, {"attribute": "status", "value": "Waiting"}, (("title", "summary"), "Waiting")),
-    (NAMED, FACT | NAMED, ((), "Waiting")),
-    (NAMED | {"title": "Long" * 20}, FACT | NAMED | {"title": None}, (("title",), "Waiting")),
+    ({}, {"attribute": "status", "value": "Waiting"}, (("title", "summary"), WAITS)),
+    (NAMED, FACT | NAMED, ((), WAITS)),
+    (NAMED | {"title": "Long" * 20}, FACT | NAMED | {"title": None}, (("title",), WAITS)),
     (NAMED | {"value": "Built"}, FACT | NAMED | {"value": "Built"}, ((), None)),
-    (NAMED | {"attribute": "date"}, NAMED, ((), None)),
+    (NAMED | {"attribute": "role"}, FACT | NAMED | {"attribute": "role"},
+     ((), ("role", "Waiting"))),
     (NAMED | {"attribute": "date", "value": "Friday"},
      NAMED | {"attribute": "date", "value": "Friday"}, ((), None)),
     (NAMED | {"value": ""}, NAMED, ((), None)),

@@ -28,8 +28,9 @@ def read_revision(raw: Mapping[str, object]) -> tuple[dict[str, object], frozens
 
 
 def with_what_it_keeps(proposal: Proposal, rows: Mapping[str, RowFacts]) -> Proposal:
-    """The proposal with what its writer left out, as the claim it revises has it. Its `unnamed`
-    are then what the writer is told of: a name it lacks, and a value that was kept."""
+    """The proposal with what its writer left out, as the claim it revises has it; what is named
+    stands as named. Its `unnamed` are then what the writer is told of: a name it lacks, and a
+    value that was kept."""
     if not isinstance(proposal, Revise) or not isinstance(proposal.replacement, CreateClaim):
         return proposal
     claim, base = proposal.replacement, rows.get(proposal.base)
@@ -37,42 +38,37 @@ def with_what_it_keeps(proposal: Proposal, rows: Mapping[str, RowFacts]) -> Prop
         return proposal
     held = base.parts
     kept: dict[str, Any] = {name: held.get(name) for name in claim.unnamed.intersection(KEPT)}
-    began, begins = held.get("valid_from"), claim.valid_from
-    if "valid_from" not in kept and began is not None and _day(begins) != _day(began):
-        # The last day and the evening belong to the day that it no longer is.
-        kept = {name: value for name, value in kept.items()
-                if name not in ("valid_to", "part_of_day")}
-    if "attribute" not in kept and claim.attribute != held.get("attribute"):
-        kept.pop("value", None)
-    claim = _in_order(replace(claim, **kept), kept)
+    if "valid_from" not in kept and _begins_anew(claim.valid_from, held):
+        for name in ("valid_to", "part_of_day"):
+            kept.pop(name, None)
+    claim = replace(claim, **kept)
+    if claim.value is None or claim.attribute is None:  # neither says anything alone
+        claim = replace(claim, attribute=None, value=None)
+    if not is_a_day(claim.valid_from):
+        claim = replace(claim, part_of_day=None)
     told = {name for name in NAMES if getattr(claim, name) is None and held.get(name) is not None}
-    if kept.get("value") is not None:
+    if "value" in kept and claim.value is not None:
         told.add("value")
     return replace(proposal, replacement=replace(claim, unnamed=frozenset(told)))
 
 
-def left_unsaid(proposal: Proposal) -> tuple[tuple[str, ...], str | None]:
-    """The names a revision read here still lacks, and the value it kept without its writer's
-    word."""
+def left_unsaid(proposal: Proposal) -> tuple[tuple[str, ...], tuple[str, str] | None]:
+    """The names a revision read here still lacks, and the attribute and value it kept without its
+    writer's word."""
     claim = proposal.replacement if isinstance(proposal, Revise) else None
     if not isinstance(claim, CreateClaim):
         return (), None
-    return (tuple(name for name in NAMES if name in claim.unnamed),
-            claim.value if "value" in claim.unnamed else None)
+    kept = (claim.attribute or "", claim.value or "") if "value" in claim.unnamed else None
+    return tuple(name for name in NAMES if name in claim.unnamed), kept
 
 
-def _in_order(claim: CreateClaim, kept: Mapping[str, object]) -> CreateClaim:
-    """The claim without a kept end before its beginning, or a part that says nothing alone."""
-    if claim.valid_from and claim.valid_to and claim.valid_from > claim.valid_to:
-        # What the writer named stands. Called off before its day, it has no day any more.
-        if "valid_from" not in kept:
-            claim = replace(claim, valid_to=None)
-        elif "valid_to" not in kept:
-            claim = replace(claim, valid_from=None)
-    if claim.value is None or claim.attribute is None:
-        claim = replace(claim, attribute=None, value=None)
-    return claim if is_a_day(claim.valid_from) else replace(claim, part_of_day=None)
+def _begins_anew(begins: datetime | None, held: Mapping[str, Any]) -> bool:
+    """Whether a named beginning is of another day than the held one, or after the held end."""
+    began, ended = held.get("valid_from"), held.get("valid_to")
+    if began is not None and _day(begins) != _day(began):
+        return True
+    return begins is not None and ended is not None and begins > ended
 
 
-def _day(at: object) -> object:
-    return at.astimezone(HKT).date() if isinstance(at, datetime) else None
+def _day(at: datetime | None) -> object:
+    return at and at.astimezone(HKT).date()

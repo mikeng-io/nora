@@ -195,7 +195,8 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
 - **What belongs to it and says more, or otherwise, is a revision.** The writer gives the belief whole
   with its title and summary, and names what else has changed. Of the version before they say that it
   still is so, was so until a day, or never was. **Code keeps everything the writer does not
-  name**: the rest of the label, the links, the days and the evidence.
+  name**: the rest of the label, the links, the days and the evidence. It never changes what the
+  writer names. A new first day comes without the last day and the part of the day of the old one.
 - **What code does not keep** is the old title and summary. Where a new one is missing the claim goes
   back, and after that it stays empty. A value the writer does not name stays and the writer is told
   which, to say another or take it away; the evidence of one that is no longer so stays with the version
