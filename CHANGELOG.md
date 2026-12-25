@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.0.20](https://github.com/mikeng-io/nora/compare/v8.0.19...v8.0.20) (2026-12-25)
+
+
+### Bug Fixes
+
+* **agent:** count the words of a sent card, and never join two lines ([c286c04](https://github.com/mikeng-io/nora/commit/c286c04063bd59d3c11ccf22549ad024f886214c))
+* **agent:** judge a draft strictly beside a damaged card ([8fdfc52](https://github.com/mikeng-io/nora/commit/8fdfc529fde2e21085b5b1f03a0f8d03b7a08fa2))
+* **agent:** let Nora repeat what she has already said in a room ([0a65bec](https://github.com/mikeng-io/nora/commit/0a65becce6a3e69f2c347f8a94371a890c78b45e))
+* **agent:** name the matched rows quickly, and leave a GIF's search out ([b4ac3b2](https://github.com/mikeng-io/nora/commit/b4ac3b266a2aa96d4b9e9b2489e3797940a5e518))
+* **media:** say first that a file or picture did not arrive ([c2e34e0](https://github.com/mikeng-io/nora/commit/c2e34e087b6c56d36a81a12462d8c0ef1575d525))
+* **social:** keep words that are owed when the graph cannot say so ([4e15a5a](https://github.com/mikeng-io/nora/commit/4e15a5a4131eae17a5c5ed2d603bfe6e7ac4799d))
+* **social:** send no message after an act of Nora's own ([8994390](https://github.com/mikeng-io/nora/commit/8994390e91c0eccc50749441976133492794af5b))
+
 ## [8.0.19](https://github.com/mikeng-io/nora/compare/v8.0.18...v8.0.19) (2026-12-25)
 
 
