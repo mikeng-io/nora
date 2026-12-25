@@ -16,8 +16,9 @@ from scripts import ci_ledger, testmon_record
 
 #: A full run is over long before this, so an older one that still looks unfinished is stuck.
 _RECENT = timedelta(hours=1)
-#: `scripts.ci_plan release-verdict` answers this when a newer push carries the release.
-SUPERSEDED = 3
+#: `scripts.ci_plan release-verdict` answers this while the runs are not over, or were left to a
+#: newer push: the release is prepared when a later run ends.
+LATER = 3
 
 
 def _git(repo: Path, *args: str) -> str:

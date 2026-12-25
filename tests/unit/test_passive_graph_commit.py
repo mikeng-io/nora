@@ -27,6 +27,8 @@ _OPEN = {
     "delivery": "when_it_comes_up",
 }
 _TIME = {"kind": "time", "at": "2027-01-01T11:00:00+08:00", "zone": "Asia/Hong_Kong"}
+_SAYS = {"kind": "condition", "form": "identity_event", "value": {
+    "identity_id": "person-1", "platform": "signal", "room": "room-1", "text": "ready"}}
 _SCHEDULE = {**_OPEN, "delivery": "choose_moment", "trigger": _TIME}
 _CASES = (
     pytest.param({**_SCHEDULE, "rooms": ["room-2"]}, "rooms", id="target-another-room"),
@@ -126,7 +128,7 @@ _NO_DEADLINE = {key: value for key, value in _OPEN.items() if key != "deadline"}
                  ["Add deadline"], ["Write the time", "Add trigger"], id="no-deadline"),
     pytest.param({**_NO_DEADLINE, "delivery": "choose_moment"},
                  ["Add deadline", "Add trigger"], [], id="neither-is-said-at-once"),
-    pytest.param({**_OPEN, "trigger": _TIME},
+    pytest.param({**_OPEN, "trigger": _SAYS},
                  ["when_it_comes_up takes no trigger", "choose_moment"], ["Use a time or"],
                  id="a-trigger-that-its-delivery-does-not-take"),
     pytest.param({**_OPEN, "deadline": "soon"},

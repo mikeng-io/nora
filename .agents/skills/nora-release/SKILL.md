@@ -66,8 +66,10 @@ its push run re-prepares the whole range. The merge rules do not need an
 up-to-date branch, so a merge that lands during the wait can ship without its
 changelog line. Actions serializes runs and each run reads latest master,
 so coalesced pushes do not omit changes. Concurrent changes may collect into one
-pending release. If master advances during the Complete wait, the newer push
-checks its own source and enables auto-merge.
+pending release. The workflow also starts
+whenever a master run of CI or Complete ends, and looks once: `verdict=pending` ends it green with
+nothing prepared. If master advances before both runs end, the newer push
+is judged on its own runs.
 
 Missing release App setup fails closed. Release writes use its repository-scoped
 installation token; the verdict reads Actions with the job token. A metadata merge triggers publication and no next bump by itself. If publication
@@ -86,7 +88,7 @@ gh workflow run release-please.yml --ref master -f action=prepare -f bump=<patch
 
 The generated metadata follows the same required checks and exact-head
 auto-merge. Its master push lets release-please publish the owner's selection.
-Owner prepare skips the Complete wait and can recover a patch held by a flaky
+Owner prepare skips the verdict and can recover a patch held by a flaky
 test. A merged but unpublished PR can be resumed without preparing again:
 
 ```bash

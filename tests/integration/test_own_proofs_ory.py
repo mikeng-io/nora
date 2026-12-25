@@ -17,7 +17,8 @@ from typing import Any
 
 import pytest
 
-from nora.domain.access_contract import Action
+from nora.domain.access_contract import Action, Effect, Identity
+from nora.domain.api import Caller, CallerKind, OperationOutcome
 from nora.domain.changes import management_notice
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -27,13 +28,22 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.infra.ory import KratosProofClient
+from nora.people import GrantOperations
+from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.adapters.kratos_proofs import KratosProofAuthority
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
+from nora.people.app.grant_operations import StatementAsked
+from nora.people.app.managed import ManagedServices
+from nora.people.app.management_reach import NOTHING_STANDS, resource_id, scope_of
+from nora.policy import Conversation, Policy
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed_registry import FakeLinkRequests
 from tests.integration.managed_ory import kratos_service
 from tests.integration.own_proofs_world import (
     NOWHERE,
     OPERATIONS,
     ORIGIN,
+    UNIT,
     World,
     add_passkey,
     add_second_factor,
@@ -244,6 +254,64 @@ async def test_whoever_holds_a_management_action_keeps_their_last_proof(world: W
     assert outcomes == [("complete", None), ("rejected", "last_proof")]
     (left,) = await browser.proofs()
     assert (left["removable"], left["reason"]) == (False, "last_proof")
+
+
+async def test_a_passkey_they_do_not_call_theirs_is_gone_before_they_manage_anything(
+    world: World,
+) -> None:
+    keeper, keeping = await world.person()
+    await add_passkey(keeping)
+    await world.allow(keeper, Action.DELEGATE)
+    topology = FileTopologySource(Policy(conversations=(
+        Conversation(platform="signal", ids=frozenset({"hall"}), persons=None, unit=UNIT.key),)))
+    services = ManagedServices(
+        world.bindings, world.statements, FakeGrantStore(), topology, world.services.registry,
+        FakeLinkRequests(), proofs=world.services.proofs)
+    await services.authority.publish()
+    name, browser = await world.person()
+    own = await add_passkey(browser)
+    (theirs,) = await browser.proofs()
+    await prove_with(browser, own)
+    lent = await add_passkey(browser)
+    assert (await sign_in_with(world.stranger(), lent))[0] == 200
+    _, (session, *_) = await world.authority.list_sessions(external_id=keeper)
+    grants = GrantOperations(services=services, sessions=world.authority)
+
+    async def give(*said: str) -> Any:
+        answer = await grants.submit(
+            Caller(CallerKind.PERSON, person_id=keeper, session_id=session.session_id),
+            StatementAsked(uuid.uuid4(), "grant", Effect.ALLOW, Identity(name),
+                           frozenset({Action.MANAGE_MEMBERS}), resource_id(UNIT), NOTHING_STANDS,
+                           their_proofs=frozenset(said) or None))
+        return answer.payload
+
+    await world.bindings.set_membership(
+        person_id=name, scope=scope_of(UNIT), member=True, source="test")
+    asked = await give()
+    assert asked.reason == "subject_proofs_unconfirmed" and len(asked.proofs) == 2
+    given = await give(theirs["id"])
+    assert (given.outcome, given.reason) == (OperationOutcome.COMPLETE, None)
+    assert await world.sessions(name) == 0
+    assert (await sign_in_with(world.stranger(), lent))[0] == 401
+    back = world.stranger()
+    assert (await sign_in_with(back, own))[0] == 200
+    assert [proof["id"] for proof in await back.proofs()] == [theirs["id"]]
+
+
+async def test_a_passkey_that_waited_while_its_person_was_given_something_to_manage_is_not_added(
+    world: World,
+) -> None:
+    name, browser = await world.person()
+    async with world.bindings.person_lock(name):
+        waiting = asyncio.create_task(add_passkey(browser))
+        await asyncio.sleep(0.5)
+        assert not waiting.done()
+        await world.allow(name)
+        await world.services.registry.drop_sessions(external_id=name)
+    with pytest.raises(AssertionError):
+        await waiting
+    _, held = await world.services.proofs.held(name)
+    assert held == ()
 
 
 async def test_somebody_who_manages_nothing_may_remove_their_last_proof(world: World) -> None:

@@ -177,7 +177,7 @@ async def test_a_statement_is_told_of_to_whoever_may_read_it_there_and_to_nobody
                          authored())
 
     def stated(where: ResourceAddress, *actions: Action) -> Change:
-        return management_notice("people", "statements", "subjects", resource=where,
+        return management_notice("changes", "people", "statements", "subjects", resource=where,
                                  actions=actions)
 
     await change(release=[_view(Identity("person-far"), CHESS), _view(ANYONE, PLAZA)])

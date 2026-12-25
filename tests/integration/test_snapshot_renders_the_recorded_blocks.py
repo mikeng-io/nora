@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock
 import pytest
 import sqlalchemy as sa
 
+from nora.agent.clock import state_time
 from nora.domain.media_join import HANDLE_CHARS
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql import create_sql_engine
@@ -436,5 +437,5 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
 
 
 def test_snapshot_keeps_the_one_line_clock():
-    clock = "<clock>2026-09-26T18:05+08:00</clock>"
+    clock = f"<clock>{state_time(datetime(2026, 9, 26, 10, 5, tzinfo=UTC))}</clock>"
     assert blocks_of(clock) == {"clock": clock}
