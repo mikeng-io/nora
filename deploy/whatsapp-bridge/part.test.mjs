@@ -58,8 +58,8 @@ async function door(t, { maxBytes } = {}) {
   await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   t.after(() => { server.close(); server.closeAllConnections(); rmSync(kept, { recursive: true, force: true }); });
   world.address = `http://127.0.0.1:${server.address().port}`;
-  world.ask = async (method, route, told, { as = NORA, headers = {} } = {}) => {
-    const answer = await fetch(world.address + route, { method,
+  world.ask = async (method, route, told, { as = NORA, headers = {}, signal } = {}) => {
+    const answer = await fetch(world.address + route, { method, signal,
       headers: { ...(as ? { authorization: `Bearer ${as}` } : {}), ...headers },
       body: told === undefined || told instanceof Uint8Array || typeof told === 'string' ? told : JSON.stringify(told) });
     const raw = Buffer.from(await answer.arrayBuffer());
@@ -105,6 +105,13 @@ test('a caller nobody knows is told so before anything else', async (t) => {
     }
   }
   assert.equal(asked, 0);
+});
+
+test('what became of an act is told to whoever asked for it, and to nobody else', async (t) => {
+  const world = await door(t);
+  await world.act();
+  assert.equal((await world.record('a1')).payload.outcome, 'complete');
+  assert.equal((await world.record('a1', { as: PROJECTION })).outcome, 'nothing_found');
 });
 
 test('a service that says it is a person is refused before anything is done', async (t) => {
@@ -255,6 +262,24 @@ test('while an act is under way its record is pending, and it is not begun a sec
   assert.equal((await world.act()).outcome === 'complete', false);
   ends.resolve();
   assert.equal((await first).outcome, 'complete');
+  assert.equal(world.ctx.calls.length, 1);
+});
+
+test('an act goes on when its caller stops waiting, and its end is recorded', async (t) => {
+  const world = await door(t);
+  const [begun, ends] = [Promise.withResolvers(), Promise.withResolvers()];
+  const really = world.ctx.sendWithTimeout;
+  world.ctx.sendWithTimeout = async (...said) => { begun.resolve(); await ends.promise; return really(...said); };
+  const leaving = new AbortController();
+  const left = world.act({}, { signal: leaving.signal }).catch((err) => err.name);
+  await begun.promise;
+  leaving.abort();
+  assert.equal(await left, 'AbortError');
+  assert.equal((await world.record('a1')).payload.outcome, 'pending');
+  ends.resolve();
+  let told;
+  while ((told = (await world.record('a1')).payload).outcome === 'pending');
+  assert.deepEqual([told.outcome, told.messages], ['complete', ['S1']]);
   assert.equal(world.ctx.calls.length, 1);
 });
 

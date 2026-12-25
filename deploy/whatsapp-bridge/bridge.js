@@ -45,6 +45,7 @@ import {
   cacheEntryMatchesKey,
   createRecentMessageCache,
   createReconnectScheduler,
+  createSendQueue,
   createSilentLogger,
   ensureDir,
   extractMessageEvent,
@@ -613,22 +614,10 @@ async function initDurable() {
 // Serialise sendMessage calls across concurrent HTTP handlers: overlapping
 // sends on one Baileys socket can misroute at the protocol level (Hermes
 // #33360). One in flight at a time.
-let sendQueue = Promise.resolve();
-function enqueueSend(fn) {
-  const task = sendQueue.then(() => fn(), () => fn());
-  sendQueue = task.catch(() => {});
-  return task;
-}
-
 const SEND_TIMEOUT_MS = 60000;
+const inTurn = createSendQueue(SEND_TIMEOUT_MS);
 function sendWithTimeout(jid, payload, opts = {}) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('sendMessage timed out after 60s')), SEND_TIMEOUT_MS);
-  });
-  return enqueueSend(() =>
-    Promise.race([sock.sendMessage(jid, payload, opts), timeout]).finally(() => clearTimeout(timer))
-  );
+  return inTurn(() => sock.sendMessage(jid, payload, opts));
 }
 
 /** The parts of the bridge's health, each well or with one word for why not

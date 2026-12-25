@@ -22,6 +22,7 @@ import {
   buildMediaPayload,
   createRecentMessageCache,
   createReconnectScheduler,
+  createSendQueue,
   extractMessageEvent,
   getMessageContent,
   invertLidMap,
@@ -169,6 +170,20 @@ test('recent-message cache is bounded, evicting oldest first', () => {
 });
 
 // -- Drop-and-count buffer ----------------------------------------------------------
+
+// -- Send queue ----------------------------------------------------------------------
+
+test('sends go one at a time, and one that is held takes no time from those behind it', async () => {
+  const inTurn = createSendQueue(60);
+  const order = [];
+  const taking = (name, ms) => () => new Promise((resolve) => {
+    order.push(name);
+    setTimeout(() => { order.push(`${name} ended`); resolve(name); }, ms);
+  });
+  const all = await Promise.allSettled([inTurn(taking('held', 200)), inTurn(taking('second', 40)), inTurn(taking('third', 40))]);
+  assert.deepEqual(all.map(({ status }) => status), ['rejected', 'fulfilled', 'fulfilled']);
+  assert.deepEqual(order.filter((one) => !one.startsWith('held')), ['second', 'second ended', 'third', 'third ended']);
+});
 
 // -- Reconnect scheduler ----------------------------------------------------------------
 

@@ -22,7 +22,7 @@ const docker = (...args) => promisify(execFile)('docker', args);
 
 const sent = [];           // every effect, in order
 const waiting = [];        // what people wrote while nobody was connected
-let loses = false, breaks = false, signedOut = false, stopped = true;
+let holds = 0, loses = false, breaks = false, signedOut = false, stopped = true;
 let bridge = null, events = null, linking = null, opened = Promise.withResolvers();
 
 const say = (to, event) => to.write(`${JSON.stringify(event)}\n`);
@@ -57,6 +57,8 @@ const ROUTES = {
   'GET /sent': () => sent,
   'POST /lose': () => { loses = true; return {}; },
   'POST /break': () => { breaks = true; return {}; },
+  /** The next effect happens, and WhatsApp says so only after so many seconds. */
+  'POST /hold': ({ seconds }) => { holds = seconds; return {}; },
   'POST /restart': async () => { await stop(); await start(); await opened.promise; return address(); },
   'POST /stop': async () => { await stop(); return {}; },
   'POST /start': async () => { await start(); await opened.promise; return address(); },
@@ -94,7 +96,9 @@ const server = http.createServer(async (req, res) => {
     sent.push(told);
     if (loses) { loses = false; return; }           // it happened, and nobody ever hears so
     if (breaks) { breaks = false; res.destroy(); events?.destroy(); return; }
-    res.end('{}');
+    const seconds = holds;
+    holds = 0;
+    setTimeout(() => res.end('{}'), seconds * 1000);
     return;
   }
   const route = ROUTES[`${req.method} ${url.pathname}`];

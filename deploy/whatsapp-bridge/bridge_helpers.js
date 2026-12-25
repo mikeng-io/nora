@@ -442,6 +442,29 @@ function synthesizeEdit(msg, target, decoded) {
   };
 }
 
+// -- Send queue ----------------------------------------------------------------
+
+/** One send at a time. Each has `timeoutMs` from its own turn on, so none pays for the one before. */
+export function createSendQueue(timeoutMs) {
+  let last = Promise.resolve();
+  const bounded = async (send) => {
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('the send timed out')), timeoutMs);
+    });
+    try {
+      return await Promise.race([send(), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return (send) => {
+    const task = last.then(() => bounded(send));
+    last = task.catch(() => {});
+    return task;
+  };
+}
+
 // -- Reconnect scheduler: bounded exponential backoff + jitter --------------
 
 /**
