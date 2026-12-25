@@ -1689,6 +1689,7 @@ export const hans: Catalogue = {
   "signin.stays": "你会在这台设备上保持登录，直到你退出或登录过期。",
   "signin.again": "换一个号码，或者再试一次",
   "signin.noWay": "这里还没有办法登录，请联系管理这个 Nora 的人。",
+  "signin.waking": "Nora 还没有回应。安静了一段时间后，她要几秒钟才醒来，很少超过十秒。",
   "signin.wrongCode": "验证码不正确，或者已经过期。",
   "signin.unavailable": "暂时无法确认登录，请稍后再试。",
 
