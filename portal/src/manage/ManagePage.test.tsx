@@ -1021,9 +1021,9 @@ test("rooms of the same name in two servers are told apart", async () => {
 test("more units than fit beside each other are chosen from a list", async () => {
   const more = ["Family", "Work"].map((name): Place => ({ ...WORK, id: `place-${name}`, kind: "unit", name }));
   await open("people", { places: (all) => [...all, ...more] });
-  const list = box.querySelector(".top [role=combobox]")!;
-  expect(list.querySelector("[data-slot=select-value]")!.textContent).toBe("Friends");
-  await press(list);
+  // The list is loaded by itself, and React draws it only between two looks.
+  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector(".top [role=combobox] [data-slot=select-value]")!.textContent).toBe("Friends"); }, 5_000);
+  await press(box.querySelector(".top [role=combobox]")!);
   // The open list is put at the end of the body.
   const options = () => [...document.querySelectorAll("[role=option]")];
   await sees(() => expect(options().map((o) => o.textContent)).toEqual(["Friends", "Family", "Work"]));
