@@ -192,7 +192,7 @@ environment:
 | `NORA_API_CREDENTIAL`, `NORA_API_OTHER_CREDENTIAL` | two callers registered for everything the server offers |
 | `NORA_API_NARROW_CREDENTIAL`, `NORA_API_NARROW_READS` | a caller for no kind, and the collections it may read: `platform.own-accounts,platform.rooms` |
 | `NORA_API_SAMPLES` | a JSON file: `{"operations": {"platform.send": {"body": {…}, "change": {"text": "other"}}}, "queries": {"platform.rooms": {"room": "…"}}, "files": {"platform": {"key": "…", "text": "…"}}}`. A `body` leaves out the `id`; `change` makes another effect of it |
-| `NORA_API_CONTROL` | an address of the server's own test, which answers `GET /effects` with `{"effects": n}`, how many effects reached the platform; `POST /restart` with `{"address": "…"}`, after ending the server and starting it over what it keeps; and `POST /lose`, after which the next effect happens and the server never hears so |
+| `NORA_API_CONTROL` | an address of the server's own test, which answers `GET /effects` with `{"effects": n}`, how many effects reached the platform; `POST /restart` with `{"address": "…"}`, after ending the server and starting it over what it keeps; `POST /lose`, after which the next effect happens and the server waits for its answer until it is ended; and `POST /break`, after which the next effect happens and the connection breaks instead of saying so |
 
 The first three are required. What cannot be checked without the others is printed as `not
 checked`, and a pull request names each such line. It exits 1 when a rule is broken.

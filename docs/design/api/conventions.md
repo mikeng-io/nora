@@ -117,8 +117,9 @@ A read ends in one of three outcomes:
   answer does not say that something was left out.
 - A read that stopped at a bound says it is partial and where it stopped.
 - Over HTTP, *unavailable* and *uncertain* are answered 503 with the same parts as any other
-  answer. Nobody known is 401 with `{"error": "unauthorized"}` and nothing else; what a known caller
-  has no route to is 404 with `{"error": "not_found"}`.
+  answer, and 503 with `{"error": "unavailable"}` alone where it can't be told who is asking. Nobody
+  known is 401 with `{"error": "unauthorized"}` and nothing else; what a known caller has no route to
+  is 404 with `{"error": "not_found"}`.
 - Any answer may be asked for again with the version the caller holds. One that has
   not changed answers so, without its payload. Access is checked first.
 
@@ -154,8 +155,8 @@ A read ends in one of three outcomes:
   instead the run it was made for. One made for an earlier run has no effect now and is *uncertain*,
   because that run may have done it. A process that can do neither does not offer the kind.
   A collection of the same contract names the run there is now, as `connections` does for each
-  connection, idle ones too. After a restart whoever sent such an operation sends it again and does
-  not read it back: the new run would find nothing, and that would not be true.
+  connection, idle ones too. Whoever lost the answer to such an operation sends it again and does
+  not read it back: a new run would find nothing, and that would not be true.
 - **One identity, one owner.** A contract may gather kinds of
   [several owners](contracts.md#who-owns-what). Each keeps the records of its own kinds,
   and the door finds the owner that holds an identity by asking each of them. A

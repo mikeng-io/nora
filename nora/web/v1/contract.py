@@ -366,10 +366,10 @@ def build_contract_document(
     blobs: Sequence[BlobRoute] = (),
     changes: ChangesRoute | None = None,
     reports: Sequence[ReportRoute] = (),
-    session_cookie: str | None = None,
+    session_cookie: str | None = None, about: str | None = None,
 ) -> dict[str, Any]:
     """Generate the OpenAPI 3.1 contract document from declared routes and item types; the door
-    that takes people's `session_cookie` is the public one."""
+    that takes people's `session_cookie` is the public one. `about` says what this server is."""
     schemas: dict[str, Any] = {}
     paths: dict[str, Any] = {
         CONTRACT_PATH: {
@@ -465,4 +465,4 @@ def build_contract_document(
         "info": {"title": "Nora API", "version": "1"},
         "paths": paths,
         "components": {"schemas": close_operation_kind_names(schemas, operations)},
-    }, ways_in(session_cookie))
+    }, ways_in(session_cookie), about)

@@ -76,6 +76,19 @@ def test_a_service_and_the_operator_never_share_a_credential() -> None:
         Services([(APP, RECOGNISER)], operator=RECOGNISER)
 
 
+async def test_a_part_says_what_it_is_and_what_a_registration_limits(
+    aiohttp_client: Any, tmp_path: Path,
+) -> None:
+    for more, about in (({}, "An example bridge"), ({"about": None}, "What one process of Nora's")):
+        client = await aiohttp_client(
+            example_part(Platform(), tmp_path, _services(), **more).app)
+        document = await (await client.get("/v1/contract", headers=_bearer(CREDENTIAL))).json()
+
+        assert document["info"]["description"].startswith(about)
+        assert "contracts, collections and kinds" in document["components"]["securitySchemes"][
+            "service"]["description"]
+
+
 async def test_a_kind_that_is_not_offered_is_said_before_and_never_reaches_the_platform(
     aiohttp_client: Any, tmp_path: Path,
 ) -> None:

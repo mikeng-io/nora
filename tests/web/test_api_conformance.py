@@ -102,7 +102,7 @@ class Broken:
 @pytest.fixture
 def report_on(aiohttp_server: Any, tmp_path: Path) -> Callable[..., Awaitable[Report]]:
     async def _report(broken: Broken) -> Report:
-        platform, starts, runs, documents = Platform(), 0, [""], []
+        platform, starts, documents = Platform(), 0, []
 
         async def _start() -> str:
             nonlocal starts
@@ -110,7 +110,6 @@ def report_on(aiohttp_server: Any, tmp_path: Path) -> Callable[..., Awaitable[Re
             platform.lose()
             kept = tmp_path / str(starts if broken.forgets else 0)
             part = example_part(platform, kept, _services(broken.listener), **(broken.parts or {}))
-            runs.append(part.run)
             if broken.middleware is not None:
                 part.app.middlewares.insert(0, broken.middleware)
             if broken.document is not None:
@@ -123,6 +122,9 @@ def report_on(aiohttp_server: Any, tmp_path: Path) -> Callable[..., Awaitable[Re
 
         async def _lose() -> None:
             platform.loses_the_next = True
+
+        async def _break() -> None:
+            platform.breaks_the_next = True
 
         address = await _start()
         documents.append(await _document(address))
@@ -140,17 +142,19 @@ def report_on(aiohttp_server: Any, tmp_path: Path) -> Callable[..., Awaitable[Re
                                         lambda body: {**body, "text": "goodbye"}),
                 "platform.vote": Sample(lambda: _new("vote", choice=1),
                                         lambda body: {**body, "choice": 2}),
-                "voice.say": Sample(lambda: _new("say", text="hello", run=runs[-1]),
+                "voice.say": Sample(lambda: _new("say", text="hello"),
                                     lambda body: {**body, "text": "goodbye"}),
             },
             queries={"platform.members": {"room": "room/1"}},
             narrow=Narrow(NARROW, frozenset({"platform.members"})),
             files={"platform": File("picture", FILE)},
-            effects=_effects, restart=_start, lose_the_next_answer=_lose, patience=0.5)
+            effects=_effects, restart=_start, lose_the_next_answer=_lose,
+            break_the_next_answer=_break, patience=0.5)
         if broken.bare:
             server = replace(server, operations={}, queries={}, narrow=None, files={})
         if broken.unaided:
-            server = replace(server, effects=None, restart=None, lose_the_next_answer=None)
+            server = replace(server, effects=None, restart=None, lose_the_next_answer=None,
+                             break_the_next_answer=None)
         return await examine(server)
 
     return _report
@@ -204,6 +208,7 @@ async def test_an_operation_nobody_counts_stops_or_restarts_is_said_too(report_o
     assert said(report) == []
     assert [line.split(": ", 1)[1].split(",")[0] for line in report.unchecked] == 2 * [
         "nobody counts its effects",
+        "the suite cannot break the connection to the outside after the effect",
         "the suite cannot start it again",
         "the suite cannot stop it during the effect",
     ]
@@ -283,6 +288,32 @@ class _ForgetsWhatItWasFor(FileOperationRecords):
         return answer
 
 
+class _RefusesWithoutAReason(FileOperationRecords):
+    async def submit(self, request: OperationRequest, *, effect: Any) -> OperationAnswer[Any]:
+        answer = await super().submit(request, effect=effect)
+        return answer if answer.outcome is not OperationOutcome.REJECTED else replace(
+            answer, payload={**answer.payload, "reason": None})
+
+
+class _RefusesWhatIsUnderWay(FileOperationRecords):
+    async def submit(self, request: OperationRequest, *, effect: Any) -> OperationAnswer[Any]:
+        answer = await super().submit(request, effect=effect)
+        return answer if answer.outcome is not OperationOutcome.PENDING else replace(
+            answer, outcome=OperationOutcome.REJECTED,
+            payload={**answer.payload, "outcome": "rejected", "reason": "operation_conflict"})
+
+
+class _TakesABreakForAFailure(FileOperationRecords):
+    async def submit(self, request: OperationRequest, *, effect: Any) -> OperationAnswer[Any]:
+        async def _caught(asked: OperationRequest) -> Ended:
+            try:
+                return await effect(asked)  # type: ignore[no-any-return]
+            except ConnectionError:
+                return Ended(OperationOutcome.UNAVAILABLE)
+
+        return await super().submit(request, effect=_caught)
+
+
 class _TellsAnybody(FileOperationRecords):
     async def get(self, request: ReadRequest) -> Read[Any]:
         return await super().get(replace(
@@ -352,6 +383,13 @@ class _OneIdentityForAll(FileOperationRecords):
 @web.middleware
 async def _gives_the_whole_for_a_part(request: web.Request, handler: Handler) -> web.StreamResponse:
     if "Range" in request.headers:
+        return web.Response(body=FILE, headers={"ETag": f'"{sha256(FILE).hexdigest()}"'})
+    return await handler(request)
+
+
+@web.middleware
+async def _never_says_unchanged(request: web.Request, handler: Handler) -> web.StreamResponse:
+    if "If-None-Match" in request.headers:
         return web.Response(body=FILE, headers={"ETag": f'"{sha256(FILE).hexdigest()}"'})
     return await handler(request)
 
@@ -426,7 +464,9 @@ BROKEN: dict[str, tuple[str, Broken]] = {
     "a stranger told more": ("caller", Broken(middleware=_tells_a_stranger_more)),
     "an address the document does not say": (
         "described", Broken(middleware=_serves_an_old_address)),
-    "a route it says and does not serve": ("described", Broken(middleware=_lost_a_route)),
+    # It is the route that tells the run.
+    "a route it says and does not serve": (
+        "described, earlier run", Broken(middleware=_lost_a_route)),
     "a committed document that is old": (
         "described", Broken(committed=lambda d: d["info"].update(version="0"))),
     "an outcome of its own": ("envelope", Broken(
@@ -454,17 +494,25 @@ BROKEN: dict[str, tuple[str, Broken]] = {
         "upload", Broken(parts={"blobs": (file_route(take=_takes_anything),)})),
     "the whole file for a part of it": (
         "bytes", Broken(middleware=_gives_the_whole_for_a_part)),
+    "a file sent again to who holds it": ("bytes", Broken(middleware=_never_says_unchanged)),
     "complete, and nothing was done": (
         "done", Broken(parts={"records": _always(OperationOutcome.COMPLETE)})),
     "everything refused": ("done", Broken(parts={"records": _always(OperationOutcome.REJECTED)})),
     "pending for ever": ("done", Broken(parts={"records": _NeverSaysTheEnd})),
     "an identity written down after the effect": (
-        "stopped", Broken(parts={"records": _WritesItDownAfterwards})),
+        "stopped, broken off", Broken(parts={"records": _WritesItDownAfterwards})),
     "a record that no later process reads back": (
         "restart", Broken(parts={"records": _ReadsBackOnlyThisProcess})),
     "an identity one caller takes from another": (
         "another caller", Broken(parts={"records": _OneIdentityForAll})),
-    "a repeat that is done again": ("repeat", Broken(parts={"records": _DoesARepeatAgain})),
+    "a repeat refused while the first is under way": (
+        "repeat", Broken(parts={"records": _RefusesWhatIsUnderWay})),
+    "a connection broken after the effect, told as a failure": (
+        "broken off", Broken(parts={"records": _TakesABreakForAFailure})),
+    "a conflict without its reason": (
+        "conflict", Broken(parts={"records": _RefusesWithoutAReason})),
+    "a repeat that is done again": (
+        "repeat, broken off", Broken(parts={"records": _DoesARepeatAgain})),
     "an identity that takes another effect": (
         "conflict", Broken(parts={"records": _ForgetsWhatItWasFor})),
     "a record read by another caller": ("read-back", Broken(parts={"records": _TellsAnybody})),
@@ -477,6 +525,9 @@ BROKEN: dict[str, tuple[str, Broken]] = {
     # After a restart the run it was made for is an earlier one too.
     "an earlier run's sound played now": (
         "earlier run, restart, stopped", Broken(parts={"any_run": True})),
+    "the word of another run than there is": ("earlier run", Broken(middleware=_answers(
+        lambda body: body["payload"]["items"][0].update(run="another"),
+        "/v1/voice/connections"))),
     "no word of which run it is": ("earlier run", Broken(
         document=lambda d: [_schema(d, "Connection").pop("run"),
                             d["components"]["schemas"]["Connection"]["required"].remove("run")])),

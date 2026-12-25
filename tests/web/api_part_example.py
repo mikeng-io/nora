@@ -122,17 +122,19 @@ class Platform:
 
     def __init__(self) -> None:
         self.taken: list[str] = []
-        self.loses_the_next = False
+        self.loses_the_next = self.breaks_the_next = False
         self._waiting: list[asyncio.Future[None]] = []
 
     async def take(self, request: OperationRequest) -> Ended:
         self.taken.append(request.payload.text)
+        if self.breaks_the_next:
+            self.breaks_the_next = False
+            raise ConnectionResetError
         if self.loses_the_next:
             self.loses_the_next = False
             self._waiting.append(asyncio.get_running_loop().create_future())
             await self._waiting[-1]
         return Ended(OperationOutcome.COMPLETE, said={"post": f"post-{len(self.taken)}"})
-
 
     def lose(self) -> None:
         """The process that waits for an answer ends without one."""
@@ -230,6 +232,7 @@ def example_part(
     # A sound ends with the process, and so does what is known of it: `run` stands for the rest.
     said = FileOperationRecords(kept / run / "voice", source="example", keep=timedelta(days=1))
     parts: dict[str, Any] = {
+        "about": "An example bridge, over a platform of its own.",
         "health": measured_health_route(_health, source="example"),
         "routes": (
             CollectionRoute(

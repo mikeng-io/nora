@@ -2417,14 +2417,14 @@
     "type": "http"
    },
    "service": {
-    "description": "The credential of one registered service, which begins with `nora_service_`. It reaches only the contracts and kinds that service is registered for; any other is not found.",
+    "description": "The credential of one registered service, which begins with `nora_service_`. It reaches only the contracts, collections and kinds that service is registered for; any other is not found.",
     "scheme": "bearer",
     "type": "http"
    }
   }
  },
  "info": {
-  "description": "What Nora's own network reads of her and tells her: the operator and each registered service, by a bearer credential of its own.",
+  "description": "What one process of Nora's serves on her own network, to the operator and each registered service, by a bearer credential of its own.",
   "title": "Nora API",
   "version": "1"
  },

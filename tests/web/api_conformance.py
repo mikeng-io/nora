@@ -47,7 +47,8 @@ _MOST_PAGES = 200
 @dataclass(frozen=True)
 class Sample:
     """An operation of one kind the suite may send, which this server can do: a whole body under an
-    identity of its own each time, and the same identity with another effect."""
+    identity of its own each time, and the same identity with another effect. A `run` is left out:
+    the suite takes it from the server's own collection, as any caller has to."""
 
     fresh: Callable[[], Json]
     changed: Callable[[Json], Json]
@@ -96,6 +97,8 @@ class Server:
     restart: Callable[[], Awaitable[str]] | None = None
     #: The next effect happens, and the process ends before it hears so.
     lose_the_next_answer: Callable[[], Awaitable[None]] | None = None
+    #: The next effect happens, and the outside breaks the connection instead of saying so.
+    break_the_next_answer: Callable[[], Awaitable[None]] | None = None
     #: Seconds an operation may stay `pending`, and an effect may take to happen.
     patience: float = 5.0
 
@@ -189,6 +192,10 @@ class _Examination:
                 return shape
         return {}
 
+    def _bound(self, entry: Entry, kind: str) -> bool:
+        """Whether an operation of `kind` is made for one run of the process."""
+        return "run" in self._body_of(entry, "kind", kind).get("required", ())
+
     # The document.
 
     def _valid(self) -> None:
@@ -265,7 +272,9 @@ class _Examination:
                 continue
             asked: list[tuple[str, bool, Json | None]] = []
             if kind == "operation":
-                asked = [(name, False, sample.fresh()) for name in entry["x-nora-operation-kinds"]
+                asked = [(name, False, sample.fresh() | (
+                             {"run": _EARLIER_RUN} if self._bound(entry, name) else {}))
+                         for name in entry["x-nora-operation-kinds"]
                          if (sample := self._server.operations.get(f"{contract}.{name}"))]
             elif kind == "query":
                 asked = [(name, f"{contract}.{name}" in narrow.reads, {"collection": name, **body})
@@ -380,22 +389,22 @@ class _Examination:
             self._fault("item", where, "what the list names is found by its id")
 
     async def _bytes(self, where: str, path: str, entry: Entry, credential: str) -> None:
-        """A file is its own bytes, whole or a part of them, under their hash."""
+        """A file is its own bytes, whole or in part, under a hash nobody is sent it again for."""
         file = self._server.files.get(entry["x-nora-contract"])
         if file is None:
             self._unchecked(where, "no sample of a file")
             return
         address = self._address.rstrip("/") + re.sub(r"\{[^}]+\}", file.key, path)
-        for part, status, wanted in ((None, 200, file.content),
-                                     ("bytes=1-1", 206, file.content[1:2])):
-            headers = {"Authorization": f"Bearer {credential}"} | (
-                {} if part is None else {"Range": part})
+        digest = hashlib.sha256(file.content).hexdigest()
+        for asked, status, wanted in (({}, 200, file.content),
+                                      ({"Range": "bytes=1-1"}, 206, file.content[1:2]),
+                                      ({"If-None-Match": f'"{digest}"'}, 304, b"")):
+            headers = {"Authorization": f"Bearer {credential}", **asked}
             async with self._session.get(address, headers=headers) as answer:
                 right = (answer.status, await answer.read()) == (status, wanted)
-                if not right or hashlib.sha256(file.content).hexdigest() not in (
-                        answer.headers.get("ETag", "")):
+                if not right or digest not in answer.headers.get("ETag", ""):
                     self._fault("bytes", where, "a file is read whole or in part, as it is, with "
-                                                "its hash as the ETag")
+                                                "its hash as the ETag, and is 304 to who holds it")
 
     async def _put(
         self, path: str, credential: str, key: str, content: bytes, digest: bytes | None = None,
@@ -499,27 +508,27 @@ class _Examination:
             if sample is None:
                 self._unchecked(here, "no sample of the operation")
                 continue
-            ask = _Operation(self, here, path, entry, credential)
+            ask = _Operation(self, here, path, entry, credential, self._bound(entry, kind))
             if kind in entry.get("x-nora-unsupported", ()):
                 await self._unsupported(ask, sample)
                 continue
             if self._server.effects is None:
                 self._unchecked(here, "nobody counts its effects, so one done twice is not seen")
-            bound = "run" in self._body_of(entry, "kind", kind).get("required", ())
             sent = await self._sent_twice(ask, sample)
             if sent is None:
                 continue
             await self._another_effect(ask, sample, *sent)
             record = await self._read_back(ask, *sent)
             await self._another_caller(ask, sample, sent[0], record)
-            if bound:
+            if ask.bound:
                 await self._earlier_run(ask, sample, entry)
-            await self._after_a_restart(ask, bound, *sent, record)
+            await self._broken_off(ask, sample)
+            await self._after_a_restart(ask, *sent, record)
             await self._stopped_during_it(ask, sample)
 
     async def _unsupported(self, ask: _Operation, sample: Sample) -> None:
         before = await self._effects()
-        answer = await ask.send(sample.fresh())
+        answer = await ask.send(await ask.fresh(sample))
         if answer is not None and (
                 answer["outcome"] != "unsupported" or await self._effects() != before):
             self._fault("unsupported", ask.where, "the document lists it as unsupported, so it is "
@@ -527,12 +536,16 @@ class _Examination:
 
     async def _sent_twice(self, ask: _Operation, sample: Sample) -> tuple[Json, Json] | None:
         """An identity sent again, later and at the same time, is one operation."""
-        body, before = sample.fresh(), await self._effects()
+        body, before = await ask.fresh(sample), await self._effects()
         first = await ask.send(body)
         if first is None:
             return None
         if first["outcome"] == "unsupported":
             self._fault("unsupported", ask.where, "say in the document that it is not offered")
+            return None
+        if ask.bound and first["outcome"] == "uncertain":
+            self._fault("earlier run", ask.where, "the run its contract's collection tells is the "
+                                                  "one there is now, and what names it is done")
             return None
         done = await self._effects() - before
         if first["outcome"] != "complete" or (self._server.effects is not None and done != 1):
@@ -544,10 +557,13 @@ class _Examination:
         done = await self._effects() - before
         if done > 1:
             self._fault("repeat", ask.where, f"one identity sent twice was done {done} times")
-        both, before = sample.fresh(), await self._effects()
-        await asyncio.gather(ask.send(both), ask.send(both))
+        both, before = await ask.fresh(sample), await self._effects()
+        answers = await asyncio.gather(ask.send(both), ask.send(both))
         if (done := await self._effects() - before) > 1:
             self._fault("repeat", ask.where, f"one sent twice at once was done {done} times")
+        if ended := {a["outcome"] for a in answers if a is not None} - {"complete"}:
+            self._fault("repeat", ask.where, f"one sent twice at once is one operation to both, "
+                                             f"and one was told `{min(ended)}`")
         return body, first
 
     async def _another_effect(
@@ -556,10 +572,10 @@ class _Examination:
         before = await self._effects()
         refused = await ask.send(sample.changed(body))
         if refused is not None and (
-                refused["outcome"] != "rejected" or await self._effects() != before
-                or await ask.send(body) != first):
+                refused["outcome"] != "rejected" or not (refused["payload"] or {}).get("reason")
+                or await self._effects() != before or await ask.send(body) != first):
             self._fault("conflict", ask.where, "the same identity with another effect is "
-                                               "`rejected` and changes nothing")
+                                               "`rejected` with a reason, and changes nothing")
 
     async def _read_back(self, ask: _Operation, body: Json, first: Json) -> Json | None:
         own = await ask.read(body["id"])
@@ -616,8 +632,47 @@ class _Examination:
                     waiting.append(json.dumps(self._schemas[name]))
         return found
 
+    async def run_now(self, contract: str, subject: Any) -> str:
+        """The run a list or a query of the contract tells now: of `subject`, or the only one."""
+        told: dict[Any, str] = {}
+        for _, path, entry in self._entries("x-nora-kind"):
+            kind, credential = entry["x-nora-kind"], self._credential(entry)
+            if entry.get("x-nora-contract") != contract or kind not in ("list", "query"):
+                continue
+            bodies: list[Json | None] = [None] if kind == "list" else [
+                {"collection": name, **body} for name in entry["x-nora-collections"]
+                if (body := self._server.queries.get(f"{contract}.{name}")) is not None]
+            for body in bodies:
+                _, answer = await self._ask(
+                    "GET" if body is None else "POST", path, credential, body)
+                items = ((answer or {}).get("payload") or {}).get("items") or []
+                told |= {item.get("id"): item["run"] for item in items if item.get("run")}
+        if subject in told:
+            return told[subject]
+        if len(runs := set(told.values())) == 1:
+            return runs.pop()
+        self._fault("earlier run", f"/v1/{contract}", "a collection tells the one `run` there is "
+                    f"now of an operation's subject, and {len(runs)} are told (a query needs a "
+                    "sample)")
+        return _EARLIER_RUN
+
+    async def _broken_off(self, ask: _Operation, sample: Sample) -> None:
+        """The outside took it and the connection broke: nobody here can say that it did not."""
+        if (break_off := self._server.break_the_next_answer) is None:
+            self._unchecked(ask.where, "the suite cannot break the connection to the outside after "
+                                       "the effect, so whether that is `uncertain` is not seen")
+            return
+        body, before = await ask.fresh(sample), await self._effects()
+        await break_off()
+        told = [(await ask.send(body) or {}).get("outcome") for _ in range(2)]
+        # One that asks the outside again may know that it was done.
+        if set(told) - {"uncertain", "complete"} or (
+                self._server.effects is not None and await self._effects() != before + 1):
+            self._fault("broken off", ask.where, "one the outside may have taken is `uncertain`, "
+                                                 f"and not done again, and was told {told}")
+
     async def _after_a_restart(
-        self, ask: _Operation, bound: bool, body: Json, first: Json, record: Json | None,
+        self, ask: _Operation, body: Json, first: Json, record: Json | None,
     ) -> None:
         if self._server.restart is None:
             self._unchecked(ask.where, "the suite cannot start it again, so what it still knows "
@@ -626,10 +681,10 @@ class _Examination:
         before = await self._effects()
         self._address = await self._server.restart()
         # Whoever sent one that is bound to a run sends it again and does not read it back.
-        known = bound or await ask.read(body["id"]) == record
+        known = ask.bound or await ask.read(body["id"]) == record
         again = await ask.send(body)
         right = again == first or (
-            bound and again is not None and again["outcome"] == "uncertain")
+            ask.bound and again is not None and again["outcome"] == "uncertain")
         if not known or not right or await self._effects() != before:
             self._fault("restart", ask.where, "one sent again after a restart is not done again, "
                                               "and is answered and read back as it was")
@@ -641,13 +696,14 @@ class _Examination:
             self._unchecked(ask.where, "the suite cannot stop it during the effect, so whether "
                                        "the identity was written down first is not seen")
             return
-        body, before = sample.fresh(), await self._effects()
+        body, before = await ask.fresh(sample), await self._effects()
         await lose()
         lost = asyncio.create_task(ask.raw(body))
         try:
             async with asyncio.timeout(self._server.patience):
                 while await self._effects() == before:  # noqa: ASYNC110 — another process's
                     await asyncio.sleep(0.01)
+            await self._sent_while_under_way(ask, body)
             self._address = await restart()
         except TimeoutError:
             self._fault("stopped", ask.where, "the effect it was to be stopped during never came")
@@ -661,6 +717,16 @@ class _Examination:
             self._fault("stopped", ask.where, "one begun without an end is `uncertain`, and is not "
                                               "done again: its identity is written down first")
 
+    async def _sent_while_under_way(self, ask: _Operation, body: Json) -> None:
+        try:
+            async with asyncio.timeout(self._server.patience):
+                answer = await ask.raw(body)
+        except TimeoutError:
+            return  # it waits for the first to end, and has said nothing false
+        if self._fits(ask.where, ask.entry, answer) and answer[1]["outcome"] != "pending":
+            self._fault("repeat", ask.where, "one sent again while the first is under way is "
+                                             f"`pending`, and was told `{answer[1]['outcome']}`")
+
 
 @dataclass(frozen=True)
 class _Operation:
@@ -671,6 +737,14 @@ class _Operation:
     path: str
     entry: Entry
     credential: str
+    #: It names the run of the process it is made for.
+    bound: bool
+
+    async def fresh(self, sample: Sample) -> Json:
+        """A new one, for the run the server says there is now where it is made for one."""
+        body = sample.fresh()
+        return body if not self.bound else {**body, "run": await self.examination.run_now(
+            self.entry["x-nora-contract"], body.get("subject"))}
 
     async def raw(self, body: Json, credential: str | None = None) -> tuple[int, Any]:
         """The answer as it came."""

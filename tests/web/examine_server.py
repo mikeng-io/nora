@@ -52,7 +52,11 @@ def _controlled(control: str) -> dict[str, Any]:
     async def _lose() -> None:
         await _ask("POST", "/lose")
 
-    return {"effects": _effects, "restart": _restart, "lose_the_next_answer": _lose}
+    async def _break() -> None:
+        await _ask("POST", "/break")
+
+    return {"effects": _effects, "restart": _restart, "lose_the_next_answer": _lose,
+            "break_the_next_answer": _break}
 
 
 async def run(env: Mapping[str, str]) -> int:

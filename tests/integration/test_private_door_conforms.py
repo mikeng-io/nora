@@ -118,7 +118,9 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
     assert sorted(report.unchecked) == [
         "GET /v1/system/queues/{id}: the list is empty, so nothing is read by its id",
         f"{sent}: one identity from two callers: a bridge derives it from its own account's event",
-        # The event and its record are one transaction, so nothing comes between them.
+        # The event and its record are one transaction, with nothing outside and nothing between.
+        f"{sent}: the suite cannot break the connection to the outside after the effect, so "
+        "whether that is `uncertain` is not seen",
         f"{sent}: the suite cannot stop it during the effect, so whether the identity was written "
         "down first is not seen",
     ]
