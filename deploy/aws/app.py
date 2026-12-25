@@ -26,6 +26,7 @@ from aws_cdk import aws_apigatewayv2 as gateway
 from aws_cdk import aws_apigatewayv2_authorizers as authorizers
 from aws_cdk import aws_apigatewayv2_integrations as integrations
 from aws_cdk import aws_bedrockagentcore as agentcore
+from aws_cdk import aws_cloudfront as cloudfront
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_ecs as ecs
@@ -37,6 +38,7 @@ from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_secretsmanager as secrets
 from aws_cdk import aws_servicediscovery as discovery
 from aws_cdk import aws_sqs as sqs
+from aws_cdk import aws_ssm as ssm
 
 app = App(outdir="cdk.out", analytics_reporting=False)
 # The other synthesizers name roles or a bucket that only a bootstrapped account has.
@@ -107,8 +109,7 @@ def ory_settings(service: str) -> dict:
 
 
 def short(path: str) -> str:
-    """A file of `deploy/ory/` without its comments and the spaces it can do without: a template
-    that is given in the request itself may have 51,200 bytes."""
+    """A file of `deploy/ory/` without its comments and the spaces it can do without."""
     text = (ORY / path).read_text()
     if path.endswith(".json"):
         return json.dumps(json.loads(text), separators=(",", ":"))
@@ -117,16 +118,16 @@ def short(path: str) -> str:
     return re.sub(r"\s*([:=>&{},()])\s*", r"\1", code)
 
 
-# Where people open the web app: the address of the function that serves it, made further down.
+# Where people open the web app: the address of CloudFront's distribution, made further down.
 # A passkey belongs to its host for good.
-portal = Fn.get_att("PublicDoorUrl", "FunctionUrl").to_string()  # https://HOST/
-portal_host = Fn.select(2, Fn.split("/", portal))
+portal_host = Fn.get_att("WebApp", "DomainName").to_string()
+portal = f"https://{portal_host}"
 
 HELD = "file:///tmp/held"  # where a service's script puts the one file its settings name
 kratos_settings = ory_settings("kratos")
 kratos_settings["identity"]["schemas"][0]["url"] = HELD
 kratos_settings["selfservice"]["methods"]["passkey"]["config"]["rp"] |= {
-    "id": portal_host, "origins": [f"https://{portal_host}"]}
+    "id": portal_host, "origins": [portal]}
 keto_settings = ory_settings("keto")
 keto_settings["namespaces"]["location"] = HELD
 
@@ -437,9 +438,6 @@ run_nora = iam.ManagedPolicy(stack, "RunNora", statements=[
             arn_format=ArnFormat.COLON_RESOURCE_NAME))])
 
 
-roles: dict[str, iam.Role] = {}  # of each function, by its name
-
-
 def function(
     name: str, *command: str, seconds: int, memory: int = 1769,
     rights: tuple[iam.IManagedPolicy, ...] = (), environment: dict[str, str] | None = None,
@@ -447,7 +445,7 @@ def function(
 ) -> functions.CfnFunction:
     """One command of Nora's image, with a role of its own: her files, the database, its log and
     `rights`."""
-    role = roles[name] = iam.Role(
+    role = iam.Role(
         stack, f"{name}Role", assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
         managed_policies=[run_nora, *rights])
     return functions.CfnFunction(
@@ -497,11 +495,10 @@ schema.add_property_override("Files", files_version.value_as_string)
 
 
 def open_to_all(
-    output: str, name: str, version: functions.CfnVersion, says: str, path: str = "",
-    **settings: str,
+    name: str, version: functions.CfnVersion, **settings: str,
 ) -> functions.CfnUrl:
     """An address on the internet for a function that decides by itself whom it answers."""
-    # An address leads to a name, never to a version itself. start.py asks for the address by it.
+    # An address leads to a name, never to a version itself.
     now = functions.CfnAlias(stack, f"{name}Now", name="now", function_name=version.function_name,
                              function_version=version.attr_version)
     address = functions.CfnUrl(stack, f"{name}Url", auth_type="NONE", qualifier=now.name,
@@ -514,26 +511,58 @@ def open_to_all(
     functions.CfnPermission(
         stack, f"{name}ByUrl", function_name=now.ref, principal="*",
         action="lambda:InvokeFunction", invoked_via_function_url=True)
-    CfnOutput(stack, output, value=address.attr_function_url + path, description=says)
     return address
 
 
+# The web app's address leads to this function, so the template cannot tell it that address. It reads
+# it from here, by a name known before either is made. AWS takes no name that begins with `aws`.
+told = "web-app-${AWS::StackName}"
+read_address = iam.ManagedPolicy(stack, "ReadAddress", statements=[may(
+    ["ssm:GetParameter"],
+    Fn.sub("arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/" + told))])
 # No runs are reserved for it: AWS refuses that on a new account, whose limit is 10 in all.
-door, door_version = started(
-    "PublicDoor", "nora.app.public_door_process", seconds=60,
-    rights=(door_files, sign_in_admin, start_work),
+_, door_version = started(
+    "PublicDoor", "nora.app.public_door_process", seconds=(longest_call := 60),
+    rights=(door_files, sign_in_admin, start_work, read_address),
     # A whole answer may be 6 MB; one that is streamed, 200 MB. It is ready with the pages, and so is
     # its snapshot: her code is loaded then, and the first call that needs her starts her.
-    environment={"AWS_LWA_INVOKE_MODE": "response_stream", "AWS_LWA_READINESS_CHECK_PATH": "/"})
-# Its address depends on it, so the template cannot tell it that address: it asks AWS as it starts.
-# A right that names it cannot be among those it is made with, so its role gets this one after.
-own_address = iam.ManagedPolicy(
-    stack, "OwnAddress", roles=[roles["PublicDoor"]],
-    statements=[may(["lambda:GetFunctionUrlConfig"], door.attr_arn, f"{door.attr_arn}:now")])
-open_to_all(
-    "PublicDoorAddress", "PublicDoor", door_version, "Where the web app opens.",
-    invoke_mode="RESPONSE_STREAM",
-).node.add_dependency(own_address)
+    environment={"PORTAL_NAME": Fn.sub(told), "AWS_LWA_INVOKE_MODE": "response_stream",
+                 "AWS_LWA_READINESS_CHECK_PATH": "/"})
+# This address stays open too, because CloudFront can sign a call with a body only when the browser
+# sends the body's hash. Whoever calls it gets no more there than through CloudFront.
+door_url = open_to_all("PublicDoor", door_version, invoke_mode="RESPONSE_STREAM")
+
+
+def behaviour(cache: cloudfront.ICachePolicy, **settings: str | list[str]) -> dict:
+    """How CloudFront treats some calls, by policies that AWS itself keeps."""
+    return {"targetOriginId": "door", "viewerProtocolPolicy": "redirect-to-https",
+            "cachePolicyId": cache.cache_policy_id, **settings}
+
+
+# What may be kept is the web app's files that Caddy lets a browser keep, as its settings name them.
+# Of who asks for one, CloudFront sends nothing on: no cookie, no query, no sign-in. All else, a new
+# path too, goes to the function whole and is never kept.
+[may_be_kept] = re.findall(r"@hashed \{\s+path (.+)", (ORY.parent / "portal/Caddyfile").read_text())
+cloudfront.CfnDistribution(stack, "WebApp", distribution_config={
+    "enabled": True, "httpVersion": "http2and3", "ipv6Enabled": True,
+    "origins": [{
+        "id": "door", "domainName": Fn.select(2, Fn.split("/", door_url.attr_function_url)),
+        "customOriginConfig": {
+            "originProtocolPolicy": "https-only", "originSslProtocols": ["TLSv1.2"],
+            "originReadTimeout": longest_call},  # by itself it gives up after 30 seconds
+        # By itself it asks up to twice more, and one call that hangs would run three times.
+        "connectionAttempts": 1}],
+    "cacheBehaviors": [
+        {"pathPattern": path, **behaviour(cloudfront.CachePolicy.CACHING_OPTIMIZED)}
+        for path in may_be_kept.split()],
+    "defaultCacheBehavior": behaviour(
+        cloudfront.CachePolicy.CACHING_DISABLED,
+        # Not the host, by which AWS finds the function.
+        originRequestPolicyId=(cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER
+                               .origin_request_policy_id),
+        allowedMethods=["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "POST", "DELETE"])})
+ssm.CfnParameter(stack, "WebAppAddress", name=Fn.sub(told), type="String", value=portal)
+CfnOutput(stack, "PublicDoorAddress", value=portal, description="Where the web app opens.")
 
 # The one she answers with, and the one she reflects with. Bedrock asks for all three: the profile,
 # the model here, and the model wherever it then runs.
@@ -596,8 +625,9 @@ record = iam.ManagedPolicy(stack, "RecordMessage", statements=[
 _, events = started(
     "Events", "nora.app.telegram_receiver", seconds=60, memory=512, rights=(record,),
     environment={"PORTAL": portal, "AWS_LWA_PORT": "9113"})
-open_to_all(
-    "TelegramAddress", "Events", events, "What to give Telegram, with the secret.", "telegram")
+CfnOutput(stack, "TelegramAddress",
+          value=open_to_all("Events", events).attr_function_url + "telegram",
+          description="What to give Telegram, with the secret.")
 CfnOutput(stack, "WorkQueue", value=queue.queue_url,
           description="Where a message starts recorded work.")
 
@@ -605,7 +635,7 @@ CfnOutput(stack, "WorkQueue", value=queue.queue_url,
 
 
 def widget(title: str, stat: str, *metrics: list) -> dict:
-    # A dot is what the line before says there: the whole template may have 51,200 bytes.
+    # A dot is what the line before says there, as AWS reads it, too.
     metrics = [["." if part == before else part for part, before in zip(line, last, strict=True)]
                for line, last in zip(metrics, ([None] * 4, *metrics), strict=False)]
     return {"type": "metric", "width": 12, "properties": {

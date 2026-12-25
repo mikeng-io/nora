@@ -11,13 +11,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+from aws_cdk import aws_cloudfront as cloudfront
 
 BUCKET = {"Ref": "FILES"}
 BUCKET_ARN = {"Fn::GetAtt": ["FILES", "Arn"]}
 IN_THE_BUCKET = {"Fn::Join": ["", [BUCKET_ARN, "/*"]]}
 ORY = Path(__file__).resolve().parents[1] / "ory"
-#: The host in the address of the function that serves the web app.
-HOST = {"Fn::Select": [2, {"Fn::Split": ["/", {"Fn::GetAtt": ["PublicDoorUrl", "FunctionUrl"]}]}]}
+#: The host in the web app's address, which is CloudFront's.
+HOST = {"Fn::GetAtt": ["WebApp", "DomainName"]}
 
 #: The one she answers with, and the one she reflects with.
 MODELS = ("amazon.nova-2-lite-v1:0", "amazon.ergo-1.0")
@@ -65,17 +66,18 @@ def test_the_template_stands_alone(written, template):
     assert {made["Type"].removeprefix("AWS::") for made in template["Resources"].values()} == {
         "ApiGatewayV2::Api", "ApiGatewayV2::Integration", "ApiGatewayV2::Route",
         "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink",
-        "BedrockAgentCore::CodeInterpreterCustom", "CloudWatch::Dashboard", "EC2::InternetGateway", "EC2::Route",
-        "EC2::RouteTable", "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
+        "BedrockAgentCore::CodeInterpreterCustom", "CloudFront::Distribution",
+        "CloudWatch::Dashboard", "EC2::InternetGateway", "EC2::Route", "EC2::RouteTable",
+        "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
         "EC2::SubnetRouteTableAssociation", "EC2::VPC", "EC2::VPCGatewayAttachment",
         "ECS::Cluster", "ECS::Service", "ECS::TaskDefinition", "IAM::ManagedPolicy",
         "IAM::Policy", "IAM::Role", "Lambda::Alias", "Lambda::EventSourceMapping", "Lambda::Function",
         "Lambda::Permission", "Lambda::Url", "Lambda::Version", "Scheduler::Schedule", "SQS::Queue",
-        "CloudFormation::CustomResource", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
+        "SSM::Parameter", "CloudFormation::CustomResource", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
         "SecretsManager::Secret", "ServiceDiscovery::PrivateDnsNamespace",
         "ServiceDiscovery::Service"}
-    # AWS takes a template up to this size in the request itself; a larger one needs a bucket.
-    assert len((written / "Nora.template.json").read_bytes()) <= 51_200
+    # AWS takes a template of 1 MB from a bucket, which is how deploy.py gives it.
+    assert len((written / "Nora.template.json").read_bytes()) <= 1_000_000
     stack = json.loads((written / "manifest.json").read_text())["artifacts"]["Nora"]["properties"]
     assert not {"requiresBootstrapStackVersion", "stackTemplateAssetObjectUrl",
                 "assumeRoleArn", "cloudFormationExecutionRoleArn"} & set(stack)
@@ -214,7 +216,7 @@ def test_no_credential_is_in_the_plain_environment_or_an_output(template, contai
     assert [[value["Name"] for value in each] for each in plain] == [
         [], ["SETTINGS", "HELD"], ["SETTINGS", "HELD"], ["SETTINGS"]]
     # They are plain text, and the one reference in them is the web app's address.
-    assert set(_references(plain)) == {"PublicDoorUrl"}
+    assert set(_references(plain)) == {"WebApp"}
     shown = json.dumps([template["Outputs"], plain, [c["Command"] for c in containers.values()]])
     assert not [name for name in secret if name in shown]
     assert "resolve:" not in json.dumps(template)
@@ -418,7 +420,7 @@ def _statements(template: dict, policy: str) -> list[dict]:
 
 
 @pytest.mark.parametrize(("name", "more"), [
-    ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin", "StartWork"]),
+    ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin", "StartWork", "ReadAddress"]),
     ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model", "UseComputer"]),
     ("Events", ["RecordMessage"])])
 def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
@@ -463,26 +465,69 @@ def test_her_work_alone_may_use_the_computer_and_only_this_one(template):
             "bedrock-agentcore:StopCodeInterpreterSession"]}]
 
 
-def test_the_web_apps_address_is_told_or_asked_for_and_makes_no_circle(template):
-    """The sign-in service and the functions after it are told. The one whose address it is cannot
-    be: it may ask AWS for that address, and for no other function's."""
+def test_the_web_apps_address_is_told_or_read_and_makes_no_circle(template):
+    """The sign-in service and the functions after it are told. The one that the address leads to
+    cannot be: it reads what the stack wrote down, by a name that is another for each stack."""
     told = {name: each["Environment"]["Variables"].get("PORTAL")
             for name, each in _functions(template).items()}
-    address = {"Fn::GetAtt": ["PublicDoorUrl", "FunctionUrl"]}
+    address = {"Fn::Join": ["", ["https://", HOST]]}
     assert told == {"PublicDoor": None, "Work": address, "Events": address,
                     "Migrate": "https://localhost"}  # it runs before there is one
     assert template["Outputs"]["PublicDoorAddress"]["Value"] == address
-    own = _only(template, "AWS::IAM::ManagedPolicy", "OwnAddress")["Properties"]
-    assert own["PolicyDocument"]["Statement"] == [{
-        "Effect": "Allow", "Action": "lambda:GetFunctionUrlConfig",
-        "Resource": [arn := {"Fn::GetAtt": ["PublicDoor", "Arn"]},
-                     {"Fn::Join": ["", [arn, ":now"]]}]}]
-    assert [_named(template, role) for role in own["Roles"]] == ["PublicDoorRole"]
+    name = "web-app-${AWS::StackName}"
+    assert _functions(template)["PublicDoor"]["Environment"]["Variables"][
+        "PORTAL_NAME"] == {"Fn::Sub": name}
+    assert _only(template, "AWS::SSM::Parameter")["Properties"] == {
+        "Name": {"Fn::Sub": name}, "Type": "String", "Value": address}
+    assert _statements(template, "ReadAddress") == [{
+        "Effect": "Allow", "Action": "ssm:GetParameter", "Resource": {"Fn::Sub": (
+            "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/" + name)}}]
     made = template["Resources"]
     order = [*TopologicalSorter({  # it raises on a circle
         name: set(_references(each)) & set(made) for name, each in made.items()}).static_order()]
     [task] = _all(template, "AWS::ECS::TaskDefinition")
-    assert order.index("PublicDoor") < order.index("PublicDoorUrl") < order.index(task)
+    assert order.index("PublicDoorUrl") < order.index("WebApp") < order.index(task)
+
+
+#: AWS's own policies: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/,
+#: using-managed-cache-policies.html and using-managed-origin-request-policies.html.
+KEEPS = cloudfront.CachePolicy.CACHING_OPTIMIZED.cache_policy_id  # by no cookie, query or sign-in
+KEEPS_NOTHING = cloudfront.CachePolicy.CACHING_DISABLED.cache_policy_id
+ALL_BUT_THE_HOST = (
+    cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER.origin_request_policy_id)
+
+
+def test_cloudfront_keeps_the_web_apps_files_and_nothing_that_is_somebodys(template):
+    """What may be kept is a list of two folders, whose files are the same for everybody, and is asked
+    for without anything of who asks. All else is passed on whole and never kept."""
+    settings = _only(template, "AWS::CloudFront::Distribution")["Properties"]["DistributionConfig"]
+    assert not {"CustomErrorResponses", "Logging", "WebACLId"} & set(settings)
+    secure = {"TargetOriginId": "door", "ViewerProtocolPolicy": "redirect-to-https"}
+    assert settings["CacheBehaviors"] == [
+        {"PathPattern": path, "CachePolicyId": KEEPS, **secure}
+        for path in ("/assets/*", "/basemap/*")]
+    rest = dict(settings["DefaultCacheBehavior"])
+    assert set(rest.pop("AllowedMethods")) == {*METHODS, "OPTIONS"}
+    assert rest == {"CachePolicyId": KEEPS_NOTHING, "OriginRequestPolicyId": ALL_BUT_THE_HOST,
+                    **secure}
+    # They are the folders whose files Caddy lets a browser keep, and none leads to Nora's door.
+    home = (ORY.parent / "portal/Caddyfile").read_text()
+    [kept] = re.findall(r"@hashed \{\s+path (.+)", home)
+    assert [each["PathPattern"] for each in settings["CacheBehaviors"]] == kept.split()
+    assert re.search(
+        r'header @hashed \{\s+match status 2xx 304\s+Cache-Control "public, [^}]+\}\s+'
+        r"header @hashed >Cache-Control no-store", home)  # or one refusal would be everybody's
+
+
+def test_cloudfront_waits_as_long_as_the_function_may_take(template):
+    settings = _only(template, "AWS::CloudFront::Distribution")["Properties"]["DistributionConfig"]
+    [origin] = settings["Origins"]
+    assert origin == {
+        "Id": "door", "ConnectionAttempts": 1, "DomainName": {"Fn::Select": [2, {"Fn::Split": [
+            "/", {"Fn::GetAtt": ["PublicDoorUrl", "FunctionUrl"]}]}]},
+        "CustomOriginConfig": {
+            "OriginProtocolPolicy": "https-only", "OriginSSLProtocols": ["TLSv1.2"],
+            "OriginReadTimeout": _functions(template)["PublicDoor"]["Timeout"]}}
 
 
 def test_the_pages_their_server_and_its_settings_are_those_of_home():
