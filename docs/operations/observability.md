@@ -779,10 +779,9 @@ read, and what counts as an error.
 
 The platform bridges expose `/metrics` on their existing private API ports (Signal
 18090, Discord 18093, WhatsApp 18081, Instagram 18082). As at every process it stands
-at the root and asks for no caller, on a network no port of the host reaches; WhatsApp's
-still asks for the shared bearer, which
-`nora-observability:scripts/signoz_compose.py` sends to all. The publisher's existing 8091 metrics
-endpoint is also scraped over `signoz-network`.
+at the root and asks for no caller, on a network no port of the host reaches. The shared bearer that
+`nora-observability:scripts/signoz_compose.py` still sends to them is not looked at. The publisher's
+existing 8091 metrics endpoint is also scraped over `signoz-network`.
 
 `bridge-projection` answers four endpoints on `8091` (private `nora`
 network, no published port): `/live` is process liveness. `/ready` is 503

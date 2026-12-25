@@ -1123,6 +1123,11 @@
   "comment_blocks": 1,
   "internal_docstrings": 3
  },
+ "tests/unit/test_installed_ory.py": {
+  "functions": {
+   "test_base_wrapper_accepts_the_key_off_release": 121
+  }
+ },
  "tests/unit/test_judge_source_names_speakers.py": {
   "comment_blocks": 1
  },

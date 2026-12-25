@@ -28,7 +28,7 @@ from nora.platform.bridge import contract as platform
 from nora.voice.adapters import contract as voice
 from nora.voice.adapters.utterances import woken_utterance_operations
 from nora.web.v1 import ChangesRoute, build_contract_document, measured_health_route
-from scripts.api_contract import PARTS, rendered
+from scripts.api_contract import PARTS, ROOT, read_part, rendered
 
 
 class _StandIn:
@@ -136,3 +136,12 @@ def test_the_voice_controllers_committed_document_is_what_the_shared_types_make(
 
 def test_the_players_committed_document_is_what_the_shared_types_make() -> None:
     _assert_committed(PARTS["private-door"].with_name("voice-player.json"), _player_contract())
+
+
+def test_the_whatsapp_bridge_carries_the_document_it_serves() -> None:
+    """Its image is built from its own folder alone, so the document lies there too."""
+    copy, current = ROOT / "deploy/whatsapp-bridge/contract.json", rendered(
+        read_part("whatsapp-bridge"))
+    if os.environ.get("NORA_WRITE_PORTAL_CONTRACT") == "1":
+        copy.write_text(current)
+    assert copy.read_text() == current, "rewrite it: make api-contract"

@@ -372,7 +372,7 @@ docker start whatsapp-bridge
 
 The session files must end up owned by the service's user
 (`docker exec whatsapp-bridge id -u`); on a host where the operator is another
-user, `chown` them. Confirm the bridge's `/health` reports `paired: true`, keep
+user, `chown` them. Confirm that `whatsapp` is connected in Nora's `/health`, keep
 the backup private (it holds the old credentials) and delete it once the new
 session has run for a day. Losing `./state/whatsapp` loses the pairing, not
 history (the audit DB is the record).
@@ -389,7 +389,7 @@ cannot be listed; the file is refused.
 |---|---|---|
 | WhatsApp protocol update | bridge reconnect loop / messages stop | bump the Baileys pin in deploy/whatsapp-bridge/package.json, rebuild, re-pair if the session was invalidated |
 | Phone offline >~14 days (operational lore, not an SLA) | device unlinked | re-pair with the command above |
-| Session dir lost/corrupt | `paired: false` in the bridge's /health | re-pair (no data loss) |
+| Session dir lost/corrupt | the bridge's `sign-in` is `signed_out`, and Nora's `/health` says so for `whatsapp` | re-pair (no data loss) |
 | Account restricted (ban) | login throttled/rejected | stop using the number; evaluate cause (docs/design/platform/whatsapp.md, posture) |
 | Network blip | transient disconnect | self-heals; the bridge reconnects with backoff |
 
