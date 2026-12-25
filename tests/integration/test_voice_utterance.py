@@ -36,17 +36,14 @@ WAKE = ServiceRegistration(
     kinds=frozenset({"intake.woken_utterance"}), sources=frozenset({"discord"}))
 
 
-HEARD_AT = datetime.now(UTC).replace(microsecond=0)
-
-
 def _ago(**length) -> str:
     return (datetime.now(UTC) - timedelta(**length)).isoformat()
 
 
-def _said(**changed) -> dict:
+def _said(heard_at: str, **changed) -> dict:
     return {"id": "utterance-1", "kind": "woken_utterance", "subject": GUILD,
             "platform": "discord", "voice_room": VOICE_ROOM, "account": SPEAKER, "words": WORDS,
-            "heard_at": HEARD_AT.isoformat(), **changed}
+            "heard_at": heard_at, **changed}
 
 
 class _Door:
@@ -54,6 +51,7 @@ class _Door:
 
     def __init__(self, engine, mode: str) -> None:
         self.engine, self.handed_on, self.breaks = engine, [], False
+        self.heard_at = datetime.now(UTC).replace(microsecond=0)
         self.store = SqlBridgeStore(engine)
 
         async def _hand_on(message: NormalizedMessage) -> None:
@@ -77,7 +75,8 @@ class _Door:
 
     async def send(self, credential: str = GATE, **changed) -> tuple[int, str | None, dict]:
         async with aiohttp.ClientSession() as session, session.post(
-                self.address + "/v1/intake/operations", json=_said(**changed),
+                self.address + "/v1/intake/operations", json=_said(**{
+                    "heard_at": self.heard_at.isoformat(), **changed}),
                 headers={"Authorization": f"Bearer {credential}"}) as answer:
             told = await answer.json()
             return answer.status, told.get("outcome"), told.get("payload") or {}
@@ -122,7 +121,7 @@ async def test_an_utterance_sent_twice_is_the_speakers_one_message_in_the_voice_
     assert _message(door, work) == {
         "conversation_id": f"{GUILD}/{ROOM}", "sender_id": SPEAKER, "sender_name": None,
         "body": WORDS, "voice": True, "voice_room": VOICE_ROOM,
-        "timestamp": int(HEARD_AT.timestamp() * 1000),
+        "timestamp": int(door.heard_at.timestamp() * 1000),
         "raw": {"voice": True, "user_id": SPEAKER, "guild_id": GUILD,
                 "voice_channel_id": VOICE_ROOM}}
 
