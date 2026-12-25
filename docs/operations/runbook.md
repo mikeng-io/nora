@@ -1340,21 +1340,31 @@ it; the shared bearer gets 404 there.
 | `instagram-bridge` answers | the act reads | what to do |
 |---|---|---|
 | 401 | `auth_failed` | give both containers the same `NORA_INSTAGRAM_WRITE_TOKEN` |
-| 404 without a code, or 501 | `unsupported` | an action it does not perform; for a like, a post whose code is longer than 11 characters (some links to private posts), a bearer equal to the shared one, or an older bridge |
+| 404 without a code, or 501 | `unsupported` | an action it does not perform, or one whose document number is unset or old; for a like or comment, a post whose code is longer than 11 characters (some links to private posts); a bearer equal to the shared one, or an older bridge |
 | 404 with `not_found` | `not_found` | the story is no longer up; nothing was sent |
 | 409, 429, or 403 with `writes_blocked` | `account_halted` | see the halt below |
 | 422 | `refused` | Instagram said no; nothing happened |
 | 503 with `unavailable`, or no connection | `unavailable` | nothing was sent; it is starting or reconnecting |
 
 The routes: `POST /social/actions` with `{account, operation, canonical_target_id}` answers
-`{"ok": true}`; `GET /social/state?account=&canonical_target_id=post:<code>` answers
-`{"liked": bool}`. A story is `story:<media id>_<account id>`, and its state is read off the story
+`{"ok": true}`. A `media_comment` also carries `text`, 1 to 320 characters, and is written under the
+post itself, never under another comment. `GET /social/state?account=&canonical_target_id=` answers
+`{"liked": bool}` for `post:<code>` and `{"following": bool, "requested": bool}` for
+`account:<id>`. A story is `story:<media id>_<account id>`, and its state is read off the story
 itself. A failure is `{"error": {"code": …}}`.
 
-**A lost answer** is settled by reading the post back: liked now is done. Otherwise it stays
-uncertain and is never sent again. `GET /v1/actions/{act_id}` says what became of an act:
-`in_flight`, `done`, `not_done`, `uncertain` (the platform never answered) or `unknown` (not seen
-since this process started). Nora calls an act failed only on `not_done`.
+**The documents** it sends for her own acts are those of Instagram's web client, each by its number
+in the host's `.env`: `INSTAGRAM_LIKE_DOC_ID`, `INSTAGRAM_UNLIKE_DOC_ID`,
+`INSTAGRAM_STORY_LIKE_DOC_ID`, `INSTAGRAM_STORY_UNLIKE_DOC_ID`, `INSTAGRAM_FOLLOW_DOC_ID` and
+`INSTAGRAM_COMMENT_DOC_ID`. An unset number switches that act off; `INSTAGRAM_COMMENT_WRITES` is
+for the summons reply only. When one stops working, take the new number from the web client's public
+code.
+
+**A lost answer** is settled by reading the post or the profile back: liked, followed or requested
+now is done. Otherwise it stays uncertain and is never sent again; nothing reads a comment back.
+`GET /v1/actions/{act_id}` says what became of an act: `in_flight`, `done`, `not_done`, `uncertain`
+(the platform never answered) or `unknown` (not seen since this process started). Nora calls an act
+failed only on `not_done`.
 
 **A halt** follows a checkpoint, a challenge, a login request, an action block or a 429, whether it
 answers an act or a state check. It covers every verb on the account, survives a restart, and ends

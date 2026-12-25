@@ -326,21 +326,23 @@ services:
       # spans to Jaeger (and to Langfuse when a trace carries a model call).
       - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://host.docker.internal:4318/v1/traces
       - OTEL_SERVICE_NAME=instagram-bridge
-      # The summons comment write, the bridge's only public write (design
+      # The summons comment write, the one public write of the shared bearer (design
       # instagram-adoption/summons.md). Off unless the host's
       # .env says exactly `on`: the switch is operator config, not code.
       - INSTAGRAM_COMMENT_WRITES=${INSTAGRAM_COMMENT_WRITES:-off}
       - INSTAGRAM_COMMENT_DAILY_CAP=${INSTAGRAM_COMMENT_DAILY_CAP:-10}
       - INSTAGRAM_COMMENT_MIN_INTERVAL=${INSTAGRAM_COMMENT_MIN_INTERVAL:-90s}
-      # The GraphQL doc_ids of the story and timeline reads and of the likes and unlikes,
-      # from the host's .env: they rotate with Instagram's web builds and are
-      # never in the repo. Unset is a 501.
+      # The GraphQL doc_ids of the story and timeline reads and of her own acts, from the
+      # host's .env: they rotate with Instagram's web builds and are never in the repo.
+      # Unset is a 501.
       - INSTAGRAM_STORY_DOC_ID=${INSTAGRAM_STORY_DOC_ID:-}
       - INSTAGRAM_TIMELINE_DOC_ID=${INSTAGRAM_TIMELINE_DOC_ID:-}
       - INSTAGRAM_LIKE_DOC_ID=${INSTAGRAM_LIKE_DOC_ID:-}
       - INSTAGRAM_UNLIKE_DOC_ID=${INSTAGRAM_UNLIKE_DOC_ID:-}
       - INSTAGRAM_STORY_LIKE_DOC_ID=${INSTAGRAM_STORY_LIKE_DOC_ID:-}
       - INSTAGRAM_STORY_UNLIKE_DOC_ID=${INSTAGRAM_STORY_UNLIKE_DOC_ID:-}
+      - INSTAGRAM_FOLLOW_DOC_ID=${INSTAGRAM_FOLLOW_DOC_ID:-}
+      - INSTAGRAM_COMMENT_DOC_ID=${INSTAGRAM_COMMENT_DOC_ID:-}
     depends_on: [redis]
     command: ["--port", "18082", "--session", "/session"]
     healthcheck:
