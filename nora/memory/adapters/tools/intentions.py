@@ -545,15 +545,37 @@ def _wrong_weekday(at: object) -> str | None:
 
 _SERIES_END = ("Say when the series ends: until, a time, or count, a whole number of times. Take a "
                "year if they gave no end, and tell them.")
+_SERIES_CONDITION = ("For a repeating one leave condition out, or use untyped with a deadline and "
+                     "no stop_after_delivery.")
+
+
+def _ends_early(trigger: dict) -> str | None:
+    recurrence = trigger.get("recurrence")
+    end = read_time(recurrence.get("until"), end_of_day=True) if isinstance(recurrence, dict) \
+        else None
+    start = read_time(trigger.get("at"))
+    if start is None or end is None or start <= end:
+        return None
+    return (f"The series would end on {end:%Y-%m-%d}, before it starts on {start:%Y-%m-%d}. "
+            "Check the year.")
+
+
+def _series_faults(raw: dict) -> list[str | None]:
+    """Whatever keeps a repeating reminder from being set, beside the field that was refused."""
+    trigger, condition = raw.get("trigger"), raw.get("condition")
+    recurrence = trigger.get("recurrence") if isinstance(trigger, dict) else None
+    if not isinstance(trigger, dict) or not isinstance(recurrence, dict):
+        return []
+    awaits = isinstance(condition, dict) and condition.get("form") in (
+        "identity_event", "predicate")
+    return [None if recurrence.keys() & {"until", "count"} else _SERIES_END, _ends_early(trigger),
+            _SERIES_CONDITION if awaits and raw.get("form") == "achieve" else None]
 
 
 def _invalid_field(field: str, raw: dict) -> str:
-    note, trigger = _field_note(field, raw), raw.get("trigger")
-    recurrence = trigger.get("recurrence") if isinstance(trigger, dict) else None
-    if (field.startswith("trigger.") and note != _SERIES_END and isinstance(recurrence, dict)
-            and not recurrence.keys() & {"until", "count"}):
-        return f"{note} {_SERIES_END}"  # all it still needs, at once
-    return note
+    """The refused field's note and all a series still needs: each try sends the prompt again."""
+    notes = (_field_note(field, raw), *_series_faults(raw))
+    return " ".join(dict.fromkeys(note for note in notes if note))
 
 
 def _field_note(field: str, raw: dict) -> str:
@@ -574,13 +596,8 @@ def _field_note(field: str, raw: dict) -> str:
                 "as Fri 2026-10-02T15:00:00+08:00.")
     if field == "trigger.recurrence.count":
         return _SERIES_END
-    if field == "trigger.recurrence.until" and isinstance(
-        recurrence := trigger.get("recurrence"), dict,
-    ) and (end := read_time(recurrence.get("until"), end_of_day=True)) and (
-        start := read_time(trigger.get("at"))
-    ):
-        return (f"The series would end on {end:%Y-%m-%d}, before it starts on {start:%Y-%m-%d}. "
-                "Check the year.")
+    if field == "trigger.recurrence.until" and (early := _ends_early(trigger)):
+        return early
     if field == "trigger" and raw.get("delivery") == "when_it_comes_up":
         return ("when_it_comes_up takes no trigger. To act on this trigger use choose_moment. "
                 "Otherwise leave trigger out.")
@@ -613,8 +630,7 @@ def _field_note(field: str, raw: dict) -> str:
         return "Use act_event, predicate, deadline or untyped here."
     if field == "condition":
         if isinstance(raw.get("condition"), dict):
-            return ("For recurring achieve use act_event with own_delivery true, or untyped with a "
-                    "deadline and no stop_after_delivery.")
+            return _SERIES_CONDITION
         return ("Give the condition a form and a value. Only a reminder at a time goes without: if "
                 "they gave no time, ask them for it.")
     if field == "drop_when":

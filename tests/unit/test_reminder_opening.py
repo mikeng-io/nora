@@ -107,6 +107,18 @@ def test_a_refused_series_is_told_of_its_missing_end_in_the_same_answer() -> Non
     assert "ISO 8601" in note and "until" in note and "count" in note
 
 
+def test_a_refused_series_is_told_of_its_condition_and_its_end_in_the_same_answer() -> None:
+    awaited = {"form": "identity_event", "value": _SPOKEN["value"]}
+    backwards = {**_AT, "recurrence": {"every": "daily", "until": "2026-01-08"}}
+    for trigger, field, end in (
+        ({**_AT, "recurrence": {"every": "daily"}}, "trigger.recurrence.count", "Take a year"),
+        (backwards, "trigger.recurrence.until", "Check the year"),
+        (backwards, "condition", "would end on 2026-01-08, before it starts on 2026-10-02"),
+    ):
+        note = _note(_reminder(trigger=trigger, condition=awaited), field)
+        assert "leave condition out" in note and end in note
+
+
 @pytest.mark.parametrize(("at", "recurrence", "field"), (
     (_NOW - timedelta(hours=1), None, "trigger.at"),
     (_NOW - timedelta(minutes=1), None, None),  # the minute she read, a moment ago
