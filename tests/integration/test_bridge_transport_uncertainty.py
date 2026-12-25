@@ -219,6 +219,46 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
             await control.close()
 
 
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 413, 500])
+async def test_only_an_act_turned_away_at_the_door_is_told_as_not_sent(status):
+    """The bare refusal comes before there is an operation; what else goes wrong may come after."""
+    @web.middleware
+    async def refuses(request: web.Request, handler) -> web.StreamResponse:
+        return web.json_response({"error": "refused"}, status=status)
+
+    app = StandInBridge("discord").app()
+    app.middlewares.append(refuses)
+    room = ConversationTarget("discord", "synthetic-room", "group")
+    async with TestServer(app) as server:
+        adapter = BridgeAdapter("discord", BridgeEndpoint(
+            str(server.make_url("")).rstrip("/"), "synthetic"))
+        try:
+            text = await adapter.send(target=room, text="reply")
+            poll = await adapter.poll(
+                target=room, question="?", options=("a", "b"), multiple=False)
+            reaction = await adapter.react(
+                target=room, emoji="x", to_author="1", to_timestamp=1, to_message_id="2")
+        finally:
+            await adapter.close()
+    assert not (text.ok or poll.ok or reaction.ok)
+    assert (text.uncertain, poll.uncertain) == ((True, True) if status == 500 else (False, False))
+
+
+@pytest.mark.parametrize("recorded", ["denied", "rejected", "unsupported"])
+async def test_a_refusal_that_is_only_read_back_is_as_final(recorded):
+    """Its first answer was lost. An act that the authority check refused may have such a record."""
+    adapter = BridgeAdapter("whatsapp", BridgeEndpoint("http://127.0.0.1:1", "synthetic"),
+                            ActionOwner("live_invocation", "7"))
+    adapter._calls.submit = AsyncMock(side_effect=BridgeUnavailableError("the answer was lost"))
+    adapter._calls.operation = AsyncMock(return_value={
+        "outcome": recorded, "authority": {"kind": "live_invocation", "id": "7"}})
+    room = ConversationTarget("whatsapp", "synthetic-room", "group")
+    text = await adapter.send(target=room, text="reply")
+    poll = await adapter.poll(target=room, question="?", options=("a", "b"), multiple=False)
+    assert (text.ok, text.uncertain, poll.ok, poll.uncertain) == (False,) * 4
+    assert adapter._calls.submit.await_count == 2  # one for each act, never a second try
+
+
 @pytest.mark.parametrize("status", [413, 500])
 async def test_a_file_the_bridge_does_not_take_is_a_message_that_did_not_go_out(status):
     puts: list[str] = []

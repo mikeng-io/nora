@@ -69,25 +69,44 @@ capture alone does not prove retention after recreation.
 ## Replacing the bridges together with Nora
 
 A release that changes what Nora and her bridges say to each other is applied in this order, and
-its way back in the same order with the images of the release before:
+the release before it is put back in the same order:
 
 1. **Stop Nora.** What people write waits in the bridges' journals and in the queue.
-2. **Replace the bridges** and wait until each answers `/ready`. Signal and Telegram hold what
-   arrives meanwhile. Discord does not: what people write between the end of the old bridge and
-   the login of the new one is a gap, as at every release that replaces it, so pull its image
-   before you stop it.
-3. **Replace `bridge-projection`** and wait for its `/ready`. It asks the bridges for the rooms
-   of the servers that are allowed as a whole, so it comes after them.
+2. **Replace all bridges** and wait until each answers `/ready` with 200. Signal and Telegram hold
+   what arrives meanwhile. Discord does not: what people write between the end of the old bridge
+   and the login of the new one is a gap, as at every release that replaces it.
+3. **Replace `bridge-projection`** and wait for its `/ready`. Until it has read the servers that
+   are allowed as a whole, the confirmed list stays.
 4. **Start Nora.** She answers what waited.
 
-The other orders are not safe. A Nora who runs while the bridges are replaced can send into one
-that no longer understands her, and the act then ends in doubt or not at all.
+A Nora who runs beside bridges of another release loses what she says to them. The bridge turns
+her away, nothing goes out, and an answer that is in doubt is never sent again.
 
-The release wrapper recreates every changed service at once. So set the new credentials first,
-turn `nora-release-poll` off, and do steps 1 to 3 with the release's own Compose file under the
-deploy lock; then run `DeployStack`, which finds the bridges and the publisher as the release
-describes them and starts the rest. Turn the poll on again after the checks of
-[every deploy](runbook.md#3b-after-every-komodo-deploy).
+**On a host with the release wrapper**, for both directions:
+
+1. Set the new credentials, and turn `nora-release-poll` off.
+2. `docker stop nora`. Her own time to stop applies, so an answer she is sending still goes out.
+3. Run `DeployStack` with the release. The wrapper pulls and checks everything, then replaces it
+   with one `up`. Compose starts Nora only when Signal and every other bridge of the release is
+   healthy, which is its `/ready`, or when one of the others stays unhealthy.
+4. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
+
+If the wrapper refuses the release before it replaces anything, `docker start nora` ends the pause.
+
+Back to a release from before the `platform` contract, its publisher empties the list of a server
+that is allowed as a whole until it has asked the Discord bridge. For a second or two after the login
+that bridge drops what people write there. By hand, in the order below, this does not happen.
+
+**By hand**, with the Compose files of the release, and only the bridges the host runs:
+
+```sh
+docker compose stop nora
+docker compose up -d --no-deps --wait signal-bridge discord-bridge whatsapp-bridge instagram-bridge
+docker compose up -d --no-deps --wait bridge-projection
+docker compose up -d --no-deps nora
+```
+
+Without `--no-deps`, `up nora` also starts a bridge that somebody stopped on purpose.
 
 ### With the audio controller and the wake gate
 

@@ -68,7 +68,9 @@ services:
       - TELEGRAM_BRIDGE_ACCOUNT_KEY=${TELEGRAM_BRIDGE_ACCOUNT_KEY:?set TELEGRAM_BRIDGE_ACCOUNT_KEY in .env}
       - TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL=${TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}
 
-  # What the bridge knows Nora by.
+  # What the bridge knows Nora by. She starts after it, as after the other bridges.
   nora:
+    depends_on:
+      telegram-bridge: {condition: service_healthy, required: false}
     environment:
       - TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}
