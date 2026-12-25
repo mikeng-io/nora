@@ -265,6 +265,41 @@ async def test_a_piece_cancelled_while_it_closes_leaves_nothing_open(clean_pg_ur
         await observer.dispose()
 
 
+async def test_a_return_cancelled_while_it_closes_gives_its_place_back(clean_pg_url):
+    observer = create_sql_engine(clean_pg_url)
+    engine = create_sql_engine(clean_pg_url, keep_connections=False, pool_size=1, pool_timeout=1,
+                               session_settings={"application_name": "closed_f"})
+    closing, go_on = asyncio.Event(), asyncio.Event()
+
+    class SlowToClose(asyncpg.Connection):
+        async def close(self, **how):
+            closing.set()
+            await go_on.wait()
+            await super().close(**how)
+
+    @sa.event.listens_for(engine.sync_engine, "do_connect")
+    def slow(_dialect, _record, _args, settings):
+        settings["connection_class"] = SlowToClose
+
+    try:
+        conn = await engine.connect()
+        await conn.execute(sa.text("SELECT 1"))
+        returning = asyncio.create_task(conn.close())
+        await closing.wait()
+        returning.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await returning
+        assert engine.pool.checkedout() == 0
+        assert await _open_connections(observer, "closed_f") == 0
+        go_on.set()
+        async with engine.connect() as conn:  # the pool's one place is there to be taken
+            assert await conn.scalar(sa.text("SELECT 1")) == 1
+    finally:
+        go_on.set()
+        await engine.dispose()
+        await observer.dispose()
+
+
 async def test_a_connection_the_server_ended_does_not_fail_the_next_use(clean_pg_url):
     """The kept engine is the control: it hands the ended connection out once, then recovers."""
     observer = create_sql_engine(clean_pg_url, autocommit=True)

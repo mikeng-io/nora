@@ -43,8 +43,13 @@ class _Pieces:
     def _taken(self, _connection: Any, entry: sa.pool.ConnectionPoolEntry, _proxy: Any) -> None:
         self.idle.discard(entry)
 
-    def _returned(self, _connection: Any, entry: sa.pool.ConnectionPoolEntry) -> None:
+    def _returned(self, _connection: Any, entry: sa.pool.ConnectionPoolEntry,
+                  state: sa.pool.PoolResetState) -> None:
         """Close it unless work is under way; its pool entry opens a new one when next used."""
+        # Heard at the pool's reset: a close cancelled here still gives the place back. At its
+        # checkin the place was lost.
+        if state.terminate_only:  # detached or collected: the pool drops it, and has no entry
+            return
         if self.running:
             self.idle.add(entry)
         else:
@@ -168,7 +173,7 @@ def create_sql_engine(
     if not keep_connections:
         _PIECES[engine.sync_engine] = pieces = _Pieces()
         sa.event.listen(engine.sync_engine, "checkout", pieces._taken)
-        sa.event.listen(engine.sync_engine, "checkin", pieces._returned)
+        sa.event.listen(engine.sync_engine, "reset", pieces._returned)
     return engine
 
 
