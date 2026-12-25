@@ -1,4 +1,4 @@
-"""Look up where the plans take place, one plan at a time, while no reflection pass runs."""
+"""Look up where the plans take place, one plan at a time."""
 
 import asyncio
 import logging
@@ -22,6 +22,8 @@ _TOWN_MAX = 40
 class PlanPlaces:
     """Only a place's name and its town leave, and neither where they hold the name of somebody
     known. A plan that could not be looked up waits until the others had their turn."""
+
+    yields = False  # one short request: in a busy room a pass nearly always waits
 
     def __init__(
         self, plans: PlansToPlace, search: PlaceSearch, known: Callable[[], Iterable[PersonRef]],
