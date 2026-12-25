@@ -17,6 +17,11 @@ from urllib.parse import unquote
 
 from scripts import affected_tests, ci_ledger, ci_ory, ci_turn, testmon_record
 
+# What holds the Instagram bridge to the platform contract; the `go` job runs it.
+_BRIDGE_SUITE = (
+    "tests/instagram_world.py", "tests/integration/test_instagram_bridge_conforms.py",
+    "tests/web/api_conformance.py",
+)
 _PORTAL_SHARES = (
     "app/src/lib/documents/",
     "app/src/components/documents/",
@@ -109,7 +114,7 @@ def classify(
         # These component contracts read shared generated schemas/fixtures.
         if path.startswith("nora/documents/"):
             plan["portal"] = plan["codeql-javascript"] = True
-        if path.startswith("tests/fixtures/instagram_bridge/"):
+        if path.startswith("tests/fixtures/instagram_bridge/") or path in _BRIDGE_SUITE:
             plan["go"] = plan["codeql-go"] = True
         # The new portal is built from these until the old one goes.
         if path.startswith(_PORTAL_SHARES):
@@ -151,7 +156,10 @@ def classify(
             plan["go"] = plan["codeql-go"] = True
         elif path.startswith("deploy/aws/") and suffix != ".md":
             plan["aws"] = True
-        elif path.startswith("deploy/whatsapp-bridge/") and suffix != ".md":
+        elif (
+            path.startswith(("deploy/whatsapp-bridge/", "deploy/voice-sidecar/"))
+            and suffix != ".md"
+        ):
             plan["whatsapp-bridge"] = plan["codeql-javascript"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue

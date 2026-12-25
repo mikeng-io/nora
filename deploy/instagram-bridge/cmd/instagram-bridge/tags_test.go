@@ -10,15 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"instagram-bridge/internal/app"
-	"instagram-bridge/internal/bridge"
-	gateway "instagram-bridge/internal/gateway/instameow"
 	"instagram-bridge/internal/gateway/instameow/fakeig"
-	"instagram-bridge/internal/session"
-	"instagram-bridge/internal/stream"
-	httptransport "instagram-bridge/internal/transport/http"
 )
 
 type tagKeys struct {
@@ -92,21 +85,12 @@ func TestAMalformedTagFieldNeverRefusesThePageOrTheStory(t *testing.T) {
 // at all: by state and kind, with no handle in them.
 func TestTagStatesAreCountedByKindWithNoHandle(t *testing.T) {
 	f := &fakeIG{TimelineBody: []byte(fakeig.TimelineFirstPageJSON)}
-	hub := stream.NewHub()
-	gw := gateway.NewBridge(gateway.Options{
-		Store: session.Store{Dir: t.TempDir()}, State: "authenticated", Connected: true,
-		Client: f, DocIssuer: f, Sink: hub,
-		Docs: gateway.QueryDocs{Story: testStoryDocID, Timeline: testTimelineDocID},
-	})
-	metrics := bridge.NewMetrics()
-	h := httptransport.New(app.New(gw, gw, gw), hub, time.Now()).
-		WithV1(&httptransport.V1{Metrics: metrics}).Routes()
-	b := &testBridge{gw: gw, hub: hub, h: h}
+	b := newTestBridge(t, f)
 
 	tagsIn(t, getItems(t, b, fakeig.TimelineOwnerIGID, ""))
 	tagsIn(t, getStory(t, b, fakeig.StoryIGID))
 
-	text := request(t, b, http.MethodGet, "/metrics", nil).Body.String()
+	text := b.part.Metrics.Render()
 	for _, line := range []string{
 		"nora_bridge_item_tags_reel_none 1",
 		"nora_bridge_item_tags_post_some 1",

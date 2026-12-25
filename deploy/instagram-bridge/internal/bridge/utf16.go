@@ -8,7 +8,11 @@ package bridge
 // units, which is what both the request shape and Instagram's mention
 // offsets are measured in.
 
-import "unicode/utf16"
+import (
+	"cmp"
+	"slices"
+	"unicode/utf16"
+)
 
 // WireMention is the action request's mention entry.
 type WireMention struct {
@@ -23,6 +27,23 @@ type DomainMention struct {
 	FBID   string
 	Offset int
 	Length int
+}
+
+// MentionsFit says whether every span lies within the text and none touches another's: only such
+// mentions can be spliced.
+func MentionsFit(text string, in []WireMention) bool {
+	size := len(utf16.Encode([]rune(text)))
+	spans := slices.Clone(in)
+	slices.SortFunc(spans, func(a, b WireMention) int { return cmp.Compare(a.Start, b.Start) })
+	end := 0
+	for _, m := range spans {
+		// Compared without a sum, which a huge offset overflows.
+		if m.Length <= 0 || m.Start < end || m.Start > size || m.Length > size-m.Start {
+			return false
+		}
+		end = m.Start + m.Length
+	}
+	return true
 }
 
 // SpliceMentions rewrites the drafted text for Instagram's mention rule and

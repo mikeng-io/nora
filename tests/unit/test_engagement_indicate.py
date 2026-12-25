@@ -198,6 +198,13 @@ async def test_a_message_with_no_usable_target_creates_no_indicator():
     assert metrics.get("nora_reactions_total") == 0.0
 
 
+async def test_a_sentence_said_in_a_voice_room_gets_no_reaction():
+    adapter = _Recorder()
+    metrics, indicator = await _run(adapter, delivered=True, message=replace(_msg(), voice=True))
+    assert (indicator, adapter.calls) == (None, [])
+    assert metrics.get("nora_reactions_total") == 0.0
+
+
 async def test_resolve_tolerates_a_missing_indicator():
     background = BackgroundTasks()
     indicate.resolve(indicator=None, delivered=True, spawn=background.spawn)

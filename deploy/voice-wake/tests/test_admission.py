@@ -14,11 +14,11 @@ from types import SimpleNamespace
 
 import numpy as np
 from wakegate.codec import encode_frame, encode_hello
-from wakegate.service import Config, WakeService
-from wakegate.stt import forward_utterance
+from wakegate.service import Config, Speaker, WakeService
 
 TOKEN = "test-bridge-token"
 GUILD = "100000000000000203"
+ROOM = "100000000000000401"
 # One real 20 ms frame: 960 stereo s16le samples, 3840 bytes. Wire frames
 # can also contain longer valid decoded Opus packets.
 FRAME = np.full(1920, 3000, dtype=np.int16).tobytes()
@@ -44,7 +44,7 @@ class _Blocking:
         self.started = 0
         self.cancelled = 0
 
-    async def __call__(self, key, utterance, state):
+    async def __call__(self, key, utterance, state, heard_at):
         self.started += 1
         try:
             await self.release.wait()
@@ -58,9 +58,9 @@ async def test_utterances_beyond_the_cap_are_refused_not_queued():
     blocking = _Blocking()
     svc._handle_utterance = blocking  # type: ignore[method-assign]
 
-    svc._fire((GUILD, "u1"), object(), _state())
-    svc._fire((GUILD, "u2"), object(), _state())
-    svc._fire((GUILD, "u3"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u1"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u2"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u3"), object(), _state())
     await asyncio.sleep(0)
 
     assert blocking.started == 2
@@ -74,8 +74,8 @@ async def test_a_second_wake_from_a_speaker_still_in_flight_is_refused():
     blocking = _Blocking()
     svc._handle_utterance = blocking  # type: ignore[method-assign]
 
-    svc._fire((GUILD, "u1"), object(), _state())
-    svc._fire((GUILD, "u1"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u1"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u1"), object(), _state())
     await asyncio.sleep(0)
 
     assert blocking.started == 1
@@ -86,16 +86,16 @@ async def test_a_second_wake_from_a_speaker_still_in_flight_is_refused():
 async def test_a_finished_utterance_frees_its_slot():
     svc = _service(max_utterances=1)
 
-    async def quick(key, utterance, state):
+    async def quick(key, utterance, state, heard_at):
         return None
 
     svc._handle_utterance = quick  # type: ignore[method-assign]
-    svc._fire((GUILD, "u1"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u1"), object(), _state())
     await asyncio.sleep(0)
     await asyncio.sleep(0)
     assert svc._inflight == {}
 
-    svc._fire((GUILD, "u2"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u2"), object(), _state())
     await asyncio.sleep(0)
     await asyncio.sleep(0)
     assert svc._inflight == {}
@@ -105,8 +105,8 @@ async def test_close_cancels_and_awaits_the_utterances_in_flight():
     svc = _service(max_utterances=4)
     blocking = _Blocking()
     svc._handle_utterance = blocking  # type: ignore[method-assign]
-    svc._fire((GUILD, "u1"), object(), _state())
-    svc._fire((GUILD, "u2"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u1"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u2"), object(), _state())
     await asyncio.sleep(0)
 
     await asyncio.wait_for(svc.close(), timeout=2)
@@ -151,7 +151,7 @@ async def test_a_hello_with_the_wrong_token_closes_the_seam_before_any_frame_is_
 
     svc._on_frame = on_frame  # type: ignore[method-assign]
     reader = _FakeReader([
-        encode_hello(GUILD, "wrong-token") + encode_frame("u1", FRAME),
+        encode_hello(GUILD, ROOM, "wrong-token") + encode_frame("u1", FRAME),
     ])
 
     await svc._on_client(reader, writer)
@@ -161,7 +161,7 @@ async def test_a_hello_with_the_wrong_token_closes_the_seam_before_any_frame_is_
     assert svc._clients == 0
 
 
-async def test_an_authenticated_hello_then_frames_reach_the_frame_path_under_the_guild():
+async def test_an_authenticated_hello_then_frames_reach_the_frame_path_under_the_guild_and_channel():
     svc = _service()
     writer = _FakeWriter()
     seen = []
@@ -171,23 +171,23 @@ async def test_an_authenticated_hello_then_frames_reach_the_frame_path_under_the
 
     svc._on_frame = on_frame  # type: ignore[method-assign]
     reader = _FakeReader([
-        encode_hello(GUILD, TOKEN),
+        encode_hello(GUILD, ROOM, TOKEN),
         encode_frame("u1", FRAME) + encode_frame("u2", FRAME),
     ])
 
     await svc._on_client(reader, writer)
 
-    assert seen == [(GUILD, "u1"), (GUILD, "u2")]
+    assert seen == [Speaker(GUILD, ROOM, "u1"), Speaker(GUILD, ROOM, "u2")]
 
 
 async def test_the_seam_refuses_connections_beyond_its_cap():
     svc = _service(max_seam_clients=0)
     writer = _FakeWriter()
 
-    reader = _FakeReader([encode_hello(GUILD, TOKEN)])
+    reader = _FakeReader([encode_hello(GUILD, ROOM, TOKEN)])
     await svc._on_client(reader, writer)
 
-    assert reader._chunks == [encode_hello(GUILD, TOKEN)], "refused before any read"
+    assert reader._chunks == [encode_hello(GUILD, ROOM, TOKEN)], "refused before any read"
 
     assert writer.closed is True
     assert svc._clients == 0
@@ -198,7 +198,7 @@ async def test_a_frame_stalled_mid_way_is_cut_by_the_read_deadline():
     writer = _FakeWriter()
     # The hello, then the first half of a frame, then silence forever.
     partial = encode_frame("u1", FRAME)[:100]
-    reader = _FakeReader([encode_hello(GUILD, TOKEN), partial], stall_at_end=True)
+    reader = _FakeReader([encode_hello(GUILD, ROOM, TOKEN), partial], stall_at_end=True)
 
     await asyncio.wait_for(svc._on_client(reader, writer), timeout=2)
 
@@ -210,7 +210,7 @@ async def test_an_idle_seam_is_not_cut_by_the_read_deadline():
     """A sidecar is silent between utterances; only a part-received frame has a deadline."""
     svc = _service(frame_read_timeout_s=0.05)
     writer = _FakeWriter()
-    reader = _FakeReader([encode_hello(GUILD, TOKEN)], stall_at_end=True)
+    reader = _FakeReader([encode_hello(GUILD, ROOM, TOKEN)], stall_at_end=True)
 
     task = asyncio.create_task(svc._on_client(reader, writer))
     await asyncio.sleep(0.2)
@@ -218,39 +218,6 @@ async def test_an_idle_seam_is_not_cut_by_the_read_deadline():
     assert not task.done()
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
-
-
-class _Response:
-    status = 202
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-
-class _Session:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, dict]] = []
-
-    def post(self, url, **kwargs):
-        self.calls.append((url, kwargs))
-        return _Response()
-
-
-async def test_the_utterance_forward_carries_the_service_bearer():
-    session = _Session()
-
-    ok = await forward_utterance(
-        session, nora_url="http://nora:9100", user_id="u1", text="hi",
-        guild_id=GUILD, token=TOKEN,
-    )
-
-    assert ok is True
-    url, kwargs = session.calls[0]
-    assert url == "http://nora:9100/app/v1/voice/utterance"
-    assert kwargs["headers"] == {"Authorization": f"Bearer {TOKEN}"}
 
 
 async def test_slow_drip_cannot_extend_a_frame_deadline():
@@ -264,7 +231,7 @@ async def test_slow_drip_cannot_extend_a_frame_deadline():
             await asyncio.sleep(0.02)
             return b"x"
 
-    reader = Drip([encode_hello(GUILD, TOKEN), encode_frame("u1", FRAME)[:6]])
+    reader = Drip([encode_hello(GUILD, ROOM, TOKEN), encode_frame("u1", FRAME)[:6]])
     await asyncio.wait_for(svc._on_client(reader, writer), timeout=0.3)
     assert writer.closed
 
@@ -274,7 +241,7 @@ async def test_shutdown_cancels_tail_timers_and_refuses_late_wakes():
     blocking = _Blocking()
     svc._handle_utterance = blocking
     await svc.close()
-    svc._fire((GUILD, "u1"), object(), _state())
+    svc._fire(Speaker(GUILD, ROOM, "u1"), object(), _state())
     await asyncio.sleep(0)
     assert blocking.started == 0
 
@@ -328,7 +295,7 @@ async def test_empty_frames_cannot_extend_hello_deadline_or_hold_all_eight_slots
         assert svc._clients == 0
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
         sockets.append((reader, writer))
-        writer.write(encode_hello(GUILD, TOKEN) + encode_frame("u1", FRAME))
+        writer.write(encode_hello(GUILD, ROOM, TOKEN) + encode_frame("u1", FRAME))
         await writer.drain()
         await asyncio.wait_for(seen.wait(), 0.5)
         assert svc._clients == 1

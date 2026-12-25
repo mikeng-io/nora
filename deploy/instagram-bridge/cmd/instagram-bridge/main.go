@@ -1,40 +1,14 @@
-// instagram-bridge — Nora's Instagram transport.
-//
-// A Go daemon that owns the Instagram wire (go.mau.fi/mautrix-meta's
-// `instameow`, used standalone: no Matrix homeserver, no appservice, no
-// bridgev2 runtime) and exposes a small HTTP + SSE surface to the Nora Python
-// process. The wire contract is pinned in
-// docs/design/platform/instagram.md — every route, every
-// field, the status mapping and the four inbound media shapes are defined
-// there, not here.
-//
-// It is the third instance of a settled pattern: signal-cli, then
-// whatsapp-bridge, now this. Same posture as both — private `nora` network,
-// publishes NOTHING, holds the full account credential so that the narrower
-// its network namespace, the smaller the blast radius.
-//
-// The two things that differ from whatsapp-bridge:
-//
-//   - Go rather than Node, because the only usable Instagram client is Go.
-//   - A COOKIE session rather than a QR pairing. A password login originating
-//     from a server is the highest-risk first contact an account can make, and
-//     instameow's native login explicitly cannot drive a CAPTCHA. The operator
-//     warms the account in a browser on the normal residential connection and
-//     hands the bridge the resulting session.
-//
-// THE RULE THAT SHAPES THE WHOLE PROGRAM: an Instagram challenge is a normal
-// operating state, not a crash. /health answers 200 while the HTTP server
-// serves and reports the session as a FIELD. Nothing below exits non-zero
-// because Instagram asked for a captcha — if it did, a routine event would
-// present as a dead container and the operator would debug the wrong thing.
-//
-// Usage:
+// Nora's Instagram transport, on the private network only (deploy/instagram-bridge/README.md).
 //
 //	instagram-bridge --port 18082 --session /session
 package main
 
 // The composition root: flags, logging, tracing, and wiring. Every behaviour
 // lives in internal/ (docs/design/platform/instagram.md).
+
+// A challenge of Instagram's is a normal state, not a crash: the bridge stays ready and its health
+// says what the session is. Nothing here exits non-zero for a captcha, because a routine event would
+// then look like a dead container.
 
 import (
 	"context"
@@ -56,23 +30,31 @@ import (
 	gateway "instagram-bridge/internal/gateway/instameow"
 	"instagram-bridge/internal/observability"
 	"instagram-bridge/internal/session"
-	"instagram-bridge/internal/stream"
 	httptransport "instagram-bridge/internal/transport/http"
 )
 
-func main() {
+func main() { os.Exit(run(os.Args[1:], nil)) }
+
+// standIn puts a session of a test's own in place of Instagram's: options for the gateway, and
+// what is told once the bridge listens. Nil in production, where the supervisor builds the session.
+type standIn struct {
+	options func(*gateway.Options)
+	started func(bridgeParts)
+}
+
+// run is the whole program, and returns its exit code.
+func run(args []string, instead *standIn) int {
+	flags := flag.NewFlagSet("instagram-bridge", flag.ExitOnError)
 	var (
-		port       = flag.Int("port", envInt("NORA_BRIDGE_PORT", envInt("IG_BRIDGE_PORT", 18082)), "HTTP port (private nora network only)")
-		sessionDir = flag.String("session", envStr("IG_SESSION_DIR", "/session"), "directory holding cookies + reconnection state")
-		verbose    = flag.Bool("v", false, "log the protocol client's own output")
-		// The shared facade token is NORA_BRIDGE_API_TOKEN; NORA_BRIDGE_TOKEN
-		// stays honoured until the root secret projection migrates every
-		// deployed name over (coordinated with lead/root, not unilateral).
+		port       = flags.Int("port", envInt("NORA_BRIDGE_PORT", envInt("IG_BRIDGE_PORT", 18082)), "HTTP port (private nora network only)")
+		sessionDir = flags.String("session", envStr("IG_SESSION_DIR", "/session"), "directory holding cookies + reconnection state")
+		verbose    = flags.Bool("v", false, "log the protocol client's own output")
+		// The bearer of the social addresses. Nora's API knows its callers apart.
 		token = envStr("NORA_BRIDGE_API_TOKEN", envStr("NORA_BRIDGE_TOKEN", ""))
 		// The social write bridge's own bearer. Unset, the /social routes are served to nobody.
 		writeToken = envStr("NORA_INSTAGRAM_WRITE_TOKEN", "")
 	)
-	flag.Parse()
+	_ = flags.Parse(args) // it exits on an error
 	observability.SetupLogging(*verbose)
 
 	log.SetFlags(log.LstdFlags | log.LUTC)
@@ -80,12 +62,21 @@ func main() {
 
 	if err := os.MkdirAll(*sessionDir, 0o700); err != nil {
 		slog.Error("cannot create session dir", "dir", *sessionDir, "error", err)
-		os.Exit(2)
+		return 2
 	}
 
+	callers, err := httptransport.CallersFromEnv(os.Getenv)
+	if err == nil {
+		err = callers.NoneIs(map[string]string{
+			"NORA_BRIDGE_API_TOKEN": os.Getenv("NORA_BRIDGE_API_TOKEN"),
+			"NORA_BRIDGE_TOKEN":     os.Getenv("NORA_BRIDGE_TOKEN"), "NORA_INSTAGRAM_WRITE_TOKEN": writeToken})
+	}
+	if err != nil {
+		slog.Error("the callers' settings are refused", "error", err)
+		return 2
+	}
 	if token == "" {
-		slog.Error("NORA_BRIDGE_TOKEN is not set; refusing to start an unauthenticated bridge")
-		os.Exit(2)
+		slog.Error("NORA_BRIDGE_TOKEN is not set: the social addresses answer nobody")
 	}
 	store := session.Store{Dir: *sessionDir}
 	self, _ := store.LoadSelf()
@@ -107,12 +98,6 @@ func main() {
 	// learns which read will answer 501.
 	slog.Info("graphql documents", "story_configured", docs.Story != "",
 		"timeline_configured", docs.Timeline != "")
-	// Durable mode is explicitly requested by NORA_BRIDGE_DURABLE=1 or by any
-	// of its required envs being set; a partially configured deployment is a
-	// fatal misconfiguration, never a silent fall back to legacy SSE.
-	durableWanted := envStr("NORA_BRIDGE_DURABLE", "") == "1" ||
-		envStr("NORA_BRIDGE_JOURNAL", "") != "" ||
-		envStr("NORA_REDIS_URL", "") != ""
 	d, err := durableFromEnv(
 		envStr("NORA_BRIDGE_JOURNAL", ""),
 		envStr("NORA_REDIS_URL", ""),
@@ -121,22 +106,26 @@ func main() {
 		envStr("NORA_BRIDGE_ACCOUNT_KEY", ""),
 		envStr("NORA_BRIDGE_CORRELATION_KEY", ""),
 		envInt("NORA_BRIDGE_CORRELATION_KEY_VERSION", 1),
-		durableWanted,
 	)
 	if err != nil {
 		slog.Error("durable bridge wiring failed", "error", err)
-		os.Exit(2)
+		return 2
 	}
-	if d == nil {
-		slog.Warn("no durable bridge config: running compatibility SSE mode only")
-	}
-	gw, server, sink := wire(gateway.Options{
+	options := gateway.Options{
 		Store:  store,
 		State:  domain.StateLoggedOut,
 		Detail: app.DetailStarting,
 		Self:   self,
 		Docs:   docs,
-	}, stream.NewHub(), time.Now(), commentPolicy, d)
+	}
+	if instead != nil {
+		instead.options(&options)
+	}
+	parts := wire(options, time.Now(), commentPolicy, d, callers)
+	gw := parts.gateway
+	if why := parts.part.NotReady(); why != "" {
+		slog.Error("not ready; what arrives is captured all the same", "reason", why)
+	}
 
 	libLog := observability.LibraryLog(os.Stdout, *verbose)
 
@@ -151,61 +140,47 @@ func main() {
 		shutdownTracing = func(context.Context) error { return nil }
 	}
 
-	srv := &http.Server{
-		Addr:    fmt.Sprintf(":%d", *port),
-		Handler: httptransport.RequireTokens(token, writeToken, server.Routes(), server.WriteRoutes()),
-		// No write timeout: /events is a long-lived SSE stream and any write
-		// deadline would sever it on a quiet room. Writes are bounded per frame
-		// (transport/http's streamWriteTimeout), and each request body has its own
-		// read deadline (readJSON's bodyReadTimeout).
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := httptransport.NewServer(fmt.Sprintf(":%d", *port), parts.handler(token, writeToken))
 
 	var wg sync.WaitGroup
 	// DURABLE CAPTURE PREFLIGHT, BEFORE UPSTREAM RECEIVE (frozen contract):
 	// probe the journal, recover its records and replay pending enqueues.
 	// Only when that succeeds may the socket open; the upstream gate keeps
 	// it closed otherwise.
-	if sink != nil {
-		if d.projection != nil {
-			d.projection.Poll(ctx)
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				tick := time.NewTicker(2 * time.Second)
-				defer tick.Stop()
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					case <-tick.C:
-						d.projection.Poll(ctx)
-					}
-				}
-			}()
+	d.projection.Poll(ctx)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				d.projection.Poll(ctx)
+			}
 		}
-		if err := sink.Start(ctx); err != nil {
-			// Not fatal to the process — the gate simply never opens, and
-			// /v1/health reports capture as not_capturing. Compat routes
-			// (reads, writes, health) keep serving.
-			slog.Error("durable capture preflight failed; upstream receive stays closed", "error", err)
-		}
+	}()
+	if err := parts.sink.Start(ctx); err != nil {
+		// Not fatal to the process — the gate simply never opens, and the health
+		// says that nothing is captured. Reads and operations keep serving.
+		slog.Error("durable capture preflight failed; upstream receive stays closed", "error", err)
 	}
 	// The supervisor runs even with no credential on disk. It is what READS
 	// the session directory, so starting it unconditionally is what lets an
 	// operator drop a `Copy as cURL` paste into the volume and have the bridge
 	// pick it up within a backoff cycle, instead of needing a restart to
 	// discover a file that is already there.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		gw.Supervise(ctx, libLog)
-	}()
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		gw.Heartbeat(ctx)
-	}()
+	if instead == nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			gw.Supervise(ctx, libLog)
+		}()
+	} else {
+		instead.started(parts)
+	}
 
 	go func() {
 		slog.Info("listening", "port", *port, "session_dir", *sessionDir)
@@ -220,15 +195,15 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
-	// Its OWN budget. srv.Shutdown waits for open connections and does not
-	// close them, and Nora keeps /events open, so it can spend its whole
-	// deadline; sharing it would leave the span flush nothing, dropping the
-	// traces from the moments before a restart.
+	// Its OWN budget. srv.Shutdown waits for what is still being answered, so it
+	// can spend its whole deadline; sharing it would leave the span flush
+	// nothing, dropping the traces from the moments before a restart.
 	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelFlush()
 	_ = shutdownTracing(flushCtx)
 	gw.Shutdown()
 	wg.Wait()
+	return 0
 }
 
 func envStr(name, fallback string) string {

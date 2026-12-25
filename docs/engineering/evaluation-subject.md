@@ -222,13 +222,12 @@ never set it, because they measure her real budget.
 Every case enters through the front door. The admitted forms are a production
 bridge message envelope on the platform's journaled stream, a scheduled wake
 or timer that production itself fires, and the direct platform event stream
-where production uses one, including Instagram SSE in direct mode. No
-entry-specific driver, forced wake or copied production reply measures the
+where production uses one. No entry-specific driver, forced wake or copied production reply measures the
 canonical suite.
 
 A bridge stub serves the platform bridge boundary from the case world's
-transports and handles: identity at `/v1/self`, liveness at `/v1/health`, reads
-at `/v1/reads` and effects at `/v1/actions`. It replaces no part of admission
+transports and handles, by the `platform` contract every bridge serves: her own
+accounts, the reads, the operations and the files, and its health. It replaces no part of admission
 or Nora's tools; it stands at the transport they already use. Ingress beyond
 the platforms a case needs is not built speculatively.
 

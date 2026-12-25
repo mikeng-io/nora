@@ -64,6 +64,8 @@ def test_the_overlay_runs_one_unpublished_bridge_on_the_private_network():
                       ["environment"])
     assert projection["TELEGRAM_BRIDGE_ACCOUNT_KEY"].startswith(
         "${TELEGRAM_BRIDGE_ACCOUNT_KEY:?")
+    assert overlay["services"]["nora"]["environment"] == [
+        "TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}"]
 
 
 def _entry():
@@ -75,7 +77,7 @@ def _entry():
 
 
 _ENV = {
-    "NORA_BRIDGE_ACCOUNT_KEY": "tg-acct-1", "NORA_BRIDGE_API_TOKEN": "generated-bearer",
+    "NORA_BRIDGE_ACCOUNT_KEY": "tg-acct-1",
     "TELEGRAM_BOT_TOKEN": "7000000001:GENERATEDfakeTokenValue_0123456789abc",
     "NORA_REDIS_URL": "redis://redis:6379/0",
     "DATABASE_URL": "postgresql+asyncpg://nora:generated@db:5432/nora",
@@ -95,7 +97,7 @@ def test_the_entry_reads_its_environment_and_keeps_the_token_out_of_its_repr():
 @pytest.mark.parametrize(("change", "message"), [
     ({"TELEGRAM_BOT_TOKEN": ""}, "TELEGRAM_BOT_TOKEN"),
     ({"NORA_BRIDGE_ACCOUNT_KEY": "default"}, "NORA_BRIDGE_ACCOUNT_KEY"),
-    ({"NORA_BRIDGE_API_TOKEN": ""}, "NORA_BRIDGE_API_TOKEN"),
+    ({"NORA_BRIDGE_RECOGNISER": "not-one"}, "recogniser"),
 ])
 def test_the_entry_refuses_to_start_without_its_credentials(change, message):
     with pytest.raises(SystemExit, match=message):

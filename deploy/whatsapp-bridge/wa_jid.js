@@ -1,13 +1,6 @@
-/**
- * WhatsApp JID normalization — the JS port of `nora/platform/whatsapp/jid.py`.
- * These forms are the contract: `conversation_id`, `sender_id`, mention values
- * and `dm_allowed_senders` are matched exact-string against identity/policy
- * data written in these shapes, so the two implementations must not drift.
- *
- * - phone form: `"+" + digits` (same shape Signal's E.164 values take)
- * - lid form:   bare digits (never a `+` — a LID is not a phone number)
- * - group:      the `@g.us` JID verbatim
- */
+/** WhatsApp ids as `nora/domain/whatsapp_jid.py` has them, matched exactly against identity and
+ * policy, so the two must not drift: a phone is `+` and digits like Signal's, a LID bare digits
+ * (it is no phone number), a group its `@g.us` id. */
 export const PHONE_SERVER = 's.whatsapp.net';
 export const GROUP_SERVER = 'g.us';
 export const LID_SERVER = 'lid';

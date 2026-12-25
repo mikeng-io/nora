@@ -13,6 +13,15 @@ from nora.subject.case_world import CaseWorld
 from nora.subject.environment import BoundaryEvidenceError, UnavailableHit
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events
 
+OWN_ACCOUNTS, QUERIES = "/v1/platform/own-accounts", "/v1/platform/queries"
+
+
+def her_account(account: str) -> dict:
+    """The bridge's whole answer to who she is there."""
+    return {"outcome": "ok", "when": "2026-01-01T00:00:00Z", "payload": {
+        "items": [{"id": account, "name": None, "accounts": [account]}],
+        "next_cursor": None, "complete": True}}
+
 
 def _world(rows):
     return CaseWorld({
@@ -23,12 +32,12 @@ def _world(rows):
 
 def _rows():
     return [
-        {"method": "GET", "path": "/v1/self",
-         "response": {"status": 200, "json": {"primary": "+85290000001", "aliases": []}}},
-        {"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
+        {"method": "GET", "path": OWN_ACCOUNTS,
+         "response": {"status": 200, "json": her_account("+85290000001")}},
+        {"method": "POST", "path": QUERIES, "match": {"collection": "members"},
          "response": {"status": 200, "json": {
              "available": True, "members": ["+852111"], "observed_ms": 1}}},
-        {"method": "POST", "path": "/v1/reads", "match": {"op": "profile"},
+        {"method": "POST", "path": QUERIES, "match": {"collection": "rooms"},
          "response": {"status": 200, "json": {"available": True, "name": "generated"}}},
     ]
 
@@ -38,17 +47,17 @@ async def test_a_world_row_answers_repeated_and_reordered_requests():
     async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
         base = env.urls["platforms.signal.base_url"]
         expected = {
-            "profile": {"available": True, "name": "generated"},
-            "roster": {"available": True, "members": ["+852111"], "observed_ms": 1},
+            "rooms": {"available": True, "name": "generated"},
+            "members": {"available": True, "members": ["+852111"], "observed_ms": 1},
         }
-        for op in ("profile", "roster", "profile", "roster"):
-            async with client.post(base + "/v1/reads", json={"op": op}) as response:
+        for asked in ("rooms", "members", "rooms", "members"):
+            async with client.post(base + QUERIES, json={"collection": asked}) as response:
                 assert response.status == 200
-                assert await response.json() == expected[op]
+                assert await response.json() == expected[asked]
         for _ in range(2):
-            async with client.get(base + "/v1/self") as response:
+            async with client.get(base + OWN_ACCOUNTS) as response:
                 assert response.status == 200
-                assert (await response.json())["primary"] == "+85290000001"
+                assert (await response.json())["payload"]["items"][0]["id"] == "+85290000001"
         env.check()
 
 
@@ -82,39 +91,39 @@ async def test_an_unreached_world_row_is_not_an_error():
                        "response": {"status": 200, "json": {}}}]
     async with _world(rows).open("sqlite://") as env, aiohttp.ClientSession() as client:
         base = env.urls["platforms.signal.base_url"]
-        async with client.get(base + "/v1/self") as response:
+        async with client.get(base + OWN_ACCOUNTS) as response:
             assert response.status == 200
         env.check()
 
 
 async def test_the_request_log_keeps_a_body_refused_for_size():
-    rows = [{"method": "POST", "path": "/v1/reads",
+    rows = [{"method": "POST", "path": QUERIES,
              "response": {"status": 200, "json": {"ok": True}}}]
     plan = _world(rows)
     async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
         base = env.urls["platforms.signal.base_url"]
         async with client.post(
-                base + "/v1/reads", json={"padding": "x" * (1024 * 1024)}) as response:
+                base + QUERIES, json={"padding": "x" * (1024 * 1024)}) as response:
             assert response.status == 413
         env.check()
     assert plan.request_log == [{
         "binding": "platforms.signal.base_url", "method": "POST",
-        "path": "/v1/reads", "body_keys": []}]
+        "path": QUERIES, "body_keys": []}]
 
 
 async def test_a_body_outside_match_is_refused():
     with pytest.raises(EvidenceError, match="external_response_not_recorded"):
         async with _world(_rows()).open("sqlite://") as env, aiohttp.ClientSession() as client:
             base = env.urls["platforms.signal.base_url"]
-            async with client.post(base + "/v1/reads", json={"op": "unknown"}) as response:
+            async with client.post(base + QUERIES, json={"collection": "activity"}) as response:
                 assert response.status == 500
-            async with client.post(base + "/v1/reads", json={"op": "roster"}) as response:
+            async with client.post(base + QUERIES, json={"collection": "members"}) as response:
                 assert response.status == 200
 
 
 async def test_unavailable_records_a_typed_hit_and_event_without_a_denial(tmp_path):
     reason = "the rehearsal has no roster evidence"
-    rows = [{"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
+    rows = [{"method": "POST", "path": QUERIES, "match": {"collection": "members"},
              "unavailable": reason}]
     plan = _world(rows)
     with TemporaryFile() as lock:
@@ -124,11 +133,11 @@ async def test_unavailable_records_a_typed_hit_and_event_without_a_denial(tmp_pa
             async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
                 base = env.urls["platforms.signal.base_url"]
                 async with client.post(
-                        base + "/v1/reads",
-                        json={"op": "roster", "params": {"conversation_id": "g1"}}) as response:
+                        base + QUERIES,
+                        json={"collection": "members", "room": "g1"}) as response:
                     assert response.status == 503
                 assert env.world.unavailable_hits == (
-                    UnavailableHit("bridge", "POST", "/v1/reads", reason),
+                    UnavailableHit("bridge", "POST", QUERIES, reason),
                 )
                 assert env.denied == []
                 env.check()
@@ -137,11 +146,11 @@ async def test_unavailable_records_a_typed_hit_and_event_without_a_denial(tmp_pa
     assert len(events) == 1
     envelope = {"kind", "run_id", "case_id", "time_ns", "trace_id", "span_id", "order", "event_id"}
     assert {key: item for key, item in events[0].items() if key not in envelope} == {
-        "service": "bridge", "method": "POST", "path": "/v1/reads", "reason": reason,
+        "service": "bridge", "method": "POST", "path": QUERIES, "reason": reason,
     }
     assert plan.request_log == [{
         "binding": "platforms.signal.base_url", "method": "POST",
-        "path": "/v1/reads", "body_keys": ["op", "params"]}]
+        "path": QUERIES, "body_keys": ["collection", "room"]}]
 
 
 @pytest.mark.parametrize("status", [400, 529, 599])
@@ -166,7 +175,7 @@ async def test_exit_promotion_chains_the_boundary_cause_over_an_escaping_excepti
     with pytest.raises(BoundaryEvidenceError) as raised:
         async with plan.open("sqlite://") as env, aiohttp.ClientSession() as client:
             base = env.urls["platforms.signal.base_url"]
-            async with client.post(base + "/v1/reads", json={"op": "undeclared"}) as response:
+            async with client.post(base + QUERIES, json={"collection": "undeclared"}) as response:
                 assert response.status == 500
             with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
                 env.check()
@@ -224,10 +233,8 @@ def _journey_world(rows, *, overrides=None, room=("signal", "g1"), policy=None,
 
 
 def _self_row():
-    return {"method": "GET", "path": "/v1/self",
-            "response": {"status": 200, "json": {
-                "platform": "signal", "primary": "+85290000001",
-                "aliases": ["+85290000001"]}}}
+    return {"method": "GET", "path": OWN_ACCOUNTS,
+            "response": {"status": 200, "json": her_account("+85290000001")}}
 
 
 async def _run_journey_cli(tmp_path, clean_pg_url, label, services, steps, plan=None):
@@ -296,7 +303,8 @@ async def test_each_boundary_cause_reaches_the_report_and_cli(
     probes = []
 
     early_world = _journey_world([
-        {"method": "GET", "path": "/v1/self", "unavailable": "no grounded identity"}
+        {"method": "GET", "path": path, "unavailable": "no grounded identity"}
+        for path in (OWN_ACCOUNTS, "/v1/system/health")
     ])
     probes.append(("early", "external_response_unavailable", early_world, [send]))
 
@@ -314,8 +322,9 @@ async def test_each_boundary_cause_reaches_the_report_and_cli(
 
     precedence_world = _journey_world([
         _self_row(),
-        {"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
-         "unavailable": "the rehearsal has no roster evidence"},
+        *({"method": "POST", "path": QUERIES, "match": {"collection": asked},
+           "unavailable": "the rehearsal has no roster evidence"}
+          for asked in ("members", "rooms")),
     ])
     probes.append(("precedence", "external_response_unavailable", precedence_world, [send]))
 
@@ -335,9 +344,8 @@ async def test_each_boundary_cause_reaches_the_report_and_cli(
                 await _drive(*args, **kwargs)
                 subject = args[0]
                 async with aiohttp.ClientSession() as client, client.post(
-                        subject.cfg.platforms.signal.base_url + "/v1/reads",
-                        json={"op": "roster",
-                              "params": {"conversation_id": "g1"}}) as response:
+                        subject.cfg.platforms.signal.base_url + QUERIES,
+                        json={"collection": "members", "room": "g1"}) as response:
                     assert response.status == 503
                 raise precedence_fault
 

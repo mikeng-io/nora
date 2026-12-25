@@ -46,6 +46,7 @@ from nora.platform.bridge.service import (
     resolve_clockless_transition,
 )
 from nora.platform.discord.bridge_app import DiscordBridge
+from nora.web.v1.services import Services
 
 ACCT = "it-acct"
 GUILD, CHAN, MEMBER, TARGET = "11111", "22222", "33333", "44444"
@@ -140,7 +141,7 @@ def _bridge(tmp_path, *, with_journal: bool = True,
         is_closed=lambda: False,
         ws=SimpleNamespace(session_id=session_id or "sess-1"))
     bridge = DiscordBridge(
-        api_token="t", account_key=ACCT, client=client,  # noqa: S106 — fixture secret
+        services=Services(), account_key=ACCT, client=client,
         correlation_key=b"\x22" * 32, key_version=1,
         projection=lambda: PROJ,
         capture=sink, publisher=publisher,
@@ -174,7 +175,7 @@ class TestTransitionIdentity:
         monkeypatch.setattr(client, "start", start_without_network)
         auth_value = "generated"
         bridge = DiscordBridge(
-            api_token=auth_value, account_key=ACCT, client=client,
+            services=Services(), account_key=ACCT, client=client,
             correlation_key=b"generated", projection=lambda: PROJ)
         try:
             await bridge.start(auth_value)
@@ -212,10 +213,9 @@ class TestTransitionIdentity:
         publisher = JournalPublisher(journal=journal, producer=producer)
         sink = JournalCaptureSink(journal=journal, publisher=publisher)
         bridge = DiscordBridge(
-            api_token="t", account_key=ACCT, client=client,  # noqa: S106 — fixture secret
+            services=Services(), account_key=ACCT, client=client,
             correlation_key=b"\x22" * 32, key_version=1,
-            projection=lambda: PROJ,
-            capture=sink, publisher=publisher, journal=journal)
+            projection=lambda: PROJ, capture=sink, publisher=publisher, journal=journal)
 
         async def start_without_network(received):
             assert received == "t"
@@ -874,7 +874,6 @@ class TestBootstrap:
             env_over={
                 "NORA_BRIDGE_CORRELATION_KEY": "aa" * 32,
                 "NORA_BRIDGE_ACCOUNT_KEY": "it-acct",
-                "NORA_BRIDGE_API_TOKEN": "it-bearer",
                 "DISCORD_BOT_TOKEN": "it-bot",
                 "DATABASE_URL": "postgresql+asyncpg://unused:5432/x",
                 "NORA_REDIS_URL": "redis://unused:6379/0",

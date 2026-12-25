@@ -1,49 +1,6 @@
-// Arbiter (docs/design/voice/README.md): ONE audio
-// pipeline arbitrating exactly ONE current music slot and ONE bounded
-// speech queue. The upcoming music queue lives in nora; this module owns no
-// enqueue semantics — /music/play REPLACES the current slot.
-//
-// States (player.status in the snapshot): stopped(idle) | starting |
-// playing | paused | suspended | resuming.
-//
-// Hard-cut arbitration, no ducking, no overlap ever:
-//   - speech preempts music: the music ffmpeg is KILLED (not paused), its
-//     slot {stream_url, title, duration_seconds, playback_id, generation,
-//     resumable, pauseRequested} remembered as suspended; when the speech
-//     queue drains a RESUMABLE track is revived FROM THE CUT POSITION
-//     (docs/design/voice/README.md «Speech and music arbitration»): the position is the slot's start offset plus the
-//     resource's playbackDuration at the cut, and the revived ffmpeg seeks
-//     there (`-ss` before `-i`); position_policy is approximate_seek — the
-//     player's consumed-frames count, not a sample-exact cursor. Measured
-//     2026-09-17 before this: every TTS reply restarted the song from 0.
-//     A NON-resumable (live) source gets NO resume: speech preempts and the
-//     stream ENDS — emitted as track-finished so nora treats it as a
-//     natural end (docs/design/voice/README.md «Speech and music arbitration»).
-//   - a late ffmpeg start whose slot/generation is no longer current is
-//     ignored and the process killed (speech can never be cut by music).
-//   - /music/stop during speech invalidates the suspended slot and does NOT
-//     touch speech; nothing can resurrect music after stop.
-//   - pause intent survives startup and suspension: a pause issued while
-//     'starting'/'resuming' is recorded on the slot and applied the moment
-//     playback begins; the no-progress stall watch is SUSPENDED while a
-//     stream is intentionally paused (a paused pipe produces no bytes, so
-//     the watchdog must not read that as a stall).
-//
-// ffmpeg ownership (docs/design/voice/README.md «Speech and music arbitration»): at most one LIVE music process. Replacement
-// kills with a SIGTERM -> (grace) -> SIGKILL escalation, reaped via 'close';
-// a new spawn WAITS for every killed process's close before it starts, so
-// the TERM grace never overlaps two live ffmpegs. A 30s no-bytes watch on
-// stdout terminates the stream with stream-failed (reason stream-stall) —
-// the stall KILLS, it does not just report.
-//
-// Byte conservation: the resource is connected to stdout at the first bytes
-// and the chunk that triggered the transition is REPLAYED into the stream
-// (readable-event path consumes nothing; data-event path unshifts) — the
-// first PCM chunk is never dropped.
-//
-// Privacy: stream_urls are signed CDN locators; logs carry them redacted
-// (query string + userinfo stripped), and captured ffmpeg stderr is
-// URL-scrubbed before it may appear in a log line.
+// One audio pipeline with one music slot and one bounded speech queue (docs/design/voice/README.md «The controller»).
+// A `play` replaces the slot, for the list is the player's. Speech cuts music off and is never mixed with it; a
+// seekable track is revived where it was cut. A new ffmpeg waits until every killed one is reaped, so one lives.
 
 import { randomUUID } from 'node:crypto';
 import { realClock } from './outbox.mjs';
@@ -57,6 +14,9 @@ export const FFMPEG_ARGS = (url, startOffsetMs = 0) => [
   // instead of decoding from the top. Omitted at 0 so a fresh play's
   // command line is byte-identical to before.
   ...(startOffsetMs > 0 ? ['-ss', (startOffsetMs / 1000).toFixed(3)] : []),
+  // Only https is read, also in a playlist: no file, and nothing in the clear. An ffmpeg before 7.1.6 still
+  // follows a redirect to http.
+  '-protocol_whitelist', 'https,tls,tcp,crypto',
   '-i', url,
   '-f', 's16le',
   '-ar', '48000',
@@ -91,7 +51,7 @@ const STDERR_TAIL_BYTES = 2048;
 // any of them.
 
 //: The volume a fresh connection starts music at, as a percent of source.
-//: `/music volume` overrides it for the life of that connection.
+//: `set_volume` overrides it for the life of that connection.
 export const DEFAULT_VOLUME_PERCENT = 25;
 
 export function createArbiter({
@@ -131,16 +91,8 @@ export function createArbiter({
   // it — and `player.status === 'playing'` alone is not proof of audio.
   let autopaused = false;
   const speechQueue = [];
-  // MUSIC STARTS AT 25% (operator, 2026-09-17). Discord voice is loud and a
-  // track at full scale buries the people talking over it; `/music volume`
-  // raises it per session, and a fresh connection starts quiet again.
-  //
-  // NOT a restoration of an old default, though it is the number the operator
-  // remembers: nothing ever defaulted music to 25%. The pre-controller player
-  // started at 1.0 and this arbiter started at 100. The 0.25 in memory is
-  // `[speech.tts] duck_gain` — how far music was SCALED DOWN while Nora spoke
-  // — and docs/design/voice/README.md replaced ducking with a hard cut, so that key is now read
-  // by nothing. Same number, different mechanism; this is a new decision.
+  // Discord voice is loud, and a track at full scale buries the people talking over it: `set_volume`
+  // raises it for one connection, and a fresh one starts quiet again.
   let volumePercent = DEFAULT_VOLUME_PERCENT;
   let streaming = false;
   let lastError = null;
@@ -159,12 +111,10 @@ export function createArbiter({
     return (s.startOffsetMs ?? 0) + played;
   }
 
-  function newSlot({ streamUrl, title, durationSeconds, requestId, playbackId, resumable, pauseRequested, startOffsetMs }) {
+  function newSlot({ streamUrl, requestId, playbackId, resumable, pauseRequested, startOffsetMs }) {
     return {
       playbackId: playbackId ?? randomUUID(),
       streamUrl,
-      title: title ?? null,
-      durationSeconds: durationSeconds ?? null,
       requestId: requestId ?? null,
       resumable: resumable !== false, // live/non-seekable sources pass false
       pauseRequested: pauseRequested === true,
@@ -247,7 +197,6 @@ export function createArbiter({
   function emitMusicEvent(type, s, extra = {}) {
     emitEvent(type, {
       playback_id: s.playbackId,
-      generation: s.generation,
       request_id: s.requestId,
       ...extra,
     });
@@ -738,7 +687,7 @@ export function createArbiter({
 
   // --- commands (generation already validated by the controller) ---------
 
-  function playMusic({ streamUrl, title, durationSeconds, requestId, resumable }) {
+  function playMusic({ streamUrl, requestId, resumable }) {
     if (slot) supersedeSlot(slot);
     slot = null;
     if (suspendedSlot) {
@@ -746,7 +695,7 @@ export function createArbiter({
       killProc(suspendedSlot);
       suspendedSlot = null;
     }
-    const s = newSlot({ streamUrl, title, durationSeconds, requestId, resumable });
+    const s = newSlot({ streamUrl, requestId, resumable });
     if (speechBusy()) {
       // Speech owns the channel; the new track waits as the suspended slot.
       // The deadline covers this wait too: a speech queue that never drains
@@ -792,10 +741,8 @@ export function createArbiter({
       suspendedSlot = null;
       had = true;
     }
-    // Speech owns the player: while it is still speaking the pipeline is
-    // NOT idle — keep 'suspended' so /voice/status tells the truth
-    // (2026-09-16 audit C-4). When speech drains with no suspended slot,
-    // advanceSpeech settles the state to 'stopped'.
+    // While she speaks the pipeline is not idle, so it stays 'suspended' and `connections` tells
+    // the truth; advanceSpeech settles it when the speech has drained.
     if (!speechBusy() && state !== 'stopped') state = 'stopped';
     streaming = false;
     if (had) log('music_stop', {});
@@ -820,7 +767,7 @@ export function createArbiter({
       slot.pauseRequested = true;
       return { status: 200 };
     }
-    return { status: 409, error: 'no_music_playing' };
+    return { status: 409, error: 'nothing_playing' };
   }
 
   function resumeMusic() {
@@ -839,7 +786,7 @@ export function createArbiter({
       slot.pauseRequested = false;
       return { status: 200 };
     }
-    return { status: 409, error: 'no_music_playing' };
+    return { status: 409, error: 'nothing_playing' };
   }
 
   function setVolume(percent) {
@@ -860,6 +807,12 @@ export function createArbiter({
     return true;
   }
 
+  /** End what is being said and what waits to be; the music it held back goes on. */
+  function cutSpeech() {
+    speechQueue.length = 0;
+    if (speechActive) player?.stop(true);
+  }
+
   function statusSnapshot() {
     const current = slot ?? suspendedSlot;
     return {
@@ -871,7 +824,6 @@ export function createArbiter({
         // source reports policy 'none'.
         position_ms: positionMs(current),
         position_policy: current ? (current.resumable ? 'approximate_seek' : 'none') : null,
-        current: current ? { title: current.title, url: current.streamUrl } : null,
       },
       speech_queue: speechQueue.length + (speechActive ? 1 : 0),
       // Is anything actually HEARING this? `player.status === 'playing'` is
@@ -900,6 +852,7 @@ export function createArbiter({
     resumeMusic,
     setVolume,
     enqueueSpeech,
+    cutSpeech,
     statusSnapshot,
     streaming: () => streaming,
     lastError: () => lastError,

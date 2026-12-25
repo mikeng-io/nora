@@ -158,7 +158,7 @@ test('poll creation stanza -> poll create observation carrying the definition', 
 test('the creation stanza seeds the secret custody that vote decryption needs', () => {
   const cache = createRecentMessageCache(100);
   cache.remember(fixture('upsert-poll-creation.json'));
-  const cached = cache.get('3EB0POLL01');
+  const cached = cache.getBound('3EB0POLL01', () => true);
   assert.ok(Buffer.isBuffer(cached.message_secret), 'creation secret must cache');
 });
 
@@ -187,7 +187,7 @@ test('an encrypted vote decrypts through the real util into a voter revise', () 
   const creation = fixture('upsert-poll-creation.json');
   const cache = createRecentMessageCache(100);
   cache.remember(creation);
-  const secret = cache.get('3EB0POLL01').message_secret;
+  const secret = cache.getBound('3EB0POLL01', () => true).message_secret;
   const congeeRef = createHash('sha256').update('Congee', 'utf8').digest();
 
   const msg = structuredClone(fixture('upsert-poll-update-encrypted.json'));
@@ -1073,7 +1073,7 @@ test('her own Baileys-built poll records its definition and a member vote on it 
     key: { remoteJid: GROUP, fromMe: false, id: '3EB0VOTEOWN', participant: '15550100022@s.whatsapp.net' },
     message: { pollUpdateMessage: {
       pollCreationMessageKey: { remoteJid: GROUP, fromMe: true, id: '3EB0OWNPOLL', participant: me },
-      vote: encryptVote({ secret: cache.get('3EB0OWNPOLL').message_secret, pollMsgId: '3EB0OWNPOLL',
+      vote: encryptVote({ secret: cache.getBound('3EB0OWNPOLL', () => true).message_secret, pollMsgId: '3EB0OWNPOLL',
         pollCreatorJid: me, voterJid: '15550100022@s.whatsapp.net', selected: [sushi] }),
       senderTimestampMs: 1790000900000 } },
     messageTimestamp: 1790000900,

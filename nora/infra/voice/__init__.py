@@ -3,21 +3,24 @@ remains on one side of the boundary.
 """
 
 from .http_controller import (
-    GenerationConflict,
     HttpVoiceSession,
+    RunEnded,
     VoiceControllerClient,
     VoiceControllerError,
-    VoiceControllerRejected,
+    VoiceControllerRefused,
     VoiceControllerUnavailable,
+    VoiceControllerUncertain,
 )
-from .hub import VoiceControllerHub
+from .hub import Spoken, VoiceControllerHub
 
 __all__ = [
-    "GenerationConflict",
     "HttpVoiceSession",
+    "RunEnded",
+    "Spoken",
     "VoiceControllerClient",
     "VoiceControllerError",
     "VoiceControllerHub",
-    "VoiceControllerRejected",
+    "VoiceControllerRefused",
     "VoiceControllerUnavailable",
+    "VoiceControllerUncertain",
 ]

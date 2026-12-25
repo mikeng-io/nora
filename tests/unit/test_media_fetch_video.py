@@ -380,32 +380,22 @@ async def test_a_shared_items_thumbnail_is_looked_at_only_when_asked(wiring):
     REAL comprehension job wired, and no model reads it at ingest. Then
     `media_fetch` on the handle the transcript shows finds no stored reading
     and does a fresh look — the one real cost, paid when somebody asked."""
-    from dataclasses import replace
-
+    from nora.domain.media import MediaRef
+    from nora.domain.models import NormalizedMessage
     from nora.ingest.comprehension import MediaComprehension
     from nora.ingest.stages import media as media_stage
-    from nora.platform.instagram.parser import parse_event
     from nora.platform.registry import MediaSourceRegistry
     from nora.testing import FakeMediaInterpreter, FakeMediaSource
 
     thumb_url = "https://cdn.example/thumb.png"
-    event = {
-        "kind": "message", "room_id": "1000000000000001",
-        "message_id": "mid.$synthetic", "from_me": False,
-        "sender": {"fbid": "2000000000000002", "username": "a_member"},
-        "timestamp_ms": 200, "text": "", "mentions": [], "reply_to": None,
-        # A story url naming somebody other than the author: the link is
-        # left out, so the cover is all the line has.
-        "shared": {
-            "author": "someaccount",
-            "target_url": "https://www.instagram.com/stories/other.account/3000000000000000001",
-            "typename": "SlideMessagePortraitXMA",
-        },
-        "media": {"kind": "image", "url": thumb_url},
-    }
-    # Bound to this fixture's conversation, which is what `media_fetch`
-    # resolves handles within.
-    message = replace(parse_event(event), conversation_id="g1")
+    # Bound to this fixture's conversation, which is what `media_fetch` resolves handles within. The
+    # link was left out, so the cover is all the line has.
+    message = NormalizedMessage(
+        platform="instagram", conversation_id="g1", conversation_type="group",
+        sender_id="2000000000000002", sender_name="a_member", timestamp=200,
+        body="[shared story by @someaccount] [cover image]", message_id="mid.$synthetic", raw={},
+        media=(MediaRef(platform_id="", media_type="image/*", on_demand=True,
+                        fetch_token=f"attachment:{thumb_url}"),))
     source = FakeMediaSource({f"attachment:{thumb_url}": RED_PNG})
     source.platform = "instagram"
     index = FakeMediaObjectStore()

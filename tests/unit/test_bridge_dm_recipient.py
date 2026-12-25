@@ -3,6 +3,7 @@ vote, because the bridge itself holds no policy."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import pytest
@@ -24,9 +25,9 @@ class _Wire(BridgeAdapter):
         super().__init__("whatsapp", BridgeEndpoint("http://bridge.invalid", "synthetic"), **kw)
         self.left: list[str] = []
 
-    async def _action(self, op: str, request: dict[str, Any], action_id: str) -> dict[str, Any]:
-        self.left.append(op)
-        return {"state": "confirmed"}
+    async def _act(self, operation: Mapping[str, Any]) -> dict[str, Any]:
+        self.left.append(operation["kind"])
+        return {"outcome": "complete", "messages": ["1"]}
 
 
 def _gate(answer: bool):

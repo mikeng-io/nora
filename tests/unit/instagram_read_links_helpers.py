@@ -293,9 +293,7 @@ _UNASKED = [{"fire_turn": True}, {"dream_adaptor": "proactive"}]
 # ---- what the tool refuses before anything ---------------------------------------
 
 
-#: The hostile table (tests/unit/test_instagram_parser.py), as links
-#: pasted into the tool, plus the suffix-host shapes. Not one may reach the
-#: bridge.
+#: Hostile links as somebody pastes them into the tool. Not one may reach the bridge.
 _HOSTILE = [
     "https://evil.example/reel/SynthReel01/",
     "https://www.instagram.com/reel/bad%20code/",

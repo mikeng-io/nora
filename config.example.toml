@@ -21,9 +21,11 @@ threads = "@noraexample"
 #   registration.
 base_url = "http://signal-bridge:18090"
 mode = "bridge"
-# account_key names the stream's account leg — an explicit opaque key shared
-# by the bridge's NORA_BRIDGE_ACCOUNT_KEY and the bridge-projection
-# publisher's SIGNAL_BRIDGE_ACCOUNT_KEY, never derived from the number.
+# What this bridge knows Nora by, as `nora auth service` prints one; the bridge has its recogniser.
+# credential_env = "SIGNAL_BRIDGE_CREDENTIAL"
+
+# The stream's own opaque key, the same as NORA_BRIDGE_ACCOUNT_KEY at the bridge and
+# SIGNAL_BRIDGE_ACCOUNT_KEY at bridge-projection; never derived from the number.
 account_key = "signal-acct-1"
 account = ""                     # empty = derive from the signal-cli daemon
 enabled = true                   # false with no other platform enabled refuses to start
@@ -42,13 +44,12 @@ base_url = "http://discord-bridge:18093"
 [platforms.whatsapp]
 enabled = false                  # off by default; requires pairing first
 base_url = "http://whatsapp-bridge:18081"  # bridge holds the paired session; no token or account here
-# mode = "bridge"                 # inbound over Redis Streams; "direct" uses SSE
+# mode = "bridge"                 # the one way there is
 # account_key = "default"
 
 [platforms.instagram]
 enabled = false                  # off by default; requires a session first
 base_url = "http://instagram-bridge:18082"  # bridge holds the cookie session; no token or account here
-# mode = "bridge"
 # account_key = "default"
 
 [platforms.telegram]
@@ -57,15 +58,12 @@ base_url = "http://telegram-bridge:18094"  # the bridge holds the bot token; the
 # account_key = "telegram-acct-1"  # opaque, and the bridge's own TELEGRAM_BRIDGE_ACCOUNT_KEY
 # webhook = false                  # `nora work-door` only: docs/operations/work-door.md
 
-# [bridges] — the durable inbound handoff (docs/design/platform/README.md). Any
-# platform with mode = "bridge" requires redis_url_env to resolve at boot.
-# redis_url_env names the env var carrying the Redis URL (a credential —
-# named reference only, never a value here); token_env names the shared /v1
-# bearer; lease_seconds bounds a claimed work item's visibility before
-# reclaim.
+# How messages come from the bridges (docs/design/platform/README.md). Each `_env` names a variable,
+# never its value; `lease_seconds` is how long a claimed piece of work stays claimed.
+
 # [bridges]
+
 # redis_url_env = "NORA_REDIS_URL"
-# token_env = "NORA_BRIDGE_TOKEN"
 # lease_seconds = 300
 
 [llm]
@@ -401,6 +399,7 @@ device = "cpu"                # "cpu" or explicit Radeon "vulkan"; applies to ei
 enabled = false
 provider = ""                  # "" = no speaker; set "vertex" (uses [google_cloud]) or "minimax_cn"
 sidecars = []
+# controller_credential_env = "VOICE_CONTROLLER_CREDENTIAL"  # what the controllers know their owner by
 # voice = "Aoede"              # Vertex Gemini-TTS default; MiniMax uses e.g. "Cantonese_CuteGirl"
 speed = 1.0                    # speaking rate, 0.5 to 2.0
 pitch = 0.0                    # semitones, -12 to 12
@@ -926,3 +925,17 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # A bridge handing its events over through intake: kinds = ["intake.event"],
 # sources = ["<platform>"], platform_account = "<platform>:<its account_key>".
 # Empty sources accept no event.
+
+# The wake gate, which tells Nora what somebody said after her name. It is in a container of its own,
+# so the private door has to listen beyond itself, on every network of hers. The port is never
+# published. A release before the voice contract refuses both entries.
+
+# [api]
+# private_host = "0.0.0.0"         # "127.0.0.1" by default
+
+# [api.services.voice-wake]        # contracts = ["intake"], sources = ["discord"]
+# kinds = ["intake.woken_utterance"]
+# recogniser_env = "NORA_SERVICE_VOICE_WAKE"
+
+# An audio controller, only where Nora holds the Discord connection herself (mode = "direct"):
+# contracts = ["voice"], kinds = ["voice.playback_event"], and private_host as above.

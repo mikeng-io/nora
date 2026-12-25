@@ -31,7 +31,7 @@ type socialAction struct {
 
 func (s *Server) handleSocialAction(w http.ResponseWriter, r *http.Request) {
 	var req socialAction
-	if _, ok := readJSON(w, r, socialBodyLimit, &req); !ok {
+	if ok := readJSON(w, r, socialBodyLimit, &req); !ok {
 		return
 	}
 	// Named again here, so that the log never holds a word of the caller's.

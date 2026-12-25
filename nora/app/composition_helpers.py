@@ -12,7 +12,6 @@ from nora.domain.ports import RosterSource
 from nora.engagement.self_presence import PresenceReader
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import BridgeDiscordAdapter
-from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.registry import AdapterRegistry
 from nora.policy import Policy
 
@@ -33,9 +32,6 @@ def _presence_reader(
 ) -> PresenceReader:
     """The one `PresenceReader`."""
     live: dict[str, Callable[[], Awaitable[str | None]]] = {}
-    instagram = registry.adapters.get("instagram")
-    if isinstance(instagram, InstagramAdapter):
-        live["instagram"] = instagram.own_handle
     discord_adapter = registry.adapters.get("discord")
     if isinstance(discord_adapter, (DiscordAdapter, BridgeDiscordAdapter)):
         live["discord"] = discord_adapter.own_handle

@@ -68,7 +68,7 @@ To tell "quiet" from "broken":
    ```
 
 2. Check `GET /health` — `503` means a required health check failed;
-   `200` can still include a degraded platform:
+   `200` can still include a platform that is away:
 
    ```bash
    curl -s http://127.0.0.1:9100/health | python -m json.tool
@@ -88,9 +88,9 @@ To tell "quiet" from "broken":
    **Check `platforms` first, not `sse`.** `sse` is Signal's block and only Signal's;
    it is kept top-level because `/health` is additive-only — removing a key is a
    breaking change for anything reading it. `nora_last_event_age_seconds`
-   stays unlabelled and Signal's for the same reason. `platforms` has one entry per ENABLED platform, and a disconnected, non-degraded
-   platform makes health fail. A degraded adapter is reported in `degraded` and
-   `detail` without making HTTP status fail, so inspect those fields even on 200. A platform that is not enabled is ABSENT from
+   stays unlabelled and Signal's for the same reason. `platforms` has one entry per ENABLED platform. One that is away
+   (`connected: false`, or `degraded`, with the reason in `detail`) does not make the HTTP status fail
+   while another is live, so inspect those fields even on 200. A platform that is not enabled is ABSENT from
    `platforms` entirely; a platform that is enabled and has never connected is present
    with `connected: false`. Those are different facts and the block distinguishes them.
 
@@ -100,8 +100,8 @@ To tell "quiet" from "broken":
    `degraded` ALONE: it hears and sends nothing, the other platforms serve, and
    Nora re-resolves it in the background (every 5 s, backing off to 5 min)
    and promotes it to `live` without a restart. Re-pairing the bridge is the
-   whole fix. A degraded platform alone never makes `/health` `503`; no live platform at
-   all does (docs/design/platform/README.md). A refused credential
+   whole fix. A platform that is degraded, signed out or reconnecting never makes `/health`
+   `503` alone; no live platform at all does (docs/design/platform/README.md). A refused credential
    (401/403), a missing bridge bearer or Redis URL, or an unknown `mode`
    still stops startup: those are configuration, not availability.
 
@@ -372,7 +372,7 @@ docker start whatsapp-bridge
 
 The session files must end up owned by the service's user
 (`docker exec whatsapp-bridge id -u`); on a host where the operator is another
-user, `chown` them. Confirm the bridge's `/health` reports `paired: true`, keep
+user, `chown` them. Confirm that `whatsapp` is connected in Nora's `/health`, keep
 the backup private (it holds the old credentials) and delete it once the new
 session has run for a day. Losing `./state/whatsapp` loses the pairing, not
 history (the audit DB is the record).
@@ -389,7 +389,7 @@ cannot be listed; the file is refused.
 |---|---|---|
 | WhatsApp protocol update | bridge reconnect loop / messages stop | bump the Baileys pin in deploy/whatsapp-bridge/package.json, rebuild, re-pair if the session was invalidated |
 | Phone offline >~14 days (operational lore, not an SLA) | device unlinked | re-pair with the command above |
-| Session dir lost/corrupt | `paired: false` in the bridge's /health | re-pair (no data loss) |
+| Session dir lost/corrupt | the bridge's `sign-in` is `signed_out`, and Nora's `/health` says so for `whatsapp` | re-pair (no data loss) |
 | Account restricted (ban) | login throttled/rejected | stop using the number; evaluate cause (docs/design/platform/whatsapp.md, posture) |
 | Network blip | transient disconnect | self-heals; the bridge reconnects with backoff |
 
@@ -418,8 +418,7 @@ answers text; media arrives as sent and unavailable.
    file in the repo, a ticket or a chat.
 2. In @BotFather: `/mybots` → the bot → Bot Settings → Group Privacy → Turn
    off. With privacy on, the bot receives only what is addressed to it, so the
-   room's record is never complete. The bridge's `/v1/health` reports
-   `privacy_mode`.
+   room's record is never complete.
 3. Add the bot to the group. Open the group at `web.telegram.org/a/` and copy
    the number after `#` in the address, minus sign included (the `/k/` version
    drops part of it). The bridge cannot tell you the id: a room that is not
@@ -431,24 +430,28 @@ answers text; media arrives as sent and unavailable.
    `user_id` (the positive number the same address shows for them) under `[[persons.<id>.telegram]]` in identity.toml and a grant.
 4. Set `TELEGRAM_BRIDGE_ACCOUNT_KEY` in `.env` and the same value as
    `[platforms.telegram] account_key` in config.toml, with `enabled = true`.
+   Run `nora auth service` twice: the first pair goes in `.env` as
+   `TELEGRAM_BRIDGE_CREDENTIAL` and `TELEGRAM_BRIDGE_RECOGNISER`, the second as
+   `TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL` and
+   `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER`.
 5. Start it with the overlay:
-   `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --build telegram-bridge bridge-projection`,
-   then restart `nora` so the app reads the new platform.
+   `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --build telegram-bridge bridge-projection nora`.
+   Nora is recreated with it, as she needs the credential and reads the new platform.
 
 **Not on a Komodo-managed host yet.** The release pipeline neither builds this
 service nor knows the overlay, so the next release would recreate
 `bridge-projection` without the Telegram leg and every Telegram message would
 then be refused.
 
-| `/v1/health` | Meaning | Action |
+| part of `system/health` | Meaning | Action |
 |---|---|---|
-| `token: refused` | Telegram refused the bot token; the app refuses to start with it | replace `TELEGRAM_BOT_TOKEN`, recreate the bridge |
-| `reading: unreachable` | Telegram cannot be reached; retried with backoff, Telegram only degraded | wait; check the host's egress |
-| `reading: conflict`, `conflict: webhook` | a webhook is set on the bot, so updates cannot be read | remove it yourself if it is not wanted (the bridge never does), recreate the bridge |
-| `reading: conflict`, `conflict: second_reader` | another process reads this bot's updates | stop the other reader, recreate the bridge |
-| `reading: admission_unavailable` | `/bridge-projection/telegram.json` is missing, unreadable or withheld (`access_unknown`); the update is held, not refused | check `bridge-projection` runs with `TELEGRAM_BRIDGE_ACCOUNT_KEY` set |
-| `reading: standby` | another copy of the bridge holds the reader lock in `./state/bridge/telegram` | expected during a replacement; otherwise stop the other copy |
-| `journal: failed` | the journal cannot append; reading stopped and nothing more is confirmed | free disk or fix permissions on `./state/bridge/telegram`, recreate the bridge |
+| `sign-in`: `token_refused` | Telegram refused the bot token; the app refuses to start with it | replace `TELEGRAM_BOT_TOKEN`, recreate the bridge |
+| `session`: `unreachable` | Telegram cannot be reached; retried with backoff, Telegram only degraded | wait; check the host's egress |
+| `capture`: `webhook` | a webhook is set on the bot, so updates cannot be read | remove it yourself if it is not wanted (the bridge never does), recreate the bridge |
+| `capture`: `second_reader` | another process reads this bot's updates | stop the other reader, recreate the bridge |
+| `capture`: `admission_unavailable` | `/bridge-projection/telegram.json` is missing, unreadable or withheld (`access_unknown`); the update is held, not refused | check `bridge-projection` runs with `TELEGRAM_BRIDGE_ACCOUNT_KEY` set |
+| `capture`: `standby` | another copy of the bridge holds the reader lock in `./state/bridge/telegram` | expected during a replacement; otherwise stop the other copy |
+| `capture`: `journal_broken` | the journal cannot append; reading stopped and nothing more is confirmed | free disk or fix permissions on `./state/bridge/telegram`, recreate the bridge. Every bridge has this word: Signal's and WhatsApp's start anew by themselves once the journal can be written, Discord's goes on, Instagram's is recreated |
 
 Telegram keeps unconfirmed updates for a day; a longer stop is a gap.
 
@@ -616,10 +619,12 @@ build version and provenance.
 **Three health surfaces, deliberately split.** `/live` only says the process is
 up. `/ready`, which the Compose healthcheck polls, is 503 until config, policy and
 identity have loaded and managed grants have answered, and again while those cannot
-be read, so a deployment that breaks them is refused. `/health` says
+be read, so a deployment that breaks them is refused. It is 503 too, and names the
+setting, while a server is allowed as a whole and the publisher has no credential to
+ask that bridge for its rooms. `/health` says
 the published files reflect current authorization truth — it reports 503 while
-any platform is stale (unloaded config/policy, refused reload, unreachable
-`/v1/self`, unavailable guild directory, failed write, env/config leg
+any platform is stale (unloaded config/policy, refused reload, a bridge that
+cannot say who she is, unavailable guild directory, failed write, env/config leg
 mismatch). A stale `/health` with a ready publisher is information, not a
 restart candidate — the last-good or withheld file is what bridges act on.
 `/metrics` on the same port exposes the shared registry.
@@ -642,6 +647,7 @@ publisher died — `generated_ms` is the write-time check.
 | Leg mismatch | `key_mismatch` + `enabled:false` for one platform | align `<PLATFORM>_BRIDGE_ACCOUNT_KEY` with `platforms.<p>.account_key` |
 | Redis ACL refusal | bridge or app `NOPERM` on `nq:*` | the role passwords in `.env`/`secret.toml` must match the redis container's generated ACL — rotate together |
 | Settings do not load | the container is unhealthy; `/health` says `settings: kept` or `withheld` | read `config load refused` or `policy/identity load refused` in its log and repair the file; the next tick republishes. `kept` ends a day after the last confirmation; from then on, and at once when `withheld`, messages are dropped and counted in `nora_bridge_access_unknown_drops_total` |
+| A server allowed as a whole was never read | `/health` says `directory.stale: true`, and the log says `the bridge has not told the rooms of a server that is admitted whole`; the list on disk stays for a day after it was last confirmed, or is withheld as `server_unread` | if `/ready` names a setting, set it and recreate `bridge-projection`; otherwise see why the bridge does not answer. It asks again by itself |
 | Managed grants cannot be read | the container is unhealthy; `/health` says `grants_unreadable: true`; every list is withheld at once | read `the managed grants cannot be read` in its log for the kind of error; check Keto, then `NORA_ACCESS_READER_DB_PASSWORD` and the role's [grants](ory.md#the-bridges-access-list); it asks again by itself and republishes |
 
 ## 5. "Which doctrine produced this reply?"

@@ -14,7 +14,6 @@ import contextlib
 import functools
 
 import sqlalchemy as sa
-from aiohttp import web
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.__main__ import _listen_when_live
@@ -28,12 +27,11 @@ from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import BridgeDiscordAdapter
-from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.registry import (
     AdapterRegistry,
 )
 from nora.platform.signal.adapter import SignalAdapter
-from nora.platform.whatsapp.adapter import WhatsAppAdapter
+from nora.subject.platform_bridge import StandInBridge
 from nora.testing import FakePlatformAdapter
 
 IDENTITY = PlatformIdentity(platform="telegram", primary="tg-nora")
@@ -68,13 +66,13 @@ class _Upstream:
 
 
 class _Control:
-    """`BridgeDiscordAdapter`'s control client: counts the voice-state read
-    the voice branch makes before any synthesis."""
+    """`BridgeDiscordAdapter`'s control client: counts the read of
+    the player the voice branch makes before any synthesis."""
 
     def __init__(self) -> None:
         self.calls = 0
 
-    async def voice_state(self, guild_id):
+    async def player(self, guild_id):
         self.calls += 1
         return None  # no live session: the voice branch falls back to text
 
@@ -88,21 +86,10 @@ class _Speaker:
 
 
 async def _bridge(aiohttp_server):
-    """A fake bridge that confirms every action and counts them."""
-    actions: list[str] = []
-
-    async def action(request):
-        actions.append((await request.json())["op"])
-        return web.json_response({"state": "confirmed", "platform_ms": 1})
-
-    async def health(request):
-        return web.json_response({"ok": True})
-
-    app = web.Application()
-    app.router.add_post("/v1/actions", action)
-    app.router.add_get("/v1/health", health)
-    server = await aiohttp_server(app)
-    return str(server.make_url("")).rstrip("/"), actions
+    """A bridge that does whatever it is asked, and the acts it was asked for."""
+    bridge = StandInBridge("whatsapp")
+    server = await aiohttp_server(bridge.app())
+    return str(server.make_url("")).rstrip("/"), bridge.actions
 
 
 class _CountingRedis:
@@ -149,8 +136,6 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
     direct = {
         "signal": SignalAdapter("http://127.0.0.1:1", "+852999", metrics=Metrics()),
         "discord": DiscordAdapter("tok"),
-        "whatsapp": WhatsAppAdapter("http://127.0.0.1:1"),
-        "instagram": InstagramAdapter("http://127.0.0.1:1"),
     }
     upstreams = {name: _Upstream() for name in direct}
     for name, adapter in direct.items():
@@ -187,7 +172,7 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
                                      (discord_bridge, "discord", True)):
         sent, reacted = await _send_and_react(adapter, platform, voice=voice)
         assert sent.ok and reacted.ok
-    assert actions == ["send", "react"] * 3
+    assert [act["op"] for act in actions] == ["send", "react"] * 3
     assert control.calls == 1  # the voice branch ran, then fell back to text
     for adapter in (bridge_root, discord_bridge):
         await adapter.close()

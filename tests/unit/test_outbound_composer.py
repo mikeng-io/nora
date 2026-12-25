@@ -23,7 +23,6 @@ The properties worth having tests for, in the order they can go wrong:
 from __future__ import annotations
 
 import pytest
-from aiohttp import web
 
 from nora.agent.markdown import render_markdown
 from nora.agent.outbound import Outbound, OutboundComposer, first_url
@@ -362,58 +361,9 @@ async def test_an_instagram_fbid_is_accepted_as_the_preferred_recipient_form():
     assert mention.recipient == IG_FBID
 
 
-async def test_the_REAL_instagram_roster_is_what_lets_a_mention_resolve(aiohttp_server):
-    """The half `_preferred_recipient`'s Instagram branch is inert without.
-
-    Every other Instagram mention test here drives a `FakeRosterSource`; without
-    an Instagram roster nobody's membership is confirmed and Nora writes
-    «@Name» as plain text with no ping. This runs the composer over
-    the REAL `InstagramRoster` against a stand-in for the bridge's own
-    `GET /threads/{thread_fbid}/members`, which is the only arrangement that measures that.
-
-    The bridge sends BOTH id spaces per member. The recipient asserted here is
-    the MESSAGING fbid: an @-mention can carry nothing else, and the public
-    igid in the same position is accepted by the wire and pings nobody.
-    """
-    from nora.platform.instagram.roster import InstagramRoster
-
-    async def handler(request):
-        assert request.match_info["thread_fbid"] == IG_CONVERSATION
-        return web.json_response({"members": [
-            {"fbid": IG_FBID, "igid": "61652861337", "username": "nka_bpumvg"},
-        ]})
-
-    app = web.Application()
-    app.router.add_get("/threads/{thread_fbid}/members", handler)
-    server = await aiohttp_server(app)
-    metrics = Metrics()
-    composer = _instagram_composer(
-        roster=InstagramRoster(str(server.make_url("")).rstrip("/")), metrics=metrics,
-    )
-
-    out = await composer.compose(_draft("@Tyler Cortez 食咗飯未"))
-
-    (mention,) = out.mentions
-    assert mention.recipient == IG_FBID
-    assert metrics.get("nora_outbound_mentions_total", outcome="sent") == 1
-
-
 async def test_an_instagram_mention_carries_the_operator_recorded_handle():
-    """The fbid alone is not enough for Instagram to RENDER a mention — see
-    `nora.platform.instagram.send`'s module docstring for the evidence:
-    a correctly-resolved fbid still sends as plain text, because
-    Instagram's own API requires the message TEXT at the mention's span to
-    read `"@" + the account's own username`, never the display name Nora
-    wrote. `Persons.instagram_handle` is where that username comes from
-    (identity.toml's `username` metadata, keyed on this exact fbid), and this
-    is the one place in the composer allowed to read it — see `Mention.
-    handle`'s own docstring for why the substitution itself happens one layer
-    further out, in `nora.platform.instagram.send`.
-
-    PROBE: delete the `handle=` line in `OutboundComposer._mentions` and this
-    goes red — `mention.handle` comes back `None` even though `Persons` has
-    the username on file.
-    """
+    """Instagram renders a mention only when the text at its span is the account's own username.
+    The composer hands over the one on file, and the bridge puts it into the text."""
     metrics = Metrics()
     roster = FakeRosterSource(groups={IG_CONVERSATION: (frozenset({IG_FBID}),)})
     persons = _instagram_persons()
@@ -429,10 +379,8 @@ async def test_an_instagram_mention_carries_the_operator_recorded_handle():
 
 
 async def test_an_instagram_mention_with_no_recorded_username_carries_no_handle():
-    """The ordinary, until-the-operator-opts-in state: the mention still
-    resolves (the fbid is right, the ping metadata is right) and `.handle`
-    stays `None` — `nora.platform.instagram.send` then forwards the span
-    unchanged, today's degraded-but-not-wrong behaviour."""
+    """Without a username on file the mention still names its account, and the bridge sends the
+    text as it is."""
     metrics = Metrics()
     roster = FakeRosterSource(groups={IG_CONVERSATION: (frozenset({IG_FBID}),)})
     composer = _instagram_composer(roster=roster, metrics=metrics)

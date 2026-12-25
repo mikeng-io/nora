@@ -1,42 +1,46 @@
 // Outbox tests (docs/design/voice/README.md «Connection lifecycle»): bounded at 256 with oldest-drop counting, backoff
-// retry that delivers after the receiver comes back, unique event_ids,
-// strictly increasing event_seq.
+// retry that delivers after the receiver comes back, an identity for each event that no repeat
+// changes, and a number that counts up.
 
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import { createOutbox } from '../src/outbox.mjs';
-import { createFakeClock, tick } from './helpers.mjs';
+import { answers, createFakeClock, GUILD, TAKEN, tick } from './helpers.mjs';
 
-const URL = 'http://nora.test/app/v1/voice/event';
+const OWNER = { url: 'http://owner.test', credential: 'test-credential' };
+const AWAY = answers('unavailable');
 
 function makeOutbox({ fetchBehavior, clock = createFakeClock(), ...options } = {}) {
   const attempts = [];
   const delivered = [];
   const outbox = createOutbox({
-    url: URL,
+    guildId: GUILD,
+    owner: OWNER,
     fetchImpl: async (url, opts) => {
       const body = JSON.parse(opts.body);
       attempts.push(body);
       const res = await fetchBehavior(url, opts);
-      if (res && res.status >= 200 && res.status < 300) delivered.push(body);
+      if (res?.status === 200) delivered.push(body);
       return res;
     },
     clock,
     ...options,
   });
-  return { outbox, attempts, delivered, clock };
+  // As the arbiter and the lifecycle report: every event is of one generation.
+  const push = (type, fields = {}) => outbox.push(type, { generation: 'run-1', ...fields });
+  return { outbox, push, attempts, delivered, clock };
 }
 
 test('failed delivery is retried with exponential backoff until 2xx', async () => {
   const clock = createFakeClock();
   let failures = 2;
-  const { outbox, attempts, delivered } = makeOutbox({
+  const { outbox, push, attempts, delivered } = makeOutbox({
     clock,
     baseDelayMs: 1000,
-    fetchBehavior: async () => (failures-- > 0 ? { status: 503 } : { status: 200 }),
+    fetchBehavior: async () => (failures-- > 0 ? AWAY : TAKEN),
   });
-  outbox.push('track-finished', { playback_id: 'p1' });
+  push('track-finished', { playback_id: 'p1' });
   await tick();
   assert.equal(attempts.length, 1); // immediate attempt failed
   assert.equal(delivered.length, 0);
@@ -57,22 +61,22 @@ test('failed delivery is retried with exponential backoff until 2xx', async () =
   assert.equal(attempts.length, 3);
   assert.equal(delivered.length, 1);
   assert.equal(outbox.pendingCount(), 0);
-  assert.equal(delivered[0].playback_id, 'p1');
+  assert.equal(delivered[0].playback, 'p1');
 });
 
 test('backoff is capped at the max delay', async () => {
   const clock = createFakeClock();
   const calls = [];
-  const { outbox } = makeOutbox({
+  const { outbox, push } = makeOutbox({
     clock,
     baseDelayMs: 1000,
     maxDelayMs: 4_000,
     fetchBehavior: async () => {
       calls.push(clock.now());
-      return { status: 503 };
+      return AWAY;
     },
   });
-  outbox.push('voice-death', {});
+  push('voice-death', {});
   await tick();
   // Attempt times: t0, +1s, +2s, +4s, +4s (capped).
   for (const step of [1000, 2000, 4000, 4000]) {
@@ -87,19 +91,19 @@ test('backoff is capped at the max delay', async () => {
 
 test('outbox is bounded: in-flight events count toward capacity, oldest queued is dropped', async () => {
   // A hanging fetch keeps e1 in flight and every later event queued.
-  const { outbox } = makeOutbox({
+  const { outbox, push } = makeOutbox({
     maxEvents: 3,
     fetchBehavior: () => new Promise(() => {}),
   });
-  outbox.push('e1', { n: 1 }); // popped for delivery, hangs in flight
-  outbox.push('e2', { n: 2 });
-  outbox.push('e3', { n: 3 }); // e1 (in flight) + e2 + e3 = at the bound of 3
+  push('track-finished'); // popped for delivery, hangs in flight
+  push('track-finished');
+  push('track-finished'); // e1 (in flight) + e2 + e3 = at the bound of 3
   await tick();
   assert.equal(outbox.dropped(), 0);
-  outbox.push('e4', { n: 4 }); // overflows: e2 (oldest queued) is dropped
+  push('track-finished'); // overflows: e2 (oldest queued) is dropped
   assert.equal(outbox.dropped(), 1);
   assert.equal(outbox.pendingCount(), 2);
-  outbox.push('e5', { n: 5 }); // overflows again: e3 is dropped
+  push('track-finished'); // overflows again: e3 is dropped
   assert.equal(outbox.dropped(), 2);
   assert.equal(outbox.pendingCount(), 2);
 });
@@ -107,18 +111,18 @@ test('outbox is bounded: in-flight events count toward capacity, oldest queued i
 test('a failed delivery reinserted into a full queue never exceeds the bound', async () => {
   const clock = createFakeClock();
   let fail = true;
-  const { outbox } = makeOutbox({
+  const { outbox, push } = makeOutbox({
     clock,
     maxEvents: 3,
     baseDelayMs: 1000,
-    fetchBehavior: async () => (fail ? { status: 503 } : { status: 200 }),
+    fetchBehavior: async () => (fail ? AWAY : TAKEN),
   });
-  outbox.push('e1', { n: 1 }); // attempted, fails, reinserted
+  push('track-finished'); // attempted, fails, reinserted
   await tick();
   assert.equal(outbox.pendingCount(), 1);
-  outbox.push('e2', { n: 2 });
-  outbox.push('e3', { n: 3 }); // e1..e3 = 3, at the bound
-  outbox.push('e4', { n: 4 }); // overflow drops the OLDEST (e1), queue stays at 3
+  push('track-finished');
+  push('track-finished'); // e1..e3 = 3, at the bound
+  push('track-finished'); // overflow drops the OLDEST (e1), queue stays at 3
   assert.equal(outbox.dropped(), 1);
   assert.equal(outbox.pendingCount(), 3); // never 4 with a bound of 3
   fail = false;
@@ -131,16 +135,16 @@ test('a failed delivery reinserted into a full queue never exceeds the bound', a
 test('a new push does not bypass a scheduled backoff retry', async () => {
   const clock = createFakeClock();
   let failures = 1;
-  const { outbox, attempts, delivered } = makeOutbox({
+  const { outbox, push, attempts, delivered } = makeOutbox({
     clock,
     baseDelayMs: 1000,
-    fetchBehavior: async () => (failures-- > 0 ? { status: 503 } : { status: 200 }),
+    fetchBehavior: async () => (failures-- > 0 ? AWAY : TAKEN),
   });
-  outbox.push('e1', { n: 1 });
+  push('track-finished');
   await tick();
   assert.equal(attempts.length, 1); // failed; backoff of 1s is scheduled
 
-  outbox.push('e2', { n: 2 }); // must NOT trigger an immediate retry
+  push('track-finished'); // must NOT trigger an immediate retry
   await tick();
   await tick();
   assert.equal(attempts.length, 1);
@@ -150,35 +154,35 @@ test('a new push does not bypass a scheduled backoff retry', async () => {
   await tick();
   assert.equal(attempts.length, 3);
   assert.deepEqual(
-    delivered.map((e) => e.type),
-    ['e1', 'e2'],
+    delivered.map((e) => e.number),
+    [1, 2],
   );
 });
 
-test('event_ids are unique and event_seq is strictly increasing', async () => {
-  const { outbox, delivered } = makeOutbox({ fetchBehavior: async () => ({ status: 200 }) });
-  outbox.push('a', {});
-  outbox.push('b', {});
-  outbox.push('c', {});
+test('each event has an identity of its own and a number that counts up', async () => {
+  const { outbox, push, delivered } = makeOutbox({ fetchBehavior: async () => TAKEN });
+  push('track-finished');
+  push('track-finished');
+  push('track-finished');
   await tick();
   await tick();
   assert.equal(delivered.length, 3);
   assert.deepEqual(
-    delivered.map((e) => e.event_seq),
+    delivered.map((e) => e.number),
     [1, 2, 3],
   );
-  assert.equal(new Set(delivered.map((e) => e.event_id)).size, 3);
-  assert.equal(outbox.lastEventSeq(), 3);
+  assert.equal(new Set(delivered.map((e) => e.id)).size, 3);
+  assert.equal(outbox.count(), 3);
 });
 
 test('events land once the receiver comes back (redelivery-on-reconnect)', async () => {
   const clock = createFakeClock();
   let up = false;
-  const { outbox, delivered } = makeOutbox({
+  const { outbox, push, delivered } = makeOutbox({
     clock,
-    fetchBehavior: async () => (up ? { status: 200 } : { status: 503 }),
+    fetchBehavior: async () => (up ? TAKEN : AWAY),
   });
-  outbox.push('track-finished', { playback_id: 'p1' });
+  push('track-finished', { playback_id: 'p1' });
   await tick();
   assert.equal(delivered.length, 0);
   up = true;
@@ -186,20 +190,20 @@ test('events land once the receiver comes back (redelivery-on-reconnect)', async
   await tick();
   await tick();
   assert.equal(delivered.length, 1);
-  assert.equal(delivered[0].type, 'track-finished');
+  assert.equal(delivered[0].event, 'track_finished');
 });
 
 test('a transport error (fetch rejects) is retained and retried, not lost', async () => {
   const clock = createFakeClock();
   let down = true;
-  const { outbox, delivered } = makeOutbox({
+  const { outbox, push, delivered } = makeOutbox({
     clock,
     fetchBehavior: async () => {
       if (down) throw new Error('connection refused');
-      return { status: 200 };
+      return TAKEN;
     },
   });
-  outbox.push('channel-emptied', { channel_id: 'c1' });
+  push('channel-emptied', { channel_id: 'c1' });
   await tick();
   assert.equal(outbox.pendingCount(), 1);
   down = false;
@@ -214,7 +218,7 @@ test('a fetch that never answers is aborted after the attempt timeout and retrie
   // that accepts and holds the socket stalled the whole event pipeline.
   const clock = createFakeClock();
   let calls = 0;
-  const { outbox, attempts, delivered } = makeOutbox({
+  const { outbox, push, attempts, delivered } = makeOutbox({
     clock,
     fetchTimeoutMs: 5_000,
     baseDelayMs: 1000,
@@ -226,10 +230,10 @@ test('a fetch that never answers is aborted after the attempt timeout and retrie
           opts.signal.addEventListener('abort', () => reject(new Error('The operation was aborted')));
         });
       }
-      return Promise.resolve({ status: 200 });
+      return Promise.resolve(TAKEN);
     },
   });
-  outbox.push('track-finished', { playback_id: 'p1' });
+  push('track-finished', { playback_id: 'p1' });
   await tick();
   assert.equal(attempts.length, 1);
   assert.equal(delivered.length, 0);
@@ -245,8 +249,8 @@ test('a fetch that never answers is aborted after the attempt timeout and retrie
   await tick();
   assert.equal(attempts.length, 2);
   assert.deepEqual(
-    delivered.map((e) => e.type),
-    ['track-finished'],
+    delivered.map((e) => e.event),
+    ['track_finished'],
   );
 });
 
@@ -259,16 +263,16 @@ test('a voice-death pushed while a delivery is in flight is serialized behind it
     release = resolve;
   });
   let hanging = true;
-  const { outbox, attempts, delivered } = makeOutbox({
+  const { outbox, push, attempts, delivered } = makeOutbox({
     fetchBehavior: async () => {
       if (hanging) await gate;
-      return { status: 200 };
+      return TAKEN;
     },
   });
-  outbox.push('track-finished', { playback_id: 'p1' }); // popped, hangs in flight
+  push('track-finished', { playback_id: 'p1' }); // popped, hangs in flight
   await tick();
   assert.equal(attempts.length, 1);
-  outbox.push('voice-death', { reason: 'stream-stall' }); // pushed mid-delivery
+  push('voice-death', { reason: 'stream-stall' }); // pushed mid-delivery
   await tick();
   await tick();
   assert.equal(attempts.length, 1); // no concurrent second attempt
@@ -277,25 +281,48 @@ test('a voice-death pushed while a delivery is in flight is serialized behind it
   await tick();
   await tick();
   assert.deepEqual(
-    delivered.map((e) => e.type),
-    ['track-finished', 'voice-death'],
+    delivered.map((e) => e.event),
+    ['track_finished', 'connection_lost'],
   );
-  assert.ok(delivered[1].event_seq > delivered[0].event_seq);
+  assert.ok(delivered[1].number > delivered[0].number);
   assert.equal(outbox.pendingCount(), 0);
 });
 
-test('configured headers (the shared bearer) are sent on every event POST', async () => {
+test('an event goes to the owner of the connection as one operation, by a credential of its own', async () => {
   const seen = [];
-  const { outbox } = makeOutbox({
-    headers: { authorization: 'Bearer test-token' },
-    fetchBehavior: async (url, opts) => {
-      seen.push(opts.headers);
-      return { status: 200 };
-    },
-  });
-  outbox.push('track-finished', { playback_id: 'p1' });
+  const { outbox, push } = makeOutbox({ fetchBehavior: async (url, opts) => { seen.push([url, opts]); return TAKEN; } });
+  push('stream-failed', { playback_id: 'p1', request_id: 'kept here', reason: 'stream-stall', duration_ms: 5 });
   await tick();
-  assert.equal(seen.length, 1);
-  assert.equal(seen[0].authorization, 'Bearer test-token');
-  assert.equal(seen[0]['content-type'], 'application/json');
+  const [[url, { headers, body }]] = seen;
+  assert.equal(url, 'http://owner.test/v1/voice/operations');
+  assert.equal(headers.authorization, 'Bearer test-credential');
+  const { id, ...said } = JSON.parse(body);
+  assert.match(id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(said, {
+    kind: 'playback_event', subject: GUILD, event: 'stream_failed', generation: 'run-1', number: 1, playback: 'p1', reason: 'stream-stall',
+  });
+  assert.equal(outbox.stuck(), null);
+});
+
+test('the same event is sent again under its identity until its end is told, whatever that is', async () => {
+  for (const [end, status] of [['complete', 200], ['rejected', 200], ['uncertain', 503]]) {
+    const clock = createFakeClock();
+    const told = [answers('pending', 200), answers('unavailable'), { status: 502, json: async () => { throw new Error('no JSON'); } }, answers(end, status)];
+    const { outbox, push, attempts } = makeOutbox({ clock, fetchBehavior: async () => told.shift() });
+    push('voice-death');
+    for (const step of [0, 1000, 2000, 4000, 60_000]) {
+      clock.advance(step);
+      await tick();
+      await tick();
+    }
+    assert.equal(attempts.length, 4, end);
+    assert.equal(new Set(attempts.map((e) => e.id)).size, 1, end);
+    assert.equal(outbox.pendingCount(), 0, end);
+  }
+});
+
+test('an event of no connection is none: the sound ended with the connection', () => {
+  const { outbox } = makeOutbox({ fetchBehavior: async () => TAKEN });
+  assert.equal(outbox.push('speech-finished', { generation: null }), null);
+  assert.equal(outbox.count(), 0);
 });

@@ -8,7 +8,18 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+from discord import ConnectionClosed, LoginFailure
+
 log = logging.getLogger("nora.discord.listener")
+
+#: What the gateway closes a connection with when it does not take the token.
+_NOT_AUTHENTICATED = 4004
+
+
+def token_refused(exc: Exception) -> bool:
+    """Whether Discord refused the bot's token, which no later try mends."""
+    return isinstance(exc, LoginFailure) or (
+        isinstance(exc, ConnectionClosed) and exc.code == _NOT_AUTHENTICATED)
 
 
 class _ClientLike(Protocol):

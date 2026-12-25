@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     PrivateAttr,
@@ -76,6 +77,17 @@ def _resolve_context_field(instance: BaseModel, field: str, info: ValidationInfo
     object.__setattr__(instance, field, _resolve_path(value, base))
 
 
+def _no_direct(mode: Any) -> Any:
+    if mode == "direct":
+        raise ValueError('mode = "direct" is gone: Nora reaches this platform through its bridge '
+                         'alone, so write mode = "bridge" or leave the line out')
+    return mode
+
+
+#: The mode of a platform whose bridge is the one way there is.
+BridgeOnly = Annotated[Literal["bridge"], BeforeValidator(_no_direct)]
+
+
 class SignalPlatformConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -89,6 +101,7 @@ class SignalPlatformConfig(BaseModel):
     # registered number — it must equal signal-bridge's NORA_BRIDGE_ACCOUNT_KEY
     # or the reader and producer name different streams.
     account_key: str = "default"
+    credential_env: str = "SIGNAL_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
     # Resolve Nora's ID per platform: no single configured ID identifies her across networks.
     enabled: bool
 
@@ -105,6 +118,7 @@ class DiscordPlatformConfig(BaseModel):
     mode: Literal["direct", "bridge"] = "direct"
     base_url: str = "http://discord-bridge:18093"
     account_key: str = "default"
+    credential_env: str = "DISCORD_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
 
 
 class WhatsAppPlatformConfig(BaseModel):
@@ -115,10 +129,9 @@ class WhatsAppPlatformConfig(BaseModel):
 
     enabled: bool = False
     base_url: str = "http://whatsapp-bridge:18081"
-    # "direct" (default): inbound over the bridge's SSE and sends over its REST API. "bridge":
-    # inbound over Redis Streams (the durable handoff), sends via the shared action API.
-    mode: Literal["direct", "bridge"] = "direct"
+    mode: BridgeOnly = "bridge"
     account_key: str = "default"
+    credential_env: str = "WHATSAPP_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
 
 
 class InstagramPlatformConfig(BaseModel):
@@ -129,8 +142,9 @@ class InstagramPlatformConfig(BaseModel):
 
     enabled: bool = False
     base_url: str = "http://instagram-bridge:18082"
-    mode: Literal["direct", "bridge"] = "direct"
+    mode: BridgeOnly = "bridge"
     account_key: str = "default"
+    credential_env: str = "INSTAGRAM_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
 
 
 class BridgesConfig(BaseModel):
@@ -140,7 +154,6 @@ class BridgesConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     redis_url_env: str = "NORA_REDIS_URL"
-    token_env: str = "NORA_BRIDGE_TOKEN"   # noqa: S105 — bearer for every /v1 call
     lease_seconds: int = 300
 
 
@@ -859,6 +872,8 @@ class SpeechTtsConfig(BaseModel):
     duck_ramp_ms: int = Field(default=150, gt=0)
     # Per-guild controller routing, and the join allow-list: empty leaves the voice seam unwired.
     sidecars: list[SidecarEntry] = Field(default_factory=list)
+    # What the controllers know the process that owns their connections by.
+    controller_credential_env: str = "VOICE_CONTROLLER_CREDENTIAL"
 
     @property
     def sidecars_by_guild(self) -> dict[str, str]:

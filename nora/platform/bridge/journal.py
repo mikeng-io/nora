@@ -42,12 +42,20 @@ class Journal:
         # None until the first read rebuilds transition identities from durable records. Each
         # successful append keeps them current.
         self._transitions: dict[str, tuple[str, int, str | None]] | None = None
+        self._unwritable = self._unreadable = False
+
+    @property
+    def broken(self) -> bool:
+        """The last write to it, or the last reading of it, failed. It stays so until one succeeds,
+        and it does not mend by the platform coming back: health says it at any time."""
+        return self._unwritable or self._unreadable
 
     def probe(self) -> None:
         """Preflight: prove append+fsync works. Called before upstream starts."""
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
+            self._unwritable = True
             raise JournalError(
                 f"journal dir cannot be created: {type(exc).__name__}") from exc
         self.append({"probe": True})
@@ -56,6 +64,8 @@ class Journal:
         payload = json.dumps(record, separators=(",", ":")).encode()
         line = (str(len(payload)).encode() + b" "
                 + str(zlib.crc32(payload)).encode() + b" " + payload + b"\n")
+        if self._unwritable:
+            self.recover()  # half a line of the write that failed would ruin the next one
         try:
             if self._path.exists() and self._path.stat().st_size > self._max:
                 raise JournalError(f"journal {self._path} over capacity {self._max}")
@@ -63,6 +73,7 @@ class Journal:
                 fh.write(line)
                 fh.flush()
                 os.fsync(fh.fileno())
+            self._unwritable = False
             t = _transition_of(record)
             if t is not None and self._transitions is not None:
                 # Cache coherence: the durable step counts only AFTER fsync —
@@ -70,8 +81,10 @@ class Journal:
                 # resolve would hand to a different event.
                 self._transitions[t[0]] = (t[1], t[2], t[3])
         except JournalError:
+            self._unwritable = True
             raise
         except OSError as exc:
+            self._unwritable = True
             raise JournalError(
                 f"journal append failed: {type(exc).__name__}") from exc
 
@@ -91,6 +104,18 @@ class Journal:
     def recover(self) -> list[dict[str, Any]]:
         """Truncate only a torn final record because crashes can interrupt the last append. Raise on
         interior corruption to prevent silent loss or reordering of later events."""
+        try:
+            records = self._intact()
+        except JournalError:
+            self._unreadable = True
+            raise
+        except OSError as exc:
+            self._unreadable = True
+            raise JournalError(f"journal cannot be read: {type(exc).__name__}") from exc
+        self._unreadable = False
+        return records
+
+    def _intact(self) -> list[dict[str, Any]]:
         if not self._path.exists():
             return []
         records: list[dict[str, Any]] = []

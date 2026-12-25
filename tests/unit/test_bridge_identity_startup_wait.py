@@ -1,16 +1,6 @@
-"""`AdapterRegistry.from_config` waits a bounded time for a bridge that is
-reachable but still starting — the measured deploy defect where a
-`config.toml` reload recreates nora and its bridges in the same moment,
-so the first `/v1/self` answers 503 until the platform login lands and a
-boot fails that a Docker restart then succeeds on.
-
-The fake is a real aiohttp server answering `/v1/self` the way the real
-bridge does — 503 `{"error": "identity_unavailable"}` until its "login"
-lands (`nora.platform.discord.bridge_app.get_self`), then the real body,
-with the bearer auth the real bridge requires. Time is the injected
-`sleep`/`clock` seam, so the 60 s bound is exercised without waiting in
-real time.
-"""
+"""`AdapterRegistry.from_config` waits a bounded time for a bridge that is reachable but not signed
+in yet. The stand-in answers `own-accounts` with 503 until then; `sleep` and `clock` are
+injected."""
 
 from __future__ import annotations
 
@@ -31,6 +21,7 @@ from nora.platform.registry import AdapterRegistry
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 TOKEN = "test-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
+CREDENTIALS = dict.fromkeys(("signal", "discord", "whatsapp"), TOKEN)
 PRIMARY = "100000000000000001"
 
 
@@ -103,17 +94,7 @@ class _FakeTime:
 
 
 def _bridge_app(state: dict) -> web.Application:
-    """A fake bridge's `/v1/self`: the still-starting answer
-    (`{"error": "identity_unavailable"}` at `state["status"]`) for the
-    first `not_ready` calls, then `state["body"]` — the real route's
-    success shape. Wrong auth gets the real bridge's 401, so a client
-    that skipped its bearer fails the way the real bridge fails it.
-
-    A request takes time too: each call advances `state["clock"]` by its
-    `request_seconds` — a scalar for every call or a list indexed by call
-    number — so a wait that only checks its bound while sleeping cannot
-    hide a slow answer. `response_delay` is a REAL asyncio.sleep for the
-    one test that measures the bound against the real clock."""
+    """`state["body"]` after `not_ready` calls of `state["status"]`, each of `request_seconds`."""
 
     @web.middleware
     async def auth(req: web.Request, handler):
@@ -121,7 +102,7 @@ def _bridge_app(state: dict) -> web.Application:
             return web.json_response({"error": "unauthorized"}, status=401)
         return await handler(req)
 
-    async def get_self(req: web.Request) -> web.Response:
+    async def own_accounts(req: web.Request) -> web.Response:
         state["calls"] += 1
         seconds = state["request_seconds"]
         if isinstance(seconds, list):
@@ -132,11 +113,11 @@ def _bridge_app(state: dict) -> web.Application:
             await asyncio.sleep(state["response_delay"])
         if state["calls"] <= state["not_ready"]:
             return web.json_response(
-                {"error": "identity_unavailable"}, status=state["status"])
+                {"outcome": "unavailable", "payload": None}, status=state["status"])
         return web.json_response(state["body"])
 
     app = web.Application(middlewares=[auth])
-    app.router.add_get("/v1/self", get_self)
+    app.router.add_get("/v1/platform/own-accounts", own_accounts)
     return app
 
 
@@ -147,9 +128,13 @@ def _state(*, not_ready: int, status: int = 503,
         "calls": 0, "not_ready": not_ready, "status": status,
         "request_seconds": request_seconds, "response_delay": response_delay,
         "clock": None,
-        "body": {"platform": "discord", "primary": PRIMARY,
-                 "aliases": [PRIMARY], "handle": "nora"},
+        "body": _accounts({"id": PRIMARY, "name": "nora", "accounts": [PRIMARY]}),
     }
+
+
+def _accounts(*items: dict) -> dict:
+    return {"outcome": "ok", "when": "2026-01-01T00:00:00Z",
+            "payload": {"items": list(items), "next_cursor": None, "complete": True}}
 
 
 @asynccontextmanager
@@ -176,7 +161,7 @@ async def test_a_still_starting_bridge_is_waited_for_until_its_identity_resolves
         with caplog.at_level(logging.INFO, logger="nora.platform.registry"):
             registry = await AdapterRegistry.from_config(
                 _bridge_cfg(platform, base_url), metrics=Metrics(),
-                bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
+                bridge_credentials=CREDENTIALS, sleep=clock.sleep, clock=clock)
 
     assert registry.identity_for(platform).primary == PRIMARY
     assert state["calls"] == 4
@@ -199,7 +184,7 @@ async def test_a_bridge_that_stays_not_ready_degrades_at_the_bound(
         with caplog.at_level(logging.WARNING, logger="nora.platform.registry"):
             registry = await AdapterRegistry.from_config(
                 _bridge_cfg("discord", base_url), metrics=Metrics(),
-                bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
+                bridge_credentials=CREDENTIALS, sleep=clock.sleep, clock=clock)
     assert registry.state_of("discord") == "degraded"
 
     waits = int(reg._BRIDGE_IDENTITY_WAIT_SECONDS
@@ -214,7 +199,7 @@ async def test_a_bridge_that_stays_not_ready_degrades_at_the_bound(
     "state",
     [
         _state(not_ready=10**9, status=500),
-        _state(not_ready=0) | {"body": {"handle": "nora"}},
+        _state(not_ready=0) | {"body": _accounts({"name": "nora"})},
     ],
     ids=["non-503-status", "malformed-identity"],
 )
@@ -229,7 +214,7 @@ async def test_a_bridge_failure_that_is_not_still_starting_degrades_immediately(
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
             _bridge_cfg("discord", base_url), metrics=Metrics(),
-            bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
+            bridge_credentials=CREDENTIALS, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
     assert state["calls"] == 1
@@ -243,7 +228,7 @@ async def test_a_refused_connection_is_waited_out_to_the_same_bound():
     clock = _FakeTime()
     cfg = _bridge_cfg("discord", "http://127.0.0.1:1")
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=Metrics(), bridge_token=TOKEN,
+        cfg, metrics=Metrics(), bridge_credentials=CREDENTIALS,
         sleep=clock.sleep, clock=clock)
     assert registry.state_of("discord") == "degraded"
 
@@ -267,7 +252,7 @@ async def test_a_bridge_that_stays_not_ready_when_answers_take_time():
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
             _bridge_cfg("discord", base_url), metrics=Metrics(),
-            bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
+            bridge_credentials=CREDENTIALS, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
     assert clock.sleeps[-1] < reg._BRIDGE_IDENTITY_INTERVAL_SECONDS
@@ -285,7 +270,7 @@ async def test_a_not_ready_answer_after_the_bound_stops_without_sleeping():
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
             _bridge_cfg("discord", base_url), metrics=Metrics(),
-            bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
+            bridge_credentials=CREDENTIALS, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
     # Call 12 starts at t=57.75 and answers at t=62.75 — already over the bound,
@@ -303,7 +288,7 @@ async def test_an_identity_that_resolves_after_the_bound_is_refused():
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
             _bridge_cfg("discord", base_url), metrics=Metrics(),
-            bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
+            bridge_credentials=CREDENTIALS, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
     assert state["calls"] == 5
@@ -322,7 +307,7 @@ async def test_a_request_in_flight_at_the_bound_is_not_accepted():
     async with _serve(state) as base_url:
         registry = await AdapterRegistry.from_config(
             _bridge_cfg("discord", base_url), metrics=Metrics(),
-            bridge_token=TOKEN, sleep=clock.sleep, clock=clock)
+            bridge_credentials=CREDENTIALS, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
     # The call was allowed to start — it began inside the budget — but
@@ -334,7 +319,7 @@ async def test_a_request_in_flight_at_the_bound_is_not_accepted():
 
 
 async def test_the_bound_is_wall_time(monkeypatch: pytest.MonkeyPatch):
-    """In real time the attempt is really cut at the bound: a `/v1/self`
+    """In real time the attempt is really cut at the bound: an
     answer that would arrive after it is cancelled in flight — measured
     against the real clock, not the fake one."""
     bound = 0.3
@@ -345,7 +330,7 @@ async def test_the_bound_is_wall_time(monkeypatch: pytest.MonkeyPatch):
         started = time.monotonic()
         registry = await AdapterRegistry.from_config(
             _bridge_cfg("discord", base_url), metrics=Metrics(),
-            bridge_token=TOKEN)
+            bridge_credentials=CREDENTIALS)
         assert registry.state_of("discord") == "degraded"
         elapsed = time.monotonic() - started
 

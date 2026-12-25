@@ -3,13 +3,13 @@ WORKDIR /app
 ARG NORA_VERSION=""
 ENV OTEL_SERVICE_VERSION=${NORA_VERSION}
 # curl is load-bearing, not decoration: node:24-trixie-slim ships neither curl nor
-# wget, and the compose healthcheck curls /health. Without it the container
-# boots but reports unhealthy forever (design 01; review B1).
+# wget, and the compose healthcheck curls /ready. Without it the container
+# boots but reports unhealthy forever.
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY *.js ./
+COPY *.js contract.json ./
 ENV NORA_BRIDGE_SESSION_DIR=/app/session
 # Non-root, matching every other container in this compose project (M-1).
 USER node

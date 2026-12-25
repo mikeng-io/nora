@@ -178,15 +178,14 @@ The newest:
   the SOLE holder of the Discord voice connection. Joins a channel,
   DAVE-decrypts per-user audio and forwards PCM over a local TCP seam
   toward the Python wake gate, AND drives outbound music/speech playback
-  itself over an HTTP control plane (`nora/infra/voice/http_controller.py`)
-  — no longer receive-only, the stage-2 name from before nora stopped
-  holding its own voice connection. See
+  itself, asked by the process with the Discord connection through the
+  `voice` contract (`nora/infra/voice/http_controller.py`). See
   `docs/design/voice/README.md` and
   `deploy/voice-sidecar/README.md`.
 * **`voice-wake/`** — Python wake gate (stage 3), the seam's only consumer:
   openWakeWord 「喂 Nora」 detection per user, utterance collection,
-  transcription via the local `stt` service, and the transcript POSTed to
-  Nora's `/app/v1/voice/utterance` as text. Audio is transient end to end.
+  transcription via the local `stt` service, and the words told to Nora as a
+  `woken_utterance` of the `intake` contract. Audio is transient end to end.
   See `deploy/voice-wake/README.md`.
 * **`face-recogniser/`** — finds every face in one still image (YuNet) and
   measures each (SFace) on the CPU; stateless, on an internal network only

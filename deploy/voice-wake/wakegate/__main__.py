@@ -1,20 +1,7 @@
-"""Entry point: config.toml + env -> Config -> WakeService.
+"""Entry point: config.toml and environment to `Config` to `WakeService`.
 
-Two sources, each owning what it should (AGENTS.md, the three config files):
-
-- **config.toml** (`[speech.wake]`, and `[speech.stt]`'s endpoint / language /
-  timeout) — the model knobs: threshold, model path, STT engine, silence
-  tail, utterance ceiling, silence RMS. Bind-mounted read-only at
-  `/app/config.toml` by compose, read once at boot (`config_toml.py`); a
-  change needs a restart, like identity.toml and policy.toml. No env override
-  for these — one place, one answer.
-- **env** — bind addresses, `NORA_INGEST_URL`, and the shared
-  `NORA_BRIDGE_TOKEN` that authenticates the seam hello and the utterance.
-  NO deployment identity: the
-  guild arrives per CONNECTION in the sidecar's hello frame, so this service
-  is identical on every deployment and serves however many guilds connect to
-  it. nora resolves that guild to the room marked `voice = true` in
-  policy.toml, so a spoken utterance lands beside that server's typed chat.
+config.toml owns the model's knobs, read once, and no variable overrides one. The environment owns
+the bind addresses, Nora's address and the two secrets. No server is named in either.
 """
 
 from __future__ import annotations
@@ -26,16 +13,16 @@ from pathlib import Path
 
 from .config_toml import DEFAULT_PATH, load_sections
 from .log_line import write_log_lines
-from .service import Config, WakeService
+from .service import CREDENTIAL_ENV, Config, WakeService
 
 log = logging.getLogger(__name__)
 
 
 def build_config(config_path: Path = DEFAULT_PATH, env: dict[str, str] | None = None) -> Config:
     e = os.environ if env is None else env
-    wake, stt = load_sections(config_path)
-    # No deployment identity is read here. The guild arrives per CONNECTION in
-    # the sidecar's hello frame, so one gate serves every guild and nothing
+    wake, stt, voice = load_sections(config_path)
+    # No deployment identity is read here. The guild and the channel arrive per
+    # CONNECTION in the sidecar's hello frame, so one gate serves every guild and nothing
     # per-guild is configured.
     d = Config()  # code defaults; config.toml keys override them
     return Config(
@@ -54,7 +41,9 @@ def build_config(config_path: Path = DEFAULT_PATH, env: dict[str, str] | None = 
         stt_model=str(wake.get("stt_model", d.stt_model)),
         stt_language=str(stt.get("language", d.stt_language)),
         stt_timeout_s=float(stt.get("timeout_seconds", d.stt_timeout_s)),
-        nora_url=e.get("NORA_INGEST_URL", d.nora_url),
+        voice=voice,
+        nora_url=e.get("NORA_INTAKE_URL", d.nora_url),
+        nora_credential=e.get(CREDENTIAL_ENV, "").strip(),
         bridge_token=e.get("NORA_BRIDGE_TOKEN", ""),
     )
 
