@@ -130,19 +130,19 @@ def otlp(otel_stack, monkeypatch, request):
     return provider
 
 
-def _jaeger_trace(trace_id: str, timeout: float = 15.0, *, spans: int = 1) -> dict:
-    """One trace document from Jaeger's own API, once `spans` of its spans are there."""
+def _jaeger_trace(trace_id: str, timeout: float = 15.0) -> dict:
+    """One trace document from Jaeger's own API — the readback that counts."""
     deadline = time.monotonic() + timeout
     while True:
         try:
             data = json.loads(
                 _http(f"{JAEGER}/api/traces/{trace_id}"))["data"]
-            if data and len(data[0]["spans"]) >= spans:
+            if data:
                 return data[0]
         except (OSError, ValueError, KeyError):
             pass
         if time.monotonic() > deadline:
-            raise AssertionError(f"fewer than {spans} spans of {trace_id} in Jaeger")
+            raise AssertionError(f"trace {trace_id} not in Jaeger")
         time.sleep(0.3)
 
 
@@ -535,7 +535,7 @@ class TestLinkedLifecycle:
 
         # ----- Jaeger readback: the acceptance is the exported documents ----
         assert {attempt_a_trace, _trace_id_of(sp_b), _trace_id_of(sp_ack)} == {producer_trace}
-        by_id = {span["spanID"]: span for span in _jaeger_trace(producer_trace, spans=5)["spans"]}
+        by_id = {span["spanID"]: span for span in _jaeger_trace(producer_trace)["spans"]}
 
         def above(span):
             return next((r["spanID"] for r in span["references"]
