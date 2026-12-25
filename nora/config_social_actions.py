@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from nora.domain.social_actions import ProactiveAudience
@@ -57,4 +59,38 @@ class SocialActionsConfig(BaseModel):
         return self
 
 
-__all__ = ["SocialActionsConfig"]
+class InstagramSummonsConfig(BaseModel):
+    """Enable consumption and live posting separately. Dry runs stage replies. Live
+    posting also needs bridge permission. Events arrive by SSE, so poll_seconds
+    exists only for config compatibility."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    mode: Literal["dry_run", "live"] = "dry_run"
+    poll_seconds: float | None = None  # DEPRECATED, read by nothing: see above
+    # Only backlog brake: a card replayed later than this is recorded stale, never answered.
+    max_age_minutes: float = Field(default=60.0, gt=0)
+    handle: str = "noraexample"
+
+
+def check_own_comments(
+    actions: SocialActionsConfig, instagram_enabled: bool, summons: InstagramSummonsConfig,
+) -> None:
+    """Refuse comments of Nora's own where she cannot read the post or find what she wrote."""
+    if not actions.proactive_comment_enabled:
+        return
+    if not instagram_enabled:
+        raise ValueError(
+            "[social.actions] proactive_comment_enabled needs [social.instagram] enabled: "
+            "the post is read again before anything is written under it"
+        )
+    placeholder = InstagramSummonsConfig.model_fields["handle"].default
+    if summons.handle.strip().removeprefix("@").casefold() in ("", placeholder):
+        raise ValueError(
+            "[social.actions] proactive_comment_enabled needs her own username in "
+            "[social.instagram.summons] handle: it is how her comment on a post is found"
+        )
+
+
+__all__ = ["InstagramSummonsConfig", "SocialActionsConfig", "check_own_comments"]

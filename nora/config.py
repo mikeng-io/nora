@@ -44,7 +44,11 @@ from nora.config_plugins import (
 from nora.config_recognition import RecognitionConfig as RecognitionConfig
 from nora.config_search import SearchConfig
 from nora.config_skills import SkillsConfig
-from nora.config_social_actions import SocialActionsConfig
+from nora.config_social_actions import (
+    InstagramSummonsConfig,
+    SocialActionsConfig,
+    check_own_comments,
+)
 from nora.config_telegram import TelegramPlatformConfig
 from nora.config_tracing import TracingConfig
 from nora.config_wake import WakeConfig
@@ -612,21 +616,6 @@ class AnalyticsConfig(BaseModel):
         return self
 
 
-class InstagramSummonsConfig(BaseModel):
-    """Enable consumption and live posting separately. Dry runs stage replies. Live
-    posting also needs bridge permission. Events arrive by SSE, so poll_seconds
-    exists only for config compatibility."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    mode: Literal["dry_run", "live"] = "dry_run"
-    poll_seconds: float | None = None  # DEPRECATED, read by nothing: see above
-    # Only backlog brake: a card replayed later than this is recorded stale, never answered.
-    max_age_minutes: float = Field(default=60.0, gt=0)
-    handle: str = "noraexample"
-
-
 class InstagramSocialConfig(BaseModel):
     """Instagram profile, story and account reads share the bridge session with
     independently enabled messaging."""
@@ -729,20 +718,7 @@ class SocialConfig(BaseModel):
 
     @model_validator(mode="after")
     def _a_comment_needs_the_post_read(self) -> SocialConfig:
-        if self.actions.proactive_comment_enabled and not self.instagram.enabled:
-            raise ValueError(
-                "[social.actions] proactive_comment_enabled needs [social.instagram] enabled: "
-                "the post is read again before anything is written under it"
-            )
-        placeholder = InstagramSummonsConfig.model_fields["handle"].default
-        if self.actions.proactive_comment_enabled and (
-            self.instagram.summons.handle.strip().removeprefix("@").casefold()
-            in ("", placeholder)
-        ):
-            raise ValueError(
-                "[social.actions] proactive_comment_enabled needs her own username in "
-                "[social.instagram.summons] handle: it is how her comment on a post is found"
-            )
+        check_own_comments(self.actions, self.instagram.enabled, self.instagram.summons)
         return self
 
     @model_validator(mode="after")
