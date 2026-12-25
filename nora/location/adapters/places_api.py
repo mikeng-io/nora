@@ -81,6 +81,9 @@ class PlaceItem(BaseModel):
     kind: PlaceKind
     people: list[PersonRef]
     unit: str | None = None
+    unit_primary: Annotated[bool, Field(description=(
+        "Whether the primary unit holds it, so that a message can be about it. The provider's "
+        "may be held in several units."))]
     room: RoomRef | None = None
     coordinate: PlaceCoordinate
     radius_m: float | None = None
@@ -148,11 +151,13 @@ _KINDS: tuple[tuple[str, type[_Op]], ...] = (
 
 def _item(
     shown: ShownPlace, room_label: RoomLabel | None, primary_room: PrimaryRoom | None,
+    primary_unit: str | None,
 ) -> PlaceItem:
     room = None if shown.room is None else NamedRoom.of(shown.room, room_label, primary_room)
     saver = shown.saved_by
     return PlaceItem(
         id=shown.id, name=shown.name, kind=shown.kind, unit=shown.unit,
+        unit_primary=primary_unit is not None and primary_unit in shown.units,
         people=[PersonRef(id=person, name=name) for person, name in shown.people],
         room=None if room is None else RoomRef(id=room.id, name=room.name),
         coordinate=PlaceCoordinate(latitude=shown.lat, longitude=shown.lng),
@@ -195,12 +200,12 @@ def _ask(body: Any) -> PlaceAsk:
 
 def places_route(
     reads: PlaceReads, room_label: RoomLabel | None = None,
-    primary_room: PrimaryRoom | None = None,
+    primary_room: PrimaryRoom | None = None, primary_unit: Callable[[], str | None] | None = None,
 ) -> CollectionRoute[PlaceItem]:
     """Declare `GET /v1/presence/places` and its one item, for a signed-in person."""
 
     def _shown(place: ShownPlace) -> PlaceItem:
-        return _item(place, room_label, primary_room)
+        return _item(place, room_label, primary_room, primary_unit and primary_unit())
 
     async def _list(request: ReadRequest) -> Read[Page[PlaceItem]]:
         read = await reads.list(_person_id(request.caller), cursor=request.cursor,

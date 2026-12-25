@@ -48,6 +48,8 @@ class ViewableRoom:
     platform: str
     unit: str
     unit_name: str
+    #: Whether that is the primary unit, whose things alone a portal message can be about.
+    unit_primary: bool
     #: The name of the server the room is in; None for a room in none.
     server: str | None = None
 
@@ -163,6 +165,7 @@ async def list_own_rooms(
             exclude_anyone=False,
         )
         rooms: list[ViewableRoom] = []
+        primary = registry.primary_unit()
         for scope in visible:
             resource, platform, primary_id = candidates[scope]
             unit = _unit_key_of(resource, registry)
@@ -175,6 +178,7 @@ async def list_own_rooms(
                     name=name,
                     platform=platform,
                     unit=unit, unit_name=unit_label(unit),
+                    unit_primary=primary is not None and unit == unquote(primary.key),
                     server=(server_label(platform, primary_id) or None) if server_label else None,
                 )
             )
