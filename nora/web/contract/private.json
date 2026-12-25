@@ -627,7 +627,8 @@
       "type": "object"
      },
      "id": {
-      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "maxLength": 128,
+      "minLength": 1,
       "title": "Id",
       "type": "string"
      },
@@ -1566,8 +1567,17 @@
       "name": "id",
       "required": true,
       "schema": {
-       "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
-       "type": "string"
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+         "type": "string"
+        }
+       ]
       }
      }
     ],
