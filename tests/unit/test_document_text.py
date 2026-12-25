@@ -46,6 +46,30 @@ def test_prose_takes_marks_first_and_then_reads_references(written: str, shown: 
 
 
 @pytest.mark.parametrize("written", [
+    "b[lu](https://example.org)e", "b[lu](https://example.org/a_(b)_c)e",
+    "b[lu](<https://example.org/a b>)e", "b[lu](https://example.org 'a (b) c')e",
+    "b[lu][1]e\n\n[1]: https://example.org", "b[lu][]e\n\n[LU]: https://example.org",
+    "b[lu]e\n\n[lu]: <https://example.org> (a title)", "b![lu](https://example.org/a.png)e",
+    "b[![lu](https://example.org/a.png)](https://example.org)e",
+])
+def test_a_link_leaves_only_its_words_however_its_address_is_written(written: str) -> None:
+    assert _text({"type": "Markdown", "props": {"text": written}}) == "T\nblue"
+
+
+@pytest.mark.parametrize("said", [
+    "see [1] and [this][2]", "[a](two words) after", "[note]: more than one word",
+])
+def test_brackets_that_are_no_link_stay_as_they_are(said: str) -> None:
+    assert _text({"type": "Markdown", "props": {"text": said}}) == f"T\n{said}"
+
+
+def test_a_line_break_in_a_diagram_parts_two_words() -> None:
+    source = 'flowchart LR\n  A["cabinet<br/>key<BR>ring"]'
+    assert "cabinet key ring" in _text(
+        {"type": "Mermaid", "props": {"caption": "c", "source": source}})
+
+
+@pytest.mark.parametrize("written", [
     "b#108;ue", "b#000000108;ue", "b&#x000006C;ue", "b&#108ue", f"b&#{'0' * 5000}108;ue"])
 def test_a_diagram_reads_a_reference_however_its_number_is_written(written: str) -> None:
     assert as_drawn(written) == "blue"

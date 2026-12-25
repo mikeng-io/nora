@@ -756,7 +756,8 @@ def _seconds(function: Any, text: str) -> float:
 
 @pytest.mark.parametrize("unit", [
     "<a:", "[", "](", "<", "http://", "\n[", "]:", "- ", "1. ", "*", "_a", "\n#", "\nstyle x\n",
-    " ", "(", "[[](", "\nclass ",
+    " ", "(", "[[](", "\nclass ", "[a](", "[a](b ", '[a](b "', "[a](b '", "[](()", "[]", "[a][",
+    "\\", "\n[a]: b (", "\n[a]: ", "\n[a]: b\n[a]",
 ])
 def test_no_extraction_pattern_is_slower_than_linear(unit: str) -> None:
     # A doubling test: a pattern that rescans from every start costs about 16x when

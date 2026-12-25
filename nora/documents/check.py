@@ -516,9 +516,16 @@ def _strip_ansi(document: Any) -> Finding | None:
 
 
 # Exclude delimiters from each scan so long runs of opening brackets cannot trigger quadratic
-# rescans.
-_LINK = re.compile(r"\[([^\[\]]*)\]\([^()]*\)")
-_REFERENCE = re.compile(r"(?m)^[ \t]*\[[^\[\]]*\]:[ \t]*\S+.*$")
+# rescans. An address holds brackets two deep, a label one.
+_TITLE = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\))"""
+_IN_ADDRESS = r"(?:[^()\s\\]|\\.|\((?:[^()\s\\]|\\.|\([^()\s]*\))*\))"
+_ADDRESS = rf"(?:<[^<>\n]*>|(?!<){_IN_ADDRESS}+)"
+_LABEL = r"(?:[^\[\]\\]|\\.|\[[^\[\]]*\])*"
+_LINK = re.compile(
+    rf"!?(?<!\\)\[(?P<label>{_LABEL})\]"
+    rf"(?:\(\s*(?P<address>(?:{_ADDRESS}(?:\s+{_TITLE})?)?\s*\))|\[(?P<name>[^\[\]]*)\])?")
+_REFERENCE = re.compile(
+    rf"(?m)^[ \t]*\[(?P<name>[^\[\]]+)\]:[ \t]*{_ADDRESS}(?:[ \t]+{_TITLE})?[ \t]*$")
 _AUTOLINK = re.compile(r"<[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]*>|\b(?:https?|ftp)://\S+")
 _MARKDOWN_NOISE = re.compile(r"(?m)^[ \t]*\d+\.[ \t]+|[~|]+")
 _MARKDOWN_MARKS = re.compile(r"(?m)^[ \t]*(?:[#>]+|[-*+]|\d+\.)[ \t]+|[*_`~|]+")
@@ -535,9 +542,20 @@ def _squash(text: str) -> str:
     return _SPACE.sub(" ", unicodedata.normalize("NFC", text)).strip()
 
 
+def _name(text: str) -> str:
+    return _squash(text).casefold()
+
+
 def _markdown(text: str, drawn: bool) -> str:
+    named = {_name(found["name"]) for found in _REFERENCE.finditer(text)}
     text = _REFERENCE.sub(" ", text)
-    text = _LINK.sub(r"\1", text)
+
+    def label(link: re.Match[str]) -> str:
+        shown = link["address"] is not None or _name(link["name"] or link["label"]) in named
+        return link["label"] if shown else link[0]
+
+    # Twice, for a picture stands inside a link.
+    text = _LINK.sub(label, _LINK.sub(label, text))
     text = _AUTOLINK.sub(" ", text)
     if not drawn:
         return _squash(_MARKDOWN_MARKS.sub(" ", text))
