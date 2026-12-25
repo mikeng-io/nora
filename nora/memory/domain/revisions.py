@@ -68,7 +68,7 @@ def _begins_anew(begins: datetime | None, held: Mapping[str, Any]) -> bool:
     if began is not None and _day(begins) != _day(began):
         return True
     if begins is None or ended is None or (began is not None and ended < began):
-        return False  # an end before the held day called it off, and naming that day changes nothing
+        return False  # called off before its day, which naming that day again does not change
     return begins > ended
 
 

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from itertools import product
 
 import pytest
 
+from nora.domain.prompt import HKT
 from nora.memory.domain.admission_proposals import PassContext, Revise, RowFacts
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from nora.memory.domain.revisions import KEPT, NAMES, left_unsaid, with_what_it_keeps
@@ -70,6 +72,29 @@ def test_a_kept_end_never_comes_before_a_new_beginning_and_an_end_alone_stays():
         assert kept["valid_to"] == called_off["valid_to"], "the same day named again reopens it"
     early = {"valid_from": "2026-10-02T10:00+08:00"}
     assert _revised("situation", {"valid_to": ends}, **early)[0]["valid_to"] == ends
+
+
+def test_over_every_two_spans_what_is_named_stands_and_an_end_goes_only_with_its_day():
+    begins = [None, *(datetime(2026, 10, day, hour, tzinfo=HKT)
+                      for day, hour in ((5, 0), (5, 18), (5, 21), (9, 0), (2, 0)))]
+    ends = [None, *(datetime(2026, 10, day, hour, tzinfo=HKT)
+                    for day, hour in ((3, 12), (5, 20), (5, 23), (9, 23), (2, 1)))]
+    unnamed = object()
+    for began, ended, begin, end in product(begins, ends, [unnamed, *begins], [unnamed, *ends]):
+        held = {name: at for name, at in (("valid_from", began), ("valid_to", ended)) if at}
+        said = {name: at.isoformat() if at else ""
+                for name, at in (("valid_from", begin), ("valid_to", end)) if at is not unnamed}
+        now = _revised("situation", held, **said)[0]
+        case = (began, ended, begin, end)
+        assert now.get("valid_from") == (began if begin is unnamed else begin), case
+        if end is not unnamed:
+            assert now.get("valid_to") == end, case
+            continue
+        another_day = begin is not unnamed and began is not None and (
+            begin is None or begin.date() != began.date())
+        past_it = begin not in (unnamed, None) and ended is not None and begin > ended and not (
+            began is not None and ended < began)
+        assert now.get("valid_to") == (None if another_day or past_it else ended), case
 
 
 @pytest.mark.parametrize(("said", "kept", "told"), [
