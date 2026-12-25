@@ -185,7 +185,8 @@ async def test_what_nora_said_in_a_room_may_be_said_there_again(caplog):
     assert "may not be shared" not in caplog.text
 
 
-@pytest.mark.parametrize("said", ["elsewhere", "never sent", "by a person", "hidden", "unreadable"])
+@pytest.mark.parametrize("said", ["elsewhere", "never sent", "by a person", "hidden", "unreadable",
+                                  "beside a damaged card"])
 async def test_only_a_line_the_room_can_read_counts_as_said(said, caplog):
     delivery, sink, _ = _delivery()
     store = delivery._store
@@ -193,7 +194,8 @@ async def test_only_a_line_the_room_can_read_counts_as_said(said, caplog):
         message=NormalizedMessage(
             platform="signal", conversation_id="other" if said == "elsewhere" else "room",
             conversation_type="group", sender_id="nora", sender_name=None, timestamp=1,
-            body=ANSWER.replace("*", ""), raw={}),
+            body=ANSWER.replace("*", ""),
+            raw={"card": {"spec": {}}} if said == "beside a damaged card" else {}),
         is_nora=said != "by a person",
         delivery_status=(DeliveryStatus.WITHHELD if said == "never sent" else DeliveryStatus.SENT))
     if said == "hidden":

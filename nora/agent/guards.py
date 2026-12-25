@@ -258,12 +258,12 @@ class Deliverer(PollActs):
         try:
             lines = await self._store.recent(
                 conversation_id=self._target.conversation_id, limit=_SAID_LINES)
+            sent = [line for line in lines
+                    if line.is_nora and line.delivery_status == DeliveryStatus.SENT]
+            cards = [card_texts(card.spec) for line in sent if (card := read_card(line.raw_json))]
         except Exception as error:  # noqa: BLE001 - logged by _log_failure
             self._log_failure("own lines unreadable; the draft is judged without them", error)
             return ""
-        sent = [line for line in lines
-                if line.is_nora and line.delivery_status == DeliveryStatus.SENT]
-        cards = [card_texts(card.spec) for line in sent if (card := read_card(line.raw_json))]
         bodies = [line.body or "" for line in sent]
         return _LINE_BREAK.join((*bodies, *cards, *map(as_drawn, cards)))
 
