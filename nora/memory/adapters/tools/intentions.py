@@ -224,10 +224,10 @@ def _make_graph_commit(deps):
         is for, delivery: choose_moment, trigger: {kind: time, at}}, with no condition.
         at is weekday, date, hour and offset. Never choose a time they did not give: ask
         them. For every week, day or so on, add to trigger recurrence: every, optional
-        interval, day of the month (31: its last), and until or count.
-        On a call or an offered floor, commit only what your reply promises.
+        interval, day of the month (31: its last), until or count.
+        On a call or offered floor, commit only what your reply promises.
         On your own initiative, with no intention to deliver, you can record intentions
-        for when the subject comes up and revise those you recorded this turn.
+        for when the subject comes up and revise those recorded this turn.
         A revise restates every field with base and takes no rooms.
         Condition, awaiting a person's answer (achieve, with a deadline):
         {form: identity_event, value: {identity_id, platform, room}}.
