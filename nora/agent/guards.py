@@ -264,7 +264,8 @@ class Deliverer(PollActs):
         except Exception as error:  # noqa: BLE001 - logged by _log_failure
             self._log_failure("own lines unreadable; the draft is judged without them", error)
             return ""
-        bodies = [line.body or "" for line in sent]
+        # What a GIF was searched by is kept behind its caption and never sent.
+        bodies = [(line.body or "").partition("[GIF: ")[0] for line in sent]
         return _LINE_BREAK.join((*bodies, *cards, *map(as_drawn, cards)))
 
     def _repeats_internal(self, form: str, *, said: str, drawn: str | None = None) -> str | None:

@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 
+from nora.agent import egress
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.egress import internal_span
 from nora.agent.guards import Deliverer
@@ -186,7 +187,7 @@ async def test_what_nora_said_in_a_room_may_be_said_there_again(caplog):
 
 
 @pytest.mark.parametrize("said", ["elsewhere", "never sent", "by a person", "hidden", "unreadable",
-                                  "beside a damaged card"])
+                                  "beside a damaged card", "as a search"])
 async def test_only_a_line_the_room_can_read_counts_as_said(said, caplog):
     delivery, sink, _ = _delivery()
     store = delivery._store
@@ -194,7 +195,7 @@ async def test_only_a_line_the_room_can_read_counts_as_said(said, caplog):
         message=NormalizedMessage(
             platform="signal", conversation_id="other" if said == "elsewhere" else "room",
             conversation_type="group", sender_id="nora", sender_name=None, timestamp=1,
-            body=ANSWER.replace("*", ""),
+            body="Ha [GIF: " * (said == "as a search") + ANSWER.replace("*", ""),
             raw={"card": {"spec": {}}} if said == "beside a damaged card" else {}),
         is_nora=said != "by a person",
         delivery_status=(DeliveryStatus.WITHHELD if said == "never sent" else DeliveryStatus.SENT))
@@ -257,6 +258,19 @@ async def test_a_card_may_repeat_a_card_the_room_has_read(caplog):
         assert not caplog.records
         assert await delivery.card_fault("Hm", card(block("Note", title=PRIVATE)))
     assert f"rows={ITEM.graph_id}" in caplog.text
+
+
+async def test_her_lines_are_compared_only_with_the_rows_a_draft_repeats(monkeypatch):
+    asked = []
+    exposed = egress._exposed
+    monkeypatch.setattr(egress, "_exposed", lambda *args, own="", **kwargs: (
+        asked.append(own), exposed(*args, own=own, **kwargs))[1])
+    with act_event("pass-2", _authority("called")):
+        for number in range(30):
+            _show(f"{number} pages about nothing that anybody in the room has asked for.")
+        _own_record()
+        assert egress.rows_behind(ANSWER, said="Her earlier line.") == (ITEM.graph_id,)
+    assert 0 < sum(own != "" for own in asked) <= 3
 
 
 async def test_words_beside_what_was_said_are_still_held_back():
