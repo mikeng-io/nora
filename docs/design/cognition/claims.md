@@ -161,6 +161,7 @@ the one before it:
 | **attribute** and **value** | which one thing about its subject it states, and that alone in a few words | facts, traits |
 | **repeats** | the times it comes back, such as every Tuesday at seven | facts |
 | **sort** | what it asks of people | situations |
+| **where** | the place it takes place at, or each one while the choice is open, as it was told | plans |
 | **due** | the day it has to be done by | situations |
 | **owed by**, **owed to** | who has to do it, and for whom | situations |
 
@@ -178,6 +179,10 @@ the one before it:
   project, a course and a thing alike. A word it lacks is kept as the writer said it. What connects two subjects is an edge's to say and never an attribute.
 - **What kind a value is of is read from the value**: words, a day, a measure, a link, another entity.
   So a page can draw one it never saw.
+- **A place is what it was called.** Which saved place that is, code keeps beside it as with an
+  [event](../agenda/README.md#an-event). For any other the writer may say what to look for on a map,
+  the place and its town, and says nothing of somebody's home. It is [looked
+  up](../location/README.md#place-resolution) once, and shown on the map when one place fits.
 - **What comes back is one fact, whoever's word it is.** Code reads the next time from it. A time that
   differs is a situation of that day; the fact stays as it is, and a time nobody spoke of says nothing.
 - **The pass that writes a claim writes its label.** The **reviser** gives a claim the parts it was left
