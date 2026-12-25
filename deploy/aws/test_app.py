@@ -336,7 +336,7 @@ def test_each_function_runs_the_image_given_outside_the_network(template):
     made = _functions(template)
     assert {name: each["ImageConfig"]["Command"] for name, each in made.items()} == {
         "Migrate": ["migrate"], "PublicDoor": ["nora.app.public_door_process"],
-        "Work": ["nora", "work-door", "--port", "8080"], "Events": ["nora", "work-door"]}
+        "Work": ["nora", "work-door", "--port", "8080"], "Events": ["nora.app.telegram_receiver"]}
     for each in made.values():
         assert (each["PackageType"], each["Architectures"]) == ("Image", ["arm64"])
         assert each["Code"] == {"ImageUri": {"Ref": "ImageUri"}}
@@ -367,11 +367,10 @@ def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
 
 
 def test_what_takes_telegrams_messages_reads_and_nudges_and_changes_nothing(template):
-    bucket, calls, send = _statements(template, "RecordMessage")
-    assert (bucket["Action"], bucket["Resource"]) == ("s3:ListBucket", BUCKET_ARN)
+    calls, send = _statements(template, "RecordMessage")
     assert (send["Action"], _named(template, send["Resource"])) == ("sqs:SendMessage", "Queue")
     assert [_text(each).partition("$default/")[2] for each in calls["Resource"]] == [
-        "GET/kratos-admin/admin/identities/*", "GET/keto-read/*", "POST/keto-read/*"]
+        "GET/keto-read/*", "POST/keto-read/*"]
 
 
 def test_every_function_reads_her_files_and_writes_its_log(template):
@@ -431,7 +430,7 @@ def test_only_the_web_api_and_telegram_have_an_address_and_it_is_open_to_all(tem
     made = _functions(template)
     assert made["PublicDoor"]["Environment"]["Variables"][
         "AWS_LWA_INVOKE_MODE"] == "response_stream"
-    # The one port of hers that asks for Telegram's secret, and not her other doors.
+    # The port that asks for Telegram's secret, and not the bridge's own actions.
     assert made["Events"]["Environment"]["Variables"]["AWS_LWA_PORT"] == "9113"
     addresses = [each["Properties"] for each in _all(template, "AWS::Lambda::Url").values()]
     allowed = [each["Properties"] for each in _all(template, "AWS::Lambda::Permission").values()]

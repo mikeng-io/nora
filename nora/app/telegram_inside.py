@@ -29,6 +29,8 @@ from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.platform.telegram.webhook import TelegramWebhook
 
 HOST, WEBHOOK_PORT = "127.0.0.1", 9113
+#: How long a start or a call waits for Telegram to say who the bot is; until then it is refused.
+IDENTITY_SECONDS = 5.0
 
 
 class TelegramInside:
@@ -48,6 +50,26 @@ class TelegramInside:
     @property
     def port(self) -> int:
         return int(self._runners[-1].addresses[0][1])
+
+    @property
+    def engine(self) -> AsyncEngine:
+        if self._engine is None:
+            raise RuntimeError("the Telegram bridge is not open")
+        return self._engine
+
+    async def identified(self) -> None:
+        """Wait a while until Telegram has said who the bot is; `StartupError` when it refuses."""
+        if self._identifying is None:
+            return
+        done, _ = await asyncio.wait({self._identifying}, timeout=IDENTITY_SECONDS)
+        if done and not self._identifying.result():
+            raise StartupError("[platforms.telegram] Telegram refused the bot token")
+
+    async def _admit(self) -> None:
+        # In the call as well: between two calls this process may be frozen and hear nothing.
+        await self.identified()
+        if self._projection is not None:
+            await self._projection.tick()
 
     def one_piece_of_work(self) -> AbstractAsyncContextManager[None]:
         return nullcontext() if self._engine is None else one_piece_of_work(self._engine)
@@ -99,7 +121,7 @@ class TelegramInside:
         if self._bridge is None or self._projection is None:
             return
         routes = TelegramWebhook(
-            self._bridge, secret=self._secret, admit=self._projection.tick,
+            self._bridge, secret=self._secret, admit=self._admit,
             record=functools.partial(record_intake_event, store)).routes()
 
         @web.middleware

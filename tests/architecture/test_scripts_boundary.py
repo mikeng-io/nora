@@ -62,6 +62,7 @@ _NORA_MAIN_MODULES: frozenset[str] = frozenset(
         "__main__.py",
         "analytics/__main__.py",
         "app/public_door_process.py",
+        "app/telegram_receiver.py",
         "infra/external_files/parse.py",
         "infra/social/__main__.py",
         "infra/social/session_probe/__main__.py",
