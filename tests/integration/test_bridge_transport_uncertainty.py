@@ -15,6 +15,7 @@ from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.domain.ports import OutboundAttachment
 from nora.ingest.policy import MentionPolicy
+from nora.platform.bridge import client
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeUnavailableError
 from nora.platform.bridge.contract import OwnAccountItem
 from nora.platform.bridge.serving import bridge_services
@@ -256,6 +257,24 @@ async def test_a_refusal_that_is_only_read_back_is_as_final(recorded):
     poll = await adapter.poll(target=room, question="?", options=("a", "b"), multiple=False)
     assert (text.ok, text.uncertain, poll.ok, poll.uncertain) == (False,) * 4
     assert adapter._calls.submit.await_count == 2  # one for each act, never a second try
+
+
+@pytest.mark.parametrize("act", ["send", "poll"])
+@pytest.mark.parametrize("recorded", ["pending", "uncertain", "unavailable"])
+async def test_an_act_still_under_way_is_in_doubt_and_not_failed(act, recorded, monkeypatch):
+    """The answer was lost, and until Nora stops asking the record says no end."""
+    monkeypatch.setattr(client, "_ACT_SECONDS", 0.05)
+    monkeypatch.setattr(client, "_ASK_AGAIN_SECONDS", 0.01)
+    adapter = BridgeAdapter("signal", BridgeEndpoint("http://127.0.0.1:1", "synthetic"),
+                            ActionOwner("work", "w-1", 1))
+    adapter._calls.submit = AsyncMock(side_effect=BridgeUnavailableError("the answer was lost"))
+    adapter._calls.operation = AsyncMock(return_value={
+        "outcome": recorded, "authority": {"kind": "work", "id": "w-1", "epoch": 1}})
+    room = ConversationTarget("signal", "synthetic-room", "group")
+    result = await (adapter.send(target=room, text="reply") if act == "send" else
+                    adapter.poll(target=room, question="?", options=("a", "b"), multiple=False))
+    assert (result.ok, result.uncertain) == (False, True)
+    assert adapter._calls.submit.await_count == 1  # never a second try
 
 
 @pytest.mark.parametrize("status", [413, 500])
