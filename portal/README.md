@@ -129,7 +129,7 @@ something, a window is open, music plays or something is on its way to Nora, and
 link code, a recording or a chosen file, says so in `src/shell/onlyHere.ts` and is waited for. `theme.js` sets light or dark before anything is drawn, `opening.js` shows whoever was last here the shape
 of the page, which stands in `index.html` until `src/shell/opening.tsx` puts the real one in its place, and `asker.js`
 asks who is signed in while the rest of the app still loads, and for whoever was last here it opens the change notices and asks what the opened
-page shows. `src/api/early.ts` hands each answer on once, and only to them; a page whose first questions change has its line in `asker.js` changed too, and
+page shows. `pager.js` asks for the opened page's own code where that is a file by itself; `installable.ts` lists those pages. `src/api/early.ts` hands each answer on once, and only to them; a page whose first questions change has its line in `asker.js` changed too, and
 `src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
 where that one's addresses lead now. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.

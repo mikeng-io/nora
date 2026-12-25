@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { KeyRound, Search, Slash, X } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
@@ -10,7 +10,6 @@ import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { Button, buttonVariants } from "@portal/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-group";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 import { above, allows, denied, given, inTree, looksAfter, type Who } from "./access";
 import { Board, held, nameOf } from "./Board";
@@ -26,6 +25,7 @@ const MANY = 12, PAGE = 50;
 /** Names of two units that are longer than this together do not fit beside each other. */
 const BESIDE = 24;
 const NONE: never[] = [];
+const UnitList = lazy(() => import("./UnitList").then((m) => ({ default: m.UnitList })));
 
 /** For those who look after a unit: what was given to whom in it, and its rooms. */
 export function ManagePage({ view }: { view: View }) {
@@ -69,12 +69,8 @@ function Tops({ tops, value, onChoose }: { tops: Place[]; value: string; onChoos
   const items = tops.map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })), says = t("manage.unit");
   // Pressing the chosen one again chooses nothing, for one of them is always looked at.
   if (items.length === 2 && items.map((i) => i.label).join("").length <= BESIDE) return <ToggleGroup aria-label={says} value={[value]} onValueChange={([to]) => { if (to) onChoose(to); }}>{items.map((i) => <ToggleGroupItem key={i.value} value={i.value} tabIndex={i.value === value ? 0 : -1}>{i.label}</ToggleGroupItem>)}</ToggleGroup>;
-  return (
-    <Select items={items} value={value} onValueChange={(to) => { if (to) onChoose(to); }}>
-      <SelectTrigger aria-label={says}><SelectValue /></SelectTrigger>
-      <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
-    </Select>
-  );
+  // Until its code is there the name stands where the list will.
+  return <Suspense fallback={<Button variant="outline" disabled>{items.find((i) => i.value === value)?.label}</Button>}><UnitList says={says} items={items} value={value} onChoose={onChoose} /></Suspense>;
 }
 
 function KeptBy({ unit, places }: { unit: Place; places: Place[] }) {

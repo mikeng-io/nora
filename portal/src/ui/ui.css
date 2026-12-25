@@ -58,7 +58,7 @@
 @media (pointer: coarse) {
   [data-slot]:is([data-slot=button], [data-slot=select-trigger], [data-slot=select-item], [data-slot=toggle-group-item], [data-slot=input-group]) { min-height: 44px; }
   [data-slot=toggle-group-item] { min-width: 44px; }
-  [data-slot=switch]::after { inset-block: -11px; }
+  [data-slot=switch]::after { inset-block: -12px; }
   [data-slot]:is([data-slot=input], [data-slot=input-group-control]) { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { [data-slot] { animation-duration: 1ms !important; transition-duration: 1ms !important; } }

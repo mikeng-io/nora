@@ -601,6 +601,9 @@ test("another unit has its own people, and takes nothing along that was begun in
   await press(row("You").querySelector("button"));
   await press(box.querySelector("[role=switch][aria-labelledby^=k-delegate]"));
   expect(button(box, "Give it up")).toBeDefined();
+  // Tab comes to the one that is looked at, wherever the arrows were.
+  await act(async () => button(box, "Work")!.focus());
+  expect(["Friends", "Work"].map((name) => button(box, name)!.tabIndex)).toEqual([0, -1]);
   await press(button(box, "Work"));
   await sees(() => expect([...box.querySelectorAll(".soul b")].map((b) => b.textContent)).toEqual(["You", "Lin"]));
   expect([button(box, "Give it up"), box.querySelector(".person1")]).toEqual([undefined, null]);
