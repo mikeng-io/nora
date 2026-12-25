@@ -344,6 +344,17 @@ def test_official_entry_composes_scoped_tool_and_records_evidence(
     assert final["requests_used"] == len(requests)
 
 
+@pytest.fixture
+def environment_kept():
+    """What a run that ends by a failure leaves in the environment goes with the test."""
+    before = dict(os.environ)
+    yield
+    for name in set(os.environ) - set(before):
+        del os.environ[name]
+    os.environ.update(before)
+
+
+@pytest.mark.usefixtures("environment_kept")
 def test_evidence_write_failure_precludes_any_dispatch(
         tmp_path, monkeypatch, pg_admin, pg_template,
         example_config_path, otlp_wire):
