@@ -131,8 +131,7 @@ def otlp(otel_stack, monkeypatch, request):
 
 
 def _jaeger_trace(trace_id: str, timeout: float = 15.0, *, spans: int = 1) -> dict:
-    """One trace document from Jaeger's own API: the readback that counts."""
-    # The collector sends spans on in several batches, so a trace grows after it appears.
+    """One trace from Jaeger's own API, once so many spans are in: they come in batches."""
     deadline = time.monotonic() + timeout
     while True:
         try:
@@ -536,9 +535,7 @@ class TestLinkedLifecycle:
 
         # ----- Jaeger readback: the acceptance is the exported documents ----
         assert {attempt_a_trace, _trace_id_of(sp_b), _trace_id_of(sp_ack)} == {producer_trace}
-        # The capture, the two attempts, the delivery and the ACK.
-        by_id = {span["spanID"]: span
-                 for span in _jaeger_trace(producer_trace, spans=5)["spans"]}
+        by_id = {s["spanID"]: s for s in _jaeger_trace(producer_trace, spans=5)["spans"]}
 
         def above(span):
             return next((r["spanID"] for r in span["references"]
