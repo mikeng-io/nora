@@ -90,7 +90,7 @@ class HydraAnswers:
             if not self.keeps_ended:
                 self.consents = [
                     c for c in self.consents
-                    if c["consent_request_id"] != request.query["consent_request_id"]]
+                    if c["consent_request_id"] != request.query.get("consent_request_id")]
             return web.Response(status=204)
         self.lists += 1
         held_by = [c for c in self.consents

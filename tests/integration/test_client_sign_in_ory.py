@@ -13,7 +13,7 @@ import json
 import socket
 import stat
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -133,6 +133,7 @@ class _World:
     kratos_url: str
     registry: KratosIdentityRegistry
     topology: FakeTopologySource
+    in_a_unit: Callable[[str], Awaitable[bool]]
 
     async def status_with(self, credential: str) -> int:
         async with self.http.get(f"{self.server}/v1/management/identities",
@@ -219,7 +220,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                              _Browser(http, server, beta),
                              _Browser(http, f"http://127.0.0.1:{stale_port}", alpha),
                              kratos.public_url,
-                             registry, topology)
+                             registry, topology, access.in_a_unit)
             finally:
                 for runner in runners:
                     await runner.cleanup()

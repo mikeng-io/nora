@@ -153,7 +153,8 @@ class ConsentRequest:
     grant_types: tuple[str, ...] = ()
     redirect_uris: tuple[str, ...] = ()
     public: bool = False
-    own_lifespans: bool = True
+    own_lifespans: bool = True  # any but the one below
+    token_lifetime: timedelta | None = None  # the client's own for a code's access token
     response_types: tuple[str, ...] = ()
     pairwise: bool = False  # told a number made for the client alone, never the person's id
     sent_back_to: str | None = None  # the one address this request itself names
@@ -168,6 +169,8 @@ class App:
     name: str
     url: str
     redirect_url: str
+    #: How long the app lets somebody stay, which is how long its token lives.
+    stay: timedelta = timedelta(hours=1)
 
 
 @dataclass(frozen=True)

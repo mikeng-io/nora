@@ -59,14 +59,19 @@ one. It passes on what an [app's](../../docs/design/api/callers.md#apps) sign-in
 |---|---|
 | `/oauth2/auth` | where an app sends the browser |
 | `/oauth2/token` | where an app's server exchanges its code |
-| `/.well-known/openid-configuration`, `/.well-known/jwks.json` | how an app finds both, and the issuer's keys |
+| `/.well-known/openid-configuration`, `/.well-known/jwks.json` | how an app finds the others, and the issuer's keys |
+| `/userinfo` | where an app's server asks whether somebody is still in |
 
 - **Everything else under `/oauth2/` is a 404**: registering a client, device codes, revoking and logging
-  out. `/userinfo` is closed too, though the issuer's metadata names it: an ID token already says it all.
-- **With a host of its own,** that host gives these four and a 404 for all else, `/v1/` and every page
-  included. Every other host has the app, and a 404 for the four. The file server goes by the `Host` it is
+  out.
+- **`/userinfo` takes a token in the `Authorization` header alone,** by GET or POST. It is a 404 without
+  one; cookies and what stands behind a `?` stay here. The issuer refuses everybody alike while it
+  cannot read its database, so a refusal is passed on only when it says that it is ready, and is a
+  503 otherwise.
+- **With a host of its own,** that host gives these five and a 404 for all else, `/v1/` and every page
+  included. Every other host has the app, and a 404 for the five. The file server goes by the `Host` it is
   asked with and by no forwarded one, so what stands in front must pass that on.
-- **None of the four may be written with a `%`.** Such an address is a 404: undone, it may name one of them,
+- **None of the five may be written with a `%`.** Such an address is a 404: undone, it may name one of them,
   and as it was sent, another address of the issuer's.
 - **The issuer never sees Nora's session.** It is taken out of the cookies on the way.
 - **The file server reaches no admin port.** Hydra has its public and its admin side in one container, so a

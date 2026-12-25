@@ -35,8 +35,10 @@ from nora.people.domain.sessions import Issuer, SessionAuthority
 # Hydra prefixes its access tokens; a Kratos session token never carries this prefix.
 ISSUED_TOKEN_PREFIX = "ory_at_"  # noqa: S105 — a prefix, not a credential
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
-# The longest a token may live from issue to expiry: Hydra's own default for an access token.
-MAX_TOKEN_LIFETIME = timedelta(hours=1)
+# How long Hydra lets an access token live where its client says nothing.
+ISSUER_TOKEN_LIFETIME = timedelta(hours=1)
+# The longest a token may live from issue to expiry.
+MAX_TOKEN_LIFETIME = ISSUER_TOKEN_LIFETIME
 # Hydra states a 1 h token as 3601 s from issue to expiry.
 _LIFETIME_GRACE = timedelta(minutes=1)
 # The only scope an approval grants: it lets the command line renew its own token.
@@ -145,7 +147,7 @@ def approvable(asked: ConsentRequest) -> bool:
     """Only the command line is approvable: a public device-grant client with no redirect and
     no token lifetimes of its own. Its name is its own claim and decides nothing."""
     return (asked.public and not asked.redirect_uris and not asked.own_lifespans
-            and DEVICE_GRANT in asked.grant_types
+            and asked.token_lifetime is None and DEVICE_GRANT in asked.grant_types
             and set(asked.grant_types) <= {DEVICE_GRANT, "refresh_token"})
 
 
@@ -157,6 +159,7 @@ def is_app(asked: ConsentRequest, app: App) -> bool:
             and asked.sent_back_to == app.redirect_url
             and asked.public and asked.proof_key and asked.pairwise
             and not asked.own_lifespans
+            and (asked.token_lifetime or ISSUER_TOKEN_LIFETIME) == app.stay
             and asked.grant_types == ("authorization_code",)
             and asked.response_types == ("code",)
             and asked.scopes == ("openid",) and not asked.audience)

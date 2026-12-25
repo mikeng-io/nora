@@ -1,5 +1,5 @@
 # The issuer's public side, on the portal's own origin or, through issuer-host.caddy, on its own: what
-# an app's sign-in uses, and nothing else of it. Its registration, its device codes and its logout have no use here yet, so they are closed.
+# an app's sign-in uses and its question whether somebody is still in, and nothing else of it. Its registration, its device codes and its logout have no use here yet, so they are closed.
 @issuer path /oauth2/auth /oauth2/token /.well-known/openid-configuration /.well-known/jwks.json
 handle @issuer {
 	# Caddy compares an address with its escapes undone and the issuer reads it as it was sent, so an
@@ -11,7 +11,41 @@ handle @issuer {
 	request_header Cookie "__Host-nora_session=[^;]*" ""
 	reverse_proxy portal-issuer:4444
 }
-@closed path /oauth2 /oauth2/*
+# An app asks with the token of a sign-in. Only a header may carry it: an address is written down on the
+# way. No cookie goes along, no part of the address, and whatever else asks is not let through.
+@still_in {
+	path /userinfo
+	method GET POST
+	header_regexp Authorization (?i)^bearer\x20[^\s]+$
+}
+handle @still_in {
+	@written_oddly vars_regexp {http.request.orig_uri} ^[^?]*%
+	respond @written_oddly 404
+	import afresh
+	request_header -Cookie
+	rewrite * /userinfo?
+	reverse_proxy portal-issuer:4444 {
+		# The issuer refuses everybody alike while it cannot read its database. That is no word about
+		# anybody, so a refusal is passed on only from an issuer that is ready.
+		@refused status 401
+		handle_response @refused {
+			reverse_proxy portal-issuer:4444 {
+				method GET
+				rewrite /health/ready
+				@ready status 200
+				handle_response @ready {
+					header WWW-Authenticate "Bearer error=\"invalid_token\""
+					header Cache-Control no-store
+					respond 401
+				}
+				handle_response {
+					respond 503
+				}
+			}
+		}
+	}
+}
+@closed path /oauth2 /oauth2/* /userinfo /userinfo/*
 handle @closed {
 	respond 404
 }
