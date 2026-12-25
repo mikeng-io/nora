@@ -45,6 +45,10 @@ export type Held = {
   say: (knots: Iterable<Knot>, now?: boolean) => void;
   /** Hears which matters go on, as Threads lists them: `null` when that cannot be read, and nothing while it is still asked for. */
   name: (matters?: readonly ThreadItem[] | null) => void;
+  /** Has everything step back but the rows that are meant, or nothing. */
+  only: (is: ((row: Holding) => boolean) | null) => void;
+  /** Reads all of Nora's own sentences, for whoever is about to search in them. */
+  hers: () => void;
   /** A hand is on its way to a day, and what is around it is read before it gets there. */
   earlier: (day: number) => void;
   /** One row as it is now, with its thread, in the picture or beyond it; null when it is not there. */
@@ -192,7 +196,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
     return { since: day(i), ...((i < SLICES - 1 || to < 0) && { until: day(i + 1) }) };
   });
 
-  const { graph, every, stale, enter, weave, name: named, drop: take } = weaver(zero, me);
+  const { graph, every, stale, enter, weave, name: named, only, drop: take } = weaver(zero, me);
   const drop = async (ids?: string[]) => { await take(ids); onward(); };
 
   /** Those that a whole answer did not have, so they are not there, or not any more. */
@@ -253,8 +257,9 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       }).finally(() => { batch.forEach((k) => asked.delete(k)); out--; say(batch.filter((k) => twice.delete(k)), true, true); send(); });
     }
   }
-  /** What she believes and means to do is little and matters most, so all of it is read once the picture stands. */
-  const quietly = () => say(graph.get().knots.filter((k) => k.row.kind === "claim" || k.row.kind === "intention").reverse(), false);
+  /** Whether somebody searches in her own sentences: then those of every month that comes are read too. */
+  let searched = false;
+  const quietly = () => { if (searched) say(graph.get().knots.filter((k) => k.row.kind === "claim" || k.row.kind === "intention").reverse(), false); };
 
   /** Goes on once it is known which matters go on, or that nobody can say. */
   let known = Promise.resolve(), knows = () => {}, asks = false;
@@ -393,6 +398,8 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       knows();
       anchors = anchors.then(anchor).catch(() => {});
     },
+    only(is) { void only(is); },
+    hers() { searched = true; quietly(); },
     earlier(day) { reach = Math.min(reach, day); back().catch(() => {}); },
     async one(id) {
       let began: number, got: HoldingWhole | null;

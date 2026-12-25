@@ -588,7 +588,6 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .more { display: none; }
 .next-up { margin-bottom: 32px; }
 .going { margin-bottom: 4px; }
-.at-a-glance:has(> .matters) { flex-wrap: wrap; } .at-a-glance > .matters { flex: 1 1 168px; min-width: 0; }
 :not(.top) + .both-lists:not(:empty) { margin-top: 32px; } .both-lists > section + section { margin-top: 40px; } .both-lists ~ p { margin-top: 16px; }
 .at-a-glance { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .at-a-glance > .avs { flex: none; }
@@ -661,8 +660,45 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .threads .row:focus-within .threadr::before { opacity: 1; transform: none; }
 .row h3 { font: 600 17px/1.35 var(--display); letter-spacing: calc(-.01em * var(--tight)); }
 .row .next { margin-top: 4px; display: block; }
+/* what holds now, under the name, then who, when, where and how long ago it last changed */
+.says { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: color-mix(in oklab, var(--ink) 82%, transparent); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.row .meta { gap: 2px 10px; } .row .matters { min-width: 0; color: var(--ink); } .row time { font-variant-numeric: tabular-nums; }
+.since { color: var(--ink); font-weight: 500; }
 /* The words leave room for the ribbon at their side. */
 @container (min-width: 640px) { .threads .open > * { max-width: 64cqi; } }
+/* a part of the list by when its threads last changed */
+.spell { display: flex; align-items: baseline; gap: 8px; margin: 28px 0 0 36px; font-size: 13px; font-weight: 600; color: var(--soft); } .going + .spell { margin-top: 12px; }
+.spell > span { font-weight: 400; font-variant-numeric: tabular-nums; }
+/* What has been quiet for long says less, so that what moves stands out. */
+[data-spell=older] .row h3 { font-size: 15px; } [data-spell=older] .says { -webkit-line-clamp: 1; font-size: 13px; color: var(--soft); } [data-spell=older] .open { padding-block: 11px; }
+/* the head of a thread and what can be done with it */
+.thread-top { margin: 12px 0 16px; } .thread-top ~ .noted { font-size: 17px; line-height: 1.55; }
+.thread-top a.tag { display: inline-flex; } .thread-top a.tag:hover { background: var(--p6); }
+.thread-top ~ .acts { padding-top: 0; border: 0; }
+.thread-top ~ .cols { margin-top: 32px; }
+.thread-top ~ .acts { margin-top: 12px; } @container (max-width: 560px) { .thread-top ~ .acts > .b { padding: 0 12px; font-size: 13px; } .thread-top ~ .acts > .b > svg { display: none; } }
+/* the thread so far: a knot for each thing that was said, noted, done or is still to come */
+.course { margin-top: 32px; }
+.course > h2 > .small { margin-left: 10px; font: 400 13px/1.5 var(--body); letter-spacing: 0; }
+.course > ol { display: flex; margin: 0 -8px; padding: 0 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.course li { position: relative; flex: 1 0 44px; height: 68px; }
+.course li > .small { position: absolute; left: 14px; top: 0; white-space: nowrap; }
+.course li:has(> .small) { min-width: 84px; }
+.course li::before { content: ""; position: absolute; left: 0; right: 0; top: 45px; height: 2px; background: var(--p7); }
+.course li:first-child::before { left: 22px; } .course li:last-child::before { right: auto; width: 22px; }
+.course li[data-as=next]::before { background: var(--copper); }
+.course li > :is(a, [role=img]) { position: absolute; left: 0; top: 24px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 99px; }
+.course li > :is(a, [role=img]):focus-visible { outline-offset: -7px; }
+.course i { width: 14px; height: 14px; border-radius: 99px; border: 2px solid var(--course, var(--p8)); background: var(--canvas); transition: scale .2s var(--in); }
+.course li[data-as=said] i { background: var(--course, var(--p8)); }
+.course li[style] { --course: oklch(var(--hue-dot) var(--h)); }
+.course li[data-as=noted] { --course: var(--petal); } .course li[data-as=did] { --course: var(--ink); } .course li[data-as=next] { --course: var(--copper); }
+.course li[data-as=did] i { background: var(--ink); }
+.course li[data-on] i { scale: 1.45; }
+.course-says { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 0; font-size: 14px; } .course-says > b { flex: none; font-weight: 600; }
+.course-says > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .course-says > time { flex: none; margin-left: auto; color: var(--soft); font-size: 13px; }
+.piece .bub { transition: box-shadow .16s var(--in); } .piece[data-lit] .bub { box-shadow: 0 0 0 2px var(--p8); }
+.beside { margin-top: 48px; }
 .threads h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* What has no name yet is called by the beginning of its note, quieter than a name. */
 .threads h3.clause { font-weight: 500; }
@@ -1781,46 +1817,75 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .gm.open .full { fill: var(--copper); }
 
 .glabels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; transition: opacity .24s var(--in); }
-.glabels > * { position: absolute; left: 0; top: 0; will-change: transform; opacity: 0; visibility: hidden; transition: opacity .24s var(--in), visibility 0s .24s; text-shadow: 0 0 2px var(--canvas), 0 0 4px var(--canvas), 0 0 4px var(--canvas), 0 0 8px var(--canvas), 0 0 12px var(--canvas); }
+.glabels > * { position: absolute; left: 0; top: 0; will-change: transform; opacity: 0; visibility: hidden; transition: opacity .24s var(--in), visibility 0s .24s; }
 .glabels > [data-on] { opacity: 1; visibility: visible; transition: opacity .32s var(--in); }
 .graph:not([data-state=whole]) .glabels { opacity: 0; visibility: hidden; }
-.glane { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 24px; color: var(--soft); white-space: nowrap; }
-.glane[data-bare] > span:last-child { opacity: 0; }
+.glane, .gtick, .gtag, .gflag > :is(b, span) { background: color-mix(in oklab, var(--canvas) 84%, transparent); border-radius: 7px; }
+.glane { display: flex; align-items: center; gap: 6px; padding: 1px 9px 1px 2px; border-radius: 99px; font-size: 12px; line-height: 24px; color: var(--soft); white-space: nowrap; }
+.glane[data-bare] { padding: 1px; background: none; }
+button.glane::before { content: ""; position: absolute; inset: -4px 0; }
+button.glane[data-on] { pointer-events: auto; }
+button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: var(--p4); }
+.glane[aria-pressed=true] { box-shadow: 0 0 0 1.5px var(--ink); }
+.glane[data-bare] > span:last-child { position: absolute; opacity: 0; }
 .glane :is(.av, .nv) { width: 22px; height: 22px; padding: 0; }
 .glane .nv { padding: 3px; }
 .glane > span:only-child { margin-left: 28px; }
-.gtick { padding: 6px 0 0 6px; border-left: 1px solid var(--p8); font: 450 12px/1.2 var(--mono); color: var(--soft); white-space: nowrap; }
-.gtag { max-width: 200px; font-size: 13px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.gtick { padding: 5px 6px 2px; border-left: 1px solid var(--p8); border-radius: 0 7px 7px 0; font: 450 12px/1.2 var(--mono); color: var(--soft); white-space: nowrap; }
+.gtag { max-width: 212px; padding: 1px 6px; font-size: 13px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .gtag[data-kind=item] { color: var(--soft); }
-.gflag { min-height: 44px; width: max-content; max-width: min(390px, 80cqw); padding: 0 10px 0 0; text-align: right; line-height: 1.25; }
-.gflag b { display: block; font: 600 15px/1.25 var(--display); letter-spacing: calc(-.01em * var(--tight)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gflag .will-t { font-size: 12px; }
+.gflag { min-height: 44px; width: max-content; max-width: min(330px, 74cqw); padding: 0 8px 0 0; text-align: right; line-height: 1.25; }
+.gflag > :is(b, span) { display: block; width: fit-content; margin-left: auto; padding: 1px 5px; }
+.gflag b { max-width: 100%; font: 600 15px/1.25 var(--display); letter-spacing: calc(-.01em * var(--tight)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gflag > span { font-size: 12px; }
 .gflag i { position: absolute; right: 0; top: 4px; width: 1px; height: var(--down, 0); background: linear-gradient(var(--lead, var(--p8)), color-mix(in oklab, var(--lead, var(--p8)) 25%, transparent)); }
 .gflag.will { --lead: var(--copper); }
 .gflag[data-on] { pointer-events: auto; }
 .gflag:hover b { color: var(--copper-t); }
 
-.ghead { position: absolute; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: 146px; pointer-events: none; opacity: 0; translate: 0 8px; transition: opacity .24s var(--in), translate .24s var(--in); }
+.ghead { position: absolute; z-index: 1; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: calc(96px + var(--legend, 32px)); pointer-events: none; opacity: 0; visibility: hidden; translate: 0 8px; transition: opacity .24s var(--in), translate .24s var(--in), visibility 0s .24s; }
 .graph:is(:not([data-near]), [data-bare])[data-state=whole] .ghead, .graph[data-far][data-state=whole] .legend { opacity: 1; visibility: visible; translate: 0; transition: opacity .6s var(--in), translate .6s var(--in); }
-.ghead h1 { max-width: 8ch; font-size: clamp(38px, 4.1cqw, 68px); line-height: .94; letter-spacing: calc(-.04em * var(--tight)); }
-.ghead h1:lang(zh) { line-height: 1.12; word-break: keep-all; }
-.ghead p { margin-top: 14px; max-width: 34ch; min-height: 3lh; text-shadow: 0 0 3px var(--canvas), 0 0 6px var(--canvas), 0 0 9px var(--canvas), 0 0 12px var(--canvas); }
+.ghead::before { content: ""; position: absolute; z-index: -1; inset: -56px auto -30px calc(var(--west) * -1 - 30px); width: calc(var(--west) + 470px); background: radial-gradient(closest-side, color-mix(in oklab, var(--canvas) 94%, transparent) 62%, transparent); }
+.ghead h1 { width: fit-content; font-size: clamp(32px, 3.1cqw, 48px); line-height: 1; letter-spacing: calc(-.035em * var(--tight)); }
+.ghead h1:lang(zh) { line-height: 1.15; word-break: keep-all; }
+.ghead > p { margin-top: 10px; max-width: 40ch; color: var(--soft); font-size: 14px; line-height: 1.5; }
+.ggoing { width: min(372px, 100%); margin: 14px 0 0 -10px; pointer-events: none; }
+.graph:is(:not([data-near]), [data-bare])[data-state=whole] .ggoing > * { pointer-events: auto; }
+.ggoing button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 0 10px; border-radius: 10px; transition: background-color .1s var(--in); }
+.ggoing button:hover, .ggoing button[data-lit] { background: var(--p4); }
+.ggoing i { flex: none; width: 10px; height: 10px; border-radius: 99px; border: 2px solid var(--indigo); transition: background-color .16s var(--in); }
+.ggoing [data-will] i { border-color: var(--copper); background: var(--copper); }
+.ggoing [data-lit] i { background: var(--indigo); }
+.ggoing b { flex: 1; min-width: 0; font: 600 15px/1.35 var(--display); letter-spacing: calc(-.01em * var(--tight)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ggoing button > span { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ggoing > a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 10px; border-radius: 10px; }
+.ggoing > a:hover { color: var(--ink); background: var(--p4); }
+.ggoing .tacked { padding: 0 10px; } .ggoing .tacked[data-like=line] > div { height: 38px; }
 .gkinds { display: flex; flex-wrap: wrap; gap: 0 2px; margin: 12px 0 0 -8px; font-size: 13px; }
 .gkinds > :is(button, span) { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border-radius: 99px; }
-.legend { position: absolute; z-index: 1; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: 74px; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .24s var(--in), visibility 0s .24s; }
+.legend { position: absolute; z-index: 1; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: 82px; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .24s var(--in), visibility 0s .24s; }
 .graph[data-far][data-state=whole] .legend > button { pointer-events: auto; }
 .gkinds > button:hover, .gkinds > button[aria-pressed=true] { background: var(--p4); }
 
 .gtop { position: absolute; z-index: 4; left: calc(var(--west) + 26px); right: calc(var(--east) + 16px); top: calc(16px + var(--off)); display: flex; gap: 8px; pointer-events: none; transition: opacity .16s var(--in); }
-.gtop > * { pointer-events: auto; }
+.gtop > * { pointer-events: auto; white-space: nowrap; }
 .gtop .sp { flex: 1; pointer-events: none; }
+.gzoom { display: flex; gap: 4px; }
+.gtop > :not(.sp), .gzoom > * { flex: none; }
+.graph[data-snug] :is(.gzoom, .glistb .word) { display: none; }
+.gonly { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; height: 40px; pointer-events: auto; padding: 0 2px 0 8px; border-radius: 99px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font-weight: 500; }
+.gonly > span:not(.av) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gonly :is(.av, .nv) { flex: none; width: 24px; height: 24px; } .gonly .nv { padding: 3px; }
+.gonly .ib { flex: none; width: 36px; height: 36px; }
 .frame.solo .gtop { right: 124px; }
 .graph:not([data-state=whole]) .gtop { opacity: 0; visibility: hidden; }
 .gtime { position: absolute; z-index: 3; left: calc(var(--west) + 10px); right: calc(var(--east) + 10px); bottom: 10px; height: 56px; padding: 0 20px 0 6px; border-radius: 99px; display: flex; align-items: center; gap: 8px; transition: opacity .16s var(--in); }
 .gtime:not(:has(> button)) { padding-left: 20px; }
 .gtime > div { position: relative; flex: 1; min-width: 0; }
-.gtime svg:not(.i) { position: absolute; left: 10px; right: 10px; top: -6px; width: calc(100% - 20px); height: 22px; fill: none; stroke: var(--p8); overflow: visible; }
-.gtime path { vector-effect: non-scaling-stroke; }
+.gtime svg:not(.i) { position: absolute; left: 10px; bottom: calc(50% + 1px); width: calc(100% - 20px); height: 17px; fill: var(--p8); }
+.gtime input { position: relative; z-index: 1; }
+.gmonths { position: absolute; left: 10px; right: 10px; top: calc(50% + 6px); height: 14px; pointer-events: none; }
+.gmonths span { position: absolute; padding-left: 4px; border-left: 1px solid var(--p7); font: 450 10.5px/12px var(--mono); color: var(--soft); white-space: nowrap; }
 .gtime .mono { min-width: 64px; text-align: right; }
 .gpast { position: absolute; right: 20px; bottom: calc(100% + 8px); padding: 4px 12px; border-radius: 99px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); color: var(--soft); animation: near .24s var(--in); }
 .gwd { animation: near .32s var(--in); }
@@ -1842,12 +1907,15 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 /* What the list ends with can be scrolled clear of it. */
 .graph:is([data-listed], [data-gone])[data-state=whole]:has(.gnote > p) .glist { padding-bottom: 190px; }
 
-.ghover { position: absolute; left: 0; top: 0; z-index: 2; width: max-content; max-width: 280px; padding: 0 0 0 22px; translate: 0 -50%; pointer-events: none; text-shadow: 0 0 4px var(--canvas), 0 0 8px var(--canvas), 0 0 14px var(--canvas), 0 0 14px var(--canvas); animation: near .16s var(--in); }
-.ghover[data-flip] { translate: -100% -50%; padding: 0 22px 0 0; text-align: right; }
-.ghover p { font: 550 19px/1.25 var(--display); letter-spacing: calc(-.015em * var(--tight)); }
+.ghover { position: absolute; left: 0; top: 0; z-index: 2; width: max-content; min-width: 200px; max-width: min(320px, 82cqw); display: grid; gap: 6px; padding: 12px 14px; border-radius: 16px; background: var(--raised); box-shadow: var(--shadow), 0 0 0 1px var(--p6); pointer-events: none; animation: near .16s var(--in); }
+.ghwhat { display: flex; align-items: center; gap: 7px; font-size: 13px; line-height: 22px; color: var(--soft); }
+.ghwhat > span:nth-child(2) { flex: 1; } .ghwhat .av { width: 22px; height: 22px; font-size: 10px; }
+.ghover .gm .hole { fill: var(--raised); }
+.ghover p.ghwords { font: 600 17px/1.3 var(--display); letter-spacing: calc(-.01em * var(--tight)); }
+.ghsays { font-size: 13px; line-height: 1.5; }
+.ghties { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--p6); font-size: 13px; line-height: 1.5; }
 /* A message may be pages long: only where it is read is all of it. */
-:is(.gto > span:not(.small), .glist .li div > span, .ghover p) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
-.ghover p { -webkit-line-clamp: 5; }
+:is(.gto > span:not(.small), .glist .li div > span, .gsays, .ghwords, .ghsays) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 @keyframes near { from { opacity: 0; } }
 
 /* one row, with its threads led to the words of what it rests on and what came of it; all of them run in one gutter, so none crosses a word */
@@ -1875,6 +1943,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 /* What it comes from is read from the left like any words, and its threads leave at the right. */
 .graph .gread > .gside h3 { text-align: left; padding: 0; }
 .gside .seer { padding-right: 20px; }
+/* The row in the middle says the room, and here there is no width for it. */
+.gside .in-room > span { display: none; }
 .graph .gread > .gside .seer p, .graph[data-slim] .gread > .gside .seer p { text-align: left; padding: 0; }
 .gread > .gside .piece .gpin { right: -20px; top: 18px; }
 .gside button.bub { transition: background-color .1s var(--in); }
@@ -1904,7 +1974,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .graph[data-slim] .gmid .gside :is(h3, .gto, p) { padding-left: 46px; }
 .graph[data-slim] .gself { padding-left: 46px; order: 1; }
 .graph[data-slim] .gself > .gpin { left: 14px; }
-.graph[data-slim] .gself .piece .gpin { left: -70px; }
+.graph[data-slim] .gread > .gside :is(.seen, .seen-all, .seen-all ~ p) { margin-left: 46px; padding: 0; }
+.graph[data-slim] :is(.gself, .gread > .gside) .piece .gpin { left: -70px; }
 .graph[data-slim] .gmore { margin-left: 46px; }
 .graph[data-slim] .gtop .word { display: none; }
 
@@ -1915,10 +1986,21 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .glist .chip { min-height: 32px; padding: 2px 12px 2px 8px; font-size: 13px; }
 .glist .search { margin-top: 12px; }
 .glist .li { text-align: left; align-items: flex-start; padding-block: 10px; }
+.glist .li div > span { font-weight: 500; line-height: 1.45; }
+.graph :is(.glist .li div, .gto) > .gsays { -webkit-line-clamp: 2; margin-top: 2px; font-size: 13px; line-height: 1.5; }
+.glist h3 { margin: 18px 0 2px; font: 600 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
+.glist .li .av { width: 22px; height: 22px; font-size: 10px; }
+.facepick { display: flex; gap: 2px; margin: 8px -6px 4px; overflow-x: auto; scrollbar-width: none; }
+.facepick button { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 99px; }
+.facepick button:hover { background: var(--p4); }
+.facepick button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
+.facepick:has([aria-pressed=true]) button:not([aria-pressed=true]) .av { opacity: .45; }
+.facepick .av { width: 28px; height: 28px; }
+.onlyone { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0 4px; font-weight: 500; }
 .glist .gm { margin-top: 2px; }
 .graph:not([data-state=whole]) .glist { visibility: hidden; }
 .graph[data-listed] :is(.gtop, .gtime, .legend) { left: calc(var(--west) + 366px); }
-.graph[data-listed] :is(.ghead, .gtop .word) { display: none; }
+.graph[data-listed] :is(.ghead, .gtop .word, .gtop .long, .gzoom) { display: none; }
 .graph[data-gone] .legend, .graph[data-gone]:not([data-bare]) .ghead { display: none; }
 .graph[data-gone] .glist { width: auto; right: calc(var(--east) + 10px); padding-inline: clamp(16px, 4cqw, 48px); }
 /* Beside the list and the conversation there may be no room for the buttons: they wait until the list is closed, and a note stands on the list. */
@@ -1929,9 +2011,11 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 /* on a phone the words come first, then the picture under them, and what moves it is above the bar */
 @container (max-width: 759px) {
   .ghead { left: 16px; right: 16px; top: calc(68px + var(--off)); bottom: auto; }
-  .ghead h1 { max-width: none; font-size: 34px; }
-  .ghead p { margin-top: 8px; max-width: 42ch; font-size: 14px; line-height: 1.5; }
-  .legend { left: 0; right: 0; bottom: calc(138px + env(safe-area-inset-bottom)); margin: 0; padding: 0 12px; white-space: nowrap; }
+  .ghead h1 { font-size: 32px; }
+  .ghead > p { margin-top: 8px; max-width: 42ch; }
+  .graph .ghead:not(:has(.gcoming)) .ggoing { display: none; }
+  .legend { left: 0; right: 0; bottom: calc(136px + env(safe-area-inset-bottom)); margin: 0; padding: 0 12px; white-space: nowrap; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; mask: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  .gzoom { display: none; }
   .gtop, .frame.solo .gtop { left: 12px; right: 12px; top: calc(12px + var(--off)); }
   .gtime { left: 10px; right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); height: 52px; }
   .gflag b { font-size: 14px; }
@@ -2187,6 +2271,9 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .pattern .cloth-under { fill: var(--surface); stroke: var(--p6); stroke-width: 1.5; stroke-linejoin: round; }
 .pattern .stitches { stroke: var(--p7); stroke-width: 3; } .pattern .lit { stroke: var(--indigo); stroke-width: 4.5; }
 .pattern .rising { stroke: var(--indigo); stroke-width: 1.8; opacity: .7; animation: spun .7s .2s var(--in) backwards; } .pattern .rising.upper { animation-delay: .6s; }
+.pattern[data-waits] > div { opacity: .55; }
+.pattern[data-waits] .lit { animation: breathes 1.8s ease-in-out infinite alternate; }
+@keyframes breathes { from { opacity: .25; } }
 .pattern .spun { stroke: var(--copper); stroke-width: 2.6; animation: spun .8s 1s var(--in) backwards; }
 /* Beside the conversation there is room only over the title. */
 @container (min-width: 760px) and (max-width: 1500px) { .frame:not(.solo, .over) .pattern { left: calc(var(--west) + 26px); bottom: 380px; place-items: center; } }

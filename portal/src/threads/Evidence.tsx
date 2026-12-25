@@ -1,15 +1,12 @@
 // Where something comes from, to be read as it was seen: what somebody said, what they sent, and what Nora made of it.
-import { useQuery } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import type { Schemas } from "../api/client";
-import { q } from "../api/queries";
-import { Brand } from "../gate/Brand";
 import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
-import { useRoomName } from "../shell/rooms";
 import { age, calendarDay, clock, hourMinute } from "../time";
 import type { Noted } from "./called";
+import { Lit, Where } from "./Facts";
 import { Linked } from "./Linked";
 import { Note } from "./Note";
 import { Sent, type SentWith } from "./sent";
@@ -76,19 +73,14 @@ function Group({ group, talked, open }: { group: Seen[]; talked: boolean; open: 
   );
 }
 
-function Where({ room }: { room: Schemas["RoomRef"] }) {
-  const roomName = useRoomName();
-  const platform = useQuery(q.rooms).data?.payload?.items.find((r) => r.id === room.id)?.platform;
-  return <span className="in-room" title={roomName(room)}>{platform && <Brand of={platform} />}<span>{roomName(room)}</span></span>;
-}
-
 function Piece({ seen: s, open }: { seen: Seen; open: ((id: string) => void) | undefined }) {
   const words = s.as === "said" ? s.text && <Linked text={s.text} plain={!!open} /> : <span className={s.gone ? "gone" : undefined}>{s.text}</span>;
   const things = !!s.sent?.length && <Sent things={s.sent} />;
   const below = s.as === "told" && (s.below ?? (s.at && (s.guess ? age(s.at) : clock(s.at))));
   const tags = (s.guess || s.disputed) && <>{s.guess && <span className="tag">{t("tag.guess")}</span>}{s.disputed && <span className="tag">{t("tag.disputed")}</span>}</>;
+  const { id: lit, light } = use(Lit);
   return (
-    <div className="piece">
+    <div className="piece" data-lit={lit === s.id || undefined} onPointerEnter={() => light(s.id)} onPointerLeave={() => light(null)}>
       {open && <i className="gpin" data-pin={s.id} />}
       {open ? <button className="bub" data-sent={!words || undefined} onClick={() => open(s.id)}>{words && <span className="cutoff">{words}</span>}{things}</button>
         : s.as === "told" ? <p className="bub">{words}</p> : <Long things={things}>{words}</Long>}

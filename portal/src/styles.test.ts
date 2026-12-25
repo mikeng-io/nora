@@ -54,5 +54,5 @@ test("a name that a component gives has a rule, so that one which goes with a pa
   const given = [...new Set([...code.matchAll(/className="([^"]+)"/g)].flatMap((m) => m[1]!.split(" ")))];
   expect(given.length).toBeGreaterThan(300);
   // These two are only names.
-  expect(given.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(css)).sort()).toEqual(["glistb", "settings"]);
+  expect(given.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(css)).sort()).toEqual(["settings"]);
 });
