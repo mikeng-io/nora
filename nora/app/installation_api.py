@@ -91,6 +91,7 @@ def installations_route(
 
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="installations", stable_name="installations",
+        summary="Tell what this installation of Nora offers and allows.",
         item_type=InstallationItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         description="What this installation of Nora offers and allows: one item, the same for "
         "everyone signed in.",

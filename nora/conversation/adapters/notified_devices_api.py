@@ -148,6 +148,7 @@ def notified_devices_route(
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="notified-devices",
         stable_name="notified_devices", item_type=NotifiedDeviceItem, callers=_PERSON,
+        summary="List the caller's devices that are told when Nora wrote.",
         list_handler=_list_devices, item_handler=_get_device)
 
 

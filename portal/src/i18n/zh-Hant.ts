@@ -118,6 +118,7 @@ export const hant: Catalogue = {
   "read.devices": "你的裝置",
   "read.rings": "哪些裝置會收到通知",
   "read.health": "Nora 的運作狀況",
+  "read.contract": "Nora 的 API 說明",
   "read.past": "以往的記錄",
 
   "threads.title": "事情",
@@ -1269,6 +1270,11 @@ export const hant: Catalogue = {
   "settings.leave": "登出",
   "settings.leaveNote": "在「你」那一頁，連同你已登入的所有裝置。",
   "settings.toYou": "前往「你」",
+  "settings.apiNote": "其他程式可以向 Nora 要甚麼，以及怎樣要。",
+  "settings.toApi": "打開",
+
+  "api.title": "Nora 的 API",
+  "api.lede": "這個網站讀取和做的一切都經過它，其他程式也可以用。你可以在這裏以自己的身分試用讀取；更改只有說明。說明是英文。",
 
   "sample.title": "示範資料",
   "sample.lede": "這些人和地方都是虛構的。用下面的開關，看看每個畫面會怎樣。",

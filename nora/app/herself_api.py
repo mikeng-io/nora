@@ -286,6 +286,7 @@ def system_tools_route(
 
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="tools", stable_name="tools",
+        summary="List the tools this installation has switched on.",
         item_type=SystemTool, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         description="Every tool this installation's settings switch on, whole and in one page. "
         "Whether a tool has the key it needs is never said, so a listed one may still not work "
@@ -327,6 +328,7 @@ def system_skills_route(
 
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="skills", stable_name="skills",
+        summary="List the skills written for Nora and those she learned in a unit.",
         item_type=SystemSkill, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         query_type=SkillsQuery,
         description="The skills written for her, and with `unit` those she learned there and this "

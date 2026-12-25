@@ -221,6 +221,8 @@ def proofs_route(
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="proofs", stable_name="proofs",
+        summary="List the passkeys and second factors the caller has set up.",
+        item_name="passkey or second factor",
         item_type=ProofItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, item_handler=_get,
     )
@@ -290,12 +292,17 @@ def proof_steps(
             secret=made.secret, qr=made.qr))
 
     return (
-        SignInStep(SignInStepName.WAYS, SignInWaysRequest, SignInWaysResponse, 200, _ways),
-        SignInStep(SignInStepName.PASSKEY, PasskeyRequest, PasskeyResponse, 200, _passkey),
+        SignInStep(SignInStepName.WAYS, SignInWaysRequest, SignInWaysResponse, 200, _ways,
+                   summary="Tell which ways to sign in this Nora offers now."),
+        SignInStep(SignInStepName.PASSKEY, PasskeyRequest, PasskeyResponse, 200, _passkey,
+                   summary="Begin a sign-in with a passkey."),
         SignInStep(SignInStepName.PASSKEY_SESSION, PasskeySessionRequest, SignInSessionResponse,
-                   200, _passkey_session, sets_session_cookie=True),
+                   200, _passkey_session, sets_session_cookie=True,
+                   summary="Open a session with the passkey that was shown."),
         SignInStep(SignInStepName.PROOF, ProofRequest, ProofResponse, 200, _proof,
-                   needs_session=True),
+                   needs_session=True,
+                   summary="Prove again who is signed in, for what needs fresh proof."),
         SignInStep(SignInStepName.NEW_PROOF, NewProofRequest, NewProofResponse, 200, _new_proof,
-                   needs_session=True),
+                   needs_session=True,
+                   summary="Begin to set up a passkey or a second factor."),
     )

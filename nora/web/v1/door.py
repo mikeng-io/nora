@@ -241,7 +241,8 @@ def build_door(
     sign_in_paths = frozenset(s.path for s in declared_steps if not s.needs_session)
     contract_doc = build_contract_document(declared_routes, sign_in_steps=declared_steps,
                                            operations=declared_operations, blobs=blobs,
-                                           changes=changes, reports=reports)
+                                           changes=changes, reports=reports,
+                                           session_cookie=session_cookie)
 
     auth_middleware = _make_auth_middleware(
         declared_routes=declared_routes,

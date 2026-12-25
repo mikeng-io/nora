@@ -114,6 +114,7 @@ def _declared(
             response_type=SignInCodeResponse,
             success_status=202,
             handler=request_code,
+            summary="Have Nora send a sign-in code to an account on a chat platform.",
         ),
         SignInStep(
             step=SignInStepName.SESSION,
@@ -121,6 +122,7 @@ def _declared(
             response_type=SignInSessionResponse,
             success_status=200,
             handler=redeem_session,
+            summary="Open a session with a sign-in code that Nora sent.",
             sets_session_cookie=True,
         ),
     )

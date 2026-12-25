@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { Braces, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
 import { Switch } from "glisse";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -55,6 +55,10 @@ export function SettingsPage() {
           />
           <Row mark={<LogOut className="i" aria-hidden="true" />} name={t("settings.leave")} line={t("settings.leaveNote")}>
             <Link to="/you" search={{ view: "control" }} className="b sm">{t("settings.toYou")}</Link>
+          </Row>
+          {/* Its reader is large, so it is not asked for before somebody goes there. */}
+          <Row mark={<Braces className="i" aria-hidden="true" />} name={t("api.title")} line={t("settings.apiNote")}>
+            <Link to="/api" preload={false} className="b sm">{t("settings.toApi")}</Link>
           </Row>
         </Pane>
         {sampled && <SampleControls />}
