@@ -9,6 +9,7 @@ from nora.agent.dreamer import TOOL_RESULT_CAPS
 from nora.agent.mcp import McpMount, build_mcp_tools
 from nora.agent.registry import ToolRegistry
 from nora.agent.subagent_desk import SubagentDesk
+from nora.app.composition_asked_about import map_reads
 from nora.app.composition_helpers import _note_unit_of, _reasoning_effort
 from nora.app.composition_media import _describe_max_bytes, _describe_models, _describe_providers
 from nora.app.composition_readers import external_files_source, google_credentials
@@ -113,7 +114,7 @@ def build_registry(
     engagement_graph_retrieval: Any, intention_admission: Any,
     steam_client: Any, subagent_desk: Any, version_manifest: Any,
     video_desk: Any, vision_client: Any, voice_presence: Any,
-    social_actions: Any = None,
+    social_actions: Any = None, managed: Any = None,
 ) -> RegistryWiring:
     return RegistryWiring(
         tool_registry=_build_tool_registry(
@@ -145,6 +146,7 @@ def build_registry(
         steam_client=steam_client, subagent_desk=subagent_desk,
         version_manifest=version_manifest,
         video_desk=video_desk, vision_client=vision_client, voice_presence=voice_presence,
+        managed=managed,
         )
     )
 
@@ -167,7 +169,7 @@ def _build_tool_registry(
     document_service: Any, lineage: Any, blobs: Any,
     social_client: Any,
     computer_exports: Any, mobility: Any, computer_events: Any, room_management: Any = None,
-    social_actions: Any = None,
+    social_actions: Any = None, managed: Any = None,
 ) -> Any:
     """The native tool surface's collaborator registry."""
     import nora.memory as memory_area
@@ -249,6 +251,9 @@ def _build_tool_registry(
             mobility=mobility, presence_circles=presence_circles,
             presence_reader=presence_reader, presence_store=presence_store,
         ),
+        map_reads=map_reads(
+            cfg=cfg, metrics=metrics, engine=engine, access=lineage._access, managed=managed,
+            policy=allowlist),
         clock=clock, unit_for=_note_unit_of(allowlist),
         **_lookup_tool_args(
             cfg=cfg, fetch_client=fetch_client, giphy_client=giphy_client,

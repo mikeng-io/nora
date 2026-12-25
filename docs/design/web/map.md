@@ -98,10 +98,12 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   [itself a change](../api/conventions.md#live-changes), and it clears before the next read.
 - Being together is shown only among people the viewer may see. That someone else was
   there is not said.
-- A coordinate reaches only a signed-in viewer's own client, through the
+- A coordinate reaches a signed-in viewer's own client, through the
   [map read](../location/README.md#the-map-read): the current position, the point
-  of a stay, the line of a trip and the point of a saved place. The portal keeps it only while the page is open. Nora's words and her context
-  still name places and never carry one.
+  of a stay, the line of a trip and the point of a saved place. The portal keeps it only while
+  the page is open. Beside that, Nora is given the point of a spot without a name when the viewer
+  asks her in [their own web chat](../location/README.md#position-reads), to look its street up.
+  Her words name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
   What was read of it stays on the device, so that it is there at once the next time, and goes when
