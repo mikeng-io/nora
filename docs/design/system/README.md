@@ -146,7 +146,7 @@ everything once access is kept in them. The rest are **optional parts**.
 | the web reader | pages are read through the configured search provider, or not at all |
 | the embedder | search is by words, not by meaning |
 | the face recogniser | she names nobody in pictures |
-| the social writer | she likes nothing on a social network |
+| the social writer | she likes nothing on a social network and answers no public mention |
 | analytics | patterns over what happened are not counted |
 
 An optional part that is installed and down is different from one left out: its reads are

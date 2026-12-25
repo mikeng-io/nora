@@ -145,6 +145,11 @@ A read ends in one of three outcomes:
   actor it was recorded for.
 - The operation, what it changed and who asked are recorded together, by the area that
   owns the kind. There is no second record of it in front.
+- **A process without a database writes the identity down before the effect begins**, where a
+  restart does not lose it, for as long as the operation could still be sent. One begun without an
+  end is *uncertain*. Where the effect ends with the process, as a sound does, the operation names
+  instead the run it was made for. One made for an earlier run has no effect now and is *uncertain*,
+  because that run may have done it. A process that can do neither does not offer the kind.
 - **One identity, one owner.** A contract may gather kinds of
   [several owners](contracts.md#who-owns-what). Each keeps the records of its own kinds,
   and the door finds the owner that holds an identity by asking each of them. A
@@ -243,4 +248,9 @@ People talking with Nora come first, so a page never makes her slower to answer.
 The major version changes only when a caller would break; the old one is served beside
 the new until its last caller has moved. Additions are made within a version, and a
 caller ignores what it does not know. The contract document is generated from the types
-Nora serves, never written by hand.
+a process serves, never written by hand.
+
+- It is an OpenAPI document that any common tool can read: each route says in a sentence what
+  it is for and how its caller signs in. The public part names the portal's address alone.
+- The portal shows that part as a page to whoever is signed in. The page loads nothing from
+  elsewhere, and trying a route there is a request like any other, with that person's rights.
