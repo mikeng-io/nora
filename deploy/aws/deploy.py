@@ -454,11 +454,12 @@ class Installation:
 
     def said(self, log: str, since: int) -> list[str]:
         """Why a function did not start: the lines start.py and Nora end with, each once."""
-        pages = self.aws["logs"].get_paginator("filter_log_events").paginate(
-            logGroupName=log, startTime=since,
-            filterPattern='?"not started:" ?"files could not be written:"')
+        ask = self.aws["logs"].get_paginator("filter_log_events").paginate
         found = {}
-        for line in (event["message"].strip() for page in pages for event in page["events"]):
+        for line in (event["message"].strip()
+                     for phrase in ('"not started:"', '"files could not be written:"')
+                     for page in ask(logGroupName=log, startTime=since, filterPattern=phrase)
+                     for event in page["events"]):
             with suppress(ValueError, TypeError, KeyError):  # start.py writes plain words
                 line = json.loads(line)["message"]
             found[line] = None
@@ -510,9 +511,12 @@ Nora is up. The web app: {page}
 Left for you, once; deploy/aws/README.md says how:
 - Telegram's Allowed URL: {page.rstrip('/')}/self-service/methods/oidc/callback
 - Telegram's webhook: {outputs['TelegramAddress']}
-- The first admin, with these addresses:
-  --region {self.region} --kratos-admin-url {sign_in['kratos_admin_url']} \
---keto-read-url {sign_in['keto_read_url']} --keto-write-url {sign_in['keto_write_url']}""")
+- The first admin and their first passkey, with these values:
+  --region {self.region}
+  --kratos-admin-url {sign_in['kratos_admin_url']}
+  --kratos-public-url {sign_in['kratos_public_url']}
+  --keto-read-url {sign_in['keto_read_url']}
+  --keto-write-url {sign_in['keto_write_url']}""")
 
     # --- Down.
 

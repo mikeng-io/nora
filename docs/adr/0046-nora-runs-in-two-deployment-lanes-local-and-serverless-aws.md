@@ -13,7 +13,7 @@ owns: []
   tasks, the first version's extent, models from any provider, and CDK
   in place of Terraform; amended 2026-12-24: Nora keeps no limit on what an installation costs, and one queue
   takes every kind of wake; amended 2026-12-25: what answers a message begins from a snapshot; amended
-  2026-12-26: the public door too)
+  2026-12-26: the public door too, and two modes, brought up and down by one command)
 - **Date:** 2026-12-21
 - **Extends:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md),
   [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)
@@ -86,6 +86,12 @@ scales on demand.
      HTTP API with a private link, which lets only calls signed by the right AWS role through. The
      tasks have no port open to the internet. Only the functions that need Kratos's admin or Keto's
      write routes may call them. The bridge task has a database role that sees only its own tables.
+   - **An installation is `live` or `test`, chosen when it is made** (operator, 2026-12-26). A test runs
+     the sign-in task on Fargate Spot, which AWS may take back, and taking it down leaves nothing
+     behind. All else is the same, because what is tested must be what is shipped. The mode never
+     changes: ECS cannot put a service that was made on Spot back on the plain launch type, and
+     taking down a `live` one must never delete her files or the key that opens them unasked.
+     One command brings either up or down, over the same one template.
 5. **Direct per-room intake, one SQS FIFO queue for every kind of work, and event-driven waking.**
    - Because each platform bridge in Fargate Task #1 already drains its per-room durable journal in
      order, it posts normalized events sequentially per room to **`intake`** on the private door

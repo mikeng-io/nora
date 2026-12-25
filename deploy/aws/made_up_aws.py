@@ -300,9 +300,8 @@ class Account:
 
     def filter_log_events(self, logGroupName, startTime, filterPattern):
         assert startTime == int(NOW.timestamp() * 1000)
-        wanted = re.findall(r'\?"([^"]+)"', filterPattern)
         return {"events": [{"message": line} for line in self.lines
-                           if "FunctionLog" in logGroupName and any(w in line for w in wanted)]}
+                           if "FunctionLog" in logGroupName and filterPattern.strip('"') in line]}
 
     def delete_log_group(self, logGroupName):
         del self.logs[logGroupName]

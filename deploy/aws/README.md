@@ -1,9 +1,16 @@
 # Nora on AWS
 
-For whoever runs Nora in AWS. A small
-[CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) app, `app.py`, writes one CloudFormation
-template. It asks for the address of a PostgreSQL, of Nora's image and of her four files. Its stack
-makes:
+For whoever runs Nora in AWS. Three commands, typed in the root of this repository, do it:
+
+| | |
+|---|---|
+| `make aws-up` | makes the installation, or brings it up to date |
+| `make aws-status` | says what is there |
+| `make aws-down` | takes it away |
+
+[Deploy](#deploy) says what they need. A small
+[CDK](https://docs.aws.amazon.com/cdk/v2/guide/home.html) app, `app.py`, writes the one CloudFormation
+template they use. Its stack makes:
 
 - **a private S3 bucket**, set up as [Files in Amazon S3](../../docs/operations/configuration.md#files-in-amazon-s3)
   asks, which also explains why. AWS chooses its name.
@@ -54,6 +61,11 @@ At list price, a month of 730 hours, with nobody signing in:
 | the hourly look for lost work, at about 10 seconds each | $0.17 | $0.17 |
 | [three snapshots](https://aws.amazon.com/lambda/pricing/), by the memory of their functions | about $16 | about $16 |
 | **together** | **about $31** | **about $29** |
+| [Fargate Spot](https://aws.amazon.com/fargate/pricing/) in place of Fargate, with `MODE=test` | about $3 | about $2 |
+| **together, with `MODE=test`** | **about $25** | **about $24** |
+
+A test that is up for one day costs less than $1, and what is asked of the model. AWS changes the price of
+Spot now and then.
 
 The registry keeps up to five images, and the three older ones add at most $0.16. The
 [functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
@@ -77,43 +89,24 @@ look wakes one that sleeps.
 
 ## Deploy
 
-You need a PostgreSQL that answers over TLS with a certificate from a public authority,
-in or near the Region your machine is in, and its address with a role that may make roles and
-databases, and that owns the database in the address. On
-[Neon](https://neon.com/docs/connect/connect-from-any-app) that is the project's own role and
-database, not the one named `postgres`; copy the address with *Connection pooling* off:
+You need:
 
-```
-postgresql://ROLE:PASSWORD@HOST/DATABASE
-```
+- **a PostgreSQL** that answers over TLS with a certificate from a public authority,
+  in or near the Region your machine is in, and its address with a role that may make roles and
+  databases, and that owns the database in the address. On
+  [Neon](https://neon.com/docs/connect/connect-from-any-app) that is the project's own role and
+  database, not the one named `postgres`; copy the address with *Connection pooling* off:
+  `postgresql://ROLE:PASSWORD@HOST/DATABASE`. One PostgreSQL server holds one installation: a second one
+  would take over the sign-in databases of the first.
+- **a sign-in to AWS on your machine**, as the
+  [AWS command line](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-configure.html) and every other
+  tool of AWS finds it. In practice it has to be an administrator's, because the stack makes roles and gives
+  them rights.
+- **[uv](https://docs.astral.sh/uv/), Docker and Node.js 22 or later.**
 
-One PostgreSQL server holds one installation: a second one would take over the sign-in databases of
-the first.
-
-You also need Docker, [uv](https://docs.astral.sh/uv/), Node.js 22 or later, which writing the
-template uses, and the [AWS command line](https://docs.aws.amazon.com/cli/), signed in.
-
-**1. Nora's image.** A function takes its image only from your own account's registry, in the
-stack's Region, and only for one kind of processor, here ARM. In the root of this repository, with a
-new `TAG` for each image:
-
-```bash
-REGISTRY=ACCOUNT.dkr.ecr.REGION.amazonaws.com
-aws ecr create-repository --repository-name nora   # once, and the rule below too
-aws ecr put-lifecycle-policy --repository-name nora --lifecycle-policy-text '{"rules": [
-  {"rulePriority": 1, "action": {"type": "expire"}, "selection": {
-    "tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 5}}]}'
-aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
-docker build --platform linux/arm64 --network=host -t nora .
-docker build --platform linux/arm64 --network=host -t nora-portal -f deploy/portal/Dockerfile .
-docker build --platform linux/arm64 --provenance=false -t "$REGISTRY/nora:TAG" deploy/aws
-docker push "$REGISTRY/nora:TAG"
-```
-
-The rule keeps the last five images, so that an update that fails finds the one before it.
-
-**2. Nora's four files,** as [the guide](../../docs/operations/configuration.md) describes them, in one
-secret. It holds at most 64 KB, so the command leaves out empty lines and comments. `secret.toml` needs
+**1. Nora's four files,** as [the guide](../../docs/operations/configuration.md) describes them, in one
+folder outside this repository. `make aws-up` puts them into one secret on AWS, without empty lines and
+comments, because it holds at most 64 KB. `secret.toml` needs
 `MEDIA_ENCRYPTION_KEY`, from `openssl rand -base64 32`: without it no function starts. Keep that key: her files are encrypted with it, and nobody
 reads them without it. Leave out `endpoint` in `[media.rustfs]` and the two keys `kratos_admin_key_env`
 and `keto_key_env`. The database, the bucket, the queue, the sign-in service, `[obs.tracing]` and
@@ -186,43 +179,48 @@ with that limit. Nearly all that Ergo takes in is
 [read back at 3 cents a million tokens](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html).
 Nova checks what Ergo learned, because one model may not judge itself.
 
-In the folder with the files:
+**2. Bring her up.** In the root of this repository:
 
 ```bash
-python3 -c 'import json, sys; print(json.dumps({name: "".join(
-  line for line in open(name) if line.strip()[:1] not in ("", "#")) for name in sys.argv[1:]}))' \
-  config.toml identity.toml policy.toml secret.toml |
-  aws secretsmanager create-secret --name nora-files --secret-string file:///dev/stdin
+make aws-up FILES=../nora-files REGION=ap-southeast-1
 ```
 
-It prints the secret's `ARN` and its `VersionId`; the stack asks for both. To change the files later,
-end the command with
-`aws secretsmanager put-secret-value --secret-id nora-files --secret-string file:///dev/stdin`, and
-update the stack with the new `VersionId` as `FilesVersion`: a snapshot reads them only once.
+It asks for the database's address and does not show it. Where nobody can type, put it into the variable
+`DATABASE_ADDRESS`, and never on the line itself, which your shell keeps. It then
 
-**3. The stack.** In this folder, `uv run python app.py` writes the template, with no AWS account.
-Then deploy it in one of two ways:
+1. shows the account and the Region, and checks the files and the bot's token before it changes anything;
+2. makes a registry for her images, which keeps the last five, and builds and sends the image, unless the one
+   made of the same code is there;
+3. writes the files into the secret `nora-files`, if they changed;
+4. makes or updates the stack `Nora`. The first time takes many minutes;
+5. [hands over the people](../../docs/engineering/managed-identity-handoff.md) in `identity.toml` and `policy.toml`.
+   Here she knows them from the sign-in service, so what you change in those two files later does not change who
+   they are or what they may do;
+6. prints the address of the web app and what is left for you: steps 3 and 4.
 
-- **In the browser.** In the CloudFormation console choose *Create stack*, upload
-  `cdk.out/Nora.template.json`, name the stack `Nora`, paste the database's address, the image's
-  (`ImageUri`), the secret's ARN (`NoraFiles`) and its version (`FilesVersion`), and allow it to
-  create IAM resources.
-- **From the command line.** The address is not kept in your shell's history this way:
+**Type the same command again** after a change of the code, the files or the database's address, and after a
+failure. It does only what is missing or changed. It needs the address again only when that has changed.
 
-  ```bash
-  read -rs ADDRESS && aws cloudformation deploy --stack-name Nora --capabilities CAPABILITY_IAM \
-    --template-file cdk.out/Nora.template.json --parameter-overrides DatabaseAddress="$ADDRESS" \
-    ImageUri="$REGISTRY/nora:TAG" NoraFiles=ARN FilesVersion=VERSION_ID
-  ```
+| you may add | |
+|---|---|
+| `MODE=test` | for a trial: the sign-in service runs on [Fargate Spot](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html), and `make aws-down` leaves nothing |
+| `STACK=NoraTest` | another name, for a second installation beside the first, with a PostgreSQL server of its own |
+| `NORA_IMAGE=…` `PORTAL_IMAGE=…` | ready images for ARM of Nora and of her web app, in place of building them here, which is slow |
 
-  A later one keeps every value you leave out.
+**Two modes.** Without a word it is `live`. In `test` everything is the same but the machine under the sign-in
+service: AWS lends it for less and may take it back, with a warning of two minutes. The service then starts again
+when AWS has room. Until then nobody signs in, and she may not answer. The people and their rights are in your
+database and lose nothing. A stack stays in the mode it was made in, and one made without these commands is `live`.
 
-**4. The people.** Here she knows them from the sign-in service and not from `identity.toml`. Hand them
-over once, [as described there](../../docs/engineering/managed-identity-handoff.md), with `--region` and
-three of the addresses of `SignInToml`: `--kratos-admin-url`, `--keto-read-url` and `--keto-write-url`.
-Its `DATABASE_URL` is `postgresql+asyncpg://ROLE:PASSWORD@HOST/DATABASE?sslmode=verify-full`: put that in
-place of what Neon writes after the database's name, which it refuses. Until then she takes a message,
-answers nobody, and her log says `unmapped sender`.
+**When it fails,** it prints the first thing that went wrong, what her functions said, and the names of the logs.
+Correct it and type the same command again: a stack whose first try failed is deleted and made anew.
+
+- The usual reason for a failure at `Schema` is a wrong address of the database.
+- The sign-in service makes a database and a role for each of its two parts, fills them, and starts. If it cannot,
+  the reason is in the log group whose name starts with `Nora-SignInLog`.
+- Behind the web app's address, `/live` answers when the web API runs, and `/ready` once the database and
+  the sign-in service answer too. When she cannot start, the page still opens, and both answer with
+  `Runtime.ExitError`.
 
 A new AWS account may run only 10 functions at once, which also protects the database. An older one
 may run 1,000, and Neon's smallest database takes about 105 connections. Her work may run 20 times at
@@ -237,19 +235,7 @@ aws lambda put-function-concurrency --reserved-concurrent-executions 10 --functi
     --query StackResourceDetail.PhysicalResourceId --output text)"
 ```
 
-The task makes a database and a role for each service, fills them, and starts. If it cannot, it
-stops, and after a few tries the stack fails and is undone; the reason stays in the CloudWatch log
-group whose name starts with `Nora-SignInLog`. Delete a stack
-whose first try failed before you make it again: CloudFormation cannot update it.
-
-When the database's schema cannot be brought up to date, the stack fails at `Schema` and shows why. The
-usual reason is a wrong address of the database.
-What keeps a function from starting is in the log group whose name starts with `Nora-FunctionLog`.
-Behind `PublicDoorAddress`, `/live` answers when the web API runs, and `/ready` once the database and
-the sign-in service answer too. When she cannot start, the page still opens, and both answer with
-`Runtime.ExitError`.
-
-**5. The web app.** Open the output `PublicDoorAddress` in a browser. After a quiet time the page
+**3. The web app.** Open the address that `make aws-up` printed in a browser. After a quiet time the page
 is there in one to two seconds. What Nora answers follows an estimated 3 seconds later, because she is
 started for the first call of her API. Until she answers, the page that asks who somebody is and the
 sign-in page say that she may be waking up. A page that is loaded again, or used by several people at
@@ -261,24 +247,29 @@ steps with these differences:
 - Under **Allowed URLs** goes this address, without the slash at its end, and then
   `/self-service/methods/oidc/callback`. Until it is there, Telegram's page says `redirect_uri required`.
 - `sign_in_providers = ["telegram"]` goes into `[identity.managed]` of `config.toml`, and the two values into
-  `secret.toml`. Then write the files again as in step 2, and update the stack with the new `FilesVersion`.
-- Somebody gets in only when step 4 handed them over with their Telegram account.
+  `secret.toml`. Then type `make aws-up` again.
+- Somebody gets in only when they were handed over with their Telegram account.
 
 A sign-in code goes only by Signal or WhatsApp, which this stack does not run, and the web app takes no code
 that you make in the sign-in service yourself.
 
+**The first admin** is somebody you choose among the people handed over. Make them one
+[as described there](../../docs/engineering/managed-identity-handoff.md#bootstrap-the-first-admin), on your own
+machine, with the values that `make aws-up` printed last. That command and the next one want the database's
+address in another form, `postgresql+asyncpg://ROLE:PASSWORD@HOST/DATABASE?sslmode=verify-full`, in place of what
+Neon writes after the database's name. `read -rs DATABASE_URL && export DATABASE_URL` keeps it out of your
+shell's history.
+
 Whoever has just signed in can add a passkey for this address. Somebody who manages something, the first
 admin too, needs a [code](../../docs/operations/ory.md#passkeys-at-the-host) for their first one. **Not tried
-on a real stack yet:** make it on your own machine, in this repository, as you handed the people over: with
-a role that has `SignInAdminPolicy`, and the `DATABASE_URL` of step 4 (`read -rs DATABASE_URL && export
-DATABASE_URL` keeps it out of your shell's history).
+on a real stack yet:** make it in the same way.
 
 ```bash
 uv run nora --config FOLDER/config.toml passkeys code "Ash" --by "Ash" --region REGION \
   --kratos-admin-url URL --kratos-public-url URL
 ```
 
-`FOLDER` holds your four files, and the last three values are from `SignInToml`. `show` and `remove` take
+`FOLDER` holds your four files. `show` and `remove` take
 the same flags. If one says that it could not be finished or read, look first whether your role has
 that policy.
 
@@ -294,9 +285,9 @@ new `PublicDoorAddress`, the old address answers no more, and later updates keep
 
 `TelegramAddress`, to which Telegram sends the messages, stays as it was.
 
-**6. Telegram.** Give it the output `TelegramAddress` and the secret, with
+**4. Telegram.** Give it the address that `make aws-up` printed for the webhook, and the secret, with
 the command in step 5 of [Let Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her).
-The output is the whole `url`, `/telegram` included.
+It is the whole `url`, `/telegram` included.
 
 ## Hand her a message
 
@@ -363,10 +354,8 @@ The stack's other outputs say what is left to do:
    [On AWS](../../docs/operations/ory.md#on-aws) says what they do, and how and from where a new
    installation gets its first admin.
 
-When the database's address or its password changes, update the stack with the new address, and then
-choose *Force new deployment* on its service in the ECS console: a running task does not read it
-again. Her functions do not either. Write Nora's files once more, changed or not, and update the stack
-with their new `FilesVersion`, which starts every function anew.
+When the database's address or its password changes, type `make aws-up` with the new one in
+`DATABASE_ADDRESS`. It starts the sign-in service and every function anew, because none reads it again by itself.
 
 ## How it is kept closed
 
@@ -401,27 +390,35 @@ with their new `FilesVersion`, which starts every function anew.
 
 ## Take it away
 
-1. Put back what you had in `config.toml` for `[media.rustfs]` and `[identity.managed]`, or take it
-   out if you had nothing there, and restart Nora. She does not start without her bucket, and no longer reaches the files in it.
-2. Detach the policies from their roles.
-3. Delete the stack, in the console or with `aws cloudformation delete-stack --stack-name Nora`,
-   and then the secret `nora-files` and the registry `nora`, which it did not make.
+```bash
+make aws-down REGION=ap-southeast-1      # and STACK=… if you gave it a name
+```
 
-**The bucket and Nora's files stay,** still closed to the public, and still cost what they did. To
-delete them for good, empty and delete the bucket in the S3 console: its name starts with
-`nora-files`. A stack made again makes a new, empty bucket.
+It goes by the mode the stack was made in, whatever you type now.
 
-**The people and their rights stay too,** in your PostgreSQL, and a stack made again with the same
-address finds them. To delete them for good, run there `DROP DATABASE kratos; DROP DATABASE keto;`
-and then `DROP ROLE kratos; DROP ROLE keto;`.
+- **In `test`** it deletes the stack and all that AWS keeps without it: her files and their bucket, the images,
+  the secret with the four files, at once and for good, and the logs. `make aws-status` then finds nothing.
+- **In `live`** it deletes the stack alone, and prints the name of each thing that stays and still costs what it
+  did: her files, the secret with the key that opens them, the images, and the logs, which empty themselves
+  after 30 days. **To delete these too, for good, say so by the stack's name:** add `DELETE_DATA=Nora`. Look at
+  `make aws-status` first: a registry or a secret that you made yourself under one of these names is on that list.
 
-The two log groups stay as well, and empty themselves after 30 days.
+The bucket's name starts with `nora-files`. A stack made again makes a new, empty bucket, and the web app has
+another address. Reminders that wait on AWS go with the stack in both modes: the work itself is in your database.
+
+**It never touches your database.** What Nora remembers, the people and their rights stay there, and a stack made
+again with the same address finds them. To delete the people and their rights for good, run there
+`DROP DATABASE kratos; DROP DATABASE keto;` and then `DROP ROLE kratos; DROP ROLE keto;`.
+
+If a Nora on a machine of yours uses the stack, first put back what you had in `config.toml` for `[media.rustfs]`
+and `[identity.managed]`, or take it out if you had nothing there, restart her, and detach the policies from their
+roles. She does not start without her bucket, and no longer reaches the files in it.
 
 ## Check a change
 
 ```bash
-uv run pytest               # writes the template and reads it, with no AWS account
+uv run pytest               # the template, and the three commands on a made-up account, with nothing of AWS
 uv run pytest test_run.py   # runs its task and functions in Docker, against a PostgreSQL with TLS
 ```
 
-CI runs only the first.
+CI runs only the first. `uv run python app.py` writes the template alone, into `cdk.out/`.

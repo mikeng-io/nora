@@ -166,7 +166,7 @@ def test_people_handed_over_before_from_other_files_are_no_failure(desk, make, c
     ({"DATABASE_ADDRESS": ""}, "DATABASE_ADDRESS"),
     ({"FILES": ""}, "FILES="),
     ({"MODE": "dev"}, "live or test"),
-    ({"STACK": "Nora/../x"}, "STACK may have"),
+    ({"STACK": "Nora/../x"}, "STACK is at most"),
     ({"check_files.py": (1, "Telegram refused the bot token")}, "refused the bot token"),
     ({"handoff.py plan": (2, "refused: invalid-policy-file")}, "invalid-policy-file"),
     ({"docker version": (1, "")}, "docker version"),
