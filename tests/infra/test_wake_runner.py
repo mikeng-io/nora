@@ -137,7 +137,8 @@ def runner(
         PresenceReader(policy=scenario.policy, adapters=adapters or {},
                        rosters={"signal": roster}), None,
         lambda text: "fixture-secret" if "fixture-secret" in text else None,
-        display_name="Nora", record_chars=4000, prompt_window=prompt_window, media_join=media_join,
+        display_name="Nora", language="yue-Hant-HK", record_chars=4000,
+        prompt_window=prompt_window, media_join=media_join,
         positions=positions,
     )
     instructions = DreamerInstructions(Path("nora/prompts/reflection"), metrics=metrics)
@@ -433,6 +434,7 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     for block in ("members", "documents"):
         assert {room.get("id") for room in prompt.findall(f"{block}/rm")} == rooms
     assert {room.get("id") for room in prompt.findall("rooms/rm")} == rooms
+    assert prompt.find("rooms").get("language") == "yue-Hant-HK"
     assert "reviewing the whole unit" in (prompt.findtext("presence") or "")
     assert [room.get("id") for room in prompt.findall("transcript/rm")] == sorted(rooms)
     assert all("room" not in line.attrib and "room_id" not in line.attrib for line in transcript)

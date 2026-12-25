@@ -97,7 +97,8 @@ def _review(scenario, model, *, turns=4):
     rooms = WakeRoomFloor(
         scenario.policy, access, room_for, SqlTranscriptHistory(scenario.engine),
         SqlRecordStore(scenario.engine), PresenceReader(policy=scenario.policy, adapters={}),
-        None, lambda _text: None, display_name="Nora", record_chars=4000, prompt_window=20,
+        None, lambda _text: None, display_name="Nora", language="en", record_chars=4000,
+        prompt_window=20,
     )
     review = ReviewPass(
         targets=wire.SqlReviewTargets(scenario.engine), rooms=rooms,

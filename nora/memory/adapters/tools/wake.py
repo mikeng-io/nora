@@ -32,7 +32,7 @@ from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import GradeCheck, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
 from nora.memory.domain.attributes import ATTRIBUTES
-from nora.memory.domain.claim_parts import unknown_attribute
+from nora.memory.domain.claim_parts import WITH_PARTS, left_the_language, unknown_attribute
 from nora.memory.domain.graph_operations import (
     WAKE_PARTS,
     EntityInput,
@@ -92,14 +92,15 @@ _INSTANT_FIELDS = frozenset(
 
 #: The parts of a claim beside its content, for any subject: a person, a group, a place, a project.
 _PART_FIELDS = {
+    "content": "In plain sentences, in the language `<rooms>` gives.",
     "title": (
         "What the claim is called: a few words, such as Dinner on Saturday or Release 8.0.3, in "
-        "the language of content, without clock times, evidence or doubt. "
+        "the language `<rooms>` gives, without clock times, evidence or doubt. "
         "Send it with every fact, trait, guess and situation."
     ),
     "summary": (
-        "What holds now, in one or two plain sentences, without quotes, clock times or who said "
-        "it. Send it with every fact, trait, guess and situation."
+        "What holds now, in one or two plain sentences in the same language, without quotes, "
+        "clock times or who said it. Send it with every fact, trait, guess and situation."
     ),
     "attribute": (
         "For a fact about one subject: which attribute it states, with its value. Use other when "
@@ -213,6 +214,21 @@ def _pass_context() -> PassContext | None:
     return authority.pass_context if authority is not None else None
 
 
+def _ask_in_language(result: dict, operations: list, language: str, asked: set[str]) -> dict:
+    # It is stored first, so that nothing is lost when its writer does not say it again.
+    for raw, stored in zip(operations, result["operations"], strict=True):
+        if (stored["status"] != "admitted" or raw.get("part") not in WITH_PARTS
+                or resolve_graph_handle(str(raw.get("base"))) in asked):
+            continue
+        if any(left_the_language(raw.get(name), language) for name in ("content", "summary")):
+            asked.add(stored["id"])
+            result["note"] = "Use the operation results to repair what is left."
+            stored["note"] = (
+                "Stored, but not in the language `<rooms>` gives. Revise it now with this ID as "
+                "base: content, title and summary in that language, names as they are.")
+    return result
+
+
 class WakeToolSurface:
     def __init__(
         self, admission: AdmissionService, graph: GraphReadTools,
@@ -220,7 +236,7 @@ class WakeToolSurface:
         content_checks: bool, offered: Collection[str],
         allowed_operations: Collection[GraphOperationName],
         allowed_parts: Collection[str] = WAKE_PARTS,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC), language: str = "",
     ) -> None:
         if not set(offered).issubset(WAKE_TOOLS):
             raise ValueError("Unknown tool on reflection surface")
@@ -234,6 +250,7 @@ class WakeToolSurface:
         self._content_checks = content_checks
         self._offered = frozenset(offered)
         self._clock = clock
+        self._language = language
         self._allowed_operations = frozenset(allowed_operations)
         self._allowed_parts = tuple(allowed_parts)
 
@@ -241,7 +258,7 @@ class WakeToolSurface:
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
         stage: GradeStage | None = None,
     ) -> list[Any]:
-        reading = scope.room
+        reading, asked = scope.room, set[str]()
         room = (None if reading.whole_unit
                 else self._room_for(reading.platform, reading.conversation_id))
         def read_now() -> datetime:
@@ -278,10 +295,10 @@ class WakeToolSurface:
                 operations: Evidence-backed graph operations. Use shown graph IDs for
                     references and cite observed or computed evidence.
             """
-            return await submit_operations(
+            return _ask_in_language(await submit_operations(
                 operations, self._admission, self._metrics, "graph_propose", self._parse_graph,
                 rediscover=rediscover, room_busy=room_busy,
-            )
+            ), operations, self._language, asked)
 
         async def graph_commit(operations: self._commits) -> dict:
             """Commit intentions and read their neighbours. Call this when an
@@ -349,8 +366,7 @@ class WakeToolSurface:
             **graph_read_specs(deps),
             "graph_propose": _spec(
                 "graph_propose", propose_grade if stage is not None else graph_propose,
-                declared=WAKE_VERB_NAMES["graph_propose"],
-            ),
+                declared=WAKE_VERB_NAMES["graph_propose"]),
             "graph_commit": _spec("graph_commit", graph_commit),
         }
         tools = {name: adapt(specs[name]) for name in sorted(self._offered)}

@@ -25,7 +25,7 @@ WAKE = replace(CONTEXT, occasion="wake", writer="reflection")
 BASIS = {"reasoning": "deduced", "confidence": "high"}
 
 
-def surface(scenario):
+def surface(scenario, language=""):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     return wire.WakeToolSurface(
@@ -35,7 +35,7 @@ def surface(scenario):
             platform=platform, conversation_id=id_, roster_source=None, access=access,
         ),
         Metrics(), content_checks=False, offered=wire.WAKE_TOOLS,
-        allowed_operations=wire.WAKE_OPERATIONS,
+        allowed_operations=wire.WAKE_OPERATIONS, language=language,
     )
 
 
@@ -76,6 +76,26 @@ async def test_propose_reads_the_new_claim_and_its_topic_depth_one(scenario):
             resolve_graph_handle(id_) for _, id_ in neighbourhood["keys"]
         }
         assert {entity["id"], claim["id"]} <= pass_shown()
+
+
+async def test_a_claim_in_another_language_is_stored_and_asked_for_in_the_set_one_once(scenario):
+    await scenario.item("observed-source")
+    await scenario.entity("entity-person", pointer_kind="identity", pointer_ref=PERSON)
+    [tool] = [tool for tool in surface(scenario, "yue-Hant-HK").bind(SCOPE, NOW, lambda: None)
+              if tool.tool_name == "graph_propose"]
+    english = claim_payload(about=[about("entity-person")], content="Generated dinner.")
+
+    async def sent(**changes):
+        [entry] = (await _call(tool, operations=[{**english, **changes}]))["operations"]
+        assert entry["status"] == "admitted", entry
+        return entry["id"], "language `<rooms>` gives" in entry["note"]
+
+    with wake_scope("observed-source", "entity-person"):
+        assert (await sent(content="星期六食飯。", summary="Saturday."))[1]
+        assert not (await sent(content="星期六食飯。", summary="未訂位。"))[1]
+        first, asked = await sent()
+        assert asked
+        assert not (await sent(op="revise", base=first, content="Generated lunch."))[1]
 
 
 async def test_wake_can_cite_and_read_the_bracketed_handle_on_a_rendered_row(scenario):
