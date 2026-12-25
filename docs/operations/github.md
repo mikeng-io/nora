@@ -131,25 +131,29 @@ breaking declarations remain visible. Generated metadata is
 excluded to avoid loops. Internal types can stay hidden in the changelog.
 Existing tags and version history remain unchanged.
 
-Every releasable master push prepares a patch once the release verdict passes.
+Every releasable master push opens or renews the patch's PR at once, so that its own checks run
+while CI and Complete do. The PR says that it is early, its auto-merge is off, and nobody merges it
+by hand. The release verdict on the commit under it, once green, switches auto-merge on. When
+master moves, auto-merge goes off first and the PR is made again from the new commit. A red verdict
+leaves the PR open.
 The verdict walks master's first parents back from the release source, past
 pushes where Complete intentionally skipped, to the newest push where it
 executed; there both that push's CI and Complete runs must have succeeded, with
 Complete's shards requested. A push whose Complete run was cancelled for a newer push
-prepares nothing: the newer push's own run does. On master one CI run works and the newest
+releases nothing: the newer push's own run does. On master one CI run works and the newest
 waits; for a push whose CI run was cancelled between them, the source's own CI run counts. A failed CI run stops preparation even when
 Complete passed. Minor and major
 are owner milestones, selected by owner dispatch at an
-exact full master SHA. A run that ends later on that commit leaves the owner's version in place;
-a newer push prepares a patch again. `!` / `BREAKING CHANGE:` markers list a host change under
+exact full master SHA. While such a PR is open, no push and no run replaces it, and nothing else is released. `!` / `BREAKING CHANGE:` markers list a host change under
 ⚠ BREAKING CHANGES and never stop automatic processing; the deploy refuses a
 host that is not ready (`nora-release` «The version convention»).
 
 The repository has native auto-merge enabled. Only the generated release PR on
 `release-please--branches--master--components--nora` gets `gh pr merge --auto
 --merge --match-head-commit`, with an authored `merge:` subject. GitHub waits for
-required checks, not for an up-to-date base: a merge that lands during that wait
-ships in the release without its changelog line. The contribution check binds one metadata
+required checks, not for an up-to-date base: a merge that lands between the last look at master and
+the release's own merge ships in the release without its changelog line. The checks of an early PR
+have usually ended by then, so that is seconds. The contribution check binds one metadata
 commit to its recorded full `Release-Candidate` and current base. Never use Update
 branch: another master push re-prepares the range in the same PR. Actions
 concurrency serializes work. A coalesced run reads latest master and checks that
@@ -159,7 +163,8 @@ a merged-but-unpublished PR before planning another version. A manifest/tag mism
 closed. Never merge application/implementation PRs through this authority.
 
 Owner prepare dispatch skips the verdict and can recover from a red
-verdict caused by a flaky test. Owner dispatch also selects milestones and
+verdict caused by a flaky test. A patch prepared so counts for its commit alone: when master moves
+before it merges, the verdict decides again. Owner dispatch also selects milestones and
 recovers publication. Both actor identities and the exact current master SHA
 are checked:
 
