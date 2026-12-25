@@ -45,7 +45,8 @@ async def test_bridge_identity_rejects_unusable_primary(primary):
 async def test_discord_identity_unavailable_until_ready_then_mention_engages():
     bridge = DiscordBridge(
         services=bridge_services(RECOGNISER), voice_token="", account_key="generated-account",
-        client=SimpleNamespace(user=None), records=StandInBridge("discord").records)
+        client=SimpleNamespace(user=None, is_closed=lambda: False),
+        records=StandInBridge("discord").records)
     async with TestServer(bridge.routes()) as server:
         adapter = BridgeAdapter("discord", BridgeEndpoint(
             str(server.make_url("")).rstrip("/"), CREDENTIAL))

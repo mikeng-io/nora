@@ -153,8 +153,10 @@ class BridgeAdapter(DegradeLatch):
             if exc.status in _NOT_READ:
                 return {"outcome": "rejected"}
             return await self._reconcile(operation["id"], until)
-        conflict = item.get("reason") == "operation_conflict"
-        if (outcome == "complete" or outcome in _REFUSED) and not (conflict and self._owner):
+        if outcome == "complete" or outcome in _REFUSED:
+            if item.get("reason") == "operation_conflict":
+                # The record under the id is of another act, whose end says nothing of this one.
+                log.warning("an act was refused: its id is spent on another; nothing was sent")
             return {**item, "outcome": outcome}
         return await self._reconcile(operation["id"], until)
 

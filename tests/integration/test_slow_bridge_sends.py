@@ -122,3 +122,23 @@ async def test_a_text_that_names_more_than_a_bridge_takes_still_goes_out(
             text="@x" * len(many), mentions=many)
         await adapter.close()
         assert (told.ok, world.outside.effects) == (True, 1)
+
+
+@pytest.mark.parametrize("platform", sorted(WORLDS))
+async def test_other_words_under_a_spent_id_are_told_as_not_sent(
+    platform: str, clean_pg_url: str, tmp_path: Path,
+) -> None:
+    async with WORLDS[platform](clean_pg_url, tmp_path) as world:
+        adapter, _deliverer = _nora(world, await world.start())
+
+        async def _said(text: str) -> tuple[bool, bool, int]:
+            told = await adapter.bind_owner(ActionOwner("live_invocation", world.line)).send(
+                target=ConversationTarget(platform, ROOMS[platform], "group"), text=text)
+            return told.ok, told.uncertain, world.outside.effects
+
+        assert await _said("the first words") == (True, False, 1)
+        before = await adapter._calls.operation(f"{world.line}:send:0")
+        assert await _said("other words") == (False, False, 1)
+        assert await adapter._calls.operation(f"{world.line}:send:0") == before
+        assert await _said("the first words") == (True, False, 1)
+        await adapter.close()
