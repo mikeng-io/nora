@@ -139,7 +139,8 @@ Complete's shards requested. A push whose Complete run was cancelled for a newer
 prepares nothing: the newer push's own run does. A failed CI run stops preparation even when
 Complete passed. Minor and major
 are owner milestones, selected by owner dispatch at an
-exact full master SHA. `!` / `BREAKING CHANGE:` markers list a host change under
+exact full master SHA. A run that ends later on that commit leaves the owner's version in place;
+a newer push prepares a patch again. `!` / `BREAKING CHANGE:` markers list a host change under
 ⚠ BREAKING CHANGES and never stop automatic processing; the deploy refuses a
 host that is not ready (`nora-release` «The version convention»).
 

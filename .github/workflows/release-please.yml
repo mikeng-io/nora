@@ -143,6 +143,14 @@ jobs:
               exit "$verdict"
             }
           fi
+          lease=$(git ls-remote origin "refs/heads/$PR_HEAD" | cut -f1)
+          # Only the owner selects a minor or major: another version at this master is that choice.
+          if [ "$EVENT" != workflow_dispatch ] && [ -n "$lease" ] &&
+             [ "$(git rev-parse --verify --quiet "$lease^")" = "$source" ] &&
+             ! git diff --quiet "$lease" -- .release-please-manifest.json; then
+            echo '::notice::The owner prepared another version from this commit; it stays.'
+            exit 0
+          fi
           version=$(sed -n 's/^version=//p' "$RUNNER_TEMP/plan.txt")
           test -n "$APP_SLUG" && test -n "$APP_BOT_ID"
           git config user.name "${APP_SLUG}[bot]"
@@ -153,7 +161,6 @@ jobs:
           head=$(git rev-parse HEAD)
           # One generated branch, protected from other writers. A moving master
           # is re-prepared by its push run.
-          lease=$(git ls-remote origin "refs/heads/$PR_HEAD" | cut -f1)
           # A second look at the same master keeps the prepared commit, and the checks it has begun.
           if [ -n "$lease" ] && prepared=$(git rev-parse --verify --quiet "$lease^{tree}") &&
              [ "$prepared $(git rev-parse "$lease^")" = "$(git rev-parse "HEAD^{tree}") $source" ]; then

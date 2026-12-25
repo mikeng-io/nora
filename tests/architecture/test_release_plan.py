@@ -691,6 +691,28 @@ def test_a_second_look_at_the_same_master_keeps_the_prepared_commit(
     assert first == second
 
 
+@pytest.mark.parametrize("newer_push", [False, True], ids=["same-commit", "newer-push"])
+def test_a_run_that_ends_keeps_the_version_the_owner_selected(
+    repo, workflow_repo, monkeypatch, newer_push,
+):
+    source = commit(repo, "nora/a.py", "fix: repair behavior")
+    run("push", "origin", "master")
+    monkeypatch.setenv("EVENT", "workflow_dispatch")
+    monkeypatch.setenv("RELEASE_BUMP", "minor")
+    monkeypatch.setenv("RELEASE_CANDIDATE", source)
+    assert run_plan_shell().returncode == 0
+    if newer_push:
+        run("switch", "--detach", source)
+        commit(repo, "nora/b.py", "fix: repair another behavior")
+        run("push", "origin", "HEAD:master")
+    monkeypatch.setenv("EVENT", "workflow_run")
+    result = run_plan_shell()
+    assert result.returncode == 0, result.stderr
+    prepared = run("ls-remote", "origin", os.environ["PR_HEAD"]).split()[0]
+    version = json.loads(run("show", f"{prepared}:.release-please-manifest.json"))["."]
+    assert version == ("1.0.1" if newer_push else "1.1.0")
+
+
 def test_workflow_refuses_replaced_pr_head_before_enabling_auto_merge(repo, workflow_repo):
     commit(repo, "nora/a.py", "fix: repair behavior")
     run("push", "origin", "master")
