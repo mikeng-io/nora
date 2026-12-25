@@ -210,8 +210,9 @@ def _make_social_engage(deps: Any):
             return {"status": "unavailable", "note": "That engagement action is not supported."}
         if _private_target(deps, link):
             _record(metrics, "social_engage", "refused", verb=action, reason="egress")
-            return (_by_herself("refused", "egress") if _turn_occasion(deps) == "proactive"
-                    else dict(_PRIVATE_TARGET))
+            if _turn_occasion(deps) == "proactive":
+                return _by_herself("refused", "egress")
+            return dict(_PRIVATE_TARGET)
         ctx = _build_turn_context(deps)
         resolved_network = _resolve_network(executor, network, tier=1)
         out = await executor.engage(
