@@ -69,7 +69,7 @@ of several owners; a collection is never shared by two.
 | | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
 | `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `setups`, `tools`, `skills`, `queues`; `page-faults` and `page-visits`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | `own-accounts`, Nora's on the platform; `rooms`, `members`; `activity`, who is online or in a voice room | `send`, `edit`, `react`, `withdraw`, `poll`, `vote`, `show_typing`, `relink`, [`operate`](../platform/administration.md) | the shared runtime |
-| `sources` | `posts`, with their `comments` as a sub-collection; `profiles`, `stories`, `mentions`, `follow-requests` | [`engage`, `relate`, `publish`](../social/actions.md#risk-tiers-and-canonical-tool-surface) | social |
+| `sources` | `posts` and their `comments`; `profiles`, `stories`, `mentions`, `follow-requests` | [`engage`, `relate`, `publish`](../social/actions.md#risk-tiers-and-canonical-tool-surface) | social |
 | | `places` and `memberships` at the position provider | `refresh`, a position | location |
 | `voice` | `connections`, at the controller; `venue-sessions` | `join`, `leave`, `say`, `play` and `stop` one sound, `pause`, `resume`, `set_volume` | voice |
 | | `lists`, one for each player | `add`, `go_past`, `put_next`, `remove`, `clear`, `pause`, `resume`, `set_volume`; `playback_event`, from the controller | voice |
@@ -221,7 +221,8 @@ never reads the graph, and what it needs arrives in the operation it was given.
   kept, in memory.
 - **A bridge and a reader know no id of Nora's.** What they read is named by the platform's own
   word, so it is asked for by a [query](conventions.md#paths-and-methods), and an operation names
-  the same way, in its body, what it is about.
+  the same way, in its body, what it is about. So the `comments` of a post are a query of their own,
+  and never lie below the post in a path.
 - A social write passes the [action boundary](../social/actions.md), which checks it again
   for itself. **Every social write goes through the social writer**, the public reply included,
   so one halt and one count hold for the account. While a halt stands each answers *rejected*,

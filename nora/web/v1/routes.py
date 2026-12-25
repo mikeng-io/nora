@@ -196,7 +196,9 @@ class CollectionRoute(Generic[ItemT]):
     stable_name: str
     item_type: type[ItemT]
     callers: frozenset[CallerKind]
-    list_handler: ListHandler[ItemT]
+    #: None for a collection that is only asked for by a query, such as one whose filter is a
+    #: platform's own word, which no path may hold.
+    list_handler: ListHandler[ItemT] | None = None
     item_handler: ItemHandler[Any] | None = None
     detail_type: type[BaseModel] | None = None
     query_type: type[BaseModel] | None = None
@@ -259,7 +261,10 @@ class CollectionRoute(Generic[ItemT]):
             not isinstance(caller, CallerKind) for caller in self.callers
         ):
             raise TypeError("CollectionRoute.callers must be a frozenset of CallerKind")
-        if not callable(self.list_handler):
+        if self.list_handler is None:
+            if self.query_handler is None or self.query_type is not None:
+                raise ValueError("a CollectionRoute without a list_handler is a query's alone")
+        elif not callable(self.list_handler):
             raise TypeError("CollectionRoute.list_handler must be callable")
         if self.item_handler is not None and not callable(self.item_handler):
             raise TypeError("CollectionRoute.item_handler must be callable when set")
