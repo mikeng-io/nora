@@ -14,7 +14,7 @@ const WORDED = ["message", "media"];
 /** A row, said by somebody when it is an item, so many hours ago. */
 export const row = (id: string, kind: Holding["kind"], form: string, ago: number, more: Partial<Holding> = {}): Holding => ({
   id, kind, form, ...(kind === "claim" || kind === "intention" || WORDED.includes(form) ? { text: `words of ${id}`, words: "sent" } : { text: null, words: "none" }), by: null, people: [ann, ben].filter((p) => p.id === more.by), room, at: hours(-ago), ended_at: null, due_at: null,
-  reasoning: null, confidence: null, state: null, ending: null, lines: [], title: null, summary: null, attribute: null, value: null, of: null, attached: form === "media" ? [{ kind: "image", description: `words of ${id}` }] : [], what: null, emoji: null, replies: null, reactions: null, ...more,
+  reasoning: null, confidence: null, state: null, ending: null, lines: [], title: null, summary: null, attribute: null, value: null, of: null, attached: form === "media" ? [{ kind: "image", description: `words of ${id}`, picture: null }] : [], what: null, emoji: null, replies: null, reactions: null, ...more,
 });
 export const line = (type: Holding["lines"][number]["type"], ...to: string[]) => to.map((id) => ({ type, to: id }));
 

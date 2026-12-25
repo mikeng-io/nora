@@ -1,9 +1,13 @@
 // What came with a message: a picture, a voice message, a file. Nora says what it is and, where she looked, what it shows.
-import { AudioLines, File, FileText, Film, Image, Mic, Sticker, Vote, type LucideIcon } from "lucide-react";
+import { AudioLines, File, FileText, Film, Image, Mic, Play, Sticker, Vote, type LucideIcon } from "lucide-react";
+import { lazy, Suspense, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Schemas } from "../api/client";
+import { blobUrl } from "../api/pictures";
 import { t, type MessageKey } from "../i18n";
+import { lasts, ratioOf } from "../pictures/data";
 
 export type SentWith = Schemas["SentWith"];
+type Picture = Schemas["AttachedPicture"];
 const KINDS: Record<SentWith["kind"], [LucideIcon, MessageKey]> = {
   image: [Image, "sent.image"], gif: [Film, "sent.gif"], video: [Film, "sent.video"], audio: [AudioLines, "sent.audio"], voice: [Mic, "sent.voice"],
   document: [FileText, "sent.document"], file: [File, "sent.file"], sticker: [Sticker, "sent.sticker"], poll: [Vote, "graph.what.poll"],
@@ -17,4 +21,50 @@ export function Sent({ things }: { things: readonly SentWith[] }) {
     const Icon = KINDS[thing.kind][0];
     return <span key={i} className="came"><Icon className="i" aria-hidden="true" /><span className="cutoff">{sentName(thing)}</span></span>;
   });
+}
+
+/** A picture or a video that came with a message, with who sent it, where and when as far as that is told. */
+export type Shot = {
+  key: string; thing: SentWith & { picture: Picture };
+  by: Schemas["PersonRef"] | "nora" | null; room?: Schemas["RoomRef"] | null | undefined; at: string | null;
+};
+export const shotsOf = (of: string, things: readonly SentWith[], from: Pick<Shot, "by" | "room" | "at">): Shot[] =>
+  things.flatMap((thing, i) => (thing.picture ? [{ key: `${of}/${i}`, thing: thing as Shot["thing"], ...from }] : []));
+
+/** The small copy; where there is none, or it cannot be read, a quiet tile with what it is. Without a name it is decoration. */
+export function Copy({ picture: { kind, small }, name }: { picture: Picture; name?: string }) {
+  const [broke, setBroke] = useState(false), src = small && blobUrl(small.key);
+  const Icon = kind === "video" ? Film : Image;
+  if (src && !broke) return <img src={src} alt={name ?? ""} loading="lazy" decoding="async" onError={() => setBroke(true)} />;
+  return <span className="bare"><Icon className="i" aria-hidden="true" />{name && <span>{name}</span>}</span>;
+}
+
+export const Length = ({ picture: { kind, seconds } }: { picture: Picture }) =>
+  kind === "video" ? <span className="film mono"><Play aria-hidden="true" />{seconds != null && lasts(seconds)}</span> : null;
+
+/** Pictures side by side, each in its own shape; its room is kept before it has come. */
+export function Shots({ shots, open }: { shots: Shot[]; open: (key: string, from: HTMLElement) => void }) {
+  return shots.length > 0 && (
+    <div className="came-shots">
+      {shots.map(({ key, thing }) => (
+        <button key={key} type="button" className="came-pic" aria-haspopup="dialog" style={{ "--r": ratioOf(thing.picture) } as CSSProperties} onClick={(e) => open(key, e.currentTarget)}>
+          <Copy picture={thing.picture} name={sentName(thing)} />
+          <Length picture={thing.picture} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Its code, the set's window and carousel with it, comes when somebody first opens one.
+const Large = lazy(() => import("./Large").then((m) => ({ default: m.Large })));
+
+/** The large view of some pictures: how one is opened, and what draws it while one is. */
+export function useLarge(shots: Shot[]): [open: (key: string, from: HTMLElement) => void, shown: ReactNode] {
+  const [key, setKey] = useState<string | null>(null), back = useRef<HTMLElement | null>(null);
+  const at = shots.findIndex((s) => s.key === key);
+  return [
+    (to, from) => { back.current = from; setKey(to); },
+    at >= 0 && <Suspense fallback={null}><Large shots={shots} start={at} back={back} close={() => setKey(null)} /></Suspense>,
+  ];
 }

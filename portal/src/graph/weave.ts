@@ -26,7 +26,7 @@ async function each<T>(all: readonly T[], work: (one: T) => void) {
 const saysOf = (r: Holding) => [r.form, r.by, r.state, r.reasoning, r.confidence, r.due_at, r.ended_at, r.ending, r.room?.id, ...r.people.map((p) => p.id), ...r.lines.map((l) => l.type + l.to).sort()].join();
 
 /** What a row is given only together with its words. */
-const wordsIn = ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions }: Holding) => ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions });
+const wordsIn = ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions, attached }: Holding) => ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions, attached });
 
 /** A graph that counts its days from `zero`, with nothing in it yet. The first rows that come settle whose strips there are. */
 export function weaver(zero: number, me: string) {
