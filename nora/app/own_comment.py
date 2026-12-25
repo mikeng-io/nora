@@ -61,7 +61,7 @@ class OwnComments:
 
     async def _occasion(self, shortcode: str) -> PublicWords:
         occasion_id = uuid4()
-        with root_span("own_comment", **{
+        with root_span("own_comment", links=(), parent=None, **{
             TRACE_KIND: "generation", "nora.loop": "engagement", "nora.pass_kind": "comment",
             "nora.occasion": "comment", "nora.platform": "instagram",
         }):

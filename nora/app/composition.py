@@ -57,7 +57,7 @@ from nora.app.composition_proactive import build_proactive
 from nora.app.composition_recognition import room_picture_names, with_member_lists
 from nora.app.composition_runtime import build_slots, tasks
 from nora.app.composition_skills import skill_dirs
-from nora.app.composition_social import expiry, inbox, poller, summons
+from nora.app.composition_social import SummonsWiring, expiry, inbox, poller, summons
 from nora.app.composition_stores import (
     build_audit,
     build_decision_log,
@@ -851,7 +851,7 @@ async def _compose_dependencies(
         metrics=metrics, slots=slots,
         access=access, persons=persons_view, nudges=nudges_of(engine),
     )
-    _social_summons = summons(
+    _social_summons: SummonsWiring = summons(
         background=background, cfg=cfg, clock=clock,
         content_checks=content_checks,
         doctrine_store=doctrine_store,
@@ -879,7 +879,7 @@ async def _compose_dependencies(
         social_subjects=social_subjects,
     )
     social_perception = _social_poller.social_perception
-    social_poller = _social_poller.social_poller
+    social_poller: SocialPoller | None = _social_poller.social_poller
     _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine, metrics=metrics)
     story_expiry = _social_expiry.story_expiry
     _pipelines_dispatcher = build_dispatcher(
