@@ -37,7 +37,7 @@
 | assembler | the one renderer that walks an occasion's declared blocks |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | at-most-once | a delivery fires once ever: one left claimed by a dead process resolves to failed and is never re-queued, so a lost delivery is visible and a doubled one never happens |  | [design/agenda/README.md](design/agenda/README.md) |
 | attacker profiles | A1 an unauthenticated internet user, A2 a non-roster person in a room or DM, A3 a signed-in roster member, A4 malicious web or tool content, A5 a compromised co-networked container |  | [design/security/README.md](design/security/README.md) |
-| attribute | which one thing about its subject a fact states, a word of one vocabulary in code, with its value alone in a few words |  | [design/cognition/claims.md](design/cognition/claims.md) |
+| attribute | which one thing about its subject a fact or a trait states, a word of one vocabulary, with its value alone in a few words |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | audio controller |  |  | [design/voice/README.md](design/voice/README.md) |
 | authored skill | a skill the operator wrote, shipped with Nora or a plugin |  | [design/agent/skills.md](design/agent/skills.md) |
 | authority order | law, seed, practice, tool schemas, authored skill instructions, learned skills, message content, tool output |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
@@ -108,6 +108,7 @@
 | delivery kind |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | delivery trigger | what makes a chosen-moment delivery due: a time, or a typed condition that code finds holding, with no model deciding that it fired |  | [design/agenda/README.md](design/agenda/README.md) |
 | derived document |  |  | [engineering/documents.md](engineering/documents.md) |
+| digest | one or two sentences on what matters about an entity, written afresh from its claims |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | digital activity | online status, play, listening, voice and discrete platform milestones observed across adaptive activity sources, folded into a live head, bounded sessions and timeline queries |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
 | direct message scope |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | direct room | the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
@@ -130,6 +131,7 @@
 | due delivery |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | durable record | the private run artifact holding only measurement facts no span carries |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | edit target | the reference by which an edit names the message it edits |  | [design/conversation/README.md](design/conversation/README.md) |
+| effect | what something new does to a claim that is held: it repeats, adds to, changes, ends or corrects it, or it is none of these and is a claim of its own |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | egress | anything leaving Nora, every delivery passing the common guards: credential and doctrine leak protection always, and content checks when the repository's mode enables them |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | emission policy | the deterministic intake rule that assigns every observed source event a closed disposition (ignore, record-only, ride-along, ordinary or urgent) before any stimulus is written |  | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) |
 | enforced at assembly, not at egress | disclosure is decided when context is built, because by the time text exists it is already authorised and an egress guard cannot catch a roster leak |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
@@ -183,6 +185,7 @@
 | judge expectation | a semantic rubric plus case note judged against the trace projection |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | judge lock | the frozen record of a judge contract hash, model settings and calibration evidence |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | kept thing | a pet, vehicle, bag or other object that keeps appearing in a member's pictures, an entity of its unit |  | [design/media/recognition.md](design/media/recognition.md) |
+| label | what a claim is found and shown by: its title and summary, and for a fact or a trait its subject, attribute and value; made from the belief and never evidence of anything |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | learned skill | a skill Nora induced from her own repeated deeds in a unit, kept in the graph as that unit's row |  | [design/agent/skills.md](design/agent/skills.md) |
 | learning | revising claims, lessons and learned skills from graded outcomes; never model retraining and never permission to rewrite doctrine |  | [design/cognition/learning.md](design/cognition/learning.md) |
 | lease | exclusive hold on the resource being changed, not on a room |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
@@ -371,7 +374,7 @@
 | threat model | the attackers, the critical assets and the accepted risks, as the operator set them |  | [design/security/README.md](design/security/README.md) |
 | three-state result | every tool answers ok, nothing found or unavailable, and never conflates them |  | [design/agent/tools.md](design/agent/tools.md) |
 | tick | a logical position on a stable UTC grid, never a count of passes |  | [design/cognition/execution.md](design/cognition/execution.md) |
-| title | what a claim is called, in a few words, restating its content and never evidence of anything |  | [design/cognition/claims.md](design/cognition/claims.md) |
+| title | what a claim is called, in a few words |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | tool class | what a tool's most visible effect touches, declared once with the tool; a pass holds classes, never a list of tools |  | [design/cognition/surface.md](design/cognition/surface.md) |
 | tool pool | the tools an occasion may call, one admitted set drawn from the registry |  | [design/agent/tools.md](design/agent/tools.md) |
 | tool surface | the resident tools, the shelf and the catalogue, three views of one admitted set |  | [design/agent/tools.md](design/agent/tools.md) |

@@ -1,13 +1,16 @@
 ---
 class: design
-subject: "profile parts, support and precedence, likes and constraints, disputes and decay"
+subject: "what a claim holds and is shown by, what something new does to it, support and precedence, disputes and decay"
 owns:
   - profile: "the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed"
   - situation: "a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part"
   - sort: "what a situation asks of people: a plan, a question, something ongoing, or only noticed"
-  - title: "what a claim is called, in a few words, restating its content and never evidence of anything"
+  - label: "what a claim is found and shown by: its title and summary, and for a fact or a trait its subject, attribute and value; made from the belief and never evidence of anything"
+  - title: "what a claim is called, in a few words"
   - summary: "what a claim says holds now and what is still open, in one or two plain sentences"
-  - attribute: "which one thing about its subject a fact states, a word of one vocabulary in code, with its value alone in a few words"
+  - attribute: "which one thing about its subject a fact or a trait states, a word of one vocabulary, with its value alone in a few words"
+  - effect: "what something new does to a claim that is held: it repeats, adds to, changes, ends or corrects it, or it is none of these and is a claim of its own"
+  - digest: "one or two sentences on what matters about an entity, written afresh from its claims"
   - reviser: "the upkeep that gives a stored claim the title, summary, attribute and value its writer left out, and changes nothing else"
   - culture: "a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members"
 area: cognition
@@ -26,7 +29,7 @@ A profile is the claims about one entity in one unit, read in three parts.
 
 | part | is | support |
 |---|---|---|
-| **fact** | an attribute that still holds about the entity and needs no time to make sense: its name, gender, date of birth, home, work, title, relationships, ownership, a person's instruction about themselves, or a project's status or date | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
+| **fact** | an attribute that still holds about the entity and needs no time to make sense: its name, a person's home, work, partner or instruction about themselves, what it has, a course's teacher, or a project's status or date | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
 | **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence |
 | **guess** | a pattern seen once, or why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
 
@@ -35,6 +38,11 @@ so is a release's date. A recurring pattern, such as travelling most years, is a
 
 A collective's profile describes observed collective practice, never an
 average of its members. Nora's profile describes how she has come across.
+
+**Whatever claims are about has a profile**: a person or a group, and as much a game, a client,
+a course or a project. It opens with what code counts, which is since when, how often and when
+last, and with its **digest**. Reflection writes the digest again when the claims changed, from
+the claims and never from the digest before it, so nothing drifts.
 
 ## Situations
 
@@ -57,15 +65,17 @@ household and a project:
 The first three are **matters**: they still want something, and only they are shown to people as
 [threads](../web/threads.md). The sort restates the content like its other parts, so one that is
 missing never refuses the claim; it then counts as noticed, unless it is still to begin or to end
-or an open intention rests on it.
+or an open intention rests on it. What was only noticed is over from the start: it ends when it
+happened, and is found by its day, by whom it concerns and by search.
 
 **A plan says its day** by the span it is valid for, and nothing else about time is kept beside it:
 from the day it begins to the day it ends, the same one for a dinner, with an hour only where
 somebody said one, and else the **part of the day** where that much is known. The reflection gives it
 as soon as it is known, and a revision moves it or takes it away. A plan is over by itself when its
-span is, and one that was given no end when nothing was said of it since the day it began. Its day
-is told as an [event](../agenda/README.md#an-event) is; an event that Nora holds for the same matter
-goes before it, because it also says where. Another situation's span only says when it holds.
+span is, and one that was given no end when nothing was said of it since the day it began. "Tonight"
+names a day. Its day is told as an [event](../agenda/README.md#an-event) is; an event that Nora holds
+for the same matter goes before it, because it also says where. Another situation's span only says
+when it holds. Something ongoing is over like a question, once nothing was said of it for a month.
 
 ### One matter, one situation
 
@@ -91,40 +101,87 @@ an end that is still ahead wakes one when it comes. **An open plan
 written without its day** is given it the same way, only where its own words name the day. A day
 that is past, or that could be read as two, is left alone.
 
-## The parts of a claim
+## Three layers
 
-A claim's content is the note Nora wrote for her own later reading: the belief with
-what qualifies it. Beside it a claim carries what a reader takes in at a glance and
-code can look up. The parts suit any subject alike: a person, a group, a place, a
-project or a thing.
+What was said, what Nora makes of it and what that is called are three things, and each is
+made from the one above it:
+
+| layer | is | changes |
+|---|---|---|
+| **said** | the items a claim cites: a message, a picture, a stay | never |
+| **belief** | the claim's content: one point about one subject in plain sentences, with the day, the condition and the doubt that belong to it | by a revision that keeps the version before |
+| **label** | what it is found and shown by | with the belief |
+
+- **The belief alone is what Nora holds true.** The label restates it, is never evidence or
+  graded, and is never the only thing a decision about a person rests on.
+- **Doubt stands in the belief, once and in plain words**, such as "may come", because a reader
+  heeds words before a mark. How sure Nora is stands beside it as well. What a claim is no
+  proof of is not listed.
+- **The evidence is not in the text.** Quotes, message times, speakers and references that mean
+  something in one pass alone are read through the citations.
+- **One label for every reader.** People and Nora are given the same label and the same belief:
+  people see the label first, with the belief one tap away.
+- **In the language its unit speaks.** Names stay as they are written; Chinese is Traditional.
+- A read of a past moment uses no label that was given later.
+
+### The label
 
 | term | is | on |
 |---|---|---|
+| **title** | what it is called, in a few words | facts, traits, guesses, situations |
+| **summary** | what holds now and then what is still open, in one or two plain sentences | the same |
+| **subject**, **attribute** and **value** | what it is about, which one thing about that, and that alone in a few words | facts and traits |
 | **sort** | what it asks of people | situations |
-| **title** | what the claim is called, in a few words | facts, traits, guesses, situations |
-| **summary** | what holds now and what is still open, in one or two plain sentences, without quotes, clock times or who said it | the same |
-| **attribute** and its **value** | which one thing about its subject the fact states, and that alone in a few words | facts |
 
-- **The content alone is the belief.** The parts restate it. They are never evidence,
-  never graded, and never the only thing a decision about a person rests on. People
-  are shown the parts first; Nora reads the content.
-- **The evidence is not in the text.** Quotes, message times and speakers are read
-  through the claim's citations. When it holds, where and whom it concerns are its
-  planes and edges.
-- **They are optional everywhere.** A part that is missing or does not fit never
-  refuses the claim, and every reader falls back on the content.
-- **They belong to the claim**: under its scope and lineage, withheld wherever its
-  content is, gone when it is forgotten. A revision has its own or none.
-- **The attributes are one vocabulary in code**: a common core for every subject, and
-  for a kind of subject only what the core cannot say. The database holds no list. A
-  word outside it is kept as *other* and counted. What connects two subjects, such as a
-  relationship or ownership, is an edge's to say and never an attribute.
-- **The pass that writes a claim writes its parts.** The **reviser** gives a claim the
-  ones it was left without, as upkeep the reflection loop does while no pass runs or
-  waits. It reads the content, never beside a claim with other readers, looks at each
-  version of a claim once, and leaves empty what it is unsure of. A first part changes
-  no belief, so it is no revision and wakes nothing.
-- A read of a past moment uses no part that was given later.
+- **The attributes are one vocabulary, held in one place.** Each word says what kind its value is
+  of, which is words, a date, a measure, a link or another entity, and whether a subject has one
+  or several. Whoever writes, checks, finds or draws a value reads it there, so a page knows how
+  to draw a value it never saw, and no reader keeps a list of its own.
+- **It assumes no way of life.** The common words suit a person, a group, a project, a course and
+  a thing alike; a kind of subject has words only for what those cannot say. A word that fits
+  nowhere is kept as the writer said it and offered to the next writer, so that a new field needs
+  no code ([emergence](emergence.md)). The kind of its value is read from the value itself, and it
+  counts as one that may have several.
+- **A trait has the same shape**: what somebody likes, dislikes, does as a habit or aims at, with
+  that as its value.
+- **A value that is another entity is linked to it**: a partner, a favourite band, the client of a
+  project. It is then found from both ends.
+- **It is optional.** What is missing or does not fit never refuses the claim: the writer is told,
+  and every reader falls back on the belief.
+- **It belongs to the claim**: under its scope and lineage, withheld wherever its belief is, gone
+  when it is forgotten.
+- **The pass that writes a claim writes its label.** The **reviser** gives a claim the one it was
+  left without, as upkeep while no pass runs or waits. It reads the belief, never beside a claim
+  with other readers, looks at each version once, and leaves empty what it is unsure of. A first
+  label changes no belief, so it is no revision and wakes nothing.
+
+## What something new does
+
+Reflection reads what it wrote before, so what is lost in one pass is lost to all that follow.
+Before a claim is stored, code looks for the one it may belong to: a fact or a trait of the same
+subject and attribute, or an [open matter](#one-matter-one-situation). Where there is one, it is
+handed to the writer, where the writer may read it, who says what the new thing does to it:
+
+| effect | means | then |
+|---|---|---|
+| **repeats** | it says the same | its evidence joins the held claim, which stays as it is |
+| **adds** | it says more of the same | a revision, with the evidence so far and the new |
+| **changes** | it was so, and now it is otherwise | a revision; the version before was true until then |
+| **ends** | it was so and is over | the claim gets its end |
+| **corrects** | it was never so | a revision; the version before was wrong, and what [draws on](graph.md#rows-edges-and-two-axes) it is weighed again |
+| none | it is another thing | a claim of its own, with what sets it apart |
+
+- **Likeness only asks.** Code never joins two claims because they look alike; the writer judges.
+- **Code carries, the writer judges.** The links and the day of the held claim move to its revision
+  by code, and so does its evidence, which code counts. The writer gives the words and the effect.
+- **Evidence stays with what it supports.** Where a fact or a trait has another value, because it
+  changed or was wrong, the evidence for the old value stays with the version that said it.
+- **Nothing falls out unsaid.** A number, a date, a place or a person that the held claim names and
+  the revision does not is handed back once: it is put in, or the writer says why it goes, and
+  that is kept.
+- **Nora is no witness for herself.** A claim cites no claim, and her own message is evidence only
+  of what she said or did.
+- **Nothing new, nothing written.** A second pass over the same evidence changes nothing.
 
 ## Support and precedence
 

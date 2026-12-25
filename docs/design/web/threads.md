@@ -40,8 +40,8 @@ rows belong together beyond the edges they already have.
   row that itself hangs under another stands alone, so nothing is hidden in a ring. Of several
   parts of one sort the newest says how the matter stands; the others, and those that are over,
   are told as earlier ones.
-- **Over without being closed.** A matter leaves the list once its time has passed, and a plan or a
-  question without an end once nothing was said of it or of its parts for a month and no open
+- **Over without being closed.** A matter leaves the list once its time has passed, and one
+  without an end once nothing was said of it or of its parts for a month and no open
   intention rests on it. Its address goes on to lead to it, and a new word takes it up again.
 - A situation that was only noticed anchors nothing. One whose sort nobody gave yet counts
   as ongoing while it is still to begin or to end, or while an open intention rests on it, and
@@ -51,7 +51,7 @@ The thread is the anchor and what its edges reach, within the read's bounds.
 
 | part | read from |
 |---|---|
-| **what it is** | a situation's [title and summary](../cognition/claims.md#the-parts-of-a-claim), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
+| **what it is** | a situation's [title and summary](../cognition/claims.md#the-label), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
 | **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations), else the one day its open parts agree on, and else the span the situation is valid for. Parts settle a day and never an hour: an errand of that day has its own. A plan that says an hour gone by when it was told of, and no end, says only when it was noted, and takes the day of its step or its parts |
 | **who is in it** | the people the anchor concerns or is owed to |
