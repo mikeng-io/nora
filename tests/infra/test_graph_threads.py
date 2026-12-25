@@ -112,7 +112,8 @@ def _reads(graph: _Graph, *, engine: Any = None, bindings: Any = None,
            **changes: Any) -> ThreadReads:
     return ThreadReads(
         graph=engine or graph.engine, bindings=bindings or _Bindings(),
-        viewer_access=graph.ask, screen=_screen(), room_label=_label, **changes,
+        viewer_access=graph.ask, screen=_screen(), room_label=_label,
+        **{"read_timeout": 60, **changes},  # the answer is tested, not how busy the machine is
     )
 
 

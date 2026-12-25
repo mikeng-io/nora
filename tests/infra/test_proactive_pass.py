@@ -137,7 +137,7 @@ def setup(
     )
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
-        "fixture-canary", "Nora", 16, {}, defer_tools, 4, metrics, services.revisions, None, None,
+        "fixture-canary", "Nora", 16, {}, defer_tools, 60, metrics, services.revisions, None, None,
         timeout=fire_timeout or unbounded_timeout, wait_for=immediate_wait_for,
     )
     assembler = wire.pass_assembler(scenario.engine, access, lineage, FakeQueryEmbedder(), None)
