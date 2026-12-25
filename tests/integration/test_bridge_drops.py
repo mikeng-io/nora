@@ -5,14 +5,19 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
+import discord
 import pytest
+from aiohttp import web
+from discord.http import Route
 
 from nora.domain.api import PartState
 from nora.domain.self_presence import transport_state
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.bridge.contract import CAPTURE, SESSION
 from nora.platform.bridge.serving import health_parts
+from nora.platform.discord.listener import token_refused
 from tests.bridge_worlds import GOOD, WORLDS, World
 from tests.fakes import FakeDiscordClient
 
@@ -60,6 +65,38 @@ async def test_a_token_that_telegram_refuses_needs_a_person(
             assert transport_state(await nora.health()) == "needs_a_person"
         finally:
             await nora.close()
+
+
+async def test_a_token_that_discord_refuses_needs_a_person_until_one_is_taken(
+    clean_pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _refuse(_request: web.Request) -> web.Response:
+        return web.json_response({"code": 0, "message": "401: Unauthorized"}, status=401)
+
+    async with WORLDS["discord"](clean_pg_url, tmp_path) as world:
+        nora = BridgeAdapter("discord", BridgeEndpoint(await world.start(), GOOD))
+        app = web.Application()
+        app.router.add_get("/users/@me", _refuse)
+        monkeypatch.setattr(Route, "BASE", await world.serve(app))
+        taken, world.bridge._client = world.bridge._client, None
+        world.bridge._client_factory = lambda: discord.Client(intents=discord.Intents.none())
+        try:
+            with pytest.raises(discord.LoginFailure):
+                await world.bridge.start()
+            assert transport_state(await nora.health()) == "needs_a_person"
+            await world.bridge.close()  # as the supervisor does before its next try
+            assert transport_state(await nora.health()) == "needs_a_person"
+            taken._closed, world.bridge._client = False, taken
+            await world.bridge.start()
+            assert transport_state(await nora.health()) == "up"
+        finally:
+            await nora.close()
+
+
+@pytest.mark.parametrize(("code", "refused"), [(4004, True), (4000, False), (1006, False)])
+def test_only_a_gateway_that_does_not_take_the_token_refuses_it(code: int, refused: bool) -> None:
+    closed = discord.ConnectionClosed(SimpleNamespace(close_code=code), shard_id=None)  # type: ignore[arg-type]
+    assert token_refused(closed) is refused
 
 
 def test_capture_is_not_blamed_while_the_session_is_away() -> None:

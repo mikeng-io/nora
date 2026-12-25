@@ -59,7 +59,7 @@ from .bridge_reads import DiscordReads
 from .channels import ClientChannelDirectory, Placement, event_channel
 from .command_acts import DiscordCommandActs
 from .discord_presence import DiscordPresence
-from .listener import DiscordListener
+from .listener import DiscordListener, token_refused
 from .media import DEFAULT_ATTACHMENT_HOSTS
 from .music_commands import register as register_music_commands
 from .music_commands import resume_persisted_sessions
@@ -368,6 +368,7 @@ class DiscordBridge:
         self.self_id = ""
         self._told: Any = None  # the client that is, or was, on the gateway under that id
         self.connected_at_ms = 0
+        self._token_refused = False
         self._listener: DiscordListener | None = None
         # Serialize across channels and custody awaits so callbacks cannot observe the same
         # transition state concurrently.
@@ -504,22 +505,13 @@ class DiscordBridge:
         if self._publisher is not None and (
                 self._publisher_task is None
                 or self._publisher_task.done()):
-            self._publisher_task = asyncio.ensure_future(
-                self._publisher.run())
+            self._publisher_task = asyncio.ensure_future(self._publisher.run())
             self._publisher_task.add_done_callback(self._publisher_died)
         client = self._client
-        if client is None:
+        if client is None or client.is_closed():  # discord.py's clients are single-use
             if self._client_factory is None:
-                raise RuntimeError("no client and no client_factory")
-            client = self._client_factory()
-            self._client = client
-        if client.is_closed():
-            # discord.py clients are single-use; a fresh attempt needs a
-            # fresh one (DiscordAdapter.listen's own reasoning).
-            if self._client_factory is None:
-                raise RuntimeError("client is closed and cannot be restarted")
-            client = self._client_factory()
-            self._client = client
+                raise RuntimeError("no client to start, and no client_factory")
+            client = self._client = self._client_factory()
         # Capture dispatch sequence before parsed callbacks discard it.
         async def on_socket_raw_receive(payload: Any) -> None:
             await self._record_wire_frame(payload)
@@ -528,9 +520,13 @@ class DiscordBridge:
         self._listener = DiscordListener(
             client, token or self._bot_token,
             on_ready_extra=self.on_gateway_ready)
-        await self._listener.listen(
-            self._capture_message, self._capture_edit, self._capture_touch,
-            self._capture_observation)
+        try:
+            await self._listener.listen(
+                self._capture_message, self._capture_edit, self._capture_touch,
+                self._capture_observation)
+        except Exception as exc:
+            self._token_refused = token_refused(exc)
+            raise
 
     async def on_gateway_ready(self) -> None:
         """Attach gateway-dependent services on ready so reconnects restore the graph."""
@@ -538,7 +534,7 @@ class DiscordBridge:
         user = getattr(client, "user", None) if client is not None else None
         if user is not None:
             self.self_id, self._told = str(user.id), client
-        self.connected_at_ms = int(time.time() * 1000)
+        self.connected_at_ms, self._token_refused = int(time.time() * 1000), False
         self._frames.clear()
         log.info("discord gateway connected as %s", self.self_id)
         if self._manager is not None and client is not None:
@@ -1305,6 +1301,7 @@ class DiscordBridge:
         ready = client is not None and client.is_ready()
         return health_parts(
             session=None if ready else "gateway_down",
+            sign_in="token_refused" if self._token_refused else None,
             hand_over=self._publisher.report() if self._publisher is not None else None)
 
     def _member_rows(self, guild_id: str) -> list[dict] | None:

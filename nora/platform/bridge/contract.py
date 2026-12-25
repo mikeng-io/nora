@@ -360,7 +360,8 @@ class PlatformOperationItem(BaseModel):
     outcome: OperationOutcome
     reason: str | None = Field(
         default=None, description="Why it was not done, or why nobody knows: `rate_limited`, "
-                          "`operation_conflict`, `no_such_file`, or the kind's own word.")
+                          "`operation_conflict`, `no_such_file`, `other_room` when the message it "
+                          "names is of another room, or the kind's own word.")
     recorded_at: datetime
     authority: ActAuthority | None = Field(
         default=None, description="Whose work it was recorded for.")

@@ -723,7 +723,7 @@
        }
       ],
       "default": null,
-      "description": "Why it was not done, or why nobody knows: `rate_limited`, `operation_conflict`, `no_such_file`, or the kind's own word.",
+      "description": "Why it was not done, or why nobody knows: `rate_limited`, `operation_conflict`, `no_such_file`, `other_room` when the message it names is of another room, or the kind's own word.",
       "title": "Reason"
      },
      "recorded_at": {
