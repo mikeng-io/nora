@@ -225,7 +225,7 @@ class ReplyGuard(HookProvider):
         # Set by `_after_tool` when a terminal verb has actually RUN, not when
         # one was merely attempted. See `_before_model`.
         self._spoke = False
-        self._turn_is_over = False
+        self._turn_is_over = self._drafting = False
         # A landed local heads-up leaves its answer outstanding for prose recovery.
         self._followup_owed = False
         # Recovery must ignore synthetic assistant text emitted by a guard cancellation.
@@ -436,6 +436,8 @@ class ReplyGuard(HookProvider):
         # retry pass re-enters here with `_model_calls` unchanged, so it
         # re-computes the same index and re-applies the same pin.
         call_index = self._model_calls + 1
+        if self._drafting:
+            return
         if self._spoke:
             # A heads-up is no answer: prose alone still could not deliver the one it owes.
             (tool_choice.require if self.reply_still_owed else tool_choice.relax)(model)
@@ -485,8 +487,9 @@ class ReplyGuard(HookProvider):
             log.exception("ReplyGuard._before_tool raised; allowing the call")
 
     def loop_ended(self) -> None:
-        """The next model call is the draft that answers for the loop, and is not cancelled."""
-        self._stuck = False
+        """The next model call is the draft that answers for the loop: neither cancelled nor made
+        to call a tool."""
+        self._stuck, self._drafting = False, True
 
     def _count_failure(self, event: Any, name: str, tool_input: Any) -> None:
         """Say so when a call has failed twice alike; the third time an answering turn ends."""

@@ -139,6 +139,16 @@ async def test_a_heads_up_after_an_answer_asks_for_a_tool_again():
     assert model.choices == ["required", "auto", "required"]
 
 
+async def test_a_draft_after_a_heads_up_may_not_call_a_tool():
+    """The turn is cut off with the answer still owed; the call that drafts it asks for words."""
+    ahead = [{"text": "still looking", "heads_up": True}]
+    model = ScriptedModel([{"text": "yes", "more": True}], ahead, ahead, ahead, ANSWER)
+    room, metrics, _, _ = await _turn(model)
+    assert model.choices[-1] == "none"
+    assert len(room.texts) == 5
+    assert metrics.get("nora_budget_drafts_delivered_total", reason="limit_turns") == 1
+
+
 async def test_a_check_that_stops_the_answer_stops_it_for_good():
     """One refusal: recovery does not try the same words again."""
     room, metrics, trace, rows = await _turn(ScriptedModel(REFUSED))
