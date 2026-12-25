@@ -310,10 +310,10 @@ async def test_a_thread_tells_where_its_plan_is_and_never_where_a_home_is(world)
         found, {**found, "circle": "not theirs", "place": "p9"}])
     dinner, lunch = sorted(await _listed(world), key=lambda thread: thread.title)
     assert [place.model_dump() for place in dinner.event.places] == [
-        {"id": None, "name": "Cedar Hall", "search": "Cedar Hall Kyoto",
+        {"id": None, "name": "Cedar Hall", "words": "Cedar Hall Kyoto",
          "point": {"lat": POINT[0], "lng": POINT[1]}},
-        {"id": None, "name": "at Ada's", "search": None, "point": None}]
+        {"id": None, "name": "at Ada's", "words": None, "point": None}]
     assert dinner.event.since == at
     assert (lunch.event.since, lunch.event.date, len(lunch.event.places)) == (None, None, 2)
     hidden = lunch.event.places[1]
-    assert (hidden.id, hidden.point, hidden.search) == (None, None, None)
+    assert (hidden.id, hidden.point, hidden.words) == (None, None, None)

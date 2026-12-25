@@ -42,7 +42,7 @@ export function sampleThreads(now = clockNow()): ThreadDetail[] {
 
 /** What takes place: its places by their keys on the sample's map, and only what of the time was said. */
 const event = (created_by: Schemas["PersonRef"], keys: string[], time: Partial<Schemas["ThreadEvent"]>): Schemas["ThreadEvent"] => ({
-  since: null, until: null, date: null, part_of_day: null, created_by, places: keys.map((key) => ({ id: `place-${key}`, name: PLACES[key]!.name, point: null, search: null })), ...time,
+  since: null, until: null, date: null, part_of_day: null, created_by, places: keys.map((key) => ({ id: `place-${key}`, name: PLACES[key]!.name, point: null, words: null })), ...time,
 });
 /** The open threads whose event lies in a span, in the order they begin. */
 export function sampleComing(since: string | null, until: string | null): ThreadDetail[] {
@@ -166,7 +166,7 @@ function threads(now: Date): Open[] {
       kind: "situation",
       state: "open",
       text: e.title,
-      event: { ...event(you, [], { since: e.from, until: e.to }), places: [{ id: null, name: e.where, point: null, search: null }] },
+      event: { ...event(you, [], { since: e.from, until: e.to }), places: [{ id: null, name: e.where, point: null, words: null }] },
       people: [you, ...Object.values(people).filter((p) => e.invited.includes(p.id))],
       changed_at: now.toISOString(),
       asserted_at: now.toISOString(),
