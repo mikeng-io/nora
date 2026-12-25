@@ -12,10 +12,11 @@ import sys
 import tempfile
 import tomllib
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from getpass import getpass
 from pathlib import Path
+from secrets import token_hex
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, WaiterError
@@ -192,11 +193,12 @@ class Installation:
                 self.aws["ecr"].tag_resource(resourceArn=found["repositoryArn"], tags=live)
 
     def kept_buckets(self) -> Iterator[Found]:
-        starts = f"{self.name.lower()}-files"
+        starts = f"{self.name.lower()}-"
         for page in self.aws["s3"].get_paginator("list_buckets").paginate(
                 Prefix=starts, BucketRegion=self.region):
             for bucket in (self.buckets.Bucket(each["Name"]) for each in page["Buckets"]):
-                if not re.match(rf"{starts}[0-9a-f]{{8}}-", bucket.name):
+                passing = re.fullmatch(rf"{starts}template-[0-9a-f]{{16}}", bucket.name)
+                if not passing and not re.match(rf"{starts}files[0-9a-f]{{8}}-", bucket.name):
                     continue
                 try:
                     tags = plain(bucket.Tagging().tag_set)
@@ -204,8 +206,12 @@ class Installation:
                     if exc.response["Error"]["Code"] != "NoSuchTagSet":
                         raise
                     tags = {}
-                yield "her files, in the bucket", bucket.name, tags, lambda bucket=bucket: (
-                    bucket.object_versions.delete(), bucket.delete())
+                if passing:  # nothing of hers is in it, so `down` deletes it in live too
+                    what, tags = "a template that `up` left, in the bucket", tags | {
+                        MODE_TAG: "test"}
+                else:
+                    what = "her files, in the bucket"
+                yield what, bucket.name, tags, lambda bucket=bucket: emptied(bucket)
 
     def kept_secret(self) -> Iterator[Found]:
         secrets = self.aws["secretsmanager"]
@@ -460,16 +466,31 @@ class Installation:
             made = secrets.get_secret_value(SecretId=self.secret)
         return made["ARN"], made["VersionId"]
 
+    @contextmanager
+    def sent(self, template: str, tags: dict[str, str]) -> Iterator[str]:
+        """An address of the template, in a private bucket that is there for the one call that names
+        it. Given in the call itself, a template may have 51,200 bytes; from a bucket, 1 MB."""
+        bucket = self.buckets.Bucket(f"{self.name.lower()}-template-{token_hex(8)}")
+        # AWS takes no name for the first of its Regions.
+        where = {} if self.region == "us-east-1" else {"LocationConstraint": self.region}
+        bucket.create(CreateBucketConfiguration={**where, "Tags": listed(tags)})
+        try:
+            bucket.put_object(Key="template.json", Body=template.encode())
+            yield f"{self.aws['s3'].meta.endpoint_url}/{bucket.name}/template.json"
+        finally:
+            emptied(bucket)
+
     def deploy(
         self, template: str, first: bool, tags: dict[str, str], values: dict[str, str],
     ) -> None:
         change = self.stacks.create_stack if first else self.stacks.update_stack
         try:
-            stack = change(
-                StackName=self.name, TemplateBody=template, Capabilities=["CAPABILITY_IAM"],
-                Tags=listed(tags), Parameters=[
-                    {"ParameterKey": name, "ParameterValue": value}
-                    for name, value in values.items()])["StackId"]
+            with self.sent(template, tags) as address:
+                stack = change(
+                    StackName=self.name, TemplateURL=address, Capabilities=["CAPABILITY_IAM"],
+                    Tags=listed(tags), Parameters=[
+                        {"ParameterKey": name, "ParameterValue": value}
+                        for name, value in values.items()])["StackId"]
         except ClientError as exc:
             if "No updates are to be performed" not in str(exc):
                 raise
@@ -575,7 +596,7 @@ class Installation:
 Nora is up. The web app: {page}
 
 Left for you, once; deploy/aws/README.md says how:
-- Telegram's Allowed URL: {page.rstrip('/')}/self-service/methods/oidc/callback
+- Telegram's Allowed URL: {page}/self-service/methods/oidc/callback
 - Telegram's webhook: {outputs['TelegramAddress']}
 - The first admin and their first passkey, with these values:
   --region {self.region}
@@ -652,6 +673,12 @@ Left for you, once; deploy/aws/README.md says how:
                     "`make aws-down` leaves it"))
         if not stack and not left:
             say("Nothing of it is there.")
+
+
+def emptied(bucket) -> None:
+    """Deletes a bucket with all that is in it."""
+    bucket.object_versions.delete()
+    bucket.delete()
 
 
 def listed(tags: Mapping[str, str]) -> list[dict[str, str]]:

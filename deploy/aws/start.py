@@ -57,10 +57,10 @@ def _put(into: dict, values: dict) -> None:
 
 
 def portal_origin() -> str:
-    """Where people open the web app. The stack cannot tell it to the function that serves it."""
-    address = os.environ.get("PORTAL") or boto3.client("lambda").get_function_url_config(
-        FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"], Qualifier="now")["FunctionUrl"]
-    return address.rstrip("/")
+    """Where people open the web app. The stack cannot tell it to the function that serves it, and
+    writes it down where that function may read it."""
+    return os.environ.get("PORTAL") or boto3.client("ssm").get_parameter(
+        Name=os.environ["PORTAL_NAME"])["Parameter"]["Value"]
 
 
 def settings() -> dict:

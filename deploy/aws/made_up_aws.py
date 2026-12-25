@@ -45,11 +45,13 @@ def _listed(tags: dict[str, str]) -> list[dict]:
 
 
 class Account:
-    """`changes` names every call that changes something, in order, with what it was given."""
+    """`changes` names every call that changes something, in order, with what it was given; `passing`
+    those on the bucket that the template passes through, which each `up` makes and deletes."""
 
     def __init__(self, pushed: Callable[[], list[str]]) -> None:
         self.pushed = pushed  # the images that the made-up docker has sent
         self.changes: list[tuple[str, dict]] = []
+        self.passing: list[tuple[str, dict]] = []
         self.stacks: list[dict] = []
         self.secrets: dict[str, dict] = {}
         self.registries: dict[str, dict] = {}
@@ -74,7 +76,9 @@ class Account:
         def answer(model, **_):
             ask = given.pop(model.name)
             name = re.sub(r"(?<!^)(?=[A-Z])", "_", model.name).lower()
-            if not re.match("get|list|describe", name):
+            if "-template-" in ask.get("Bucket", ""):
+                self.passing.append((name, ask))
+            elif not re.match("get|list|describe", name):
                 self.hours += 1
                 self.changes.append((name, ask))
             try:
@@ -115,18 +119,23 @@ class Account:
         return {"Stacks": [{key: value for key, value in stack.items() if key[0] != "_"}
                            | {"Parameters": hidden}]}
 
-    def _check(self, template: str, given: list[dict]) -> None:
-        if len(template.encode()) > 51_200:
-            raise Refused("ValidationError", "Member must have length less than or equal to 51200")
+    def _read(self, address: str, given: list[dict]) -> str:
+        """The template, read from its bucket within the call, and whether it fits what is given."""
+        assert address.startswith(f"https://s3.{REGION}.amazonaws.com/")
+        name, key = address.split("/")[3:]
+        template = self.buckets[name]["held"][key].decode()
+        if len(template.encode()) > 1_000_000:
+            raise Refused("ValidationError", "Template may not exceed 1000000 bytes in size.")
         asked = json.loads(template)["Parameters"]
         values = {each["ParameterKey"]: each["ParameterValue"] for each in given}
         assert set(values) <= set(asked)
         assert {name for name, each in asked.items() if "Default" not in each} <= set(values)
         assert values.get("Mode", "live") in asked["Mode"]["AllowedValues"]
+        return template
 
-    def create_stack(self, StackName, TemplateBody, Parameters, Tags,
+    def create_stack(self, StackName, TemplateURL, Parameters, Tags,
                      Capabilities):
-        self._check(TemplateBody, Parameters)
+        template = self._read(TemplateURL, Parameters)
         try:
             self._stack(StackName)
         except Refused:
@@ -136,7 +145,7 @@ class Account:
         number = len(self.stacks) + 1
         stack = {"StackName": StackName, "CreationTime": NOW, "Tags": Tags,
                  "StackId": f"arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{StackName}/{number}",
-                 "Parameters": Parameters, "_template": TemplateBody, "_events": []}
+                 "Parameters": Parameters, "_template": template, "_events": []}
         self.stacks.append(stack)
         stack["_written"], self.tasks = self.now(), [self.now() + timedelta(minutes=1)]
         ends = f"MADEUP{number}"
@@ -156,13 +165,13 @@ class Account:
             self._event(stack, logical, "CREATE_COMPLETE")
         return self._end(stack, "CREATE", "ROLLBACK_COMPLETE")
 
-    def update_stack(self, StackName, TemplateBody, Parameters, Tags,
+    def update_stack(self, StackName, TemplateURL, Parameters, Tags,
                      Capabilities):
-        self._check(TemplateBody, Parameters)
+        template = self._read(TemplateURL, Parameters)
         stack = self._stack(StackName)
         if stack["StackStatus"] == "ROLLBACK_COMPLETE":
             raise Refused("ValidationError", "in ROLLBACK_COMPLETE it can not be updated.")
-        if (TemplateBody, Parameters, Tags) == (
+        if (template, Parameters, Tags) == (
                 stack["_template"], stack["Parameters"], stack["Tags"]):
             self.changes.pop()
             raise Refused("ValidationError", "No updates are to be performed.")
@@ -170,7 +179,7 @@ class Account:
         if not self.fails:
             if Parameters[0] != stack["Parameters"][0]:  # the address: its secret changes, no task
                 stack["_written"] = self.now()
-            stack |= {"_template": TemplateBody, "Parameters": Parameters, "Tags": Tags}
+            stack |= {"_template": template, "Parameters": Parameters, "Tags": Tags}
         return self._end(stack, "UPDATE", "UPDATE_ROLLBACK_COMPLETE")
 
     def _event(self, stack: dict, logical: str, status: str, reason: str = "") -> None:
@@ -189,7 +198,7 @@ class Account:
             self._event(stack, logical, f"{did}_FAILED", reason)
         stack["StackStatus"] = undone if self.fails else f"{did}_COMPLETE"
         self.fails = []
-        door = "https://made-up.lambda-url.on.aws/"
+        door = "https://made-up.cloudfront.net"
         sign_in = "[identity.managed]\n" + "".join(
             f'{name}_url = "{API}/{name.replace("_", "-")}"\n'
             for name in ("kratos_admin", "kratos_public", "keto_read", "keto_write"))
@@ -303,6 +312,16 @@ class Account:
     def list_buckets(self, Prefix, BucketRegion, ContinuationToken=None):
         return _pages([{"Name": name} for name in self.buckets if name.startswith(Prefix)],
                       ContinuationToken, "ContinuationToken", "Buckets")
+
+    def create_bucket(self, Bucket, CreateBucketConfiguration):
+        if CreateBucketConfiguration.get("LocationConstraint") == "us-east-1":
+            raise Refused("InvalidLocationConstraint")
+        self.buckets[Bucket] = {
+            "tags": _tags(CreateBucketConfiguration["Tags"]), "files": [], "held": {}}
+
+    def put_object(self, Bucket, Key, Body, **_):
+        self.buckets[Bucket]["files"].append(Key)
+        self.buckets[Bucket]["held"][Key] = Body.getvalue()
 
     def get_bucket_tagging(self, Bucket):
         if not self.buckets[Bucket]["tags"]:

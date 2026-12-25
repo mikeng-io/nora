@@ -24,9 +24,12 @@ template they use. Its stack makes:
 
 - **the [web app](../../portal/README.md) and Nora's web API**
   ([`nora public-door`](../../docs/operations/configuration.md#the-public-api-door)) as one Lambda
-  function with an address of its own, and a second function that brings her database's schema up to
+  function, and a second function that brings her database's schema up to
   date before each new image and each change of the files is used. The pages are in the image, and
   [the file server that sends them at home](../portal/README.md) sends them here, with the same settings.
+- **one address in front of both** (Amazon CloudFront). It keeps the web app's files near whoever opens it,
+  as long as the file server's own headers allow, so that a visit does not wake the function once for each file.
+  Pages, sign-in and all that Nora answers pass through and are never kept.
 - **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
   (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a
   reflection. Once an hour a schedule has it look for work whose message was lost.
@@ -58,6 +61,7 @@ At list price, a month of 730 hours, with nobody signing in:
 | [the private name the gateway finds it by](https://aws.amazon.com/route53/pricing/) | $0.50 | $0.50 |
 | the secret with Nora's files | $0.40 | $0.40 |
 | [her last two images](https://aws.amazon.com/ecr/pricing/), 0.5 GB each | $0.10 | $0.10 |
+| [CloudFront](https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/), up to 1 TB and 10 million requests | $0.00 | $0.00 |
 | the hourly look for lost work, at about 10 seconds each | $0.17 | $0.17 |
 | [three snapshots](https://aws.amazon.com/lambda/pricing/), by the memory of their functions | about $16 | about $16 |
 | **together** | **about $31** | **about $29** |
@@ -71,13 +75,21 @@ The registry keeps up to five images, and the three older ones add at most $0.16
 [functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
 thousand calls of the web API cost less than $0.01. A start of the web API from its snapshot is paid as
 well: a thousand of them cost about $0.24, and about $0.07 more where Nora is then started. The first time a browser opens the web app it asks about
-50 times, for 2.2 MB in all, and later only for what changes, because it keeps the rest. A browser asks for six
-at once, so a first visit can start six copies, and a thousand such visits cost about $1.50. A thousand starts of her work from its snapshot cost
+50 times, for 2.2 MB in all, and later only for what changes, because it keeps the rest. CloudFront answers for
+the files it holds. The first visit in a part of the world, and the first after an update, still asks the function for
+them, six at once, and can start six copies: a thousand such visits cost about $1.50. What a visit costs now is
+not measured yet. A thousand starts of her work from its snapshot cost
 $0.24. A thousand messages that she answers in 10 seconds each cost
 about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/bedrock/pricing/) takes
 for them: 3 to 4 cents a message. She also reflects on what was said, for about 20 cents each time. That
 can be the largest part: one an hour, day and night, would be about $146 a month. AWS asks the queue for messages about 650,000 times a month, and
 [the first million](https://aws.amazon.com/sqs/pricing/) are free.
+
+CloudFront is paid as it is used, and an account's first 1 TB and 10 million requests each month are free, always.
+Beyond that, a thousand first visits cost about $0.32 from Hong Kong or Singapore and $0.24 from the United States.
+Its plans at a fixed price, the free one too, ask for a firewall, which this stack does not have, and AWS deletes no
+distribution that is [in a plan](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html):
+put it in one yourself, and `make aws-down` fails until you take it out.
 
 A thousand answers leave about 0.5 GB of [traces](https://aws.amazon.com/cloudwatch/pricing/). An account
 has 5 GB of logs a month free, and its first three dashboards, of which the stack makes one.
@@ -192,7 +204,8 @@ It asks for the database's address and does not show it. Where nobody can type, 
 2. makes a registry for her images, which keeps the last five, and builds and sends the image, unless the one
    made of the same code is there;
 3. writes the files into the secret `nora-files`, if they changed;
-4. makes or updates the stack `Nora`. The first time takes many minutes;
+4. makes or updates the stack `Nora`. The first time took 12.5 minutes on a real one. AWS reads the template from a private
+   bucket that is there only for that moment. Nothing secret is in the template;
 5. [hands over the people](../../docs/engineering/managed-identity-handoff.md) in `identity.toml` and `policy.toml`.
    Here she knows them from the sign-in service, so what you change in those two files later does not change who
    they are or what they may do;
@@ -232,7 +245,7 @@ A new AWS account may run only 10 functions at once, which also protects the dat
 may run 1,000, and Neon's smallest database takes about 105 connections. Her work may run 20 times at
 once, and a run that reads many rooms opens more than 5 connections, so an installation with many busy
 rooms needs a larger database. On an older account, also keep the web app to
-10 at once. One browser asks for six files at the same time, so with 10 one visitor is served in full, and
+10 at once. One browser asks for up to six things at the same time, so with 10 one visitor is served in full, and
 no stranger can take up all the runs your account has. The stack leaves this as you set it:
 
 ```bash
@@ -243,15 +256,16 @@ aws lambda put-function-concurrency --reserved-concurrent-executions 10 --functi
 
 **3. The web app.** Open the address that `make aws-up` printed in a browser. After a quiet time the page
 is there in one to two seconds. What Nora answers follows later, because she is
-started for the first call of her API: on a real stack the ways to sign in were there after 6.7 seconds, and after
-1.0 second when she was awake. Until she answers, the page that asks who somebody is and the
-sign-in page say that she may be waking up. A page that is loaded again, or used by several people at
+started for the first call of her API: on a real stack the ways to sign in were there after 4.7 seconds on the
+very first visit, after 2.7 and 3.6 on the first ones after an update, and after 0.7 when she was awake. Before
+CloudFront kept the files, the very first took 6.7, and an awake one 1.0. Until she answers, the page that asks
+who somebody is and the sign-in page say that she may be waking up. A page that is loaded again, or used by several people at
 once, can reach another copy, which has that wait once more.
 
 People sign in at [Telegram's own page](../../docs/operations/ory.md#signing-in-with-telegram). Follow its
 steps with these differences:
 
-- Under **Allowed URLs** goes this address, without the slash at its end, and then
+- Under **Allowed URLs** goes this address, and then
   `/self-service/methods/oidc/callback`. Until it is there, Telegram's page says `redirect_uri required`.
 - `sign_in_providers = ["telegram"]` goes into `[identity.managed]` of `config.toml`, and the two values into
   `secret.toml`. Then type `make aws-up` again.
@@ -281,11 +295,13 @@ uv run nora --config FOLDER/config.toml passkeys code "Ash" --by "Ash" --region 
 the same flags. If one says that it could not be finished or read, look first whether your role has
 that policy.
 
-**The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
-or the stack is deleted and made again, the address is another one and every passkey is lost.
+**The address belongs to CloudFront's distribution**, and starts with letters that AWS chooses. An update keeps
+it, also one that replaces the function. When the stack is deleted and made again, the address is another one and
+every passkey is lost. A domain of your own would outlast that too; the stack has no setting for one yet.
 
-**One update changes it: that of a stack made before the web API began from a snapshot.** The web app then opens at the
-new `PublicDoorAddress`, the old address answers no more, and later updates keep the new one. Afterwards:
+**One update changes it: that of a stack made before CloudFront stood in front.** The web app then opens at the
+new `PublicDoorAddress`, nobody signs in at the old one any more, and later updates keep the new one. While that
+update runs, for some minutes, she answers at neither. Afterwards:
 
 - Put the new address under Telegram's **Allowed URLs**, as above. Until then nobody signs in there.
 - For everybody who had a passkey, `remove` it first (`show` gives its id): until then Nora asks for it, and no
@@ -390,8 +406,18 @@ When the database's address or its password changes, type `make aws-up` with the
   of its own, 4468 and 4469, on every address of the task; the task's security group closes them.
 
 - The web app's address is open to the internet. The pages are the same for everybody, and for all else
-  Nora's door decides who gets in, as at home. It takes a change only from pages of that address. Its
-  function reads the files, the address of the database and the bucket, and may call every door of the
+  Nora's door decides who gets in, as at home. It takes a change only from pages of that address.
+- CloudFront keeps only what is asked for under `/assets/` and `/basemap/`, where the web app's files are, the same for
+  everybody. An address written so that it leads out of there, like `/assets/..%2Fv1/`, can reach Nora's door, but
+  nothing under these two is asked for with a cookie, a query or a sign-in, so what is kept can be nobody's own.
+  Everything else, an address that is new to it too, goes to the function and is never kept.
+- The function has an address of its own, which stays open and is printed nowhere. AWS can
+  [close it to all but CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-lambda.html),
+  but then a browser must send a hash of all that it uploads or types, and the web app does not. A stranger who
+  finds it gets there what they get at the web app's address: the same pages, and the same door. No browser signs in
+  there, because the door takes that only from pages of the web app's address. Nothing trusts what a caller says of where they
+  come from: the file server throws it away before the door sees it.
+- The web app's function reads the files, the address of the database and the bucket, and may call every door of the
   sign-in service, because it opens people's sessions there. The server of the pages runs in the same
   function as the same user: it is given none of that, but a fault in it would open all of it. At home it
   stands alone.
@@ -413,6 +439,8 @@ It goes by the mode the stack was made in, whatever you type now.
   did: her files, the secret with the key that opens them, the images, and the logs, which empty themselves
   after 30 days. **To delete these too, for good, say so by the stack's name:** add `DELETE_DATA=Nora`. Look at
   `make aws-status` first: a registry or a secret that you made yourself under one of these names is on that list.
+- **In both** it deletes a bucket named `nora-template-` and 16 digits or letters from a to f after it, which `up`
+  leaves only when it was cut off.
 
 The bucket's name starts with `nora-files`. A stack made again makes a new, empty bucket, and the web app has
 another address. Reminders that wait on AWS go with the stack in both modes: the work itself is in your database.
