@@ -145,7 +145,7 @@ def test_a_full_run_answers_for_the_pushes_without_one(master, monkeypatch, left
 
 
 @pytest.mark.parametrize(("push", "conclusion", "began", "code"), [
-    (1, "cancelled", False, ci_turn.SUPERSEDED), (3, "cancelled", False, 1),
+    (1, "cancelled", False, ci_turn.LATER), (3, "cancelled", False, 1),
     (1, "cancelled", True, 1), (1, "failure", True, 1),
 ], ids=["left-to-a-newer", "newest", "timed-out", "red"])
 def test_a_release_waits_for_the_newer_push_only_when_its_run_was_left(

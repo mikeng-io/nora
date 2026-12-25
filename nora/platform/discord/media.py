@@ -11,7 +11,7 @@ import aiohttp
 
 from nora.domain.media import MediaBytes, MediaRef
 from nora.domain.stream_read import read_limited
-from nora.platform.bridge.media import get_bounded
+from nora.platform.bridge.media import RefusedAddressError, get_bounded
 
 log = logging.getLogger("nora.platform.discord.media")
 
@@ -51,11 +51,9 @@ class DiscordMediaSource:
         self._attachment_hosts = attachment_hosts
 
     async def fetch(self, *, ref: MediaRef) -> MediaBytes:
-        """Sticker or attachment bytes, or an unavailable answer saying why.
-
-        `reason` is a closed vocabulary because it becomes a metric label:
-        `not_supported`, `bad_token`, `unreachable`, `not_found`, `too_large`.
-        """
+        """Sticker or attachment bytes, or why not, in a closed set of reasons (a metric label):
+        `not_supported`, `bad_token` (also an address off Discord's own hosts), `unreachable`,
+        `not_found`, `too_large`."""
         if ref.sticker:
             parts = ref.fetch_token.split(":")
             if len(parts) != 3 or parts[0] != "sticker" or not parts[1].isdigit():
@@ -77,10 +75,14 @@ class DiscordMediaSource:
         # future Discord object `_media_ref`/`_sticker_ref` do not cover.
         return MediaBytes(available=False, reason="not_supported")
 
+    def _own_host(self, host: str | None) -> bool:
+        return host in self._attachment_hosts or host == urlsplit(self._cdn_base).hostname
+
     async def _get(self, url: str) -> MediaBytes:
         try:
             status, declared, data = await get_bounded(
-                url, timeout_seconds=self._timeout, max_bytes=self._max_bytes,
+                url, allowed=self._own_host, timeout_seconds=self._timeout,
+                max_bytes=self._max_bytes,
             )
             if status == 404:
                 return MediaBytes(available=False, reason="not_found")
@@ -89,6 +91,9 @@ class DiscordMediaSource:
                 return MediaBytes(available=False, reason="unreachable")
             if declared is not None and declared > self._max_bytes:
                 return MediaBytes(available=False, reason="too_large")
+        except RefusedAddressError:
+            log.warning("discord CDN led to an address it may not be read from")
+            return MediaBytes(available=False, reason="bad_token")
         except Exception as exc:                                   # noqa: BLE001
             # Blind and narrowly scoped: every transport failure is the same
             # answer to this caller, and the port forbids raising.

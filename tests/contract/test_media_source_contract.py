@@ -571,8 +571,8 @@ def _watch_sockets(monkeypatch) -> list[str]:
         async def __aexit__(self, *exc):
             return False
 
-        def get(self, url):
-            opened.append(url)
+        def get(self, url, **_):
+            opened.append(str(url))
             raise RuntimeError("no network in this test")
 
     monkeypatch.setattr(instagram_media.aiohttp, "ClientSession", _Recorder)
