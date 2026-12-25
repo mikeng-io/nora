@@ -48,7 +48,7 @@ from tests.infra.test_graph_threads import (
 )
 from tests.infra.test_pass_leftovers import CONTEXT
 from tests.infra.test_proactive_claims import DUE, publish_due
-from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
+from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT
 
 ONCE = {"kind": "time", "at": DUE.isoformat(), "zone": "UTC"}
 DAILY = {**ONCE, "recurrence": {"every": "daily", "count": 5}}
@@ -101,7 +101,7 @@ class _Stops:
 
 async def _scheduled(world: Any, trigger: Any = ONCE, **op: Any) -> str:
     key: str = await world.intention(
-        ROOM, content=op.pop("content", "Remind A"), owed_to=A, delivery="choose_moment",
+        ROOM, clock=AT, content=op.pop("content", "Remind A"), owed_to=A, delivery="choose_moment",
         trigger=trigger, condition={"form": "act_event", "value": {"own_delivery": True}}, **op)
     await publish_due(world.scenario, key)
     return key

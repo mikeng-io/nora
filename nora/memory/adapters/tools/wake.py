@@ -319,7 +319,7 @@ class WakeToolSurface:
             """
             return await submit_operations(
                 operations, self._admission, self._metrics, "graph_commit", self._parse_commit,
-                rediscover=rediscover, room_busy=room_busy,
+                rediscover=rediscover, room_busy=room_busy, now=read_now,
             )
 
         async def propose_grade(operations: list[_GradeInput]) -> dict:
