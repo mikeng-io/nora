@@ -80,7 +80,7 @@ export function Card({ knot: k, came, aside, scene: s, onScene }: { knot: Knot; 
     <div className="ghover" ref={box} aria-hidden="true">
       <p className="ghwhat"><Mark kind={r.kind} row={r} /><span>{words.what(r)}</span>{people.length > 0 && <Avatars people={people} />}</p>
       <p className={quoted(k) ? "ghwords quoted" : "ghwords"}><Words k={k} /></p>
-      {picture && <span className="ghpic" style={{ "--r": ratioOf(picture) } as React.CSSProperties}><Copy picture={picture} /><Length picture={picture} /></span>}
+      {picture && <span className="ghpic" style={{ "--r": ratioOf(picture) } as React.CSSProperties}><Copy key={picture.id} picture={picture} /><Length picture={picture} /></span>}
       {says && <p className="ghsays soft">{says}</p>}
       <p className="small soft">{when}</p>
       {(how || ties.length > 0) && <ul className="ghties">{[how, ...ties].filter(Boolean).map((w) => <li key={w}>{w}</li>)}</ul>}

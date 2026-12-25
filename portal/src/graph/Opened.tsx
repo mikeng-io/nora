@@ -47,7 +47,7 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
     held.say(beside);
     held.say(beside.flatMap((k) => [...k.before.map((l) => l.from), ...k.after.map((l) => l.to)]).slice(0, BEYOND), false);
   }, [held, knot, came]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { by } = seenOf(knot), shots = shotsOf(r.id, r.attached, { by: by ?? null, room: r.room, at: r.at }), [large, shown] = useLarge(shots);
+  const { by } = seenOf(knot), shots = shotsOf(r.id, r.attached, { by: by ?? null, room: r.room, at: r.at }), [large, shown] = useLarge(r.id);
   const label = labelOf(r);
   const facts = [label && t("graph.states", { label, value: r.value! }), words.how(r), words.ended(r)].filter(Boolean);
   return (
@@ -59,7 +59,7 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
           <p className="gkind">{words.what(r)}</p>
           <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined}><Words k={knot} links /></h2>
           {r.form === "message" && r.text && <Sent things={r.attached.filter((thing) => !thing.picture)} />}
-          <Shots shots={shots} open={large} />
+          <Shots shots={shots} open={(key, from) => large(shots, key, from)} />
           {shown}
           {noted(r) && <Note note={r} name={wordsOf(knot)} />}
           <p className="small soft">{talk ? words.talked(knot) : words.when(r)}</p>

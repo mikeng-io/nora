@@ -817,17 +817,24 @@ a.li:hover, button.li:hover { background: var(--p4); }
   .threads .open[data-pic] > .meta { grid-row: 3; }
   .threads .open[data-pic] > .row-pic { grid-area: 3 / 2; align-self: end; width: 48px; height: 48px; }
 }
+@container (max-width: 340px) {
+  .threads .open[data-pic] { grid-template-columns: minmax(0, 1fr); }
+  .threads .open[data-pic] > .row-pic { grid-area: auto; justify-self: start; margin-top: 8px; }
+}
 .row-pic > .film { inset: auto 3px 3px auto; height: 16px; padding: 0 4px; gap: 2px; font-size: 10px; }
 .row-pic > .film svg { width: 8px; height: 8px; }
 .ghpic { position: relative; display: block; width: min(100%, calc(var(--r) * 80px)); aspect-ratio: var(--r); border-radius: 10px; overflow: hidden; background: var(--p4); }
 /* A picture opened large. The set's window, at the size a picture wants. */
-.viewer[data-slot] { display: flex; flex-direction: column; gap: 12px; width: min(1000px, calc(100vw - 16px)); max-width: none; max-height: calc(100dvh - 16px); padding: 12px 16px 20px; overflow-y: auto; overscroll-behavior: contain; background: var(--canvas); }
+/* From a fixed height down, so that the length of the words below does not move the buttons above. */
+.viewer[data-slot] { --from: max(8px, 6dvh); top: var(--from); translate: -50% 0; display: flex; flex-direction: column; gap: 12px; width: min(1000px, calc(100vw - 16px)); max-width: none; max-height: calc(100dvh - var(--from) - 8px); padding: 12px 16px 20px; overflow-y: auto; overscroll-behavior: contain; background: var(--canvas); }
 .viewer [data-slot=carousel] { flex: none; min-width: 0; }
 .viewer-bar { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 .viewer-bar > [data-slot^=carousel] { position: static; translate: none; rotate: none; margin: 0; width: 40px; height: 40px; border-radius: 99px; }
 .viewer-bar > [aria-disabled=true] { opacity: .35; }
 .viewer-bar > .sp { flex: 1; }
-.viewer-stage { position: relative; width: min(100%, var(--r) * min(64dvh, 720px)); aspect-ratio: var(--r); margin-inline: auto; border-radius: 14px; overflow: hidden; }
+/* Of one height for all of them, or the buttons would move under a finger that turns them. */
+.viewer [data-slot=carousel-item] { display: grid; align-content: center; justify-items: center; height: min(64dvh, 720px); }
+.viewer-stage { position: relative; width: min(100%, var(--r) * min(58dvh, 660px)); max-width: 100%; aspect-ratio: var(--r); border-radius: 14px; overflow: hidden; }
 .viewer-stage > :is(img, video, .bare) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .viewer-stage > img[data-there] ~ .film, .viewer-stage > img + img { opacity: 0; }
 .viewer-stage > img + img { transition: opacity .24s var(--in); } .viewer-stage > img + img[data-there] { opacity: 1; }
@@ -835,6 +842,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .viewer-from { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .viewer-from b { color: var(--ink); }
 .viewer-says h3 { margin-bottom: 4px; font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
 .viewer-says p { overflow-wrap: anywhere; }
+@media (forced-colors: active) { .viewer[data-slot] { border: 1px solid; } }
 @media (pointer: coarse) { .viewer-bar > [data-slot] { min-width: 44px; min-height: 44px; } }
 .came .i { flex: none; width: 18px; height: 18px; margin-top: 1px; }
 .seer[data-as=told] .bub { padding: 3px 0 0; border-radius: 0; background: none; font-weight: 500; }

@@ -230,7 +230,7 @@ function ThreadRow({ thread: th, now, rooms, first, last }: { thread: ThreadItem
             <time dateTime={th.changed_at}>{lately(th.changed_at, now)}</time>
             {!!th.items_since && <span className="since" title={tn("thread.newSince", th.items_since)}>{tn("threads.fresh", th.items_since)}</span>}
           </span>
-          {th.picture && <span className="row-pic" aria-hidden="true"><Copy picture={th.picture} /><Length picture={th.picture} /></span>}
+          {th.picture && <span className="row-pic" aria-hidden="true"><Copy key={th.picture.id} picture={th.picture} /><Length picture={th.picture} /></span>}
         </Link>
         {places.length > 0 ? (
           <Link className="thumb" {...(onMap ? { to: "/circle", search: onMap } : { to: "/threads/$id", params: { id: th.id } })} aria-label={onMap ? t("threads.onMap", { place: listed(places.map((p) => p.name)) }) : threadName(th)} viewTransition>

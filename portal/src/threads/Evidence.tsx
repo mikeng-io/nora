@@ -37,7 +37,7 @@ const together = (a: Seen, b: Seen) =>
 
 /** The newest first, or as it was `talked`, a few of them until all are asked for. What one person said in a row stands together, and in a talk, whose day stands above it, with the hour alone. `open` leads from each to its own place, and then its thread in the picture ends at it. */
 export function Evidence({ seen, talked = false, few = FEW, open, children }: { seen: Seen[]; talked?: boolean; few?: number; open?: (id: string) => void; /** What is said once everything is shown. */ children?: ReactNode }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), [large, shown] = useLarge();
   // One without words that nothing came with would be an empty row.
   const rows = seen.filter((s) => s.text || s.sent?.length).sort((a, b) => (talked ? ms(a) - ms(b) : ms(b) - ms(a)) || 0);
   const groups: Seen[][] = [];
@@ -47,17 +47,20 @@ export function Evidence({ seen, talked = false, few = FEW, open, children }: { 
   }
   return (
     <>
-      <ol className="seen">{groups.map((g) => <Group key={g[0]!.id} group={g} talked={talked} open={open} />)}</ol>
+      <ol className="seen">{groups.map((g) => <Group key={g[0]!.id} group={g} talked={talked} open={open} large={large} />)}</ol>
+      {shown}
       {rows.length > few && <button className="b sm seen-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("seen.fewer") : t("seen.all", { count: rows.length })}</button>}
       {(all || rows.length <= few) && children}
     </>
   );
 }
 
-function Group({ group, talked, open }: { group: Seen[]; talked: boolean; open: ((id: string) => void) | undefined }) {
+type OpenLarge = ReturnType<typeof useLarge>[0];
+
+function Group({ group, talked, open, large }: { group: Seen[]; talked: boolean; open: ((id: string) => void) | undefined; large: OpenLarge }) {
   const names = useNames(), { as, by, room, at } = group[0]!;
   // Those of one person in a row are turned through together.
-  const shots = group.map((s) => shotsOf(s.id, s.sent ?? [], { by, room: s.room, at: s.at })), [large, shown] = useLarge(shots.flat());
+  const shots = group.map((s) => shotsOf(s.id, s.sent ?? [], { by, room: s.room, at: s.at }));
   return (
     <li className={by === "nora" ? "seer hers" : "seer"} data-as={as}>
       {by === "nora" ? <img className="nv" src={emblem} alt="" /> : by ? <Avatar person={by} /> : <span className="av" aria-hidden="true" />}
@@ -69,9 +72,8 @@ function Group({ group, talked, open }: { group: Seen[]; talked: boolean; open: 
             {at && <time dateTime={at}>{talked ? hourMinute(Date.parse(at)) : clock(at)}</time>}
           </p>
         )}
-        {group.map((s, i) => <Piece key={s.id} seen={s} open={open} shots={shots[i]!} large={large} />)}
+        {group.map((s, i) => <Piece key={s.id} seen={s} open={open} shots={shots[i]!} large={(key, from) => large(shots.flat(), key, from)} />)}
       </div>
-      {shown}
     </li>
   );
 }

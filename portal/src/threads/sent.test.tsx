@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
@@ -21,7 +21,8 @@ async function show(what: () => ReactNode) {
   const router = createRouter({ routeTree: top.addChildren([at]), history: createMemoryHistory() });
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router as never} /></QueryClientProvider>); });
 }
-const sees = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 5_000 });
+/** What is read comes a moment later, and React draws it only when that moment is inside `act`. */
+const sees = (what: () => void) => vi.waitFor(async () => { await act(async () => { await new Promise((then) => setTimeout(then, 20)); }); what(); }, { timeout: 5_000 });
 const press = (key: string) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
 const dialog = () => document.querySelector("[data-slot=dialog-content]");
 const said = () => dialog()?.querySelector("[role=status]")?.textContent;
@@ -43,6 +44,13 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+/** Nothing is laid out here, and the carousel turns only what has a width: each slide is given one, side by side. */
+function laid() {
+  const wide = (of: Element) => (of.matches("[data-slot=carousel-item], [data-slot=carousel-content], [data-slot=carousel-content] > div") ? 500 : 0);
+  const at = (of: Element) => (of.matches("[data-slot=carousel-item]") ? [...of.parentElement!.children].indexOf(of) * 500 : 0);
+  for (const [name, is] of [["offsetWidth", wide], ["offsetHeight", wide], ["offsetLeft", at], ["offsetTop", () => 0]] as const) vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(function (this: HTMLElement) { return is(this); });
+}
 
 test("a picture stands beside the words of its message, and nothing that Nora sees in it stands as what somebody said", async () => {
   await show(() => <Evidence seen={[words("a", "come make something", three.slice(0, 1)), words("b", null, three.slice(1, 2))]} />);
@@ -74,10 +82,7 @@ test("a row of the list has one small picture at its end, which is decoration an
 });
 
 test("a picture opens large, the arrows turn to the next, and closing gives the keyboard back to what was pressed", async () => {
-  // Nothing is laid out here, and the carousel turns only what has a width: each slide is given one, side by side.
-  const wide = (of: Element) => (of.matches("[data-slot=carousel-item], [data-slot=carousel-content], [data-slot=carousel-content] > div") ? 500 : 0);
-  const at = (of: Element) => (of.matches("[data-slot=carousel-item]") ? [...of.parentElement!.children].indexOf(of) * 500 : 0);
-  for (const [name, is] of [["offsetWidth", wide], ["offsetHeight", wide], ["offsetLeft", at], ["offsetTop", () => 0]] as const) vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(function (this: HTMLElement) { return is(this); });
+  laid();
   await show(() => <Evidence seen={[words("a", "three", three)]} />);
   const pressed = box.querySelector<HTMLButtonElement>(".came-pic")!;
   expect(dialog()).toBeNull();
@@ -131,6 +136,53 @@ test("the card of a row has its picture, and a row keeps it when its shape is re
   expect(box.querySelectorAll(".ghover .ghpic img")).toHaveLength(1);
 });
 
+test("what is looked at stays while more comes in behind it, and the arrows work from the words below", async () => {
+  laid();
+  let more: Seen[] = [], again = () => {};
+  function Live() { const [, set] = useState(0); again = () => set((n) => n + 1); return <Evidence seen={[...more, words("a", "three", three)]} />; }
+  await show(() => <Live />);
+  await act(async () => box.querySelectorAll<HTMLButtonElement>(".came-pic")[1]!.click());
+  await sees(() => expect(said()).toBe(three[1]!.description));
+  // The same person writes again, with a picture, and it stands before the others.
+  more = [{ ...words("b", "one more", [sampleAttached("photo-3-0")]), at: "2026-12-20T09:05:00Z" }];
+  await act(async () => again());
+  expect(box.querySelectorAll(".came-pic")).toHaveLength(4);
+  expect(said()).toBe(three[1]!.description);
+  dialog()!.querySelector<HTMLElement>(".viewer-says")!.tabIndex = -1;
+  dialog()!.querySelector<HTMLElement>(".viewer-says")!.focus();
+  await press("ArrowRight");
+  await sees(() => expect(said()).toBe(three[2]!.description));
+});
+
+/** The sample has no original to give, so a test that looks at one is given it. */
+function whole(id: string, media_type: string) {
+  const get = api.GET.bind(api) as (...asked: unknown[]) => unknown, full = { key: `${id}/whole`, hash: "b".repeat(64), media_type, size: 1, width: 640, height: 800 };
+  vi.spyOn(api, "GET").mockImplementation(((path: string, asked: unknown) => (path === "/v1/files/media/{id}" ? Promise.resolve({ data: ok({ ...mediaItem(id).payload, full, withheld: null }), response: new Response() }) : get(path, asked))) as never);
+}
+
+test("the arrows are a video's own while the hand is on it", async () => {
+  laid();
+  const film = sampleAttached("photo-6-0");
+  whole("photo-6-0", "video/mp4");
+  await show(() => <Evidence seen={[words("a", "look", [film, three[0]!])]} />);
+  await act(async () => box.querySelector<HTMLButtonElement>(".came-pic")!.click());
+  await sees(() => expect(dialog()!.querySelector("video")).not.toBeNull());
+  dialog()!.querySelector("video")!.tabIndex = 0;
+  dialog()!.querySelector("video")!.focus();
+  await press("ArrowRight");
+  expect(said()).toBe(film.description);
+});
+
+test("a whole picture that does not come leaves its small copy and says so", async () => {
+  whole("photo-0-0", "image/jpeg");
+  await show(() => <Evidence seen={[words("a", "look", three.slice(0, 1))]} />);
+  await act(async () => box.querySelector<HTMLButtonElement>(".came-pic")!.click());
+  await sees(() => expect(dialog()!.querySelectorAll(".viewer-stage img")).toHaveLength(2));
+  await act(async () => void dialog()!.querySelectorAll(".viewer-stage img")[1]!.dispatchEvent(new Event("error")));
+  expect([dialog()!.querySelectorAll(".viewer-stage img").length, dialog()!.textContent!.includes("could not be loaded")]).toEqual([1, true]);
+});
+
+// The last one: whatever is loaded after it is a module anew, that no stand-in of this file reaches.
 test("where the large view cannot be loaded that is said beside the picture, and the page stays", async () => {
   vi.resetModules();
   vi.doMock("./Large", () => { throw new Error("away"); });

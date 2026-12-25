@@ -37,8 +37,9 @@ export function Large({ shots, start, back, close }: Given) {
   return (
     <Dialog open={open} onOpenChange={setOpen} onOpenChangeComplete={(is) => { if (!is) close(); }}>
       {/* What is pressed in here is not for the page that it lies over. */}
-      <DialogContent className="viewer" showCloseButton={false} initialFocus={out} finalFocus={back} onKeyDown={(e) => e.stopPropagation()}>
-        <Carousel opts={{ startIndex: start, duration: still() ? 0 : 22, watchDrag: (_, e) => !(e.target as Element).closest("video") }} setApi={setApi} onKeyDownCapture={turn}>
+      <DialogContent className="viewer" showCloseButton={false} initialFocus={out} finalFocus={back} onKeyDownCapture={turn} onKeyDown={(e) => e.stopPropagation()}>
+        {/* The set listens for the arrows in here alone, and the hand may be on the words below. */}
+        <Carousel opts={{ startIndex: start, duration: still() ? 0 : 22, watchDrag: (_, e) => !(e.target as Element).closest("video") }} setApi={setApi} onKeyDownCapture={() => {}}>
           <div className="viewer-bar">
             {many && <CarouselPrevious aria-label={t("block.previous")} focusableWhenDisabled />}
             {many && <CarouselNext aria-label={t("block.next")} focusableWhenDisabled />}
@@ -80,7 +81,7 @@ function Whole({ shot: { thing }, current }: { shot: Shot; current: boolean }) {
   // Only the one that is looked at is asked for; one that was read is kept.
   const read = useQuery({ ...pictureQuery(picture.id), enabled: current });
   const whole = read.data?.payload, full = whole?.full ? blobUrl(whole.full.key) : null, small = picture.small && blobUrl(picture.small.key);
-  const [there, setThere] = useState(false);
+  const [there, setThere] = useState(false), [broke, setBroke] = useState(false);
   // Its own shape, so that its place is there before it is and what is written on it lies on it.
   const shape = { "--r": picture.width && picture.height ? picture.width / picture.height : 0.8 } as CSSProperties;
   if (picture.kind === "video" && full && current) return <div className="viewer-stage" style={shape}><video controls playsInline preload="metadata" src={full} poster={small ?? undefined} aria-label={name} /></div>;
@@ -88,11 +89,12 @@ function Whole({ shot: { thing }, current }: { shot: Shot; current: boolean }) {
     <>
       <div className="viewer-stage" style={shape}>
         <Copy picture={picture} name={there ? "" : name} />
-        {picture.kind === "picture" && full && <img src={full} alt={name} data-there={there || undefined} onLoad={() => setThere(true)} />}
+        {picture.kind === "picture" && full && !broke && <img src={full} alt={there ? name : ""} data-there={there || undefined} onLoad={() => setThere(true)} onError={() => setBroke(true)} />}
         <Length picture={picture} />
       </div>
+      {broke && <p className="soft" role="status">{t("pictures.wholeLost")}</p>}
       {whole && !full && <p className="soft">{t(whole.withheld === "may_tell_where" ? "pictures.mayTell" : "pictures.unshown")}</p>}
-      {read.data && !whole && <p className="soft">{t("pictures.notThere")}</p>}
+      {read.data && !whole && <p className="soft">{t("pictures.gone")}</p>}
     </>
   );
 }

@@ -1,7 +1,7 @@
 // What came with a message: a picture, a voice message, a file. Nora says what it is and, where she looked, what it shows.
 import { CatchBoundary } from "@tanstack/react-router";
 import { AudioLines, File, FileText, Film, Image, Mic, Play, Sticker, Vote, type LucideIcon } from "lucide-react";
-import { lazy, Suspense, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Schemas } from "../api/client";
 import { blobUrl } from "../api/pictures";
 import { t, type MessageKey } from "../i18n";
@@ -50,7 +50,8 @@ export function Shots({ shots, open }: { shots: Shot[]; open: (key: string, from
     <div className="came-shots">
       {shots.map(({ key, thing }) => (
         <button key={key} type="button" className="came-pic" aria-haspopup="dialog" style={{ "--r": ratioOf(thing.picture) } as CSSProperties} onClick={(e) => open(key, e.currentTarget)}>
-          <Copy picture={thing.picture} name={sentName(thing)} />
+          <Copy key={thing.picture.id} picture={thing.picture} name={sentName(thing)} />
+          {thing.picture.kind === "video" && thing.description && <span className="sr">{t("pictures.video")}</span>}
           <Length picture={thing.picture} />
         </button>
       ))}
@@ -61,12 +62,11 @@ export function Shots({ shots, open }: { shots: Shot[]; open: (key: string, from
 // Its code, the set's window and carousel with it, comes when somebody first opens one.
 const Large = lazy(() => import("./Large").then((m) => ({ default: m.Large })));
 
-/** The large view of some pictures: how one is opened, and what draws it while one is. */
-export function useLarge(shots: Shot[]): [open: (key: string, from: HTMLElement) => void, shown: ReactNode] {
-  const [key, setKey] = useState<string | null>(null), back = useRef<HTMLElement | null>(null);
-  const at = shots.findIndex((s) => s.key === key);
-  return [
-    (to, from) => { back.current = from; setKey(to); },
-    at >= 0 && <CatchBoundary getResetKey={() => key!} errorComponent={Broken}><Suspense fallback={null}><Large shots={shots} start={at} back={back} close={() => setKey(null)} /></Suspense></CatchBoundary>,
-  ];
+type Open = (shots: Shot[], key: string, from: HTMLElement) => void;
+/** The large view: how one of some pictures is opened, and what draws it. It keeps what was pressed as it was then, whatever comes in behind it, until it is closed or the page is about something else (`of`). */
+export function useLarge(of = ""): [open: Open, shown: ReactNode] {
+  const [held, setHeld] = useState<{ shots: Shot[]; start: number } | null>(null), back = useRef<HTMLElement | null>(null);
+  useEffect(() => () => setHeld(null), [of]);
+  const open = useCallback<Open>((shots, key, from) => { back.current = from; setHeld({ shots, start: Math.max(0, shots.findIndex((s) => s.key === key)) }); }, []);
+  return [open, held && <CatchBoundary getResetKey={() => held.shots[held.start]!.key} errorComponent={Broken}><Suspense fallback={null}><Large {...held} back={back} close={() => setHeld(null)} /></Suspense></CatchBoundary>];
 }

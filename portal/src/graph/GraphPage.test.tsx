@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
+import { sampleAttached } from "../api/sample/photos";
 import { talk } from "../conversation/state";
 import { session } from "../shell/session";
 import { setMoving } from "../thread/pace";
@@ -198,6 +199,13 @@ test("a row shows at once with all that is known of it, and its words and the wa
   expect(find(".gself h2").textContent).toBe("words of aim");
   expect(find(".gacts a").getAttribute("href")).toBe("/threads/thread-of-aim");
   expect(find(".gnote").textContent).toBe("");
+});
+
+test("a message that is opened has the picture that came with it, beside its words", async () => {
+  const photo = sampleAttached("photo-3-0");
+  await open([row("seen", "item", "message", 1, { by: "ann", text: "look", attached: [photo] })], { row: "seen" });
+  expect(find(".gself h2").textContent).toContain("look");
+  expect(find<HTMLImageElement>(".gself .came-pic img").alt).toBe(photo.description);
 });
 
 test("a story waits at its first step until every word of it was read, and then goes on by itself", async () => {
