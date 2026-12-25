@@ -87,6 +87,7 @@ from nora.memory.domain.skill_admission import (
     skill_content,
     skill_inventory_refusal,
 )
+from nora.memory.domain.time_trigger import missed_field
 
 
 class SqlAdmissionStore:
@@ -307,6 +308,11 @@ class SqlAdmissionStore:
         skill_rules: SkillRules | None = None, within: AsyncConnection | None = None,
     ) -> None:
         semantic_at = _write_clock(self._engine, context)
+        held = decision.base.trigger if decision.base is not None else None
+        if decision.row.trigger != held and (
+            missed := missed_field(decision.row.trigger, semantic_at or datetime.now(UTC))
+        ):
+            raise AdmissionWriteRefusedError(Refusal("invalid_field", missed))
         write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
         row, edges = _serialize(decision, write_context)
         if semantic_at is not None and "ended_at" in row:

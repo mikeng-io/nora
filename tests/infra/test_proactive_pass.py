@@ -697,7 +697,7 @@ async def test_a_multi_room_open_still_delivers_to_the_second_room_after_the_fir
     tool = _make_graph_commit(SimpleNamespace(
         intention_admission=services.admission, metrics=services.metrics,
     ))
-    context = replace(CONTEXT, room=f"signal:{ROOM}", occasion="called")
+    context = replace(CONTEXT, room=f"signal:{ROOM}", occasion="called", clock=AT)
     with act_pass(ActAuthority(UNIT, pass_context=context),
                   shown=frozenset({source, "shared-subject"})):
         answer = await tool([opening(

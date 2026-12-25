@@ -4,6 +4,7 @@
 
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -138,6 +139,51 @@ async def test_a_proactive_pass_can_persist_and_revise_its_own_passive_intention
     assert head["state"] == "open"
     assert head["delivery_mode"] == "when_it_comes_up"
     assert (head["replaces"], rows[base]["state"]) == (base, "superseded")
+
+
+def _daily(at: datetime) -> dict:
+    return {"kind": "time", "at": at.isoformat(), "zone": "UTC",
+            "recurrence": {"every": "daily", "count": 5}}
+
+
+async def test_a_time_that_has_passed_is_refused_when_set_and_kept_when_only_restated(engine):
+    tool, now = _tool(engine), datetime.now(UTC)
+    late = {"kind": "time", "at": (now - timedelta(hours=1)).isoformat(), "zone": "UTC"}
+    with _pass("item-1"):
+        result = await tool([_open(delivery="choose_moment", trigger=late)])
+    [refusal] = result["operations"]
+    assert (refusal["reason"], refusal["field"]) == ("invalid_field", "trigger.at")
+    assert "passed" in refusal["note"]
+    assert await _rows(engine, INTENTION) == {}
+
+    # A series under way is revised with the start it already has.
+    running = _daily(now - timedelta(days=1))
+    context = replace(_CONTEXT, clock=now - timedelta(days=2))
+    own = {"form": "act_event", "value": {"own_delivery": True}}
+    series = {"delivery": "choose_moment", "trigger": running, "condition": own}
+    with act_pass(ActAuthority(PASS.unit, pass_context=context), shown=frozenset({"item-1"})):
+        opened = await tool([_open(**series)])
+    assert opened["status"] == "ok", opened
+    base = opened["operations"][0]["id"]
+    with _pass(base, "item-1"):
+        revised = await tool([_open(op="revise", base=base, content="Say it shorter.", **series)])
+        moved = await tool([_open(op="revise", base=revised["operations"][0]["id"], **{
+            **series, "trigger": _daily(now - timedelta(hours=3))})])
+    assert revised["status"] == "ok", revised
+    assert moved["operations"][0]["field"] == "trigger.at"
+
+
+async def test_noras_own_shown_id_names_nora(engine):
+    await SqlCognitiveGraph(engine).create(ENTITY, {
+        "id": f"{PASS.unit}:nora:nora", "unit": PASS.unit, "kind": "entity", "basis": "computed",
+        "state": "admitted", "writer": "fixture", "exposure": "internal",
+        "name": "Nora", "pointer_kind": "nora", "pointer_ref": "nora",
+    })
+    own = f"{PASS.unit}:nora:nora"
+    with _pass("item-1", own):
+        result = await _tool(engine)([_open(owner=own)])
+    assert result["status"] == "ok", result
+    assert (await _rows(engine, INTENTION))[result["operations"][0]["id"]]["owner"] == "nora"
 
 
 async def test_a_malformed_operation_leaves_its_valid_sibling_admitted(engine):

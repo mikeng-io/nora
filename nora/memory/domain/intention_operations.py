@@ -1,9 +1,10 @@
 """Parse the intention operations shared by engagement and reflection."""
 
 from collections.abc import Mapping
-from typing import Literal, NotRequired
+from typing import Annotated, Literal, NotRequired
 from uuid import uuid4
 
+from pydantic import Field
 from typing_extensions import TypedDict
 
 from nora.domain.lineage import split_room
@@ -104,13 +105,17 @@ class RecurrenceInput(TypedDict):
     every: RepeatUnit
     count: NotRequired[int]
     interval: NotRequired[int]
-    until: NotRequired[str]
+    until: NotRequired[Annotated[str, Field(description=(
+        "When it ends, included: ISO time with offset. Always give this or count, a year from now "
+        "if they gave no end."))]]
     stop_after_delivery: NotRequired[bool]
 
 
 class TimeTriggerInput(TypedDict):
     kind: Literal["time"]
-    at: str
+    at: Annotated[str, Field(description=(
+        "The weekday they mean, then the ISO time with offset, such as "
+        "Fri 2026-10-02T15:00+08:00."))]
     zone: NotRequired[str]
     recurrence: NotRequired[RecurrenceInput]
 
@@ -174,7 +179,7 @@ class _IntentionFields(TypedDict):
 
 class _Achieve(_IntentionFields):
     form: Literal["achieve"]
-    condition: DoneWhenInput
+    condition: NotRequired[DoneWhenInput]
     drop_when: NotRequired[DropWhenInput]
 
 
@@ -425,6 +430,10 @@ def limit_to_delivery(proposal: IntentionProposal, intention: str) -> Refusal | 
     return None if base == intention else Refusal("not_this_delivery", "base")
 
 
+#: Done once Nora's own message is out: what a reminder waits for.
+_WHEN_SENT = Condition("act_event", {"own_delivery": True})
+
+
 def _intention(
     raw: Mapping[str, object], context: PassContext, topics: Mapping[str, str],
 ) -> CreateIntention:
@@ -433,7 +442,14 @@ def _intention(
     if form not in ("achieve", "maintain"):
         raise InvalidFieldError("form")
     rooms = _ids(raw, "rooms")
-    condition = _condition(raw.get("condition"), "condition", rooms=rooms)
+    mode, trigger = raw.get("delivery"), raw.get("trigger")
+    timed = isinstance(trigger, Mapping) and trigger.get("kind") == "time"
+    if timed and ("delivery" not in raw or mode == "when_it_comes_up"):
+        mode = "choose_moment"  # a time to act at leaves nothing to come up
+    if timed and form == "achieve" and "condition" not in raw:
+        condition = _WHEN_SENT
+    else:
+        condition = _condition(raw.get("condition"), "condition", rooms=rooms)
     if (form, condition.form) in (("achieve", "deadline"), ("maintain", "identity_event")):
         raise InvalidFieldError("condition.form")
     drop = _condition(raw["drop_when"], "drop_when") if "drop_when" in raw else None
@@ -442,7 +458,6 @@ def _intention(
         raise InvalidFieldError("deadline")
     if form == "maintain" and (drop is None or drop.form != "deadline"):
         raise InvalidFieldError("drop_when")
-    mode, trigger = raw.get("delivery"), raw.get("trigger")
     if mode not in ("when_it_comes_up", "choose_moment"):
         raise InvalidFieldError("delivery")
     if (mode == "when_it_comes_up") == ("trigger" in raw):
@@ -462,6 +477,8 @@ def _intention(
     if form == "achieve" and _recurs(trigger) and not _each_occurrence(condition, trigger):
         raise InvalidFieldError("condition")
     owner, owed_to = _string(raw, "owner"), _string(raw, "owed_to")
+    if owed_to == "nora" and condition == _WHEN_SENT:
+        owner, owed_to = owed_to, owner  # only Nora sends it, so it is for the other
     graph_id = _id()
     people = tuple(dict.fromkeys(person for person in (owner, owed_to) if person != "nora"))
     links = tuple(

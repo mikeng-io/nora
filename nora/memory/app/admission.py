@@ -346,9 +346,11 @@ class AdmissionService:
             for ref, key in entities.items():
                 row = rows.get(key)
                 if (key in readable and row is not None and row.unit == context.unit
-                        and row.kind == "entity" and row.state == "admitted"
-                        and row.pointer_kind == "identity" and row.pointer_ref):
-                    identities[ref] = await self._identity.identity(row.pointer_ref)
+                        and row.kind == "entity" and row.state == "admitted" and row.pointer_ref):
+                    if row.pointer_kind == "identity":
+                        identities[ref] = await self._identity.identity(row.pointer_ref)
+                    elif row.pointer_kind == "nora":
+                        identities[ref] = "nora"
             busy: dict[str, bool] = {}
             place, base = context, None
             if from_elsewhere(rows.get(changed_row(proposal)), context):

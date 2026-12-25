@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from sys import maxsize
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -90,6 +90,20 @@ def decode_time_trigger(value: object) -> TimeTrigger | None:
         return TimeTrigger(at, zone, rule, start, offset, stops)
     except (ValueError, ZoneInfoNotFoundError):
         return None
+
+
+#: She reads the clock to the minute, and her call takes a moment to arrive.
+_JUST_NOW = timedelta(minutes=2)
+
+
+def missed_field(value: object, now: datetime) -> str | None:
+    """Name the leaf that makes a newly set time trigger come due late or never."""
+    trigger = decode_time_trigger(value)
+    if trigger is None:
+        return None
+    if trigger.occurrence(0) is None:
+        return "trigger.recurrence.until"
+    return "trigger.at" if trigger.at < now - _JUST_NOW else None
 
 
 def time_trigger_field(value: Mapping[str, object]) -> str | None:

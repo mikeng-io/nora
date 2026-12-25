@@ -3,13 +3,16 @@
 import json
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import replace
+from datetime import timedelta
 from functools import partial
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
 from pydantic import PlainSerializer, WrapValidator
+from pydantic_core import core_schema
 
 from nora.agent.toolkit.results import _record
-from nora.domain.time_text import ZONE, read_time
+from nora.domain.time_text import ZONE, read_time, weekday_apart
 from nora.memory.app.act_scope import (
     active_act_authority,
     graph_handles,
@@ -42,6 +45,7 @@ from nora.memory.domain.intention_operations import (
     limit_to_delivery,
     parse_intention_operation,
 )
+from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
 
 _ENTRY_NOTES = {
@@ -180,6 +184,18 @@ _SKILL_REFUSALS = {
     "check_unavailable": "Leave the skill for a later pass when its checks are available.",
 }
 
+def _as_list(raw: object) -> object:
+    """A list sent as text, as a model that writes True for true sends it: read where it is JSON."""
+    if not isinstance(raw, str):
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise ValueError(
+            "operations arrived as text that is not JSON. Send a list, and write true, not True. "
+            "A reminder needs no condition: leave it out.") from None
+
+
 # Strands validates the list. Admission parses each entry and preserves malformed siblings.
 _OperationInput = Annotated[
     IntentionOperation,
@@ -193,6 +209,16 @@ _EventOperationInput = Annotated[
 ]
 
 
+def _operation_list(item: Any) -> Any:
+    """A published list of `item`; a type, as Strands drops a validator annotated on an argument."""
+    class Operations(list):
+        @classmethod
+        def __get_pydantic_core_schema__(cls, _source: Any, handler: Any) -> Any:
+            return core_schema.no_info_before_validator_function(_as_list, handler(list[item]))
+
+    return Operations
+
+
 def takes_events(admission: AdmissionService | None) -> bool:
     """Whether a tool over this admission offers an intention's event."""
     return isinstance(admission, AdmissionService) and admission.takes_events
@@ -201,41 +227,43 @@ def takes_events(admission: AdmissionService | None) -> bool:
 def _make_graph_commit(deps):
     admission, metrics = deps.intention_admission, deps.metrics
     events = takes_events(admission)
-    commits: Any = list[_EventOperationInput if events else _OperationInput]
+    commits = _operation_list(_EventOperationInput if events else _OperationInput)
     parse = partial(_parse_commit, events=events)
 
     async def graph_commit(
         operations: commits,
         handoff_note: str | None = None,
     ) -> dict:
-        """Commit intentions, with a result per operation. Call this when one needs
-        opening, revising, dropping or closing.
+        """Commit intentions. Call this when somebody asks for a reminder, once or
+        repeating (「逢星期一提我」), or to open, revise or end one.
 
+        A reminder: {op: open, form: achieve, content, owner: nora, owed_to: whoever it
+        is for, delivery: choose_moment, trigger: {kind: time, at}}, with no condition.
+        at is weekday, date, hour and offset. Never choose a time they did not give: ask
+        them. For every week, day or so on, add to trigger recurrence: every, optional
+        interval, and until or count.
         On a call or an offered floor, commit only what your reply promises.
         On your own initiative, with no intention to deliver, you can record intentions
         for when the subject comes up and revise those you recorded this turn.
-        Content says what you intend and why. A revise restates every field
-        with base and takes no rooms.
+        A revise restates every field with base and takes no rooms.
         Condition, awaiting a person's answer (achieve, with a deadline):
-        {form: identity_event, value: {identity_id, platform, room}}. Their
-        answer is the closing_evidence.
-        For choose_moment, give a trigger; with rooms, a condition's room is
-        that room. Trigger, at a time: {kind: time, at, zone}; when a person
-        says something: that identity_event plus text, their exact message;
-        on a recorded event: item_match, as arriving home (presence,
-        stay_began, place equals their home's handle), leaving where they are now
-        (stay_ended, no where) or a member's Instagram post (social, post, network equals
-        instagram). Recurrence: every, optional interval, inclusive until or count.
-        A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
-        Messages go in citations: for a request, the ask and any adding a detail.
-        rests_on takes only shown claims or aggregates, serves only parent intentions.
+        {form: identity_event, value: {identity_id, platform, room}}.
+        Other triggers, when a person says something: that identity_event plus
+        text, their exact message; on a recorded event: item_match, as arriving home
+        (presence, stay_began, place equals their home's handle), leaving where they
+        are now (stay_ended, no where) or a member's Instagram post (social, post,
+        network equals instagram).
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
-            operations: Intention operations in order. Asked on portal to change a
-                group's matter, cite that message and state the matter as it now stands,
-                without why or what else was said. For owner and owed_to use nora,
-                an identity ID or a shown person's entity handle or full ID.
+            operations: Intention operations in order. Content says what you intend and
+                why. A person's awaited answer is the closing_evidence. Asked on portal to
+                change a group's matter, cite that message and state the matter as it now
+                stands, without why or what else was said. owner is who does it, owed_to who
+                it is for: nora, an identity ID or a shown person's entity handle or full ID.
+                Messages go in citations: for a request, the ask and any adding a detail.
+                rests_on takes only shown claims or aggregates, serves only parent intentions.
+                With rooms, a condition's room is that room.
                 Use exact shown handles or full graph IDs for references. An item_match
                 is about a person's identity ID, or the watched entity's ID for a watch.
             handoff_note: Private note to your next pass, never sent: what you decided
@@ -332,7 +360,9 @@ def _read_times(raw: dict) -> dict:
     """Her times, shown or ISO, as ISO with an offset; an unreadable one stays for refusal."""
     out = dict(raw)
     for key in _DAY_START | _DAY_END:
-        if (at := read_time(raw.get(key), end_of_day=key in _DAY_END)) is not None:
+        if (at := read_time(raw.get(key), end_of_day=key in _DAY_END)) is not None and not (
+            key == "at" and _wrong_weekday(raw[key])  # which of the two she means is hers to say
+        ):
             out[key] = at.isoformat()
     value = raw.get("value")
     if raw.get("form") == "deadline":  # a deadline's day alone means its end
@@ -438,6 +468,8 @@ async def submit_operations(
         claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
         result = _entry(
             outcome, raw, claim=claim, events=takes_events(admission), asked=context.asked)
+        if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
+            result["note"] = _admitted_note(entry)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -467,6 +499,24 @@ async def submit_operations(
     return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
 
 
+def _admitted_note(entry: Proposal) -> str:
+    """What an admitted intention will do, so that a wrong day shows before she tells anybody."""
+    note, data = _ENTRY_NOTES["admitted"], fields(entry)
+    if not isinstance(data, CreateIntention):
+        return note
+    if data.delivery_mode == "when_it_comes_up":
+        return f"{note} It waits until the subject comes up: nothing is sent at a set time."
+    if (trigger := decode_time_trigger(data.trigger)) is None:
+        return note
+    first = trigger.at.astimezone(ZoneInfo(trigger.zone))
+    if (rule := trigger.recurrence) is None:
+        return f"{note} It comes due once, on {first:%A %Y-%m-%d at %H:%M}, and does not repeat."
+    end = (f"until {rule.until.astimezone(first.tzinfo):%A %Y-%m-%d at %H:%M}" if rule.until
+           else f"{rule.count} times")
+    step = f"{rule.every.value}, every {rule.interval}," if rule.interval > 1 else rule.every.value
+    return f"{note} It comes due first on {first:%A %Y-%m-%d at %H:%M}, then {step} {end}."
+
+
 def _left_out(field: str, raw: dict) -> str:
     """All that this operation still needs, at once: each try sends the whole prompt again."""
     condition = raw.get("condition")
@@ -482,9 +532,55 @@ def _left_out(field: str, raw: dict) -> str:
     return " ".join(notes)
 
 
+def _wrong_weekday(at: object) -> str | None:
+    """The days beside a date that is not the weekday it is written with, or None."""
+    written = read_time(at)
+    if written is None or (day := weekday_apart(str(at), written)) is None:
+        return None
+    after = written + timedelta(days=(day - written.weekday()) % 7)
+    before = after - timedelta(days=7)
+    return (f"{written:%Y-%m-%d} is a {written:%A}. The {after:%A}s beside it are "
+            f"{before:%Y-%m-%d} and {after:%Y-%m-%d}. Give the one they mean.")
+
+
+_SERIES_END = ("Say when the series ends: until, a time, or count, a whole number of times. Take a "
+               "year if they gave no end, and tell them.")
+
+
 def _invalid_field(field: str, raw: dict) -> str:
+    note, trigger = _field_note(field, raw), raw.get("trigger")
+    recurrence = trigger.get("recurrence") if isinstance(trigger, dict) else None
+    if (field.startswith("trigger.") and note != _SERIES_END and isinstance(recurrence, dict)
+            and not recurrence.keys() & {"until", "count"}):
+        return f"{note} {_SERIES_END}"  # all it still needs, at once
+    return note
+
+
+def _field_note(field: str, raw: dict) -> str:
     if field in ("deadline", "trigger") and (left_out := _left_out(field, raw)):
         return left_out
+    trigger = raw.get("trigger")
+    trigger = trigger if isinstance(trigger, dict) else {}
+    if field == "trigger.at" and (day := _wrong_weekday(trigger.get("at"))) is not None:
+        return day
+    if field == "trigger.at" and read_time(trigger.get("at")) is not None:
+        if trigger.get("recurrence"):
+            return "The first time has passed. Start at the first one still to come."
+        return ("That time has passed, so sending it again changes nothing. If it is the time they "
+                "asked for, set no other: tell them and ask which they mean. If you worked it out "
+                "wrongly, correct it.")
+    if field == "trigger.at":
+        return ("Write at as an ISO 8601 timestamp with its weekday, date, hour and offset, such "
+                "as Fri 2026-10-02T15:00:00+08:00.")
+    if field == "trigger.recurrence.count":
+        return _SERIES_END
+    if field == "trigger.recurrence.until" and isinstance(
+        recurrence := trigger.get("recurrence"), dict,
+    ) and (end := read_time(recurrence.get("until"), end_of_day=True)) and (
+        start := read_time(trigger.get("at"))
+    ):
+        return (f"The series would end on {end:%Y-%m-%d}, before it starts on {start:%Y-%m-%d}. "
+                "Check the year.")
     if field == "trigger" and raw.get("delivery") == "when_it_comes_up":
         return ("when_it_comes_up takes no trigger. To act on this trigger use choose_moment. "
                 "Otherwise leave trigger out.")
@@ -496,7 +592,7 @@ def _invalid_field(field: str, raw: dict) -> str:
     ):
         return ("For achieve use act_event, identity_event, predicate or untyped. "
                 "Put the time limit in the top-level deadline.")
-    if field in ("deadline", "review_time", "trigger.at", "trigger.recurrence.until",
+    if field in ("deadline", "review_time", "trigger.recurrence.until",
                  "valid_from", "valid_to", "window_end") or (
         part in ("condition", "drop_when") and form == "deadline" and leaf.startswith("value")
     ):
@@ -519,7 +615,8 @@ def _invalid_field(field: str, raw: dict) -> str:
         if isinstance(raw.get("condition"), dict):
             return ("For recurring achieve use act_event with own_delivery true, or untyped with a "
                     "deadline and no stop_after_delivery.")
-        return "Give the condition a form and a value."
+        return ("Give the condition a form and a value. Only a reminder at a time goes without: if "
+                "they gave no time, ask them for it.")
     if field == "drop_when":
         return "Give drop_when a form and a value. A maintain intention needs a deadline drop_when."
     if part in ("condition", "drop_when") and leaf == "value" and isinstance(form, str):
