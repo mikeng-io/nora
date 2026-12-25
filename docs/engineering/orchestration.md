@@ -52,12 +52,28 @@ or explains work issues In progress whose PRs have all merged.
 
 ## Run the real thing first
 
-Run the actual entry point on real data in an authorized, isolated copy.
-Read what Nora received and what she produced. Show Mike the output before
-building any harness, answer key or scorer. Keep private data on the host and
-share only what is safe to disclose. Build only what the run shows is missing.
+See a change work before its PR opens. Run it where its result shows: the page
+in a browser, the built service started with the new setting, a spare account or
+app for an outside service, Nora's entry point on a copy. Never try it on the
+live Nora. Tests and green checks do not replace this: they show the code does
+what its author expected, not that the expectation is right. A PR, its checks, a
+merge and a deploy are too slow a way to find out.
 
-For a small fix, run only the tests for what it touched; hosted runs cover the
+- The PR says what was run and what was seen.
+- When only production can show it, the PR says why and names what to look at
+  after the deploy.
+- When a deployed fix does not work, reproduce the fault on a copy before
+  writing the next one.
+- A change with nothing to run (documents, tests, a refactor that keeps
+  behavior) needs only its checks.
+
+For Nora's own behavior, run the actual entry point on real data in an
+authorized, isolated copy. Read what Nora received and what she produced. Show
+Mike the output before building any harness, answer key or scorer. Keep private
+data on the host and share only what is safe to disclose. Build only what the
+run shows is missing.
+
+Of the tests, a small fix runs only those for what it touched; hosted runs cover the
 rest. [Test selection](test-selection.md) owns which hosted run covers what, and
 [nora-land](../../.agents/skills/nora-land/SKILL.md) dispatches the full run for
 complete results. Run the full suite locally only at the end of a phase.
