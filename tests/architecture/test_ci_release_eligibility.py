@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -70,6 +71,48 @@ def test_a_real_release_diff_is_eligible(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
     event = _release_repo(tmp_path, _RELEASE_BUMP)
     assert ci_plan.release_eligible(tmp_path, event)
+
+
+def _run(sha, conclusion="success", status="completed"):
+    return {"id": 1, "head_sha": sha, "status": status, "conclusion": conclusion}
+
+
+@pytest.mark.parametrize(("edits", "master", "short"), [
+    ({}, _run("base"), True),
+    ({}, _run("base", "failure"), False),
+    ({}, _run("base", None, "in_progress"), False),
+    ({}, None, False),
+    ({"nora/feature.py": "VALUE = 1\n"}, _run("base"), False),
+], ids=["passed", "failed", "still running", "no run known", "more than a version"])
+def test_a_release_repeats_no_job_that_passed_on_the_same_code(
+    tmp_path, monkeypatch, edits, master, short,
+):
+    repo = tmp_path / "repo"
+    event = _release_repo(repo, {**_RELEASE_BUMP, **edits})
+    base = event["pull_request"]["base"]["sha"]
+    asked = []
+
+    class Reports:
+        def base_push_runs(self, sha):
+            asked.append(sha)
+            return {} if master is None else {ci_plan.ci_ledger.CI_WORKFLOW: master}
+
+    monkeypatch.setattr(ci_plan.ci_turn, "_reports", lambda repo: Reports())
+    (tmp_path / "event.json").write_text(json.dumps(event))
+    for name, value in {
+        "GITHUB_REPOSITORY": "mikeng-io/nora", "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_EVENT_PATH": str(tmp_path / "event.json"),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr("sys.argv", ["ci_plan"])
+    monkeypatch.chdir(repo)
+    assert ci_plan.main() == 0
+    values = dict(line.split("=", 1) for line in (tmp_path / "output").read_text().splitlines())
+    planned = {job for job, runs in json.loads(values["plan"]).items() if runs}
+    assert values["text_only"] == str(short).lower()
+    assert (planned == {"contracts"}) is short
+    assert asked == ([] if edits else [base])
 
 
 @pytest.mark.parametrize("extra", [

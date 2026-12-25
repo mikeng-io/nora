@@ -625,10 +625,12 @@ def _verify_complete(
     if sharded and os.environ["GITHUB_EVENT_NAME"] == "push":
         lines.extend(_escape_report(attempts, selection))
     if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
-        try:
-            lines.extend(_candidate_lines(repo, attempts, entries))
-        except _LEDGER_ERRORS as exc:
-            lines.append(f"Candidate history unavailable: {exc}")
+        # A minute of reading older runs, which a release does not wait for.
+        if os.environ["GITHUB_EVENT_NAME"] != "push":
+            try:
+                lines.extend(_candidate_lines(repo, attempts, entries))
+            except _LEDGER_ERRORS as exc:
+                lines.append(f"Candidate history unavailable: {exc}")
         from scripts.ci_shards import costliest_files
 
         lines.extend(costliest_files(repo / "complete-durations"))
@@ -754,7 +756,7 @@ def main() -> int:
         return 1 if blocked else 0
     paths: list[str] = []
     docs: list[str] = []
-    eligible = False
+    eligible = version_only = False
     is_pr = "pull_request" in event
     try:
         paths = changed_paths(event, repo) if (
@@ -768,6 +770,8 @@ def main() -> int:
         # acceptance and records dependencies only on that explicit path.
         targets = affected_tests.select(paths, repo, testmon=False) if is_pr else "ALL"
         eligible = is_pr and release_eligible(repo, event)
+        if version_only := eligible and ci_turn.passed_ci(repo, event["pull_request"]["base"]["sha"]):
+            plan = {**dict.fromkeys(JOBS, False), "contracts": True}
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
@@ -782,7 +786,8 @@ def main() -> int:
         print("plan=" + json.dumps(plan), file=output)
         print("readers=" + json.dumps(targets), file=output)
         print("docs_only=" + str(docs_only).lower(), file=output)
-        text_only = is_pr and not error and affected_tests.text_only(paths, repo)
+        text_only = is_pr and not error and (
+            version_only or affected_tests.text_only(paths, repo))
         print("text_only=" + str(text_only).lower(), file=output)
         print("testmon=" + str(testmon).lower(), file=output)
         print("release_eligible=" + str(eligible).lower(), file=output)
