@@ -1,5 +1,30 @@
 # Changelog
 
+## [8.0.7](https://github.com/mikeng-io/nora/compare/v8.0.6...v8.0.7) (2026-12-25)
+
+
+### Features
+
+* **auth:** let an app ask whether somebody may still be in it ([06d689d](https://github.com/mikeng-io/nora/commit/06d689dda0139ca86912e4bd22ffd94a94a0c7e3))
+* **auth:** let only people with a current membership into an app ([b78b77e](https://github.com/mikeng-io/nora/commit/b78b77e1e6de65405af1fa5eccd35f88325b1386))
+* **obs:** give the working loops a trace of their own ([5f757ec](https://github.com/mikeng-io/nora/commit/5f757eca7fd58fdc051fef2f4d1c399268796c73))
+* **obs:** keep a WhatsApp or Instagram message in one trace too ([8738f58](https://github.com/mikeng-io/nora/commit/8738f589b9baad141529afb5c69e787f9181caf9))
+* **obs:** keep one message in one trace, from its bridge to the reply ([5df4496](https://github.com/mikeng-io/nora/commit/5df44966bc44b849cc23a62dae909c643628d67a))
+* **obs:** let the Telegram bridge be traced like the Signal one ([c0fcc0b](https://github.com/mikeng-io/nora/commit/c0fcc0bc6457db2139fc8548c17d2bb8ce5f3671))
+* **obs:** name each call out by its host and route ([55ca209](https://github.com/mikeng-io/nora/commit/55ca20957fa9510d7cde70230c73413c245f9083))
+* **obs:** write one log record in every process ([845c554](https://github.com/mikeng-io/nora/commit/845c554081662283ec2371817537894984e8724f))
+
+
+### Bug Fixes
+
+* **auth:** end an app's sign-ins whatever becomes of the person's others ([2a62017](https://github.com/mikeng-io/nora/commit/2a62017f6c135fc205bdcc78eb15f9b4499fcac3))
+* **auth:** let one readable member list be enough to enter an app ([f38ad03](https://github.com/mikeng-io/nora/commit/f38ad03794be250b8031f76522a104a16037b63b))
+* **auth:** read who may use an app as every other page reads membership ([55fffbd](https://github.com/mikeng-io/nora/commit/55fffbd199d0663b53a72bf99ecbc51186ffb8df))
+* **obs:** keep the poller inside its size and the trace replay on a real test ([e881964](https://github.com/mikeng-io/nora/commit/e881964b428aa3af0d2399eb4a06675c7ca3ac74))
+* **obs:** never let the tracing library quote the collector's credential ([ec256ae](https://github.com/mikeng-io/nora/commit/ec256ae645d8170a6c4c8509e8074da7c0bde999))
+* **obs:** the last small points of the review of traces and logs ([82180a0](https://github.com/mikeng-io/nora/commit/82180a0b51c94e99b53b4c769414d63e7164ad36))
+* **obs:** what the first review of traces and logs found ([cdf979c](https://github.com/mikeng-io/nora/commit/cdf979caf0e21cd494a38868eda56b8e573dd38d))
+
 ## [8.0.6](https://github.com/mikeng-io/nora/compare/v8.0.5...v8.0.6) (2026-12-25)
 
 
