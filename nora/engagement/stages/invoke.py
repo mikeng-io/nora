@@ -39,7 +39,7 @@ class AgentRunner(Protocol):
         ctx: TagContext,
         trace_attributes: dict[str, Any],
         follow_up: Callable[[str], str | None] | None = None,
-        force_reply_send: bool = False,
+        answer_owed: bool = False,
     ) -> tuple[str | None, str, TagTrace]: ...
 
 
@@ -69,7 +69,7 @@ async def run(
     metrics: Any,
     audience: str,
     follow_up: Callable[[str], str | None] | None = None,
-    force_reply_send: bool = False,
+    answer_owed: bool = False,
 ) -> tuple[bool, float, str | None, str, TagTrace]:
     """A failed invocation has no stop reason and must never proceed to delivery. Otherwise
     distinguish a cap from voluntary silence. Require audience because an empty label disappears
@@ -94,7 +94,7 @@ async def run(
                     tool_hooks=tool_hooks, tag_message=tag_message, limits=limits,
                     ctx=ctx,
                     trace_attributes=build_trace_attributes(ctx, doctrine),
-                    follow_up=follow_up, force_reply_send=force_reply_send,
+                    follow_up=follow_up, answer_owed=answer_owed,
                 ),
                 timeout=timeout_seconds,
             )

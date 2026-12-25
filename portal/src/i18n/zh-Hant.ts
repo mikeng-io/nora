@@ -56,6 +56,7 @@ export const hant: Catalogue = {
   "act.noSpeaking": "你現在不能在那個聊天室發言，所以甚麼也沒有做。",
 
   "who.asking": "正在確認你是誰",
+  "who.waking": "Nora 還未回應。如果靜了一段時間，她可能要幾秒鐘才醒來，很少超過十秒。",
   "who.away": "聯絡不上 Nora，所以這裏未能確認你是誰。會一直重試。",
   "away.title": "聯絡不上 Nora",
   "away.line": "Nora 的資料不會存放在這部裝置上，所以暫時沒有東西可以顯示。你仍然可以寫給她：訊息會先留在這裏，等她有回應便送出。",

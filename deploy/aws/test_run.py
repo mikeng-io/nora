@@ -345,7 +345,7 @@ class Aws(BaseHTTPRequestHandler):
     def do_PUT(self):
         Aws.told = self.rfile.read(int(self.headers["Content-Length"])); self.say(b"")
     def do_GET(self):
-        if self.path == "/2021-10-31/functions/made-up-door/url":
+        if self.path == "/2021-10-31/functions/made-up-door/url?Qualifier=now":
             return self.say(json.dumps({"FunctionUrl": os.environ["OWN"]}).encode())
         self.say({"/queue": json.dumps(Aws.queue).encode(),
                   "/asked": Aws.asked, "/traced": repr(Aws.traced).encode()}.get(self.path, Aws.told))

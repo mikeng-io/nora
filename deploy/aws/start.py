@@ -1,5 +1,6 @@
 """Starts Nora in a function on AWS Lambda: writes her files to /tmp, then runs her command."""
 
+import importlib
 import json
 import os
 import random
@@ -58,7 +59,7 @@ def _put(into: dict, values: dict) -> None:
 def portal_origin() -> str:
     """Where people open the web app. The stack cannot tell it to the function that serves it."""
     address = os.environ.get("PORTAL") or boto3.client("lambda").get_function_url_config(
-        FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"])["FunctionUrl"]
+        FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"], Qualifier="now")["FunctionUrl"]
     return address.rstrip("/")
 
 
@@ -166,7 +167,7 @@ class DeployStep(BaseHTTPRequestHandler):
 
 
 class Wake(BaseHTTPRequestHandler):
-    """Asked before each call of Nora's API: the first one has her loaded, and all wait for her."""
+    """Asked before each call of Nora's API: the first one has her started, and all wait for her."""
 
     called = threading.Event()
 
@@ -176,7 +177,7 @@ class Wake(BaseHTTPRequestHandler):
             try:
                 socket.create_connection(("127.0.0.1", DOOR_PORT)).close()
                 break
-            except OSError:  # she is still loading; if she cannot, this process ends
+            except OSError:  # she is still starting; if she cannot, this process ends
                 time.sleep(0.05)
         self.send_response(200)
         self.send_header("Content-Length", "0")
@@ -200,6 +201,15 @@ def serve_pages() -> None:
     threading.Thread(target=lambda: (server.wait(), os._exit(1)), daemon=True).start()
 
 
+def load_door() -> None:
+    """All that the door is made of, but not the door: that is nearly all of its start, and of what
+    it does alone the snapshot may hold nothing. Her files and the web app's address are read later."""
+    time.monotonic = monotonic  # before any of hers takes the name
+    runpy.run_module(DOOR, run_name="loaded", alter_sys=True)
+    for area in importlib.import_module("nora.app.public_door").AREAS:
+        importlib.import_module(f"nora.{area}").wire  # noqa: B018 -- it is loaded when named
+
+
 def run(module: str, *arguments: str) -> None:
     """Nora's command in this process, because a second Python would load again what this holds."""
     time.monotonic = monotonic  # before any of hers takes the name
@@ -211,8 +221,10 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["migrate"]:
         HTTPServer(("127.0.0.1", 8080), DeployStep).serve_forever()
     if sys.argv[1] == DOOR:
-        # Most copies of this function only ever send a page's files, and need nothing of Nora. She
-        # is loaded within a call, because AWS freezes this process between calls.
+        # AWS takes the snapshot when the pages are served, so her code is in it. Most copies only
+        # ever send files. She is started within the first call of her API, because AWS freezes
+        # this process between calls, and tells the web app's address only once there is one.
+        load_door()
         serve_pages()
         Wake.called.wait()
     try:

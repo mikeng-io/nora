@@ -47,6 +47,18 @@ test("the sample's sign-in asks which way", async () => {
   expect(box.querySelector("#acct")).toBeNull();
 });
 
+test("whoever waits for the ways in is told so and about how long, and no longer than the wait lasts", async () => {
+  let answer = (_: Response) => {};
+  door = { answer: async ({ url }) => (url.endsWith("/ways") ? new Promise<Response>((r) => { answer = r; }) : undefined) };
+  const waking = "she may need a few seconds to wake up, seldom more than ten";
+  await open("/sign-in", true);
+  await sees(() => expect(box.querySelector(".box .tacked")).not.toBeNull());
+  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector('.box [role="status"]')?.textContent).toContain(waking); }, { timeout: 2_000 });
+  await act(async () => answer(new Response(JSON.stringify({ ...BY_CODE, code_platforms: [], providers: ["discord"] }), { headers: { "Content-Type": "application/json" } })));
+  await sees(() => expect(buttons()).toEqual(["Continue with Discord"]));
+  expect(box.textContent).not.toContain(waking);
+});
+
 const BY_CODE = { code_platforms: ["signal"], codes_unavailable: false, passkey: false, providers: ["elsewhere"] };
 /** A browser that can be asked for a passkey, and what comes of it. */
 function browser(get: () => Promise<unknown>) {
