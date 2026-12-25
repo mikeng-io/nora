@@ -1018,7 +1018,7 @@
    },
    "TextMention": {
     "additionalProperties": false,
-    "description": "Somebody named in the text, in UTF-16 code units.",
+    "description": "Somebody named in the text, in UTF-16 code units. It lies inside the text, and no two of\nthem share a unit; a send with one that does not is refused whole.",
     "properties": {
      "account": {
       "maxLength": 128,
@@ -1038,10 +1038,12 @@
       "title": "Handle"
      },
      "length": {
+      "minimum": 1,
       "title": "Length",
       "type": "integer"
      },
      "start": {
+      "minimum": 0,
       "title": "Start",
       "type": "integer"
      }

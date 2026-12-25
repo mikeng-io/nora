@@ -21,7 +21,7 @@ def unknown_to_bridges(cfg: Any, platforms: Any) -> list[str]:
 
 
 def shared_by_bridges(cfg: Any) -> list[str]:
-    """The settings that name one credential for more than one bridge."""
-    return held_twice({
-        section.credential_env: cfg.credentials.get(section.credential_env, "")
-        for _, section in cfg.platforms})
+    """The settings that name one credential for more than one bridge, or a bridge's as the bearer
+    that several services share."""
+    names = [section.credential_env for _, section in cfg.platforms] + [cfg.bridges.token_env]
+    return held_twice({name: cfg.credentials.get(name, "") for name in names})

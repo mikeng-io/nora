@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, datetime
 from os.path import realpath
 from pathlib import Path
@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 from nora.domain.api import Caller, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import BlobBrokenError, BlobKeyTakenError, HeldBlob
+from nora.domain.ports import OutboundAttachment
 from nora.platform.bridge.contract import FILE_MEDIA_TYPE, MAX_FILE_BYTES, BridgeFiles
 from nora.platform.bridge.wire import attachment_key_ok
 from nora.web.v1 import BlobPayload, BlobRef
@@ -35,6 +36,12 @@ def _checked(path: Path) -> HeldBlob | None:
     return HeldBlob(data, hashlib.sha256(data).hexdigest())
 
 
+def attached_file(asked: Mapping[str, Any], path: Path) -> OutboundAttachment:
+    return OutboundAttachment(
+        content=path.read_bytes(), media_type=str(asked.get("media_type") or FILE_MEDIA_TYPE),
+        filename=str(asked.get("file_name") or "attachment"))
+
+
 class Custody:
     """One folder of files, or none at all for a platform whose bridge takes no files."""
 
@@ -54,6 +61,17 @@ class Custody:
         root = realpath(self._directory) + "/"
         found = realpath(root + key)
         return Path(found) if found.startswith(root) else None
+
+    def files_of(self, attachments: Sequence[Mapping[str, Any]]) -> list[Path] | str:
+        """Where the files of one send are, or why it is refused, before any is read: they go in
+        one request, so together they may be no larger than one file."""
+        found = [self.path(str(a.get("key") or "")) for a in attachments]
+        there = [path for path in found if path is not None and path.is_file()]
+        if len(there) < len(found):
+            return "attachment_missing"
+        if sum(path.stat().st_size for path in there) > self._max_bytes:
+            return "files_too_large"
+        return there
 
     async def read(self, _caller: Caller, key: str) -> Read[BlobPayload]:
         path = self.path(key)

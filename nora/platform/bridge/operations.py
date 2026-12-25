@@ -43,7 +43,8 @@ _SCOPE = Scope(kind=ScopeKind.INSTALLATION)
 _NO_PAYLOAD = (OperationOutcome.UNAVAILABLE, OperationOutcome.UNCERTAIN)
 _OP = {"show_typing": "typing"}
 _KIND = {op: kind for kind, op in _OP.items()}
-_WAIT = "retry_after="
+#: How an executor says for how long the platform asks to wait.
+WAIT = "retry_after="
 #: The contract's words for what the rows call otherwise.
 _REASONS = {"attachment_missing": "no_such_file", "no_channel": "no_such_room"}
 
@@ -137,10 +138,10 @@ def _action_id(caller: Caller, operation_id: str) -> str:
 
 
 def _retry_after(kind: str, message: str) -> float | None:
-    if kind != RATE_LIMITED or not message.startswith(_WAIT):
+    if kind != RATE_LIMITED or not message.startswith(WAIT):
         return None
     try:
-        return max(float(message.removeprefix(_WAIT)), 0.0)
+        return max(float(message.removeprefix(WAIT)), 0.0)
     except ValueError:
         return None
 

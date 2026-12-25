@@ -142,3 +142,27 @@ async def test_other_words_under_a_spent_id_are_told_as_not_sent(
         assert await adapter._calls.operation(f"{world.line}:send:0") == before
         assert await _said("the first words") == (True, False, 1)
         await adapter.close()
+
+
+async def test_signal_out_of_reach_or_too_soon_is_known_not_to_have_gone_out(
+    clean_pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with WORLDS["signal"](clean_pg_url, tmp_path) as world:
+        adapter, _deliverer = _nora(world, await world.start())
+
+        async def _said() -> tuple[bool, bool, bool, float | None]:
+            told = await adapter.bind_owner(
+                ActionOwner("live_invocation", await world.pending_line())).send(
+                    target=ConversationTarget("signal", ROOMS["signal"], "group"), text="hello")
+            return told.ok, told.uncertain, told.retryable, told.retry_after
+
+        async def _too_soon(*_: object) -> tuple[int, str, None]:
+            return 429, "17", None
+
+        with monkeypatch.context() as patched:
+            patched.setattr(world.bridge.sender, "_rpc", _too_soon)
+            assert await _said() == (False, False, True, 17.0)
+        await world._servers[0].cleanup()  # signal-cli is gone
+        assert await _said() == (False, False, False, None)
+        await adapter.close()
+        assert world.outside.effects == 0
