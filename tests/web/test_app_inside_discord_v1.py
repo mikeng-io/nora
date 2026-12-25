@@ -208,7 +208,8 @@ async def test_the_holder_of_the_account_is_signed_in_with_the_apps_own_request(
     {"client_id": PLAIN.client_id, "redirect_uri": PLAIN.redirect_url},  # Discord shows it not
     {"redirect_uri": "https://game.example/enter/back"},
     {"redirect_uri": "https://evil.example/enter/back?in=discord"},
-    {"signature": note()["signature"][:-4] + "AA=="},
+    signed_discord_note(Ed25519PrivateKey.generate(), application_id=APPLICATION,
+                        user_id=ACCOUNT, created_at=int(time.time())),
     {"payload": "e30="},
     {"timestamp": "1"},
     note(application_id="100000000000000009"),
