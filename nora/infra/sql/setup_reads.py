@@ -9,15 +9,15 @@ from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.schema import DEPLOY_REVISION
+from nora.infra.sql.graph_revocations import visible_message_parent
+from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES
 
 
 class SqlSetupReads:
     """Every read raises when the database cannot be read."""
 
     def __init__(self, engine: AsyncEngine) -> None:
-        self._engine, self._record = engine, SqlRecordStore(engine)
+        self._engine = engine
 
     async def running(self) -> tuple[str | None, datetime] | None:
         """The version Nora started with last, where it was recorded, and when that was."""
@@ -29,10 +29,18 @@ class SqlSetupReads:
 
     async def last_messages(self, rooms: Mapping[str, Collection[str]]) -> dict[str, int]:
         """The newest message of anybody but Nora in the given rooms of each platform, in ms."""
-        newest: dict[str, int] = {}
-        for platform, chat in sorted({(p, chat) for p, chats in rooms.items() for chat in chats}):
-            seen = await self._record.room_activity(
-                conversation_id=chat, platform=platform, since_ts=0)
-            if seen.last_ts is not None:
-                newest[platform] = max(seen.last_ts, newest.get(platform, seen.last_ts))
-        return newest
+        chats = [(platform, chat) for platform, ids in rooms.items() for chat in ids]
+        if not chats:
+            return {}
+        room = sa.values(sa.column("platform", sa.Text), sa.column("chat", sa.Text),
+                         name="room").data(chats)
+        m = MESSAGES.c
+        # The index gives each room's newest first, so no room is counted through.
+        newest = sa.select(m.ts).where(
+            m.conversation_id == room.c.chat, m.platform == room.c.platform, m.is_nora == 0,
+            visible_message_parent(),
+        ).order_by(m.ts.desc()).limit(1).lateral("newest")
+        async with self._engine.connect() as conn:
+            told = await conn.execute(sa.select(room.c.platform, sa.func.max(newest.c.ts)).join(
+                newest, sa.true()).group_by(room.c.platform))
+            return {platform: int(at) for platform, at in told}
