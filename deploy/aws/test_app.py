@@ -61,7 +61,7 @@ def _named(template: dict, reference: dict) -> str:
 
 
 def test_the_template_stands_alone(written, template):
-    assert set(template) == {"Parameters", "Resources", "Outputs"}  # no rule or condition
+    assert set(template) == {"Parameters", "Conditions", "Resources", "Outputs"}  # no rule
     assert {made["Type"].removeprefix("AWS::") for made in template["Resources"].values()} == {
         "ApiGatewayV2::Api", "ApiGatewayV2::Integration", "ApiGatewayV2::Route",
         "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink", "CloudWatch::Dashboard", "EC2::InternetGateway", "EC2::Route",
@@ -144,7 +144,7 @@ def test_the_outputs_are_the_config_and_each_policy(template):
 
 def test_the_database_address_is_not_shown(template):
     assert set(template["Parameters"]) == {
-        "DatabaseAddress", "ImageUri", "NoraFiles", "FilesVersion"}
+        "DatabaseAddress", "ImageUri", "NoraFiles", "FilesVersion", "Mode"}
     address = template["Parameters"]["DatabaseAddress"]
     assert (address["Type"], address["NoEcho"]) == ("String", True)
     assert "Default" not in address and "ROLE:PASSWORD@HOST" in address["ConstraintDescription"]
@@ -366,6 +366,26 @@ def test_the_task_is_the_smallest_there_is(template):
     assert "DesiredCount" not in _only(template, "AWS::ECS::Service")["Properties"]
 
 
+def test_only_a_test_runs_the_task_on_spare_capacity(template):
+    """In live the service and its cluster say what they said before there was another mode."""
+    assert template["Parameters"]["Mode"]["Default"] == "live"
+    assert template["Conditions"] == {"Test": {"Fn::Equals": [{"Ref": "Mode"}, "test"]}}
+
+    def said(kind: str, test: bool) -> dict:
+        chosen = {name: value["Fn::If"][1 if test else 2]
+                  if isinstance(value, dict) and "Fn::If" in value else value
+                  for name, value in _only(template, kind).get("Properties", {}).items()}
+        return {name: value for name, value in chosen.items() if value != {"Ref": "AWS::NoValue"}}
+
+    live, test = (said("AWS::ECS::Service", which) for which in (False, True))
+    assert (live.pop("LaunchType"), said("AWS::ECS::Cluster", False)) == ("FARGATE", {})
+    assert test.pop("CapacityProviderStrategy") == [
+        {"CapacityProvider": "FARGATE_SPOT", "Weight": 1}]
+    assert said("AWS::ECS::Cluster", True) == {"CapacityProviders": ["FARGATE_SPOT"]}
+    assert live == test
+    assert json.dumps(template).count('"Fn::If"') == 3  # nothing else differs
+
+
 def _functions(template: dict) -> dict:
     return {name: made["Properties"]
             for name, made in _all(template, "AWS::Lambda::Function").items()}
@@ -498,7 +518,8 @@ def test_one_page_shows_her_functions_her_queue_and_her_models(template):
 def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):
     step = _only(template, "AWS::CloudFormation::CustomResource")["Properties"]
     assert step["ServiceToken"] == {"Fn::GetAtt": ["Migrate", "Arn"]}
-    assert step["Image"] == {"Ref": "ImageUri"}  # so that a new image runs it again
+    # So that a new image runs it again, and new files, which another database comes with.
+    assert (step["Image"], step["Files"]) == ({"Ref": "ImageUri"}, {"Ref": "FilesVersion"})
     # The stack hears of a function that was cut off, and does not wait the usual hour for it.
     assert _functions(template)["Migrate"]["Timeout"] < step["ServiceTimeout"] <= 900
     for name in ("PublicDoor", "Work", "Events"):

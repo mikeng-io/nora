@@ -12,3 +12,4 @@ portal/node_modules/
 portal/dist/
 portal/public/
 portal/src/api/contract.gen.ts
+portal/.env*

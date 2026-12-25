@@ -10,6 +10,7 @@ from aws_cdk import (
     Acknowledgment,
     App,
     ArnFormat,
+    CfnCondition,
     CfnCustomResource,
     CfnOutput,
     CfnParameter,
@@ -306,6 +307,20 @@ sign_in = ecs.FargateService(
     cloud_map_options=ecs.CloudMapOptions(
         container=router, container_port=8080, dns_record_type=discovery.DnsRecordType.SRV))
 
+# For a test the task runs on capacity that AWS has to spare and may take back. All else is the same.
+mode = CfnParameter(
+    stack, "Mode", default="live", allowed_values=["live", "test"],
+    description="test runs the sign-in service on Fargate Spot. It stays as the stack was made.")
+CfnCondition(stack, "Test", expression=Fn.condition_equals(mode, "test"))
+for made, setting, in_test, in_live in (
+    (cluster, "CapacityProviders", ["FARGATE_SPOT"], Fn.ref("AWS::NoValue")),
+    (sign_in, "CapacityProviderStrategy", [{"CapacityProvider": "FARGATE_SPOT", "Weight": 1}],
+     Fn.ref("AWS::NoValue")),
+    (sign_in, "LaunchType", Fn.ref("AWS::NoValue"), "FARGATE"),  # AWS refuses it beside the other
+):
+    made.node.default_child.add_property_override(
+        setting, {"Fn::If": ["Test", in_test, in_live]})
+
 api = gateway.HttpApi(
     stack, "SignInApi", default_authorizer=authorizers.HttpIamAuthorizer())
 link = gateway.VpcLink(
@@ -470,12 +485,14 @@ def started(
             image.value_as_string)))
 
 
-# CloudFormation calls it for each new image and shows its answer, before the others change.
+# CloudFormation calls it for each new image, and when the files or the database's address change,
+# and shows its answer, before the others change.
 # It runs before the web app has an address, and opens no door that would need the right one.
 migrate = function("Migrate", "migrate", seconds=600, environment={"PORTAL": "https://localhost"})
 schema = CfnCustomResource(
     stack, "Schema", service_token=migrate.attr_arn, service_timeout=660)
 schema.add_property_override("Image", image.value_as_string)
+schema.add_property_override("Files", files_version.value_as_string)
 
 
 def open_to_all(
