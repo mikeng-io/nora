@@ -11,10 +11,12 @@ import pytest
 from nora.agent.guards import Deliverer
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget, DeliveryStatus
+from nora.domain.ports import Mention, OutboundAttachment
 from nora.infra.sql.audit import SqlRecordStore
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import calls, client
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from nora.platform.bridge.contract import MAX_ATTACHMENTS, MAX_TEXT_MARKS
 from tests.bridge_worlds import GOOD, ROOMS, WORLDS, World
 from tests.unit.test_engagement_deliver import _doctrine
 
@@ -93,3 +95,30 @@ async def test_an_act_the_bridge_denies_did_not_go_out(clean_pg_url: str, tmp_pa
             target=ConversationTarget("discord", ROOMS["discord"], "group"), text="hello")
         await adapter.close()
         assert (told.ok, told.uncertain, world.outside.effects) == (False, False, 0)
+
+
+async def test_what_a_bridge_refuses_to_read_did_not_go_out(
+    clean_pg_url: str, tmp_path: Path,
+) -> None:
+    files = tuple(OutboundAttachment(content=b"x", media_type="image/png", filename=f"{n}.png")
+                  for n in range(MAX_ATTACHMENTS + 1))
+    async with WORLDS["discord"](clean_pg_url, tmp_path) as world:
+        adapter, _deliverer = _nora(world, await world.start())
+        told = await adapter.bind_owner(ActionOwner(kind="live_invocation", id=world.line)).send(
+            target=ConversationTarget("discord", ROOMS["discord"], "group"), text="hello",
+            attachments=files)
+        await adapter.close()
+        assert (told.ok, told.uncertain, world.outside.effects) == (False, False, 0)
+
+
+async def test_a_text_that_names_more_than_a_bridge_takes_still_goes_out(
+    clean_pg_url: str, tmp_path: Path,
+) -> None:
+    many = tuple(Mention(start=2 * n, length=2, recipient="1") for n in range(MAX_TEXT_MARKS + 1))
+    async with WORLDS["telegram"](clean_pg_url, tmp_path) as world:
+        adapter, _deliverer = _nora(world, await world.start())
+        told = await adapter.bind_owner(ActionOwner(kind="live_invocation", id=world.line)).send(
+            target=ConversationTarget("telegram", ROOMS["telegram"], "group"),
+            text="@x" * len(many), mentions=many)
+        await adapter.close()
+        assert (told.ok, world.outside.effects) == (True, 1)

@@ -1662,6 +1662,7 @@
       "items": {
        "type": "string"
       },
+      "maxItems": 12,
       "title": "Options",
       "type": "array"
      },
@@ -1946,6 +1947,7 @@
       "items": {
        "$ref": "#/components/schemas/AttachedFile"
       },
+      "maxItems": 10,
       "title": "Attachments",
       "type": "array"
      },
@@ -1971,6 +1973,7 @@
       "items": {
        "$ref": "#/components/schemas/TextMention"
       },
+      "maxItems": 1000,
       "title": "Mentions",
       "type": "array"
      },
@@ -2000,6 +2003,7 @@
       "items": {
        "$ref": "#/components/schemas/TextFormat"
       },
+      "maxItems": 1000,
       "title": "Styles",
       "type": "array"
      },
@@ -2122,6 +2126,7 @@
       "items": {
        "type": "string"
       },
+      "maxItems": 12,
       "title": "Options",
       "type": "array"
      },
