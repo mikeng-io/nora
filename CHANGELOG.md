@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.0.21](https://github.com/mikeng-io/nora/compare/v8.0.20...v8.0.21) (2026-12-25)
+
+
+### Features
+
+* **aws:** give her work a computer with no role and no way out ([fba039b](https://github.com/mikeng-io/nora/commit/fba039b42f47a1921589530f2db42fcbccecaacf))
+* **computer:** rent her computer from AgentCore Code Interpreter for a piece of work ([6725f8d](https://github.com/mikeng-io/nora/commit/6725f8d00b40003f76fa191585264a9739818543))
+
+
+### Bug Fixes
+
+* **aws:** let up delete the networks that its stack uses no more ([e48f2f3](https://github.com/mikeng-io/nora/commit/e48f2f31271c513107916e0fb78b4c709e152d84))
+* **aws:** make her computer only where it is switched on, in a zone that has it ([5d7998d](https://github.com/mikeng-io/nora/commit/5d7998d28fbf98ad96e5e8d5c909224e5b978317))
+* **aws:** make the images readable whatever the umask of the checkout was ([0298cdf](https://github.com/mikeng-io/nora/commit/0298cdf74e2198a910dad6cab83a635c7899c015))
+* **aws:** read the times of her computer past the sums that AWS adds ([4a38c01](https://github.com/mikeng-io/nora/commit/4a38c01b36e553727980b6800d09b087e6bf9a4f))
+* **aws:** take the stack away without waiting for her computer's network ([7db9fad](https://github.com/mikeng-io/nora/commit/7db9fade9fd146e11c5e67ab22c3f5d241d1c3c0))
+* **computer:** hand a file over from the rented computer as the bytes it is ([2d5f60f](https://github.com/mikeng-io/nora/commit/2d5f60fbc94eee33f429aa8e438fb756e4e9ec18))
+* **computer:** keep the checks true that read the whole of Nora ([9731d48](https://github.com/mikeng-io/nora/commit/9731d48bfd0e0492b771cb0d522affa3ff6c0c04))
+* **computer:** name the table that says who held a machine last ([64d8949](https://github.com/mikeng-io/nora/commit/64d89491ea56070cd23a6b323f4eed3eb94da682))
+* **computer:** say that a command may have run when its answer broke off ([b87b77c](https://github.com/mikeng-io/nora/commit/b87b77cf0afccbd4d79b903683d84ddfc0e89697))
+
 ## [8.0.20](https://github.com/mikeng-io/nora/compare/v8.0.19...v8.0.20) (2026-12-25)
 
 
