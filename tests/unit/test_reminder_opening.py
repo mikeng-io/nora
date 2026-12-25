@@ -29,6 +29,9 @@ _SPOKEN = {"kind": "condition", "form": "identity_event", "value": {
     "identity_id": "author", "platform": "signal", "room": "group", "text": "ready"}}
 
 
+_OWN = {"form": "act_event", "value": {"own_delivery": True}}
+
+
 def _reminder(*, drop: tuple[str, ...] = (), **changes: object) -> dict:
     raw = {"op": "open", "form": "achieve", "content": "Call the venue.", "owner": "nora",
            "owed_to": "author", "delivery": "choose_moment", "trigger": _AT, **changes}
@@ -56,27 +59,29 @@ def test_a_timed_reminder_without_a_condition_is_done_when_sent() -> None:
     assert (condition.form, condition.value) == ("act_event", {"own_delivery": True})
 
 
-@pytest.mark.parametrize("raw", (_reminder(trigger=_SPOKEN), _reminder(form="maintain"),
-                                 _reminder(drop=("trigger",), delivery="when_it_comes_up")),
-                         ids=("said", "maintain", "untimed"))
+@pytest.mark.parametrize("raw", (
+    _reminder(trigger=_SPOKEN), _reminder(form="maintain"),
+    _reminder(drop=("trigger",), delivery="when_it_comes_up"), _reminder(owner="author"),
+    _reminder(op="revise", base="intention:a"),
+), ids=("said", "maintain", "untimed", "somebody-elses-work", "a-revision-of-what-it-waits-for"))
 def test_nothing_else_may_leave_the_condition_out(raw: dict) -> None:
     assert _parsed(raw) == Refusal("invalid_field", "condition")
 
 
-@pytest.mark.parametrize("raw", (_reminder(delivery="when_it_comes_up"),
-                                 _reminder(drop=("delivery",))), ids=("comes-up", "left-out"))
-def test_a_time_to_act_at_chooses_the_moment(raw: dict) -> None:
-    assert _opened(raw).delivery_mode == "choose_moment"
+def test_a_time_to_act_at_chooses_the_moment_when_no_delivery_is_given() -> None:
+    assert _opened(_reminder(drop=("delivery",))).delivery_mode == "choose_moment"
 
 
-def test_a_trigger_without_a_time_still_contradicts_waiting_for_the_subject() -> None:
-    raw = _reminder(trigger=_SPOKEN, delivery="when_it_comes_up",
-                    condition={"form": "act_event", "value": {"own_delivery": True}})
+@pytest.mark.parametrize("trigger", (_AT, _SPOKEN), ids=("time", "said"))
+def test_a_trigger_that_contradicts_the_delivery_is_told_how_to_write_each(trigger: dict) -> None:
+    raw = _reminder(trigger=trigger, delivery="when_it_comes_up", condition=_OWN)
     assert _parsed(raw) == Refusal("invalid_field", "trigger")
+    note = _note(raw, "trigger")
+    assert "use choose_moment" in note and "leave trigger out" in note
 
 
 def test_a_message_only_nora_sends_is_for_the_other_person_named() -> None:
-    entry = _opened(_reminder(owner="author", owed_to="nora"))
+    entry = _opened(_reminder(owner="author", owed_to="nora", condition=_OWN))
     assert (entry.owner, entry.owed_to) == ("nora", "author")
 
 
@@ -122,6 +127,9 @@ def test_a_refused_series_is_told_of_its_condition_and_its_end_in_the_same_answe
     ):
         note = _note(_reminder(trigger=trigger, condition=awaited), field)
         assert "leave condition out" in note and end in note
+    held = _reminder(op="revise", trigger=backwards, condition=awaited)
+    assert "own_delivery true" in _note(held, "condition")
+    assert "leave condition out" not in _note(held, "condition")
 
 
 @pytest.mark.parametrize(("at", "recurrence", "field"), (
@@ -138,16 +146,22 @@ def test_a_time_trigger_that_would_come_late_or_never_names_its_leaf(at, recurre
     assert missed_field(trigger, _NOW) == field
 
 
-def test_an_admitted_intention_says_the_day_it_comes_due_or_that_it_has_none() -> None:
-    once = _admitted_note(_opened(_reminder()))
-    assert "once, on Friday 2026-10-02 at 15:00" in once
-    weekly = _admitted_note(_opened(_reminder(trigger={
-        **_AT, "recurrence": {"every": "weekly", "until": "2026-12-31"}})))
-    assert "first on Friday 2026-10-02 at 15:00" in weekly and "weekly until Thursday" in weekly
-    waiting = _admitted_note(_opened(_reminder(
+def test_an_admitted_intention_says_the_next_day_it_comes_due_or_that_it_has_none() -> None:
+    once = _opened(_reminder())
+    assert "once, on Friday 2026-10-02 at 15:00 (Asia/Hong_Kong)" in _admitted_note(once, _NOW)
+    assert "It is due now" in _admitted_note(once, _NOW + timedelta(days=9))
+    weekly = _opened(_reminder(trigger={
+        **_AT, "recurrence": {"every": "weekly", "until": "2026-12-31"}}))
+    ahead, running, over = (_admitted_note(weekly, _NOW + timedelta(days=days))
+                            for days in (0, 9, 99))
+    assert "first on Friday 2026-10-02 at 15:00 (Asia/Hong_Kong)" in ahead
+    assert "weekly until Thursday 2026-12-31" in ahead
+    assert "next on Friday 2026-10-16 at 15:00" in running
+    assert "still to come" in over
+    waiting = _opened(_reminder(
         drop=("trigger",), delivery="when_it_comes_up", deadline="2026-12-31",
-        condition={"form": "untyped", "value": "The venue answered."})))
-    assert "nothing is sent at a set time" in waiting
+        condition={"form": "untyped", "value": "The venue answered."}))
+    assert "nothing is sent at a set time" in _admitted_note(waiting, _NOW)
 
 
 async def _answer(operations: object) -> dict:
@@ -167,7 +181,7 @@ async def test_a_list_sent_as_other_text_is_told_what_to_send_instead() -> None:
     result = await _answer("[{'op': 'open', 'condition': {'own_delivery': True}}]")
     assert result["status"] == "error"
     assert "write true, not True" in str(result["content"])
-    assert "A reminder needs no condition" in str(result["content"])
+    assert "A new reminder needs no condition" in str(result["content"])
 
 
 def test_the_time_field_itself_asks_for_the_weekday_and_the_end_for_a_year() -> None:

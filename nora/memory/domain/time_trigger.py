@@ -96,13 +96,16 @@ def decode_time_trigger(value: object) -> TimeTrigger | None:
 _JUST_NOW = timedelta(minutes=2)
 
 
-def missed_field(value: object, now: datetime) -> str | None:
-    """Name the leaf that makes a newly set time trigger come due late or never."""
-    trigger = decode_time_trigger(value)
-    if trigger is None:
+def missed_field(value: object, now: datetime, held: object = None) -> str | None:
+    """Name the leaf that makes a time trigger come due late or never. A revision keeps the start
+    of the trigger `held`, however it writes that instant."""
+    trigger, base = decode_time_trigger(value), decode_time_trigger(held)
+    if trigger is None or trigger == base:
         return None
     if trigger.occurrence(0) is None:
         return "trigger.recurrence.until"
+    if base is not None and trigger.at == base.at:
+        return None
     return "trigger.at" if trigger.at < now - _JUST_NOW else None
 
 

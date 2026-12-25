@@ -556,7 +556,7 @@ async def _dependency(
 def _refuse_missed(decision: Admitted, now: datetime) -> None:
     """Refuse a newly set time that is past; a revision may restate the one its base holds."""
     held = decision.base.trigger if decision.base is not None else None
-    if decision.row.trigger != held and (field := missed_field(decision.row.trigger, now)):
+    if field := missed_field(decision.row.trigger, now, held):
         raise AdmissionWriteRefusedError(Refusal("invalid_field", field))
 
 

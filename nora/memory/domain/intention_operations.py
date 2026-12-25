@@ -172,10 +172,18 @@ class _IntentionFields(TypedDict):
     citations: NotRequired[list[str]]
 
 
-class _Achieve(_IntentionFields):
+class _AchieveFields(_IntentionFields):
     form: Literal["achieve"]
-    condition: NotRequired[DoneWhenInput]
     drop_when: NotRequired[DropWhenInput]
+
+
+class _Achieve(_AchieveFields):
+    condition: DoneWhenInput
+
+
+class _OpenedAchieve(_AchieveFields):
+    #: Left out of a timed reminder Nora sends: it is done when sent.
+    condition: NotRequired[DoneWhenInput]
 
 
 class _Maintain(_IntentionFields):
@@ -199,7 +207,7 @@ class _About(TypedDict):
 
 
 # Each operation is closed: it publishes exactly the keys the parser accepts.
-class OpenAchieve(_Achieve, _Open, closed=True):
+class OpenAchieve(_OpenedAchieve, _Open, closed=True):
     pass
 
 
@@ -236,7 +244,7 @@ class AnswerDeedOperation(TypedDict, closed=True):
     dismissal_reason: NotRequired[str]
 
 
-class WakeOpenAchieve(_Achieve, _Open, _About, closed=True):
+class WakeOpenAchieve(_OpenedAchieve, _Open, _About, closed=True):
     pass
 
 
@@ -256,7 +264,7 @@ class _Event(TypedDict):
     event: NotRequired[EventInput | None]
 
 
-class OpenAchieveEvent(_Achieve, _Open, _Event, closed=True):
+class OpenAchieveEvent(_OpenedAchieve, _Open, _Event, closed=True):
     """In event cite who said when or where. places names each place still open, a home with whose
     it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
     a cited message. A reminder of the event is a step that serves this one and carries no event."""
@@ -278,7 +286,7 @@ class ReviseMaintainEvent(_Maintain, _Revise, _Event, closed=True):
     event out to keep it, give it whole to change it and cite why, or null to remove it."""
 
 
-class WakeOpenAchieveEvent(_Achieve, _Open, _About, _Event, closed=True):
+class WakeOpenAchieveEvent(_OpenedAchieve, _Open, _About, _Event, closed=True):
     """In event cite who said when or where. places names each place still open, a home with whose
     it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
     a cited message. A reminder of the event is a step that serves this one and carries no event."""
@@ -425,6 +433,12 @@ def limit_to_delivery(proposal: IntentionProposal, intention: str) -> Refusal | 
     return None if base == intention else Refusal("not_this_delivery", "base")
 
 
+def _principal(raw: Mapping[str, object], field: str, context: PassContext) -> str:
+    """Who owns or is owed it; Nora also as her profile and her graph row name her."""
+    ref = _string(raw, field)
+    return "nora" if ref in ("nora:nora", f"{context.unit}:nora:nora") else ref
+
+
 #: Done once Nora's own message is out: what a reminder waits for.
 _WHEN_SENT = Condition("act_event", {"own_delivery": True})
 
@@ -439,9 +453,11 @@ def _intention(
     rooms = _ids(raw, "rooms")
     mode, trigger = raw.get("delivery"), raw.get("trigger")
     timed = isinstance(trigger, Mapping) and trigger.get("kind") == "time"
-    if timed and ("delivery" not in raw or mode == "when_it_comes_up"):
-        mode = "choose_moment"  # a time to act at leaves nothing to come up
-    if timed and form == "achieve" and "condition" not in raw:
+    if timed and "delivery" not in raw:
+        mode = "choose_moment"
+    owner, owed_to = _principal(raw, "owner", context), _principal(raw, "owed_to", context)
+    if (timed and form == "achieve" and "condition" not in raw
+            and raw.get("op") == "open" and owner == "nora"):
         condition = _WHEN_SENT
     else:
         condition = _condition(raw.get("condition"), "condition", rooms=rooms)
@@ -471,7 +487,6 @@ def _intention(
         raise InvalidFieldError("rooms")
     if form == "achieve" and _recurs(trigger) and not _each_occurrence(condition, trigger):
         raise InvalidFieldError("condition")
-    owner, owed_to = _string(raw, "owner"), _string(raw, "owed_to")
     if owed_to == "nora" and condition == _WHEN_SENT:
         owner, owed_to = owed_to, owner  # only Nora sends it, so it is for the other
     graph_id = _id()

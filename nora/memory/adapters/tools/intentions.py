@@ -3,7 +3,7 @@
 import json
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
@@ -193,7 +193,7 @@ def _as_list(raw: object) -> object:
     except ValueError:
         raise ValueError(
             "operations arrived as text that is not JSON. Send a list, and write true, not True. "
-            "A reminder needs no condition: leave it out.") from None
+            "A new reminder needs no condition: leave it out.") from None
 
 
 # Strands validates the list. Admission parses each entry and preserves malformed siblings.
@@ -332,6 +332,7 @@ def _make_graph_commit(deps):
                 note_text = cleaned
         result = await submit_operations(
             operations, admission, metrics, "graph_commit", parse,
+            now=getattr(deps, "now_fn", None),
         )
         if note_text is not None and any(
             isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
@@ -429,7 +430,7 @@ async def submit_operations(
     operations: list, admission: AdmissionService | None, metrics: Metrics, name: str,
     parse: Callable[[list, PassContext], list[Proposal | Refusal]], *,
     rediscover: Callable[[str], Awaitable[dict]] | None = None,
-    room_busy: Callable[[], None] | None = None,
+    room_busy: Callable[[], None] | None = None, now: Callable[[], datetime] | None = None,
 ) -> dict:
     authority = active_act_authority()
     context = authority.pass_context if authority is not None else None
@@ -497,7 +498,7 @@ async def submit_operations(
         result = _entry(
             outcome, raw, claim=claim, events=takes_events(admission), asked=context.asked)
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
-            result["note"] = _admitted_note(entry)
+            result["note"] = _admitted_note(entry, now() if now else datetime.now(UTC))
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -527,7 +528,7 @@ async def submit_operations(
     return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
 
 
-def _admitted_note(entry: Proposal) -> str:
+def _admitted_note(entry: Proposal, now: datetime) -> str:
     """What an admitted intention will do, so that a wrong day shows before she tells anybody."""
     note, data = _ENTRY_NOTES["admitted"], fields(entry)
     if not isinstance(data, CreateIntention):
@@ -536,13 +537,20 @@ def _admitted_note(entry: Proposal) -> str:
         return f"{note} It waits until the subject comes up: nothing is sent at a set time."
     if (trigger := decode_time_trigger(data.trigger)) is None:
         return note
-    first = trigger.at.astimezone(ZoneInfo(trigger.zone))
+    zone = ZoneInfo(trigger.zone)
+
+    def day(at: datetime) -> str:
+        return f"{at.astimezone(zone):%A %Y-%m-%d at %H:%M} ({trigger.zone})"
+
+    past, future = trigger.occurrences_around(now)
     if (rule := trigger.recurrence) is None:
-        return f"{note} It comes due once, on {first:%A %Y-%m-%d at %H:%M}, and does not repeat."
-    end = (f"until {rule.until.astimezone(first.tzinfo):%A %Y-%m-%d at %H:%M}" if rule.until
-           else f"{rule.count} times")
+        return (f"{note} It comes due once, on {day(future)}, and does not repeat." if future
+                else f"{note} It is due now.")
+    if future is None:
+        return f"{note} No time of it is still to come."
+    end = f"until {day(rule.until)}" if rule.until else f"{rule.count} times in all"
     step = f"{rule.every.value}, every {rule.interval}," if rule.interval > 1 else rule.every.value
-    return f"{note} It comes due first on {first:%A %Y-%m-%d at %H:%M}, then {step} {end}."
+    return f"{note} It comes due {'next' if past else 'first'} on {day(future)}, then {step} {end}."
 
 
 def _left_out(field: str, raw: dict) -> str:
@@ -573,8 +581,13 @@ def _wrong_weekday(at: object) -> str | None:
 
 _SERIES_END = ("Say when the series ends: until, a time, or count, a whole number of times. Take a "
                "year if they gave no end, and tell them.")
-_SERIES_CONDITION = ("For a repeating one leave condition out, or use untyped with a deadline and "
-                     "no stop_after_delivery.")
+
+
+def _series_condition(raw: dict) -> str:
+    done = ("use act_event with own_delivery true" if raw.get("op") == "revise"
+            else "make owner nora and leave condition out")
+    return (f"For a repeating one {done}, or use untyped with a deadline and no "
+            "stop_after_delivery.")
 
 
 def _ends_early(trigger: dict) -> str | None:
@@ -598,7 +611,7 @@ def _series_faults(raw: dict) -> list[str | None]:
     awaits = isinstance(condition, dict) and condition.get("form") in (
         "identity_event", "predicate")
     return [None if recurrence.keys() & {"until", "count"} else _SERIES_END, _ends_early(trigger),
-            _SERIES_CONDITION if awaits and raw.get("form") == "achieve" else None]
+            _series_condition(raw) if awaits and raw.get("form") == "achieve" else None]
 
 
 def _invalid_field(field: str, raw: dict) -> str:
@@ -628,8 +641,9 @@ def _field_note(field: str, raw: dict) -> str:
     if field == "trigger.recurrence.until" and (early := _ends_early(trigger)):
         return early
     if field == "trigger" and raw.get("delivery") == "when_it_comes_up":
-        return ("when_it_comes_up takes no trigger. To act on this trigger use choose_moment. "
-                "Otherwise leave trigger out.")
+        return ("when_it_comes_up takes no trigger. To act on this trigger use choose_moment and "
+                "keep it. To wait until the subject comes up, keep when_it_comes_up and leave "
+                "trigger out.")
     part, _, leaf = field.partition(".")
     condition = raw.get(part)
     form = condition.get("form") if isinstance(condition, dict) else None
@@ -659,9 +673,12 @@ def _field_note(field: str, raw: dict) -> str:
         return "Use act_event, predicate, deadline or untyped here."
     if field == "condition":
         if isinstance(raw.get("condition"), dict):
-            return _SERIES_CONDITION
-        return ("Give the condition a form and a value. Only a reminder at a time goes without: if "
-                "they gave no time, ask them for it.")
+            return _series_condition(raw)
+        if raw.get("op") == "revise":
+            return ("Give the condition as the intention holds it now: a revise restates every "
+                    "field.")
+        return ("Give the condition a form and a value. Only a reminder you send at a time goes "
+                "without: its owner is nora. If they gave no time, ask them for it.")
     if field == "drop_when":
         return "Give drop_when a form and a value. A maintain intention needs a deadline drop_when."
     if part in ("condition", "drop_when") and leaf == "value" and isinstance(form, str):

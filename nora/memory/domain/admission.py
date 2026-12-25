@@ -605,10 +605,7 @@ class _Admission:
         for source in sources:
             lineage = lineage.union(row_lineage(source, unit_pass=unit_pass))
         restrictions = inherited_scope(
-            (
-                InputScope(cast(Exposure, r.exposure), r.lineage)
-                for r in inputs
-            ),
+            (InputScope(cast(Exposure, r.exposure), r.lineage) for r in inputs),
             build_lineage=lineage,
             minimum="external",
         )
@@ -624,7 +621,8 @@ class _Admission:
             self.context.unit,
             room,
             dm,
-            tuple(dict.fromkeys(identities)) if isinstance(data, CreateIntention) else identities,
+            tuple(ref for ref in dict.fromkeys(identities) if ref != "nora")
+            if isinstance(data, CreateIntention) else identities,
             exposure,
             lineage,
             form=data.form if isinstance(data, CreateIntention) else None,

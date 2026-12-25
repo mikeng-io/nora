@@ -4,7 +4,7 @@
 
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -146,46 +146,79 @@ def _daily(at: datetime) -> dict:
             "recurrence": {"every": "daily", "count": 5}}
 
 
-async def test_a_time_that_has_passed_is_refused_when_set_and_kept_when_only_restated(engine):
-    tool, now = _tool(engine), datetime.now(UTC)
+_OWN = {"form": "act_event", "value": {"own_delivery": True}}
+
+
+async def _running(engine, start: datetime, **recurrence) -> tuple[str, dict]:
+    """A daily series opened before `start`, which has passed, and the operation that holds it."""
+    trigger = _daily(start)
+    trigger["recurrence"] |= recurrence
+    series = {"delivery": "choose_moment", "trigger": trigger, "condition": _OWN}
+    context = replace(_CONTEXT, clock=start - timedelta(days=1))
+    with act_pass(ActAuthority(PASS.unit, pass_context=context), shown=frozenset({"item-1"})):
+        opened = await _tool(engine)([_open(**series)])
+    assert opened["status"] == "ok", opened
+    return opened["operations"][0]["id"], series
+
+
+async def test_a_time_that_has_passed_is_refused_when_newly_set(engine):
+    now = datetime.now(UTC)
     late = {"kind": "time", "at": (now - timedelta(hours=1)).isoformat(), "zone": "UTC"}
     with _pass("item-1"):
-        result = await tool([_open(delivery="choose_moment", trigger=late)])
+        result = await _tool(engine)([_open(delivery="choose_moment", trigger=late)])
     assert result["status"] == "refused", result
     [refusal] = result["operations"]
     assert (refusal["reason"], refusal["field"]) == ("invalid_field", "trigger.at")
     assert "passed" in refusal["note"]
     assert await _rows(engine, INTENTION) == {}
 
-    # A series under way is revised with the start it already has.
-    running = _daily(now - timedelta(days=1))
-    context = replace(_CONTEXT, clock=now - timedelta(days=2))
-    own = {"form": "act_event", "value": {"own_delivery": True}}
-    series = {"delivery": "choose_moment", "trigger": running, "condition": own}
-    with act_pass(ActAuthority(PASS.unit, pass_context=context), shown=frozenset({"item-1"})):
-        opened = await tool([_open(**series)])
-    assert opened["status"] == "ok", opened
-    assert "It comes due first on" in opened["operations"][0]["note"]
-    base = opened["operations"][0]["id"]
+    base, series = await _running(engine, now - timedelta(days=1))
     with _pass(base, "item-1"):
-        revised = await tool([_open(op="revise", base=base, content="Say it shorter.", **series)])
-        moved = await tool([_open(op="revise", base=revised["operations"][0]["id"], **{
+        moved = await _tool(engine)([_open(op="revise", base=base, **{
             **series, "trigger": _daily(now - timedelta(hours=3))})])
-    assert revised["status"] == "ok", revised
+    assert moved["status"] == "refused", moved
     assert moved["operations"][0]["field"] == "trigger.at"
 
 
-async def test_noras_own_shown_id_names_nora(engine):
+@pytest.mark.parametrize("change", ["end", "count", "interval", "offset", "migrated"])
+async def test_a_running_series_is_revised_with_the_start_it_already_has(engine, change):
+    start = (datetime.now(UTC) - timedelta(days=1, hours=1)).replace(microsecond=0)
+    base, series = await _running(engine, start)
+    trigger = series["trigger"]
+    if change == "migrated":  # its anchor and offset are stored, and no operation can say them
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == base).values(trigger={
+                **trigger, "recurrence": {**trigger["recurrence"], "offset": 2,
+                                          "anchor": (start - timedelta(days=2)).isoformat()}}))
+    rule = {
+        "end": {"every": "daily", "until": (start + timedelta(days=3)).isoformat()},
+        "count": {"every": "daily", "count": 3}, "interval": {**trigger["recurrence"],
+                                                              "interval": 2},
+    }.get(change, trigger["recurrence"])
+    at = start.astimezone(timezone(timedelta(hours=8))) if change == "offset" else start
+    with _pass(base, "item-1"):
+        revised = await _tool(engine)([_open(
+            op="revise", base=base, content="Say it shorter.",
+            **{**series, "trigger": {**trigger, "at": at.isoformat(), "recurrence": rule}})])
+    assert revised["status"] == "ok", revised
+    following = start + timedelta(days=2)
+    assert f"next on {following:%A %Y-%m-%d at %H:%M} (UTC)" in revised["operations"][0]["note"]
+
+
+@pytest.mark.parametrize("named", ["nora", "nora:nora", f"{PASS.unit}:nora:nora", "a1"])
+async def test_nora_is_one_owner_however_she_is_named(engine, named):
+    key = f"{PASS.unit}:nora:nora"
     await SqlCognitiveGraph(engine).create(ENTITY, {
-        "id": f"{PASS.unit}:nora:nora", "unit": PASS.unit, "kind": "entity", "basis": "computed",
+        "id": key, "unit": PASS.unit, "kind": "entity", "basis": "computed",
         "state": "admitted", "writer": "fixture", "exposure": "internal",
         "name": "Nora", "pointer_kind": "nora", "pointer_ref": "nora",
     })
-    own = f"{PASS.unit}:nora:nora"
-    with _pass("item-1", own):
-        result = await _tool(engine)([_open(owner=own)])
+    with act_pass(ActAuthority(PASS.unit, pass_context=_CONTEXT),
+                  shown=frozenset({"item-1", key}), handles={key: "a1"}):
+        result = await _tool(engine)([_open(owner=named)])
     assert result["status"] == "ok", result
-    assert (await _rows(engine, INTENTION))[result["operations"][0]["id"]]["owner"] == "nora"
+    row = (await _rows(engine, INTENTION))[result["operations"][0]["id"]]
+    assert (row["owner"], row["identities"]) == ("nora", [PERSON.person_id])
 
 
 async def test_a_malformed_operation_leaves_its_valid_sibling_admitted(engine):
@@ -567,7 +600,7 @@ async def test_scheduled_deliveries_with_the_same_topic_and_recipient_are_arbitr
     await scenario.entity("delivery-topic")
     scheduled = opening(
         owed_to=MEMBER, citations=["observed-source"], delivery="choose_moment",
-        trigger={"kind": "time", "at": "2027-01-01T12:00:00Z", "zone": "UTC"},
+        trigger={"kind": "time", "at": "2098-01-01T12:00:00Z", "zone": "UTC"},
         about=[about("delivery-topic")],
     )
     result = await _wake_tools(
