@@ -134,7 +134,8 @@ Every releasable master push prepares a patch once the release verdict passes.
 The verdict walks master's first parents back from the release source, past
 pushes where Complete intentionally skipped, to the newest push where it
 executed; there both that push's CI and Complete runs must have succeeded, with
-Complete's shards requested. A failed CI run stops preparation even when
+Complete's shards requested. A push whose Complete run was cancelled for a newer push
+prepares nothing: the newer push's own run does. A failed CI run stops preparation even when
 Complete passed. Minor and major
 are owner milestones, selected by owner dispatch at an
 exact full master SHA. `!` / `BREAKING CHANGE:` markers list a host change under
