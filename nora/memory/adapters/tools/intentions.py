@@ -48,7 +48,6 @@ from nora.memory.domain.intention_operations import (
 from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
 
-REPAIR_WHAT_IS_LEFT = "Use the operation results to repair what is left."
 _ENTRY_NOTES = {
     "admitted": "The operation was admitted.",
     "inactive": "The operation could not be submitted.",
@@ -488,7 +487,8 @@ async def submit_operations(
     _record(metrics, name, "ok")
     asks = any(isinstance(outcome, Stored) and outcome.unsaid for outcome in admission_outcomes)
     return {"status": "ok", "operations": outcomes,
-            "note": REPAIR_WHAT_IS_LEFT if asks else "All operations were admitted."}
+            "note": ("Use the operation results to repair what is left." if asks
+                     else "All operations were admitted.")}
 
 
 def _told(stored: Stored) -> str:

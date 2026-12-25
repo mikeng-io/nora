@@ -15,7 +15,6 @@ from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.memory.adapters.tools.intentions import (
-    REPAIR_WHAT_IS_LEFT,
     _entry,
     resolve_operation_handles,
     submit_operations,
@@ -230,7 +229,7 @@ def _ask_in_language(result: dict, operations: list, language: str, asked: set[s
                for name in ("content", "summary")):
             asked.add(stored["id"])
             if result["status"] == "ok":
-                result["note"] = REPAIR_WHAT_IS_LEFT
+                result["note"] = "Use the operation results to repair what is left."
             stored["note"] = (
                 "Stored, but not in the language `<rooms>` gives. Revise it now with this ID as "
                 "base, citing the same records: content, title, summary and value in that "
