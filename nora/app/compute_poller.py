@@ -328,8 +328,8 @@ class ComputeJobPoller:
                 TRACE_KIND: "generation", "nora.jobs": len(finished),
             }):
                 outcome = await hold.run(self._speak_held(first, finished, taken, claimed))
-                if outcome != SENT:
-                    failed(outcome or FAILED_ERROR)
+                if outcome not in (SENT, None):
+                    failed(outcome)
         except HoldLost:
             log.warning("compute jobs %s: the room's hold was lost mid-delivery",
                         [str(job.id) for job in taken])
@@ -366,6 +366,7 @@ class ComputeJobPoller:
         )
         if not verdict.allowed:
             # Close revoked jobs before fetching, claiming or speaking.
+            failed(FAILED_POLICY)
             log.warning(
                 "compute jobs not delivered: %s is no longer allowed in %s",
                 first.requester_person_id, first.conversation_id,

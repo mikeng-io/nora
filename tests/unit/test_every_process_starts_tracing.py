@@ -48,8 +48,12 @@ def test_a_bridge_without_a_config_file_starts_tracing_from_its_environment(
     bridge = module_from_spec(spec)
     monkeypatch.setitem(sys.modules, "_bridge_entry", bridge)
     spec.loader.exec_module(bridge)
-    monkeypatch.setattr(bridge, "setup_logging", lambda **_: None)
-    monkeypatch.setattr(bridge, "_bootstrap_secrets", list, raising=False)
+    hidden: list[str] = []
+    monkeypatch.setattr(bridge, "setup_logging", lambda **log: hidden.extend(log["secrets"]))
+    # The library quotes a credential that it cannot read.
+    monkeypatch.setenv("NORA_TRACING_HEADERS_ENV", "COLLECTOR")
+    monkeypatch.setenv("COLLECTOR", "Authorization=Basic made-up")
     monkeypatch.setattr(bridge, "start_tracing_from_environment", started)
     with pytest.raises(_Started, match=f"^{service}$"):
         bridge.main()
+    assert "Authorization=Basic made-up" in hidden

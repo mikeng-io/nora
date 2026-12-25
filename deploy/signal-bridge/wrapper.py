@@ -722,13 +722,13 @@ def _receipt_eligible(proj: dict[str, Any], msg: Any, own_account: str) -> bool:
 
 
 def _bootstrap_secrets() -> list[str]:
-    """The values the log redactor must catch — the bridge's own token and
-    the correlation key, the only secrets it holds."""
+    """What the log redactor must catch: the collector's credential, the token and the key."""
+    collector = os.environ.get(os.environ.get("NORA_TRACING_HEADERS_ENV", ""), "")
     try:
         cfg = BridgeConfig.from_env()
-    except Exception:  # noqa: BLE001 — logging must still come up on a bad env
-        return []
-    return [s for s in (cfg.token, cfg.correlation_key.hex()) if s]
+    except (Exception, SystemExit):  # noqa: BLE001 — logging still comes up on a bad env
+        return [collector] if collector else []
+    return [s for s in (cfg.token, cfg.correlation_key.hex(), collector) if s]
 
 
 async def supervise() -> None:

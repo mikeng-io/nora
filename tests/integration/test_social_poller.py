@@ -60,6 +60,7 @@ from nora.infra.sql.schema import (
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import poll_span
 from nora.testing import (
     FakeBlobStore,
     FakeMediaObjectStore,
@@ -553,13 +554,16 @@ async def test_a_rate_limited_counts_half_backs_the_login_off(world) -> None:
     assert world.transitions() == ["up", "backed_off"]
 
 
-async def test_a_503_skips_that_call_and_backs_nothing_off(world) -> None:
+async def test_a_503_skips_that_call_and_backs_nothing_off(world, exported_spans) -> None:
     quiet(world, BEA)
     world.source.probes[ADA] = Failed(FailureKind.UNAVAILABLE, "503")
-    await world.poller().tick()
+    with poll_span("social.poll"):
+        await world.poller().tick()
     assert world.probes() == [ADA, BEA]
     assert (await world.polls("ada"))[0][:2] == ("probe", "error")
     assert world.transitions() == ["up"]
+    (told,) = [s for s in exported_spans.get_finished_spans() if s.name == "social.poll"]
+    assert (told.status.is_ok, told.attributes["error.type"]) == (False, "read_failed")
 
 
 async def test_a_stale_story_query_halts_story_reads_only(world) -> None:

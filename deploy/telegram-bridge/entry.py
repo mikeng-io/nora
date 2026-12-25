@@ -78,7 +78,9 @@ async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
 def main() -> None:
     env = dict(os.environ)
     secrets = [env.get(k, "") for k in ("TELEGRAM_BOT_TOKEN", "NORA_BRIDGE_API_TOKEN",
-                                         "NORA_BRIDGE_TOKEN", "NORA_BRIDGE_CORRELATION_KEY")]
+                                         "NORA_BRIDGE_TOKEN", "NORA_BRIDGE_CORRELATION_KEY",
+                                         # The variable that holds the collector's credential.
+                                         env.get("NORA_TRACING_HEADERS_ENV", ""))]
     setup_logging(service="telegram-bridge", level=env.get("NORA_LOG_LEVEL", "INFO"),
                   format="json", secrets=[s for s in secrets if s])
     start_tracing_from_environment(env, service_name="telegram-bridge")
