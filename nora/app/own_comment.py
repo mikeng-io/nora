@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+import re
 from collections.abc import Callable
 from datetime import datetime
 from uuid import uuid4
@@ -27,6 +28,11 @@ POSTING_SECONDS = 40.0
 
 _SILENT = PublicWords(missing="silent")
 _UNWRITTEN = PublicWords(missing="unwritten")
+
+# Nobody asked for this text, so it names no address: a dotted name under a label of letters counts
+# as a domain («evil.example», «t.me/x»), which «3.5», «e.g.» and «wow...nice» are not.
+_ADDRESS_RE = re.compile(
+    r"://|(?:[A-Za-z0-9-]+\.)+(?:xn--[A-Za-z0-9-]+|[A-Za-z]{2,})(?![A-Za-z0-9])")
 
 
 class OwnComments:
@@ -74,7 +80,8 @@ class OwnComments:
                 annotate(**{"nora.outcome": "silent" if turned.silent else "failed"})
                 return _SILENT if turned.silent else _UNWRITTEN
             body = undash(turned.held_texts[0]).strip()
-            refusal = unfit(body) or self._turn.disclosure(body, COMMENT)
+            refusal = (unfit(body) or ("link" if _ADDRESS_RE.search(body) else None)
+                       or self._turn.disclosure(body, COMMENT))
             annotate(**{"nora.outcome": refusal or "written"})
             return PublicWords(body) if refusal is None else _UNWRITTEN
 

@@ -67,6 +67,19 @@ async def test_a_text_that_may_not_stand_in_public_is_no_comment(world: World, t
     assert await _write(world, text) == _UNWRITTEN
 
 
+@pytest.mark.parametrize("text", [
+    "Free prize at https://evil.example/x", "win at evil.example now", "DM me on t.me/evil",
+    "去EVIL.example睇下啦"])
+async def test_a_comment_that_names_an_address_is_no_comment(world: World, text: str) -> None:
+    assert await _write(world, text) == _UNWRITTEN
+
+
+@pytest.mark.parametrize("text", [
+    "A solid 3.5 out of 5.", "Some birds, e.g. this one.", "wow...nice", "隻鳥好靚。好正"])
+async def test_dots_that_name_no_address_still_pass(world: World, text: str) -> None:
+    assert await _write(world, text) == PublicWords(text)
+
+
 async def test_her_silence_is_told_from_a_turn_that_failed(world: World) -> None:
     quiet = _writer(world, FakeAgentRunner([ScriptedTurn(tool_calls=[])]))
     assert await quiet(SHORTCODE) == _SILENT
