@@ -87,8 +87,10 @@ class FreshProof:
                 return MissingProof(
                     FreshProofStep.SIGN_IN, (ProofWay.CODE,) if self._codes else ())
         steps = tuple(way for way in (ProofWay.PASSKEY, ProofWay.SECOND_FACTOR) if way in held)
-        return MissingProof(
-            FreshProofStep.SECOND_FACTOR, steps, None if steps else "set_up_at_host")
+        if not steps:
+            return MissingProof(
+                FreshProofStep.SECOND_FACTOR, (ProofWay.HOST_CODE,), "set_up_at_host")
+        return MissingProof(FreshProofStep.SECOND_FACTOR, steps)
 
     async def _strong(self, person_id: str) -> set[str]:
         """The kinds set up under every id of theirs, but for what a retired one still holds."""

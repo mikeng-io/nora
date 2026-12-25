@@ -331,6 +331,14 @@ test("an account that wants a sign-in of its own leads there only where Nora off
   sessionStorage.clear();
 });
 
+test("whoever manages here and holds no passkey yet is asked for the code from the host", async () => {
+  held.accounts = [{ ...signal, can: [], reason: "second_factor_needed" }];
+  await draw();
+  await sees(() => expect(button("Confirm it's me")).toBeDefined());
+  await press("Confirm it's me");
+  await sees(() => expect(box.querySelector("[role=dialog] label")?.textContent).toBe("Code from whoever runs this Nora"));
+});
+
 test("whoever looks after something proves themselves first, and then may link", async () => {
   held.accounts = [{ ...signal, can: [], reason: "second_factor_needed" }];
   held.proofs = [{ id: "second_factor:x", kind: "second_factor" }];

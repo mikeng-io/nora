@@ -409,7 +409,7 @@ async def test_an_administrator_without_a_strong_proof_is_sent_to_the_host_for_e
     name, browser = await world.person()
     _, opened = await browser.step("new-proof", kind="passkey")
     await world.allow(name)
-    at_host = (403, {**needs(), "reason": "set_up_at_host"})
+    at_host = (403, {**needs("host_code"), "reason": "set_up_at_host"})
     assert await browser.step("new-proof", kind="passkey") == at_host
     assert await browser.step("proof", kind="code", challenge_id="any", code="123456") == at_host
     assert await browser.do(
@@ -591,7 +591,7 @@ async def test_what_an_identity_set_up_before_it_was_linked_counts_for_nothing(
     assert await browser.proofs() == []
     assert (await sign_in_with(world.stranger(), device))[0] == 401
     await world.allow(name)
-    at_host = (403, {**needs(), "reason": "set_up_at_host"})
+    at_host = (403, {**needs("host_code"), "reason": "set_up_at_host"})
     assert await browser.step("new-proof", kind="passkey") == at_host
     await world.statements.change(operation_id="taken", release=list(
         await world.statements.all_statements()))

@@ -278,7 +278,7 @@ the phone receives it.
 - Removing the last one is refused while any management action is allowed to them, even one
   denied elsewhere, and when that cannot be read.
 - From then on its fresh proof is one of those, and so is the proof for adding another.
-- The first administrator's is set up with the operator at the host, and so is a replacement when every
+- The first administrator's is set up with [the operator at the host](host-proofs.md), and so is a replacement when every
   one is lost. Without one, every act that needs fresh proof is refused, adding a proof too, and the
   refusal says that it is set up at the host. So it is for whoever manages and has one only from an
   identity that was linked into theirs. When what somebody may do cannot be read, the act is unavailable.

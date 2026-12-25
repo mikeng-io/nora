@@ -60,7 +60,7 @@ function operated(kind: "stop" | "approval" | "pick", { id, subject, unit, optio
 /** She wants fresh proof first, with what this person has set up, or with a code where that is nothing. Who may do what is changed with nothing weaker (`strong`). */
 function unproven(strong = false): Response {
   const kinds = [...new Set(sampleState.proofs.map((p) => p.kind))];
-  return json({ error: "fresh_proof_required", ...(strong && !kinds.length ? { step: "second_factor", steps: [], reason: "set_up_at_host" } : kinds.length ? { step: "second_factor", steps: kinds } : { step: "sign_in", steps: ["code"] }) }, 403);
+  return json({ error: "fresh_proof_required", ...(strong && !kinds.length ? { step: "second_factor", steps: ["host_code"], reason: "set_up_at_host" } : kinds.length ? { step: "second_factor", steps: kinds } : { step: "sign_in", steps: ["code"] }) }, 403);
 }
 
 const CODE = "246810";
