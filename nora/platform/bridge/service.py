@@ -365,7 +365,9 @@ class DurableActionService:
         metrics: Any | None = None,
         effects: EffectRecorder | None = None,
         room_unit: Callable[[str], str | None] | None = None,
+        ready: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
+        self._ready = ready
         self._store = store
         self._platform = platform
         self._account_key = account_key
@@ -421,6 +423,7 @@ class DurableActionService:
         if not target_id:
             return ActionReply(
                 "rejected", kind="bad_request", message="missing target")
+        ready = self._ready is None or await self._ready()
         # Refuse BEFORE any effect when the ledger is unreachable — an
         # unrecorded effect is the one thing this API must never produce.
         try:
@@ -430,14 +433,17 @@ class DurableActionService:
                     account_key=self._account_key, owner=owner,
                     target_id=target_id,
                     receipt_intents=self._receipt_intents())
-                if not verdict_owner.ok:
+                if not verdict_owner.ok or not ready:
                     # What was done under it stands, also after the work that asked for it ended.
                     prior = await self._store.settled_action(
                         conn, action_id=aid, platform=self._platform,
                         account_key=self._account_key, owner_kind=owner.kind,
                         owner_id=owner.id, request=stored_request(owner, r))
-                    return _reply_from_row(prior) if prior is not None else ActionReply(
-                        "rejected", kind="owner", message=verdict_owner.reason)
+                    if prior is not None:
+                        return _reply_from_row(prior)
+                    return (ActionReply("unavailable", kind="not_connected")
+                            if verdict_owner.ok else ActionReply(
+                                "rejected", kind="owner", message=verdict_owner.reason))
                 verdict, prior = await self._store.reserve_action(
                     conn, action_id=aid, platform=self._platform,
                     account_key=self._account_key,

@@ -151,6 +151,9 @@ func (f *fakeLedger) Begin(ctx context.Context, a bridge.Act) (bridge.BeginOutco
 	if f.deny {
 		return bridge.BeginDenied, nil, nil
 	}
+	if a.NotYet {
+		return bridge.BeginNotYet, nil, nil
+	}
 	if f.rows == nil {
 		f.rows = map[string]*bridge.ActionRow{}
 	}
@@ -379,6 +382,39 @@ func TestAnOperationIsTheCallersOwn(t *testing.T) {
 	w.ledger.rows["receipt"] = &bridge.ActionRow{ActionID: "receipt", OwnerKind: bridge.OwnerEventReceipt, State: bridge.ActionConfirmed}
 	if _, said := w.ask(t, "nora", http.MethodGet, "/v1/platform/operations/receipt", ""); said["outcome"] != "nothing_found" {
 		t.Errorf("a receipt is told of: %v", said)
+	}
+}
+
+// In the first seconds after a start nothing can be done, and nothing is written down: whoever asks
+// again under the same id has it done then, once. What was done before is told all the same.
+func TestAnActIsNotAttemptedWhileTheSessionStarts(t *testing.T) {
+	var session *domain.Session
+	w := newWorld(t, func(_ *world, now *domain.Session) { session = now })
+	send := func(id string) any {
+		_, said := w.ask(t, "nora", http.MethodPost, "/v1/platform/operations", sending(id))
+		return said["outcome"]
+	}
+	if got := send("before"); got != "complete" {
+		t.Fatalf("signed in: %v", got)
+	}
+	for name, away := range map[string]domain.Session{
+		"starting": {State: domain.StateLoggedOut, Detail: app.DetailStarting}, "no-client": {State: domain.StateAuthenticated},
+	} {
+		back := *session
+		*session = away
+		if got := send(name); got != "unavailable" || w.ledger.rows[name] != nil {
+			t.Errorf("%s: %v, written down: %v", name, got, w.ledger.rows[name])
+		}
+		if got := send("before"); got != "complete" {
+			t.Errorf("%s: what was done before is told as %v", name, got)
+		}
+		*session = back
+		if first, again := send(name), send(name); first != "complete" || again != "complete" {
+			t.Errorf("%s, signed in again: %v, %v", name, first, again)
+		}
+	}
+	if len(w.ledger.acts) != 3 {
+		t.Errorf("begun %d times, want each of the three once", len(w.ledger.acts))
 	}
 }
 

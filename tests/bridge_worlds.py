@@ -199,7 +199,7 @@ class World:
 class SignalWorld(World):
     platform = "signal"
 
-    async def open_platform(self) -> None:
+    async def open_platform(self, port: int = 0) -> None:
         daemon = FakeSignalDaemon()
         daemon.groups = [{"id": GROUP, "name": "Sample", "members": [
             {"number": SENDER, "uuid": str(uuid4())}, {"number": OWN}]}]
@@ -209,7 +209,7 @@ class SignalWorld(World):
             return request.method == "POST" and str(
                 (await request.json()).get("method")).startswith("send")
 
-        self.platform_url = await self.serve(self.outside.over(daemon.app(), _is_effect))
+        self.platform_url = await self.serve(self.outside.over(daemon.app(), _is_effect), port)
 
     async def open_bridge(self) -> web.Application:
         wrapper = signal_wrapper()

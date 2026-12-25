@@ -259,6 +259,20 @@ async def test_a_bridge_killed_during_a_send_never_sends_it_again(
         assert await bridge.sent() == ["text"]
 
 
+async def test_a_message_given_before_the_bridge_is_connected_arrives_once(
+    clean_pg_url: str, redis_url: str, tmp_path: Path,
+) -> None:
+    """The first seconds of each release: it answers, and WhatsApp does not know it yet."""
+    async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
+        await bridge.ask("POST", "/stop")
+        await bridge.ask("POST", "/late", seconds=2)
+        starting = asyncio.create_task(bridge.ask("POST", "/start"))
+        told = await nora.send(target=TARGET, text="hello")
+        await starting
+        assert (told.ok, told.uncertain) == (True, False)
+        assert await bridge.sent() == ["text"]
+
+
 @pytest.mark.parametrize("torn", ["", '99 1 {"envel'], ids=["whole", "half a line"])
 async def test_a_broken_journal_closes_the_connection_and_is_told_until_it_is_mended(
     clean_pg_url: str, redis_url: str, tmp_path: Path, redis_client: Any, torn: str,

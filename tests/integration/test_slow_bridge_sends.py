@@ -144,6 +144,25 @@ async def test_other_words_under_a_spent_id_are_told_as_not_sent(
         await adapter.close()
 
 
+async def test_a_message_given_before_signal_cli_answers_arrives_once(
+    clean_pg_url: str, tmp_path: Path,
+) -> None:
+    """The first seconds of each release: the bridge answers, and signal-cli is still starting."""
+    async with WORLDS["signal"](clean_pg_url, tmp_path) as world:
+        adapter, nora = _nora(world, await world.start())
+        assert await nora.deliver("the first")
+        daemon = world._servers[0]
+        port = daemon.addresses[0][1]
+        await daemon.cleanup()
+        send = asyncio.create_task(nora.deliver("hello"))
+        await asyncio.sleep(0.5)
+        still = not send.done()
+        await world.open_platform(port)
+        sent = await send
+        await adapter.close()
+        assert (still, sent, nora.last_outcome, world.outside.effects) == (True, True, "sent", 2)
+
+
 async def test_signal_out_of_reach_or_too_soon_is_known_not_to_have_gone_out(
     clean_pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

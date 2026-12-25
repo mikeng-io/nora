@@ -33,6 +33,7 @@ from nora.domain.ports import (
 from nora.domain.turn_deadline import seconds_left
 from nora.domain.utf16 import utf16_len
 from nora.platform.bridge.calls import (
+    BridgeAwayError,
     BridgeCalls,
     BridgeEndpoint,
     BridgeUnavailableError,
@@ -185,8 +186,14 @@ class BridgeAdapter(DegradeLatch):
 
     async def _act(self, operation: Mapping[str, Any]) -> dict[str, Any]:
         """`complete`, one of `_REFUSED` or `uncertain`: its record ends it, never a second try."""
+        async def ask() -> tuple[str, dict[str, Any]]:
+            outcome, item = await self._calls.submit(operation)
+            if outcome == "unavailable":  # not attempted: its platform is not signed in yet
+                raise BridgeAwayError("the bridge could not begin")
+            return outcome, item
+
         try:
-            outcome, item = await _once_there(lambda: self._calls.submit(operation))
+            outcome, item = await _once_there(ask)
         except BridgeUnavailableError as exc:
             if isinstance(exc, NeverSentError) or exc.status in _TURNED_AWAY:
                 return {"outcome": "rejected"}

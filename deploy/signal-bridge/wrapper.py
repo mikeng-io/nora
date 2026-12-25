@@ -305,13 +305,24 @@ class Bridge:
             account_key=self.cfg.account_key, execute=self._executor,
             receipt_intents=self._receipt_intent_ids,
             ops=OFFERS, metrics=metrics,
-            effects=effects, room_unit=self._projected_unit,
+            effects=effects, room_unit=self._projected_unit, ready=self._daemon_answers,
         )
         self._dirty = self._publisher._dirty
 
     @property
     def _replay_offset(self) -> int:
         return self._publisher.offset
+
+    async def _daemon_answers(self) -> bool:
+        """signal-cli takes a while to start. Asked before each act, so not of Signal's servers."""
+        try:
+            async with (aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as session,
+                        session.get(f"{self.cfg.signal_http}/api/v1/check")):
+                return True
+        except aiohttp.ClientConnectorError:
+            return False
+        except (aiohttp.ClientError, TimeoutError):
+            return True  # somebody is there, and the act itself will tell
 
     async def _rpc_http(self, method: str, params: dict[str, Any]) -> Any:
         payload = {"jsonrpc": "2.0", "method": method, "params": params,

@@ -120,6 +120,29 @@ async def test_a_send_in_doubt_over_the_contract_is_repeated_by_neither_code_nor
     assert row.delivery_status is DeliveryStatus.UNCERTAIN
 
 
+async def test_an_act_that_the_bridge_did_not_attempt_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its platform is not signed in yet: the contract's word for that is `unavailable`."""
+    monkeypatch.setattr(client, "_ASK_AGAIN_SECONDS", 0.05)
+    away, tries = _Away(), []
+
+    @web.middleware
+    async def starting(request: web.Request, handler: Any) -> web.StreamResponse:
+        if request.path != "/v1/platform/operations":
+            return await handler(request)
+        tries.append(request.method)
+        if len(tries) < 4:
+            return web.json_response({"outcome": "unavailable", "payload": None}, status=503)
+        return await handler(request)
+
+    away.around.append(starting)
+    await away.come()
+    async with _meets(away) as adapter:
+        assert (await adapter.send(target=ROOM, text="hello")).ok
+    assert (len(tries), len(away.sent)) == (4, 1)
+
+
 async def test_an_answer_in_a_turn_waits_for_a_bridge_that_comes_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

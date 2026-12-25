@@ -22,7 +22,7 @@ const docker = (...args) => promisify(execFile)('docker', args);
 
 const sent = [];           // every effect, in order
 const waiting = [];        // what people wrote while nobody was connected
-let holds = 0, loses = false, breaks = false, signedOut = false, stopped = true;
+let holds = 0, late = 0, loses = false, breaks = false, signedOut = false, stopped = true;
 let starts = 0;
 let bridge = null, events = null, linking = null, opened = Promise.withResolvers();
 
@@ -61,6 +61,8 @@ const ROUTES = {
   'POST /break': () => { breaks = true; return {}; },
   /** The next effect happens, and WhatsApp says so only after so many seconds. */
   'POST /hold': ({ seconds }) => { holds = seconds; return {}; },
+  /** The bridge that starts next is connected only after so many seconds. */
+  'POST /late': ({ seconds }) => { late = seconds; return {}; },
   'POST /restart': async () => { await stop(); await start(); await opened.promise; return address(); },
   'POST /stop': async () => { await stop(); return {}; },
   'POST /start': async () => { await start(); await opened.promise; return address(); },
@@ -89,7 +91,8 @@ const server = http.createServer(async (req, res) => {
     } else {
       res.on('close', () => { if (events === res) events = null; });
       events = res;
-      say(res, { type: signedOut ? 'signedOut' : 'open' });
+      setTimeout(() => say(res, { type: signedOut ? 'signedOut' : 'open' }), late * 1000);
+      late = 0;
     }
     return;
   }

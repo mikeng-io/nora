@@ -82,6 +82,8 @@ type Act struct {
 	// TargetID is the room, which the owner's authority is bound to.
 	TargetID string
 	Request  map[string]any
+	// NotYet says that nothing can be done now: only what was begun before is told.
+	NotYet bool
 }
 
 // BeginOutcome is what Begin decided for one act.
@@ -92,6 +94,7 @@ const (
 	BeginReplay                       // begun before: return the row, no call
 	BeginConflict                     // the identity was spent on something else
 	BeginDenied                       // whoever asks has no authority for it; nothing is written
+	BeginNotYet                       // nothing can be done now; nothing is written
 )
 
 // OwnerVerdict is the authority answer: OK plus the pending outbound audit
@@ -282,7 +285,7 @@ func (s *ActionStore) Begin(ctx context.Context, a Act) (outcome BeginOutcome, r
 		if err != nil {
 			return err
 		}
-		if verdict.OK {
+		if verdict.OK && !a.NotYet {
 			if _, err := tx.Exec(ctx,
 				`INSERT INTO bridge_action
 				 (action_id, platform, account_key, owner_kind, owner_id, owner_generation, op, request, request_hash)
@@ -313,8 +316,10 @@ func (s *ActionStore) Begin(ctx context.Context, a Act) (outcome BeginOutcome, r
 		same := row != nil && row.RequestHash == hash && row.OwnerKind == a.OwnerKind &&
 			row.OwnerID == a.OwnerID && row.Op == a.Op
 		switch {
-		case same && (verdict.OK || row.State != ActionPrepared):
+		case same && (verdict.OK && !a.NotYet || row.State != ActionPrepared):
 			outcome = BeginReplay
+		case verdict.OK && a.NotYet && (row == nil || same):
+			outcome, row = BeginNotYet, nil
 		case verdict.OK:
 			outcome, row = BeginConflict, nil
 		default:
