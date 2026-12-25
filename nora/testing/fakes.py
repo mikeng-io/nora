@@ -1026,6 +1026,9 @@ class FakeGeocodeCacheStore:
                 return self._areas[key]
         return None
 
+    async def held(self) -> FakeGeocodeCacheStore:
+        return self
+
 
 class FakeMediaInterpreter:
     """Record even refused requests. Reject unsupported formats and empty bytes before availability

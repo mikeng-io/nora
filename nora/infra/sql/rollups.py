@@ -600,6 +600,7 @@ class SqlRollupStore:
         kind were inserted, updated or deleted."""
         changes: dict[str, int] = {}
         async with self._engine.begin() as conn:
+            sources = await self._computed.rollup_inputs(conn, unit=unit, build=build_id)
             for table, key, rows in (
                 (
                     ROLLUP_COLOCATION,
@@ -623,6 +624,7 @@ class SqlRollupStore:
                     unit=unit,
                     key=key,
                     rows=rows,
+                    sources=sources,
                 )
             if self._computed.registration is not None:
                 await cite_colocation_events(conn, build=build_id, unit=unit)

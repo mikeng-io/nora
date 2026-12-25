@@ -2,7 +2,7 @@
 // (OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, or OTEL_EXPORTER_OTLP_ENDPOINT and /v1/traces).
 // docs/operations/bridge-operations.md has the contract: one message is one trace.
 import { context, trace, SpanKind, SpanStatusCode } from '@opentelemetry/api';
-import { NodeTracerProvider, BatchSpanProcessor } from '@opentelemetry/sdk-trace-node';
+import { TracerProvider, BatchSpanProcessor } from '@opentelemetry/sdk-trace';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
@@ -110,13 +110,13 @@ export function otlpEndpoint(env = process.env) {
 export function initTracing({ serviceName, endpoint, exporter, env } = {}) {
   const url = endpoint ?? otlpEndpoint(env);
   if (!exporter && !url) return null;
-  const provider = new NodeTracerProvider({
+  const provider = new TracerProvider({
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]: serviceName || env?.OTEL_SERVICE_NAME || 'whatsapp-bridge',
       ...((env || process.env).OTEL_SERVICE_VERSION
         ? { 'service.version': (env || process.env).OTEL_SERVICE_VERSION } : {}),
     }),
-    spanProcessors: [new BatchSpanProcessor(exporter || new OTLPTraceExporter({ url }))],
+    spanProcessors: [new BatchSpanProcessor({ exporter: exporter || new OTLPTraceExporter({ url }) })],
   });
   const tracer = provider.getTracer('whatsapp-bridge');
   // Spans must be roots unless a parent is explicitly named — never inherit

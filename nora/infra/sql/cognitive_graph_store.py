@@ -643,20 +643,8 @@ class SqlCognitiveGraph:
         graph_id = None
         if unit is not None:
             graph_id = aggregate_graph_id(table.name, key, identity_interval or interval)
-        if graph_id is not None and register:
-            stmt = pg_insert(REGISTRY).values(
-                id=graph_id, unit=unit, kind="aggregate", table_name=table.name,
-            )
-            await conn.execute(
-                stmt.on_conflict_do_update(
-                    index_elements=["id", "unit"],
-                    set_={
-                        "state": "live", "content_hash": None,
-                        "tombstoned_at": None, "occurred_at": None,
-                    },
-                    where=(REGISTRY.c.kind == "aggregate") & (REGISTRY.c.state == "tombstoned"),
-                )
-            )
+        if graph_id is not None and unit is not None and register:
+            await self.register_aggregate_in(conn, table, graph_id=graph_id, unit=unit)
         return {
             "graph_id": graph_id,
             "unit": unit,
@@ -671,6 +659,25 @@ class SqlCognitiveGraph:
             "valid_to": interval[1] if interval else None,
             **(revisions or {}),
         }
+
+    @staticmethod
+    async def register_aggregate_in(
+        conn: AsyncConnection, table: sa.Table, *, graph_id: str, unit: str,
+    ) -> None:
+        """Register an aggregate's identity, or bring a tombstoned one back."""
+        stmt = pg_insert(REGISTRY).values(
+            id=graph_id, unit=unit, kind="aggregate", table_name=table.name,
+        )
+        await conn.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["id", "unit"],
+                set_={
+                    "state": "live", "content_hash": None,
+                    "tombstoned_at": None, "occurred_at": None,
+                },
+                where=(REGISTRY.c.kind == "aggregate") & (REGISTRY.c.state == "tombstoned"),
+            )
+        )
 
     async def tombstone(
         self,

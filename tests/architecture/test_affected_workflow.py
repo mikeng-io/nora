@@ -75,7 +75,10 @@ def test_permissions_are_read_only_and_no_secret_is_read():
 
 def test_a_newer_run_for_the_same_pull_request_cancels_the_older():
     assert WORKFLOW["concurrency"] == {
-        "group": "affected-${{ github.event.pull_request.number }}", "cancel-in-progress": True,
+        # A draft's event runs nothing, so it is in a group of its own and cancels no run.
+        "group": "affected-${{ github.event.pull_request.number }}"
+                 "-${{ github.event.pull_request.draft }}",
+        "cancel-in-progress": True,
     }
 
 

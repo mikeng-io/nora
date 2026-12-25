@@ -119,7 +119,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
     whole: { late: [["People"], ["Pictures"]], nothing: ["This person is not there for you."], unread: ["People"] },
     // What is coming stands above their threads, so it has its shape there first.
-    parts: { late: [["Where people are", "Events", "Pictures", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
+    parts: { late: [["Where people are", "Events", "The map"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
   },
   {
     page: "pictures", draw: () => <PicturesPage search={{}} />,
@@ -481,12 +481,39 @@ test("while positions are read, whoever has none is left a row and each line tha
   // Somebody whose day the record holds has a line under their name, and a small one beside the map.
   await show(() => <PersonPage id="person-theo" />);
   await settles(() => expect(count(".top ~ * div.soft > .tacked[data-like=line], div.soft > .tacked[data-like=line]")).toBeGreaterThan(0));
-  expect(box.querySelector(".scene")).toBeNull();
+  // On a phone the map stands above all the rest, so its place is kept.
+  expect(count(".scene .tacked[data-like=map]")).toBe(1);
   await act(async () => root.unmount());
   await show(() => <RoomPage id="room-hikers" />);
   await settles(() => expect([count(".blk .li .tacked[data-like=line]") > 1, count(".scene .tacked[data-like=map]")]).toEqual([true, 1]));
   await act(async () => come());
   await settles(() => expect([count(".tacked[data-like=line]"), count(".tacked[data-like=map]")]).toEqual([0, 0]));
+});
+
+test.each(["person-theo", "person-ravi"])("until it is known whether %s has a map, which stands above all the rest on a phone, only shapes stand under their name", async (id) => {
+  const come = held(/\/v1\/presence\/positions$/, []);
+  await show(() => <PersonPage id={id} />);
+  // All but the positions, and what waits for them, has been answered.
+  await settles(() => expect([client.getQueryState(["positions"])?.status, client.isFetching({ predicate: ({ queryKey }) => queryKey[0] !== "positions" })]).toEqual(["pending", 0]));
+  const real = () => count(".cols.of-person :is(h2, li, a, .note, .stat)");
+  const shapes = () => [count(".scene .tacked"), count(".cols.of-person .tacked") > 1];
+  expect([real(), shapes()]).toEqual([0, [1, true]]);
+  // One that hangs does not hold the page for long.
+  await settles(() => expect([real() > 0, shapes()]).toEqual([true, [0, false]]));
+  await act(async () => come());
+  await settles(() => expect(real()).toBeGreaterThan(0));
+});
+
+test("on a person's page what is coming and the threads under it come together, so neither moves the other", async () => {
+  await show(() => <PersonPage id="person-theo" />);
+  // The pictures have a heading of their own under both.
+  const parts = () => [count(".cols > :first-child > .blk > .tacked"), count(".cols > :first-child h2")];
+  await settles(() => expect(parts()).toEqual([0, 3]));
+  const come = held(/\/v1\/graph\/threads$/, []);
+  await act(async () => void client.resetQueries({ queryKey: ["threads"] }));
+  await settles(() => expect(parts()).toEqual([1, 1]));
+  await act(async () => come());
+  await settles(() => expect(parts()).toEqual([0, 3]));
 });
 
 test("what stands under a list that is still read waits for it", async () => {
