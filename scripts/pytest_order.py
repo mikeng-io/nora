@@ -21,8 +21,6 @@ SPREAD = frozenset({
     "tests/test_affected_tests.py",
     "tests/unit/test_release_deployment.py",
 })
-#: A worker is given something small to wait behind one of this many longest files.
-LONG = 8
 
 
 class LongestFirst(LoadFileScheduling):
@@ -52,14 +50,7 @@ class LongestFirst(LoadFileScheduling):
         super().schedule()
 
     def _assign_work_unit(self, node: Any) -> None:
-        # A worker is topped up while its last tests still run. Behind a long one the new unit
-        # waits, so it gets the smallest left there and the longest left anywhere else.
-        waiting = any(
-            self._rank(scope) < LONG and not all(tests.values())
-            for scope, tests in self.assigned_work.get(node, {}).items()
-        )
-        scope = next(reversed(self.workqueue)) if waiting else min(self.workqueue, key=self._rank)
-        self.workqueue.move_to_end(scope, last=False)
+        self.workqueue.move_to_end(min(self.workqueue, key=self._rank), last=False)
         super()._assign_work_unit(node)
 
 
