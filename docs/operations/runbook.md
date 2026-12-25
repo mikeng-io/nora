@@ -430,9 +430,13 @@ answers text; media arrives as sent and unavailable.
    `user_id` (the positive number the same address shows for them) under `[[persons.<id>.telegram]]` in identity.toml and a grant.
 4. Set `TELEGRAM_BRIDGE_ACCOUNT_KEY` in `.env` and the same value as
    `[platforms.telegram] account_key` in config.toml, with `enabled = true`.
+   Run `nora auth service` twice: the first pair goes in `.env` as
+   `TELEGRAM_BRIDGE_CREDENTIAL` and `TELEGRAM_BRIDGE_RECOGNISER`, the second as
+   `TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL` and
+   `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER`.
 5. Start it with the overlay:
-   `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --build telegram-bridge bridge-projection`,
-   then restart `nora` so the app reads the new platform.
+   `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --build telegram-bridge bridge-projection nora`.
+   Nora is recreated with it, as she needs the credential and reads the new platform.
 
 **Not on a Komodo-managed host yet.** The release pipeline neither builds this
 service nor knows the overlay, so the next release would recreate

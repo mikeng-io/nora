@@ -88,14 +88,14 @@ async def _self_counter(aiohttp_server):
     return str(server.make_url("")).rstrip("/"), calls
 
 
-async def test_bridge_mode_without_a_shared_bearer_refuses_to_start(
+async def test_bridge_mode_without_a_credential_for_the_bridge_refuses_to_start(
         cfg, monkeypatch, aiohttp_server):
     """Composition owns this check, BEFORE the registry: no adapter is built
     and no bridge is asked who Nora is."""
     url, calls = await _self_counter(aiohttp_server)
-    monkeypatch.delenv(cfg.bridges.token_env, raising=False)
+    monkeypatch.delenv(cfg.platforms.signal.credential_env, raising=False)
     monkeypatch.setenv(cfg.bridges.redis_url_env, "redis://127.0.0.1:1/0")
-    with pytest.raises(StartupError, match=r"bridges\.token_env"):
+    with pytest.raises(StartupError, match=cfg.platforms.signal.credential_env):
         await build_dependencies(override_config(cfg, {
             "platforms.signal.mode": "bridge", "platforms.signal.base_url": url}))
     assert calls == []
@@ -104,7 +104,7 @@ async def test_bridge_mode_without_a_shared_bearer_refuses_to_start(
 async def test_bridge_mode_without_a_redis_url_refuses_to_start(
         cfg, monkeypatch, aiohttp_server):
     url, calls = await _self_counter(aiohttp_server)
-    monkeypatch.setenv(cfg.bridges.token_env, "t")
+    monkeypatch.setenv(cfg.platforms.signal.credential_env, "t")
     monkeypatch.delenv(cfg.bridges.redis_url_env, raising=False)
     with pytest.raises(StartupError, match=r"bridges\.redis_url_env"):
         await build_dependencies(override_config(cfg, {

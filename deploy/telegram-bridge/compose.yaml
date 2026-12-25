@@ -6,7 +6,7 @@
 # the first file's directory):
 #
 #   docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml \
-#     up -d --build telegram-bridge bridge-projection
+#     up -d --build telegram-bridge bridge-projection nora
 #
 # Not on a Komodo-managed host yet: its next release would undo the bridge-projection
 # part below. Setup is in docs/operations/runbook.md (Telegram). The bridge publishes no
@@ -67,3 +67,8 @@ services:
     environment:
       - TELEGRAM_BRIDGE_ACCOUNT_KEY=${TELEGRAM_BRIDGE_ACCOUNT_KEY:?set TELEGRAM_BRIDGE_ACCOUNT_KEY in .env}
       - TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL=${TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}
+
+  # What the bridge knows Nora by.
+  nora:
+    environment:
+      - TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}
