@@ -1,5 +1,22 @@
 # Changelog
 
+## [8.0.10](https://github.com/mikeng-io/nora/compare/v8.0.9...v8.0.10) (2026-12-25)
+
+
+### Features
+
+* **api:** sign people in to an app that Discord shows ([d13396e](https://github.com/mikeng-io/nora/commit/d13396e3f712d9ffef4a2bfdd52f9fd5dd446dd4))
+
+
+### Bug Fixes
+
+* **api:** every public door has the step for an app inside Discord ([71fb7db](https://github.com/mikeng-io/nora/commit/71fb7db56b6ea460901d803a458fa094cd76be82))
+* **api:** say why an app's sign-in inside Discord failed, and refuse a key anybody can sign for ([f00df00](https://github.com/mikeng-io/nora/commit/f00df00a67f6e1408d3e6dd35976521f2b0fd29f))
+* **doctrine:** record the changed room rule as the same hard rule ([e14aa31](https://github.com/mikeng-io/nora/commit/e14aa313d7dc05552585ba7fee98b627c9165e81))
+* **memory:** keep a reader's own web chat among the rooms they may hear ([fd3149a](https://github.com/mikeng-io/nora/commit/fd3149a5cec69898fb88d45fd9c77895d1d101d4))
+* **memory:** repair what the review of the web chat rule found ([d9677bc](https://github.com/mikeng-io/nora/commit/d9677bc1bc6a404d2f69b1ef2ecad29f5832355e))
+* **memory:** tell a person in their own web chat what is known about them ([453bf1c](https://github.com/mikeng-io/nora/commit/453bf1c0d2ef0495d60613c0cd04b06f2c771465))
+
 ## [8.0.9](https://github.com/mikeng-io/nora/compare/v8.0.8...v8.0.9) (2026-12-25)
 
 

@@ -308,7 +308,7 @@ def test_complete_workflow_triggers_permissions_and_bound():
     expected = {
         job: {"contents": "read", "actions": "read"}
         for job in ("complete-plan", "complete-record", "complete-verdict")
-    }
+    } | {"classify": {"contents": "read", "actions": "write"}}
     assert {job: settings["permissions"] for job, settings in jobs.items()
             if "permissions" in settings} == expected
     assert jobs["complete-plan"]["needs"] == "classify"

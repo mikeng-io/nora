@@ -720,7 +720,7 @@ def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch, s
      "tip", "executed success"),
     ("in_progress in_progress queued", "success", "tip", "undecided pending"),
     ("in_progress failure skipped", "success", "tip", "failure failure"),
-    ("in_progress cancelled skipped", "success", "tip", "failure failure"),
+    ("in_progress cancelled skipped", "success", "tip", "undecided pending"),
     ("cancelled queued cancelled", "success", "tip", "failure failure"),
     ("missing", "success", "tip", "undecided pending"),
     ("success success skipped", "failure", "parent", "executed failure"),
@@ -788,6 +788,6 @@ def test_release_verdict_follows_complete_push_evidence(
     line = output.out.splitlines()[-1]
     sha, ids = (parent, "11 Complete=12") if judged == "parent" else (tip, "21 Complete=")
     assert f"on {sha}: CI={ids}" in line and line.endswith(f"state={state} verdict={verdict}")
-    assert ("25-minute wait bound reached" in output.err) == (verdict == "pending")
+    assert ("26-minute wait bound reached" in output.err) == (verdict == "pending")
     if len(snapshots) == 2:
         assert ("executed" if judged == "tip" else "undecided") + " verdict=pending" in output.out

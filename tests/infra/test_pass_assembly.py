@@ -60,9 +60,9 @@ class CountedRetrieval(SqlRetrieval):
         super().__init__(scenario.engine, access, lineage, None)
         self.reads = []
 
-    def open_retrieval(self, room, concerns, as_of, bounds, now):
+    def open_retrieval(self, room, concerns, as_of, bounds, now, *, held=None):
         self.reads.append((room, concerns, as_of, bounds, now))
-        return super().open_retrieval(room, concerns, as_of, bounds, now)
+        return super().open_retrieval(room, concerns, as_of, bounds, now, held=held)
 
 
 def _assembler(scenario: Scenario) -> PassAssembler:

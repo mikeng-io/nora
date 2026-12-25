@@ -126,6 +126,10 @@ The sweep alone also reviews what Nora guessed and has fallen due. A review that
 fails is a paid run and nothing records it, so its next try comes with the next
 sweep: at most one try a sweep for each unit, for as long as it fails.
 
+After a call, at most once a minute, she records how each platform is. The
+[status page](../design/web/status.md) shows Telegram as working for up to four hours after the
+last good record: ask for a `sweep` at least once an hour.
+
 Nothing here does the rest of what the loops of `nora run` do: approved drafts,
 unread media, small copies of pictures and search embeddings.
 
