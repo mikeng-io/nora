@@ -117,6 +117,10 @@ made from the one above it:
   to find the matter or to decide by. How the talk went, who said what and each small step stay in
   what was said. Asked what happened, Nora follows the links, reads it there and tells it then; the
   telling is no belief, and is evidence only that she told it.
+- **Each piece is kept once, on what it is true of**, and found through the links. What somebody
+  never eats is theirs and not the dinner's; who drives that night is the dinner's; where people
+  were and how they travelled is [computed](observation.md#aggregates); a forecast or a route is
+  looked up when it matters, and is an item once it was. No situation copies any of it.
 - **The belief alone is what Nora holds true.** The label restates it, is never evidence or
   graded, and is never the only thing a decision about a person rests on.
 - **Doubt stands in the belief, once and in plain words**, such as "may come", because a reader
@@ -137,7 +141,8 @@ made from the one above it:
 | **summary** | what holds now and then what is still open, in one or two plain sentences | the same |
 | **subject**, **attribute** and **value** | what it is about, which one thing about that, and that alone in a few words | facts and traits |
 | **sort** | what it asks of people | situations |
-| **when**, **where**, **who** | its day, its place and its people, each linked to what the graph knows of it | situations |
+| **when**, **where** | its day and its place, linked to what the graph knows of that place | situations |
+| **who** | its people, each linked, with their answer and their part in it: coming, not sure, drives | situations |
 | **why** | the reason for it, or for its last change | situations |
 | **result** | how it turned out | situations |
 | **open** | what is still to be settled | situations |

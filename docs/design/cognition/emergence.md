@@ -42,6 +42,11 @@ recorded outcome.
   items about its candidates, claims about its people, verdicts of what was
   proposed.
 
+- **No list of what to check.** Which matters call for the weather, a route or somebody's diet is
+  never written down for her, in code or in doctrine: a list covers what its author thought of. What
+  she can reach decides what she can think of, so a poor suggestion is answered by a missing link, a
+  missing piece or a tool that describes itself badly, before any instruction grows.
+
 **The reading that would reopen this**: a domain's suggestions stay poor
 however much evidence accumulates; its vocabulary is then authored as doctrine
 Nora reads, never as code.
@@ -51,6 +56,7 @@ Nora reads, never as code.
 | capability | how the generic loops produce it |
 |---|---|
 | **game recommendations** | items linking the same site rise above the room's baseline — a generic count over observed link metadata (stimulus); orient judges that the room is into those games and claims it; decide opens a maintain intention that watches those games' pages; a sale (watch item) leads to a child intention, "suggest it, done when someone accepts it", delivered by a proactive pass that may stay silent; verdicts build its track record and a lesson about which suggestions the room takes up |
+| **getting ready for what is coming** | the plan is linked to its people and its place, so the walk from it reaches what each of them likes, avoids, answered and has on that day; decide asks one open question, what these people need for it to go well and what Nora can do before then; her tools say themselves what they can look up; what is worth doing becomes a child intention, and its verdict teaches her what was welcome |
 | **following through on a promise** | a called pass commits an achieve intention owed to the person, done when the booking is confirmed; the confirming item closes it, or its time passes and it leaks |
 | **noticing someone has gone quiet** | a person's activity falls well below its baseline (stimulus); orient looks for a held explanation; with none, decide may open an intention delivered when it comes up, resting on the aggregate; their return closes it |
 | **learning a room's timing** | early reminders in a room leak while later ones are achieved; the track record shows it; a lesson forms; the next reminder rests on it and moves its support |
