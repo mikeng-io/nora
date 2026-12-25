@@ -85,6 +85,11 @@ export class Operations {
    * linking of the account, `metrics`, `tracer`. */
   constructor(deps) { this.#deps = deps; }
 
+  /** Resolves once no act is under way, also none whose caller has hung up. */
+  async settled() {
+    while (this.#underWay.size) await new Promise((resolve) => { setTimeout(resolve, 50); });
+  }
+
   /** What became of an operation, which is done now if nobody asked for it before. */
   async submit(caller, op, { parent = null } = {}) {
     const id = actionId(caller, op.id);

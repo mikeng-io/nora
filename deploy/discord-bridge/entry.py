@@ -20,6 +20,7 @@ from aiohttp import web
 
 import nora.memory as memory
 from nora import config
+from nora.app.stopping import until_stopped
 from nora.domain.api import ContractName
 from nora.infra.music.ytdlp_source import YtDlpSource
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -41,7 +42,7 @@ from nora.platform.bridge.service import (
     JournalPublisher,
     receipt_intent_ids,
 )
-from nora.platform.bridge.serving import NORA, Beside, services_from_env
+from nora.platform.bridge.serving import NORA, Beside, end_serving, services_from_env
 from nora.platform.discord.bridge_app import (
     ACTIONS,
     DiscordBridge,
@@ -205,13 +206,13 @@ async def main() -> None:
         manager=manager, hub=hub, voice_guild_ids=voice_guild_ids,
         command_acts=command_acts,
     )
-    bridge.attach(records=BridgeActionRecords(DurableActionService(
+    records = BridgeActionRecords(DurableActionService(
         store=SqlBridgeStore(engine), platform=PLATFORM,
         account_key=ACCOUNT_KEY,
         execute=DiscordRestActionService(bridge).run,
         receipt_intents=lambda: receipt_intent_ids(JOURNAL), ops=ACTIONS,
-        metrics=metrics, effects=effects, room_unit=room_unit), source=f"{PLATFORM}-bridge"),
-        beside=Beside(*player_part(
+        metrics=metrics, effects=effects, room_unit=room_unit), source=f"{PLATFORM}-bridge")
+    bridge.attach(records=records, beside=Beside(*player_part(
             VoicePlayer(tool=bridge.tool, manager=manager, hub=hub, rooms=bridge.admitted_rooms,
                         admits=bridge.admit_requester),
             records=JOURNAL_PATH.with_name("voice-operations.sqlite"),
@@ -222,6 +223,16 @@ async def main() -> None:
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", PORT).start()  # noqa: S104 — private nora network, token-authed
     log.info("discord-bridge serving :%d (account_key=%s)", PORT, ACCOUNT_KEY)
+    try:
+        await _stay_connected(bridge)
+    finally:
+        await end_serving(runner, records)
+        with contextlib.suppress(TimeoutError):  # Discord may leave its goodbye unanswered
+            await asyncio.wait_for(bridge.close(), timeout=3)
+        await engine.dispose()
+
+
+async def _stay_connected(bridge: DiscordBridge) -> None:
     # The supervised loop `DiscordBridge.start`'s docstring names: the /v1
     # site and the journal→stream publisher outlive a dead Gateway session
     # (a bad token, an upstream outage) instead of crash-looping the whole
@@ -275,4 +286,7 @@ def _bootstrap_obs(config_path: str) -> None:
 
 if __name__ == "__main__":
     _bootstrap_obs(_parse_args().config)
-    asyncio.run(main())
+    asyncio.run(until_stopped(main()))
+    from nora.obs.bootstrap import end_tracing
+
+    end_tracing()

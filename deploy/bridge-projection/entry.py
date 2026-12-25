@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from nora import config
+from nora.app.stopping import until_stopped
 from nora.engagement.stages.indicate import ACK
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.obs.logging import setup_logging
@@ -83,7 +84,7 @@ def _read_senders(senders: ManagedSenders | None) -> ReadSenders | None:
     return lambda cfg, policy, platform: senders.read(cfg.identity.managed, policy, platform)
 
 
-async def _until_stopped(running: Awaitable[None], senders: ManagedSenders | None) -> None:
+async def _closing(running: Awaitable[None], senders: ManagedSenders | None) -> None:
     try:
         await running
     finally:
@@ -196,7 +197,8 @@ def _single(args: argparse.Namespace) -> int:
         args.platform, args.projection_dir,
     )
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(_until_stopped(publisher.run(health_port=args.health_port), senders))
+        asyncio.run(until_stopped(
+            _closing(publisher.run(health_port=args.health_port), senders)))
     return 0
 
 
@@ -216,8 +218,8 @@ def _all(args: argparse.Namespace) -> int:
         [p.platform for p in publishers], args.projection_dir,
     )
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(_until_stopped(run_fleet(
-            publishers, health_port=args.health_port, metrics=metrics), senders))
+        asyncio.run(until_stopped(_closing(run_fleet(
+            publishers, health_port=args.health_port, metrics=metrics), senders)))
     return 0
 
 
