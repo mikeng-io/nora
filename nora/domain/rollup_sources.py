@@ -17,7 +17,7 @@ _ALWAYS = (float("-inf"), float("inf"))
 
 
 class _Spans:
-    """The intervals of one limit, asked whether any of them touches another interval."""
+    """The intervals of one limit, asked whether any of them meets another interval."""
 
     def __init__(self, spans: Iterable[tuple[Any, Any]]) -> None:
         self._starts: list[Any] = []
@@ -26,7 +26,7 @@ class _Spans:
             self._starts.append(start)
             self._latest.append(max(end, self._latest[-1]) if self._latest else end)
 
-    def touch(self, low: int, high: int) -> bool:
+    def meets(self, low: int, high: int) -> bool:
         started = bisect_right(self._starts, high)
         return started > 0 and bool(self._latest[started - 1] >= low)
 
@@ -65,4 +65,4 @@ class RollupSources:
             keys.add(("reaction", row["message_id"]))
         low, high = row["valid_from_ms"], row["valid_to_ms"]
         return frozenset(limit for key in keys for limit, spans in self._spans.get(key, {}).items()
-                         if spans.touch(low, high))
+                         if spans.meets(low, high))

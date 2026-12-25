@@ -8,8 +8,8 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.domain.rollup import Colocation, Daybook, Outing, Response, Tie, lineage_json
+from nora.domain.rollup_sources import RollupSources
 from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
-from nora.infra.sql.rollup_sources import RollupSources
 
 
 def plain(value: Any) -> Any:
