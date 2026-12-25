@@ -121,8 +121,8 @@ _PART_FIELDS = {
         "its own."
     ),
     "value": (
-        "The attribute's value alone, in a few words: No meat, or Waiting for approval. Say it "
-        "again whenever you revise the fact, and empty when none holds any more."
+        "The attribute's value alone, in a few words: No meat, or Waiting for approval. When a "
+        "fact changed, give the new one, or an empty one when none holds any more."
     ),
     "valid_from": (
         "When it begins: ISO time with offset, such as 2026-10-02T19:30+08:00, only when the "

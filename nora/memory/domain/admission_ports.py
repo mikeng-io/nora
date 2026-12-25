@@ -28,8 +28,9 @@ class Stored:
     id: str
     base: str | None = None
     other_deliveries: tuple[str, ...] = ()
-    #: What the version before was called or stated, and this one does not say.
+    #: Of a revised claim: the names it lacks, and the value it kept because nobody said another.
     unsaid: tuple[str, ...] = ()
+    kept_value: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

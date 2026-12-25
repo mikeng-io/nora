@@ -196,9 +196,10 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
   with its title and summary, and names what else has changed. Of the version before they say that it
   still is so, was so until a day, or never was. **Code keeps everything the writer does not
   name**: the rest of the label, the links, the days and the evidence.
-- **What code does not keep** is the old title and summary, and a value that is no longer so, whose
-  evidence stays with the version that said it. Where a new one is missing the claim goes back, and
-  after that it stays empty. The versions before stay readable with their days.
+- **What code does not keep** is the old title and summary. Where a new one is missing the claim goes
+  back, and after that it stays empty. A value the writer does not name stays and the writer is told
+  which, to say another or take it away; the evidence of one that is no longer so stays with the version
+  that said it. The versions before stay readable with their days.
 - **What will only be so from a later day is a plan for that day.** The held claim says what is so now.
   When the day has come it is revised on the words that made the plan, unless something since says
   otherwise.

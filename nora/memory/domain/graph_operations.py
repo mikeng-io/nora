@@ -26,7 +26,7 @@ from nora.memory.domain.operation_fields import (
     _string,
     about_links,
 )
-from nora.memory.domain.revisions import unnamed_parts, without_emptied
+from nora.memory.domain.revisions import read_revision
 from nora.memory.domain.row_header import without_row_header
 from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, stored_skill
 
@@ -208,9 +208,7 @@ def parse_graph_operation(
             )
         body = without_row_header(_string(raw, "content"))
         content: object = _skill_content(raw["skill"], body) if part == SKILL_PART else body
-        unnamed = unnamed_parts(raw) if op == "revise" else frozenset()
-        if op == "revise":
-            raw = without_emptied(raw)
+        raw, unnamed = read_revision(raw) if op == "revise" else (raw, frozenset())
         said = stated_parts(raw, part) if op == "revise" else claim_parts(raw, part)
         claim = CreateClaim(
             **shared, id=graph_id, part=part, content=content,

@@ -458,8 +458,8 @@ async def submit_operations(
                 and isinstance(raw, dict) and raw.get("op") == "open" and (day := _bare_day(raw))):
             result["note"] += f" Also: {day}"
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
-            result["note"] = _admitted_note(
-                entry, outcome.unsaid, now() if now else datetime.now(UTC))
+            result["note"] = _told(outcome) or _admitted_note(
+                entry, now() if now else datetime.now(UTC))
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -486,17 +486,24 @@ async def submit_operations(
             "note": "Use the operation results to repair individual refusals.",
         }
     _record(metrics, name, "ok")
-    asks = any(isinstance(outcome, Stored) and outcome.unsaid for outcome in admission_outcomes)
+    asks = any(isinstance(outcome, Stored) and _told(outcome) for outcome in admission_outcomes)
     return {"status": "ok", "operations": outcomes,
             "note": REPAIR_WHAT_IS_LEFT if asks else "All operations were admitted."}
 
 
-def _admitted_note(entry: Proposal, unsaid: tuple[str, ...], now: datetime) -> str:
+def _told(stored: Stored) -> str:
+    """What the writer of a revised claim has yet to say, or may have to take back."""
+    lacks = (f"Stored without its {' and '.join(stored.unsaid)}. Revise it now with this ID as "
+             "base, citing the same records, and say what it is called now." if stored.unsaid
+             else "")
+    keeps = (f"Its value stays “{stored.kept_value}”. If that no longer holds, revise it now with "
+             "this ID as base and give the value that does, or an empty one."
+             if stored.kept_value is not None else "")
+    return " ".join(filter(None, (lacks, keeps)))
+
+
+def _admitted_note(entry: Proposal, now: datetime) -> str:
     """What an admitted intention will do, so that a wrong day shows before she tells anybody."""
-    if unsaid:
-        return (f"Stored without its {', '.join(unsaid)}. Revise it now with this ID as base, "
-                "citing the same records, and say what holds now. An empty value says that none "
-                "does.")
     note, data = _ENTRY_NOTES["admitted"], fields(entry)
     if not isinstance(data, CreateIntention):
         return note
