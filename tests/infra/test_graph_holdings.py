@@ -142,7 +142,8 @@ async def make_door(
     metrics = Metrics()
     route = holdings_route(
         graph=engine(graph.engine) if engine else graph.engine, bindings=names or _Bindings(),
-        viewer_access=graph.ask, screen=_screen(), room_label=_label)
+        viewer_access=graph.ask, screen=_screen(), room_label=_label,
+        read_timeout=60)  # what is tested is the answer, not how busy the machine is
     app = build_public_door(routes=(route,), metrics=metrics, bindings=graph.bindings,
                             sessions=sessions)
     return Door(await aiohttp_client(app), graph, metrics)

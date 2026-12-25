@@ -34,6 +34,7 @@ const FilePage = lazyRouteComponent(() => import("./documents/FilePage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
 const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
 const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
+const ApiPage = lazyRouteComponent(() => import("./reference/ApiPage"));
 
 /** One ribbon of thread lies behind every page, and moves to where the next one wants it. */
 const root = createRootRoute({ staticData: { called: "lost.title" }, component: function All() { useTab(); return <><Weave /><Outlet /></>; } });
@@ -212,6 +213,7 @@ const you = createRoute({
   },
 });
 const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, component: SettingsPage });
+const reference = createRoute({ getParentRoute: () => frame, path: "/api", staticData: { called: "api.title" }, component: () => <ApiPage /> });
 const manage = createRoute({
   getParentRoute: () => frame,
   path: "/manage",
@@ -238,7 +240,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, manage, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, manage, status, other]),
 ]);
 
 export const router = createRouter({

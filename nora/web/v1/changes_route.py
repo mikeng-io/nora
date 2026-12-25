@@ -118,6 +118,7 @@ def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: Chan
     paths[route.path] = {
         "get": {
             "operationId": f"stream_{route.stable_name}",
+            "summary": "Hold a stream open that says when something the caller may see changed.",
             "x-nora-name": route.stable_name,
             "x-nora-callers": sorted(caller.value for caller in route.callers),
             "x-nora-kind": "changes",

@@ -235,6 +235,7 @@ def holdings_route(
         contract=ContractName.GRAPH,
         collection="holdings",
         stable_name="holdings",
+        summary="List what Nora holds, as the caller may see it over time.",
         item_type=Holding,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list,

@@ -109,6 +109,8 @@ def client_sign_ins_route(
         contract=ContractName.MANAGEMENT,
         collection="client-sign-ins",
         stable_name="client_sign_ins",
+        summary="List the client sign-ins the caller approved.",
+        item_name="client sign-in",
         item_type=ClientSignInItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list,

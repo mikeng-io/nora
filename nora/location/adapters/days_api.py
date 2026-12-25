@@ -254,15 +254,18 @@ def map_routes(
         positions_route(**shared, staying=reads.staying, grounds=grounds),
         CollectionRoute(
             collection="stays", stable_name="stays", item_type=Stay,
+            summary="List where people stayed on a day, or in a window of days.",
             list_handler=listed(reads.stays, stay),
             description="Where people stayed, newest first. Time between two stays that no trip "
                         "covers was not observed." + WINDOW, **common),
         CollectionRoute(
             collection="trips", stable_name="trips", item_type=Trip,
+            summary="List how people moved on a day, or in a window of days.",
             list_handler=listed(reads.trips, trip), item_handler=_trip,
             description="How people moved between stays, newest first." + WINDOW, **common),
         CollectionRoute(
             collection="times-together", stable_name="times-together", item_type=TimeTogether,
+            summary="List when people were at one place together.",
             list_handler=listed(reads.times_together, met),
             description="When two or more of the people one may see were at one place, newest "
                         "first. `person` keeps the times they were part of." + WINDOW, **common),

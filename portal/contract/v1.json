@@ -17378,9 +17378,23 @@
     "title": "ReadEnvelope[PagePayload[Trip]]",
     "type": "object"
    }
+  },
+  "securitySchemes": {
+   "client_sign_in": {
+    "description": "The access token of a client sign-in that a person approved, where this Nora has an issuer. Where the approval names operation kinds, it may submit only those. The token of a session is taken here too. A request with both this and the cookie is refused.",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "session": {
+    "description": "The browser's session, which a sign-in step sets. A change sent with it must come from the portal's own origin.",
+    "in": "cookie",
+    "name": "__Host-nora_session",
+    "type": "apiKey"
+   }
   }
  },
  "info": {
+  "description": "How people read Nora and tell her something. A browser calls it with the session cookie, any other client with a bearer token, and never with both. What is answered is what the person signed in may see.",
   "title": "Nora API",
   "version": "1"
  },
@@ -17490,6 +17504,10 @@
       "description": "Not listening, at a limit, or the caller or access check failed."
      }
     },
+    "summary": "Hold a stream open that says when something the caller may see changed.",
+    "tags": [
+     "door"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -17548,7 +17566,10 @@
       "description": "The check of who is calling could not be made."
      }
     },
-    "summary": "Nora API contract document"
+    "summary": "Read this document: the routes of this door's contracts.",
+    "tags": [
+     "door"
+    ]
    }
   },
   "/v1/files/attachments": {
@@ -17680,6 +17701,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the files people sent in a unit, pictures and videos aside.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -17780,6 +17805,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one attachment by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18338,6 +18367,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read the bytes of one file by its key, whole or in part.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18534,6 +18567,10 @@
       "description": "Unavailable: the store, the check of who is calling, or a file that stopped coming. Send it again under the same key."
      }
     },
+    "summary": "Send in the bytes of one file, under a key the client made.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18679,6 +18716,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the documents of the rooms the caller may view.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18779,6 +18820,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one document by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18898,6 +18943,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the revisions of one document.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19007,6 +19056,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one revision of one document.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19139,6 +19192,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the files from Nora's computer that she sent in rooms the caller may view.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19239,6 +19296,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one export by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19440,6 +19501,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the pictures and videos Nora holds in a unit.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19540,6 +19605,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one picture or video by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19640,6 +19709,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the marks of one picture or video.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19845,6 +19918,10 @@
       "description": "Unavailable or uncertain."
      }
     },
+    "summary": "Submit one files operation of the kind in its body.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19958,6 +20035,10 @@
       "description": "Unavailable."
      }
     },
+    "summary": "Read what became of one files operation by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20097,6 +20178,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Search documents or media by words.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20203,6 +20288,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the pictures Nora learned the caller's own face from.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20306,6 +20395,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the newest of what Nora believes about the caller in a unit.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20418,6 +20511,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the drafts Nora made for the caller to approve.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20518,6 +20615,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one draft by its id.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20711,6 +20812,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List what Nora holds, as the caller may see it over time.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20811,6 +20916,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one holding by its id.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20935,6 +21044,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the messages of one of the caller's own direct rooms with Nora.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21058,6 +21171,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the open offers of a unit.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21158,6 +21275,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one offer by its id.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21337,6 +21458,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the matters going on in a unit.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21437,6 +21562,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one thread by its id.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21670,6 +21799,10 @@
       "description": "Unavailable or uncertain."
      }
     },
+    "summary": "Submit one intake operation of the kind in its body.",
+    "tags": [
+     "intake"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21792,6 +21925,10 @@
       "description": "Unavailable."
      }
     },
+    "summary": "Read what became of one intake operation by its id.",
+    "tags": [
+     "intake"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21882,6 +22019,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the caller's own accounts on each platform.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21982,6 +22123,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one account by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22151,6 +22296,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List what access was given and taken back on a resource.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22241,6 +22390,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the client sign-ins the caller approved.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22341,6 +22494,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one client sign-in by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22472,6 +22629,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the caller and the people in the rooms they may view.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22572,6 +22733,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one identity by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22662,6 +22827,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the open requests to link another account with one of the caller's.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22762,6 +22931,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one link request by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22852,6 +23025,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the caller's devices that are told when Nora wrote.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22952,6 +23129,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one notified device by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23217,6 +23398,10 @@
       "description": "Unavailable or uncertain."
      }
     },
+    "summary": "Submit one management operation of the kind in its body.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23359,6 +23544,10 @@
       "description": "Unavailable."
      }
     },
+    "summary": "Read what became of one management operation by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23482,6 +23671,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the people Nora knows within a resource the caller manages.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23572,6 +23765,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the passkeys and second factors the caller has set up.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23672,6 +23869,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one passkey or second factor by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23811,6 +24012,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Search people or subjects by words.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23924,6 +24129,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the resources within the caller's management reach.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24024,6 +24233,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one resource by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24136,6 +24349,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the group rooms the caller may view.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24236,6 +24453,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one room by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24355,6 +24576,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the members of one room.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24446,6 +24671,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the caller's own sessions.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24546,6 +24775,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one session by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24668,6 +24901,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the access statements that stand on one resource.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24831,6 +25068,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List who holds what within a resource the caller manages.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25077,6 +25318,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read the bytes of one file by its key, whole or in part.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25181,6 +25426,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List what the group of a unit is playing and what comes next.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25401,6 +25650,10 @@
       "description": "Unavailable or uncertain."
      }
     },
+    "summary": "Submit one music operation of the kind in its body.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25518,6 +25771,10 @@
       "description": "Unavailable."
      }
     },
+    "summary": "Read what became of one music operation by its id.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25636,6 +25893,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Search songs by words.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25760,6 +26021,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the songs the group of a unit has played.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25860,6 +26125,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one song by its id.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25972,6 +26241,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the saved places the caller may see.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26072,6 +26345,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one place by its id.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26162,6 +26439,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List where the people the caller may see are now.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26328,6 +26609,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Sum up how people spent a day, or a window of days.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26513,6 +26798,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List where people stayed on a day, or in a window of days.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26698,6 +26987,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List when people were at one place together.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26883,6 +27176,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List how people moved on a day, or in a window of days.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26983,6 +27280,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one trip by its id.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -27094,6 +27395,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Have Nora send a sign-in code to an account on a chat platform.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "code"
    }
@@ -27244,6 +27550,15 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [
+     {
+      "session": []
+     }
+    ],
+    "summary": "Begin to set up a passkey or a second factor.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "new-proof"
    }
@@ -27363,6 +27678,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Begin a sign-in with a passkey.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "passkey"
    }
@@ -27490,6 +27810,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Open a session with the passkey that was shown.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "passkey-session"
    }
@@ -27640,6 +27965,15 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [
+     {
+      "session": []
+     }
+    ],
+    "summary": "Prove again who is signed in, for what needs fresh proof.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "proof"
    }
@@ -27759,6 +28093,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Begin a sign-in at a platform's own page.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "provider"
    }
@@ -27886,6 +28225,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Open a session with what the platform's page answered.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "provider-session"
    }
@@ -28013,6 +28357,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Open a session with a sign-in code that Nora sent.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "session"
    }
@@ -28132,6 +28481,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Tell which ways to sign in this Nora offers now.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "ways"
    }
@@ -28213,6 +28567,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List how each part of Nora that is switched on is doing.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28313,6 +28671,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one part of Nora by its id.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28431,6 +28793,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the interruptions of one part of Nora.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28523,6 +28889,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Tell what this installation of Nora offers and allows.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28646,6 +29016,10 @@
       "description": "The check of who is calling could not be made."
      }
     },
+    "summary": "Tell Nora that a page of the web app broke.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28764,6 +29138,10 @@
       "description": "The check of who is calling could not be made."
      }
     },
+    "summary": "Tell Nora how long a page of the web app took.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28850,6 +29228,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Tell how this Nora is connected and which parts are on.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28962,6 +29344,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the skills written for Nora and those she learned in a unit.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -29053,6 +29439,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the tools this installation has switched on.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -29067,5 +29457,57 @@
     ]
    }
   }
- }
+ },
+ "security": [
+  {
+   "session": []
+  },
+  {
+   "client_sign_in": []
+  }
+ ],
+ "servers": [
+  {
+   "description": "The origin this document was read from.",
+   "url": "/"
+  }
+ ],
+ "tags": [
+  {
+   "description": "What Nora holds, read only.",
+   "name": "graph"
+  },
+  {
+   "description": "What happened, for Nora to take in.",
+   "name": "intake"
+  },
+  {
+   "description": "Where people are and have been, and what they are doing online.",
+   "name": "presence"
+  },
+  {
+   "description": "Documents, their revisions, exports and media.",
+   "name": "files"
+  },
+  {
+   "description": "Identities, accounts, sessions, rooms, resources and access statements.",
+   "name": "management"
+  },
+  {
+   "description": "A process's health, tools and skills; its queues, reload and pause.",
+   "name": "system"
+  },
+  {
+   "description": "The music a group plays: its list, the songs it has played, finding one and its sound.",
+   "name": "music"
+  },
+  {
+   "description": "The steps by which somebody signs in, or proves again who they are.",
+   "name": "sign-in"
+  },
+  {
+   "description": "What belongs to no contract: this document, and word of what changed.",
+   "name": "door"
+  }
+ ]
 }

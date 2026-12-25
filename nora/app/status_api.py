@@ -279,6 +279,8 @@ def recorded_health_route(
 
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="health", stable_name="health",
+        summary="List how each part of Nora that is switched on is doing.",
+        item_name="part of Nora",
         item_type=RecordedHealthPart, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, item_handler=_get,
         description="Each part of Nora that is switched on, from her own record, for everyone "

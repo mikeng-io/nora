@@ -237,6 +237,7 @@ def setups_route(setup: Setup, *, by_management: ByManagement) -> CollectionRout
 
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="setups", stable_name="setups",
+        summary="Tell how this Nora is connected and which parts are on.",
         item_type=SetupItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         description="How this Nora is connected, which model does what and which parts are on: "
         "one item, for whoever holds a management action on the primary unit, and nothing found "

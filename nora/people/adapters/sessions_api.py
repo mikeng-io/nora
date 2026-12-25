@@ -148,6 +148,7 @@ def sessions_route(
         contract=ContractName.MANAGEMENT,
         collection="sessions",
         stable_name="sessions",
+        summary="List the caller's own sessions.",
         item_type=SessionItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list_sessions,

@@ -114,7 +114,8 @@ def _routes(owner: Owner) -> tuple[tuple[CollectionRoute[Any], ...], tuple[Opera
     everyone = frozenset(CallerKind)
     reads = tuple(
         CollectionRoute(contract=contract, collection="items", stable_name=f"{contract}_items",
-                        item_type=Item, callers=everyone, list_handler=owner.list)
+                        item_type=Item, callers=everyone, list_handler=owner.list,
+                        summary="List the items.")
         for contract in (ContractName.INTAKE, ContractName.MANAGEMENT)
     )
     operations = (OperationRoute(

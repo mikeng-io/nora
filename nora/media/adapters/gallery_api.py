@@ -264,6 +264,8 @@ def media_route(reads: GalleryReads | WholeGallery) -> CollectionRoute[MediaItem
         contract=ContractName.FILES,
         collection="media",
         stable_name="media",
+        summary="List the pictures and videos Nora holds in a unit.",
+        item_name="picture or video",
         item_type=MediaItem,
         detail_type=MediaDetail,
         callers=frozenset({CallerKind.PERSON}),
