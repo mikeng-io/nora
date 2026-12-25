@@ -128,7 +128,7 @@ def test_the_setting_adds_one_argument_to_a_portal_turn_and_changes_nothing_else
     called = asked.get("engagement", False) and not asked.get("fire_turn", False)
     if platform == PORTAL and called:
         taken = on["message_send"]["inputSchema"]["json"]["properties"].pop("card")
-        assert "Send {} once" in taken["description"]
+        assert "First send {}" in taken["description"]
     assert (on, on_catalogue) == (off, catalogue)
     assert "card" not in off.get("message_send", {}).get("inputSchema", {}).get(
         "json", {}).get("properties", {})
@@ -211,6 +211,14 @@ async def test_a_refused_card_comes_back_with_a_reason_and_then_the_words_go_alo
     second = await turn(card(child))
     assert second["status"] == "ok" and "without its card" in second["note"]
     assert turn.said == [(WORDS, None)]
+
+
+async def test_a_card_written_before_its_blocks_were_read_comes_back_with_them_once():
+    turn = Turn()
+    assert "**Compare**" in (await turn(card(block("Button", text="Pay"))))["blocks"]
+    read = Turn()
+    await read({})
+    assert "blocks" not in await read(card(block("Button", text="Pay")))
 
 
 async def test_a_repaired_card_goes():
