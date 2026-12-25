@@ -7,6 +7,7 @@ alone: that a story was read, never whose, with which code or question, or what 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -16,8 +17,12 @@ from nora.domain.instagram_links import is_story_frame_code, link_shape
 
 STORY_RECEIPT = {"source_kind": "instagram_story"}
 
-#: `instagram_read` is retired; turns saved while it existed still name it.
-STORY_TOOLS = frozenset({"social_fetch", "media_fetch", "instagram_read"})
+#: What reads an account by name. `instagram_read` is retired; saved turns still name it.
+_ACCOUNT_READS = frozenset({"social_fetch", "instagram_read"})
+#: Words sent to a person are theirs, whatever they name.
+_DELIVERY = "message_send"
+#: Found without its host's front part, so a long text is searched once.
+_STORIES_LINK = re.compile(r"instagram\.com/stories/[^\s\"\\]+", re.IGNORECASE)
 
 #: True while a story's own pictures are being looked at.
 _LOOKING: ContextVar[bool] = ContextVar("nora_story_look", default=False)
@@ -38,18 +43,15 @@ def looking_at_story() -> bool:
 
 
 def asks_for_story(name: str, arguments: object) -> bool:
-    """The call alone names a story, so a look with no story result is still caught."""
-    if name not in STORY_TOOLS or not isinstance(arguments, dict):
+    """The call alone names a story, so one with no story result is still caught: refused, failed,
+    or a story link or frame code handed to a tool that does not open them."""
+    if name == _DELIVERY or not isinstance(arguments, dict):
         return False
-    if name == "media_fetch":
-        return any(is_story_frame_code(arguments.get(key)) for key in ("code", "url"))
-    if arguments.get("what") == "story":
+    if name in _ACCOUNT_READS and str(arguments.get("what")).strip().lower().startswith("stor"):
         return True
-    links = [arguments.get(key) for key in ("link", "url")]
-    # social_fetch opens a link pasted without its scheme, so its shape is read with one.
-    return any(
-        link_shape(link if "://" in link else f"https://{link.strip()}") == "story"
-        for link in links if isinstance(link, str)
+    text = json.dumps(arguments, ensure_ascii=False, default=str)
+    return is_story_frame_code(text) or any(
+        link_shape(f"https://{link}") == "story" for link in _STORIES_LINK.findall(text)
     )
 
 
@@ -58,7 +60,7 @@ def is_story_text(text: object) -> bool:
         return False
     try:
         payload = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
     return _is_story_payload(payload)
 

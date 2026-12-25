@@ -116,8 +116,8 @@ class ActEnvelope:
                     continue
                 if ref:
                     receipts.append(json.dumps(ref))
-        elif name in {"social_fetch", "media_fetch"} and (
-            any(is_story_text(text) for text in texts) or asks_for_story(name, arguments)
+        elif asks_for_story(name, arguments) or (
+            name in {"social_fetch", "media_fetch"} and any(is_story_text(t) for t in texts)
         ):
             # Live story reads and follow-up frame looks keep only a receipt in the pass,
             # dropping the subject, frame code, question and all story content before indexing.
