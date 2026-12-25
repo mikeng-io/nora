@@ -176,8 +176,9 @@ _CELL_PAIR = re.compile(rf"(?<=\n){_CELL_NUMBER}(?={CELL_END}{_CELL_NUMBER}\n)")
 
 
 def has_position(lines: tuple[str, str]) -> bool:
-    """Whether a card names a position (`card_lines`): in one of its lines as prose would, or in
-    two cells side by side that are a latitude and a longitude to three decimals or more."""
+    """Whether a card names a position, by its `card_lines` as written and as drawn: in one of its
+    lines as prose would, or in two cells side by side that are a latitude and a longitude to three
+    decimals or more."""
     if any(map(has_coordinates, dict.fromkeys(lines))):
         return True
     return any(min(pair) <= 90 and max(pair) <= 180 for pair in (

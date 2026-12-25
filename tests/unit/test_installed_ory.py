@@ -435,8 +435,8 @@ def test_key_off_reconciles_the_base_up_argv(transaction, tmp_path):
     prefix, manifest, runtime, calls, _ = transaction
     komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
     assert [cmd for stage, cmd in calls if stage == "recreate"] == [
-        [*prefix, "up", "-d", "--no-deps", "--no-build", "--pull", "never",
-         *manifest["services"]]
+        [*prefix, "-f", str(tmp_path / "stt.json"), "up", "-d", "--no-deps", "--no-build",
+         "--pull", "never", *manifest["services"]]
     ]
     assert not list(tmp_path.glob("**/ory-*.json"))
 

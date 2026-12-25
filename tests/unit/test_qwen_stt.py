@@ -1,6 +1,7 @@
 """Local worker protocol, segmentation, slot and deployment boundaries."""
 
 import importlib.util
+import json
 import threading
 import time
 from pathlib import Path
@@ -104,24 +105,52 @@ def test_config_device_and_independent_roles(tmp_path):
         assert config.qwen_settings(path) == ("cpu", 30, True)
 
 
+def test_only_its_own_settings_remake_the_speech_container(tmp_path):
+    from scripts.komodo_deploy import stt_overlay
+
+    def label(text):
+        config = tmp_path / "config.toml"
+        config.write_text(text)
+        overlay = json.loads(Path(stt_overlay(config, tmp_path)[1]).read_text())
+        return overlay["services"]["stt"]["labels"]
+
+    before = label('[speech.wake]\nstt_model="sensevoice"\n[llm]\neffort="low"\n')
+    assert label('[llm]\neffort="high"\n[speech.wake]\nstt_model="sensevoice"\n') == before
+    for changed in ('[speech.wake]\nstt_model="other"\n',
+                    '[speech.wake]\nstt_model="sensevoice"\n[speech.stt]\ntimeout_seconds=9\n'):
+        assert label(changed) != before
+
+
+def test_a_reload_of_the_settings_leaves_the_speech_container_running(tmp_path):
+    from scripts.komodo_deploy import reload_services
+
+    request = tmp_path / "config-reload.json"
+    request.write_text(json.dumps({"files": ["config.toml"]}))
+    reads = {"volumes": [{"target": "/app/config.toml"}]}
+    services = {"nora": reads, "stt": reads, "app": {}}
+    images = dict.fromkeys(services, "synthetic-image")
+    assert reload_services({"services": services}, images, request) == ["nora"]
+
+
 def test_device_overlay_cpu_needs_no_render_node(tmp_path):
-    from scripts.komodo_deploy import stt_device_overlay
+    from scripts.komodo_deploy import stt_overlay
 
     config = tmp_path / "config.toml"
     config.write_text('[speech.stt.qwen]\ndevice="cpu"\n')
-    assert stt_device_overlay(config, tmp_path, tmp_path / "absent") == []
+    cpu = stt_overlay(config, tmp_path, tmp_path / "absent")
+    assert set(json.loads(Path(cpu[1]).read_text())["services"]["stt"]) == {"labels"}
     config.write_text(
         '[speech.stt]\nmodel="qwen3-asr-hk-0.6b"\n[speech.stt.qwen]\ndevice="vulkan"\n'
     )
     with pytest.raises(FileNotFoundError):
-        stt_device_overlay(config, tmp_path, tmp_path / "absent")
+        stt_overlay(config, tmp_path, tmp_path / "absent")
     with pytest.raises(ValueError, match="character device"):
-        stt_device_overlay(config, tmp_path, config)
-    import json
+        stt_overlay(config, tmp_path, config)
     import os
 
-    args = stt_device_overlay(config, tmp_path, Path("/dev/null"))
+    args = stt_overlay(config, tmp_path, Path("/dev/null"))
     overlay = json.loads(Path(args[1]).read_text())["services"]["stt"]
+    assert overlay.pop("labels")
     assert overlay == {
         "devices": ["/dev/null:/dev/null:rw"],
         "group_add": [str(os.stat("/dev/null").st_gid)],
@@ -187,11 +216,10 @@ def test_final_compose_rejects_changed_invariants(tmp_path, fault):
 
 
 def test_native_compose_renders_optional_device_and_numeric_group(tmp_path):
-    import json
     import shutil
     import subprocess
 
-    from scripts.komodo_deploy import stt_device_overlay, validate_final_compose
+    from scripts.komodo_deploy import stt_overlay, validate_final_compose
 
     if not shutil.which('docker'):
         pytest.skip('Docker Compose CLI unavailable')
@@ -202,7 +230,7 @@ def test_native_compose_renders_optional_device_and_numeric_group(tmp_path):
     base.write_text(json.dumps({'name': 'nora', 'services': {
         'nora': {'image': 'nora:pinned', 'volumes': [f'{config}:/app/config.toml:ro']},
         'stt': {'image': 'stt:pinned', 'mem_limit': '8g', 'memswap_limit': '8g'}}}))
-    overlay = stt_device_overlay(config, tmp_path, Path('/dev/null'))
+    overlay = stt_overlay(config, tmp_path, Path('/dev/null'))
     result = subprocess.run(  # noqa: S603 -- fixed local Compose command, generated inputs
         ['docker', 'compose', '-f', str(base), *overlay,
                              'config', '--format', 'json'], capture_output=True, check=True)

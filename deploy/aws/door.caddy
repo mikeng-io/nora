@@ -1,0 +1,11 @@
+# Before the web app's own settings, for the calls that go to Nora's door. She is not loaded until
+# the first of them, so each asks for her first and waits. The rest is as at home, and `/live` and
+# `/ready`, which the door answers there on a port of its own.
+@nora path /v1 /v1/* /.well-known/* /live /ready
+handle @nora {
+	import afresh
+	forward_auth {$NORA_WAKE} {
+		uri /
+	}
+	reverse_proxy {$NORA_PUBLIC_DOOR}
+}

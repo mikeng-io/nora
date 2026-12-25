@@ -85,8 +85,11 @@ def render_rosters(
 
 def render_rooms(
     rooms: Sequence[RoomLine], *, now: datetime, withheld: int = 0, activity: bool = True,
+    language: str = "",
 ) -> ContextBlock:
     legend = "rm = room, k = kind, n = name, network = chat platform"
+    if language:
+        legend += ", language = the language of the people here, as a language tag"
     if activity:
         legend += ", activity = last message at"
     return ContextBlock(
@@ -111,7 +114,7 @@ def render_rooms(
                 body=lambda _: None,
             )
         ),
-        attrs=(("legend", legend),
+        attrs=(("legend", legend), *((("language", language),) if language else ()),
                *((("withheld", str(withheld)),) if withheld else ())),
         when_empty="self_close",
     )

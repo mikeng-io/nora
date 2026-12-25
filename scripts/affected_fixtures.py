@@ -93,14 +93,23 @@ def declared_hooks(tree: ast.Module) -> dict[str, set[str]]:
     return hooks
 
 
+def docstring_ids(nodes: list[ast.AST]) -> set[int]:
+    ids: set[int] = set()
+    for node in nodes:
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                             ast.AsyncFunctionDef)):
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                ids.add(id(first.value))
+    return ids
+
+
 def hook_literal_ids(tree: ast.Module, path: str) -> set[int]:
     # The declaration describes graph edges. It is not a read of the modules.
     return {id(node) for node in ast.walk(_hook_value(tree))} if path == _HOOK_FILE else set()
 
 
-def _hook_imports(
-    nodes: Iterable[ast.AST], watched: set[str], calls: set[str],
-) -> set[str]:
+def _loaded_modules(nodes: Iterable[ast.AST], calls: set[str]) -> set[str]:
     modules: set[str] = set()
     for node in nodes:
         if not isinstance(node, ast.Call):
@@ -118,20 +127,30 @@ def _hook_imports(
             (kw.value for kw in node.keywords if kw.arg == "name"), None,
         )
         name = _literal_name(argument) if argument is not None else None
-        if name is not None and name in watched:
+        if name is not None:
             modules.add(name)
     return modules
 
 
-def _dynamic_import_names(tree: ast.Module) -> set[str]:
+def _dynamic_import_names(nodes: Iterable[ast.AST]) -> set[str]:
     names = {"importlib.import_module"}
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             names.update(f"{a.asname}.import_module" for a in node.names
                          if a.name == "importlib" and a.asname)
         elif isinstance(node, ast.ImportFrom) and node.module == "importlib" and not node.level:
             names.update(a.asname or a.name for a in node.names if a.name == "import_module")
     return names
+
+
+def loaded_by_name(nodes: list[ast.AST]) -> frozenset[str]:
+    """The modules a file loads with a literal `import_module` call."""
+    return frozenset(_loaded_modules(nodes, _dynamic_import_names(nodes)))
+
+
+def keeps_tree(path: str) -> bool:
+    """Whether `TestDependencies` reads this file's fixtures or its hook declaration."""
+    return _is_conftest(path) or path == _HOOK_FILE
 
 
 def _fixture_marker(fn: _Function, aliases: set[str], pytest_aliases: set[str]) -> ast.expr | None:
@@ -171,7 +190,7 @@ def _conftest_imports(
         for name, modules in _import_bindings(node, path):
             bindings[name].update(modules)
     outside_names = {node.id for node in outside if isinstance(node, ast.Name)}
-    calls = _dynamic_import_names(tree) if watched else set()
+    calls = _dynamic_import_names(ast.walk(tree)) if watched else set()
     exports = {}
     fixture_names: set[str] = set()
     for fn, _ in definitions:
@@ -181,8 +200,8 @@ def _conftest_imports(
         dependencies = imported_names(body, path) | {
             module for name in names for module in bindings.get(name, ())
         }
-        exports[f"{module_name(path)}.{fn.name}"] = dependencies | _hook_imports(
-            body, watched, calls,
+        exports[f"{module_name(path)}.{fn.name}"] = dependencies | (
+            _loaded_modules(body, calls) & watched
         )
     # Imports used outside the fixture bodies, or retained for side effects,
     # can change collection for the entire conftest directory.
@@ -191,7 +210,7 @@ def _conftest_imports(
         if name in outside_names or name not in fixture_names
         for module in imports
     }
-    return modules | _hook_imports(outside, watched, calls), exports
+    return modules | (_loaded_modules(outside, calls) & watched), exports
 
 
 class TestDependencies:
@@ -199,13 +218,14 @@ class TestDependencies:
 
     def __init__(
         self, trees: dict[str, ast.Module], imports: dict[str, frozenset[str]],
+        loads: dict[str, frozenset[str]],
         graph: dict[str, set[str]] | None = None,
     ) -> None:
-        self.tests = {path for path in trees if collectible(path)}
+        self.tests = {path for path in imports if collectible(path)}
         self.conftest_tests = {
             path: {test for test in self.tests
                    if PurePosixPath(test).is_relative_to(PurePosixPath(path).parent)}
-            for path in trees if _is_conftest(path)
+            for path in imports if _is_conftest(path)
         }
         self.test_modules = {module_name(path): path for path in self.tests}
         self.conftest_modules = {
@@ -222,11 +242,8 @@ class TestDependencies:
         for path, names in imports.items():
             if path in self.conftest_tests:
                 continue
-            tree, module = trees[path], module_name(path)
-            dynamic = (
-                _hook_imports(ast.walk(tree), watched, _dynamic_import_names(tree))
-                if watched else set()
-            )
+            module = module_name(path)
+            dynamic = loads[path] & watched
             outgoing[module] = outgoing.get(module, set(names)) | (names & exports.keys()) | dynamic
         for module, loaded in hooks.items():
             outgoing[module] = outgoing.get(module, set()) | loaded

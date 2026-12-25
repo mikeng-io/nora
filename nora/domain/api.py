@@ -148,13 +148,14 @@ class ProofWay(StrEnum):
     CODE = "code"
     PASSKEY = "passkey"
     SECOND_FACTOR = "second_factor"
+    HOST_CODE = "host_code"
 
 
 @dataclass(frozen=True)
 class MissingProof:
     """The fresh proof an act still needs: every way that would do for this person is in
-    `steps`; `step` says only whether it must be one they set up. `set_up_at_host`: no way
-    would do until whoever runs Nora has set a strong proof up with them."""
+    `steps`; `step` says only whether it must be one they set up. `set_up_at_host`: only
+    a code that whoever runs Nora makes at the host, to set their first strong proof up with."""
 
     step: FreshProofStep
     steps: tuple[ProofWay, ...]

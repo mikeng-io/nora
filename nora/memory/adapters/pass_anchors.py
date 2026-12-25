@@ -36,6 +36,7 @@ from nora.memory.domain.pass_inputs import (
     ReviewCursor,
     ReviewInput,
     WakeInput,
+    pass_query,
 )
 from nora.memory.domain.presentations import EntityAnchor
 from nora.memory.domain.query_engine import (
@@ -92,7 +93,6 @@ class _Seeds:
     ids: tuple[str, ...] = ()
     rooms: tuple[str, ...] = ()
     people: tuple[str, ...] = ()
-    query: str = ""
     review_due: tuple[str, ...] = ()
     review_evidence: tuple[tuple[str, str], ...] = ()
     review_next: ReviewCursor | None = None
@@ -258,7 +258,7 @@ class SqlPassAnchors:
             *(key for key in companion_seeds if key),
         )))
         return AnchorRead(
-            RetrievalAnchors(graph_ids=ids, query=seeds.query),
+            RetrievalAnchors(graph_ids=ids, query=pass_query(data)),
             room,
             room_ref,
             {id_: ref for id_, ref in room_ids.items() if ref in readable},
@@ -352,7 +352,7 @@ class _AnchorQueries:
     def called(self, data: CalledInput) -> _Seeds:
         ids = tuple(ref for ref in (data.item.id, data.quotes, data.about)
                     if ref is not None)
-        return _Seeds(ids, (self._scope.room,), data.item.people, data.item.text)
+        return _Seeds(ids, (self._scope.room,), data.item.people)
 
     async def proactive(self, data: ProactiveInput) -> _Seeds:
         if data.event is not None:

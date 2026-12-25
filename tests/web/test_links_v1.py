@@ -186,7 +186,8 @@ async def test_two_administrators_link_with_a_passkey_and_never_without(world):
     for person in ("ada", "ben"):
         await world.manage(person)
     refused = await world.do(world.ada, "link_code", world.ada_account)
-    assert refused == {"error": "fresh_proof_required", "step": "second_factor", "steps": [],
+    assert refused == {"error": "fresh_proof_required", "step": "second_factor",
+                       "steps": ["host_code"],
                        "reason": "set_up_at_host"}
     assert await _acts(world, world.ada) == {
         world.ada_account: (["unlink"], "second_factor_needed")}

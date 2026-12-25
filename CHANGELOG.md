@@ -1,5 +1,55 @@
 # Changelog
 
+## [8.0.11](https://github.com/mikeng-io/nora/compare/v8.0.10...v8.0.11) (2026-12-25)
+
+
+### Features
+
+* **api:** say who took a right back, and which rows were one act ([ced7eba](https://github.com/mikeng-io/nora/commit/ced7ebaf57643208490c1341dbcfd2b90ddde902))
+* **api:** tell Nora which person or place a message is about ([46e7ce3](https://github.com/mikeng-io/nora/commit/46e7ce3bd06bfdee87c732c597fda65f0c2eddcb))
+* **auth:** confirm whose passkeys before a first management right ([50e69f7](https://github.com/mikeng-io/nora/commit/50e69f778c64a263ed3b335731c75ff6b486d8d8))
+* **auth:** let a browser hold one session ([d20a1ec](https://github.com/mikeng-io/nora/commit/d20a1ec3cb6d8946f8a40a6f224b3b2a6aff2b07))
+* **auth:** sign in at Telegram's own page ([dfadff2](https://github.com/mikeng-io/nora/commit/dfadff222cf91c0f94854307209901037dcd9f26))
+* **status:** show whether Nora can read Instagram ([bad6cb3](https://github.com/mikeng-io/nora/commit/bad6cb3c58622f990091252659331c6c2f0a86e8))
+
+
+### Bug Fixes
+
+* **api:** let a slow kind cost only its own names ([f3aec99](https://github.com/mikeng-io/nora/commit/f3aec991aee306f3aa10221c3b0785cd6fdd5267))
+* **api:** name nobody whose identity is being changed ([4f40f67](https://github.com/mikeng-io/nora/commit/4f40f675af950e8f465f4950377ce81287ee44e6))
+* **api:** say why an earlier line's name could not be read ([14ba2d2](https://github.com/mikeng-io/nora/commit/14ba2d2e39b79b119f00948bde31fb49d438e594))
+* **auth:** ask Telegram on connections of its own, and say which claim is wrong ([bf8f136](https://github.com/mikeng-io/nora/commit/bf8f136cccb408b37524235f69a362e31decc58d))
+* **auth:** end a replaced session cleanly and record the rule ([04550f6](https://github.com/mikeng-io/nora/commit/04550f6f141e56af87594c2b58dfbd9e775551e5))
+* **auth:** give the door's calls to Telegram 64 connections ([3893893](https://github.com/mikeng-io/nora/commit/3893893964e3e492f50399a541b34dbc1393b1b6))
+* **auth:** let nobody wait long for a first management right ([7ff8a9a](https://github.com/mikeng-io/nora/commit/7ff8a9a28c3b81d2283e1d7f4326afbd41db82f9))
+* **auth:** remove first, then end every sign-in, in one step ([ebf4593](https://github.com/mikeng-io/nora/commit/ebf459315a6d207922feda8a8c253f0fd722e759))
+* **auth:** take the account's number as Telegram really sends it ([04ee7b6](https://github.com/mikeng-io/nora/commit/04ee7b62370c53cf02a8b644d69f13320a7f3d4c))
+* **media:** follow a download's redirect only to an address it may read from ([33be46f](https://github.com/mikeng-io/nora/commit/33be46f1a564c758a60df28cd8ca8b981e3786cd))
+* **memory:** ask for the weekday of a newly set reminder where the tool asks for it ([eef9b3e](https://github.com/mikeng-io/nora/commit/eef9b3ef49c9bd29e382633207800bc435d91197))
+* **memory:** describe a reminder's times in the tool, and test them ahead of the clock ([ca3cdc2](https://github.com/mikeng-io/nora/commit/ca3cdc2e1d091377e74fa71b6a7f9df6f2f9eb63))
+* **memory:** keep the condition a revision leaves out, and say all that is missing at once ([cee925b](https://github.com/mikeng-io/nora/commit/cee925bfd847b9c76b5c05082390f4ebbcfda159))
+* **memory:** let a running reminder be revised, and keep what was meant ([28b9923](https://github.com/mikeng-io/nora/commit/28b99230aed68634ce4887862cc361cac392dd65))
+* **memory:** never answer a passed time with another one of her own ([99e9bae](https://github.com/mikeng-io/nora/commit/99e9bae9726f62c0ba57c19d92df4d7b118bfcf5))
+* **memory:** say everything a refused repeating reminder still needs at once ([f12f621](https://github.com/mikeng-io/nora/commit/f12f621bd0f06a2099dd54014b9b9fcb7a05c483))
+* **memory:** set a reminder at the first or second try, on the day that was asked ([f780ee3](https://github.com/mikeng-io/nora/commit/f780ee30bbae837128b2e9a867b1591583325d7f))
+* **memory:** show a reminder's time with a day that is past in every replay ([c40248b](https://github.com/mikeng-io/nora/commit/c40248b6908df80afd32fcc914a8d4948d1d6ed0))
+* **memory:** tie a search's answer to its own snapshot, and end its wait ([0050190](https://github.com/mikeng-io/nora/commit/005019045b4da4f4747dc80b7850ca2bd3494f81))
+* **platform:** a send still under way is in doubt, not failed ([279473a](https://github.com/mikeng-io/nora/commit/279473a3144209445931b9befb85966de25920d3))
+* **presence:** keep the members command's hint within the file's limit ([1487049](https://github.com/mikeng-io/nora/commit/14870490356cc6758bbb9b9f06c169821eb78db9))
+* **presence:** say where the members command finds the login ([badeaf6](https://github.com/mikeng-io/nora/commit/badeaf63a5d968632b8c1b21c0a631c34c9c4bcd))
+* **status:** read the members first, and let only her own reads speak ([891807a](https://github.com/mikeng-io/nora/commit/891807a1748d92e101bb81a6fa0de1b4f65cc292))
+* **status:** record on AWS whether Telegram is there ([dfdc497](https://github.com/mikeng-io/nora/commit/dfdc49728337959e554edc1bed13d8ee79b522ab))
+
+
+### Security
+
+* **presence:** give the position provider's login to the collector alone ([bbd4092](https://github.com/mikeng-io/nora/commit/bbd409231d514d38f9a02d2d1594f4f07935a21e))
+
+
+### Performance
+
+* **memory:** work out who may see a search once, on the rows it reads ([63741f1](https://github.com/mikeng-io/nora/commit/63741f1ec2920083731d50b8e61bd6507a07d213))
+
 ## [8.0.10](https://github.com/mikeng-io/nora/compare/v8.0.9...v8.0.10) (2026-12-25)
 
 

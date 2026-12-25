@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from unittest.mock import patch
 from xml.etree import ElementTree
 
@@ -20,7 +21,7 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import CLAIM
+from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_RESTORE_REVOCATION
 from nora.infra.sql.engine import create_sql_engine
 from nora.memory import AnchorItem, CalledInput, ReviewInput, WakeInput, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
@@ -37,10 +38,12 @@ from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers, reader
 from tests.infra.test_retrieval_scope import (
     AT,
+    BOUNDS,
     DM,
     OTHER,
     OTHER_ROOM,
     PERSON,
+    READ,
     ROOM,
     UNIT,
     Scenario,
@@ -155,6 +158,31 @@ async def _called(scenario):
     await pointers(scenario)
     await scenario.item("called-item", body="Could you read this fixture?")
     return CalledInput(AnchorItem("called-item", "Could you read this fixture?", (PERSON, OTHER)))
+
+
+async def test_the_question_is_embedded_while_the_anchors_are_read(scenario, monkeypatch) -> None:
+    data = await _called(scenario)
+    asked = asyncio.Event()
+
+    class Embedder(FakeQueryEmbedder):
+        async def embed_query(self, text):
+            asked.set()
+            return await super().embed_query(text)
+
+    anchors, embedder = reader(scenario), Embedder()
+    build = anchors.build
+
+    async def build_once_asked(*args, **kwargs):
+        async with asyncio.timeout(5):
+            await asked.wait()
+        return await build(*args, **kwargs)
+
+    monkeypatch.setattr(anchors, "build", build_once_asked)
+    service = RetrievalService(CountedRetrieval(scenario), embedder)
+    result = await PassAssembler(anchors, service).assemble(
+        "called", data, _floor(), SCOPE, NOW)
+    assert result.status != "unavailable"
+    assert embedder.calls == ["Could you read this fixture?"]
 
 
 async def test_called_renders_steady_blocks_floor_people_standing_and_related_in_order(
@@ -566,7 +594,6 @@ async def test_profile_has_complete_claim_coverage_despite_thousands_of_item_edg
     import sqlalchemy as sa
 
     from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
-    from tests.infra.test_retrieval_scope import READ, UNIT
 
     await pointers(scenario)
     await scenario.item("item:profile-noise")
@@ -596,7 +623,6 @@ async def test_profile_has_complete_claim_coverage_despite_thousands_of_item_edg
 async def test_profile_uses_incoming_about_edges_to_probe_claims(scenario):
     import sqlalchemy as sa
 
-    from tests.infra.test_retrieval_scope import READ
 
     await pointers(scenario)
     await scenario.claim("claim:profile-about", exposure="external")
@@ -614,7 +640,25 @@ async def test_profile_uses_incoming_about_edges_to_probe_claims(scenario):
     finally:
         sa.event.remove(engine, "before_cursor_execute", capture)
     assert "claim:profile-about" in str(profiles[key].block())
-    assert any("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql for sql in statements)
+    # Every share of the claims comes from one look at those edges.
+    assert sum("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql
+               for sql in statements) == 1
+
+
+async def test_a_claim_is_not_read_through_a_revoked_edge(scenario):
+    await pointers(scenario)
+    for claim in ("claim:kept", "claim:cut-off"):
+        await scenario.claim(claim, exposure="external")
+        await write_edge(scenario, claim, "person-here", "about")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+            unit=UNIT, key_kind="edge", key_value="edge:about:claim:cut-off:person-here"))
+    read = partial(scenario.service().read_claims, READ, bounds=BOUNDS,
+                   concerns=frozenset(), as_of=None, now=NOW)
+    assert [row.graph_id for row in (await read(("person-here",))).rows] == ["claim:kept"]
+    # The claim itself may still be shown: only its way to the person is gone.
+    await write_edge(scenario, "claim:cut-off", "person-other", "about")
+    assert [row.graph_id for row in (await read(("person-other",))).rows] == ["claim:cut-off"]
 
 
 async def test_situations_take_no_place_from_a_profile_or_the_lessons(scenario):

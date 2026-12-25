@@ -124,7 +124,7 @@
  },
  "nora/app/cli.py": {
   "functions": {
-   "add_subcommands": 161
+   "add_subcommands": 159
   }
  },
  "nora/app/composition.py": {
@@ -138,7 +138,7 @@
  },
  "nora/app/documents_service.py": {
   "functions": {
-   "DocumentService.publish": 132
+   "DocumentService.publish": 134
   }
  },
  "nora/app/fire.py": {
@@ -1046,7 +1046,7 @@
  },
  "tests/unit/test_document_checker.py": {
   "comment_blocks": 4,
-  "file_lines": 984
+  "file_lines": 970
  },
  "tests/unit/test_documents_service.py": {
   "file_lines": 1021
@@ -1244,7 +1244,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 1,
-  "file_lines": 1377
+  "file_lines": 1378
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,

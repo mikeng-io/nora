@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Protocol
 
 from ..doctrine.loader import Doctrine
+from ..documents.drawn import as_drawn
 from ..domain.actions import ActionOwner
 from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
 from ..domain.cards import card_lines, card_texts
@@ -270,11 +271,12 @@ class Deliverer(PollActs):
                 (k for f in (written, drawn)
                  if (k := scan_identifiers(f, content_checks=self._content_checks))), "")
 
-        card = card_texts(spec)
+        said, lines = card_texts(spec), card_lines(spec)
+        card = said, as_drawn(said)
         if any(self._links.scrub(form) != form for form in card):
             return "document_link"
         # The portal withholds positions from what it shows, whatever the content checks say.
-        found = fault(*card) or ("coordinate" if has_position(card_lines(spec)) else "")
+        found = fault(*card) or ("coordinate" if has_position((lines, as_drawn(lines))) else "")
         if not found:
             text = self._links.scrub(text)
             plain = render_markdown(text).text

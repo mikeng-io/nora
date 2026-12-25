@@ -25,6 +25,7 @@ from nora.memory.domain.pass_inputs import (
     ProactiveInput,
     ReviewInput,
     WakeInput,
+    pass_query,
 )
 from nora.memory.domain.presentations import EntityAnchor, lessons, profile, related
 from nora.memory.domain.retrieval import (
@@ -216,7 +217,10 @@ class PassAssembler:
         try:
             if scope.anchor_failure is not None:
                 raise RetrievalUnavailableError(scope.anchor_failure)
-            async with self._anchors.request_snapshot():
+            async with (
+                self._retrieval.asking(pass_query(data), embedding_deadline) as asked,
+                self._anchors.request_snapshot(),
+            ):
                 seeds = await self._anchors.build(choice, data, scope, now, ceiling=clock)
                 if seeds.required_since is not None:
                     bounds = replace(bounds, since=min(bounds.since, seeds.required_since))
@@ -232,7 +236,7 @@ class PassAssembler:
                 result = await self._retrieval.retrieve(
                     scope.room, _render_anchors(choice, data, seeds), bounds,
                     concerns=scope.concerns if clock is not None else seeds.concerns,
-                    as_of=scope.as_of, now=now, embedding_deadline=embedding_deadline,
+                    as_of=scope.as_of, now=now, asked=asked,
                     claim_subjects=(
                         ids if set(choice.presentations) & {
                             "profile", "lessons", "intentions_and_situations",
