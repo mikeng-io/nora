@@ -71,11 +71,12 @@ capture alone does not prove retention after recreation.
 A release that changes what Nora and the processes beside her say to each other is applied in this
 order, and the release before it is put back in the same order:
 
-1. **Stop** the audio controller, then Nora, the wake gate and the Discord bridge. What people
-   write waits in the bridges' journals and in the queue. Discord's does not: what people write
-   there between the end of the old bridge and the login of the new one is a gap, as at every
-   release that replaces it. A song that ended while the Discord bridge is away and its controller
-   starts anew would be played once more, so the controller goes first.
+1. **Look whether music plays or somebody is in a voice room with her.** If so, stop the music
+   first, with `/stop` in that server: a song that goes on while the controller and the bridge
+   are replaced could be played once more. Then **stop** the audio controller, then Nora and the
+   wake gate. The Discord bridge goes on until its new one replaces it. What people write waits in
+   the bridges' journals and in the queue. Only on Discord, what people write between the end of the
+   old bridge and the login of the new one is a gap, as at every release that replaces it.
 2. **Change `config.toml`** while nobody reads it, where the two releases take different settings.
 3. **Start the audio controller**, then **the bridges**, and wait until each answers `/ready` with
    200. Signal and Telegram hold what arrives meanwhile.
@@ -110,7 +111,8 @@ asks for the credentials of a voice.
 In `config.toml`, on a copy that is put in place at step 2:
 
 - `[platforms.whatsapp]` says `mode = "bridge"`, and `[platforms.instagram]` no longer says `"direct"`.
-  These two may be changed long before.
+  This release refuses `"direct"` for both. They may be changed long before, and WhatsApp's line has
+  to stay for the way back: the release before takes a missing one for `"direct"`.
 - `token_env` goes out of `[bridges]`, if it is there.
 - With a voice, these lines come in. A release from before the `voice` contract refuses them:
 
@@ -136,8 +138,17 @@ Validate the copy **with the new release's image**. From step 2 to the end nothi
    credential: a bridge without its recogniser stays unhealthy, Nora is not started, and the same
    release is blocked for a second try.
 2. Pull the images of the release, so that nothing waits for them later.
-3. `docker stop voice-sidecar`, then `docker stop nora voice-wake discord-bridge`. Nora's own time
-   to stop applies, so an answer she is sending still goes out.
+3. With a voice, look first:
+
+   ```sh
+   docker exec discord-bridge curl -s http://127.0.0.1:18093/metrics | grep nora_music_expected_playing
+   ```
+
+   A line that ends in 1 is a server where a song plays; Discord itself shows whether somebody is in
+   a voice room with her. In either case `/stop` in that server ends the music. Then
+   `docker stop voice-sidecar`, and after it `docker stop nora voice-wake`. Nora's own time to stop
+   applies, so an answer she is sending still goes out. Leave `discord-bridge` running: the wrapper
+   replaces it.
 4. Put the validated copy of `config.toml` in place.
 5. Where Telegram is used, replace its bridge by hand, because the wrapper's releases do not contain
    it. Take the release's `deploy/telegram-bridge/compose.yaml` first: Nora and the publisher get
@@ -149,13 +160,13 @@ Validate the copy **with the new release's image**. From step 2 to the end nothi
 
 Nora is silent from step 3 until she has started, for a little over a minute. About half of it is
 the wrapper's checking, which comes before it replaces anything. What people write meanwhile is
-answered afterwards, except on Discord: its bridge is stopped at step 3, so the gap there lasts
-until the new one has logged in, three quarters of a minute in the rehearsal. In a voice room, the
+answered afterwards. On Discord, what they write while its bridge is replaced is a gap of 10 to
+16 seconds in the rehearsal, until the new one has logged in. In a voice room, the
 sentence she is saying at step 3 is cut off, and what somebody says while the wake gate starts is
 not heard.
 
 If the wrapper refuses the release before it replaces anything, put the old `config.toml` back and
-`docker start` the four that were stopped, `voice-sidecar` first. Telegram's bridge goes back the
+`docker start` the three that were stopped, `voice-sidecar` first. Telegram's bridge goes back the
 way it came, with its old file and image, before that.
 
 With `[identity] backend = "managed"`, a server that is allowed as a whole has no rooms on the list
@@ -169,8 +180,9 @@ before the publisher starts, so this does not happen.
 With the Compose files of the release, and only what the host runs:
 
 ```sh
+# with a voice: the music is stopped, as in step 3 above
 docker compose stop voice-sidecar
-docker compose stop nora voice-wake discord-bridge
+docker compose stop nora voice-wake
 # config.toml: the validated copy, in place
 docker compose up -d --no-deps voice-sidecar
 docker compose up -d --no-deps --wait signal-bridge discord-bridge whatsapp-bridge instagram-bridge
