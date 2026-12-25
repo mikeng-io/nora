@@ -37,7 +37,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import account_of_session, active_canonical_person
-from nora.people.app.fresh_proof import FreshProof
+from nora.people.app.fresh_proof import FreshProof, FreshProofUnavailableError
 from nora.people.app.own_operations import Applied, submit_own
 from nora.people.app.proof_records import (
     account_counts,
@@ -351,6 +351,8 @@ class OwnProofs:
             if isinstance(answer, Mapping) and not owner_checked_at_creation(
                     answer["response"]["attestationObject"]):
                 return OperationOutcome.REJECTED, "proof_refused"
+            if not await self._still_proved(caller):
+                return OperationOutcome.UNAVAILABLE, None
             through = None if caller.session_id is None else await account_of_session(
                 self._bindings, caller.session_id)
             if through is not None and not await account_counts(self._bindings, through):
@@ -379,6 +381,13 @@ class OwnProofs:
         return await self._told(caller, await submit_own(
             caller, kind=ADD_PROOF, operation_id=operation_id, subject=ceremony, apply=_apply,
             bindings=self._bindings, observed_at=self._clock()))
+
+    async def _still_proved(self, caller: Caller) -> bool:
+        """Whether a proof is fresh at this change's turn: a management action may have come."""
+        try:
+            return await self._fresh_proof.missing_step(caller) is None
+        except FreshProofUnavailableError:
+            return False
 
     async def remove(
         self, caller: Caller, *, operation_id: UUID, proof_id: str,

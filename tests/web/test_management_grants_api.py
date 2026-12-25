@@ -370,7 +370,7 @@ async def test_whoever_manages_already_is_not_asked_again_and_keeps_every_proof(
     assert _keys(desk) == ["key-carol", "key-of-her-own"]
 
 
-async def test_nothing_is_given_while_what_is_not_theirs_cannot_be_read_or_removed(
+async def test_nothing_is_given_until_the_others_are_gone_and_every_sign_in_has_ended(
     desk: Desk, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     proved(desk.world, "carol")
@@ -384,25 +384,54 @@ async def test_nothing_is_given_while_what_is_not_theirs_cannot_be_read_or_remov
             return unavailable("lost")
         broken.setattr(proofs, "remove", lost)
         assert said(await _makes_carol(desk, "key-carol")) == ("unavailable", None)
+    # Also where nothing is left to remove: the sessions of what is gone have to end all the same.
+    desk.registry.away = True
+    for _ in range(2):
+        assert said(await _makes_carol(desk, "key-carol")) == ("unavailable", None)
+        assert _keys(desk) == ["key-carol"]
     assert not desk.stands("carol", Action.MANAGE_MEMBERS, FAMILY)
+    desk.registry.away = False
     assert said(await _makes_carol(desk, "key-carol")) == ("complete", None)
-    assert _keys(desk) == ["key-carol"]
+    assert not desk.world.sessions.by_token["token-carol"].active
+    assert await desk.world.bindings.client_sign_ins_ended("carol") == 1
 
 
-async def test_one_added_while_the_first_management_action_is_given_goes_too(
+async def test_who_signs_in_with_the_lent_one_while_it_is_removed_is_signed_out_too(
     desk: Desk, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     proved(desk.world, "carol")
-    record = desk.world.statements
-    whole = record.change
+    _lent(desk)
+    sessions, whole = desk.world.sessions, desk.world.proofs.remove
 
-    async def meanwhile(**change: Any) -> Any:
-        _lent(desk)
-        return await whole(**change)
+    async def meanwhile(*which: str) -> Any:
+        sessions.mint("borrower", replace(
+            sessions.by_token["token-carol"], session_id="sess-borrower"))
+        return await whole(*which)
 
-    monkeypatch.setattr(record, "change", meanwhile)
+    monkeypatch.setattr(desk.world.proofs, "remove", meanwhile)
     assert said(await _makes_carol(desk, "key-carol")) == ("complete", None)
-    assert _keys(desk) == ["key-carol"]
+    assert not sessions.by_token["borrower"].active
+
+
+async def test_only_a_first_management_action_removes_anything(desk: Desk) -> None:
+    proved(desk.world, "carol")
+    _lent(desk)
+    for person, effect, action, place in (
+            ("unitadmin", "allow", "speak", NORTH), ("unitdelegate", "deny", "delegate", FAMILY)):
+        assert said(await desk.ask(person, "grant", effect, "carol", action, place,
+                                   their_proofs=["key-carol"])) == ("complete", None)
+    assert _keys(desk) == ["key-carol", "key-lent"]
+    assert desk.world.sessions.by_token["token-carol"].active
+
+
+async def test_what_was_removed_is_recorded_with_who_had_it_removed(desk: Desk) -> None:
+    proved(desk.world, "carol")
+    _lent(desk)
+    await _makes_carol(desk, "key-carol")
+    removed, = (record for record in desk.world.bindings.operations.values()
+                if record.kind == "remove_unconfirmed_proofs")
+    assert (removed.actor, dict(removed.snapshot)) == (
+        "unitdelegate", {"subject": "carol", "proofs": ["key-lent"]})
 
 
 async def test_the_same_request_again_removes_nothing_that_was_added_since(desk: Desk) -> None:

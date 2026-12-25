@@ -1510,7 +1510,7 @@ export const hant: Catalogue = {
   "manage.sure.manage_members": "{name}將可以把新的人加入{unit}。",
   "manage.sure.manage_grants": "{name}將可以決定整個{unit}裏誰可以對話、查看和私訊。",
   "manage.sure.delegate": "{name}將可以選擇由誰打理{unit}，也可以收回你的權限。",
-  "manage.sure.theirs": "問問{name}，以下哪些是自己設定的；對方在「你」那一頁會看到相同的時間。沒有勾選的會先移除，{name}也會在所有裝置登出。",
+  "manage.sure.theirs": "問問{name}，以下哪些是自己設定的；對方在「你」那一頁會看到相同的時間。沒有勾選的會先移除，{name}也會在所有裝置登出。如果全都不是，請對方先新增自己的。",
   "manage.theirs.passkey": "通行密鑰",
   "manage.sure.own": "這是你自己對{unit}的權限。放棄後，要由其他人再給你。",
   "manage.sure.own.last": "這是你在{unit}打理的最後一項。放棄後，你在那裏甚麼都不能更改，只有其他人可以再給你。",

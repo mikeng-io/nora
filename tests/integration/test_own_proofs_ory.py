@@ -298,6 +298,22 @@ async def test_a_passkey_they_do_not_call_theirs_is_gone_before_they_manage_anyt
     assert [proof["id"] for proof in await back.proofs()] == [theirs["id"]]
 
 
+async def test_a_passkey_that_waited_while_its_person_was_given_something_to_manage_is_not_added(
+    world: World,
+) -> None:
+    name, browser = await world.person()
+    async with world.bindings.person_lock(name):
+        waiting = asyncio.create_task(add_passkey(browser))
+        await asyncio.sleep(0.5)
+        assert not waiting.done()
+        await world.allow(name)
+        await world.services.registry.drop_sessions(external_id=name)
+    with pytest.raises(AssertionError):
+        await waiting
+    _, held = await world.services.proofs.held(name)
+    assert held == ()
+
+
 async def test_somebody_who_manages_nothing_may_remove_their_last_proof(world: World) -> None:
     name, browser = await world.person()
     await world.allow(name, Action.VIEW)

@@ -13018,7 +13018,7 @@
        }
       ],
       "default": null,
-      "description": "For a subject's first management action: which of the `proofs` that `subject_proofs_unconfirmed` named they told the caller are theirs. Every other one of theirs is removed first, and their sessions end.",
+      "description": "For a subject's first management action: which of the `proofs` that `subject_proofs_unconfirmed` named they told the caller are theirs. Every other one is removed first, and the subject is signed out everywhere.",
       "title": "Their Proofs"
      }
     },

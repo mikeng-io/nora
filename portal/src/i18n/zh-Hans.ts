@@ -1510,7 +1510,7 @@ export const hans: Catalogue = {
   "manage.sure.manage_members": "{name}将可以把新的人加入{unit}。",
   "manage.sure.manage_grants": "{name}将可以决定整个{unit}里谁可以对话、查看和私信。",
   "manage.sure.delegate": "{name}将可以选择由谁打理{unit}，也可以收回你的权限。",
-  "manage.sure.theirs": "问问{name}，以下哪些是自己设置的；对方在“你”那一页会看到相同的时间。没有勾选的会先移除，{name}也会在所有设备上退出登录。",
+  "manage.sure.theirs": "问问{name}，以下哪些是自己设置的；对方在“你”那一页会看到相同的时间。没有勾选的会先移除，{name}也会在所有设备上退出登录。如果全都不是，请对方先添加自己的。",
   "manage.theirs.passkey": "通行密钥",
   "manage.sure.own": "这是你自己对{unit}的权限。放弃后，要由其他人再给你。",
   "manage.sure.own.last": "这是你在{unit}打理的最后一项。放弃后，你在那里什么都不能更改，只有其他人可以再给你。",

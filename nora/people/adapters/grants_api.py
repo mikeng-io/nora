@@ -53,8 +53,8 @@ class GrantOperation(_StatementOperation):
     their_proofs: Annotated[list[Annotated[str, Field(min_length=1, max_length=256)]] | None,
                             Field(max_length=100, description=(
         "For a subject's first management action: which of the `proofs` that "
-        "`subject_proofs_unconfirmed` named they told the caller are theirs. Every other one of "
-        "theirs is removed first, and their sessions end."))] = None
+        "`subject_proofs_unconfirmed` named they told the caller are theirs. Every other one "
+        "is removed first, and the subject is signed out everywhere."))] = None
 
 
 class RetractOperation(_StatementOperation):
