@@ -624,26 +624,21 @@ async def test_a_wildcard_subtype_is_refused_before_the_request(mimo):
 
 
 async def test_each_modalitys_prompt_reaches_the_gateway(mimo):
-    """`DESCRIBE_PROMPTS` selection happens inside this client, because
-    `media_fetch` never passes a prompt.
+    """`DESCRIBE_PROMPTS` is chosen inside this client: `media_fetch` never passes a prompt.
 
-    Each leg asserts ITS OWN outcome and that the request count grew by
-    exactly one BEFORE looking at the prompt text: under `make gate`'s
-    parallel load the video leg's preprocessing can fail or time out, so
-    `describe` returns without calling the gateway and `requests[-1]` is still
-    the PRIOR leg's request. Checked this way, that reads as a video
-    preprocessing failure, not as a wrong prompt."""
-    result = await _client(mimo).describe(data=RED_PNG, media_type="image/png")
+    Each leg asserts its own request first, or a failed one would show the leg before it."""
+    client = _client(mimo, timeout_seconds=60.0)  # The clock is not the subject here.
+    result = await client.describe(data=RED_PNG, media_type="image/png")
     assert result.available, result.reason
     assert len(mimo.requests) == 1
     assert mimo.requests[-1]["messages"][-1]["content"][0]["text"] == DESCRIBE_PROMPTS["image"]
 
-    result = await _client(mimo).describe(data=RED_PNG, media_type="audio/mpeg")
+    result = await client.describe(data=RED_PNG, media_type="audio/mpeg")
     assert result.available, result.reason
     assert len(mimo.requests) == 2
     assert mimo.requests[-1]["messages"][-1]["content"][0]["text"] == DESCRIBE_PROMPTS["audio"]
 
-    result = await _client(mimo).describe(data=RED_PNG, media_type="video/mp4")
+    result = await client.describe(data=RED_PNG, media_type="video/mp4")
     assert result.available, result.reason
     assert len(mimo.requests) == 3
     assert mimo.requests[-1]["messages"][-1]["content"][0]["text"] == DESCRIBE_PROMPTS["video"]

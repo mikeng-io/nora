@@ -18,6 +18,10 @@ workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required
 | **CI** dispatch, `default` | manual, at any branch or ref | every backend test, plus browser and Ory journeys with longer timeouts | — |
 | **CI** dispatch, `named` | manual, with up to 50 failed test IDs | only the named failures, validated against hosted failures, optionally repeated | — |
 
+A shard starts its longest files first, by recorded time. The few files listed in
+`scripts/pytest_order.py` also share their tests among its workers, so a test there must pass
+without the others of its file and use no fixed Docker name or address.
+
 A pull request of text alone, Markdown that neither Nora nor a service reads, runs no
 code tests: `contracts` runs only the text checks (`TEXT_CHECKS` in
 `scripts/affected_tests.py`), and Affected runs a test only when the record shows it
@@ -86,8 +90,10 @@ of a push reports each failed test as selected or `ESCAPED`: whether the merged 
 the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
 random, can show as `ESCAPED`: check the runs before it counts against the selection.
 
-`ory`, `ory-journey`, `portal-browser` and `graph-reader-pins` run on a pull request
-only for the paths listed in `scripts/ci_plan.py`. All but the last run on every
+A component job runs on a pull request for its own folder and for what its build or tests read
+elsewhere, as `scripts/ci_plan.py` lists. That file also lists the paths no component reads, such
+as a Dockerfile or `docker-compose.yml`. The security scanners go by the kind of file, in every
+folder. A path in no list starts every job. All but the last run on every
 master push.
 
 ## Records and limits
