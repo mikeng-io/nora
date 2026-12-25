@@ -207,7 +207,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                         statements=FakeStatementRecord(), fresh_proof_seconds=fresh_seconds),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                     portal_origin=portal, issuer=issuer, apps=apps,
-                    member_units=access.member_units,
+                    in_a_unit=access.in_a_unit,
                     issuer_url=(told or {}).get("URLS_SELF_ISSUER", hydra.public_url),
                     resource_url=server,
                     fresh_proof_seconds=fresh_seconds, statements=FakeStatementRecord())

@@ -697,6 +697,7 @@ class FakeTopologySource(TopologySource):
         self.primary_unit: str | None = primary_unit
         self.down = False
         self.partial = False  # as in a process that cannot list a space's rooms
+        self.unlisted: set[str] = set()  # rooms of such a space, by id
 
     async def rooms_known(self) -> bool:
         return not self.partial
@@ -756,7 +757,7 @@ class FakeTopologySource(TopologySource):
         return await self.address_of(scope) is not None
 
     async def parent_of(self, scope: Scope) -> Scope | None:
-        if self.down:
+        if self.down or scope.id in self.unlisted:
             raise RuntimeError("fake topology is down")
         if scope.kind is ScopeKind.ROOM:
             unit = self._room_unit(scope.id)

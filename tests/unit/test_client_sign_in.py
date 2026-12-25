@@ -55,8 +55,8 @@ COMMAND_LINE = ConsentRequest(
     grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False)
 
 
-async def _in_a_unit(_person: str) -> tuple[str, ...]:
-    return ("unit",)
+async def _in_a_unit(_person: str) -> bool:
+    return True
 
 
 @pytest.mark.parametrize("change", [
@@ -283,7 +283,7 @@ async def test_a_way_on_is_given_only_to_the_issuer_the_settings_name(
     register_issuer_hand_offs(
         app, issuer=Leading(), portal_origin="https://portal.example",  # type: ignore[arg-type]
         issuer_url="https://auth.example/", audience="https://portal.example",
-        bindings=bindings, apps=(APP,), member_units=_in_a_unit, fresh_proof=FreshProof(
+        bindings=bindings, apps=(APP,), in_a_unit=_in_a_unit, fresh_proof=FreshProof(
             bindings=bindings, sessions=FakeSessionAuthority(),
             statements=FakeStatementRecord(), window=timedelta(minutes=5)))
     async with TestClient(TestServer(app)) as client:
@@ -418,7 +418,7 @@ async def test_an_app_is_told_no_name_where_nora_has_none_and_nothing_where_she_
 
     async def ask() -> HandOff:
         return await describe_consent(caller, challenge="c", bindings=bindings, apps=(APP,),
-                                      member_units=_in_a_unit, issuer=Asking())  # type: ignore[arg-type]
+                                      in_a_unit=_in_a_unit, issuer=Asking())  # type: ignore[arg-type]
 
     assert (await ask()).outcome.status is OutcomeStatus.UNAVAILABLE and told == []
     bindings.people["person_alpha"] = ManagedPerson(

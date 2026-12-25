@@ -186,7 +186,7 @@ door of hers.
 - **Who may come in follows from Nora.** She consents only for somebody who is active and has a
   current membership in any unit, as everywhere at Nora: on the unit's own list or a room's of it,
   while the settings name it. Which one does not matter, and an app keeps no list of people. Where
-  their membership cannot be read the answer is unavailable, never a yes.
+  none is found and one could not be read, the answer is unavailable, never a yes.
 - **A guest of an app is nobody to Nora.** An app may let somebody in without a sign-in. They have no
   identity, number or name from her, she is never asked about them, and the app answers for them.
 - **The installation names it**, in its settings: its id at the issuer, its name, the address of

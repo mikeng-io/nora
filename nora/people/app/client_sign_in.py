@@ -42,8 +42,8 @@ _LIFETIME_GRACE = timedelta(minutes=1)
 # The only scope an approval grants: it lets the command line renew its own token.
 GRANTED_SCOPES = frozenset({"offline_access"})
 
-#: The units a person is a member of now, by any list the installation still names.
-MemberUnits = Callable[[str], Awaitable[Sequence[str]]]
+#: Whether a person is a member of any unit now; raises when that cannot be told.
+InAUnit = Callable[[str], Awaitable[bool]]
 
 
 async def identify_client_token(
@@ -173,11 +173,11 @@ async def _own_request(caller: Caller, challenge: str, issuer: Issuer) -> HandOf
 
 async def describe_consent(
     caller: Caller, *, challenge: str, issuer: Issuer, bindings: BindingStore,
-    member_units: MemberUnits | None = None, apps: Sequence[App] = (),
+    in_a_unit: InAUnit | None = None, apps: Sequence[App] = (),
 ) -> HandOff:
     """The client sign-in waiting for this person's approval, so the page can name it; or, where
     one of `apps` asks who they are, that it was told and where the browser goes next. An app is
-    told only of somebody with a unit in `member_units`; raises when that cannot be read."""
+    told only of somebody `in_a_unit`, which raises when it cannot be told."""
     found = await _own_request(caller, challenge, issuer)
     if found.asked is None:
         return found
@@ -185,9 +185,9 @@ async def describe_consent(
         person = await bindings.person(found.asked.subject)
         if person is None:
             return HandOff(unavailable("no-identity-record"))
-        if member_units is None:
+        if in_a_unit is None:
             return HandOff(unavailable("memberships-unread"))
-        if not await member_units(person.person_id):
+        if not await in_a_unit(person.person_id):
             return HandOff(denied("no-membership"))
         return HandOff(*await issuer.accept_app(
             challenge=challenge, name=person.display_name.strip()))
