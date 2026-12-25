@@ -29,6 +29,8 @@ from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.platform.telegram.webhook import TelegramWebhook
 
 HOST, WEBHOOK_PORT = "127.0.0.1", 9113
+#: How long a start waits for Telegram to say who the bot is; until it has, an update is refused.
+IDENTITY_SECONDS = 5.0
 
 
 class TelegramInside:
@@ -48,6 +50,16 @@ class TelegramInside:
     @property
     def port(self) -> int:
         return int(self._runners[-1].addresses[0][1])
+
+    @property
+    def engine(self) -> AsyncEngine:
+        if self._engine is None:
+            raise RuntimeError("the Telegram bridge is not open")
+        return self._engine
+
+    async def identified(self) -> None:
+        if self._identifying is not None:
+            await asyncio.wait({self._identifying}, timeout=IDENTITY_SECONDS)
 
     def one_piece_of_work(self) -> AbstractAsyncContextManager[None]:
         return nullcontext() if self._engine is None else one_piece_of_work(self._engine)

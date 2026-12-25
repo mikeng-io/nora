@@ -3,6 +3,7 @@ class: design
 subject: how Telegram joins Nora through a bot account and the telegram bridge
 owns:
   - telegram bridge: the only reader of Nora's Telegram bot account, which owns its capture, queueing and the platform contract for Telegram
+  - telegram receiver: "the process that records what Telegram posts and starts Nora for it, where nothing runs between messages"
 area: platform
 links:
   - {to: docs/design/platform/README.md, rel: uses}
@@ -31,14 +32,18 @@ An installation whose Nora is [asked instead of waiting](../cognition/execution.
 keeps no process that could ask Telegram. There **Telegram calls**: it posts each update to one
 address, and that earns the one public entry point a bridge can have.
 
-- The bridge is the same one, inside Nora's own process, and so is what admits, captures and
-  sends. That process alone holds the bot's token.
+- The bridge is the same one, and so is what admits, captures and sends. It runs inside the
+  process that uses it, in two places: the **Telegram receiver** admits and records and
+  loads nothing else of Nora, because a quiet room's first message waits for its start; the main
+  process sends. These two alone hold the bot's token.
 - Each call carries a secret that was given to Telegram with the address. Without it nothing of
   the call is read, and the answer says nothing.
 - Telegram is the journal. An update is answered with success only once Nora's record of it is
   durable, or when it leaves no trace as it would at home. Anything else is an error, and Telegram
   sends the update again, for up to a day.
 - Admission is brought up to date before each update.
+- The receiver starts the main process by the same nudge as any recorded work, after the commit.
+  Without a queue to send it by, the receiver refuses to start.
 - The action API stays on the process's own loopback. What a send must remember, repeats and
   uncertain sends, is in Nora's database.
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
+import subprocess
 import sys
 import time
 from typing import Any
@@ -15,6 +16,9 @@ import sqlalchemy as sa
 
 from nora.app.startup import StartupError
 from nora.app.telegram_inside import TelegramInside
+from nora.app.telegram_receiver import TelegramReceiver
+from nora.config import load
+from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.platform.telegram.webhook import SECRET_HEADER
@@ -142,6 +146,48 @@ async def test_a_room_policy_does_not_name_leaves_nothing(called, telegram):
         sent = update(41, "@nora_test_bot hello", chat=elsewhere)
         assert await _post(inside.port, sent) == 200
         assert await states(door.deps.bridge_runtime.store) == []
+
+
+async def test_the_receiver_records_an_update_and_the_main_process_answers_it(called, telegram):
+    """Each is a process of its own on AWS: the first never answers, the second never receives."""
+    class Queue(list):
+        def send(self, *nudge: Any) -> None:
+            self.append(nudge)
+
+    text = called.config.read_text()
+    called.config.write_text(text.replace("[store]\n", "[store]\nkeep_connections = false\n"))
+    sent, inside = Queue(), TelegramInside(api_base=telegram.url, port=0)
+    receiver = TelegramReceiver(load(called.config), nudges=sent, telegram=inside)
+    try:
+        await receiver.start()
+        assert await _post(inside.port, update(41, "@nora_test_bot hello"), secret=None) == 401
+        assert sent == []
+        for _ in range(2):  # Telegram may say it twice
+            assert await _post(inside.port, update(41, "@nora_test_bot hello")) == 200
+        # Work still owed is asked for again; a nudge too many finds nothing.
+        assert set(sent) == {(WorkKind.ROOM, KEY, None)}
+        assert await states(SqlBridgeStore(inside.engine)) == [("ingest", "pending")]
+        assert _said(telegram) == []
+        assert await open_connections(called) == 0
+    finally:
+        await receiver.shutdown()
+    async with called.door(telegram=TelegramInside(api_base=telegram.url, port=0)) as door:
+        assert await door.work("room", KEY) == {"state": "done"}
+        assert _said(telegram) == [(int(ROOM), "generated reply")]
+
+
+async def test_the_receiver_refuses_to_start_where_nothing_would_answer(called):
+    with pytest.raises(StartupError, match=r"\[work_queue\] queue is unset"):
+        TelegramReceiver(load(called.config))
+
+
+def test_the_receiver_loads_no_agent_model_or_other_platform():
+    """Its start is what a quiet room's first message waits for."""
+    said = subprocess.run(
+        [sys.executable, "-c", "import sys, nora.app.telegram_receiver; print(*sys.modules)"],
+        capture_output=True, text=True, check=True).stdout.split()
+    assert "nora.app.telegram_receiver" in said
+    assert {"strands", "openai", "mcp", "discord", "nora.app.composition"} & set(said) == set()
 
 
 async def test_a_room_taken_out_of_policy_is_refused_from_the_next_update_on(called, telegram):
