@@ -12,6 +12,7 @@ import deploy
 from made_up_aws import ACCOUNT, API, PASSWORD, REGION, REGISTRY, Account, Tools
 
 ADDRESS = "postgresql://owner:made-up-password@db.test/nora?sslmode=require"
+NEWER = ADDRESS.replace("made-up", "newer")
 KEY = "bWFkZS11cC1rZXk="
 FILES = {
     "config.toml": f'# mine\n\n[providers.aws]\napi = "bedrock-converse"\nregion = "{REGION}"\n',
@@ -110,7 +111,8 @@ def test_changed_files_give_a_new_version_and_an_update(desk, make):
 def test_a_failure_shows_the_first_reason_and_the_same_command_then_replaces_the_stack(
     desk, make, capsys,
 ):
-    desk.aws.fails = [("Schema", "no such database"), ("Work", "Resource creation cancelled")]
+    desk.aws.fails = [("Schema", "no such database"), ("Work", "Resource creation cancelled"),
+                      ("Events", "Resource creation cancelled")]
     desk.aws.lines = ['{"message": "telegram receiver not started: refused"}'] * 2 + [
         '{"message": "an ordinary line"}']
     with pytest.raises(SystemExit) as stopped:
@@ -134,6 +136,9 @@ def test_an_update_that_failed_is_tried_again_and_the_stack_stays(desk, make):
     desk.aws.fails = [("Work", "she did not start")]
     with pytest.raises(SystemExit, match="Work: she did not start"):
         make("up")
+    desk.aws.fails = [("Events", "another reason"), ("Work", "Resource update cancelled")]
+    with pytest.raises(SystemExit, match="Events: another reason"):  # and not the one before
+        make("up")
     make("up")
     assert len(desk.aws.stacks) == 1
     assert _values(desk)["FilesVersion"] == f"{2:032d}"
@@ -142,15 +147,44 @@ def test_an_update_that_failed_is_tried_again_and_the_stack_stays(desk, make):
 def test_a_new_address_of_the_database_reaches_the_functions_and_the_sign_in_service(desk, make):
     make("up")
     desk.aws.changes.clear()
-    make("up", DATABASE_ADDRESS=ADDRESS.replace("made-up", "newer"))
+    make("up", DATABASE_ADDRESS=NEWER)
     assert [name for name, _ in desk.aws.changes] == [
         "put_secret_value", "update_stack", "update_service"]
 
 
-def test_people_handed_over_before_from_other_files_are_no_failure(desk, make, capsys):
+def test_an_up_that_ended_before_the_sign_in_service_started_anew_is_made_good(
+    desk, make, monkeypatch,
+):
+    make("up")
+    with monkeypatch.context() as broken, pytest.raises(SystemExit, match="Stopped here"):
+        broken.setattr(desk.aws, "update_service", _interrupt)
+        make("up", DATABASE_ADDRESS=NEWER)
+    desk.aws.changes.clear()
+    make("up", DATABASE_ADDRESS="")
+    assert [name for name, _ in desk.aws.changes] == ["update_service"]
+
+
+def _interrupt(**_):
+    raise KeyboardInterrupt
+
+
+def test_a_sign_in_service_that_fell_back_to_the_old_address_is_not_called_up(desk, make, capsys):
+    make("up")
+    capsys.readouterr()
+    desk.aws.falls_back = True
+    with pytest.raises(SystemExit, match="did not start with the database's new address"):
+        make("up", DATABASE_ADDRESS=NEWER)
+    assert "Nora is up" not in capsys.readouterr().out
+    make("up", DATABASE_ADDRESS=NEWER)
+    assert "Nora is up" in capsys.readouterr().out
+
+
+def test_a_handover_from_other_files_is_no_failure_and_is_not_called_finished(desk, make, capsys):
     desk.tools.answer({"handoff.py apply": (2, "refused: different-import")})
     make("up")
-    assert "Nora is up." in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "whether that one finished is not known" in said and "Nora is up." in said
+    assert "People: handed over" not in said
     desk.tools.answer({"handoff.py apply": (3, "unavailable: target-check")})
     with pytest.raises(SystemExit, match="unavailable: target-check"):
         make("up")
@@ -263,6 +297,9 @@ def test_a_down_that_failed_goes_on_with_the_same_command(desk, make):
     with pytest.raises(SystemExit, match="GatewayLink: still in use"):
         make("down")
     assert desk.aws.buckets
+    desk.aws.stays = "DELETE_FAILED"
+    with pytest.raises(SystemExit, match="GatewayLink: still in use"):  # said again
+        make("down")
     with pytest.raises(SystemExit, match="make aws-down"):
         make("up")
     desk.aws.stacks[-1]["StackStatus"] = "DELETE_COMPLETE"  # and then somebody stopped the command
@@ -289,6 +326,69 @@ def test_a_test_beside_what_a_live_stack_left_deletes_only_its_own(desk, make):
     assert list(desk.aws.buckets) == [bucket]
     assert set(desk.aws.secrets) == {"nora-files"}
     assert {tags["nora-mode"] for tags in desk.aws.logs.values()} == {"live"}
+
+
+@pytest.mark.parametrize("before", ["failed", "taken down"])
+def test_what_a_test_made_first_is_kept_once_a_live_stack_uses_it(desk, make, before):
+    if before == "failed":
+        desk.aws.fails = [("Schema", "no such database")]
+        with pytest.raises(SystemExit):
+            make("up", MODE="test")
+    else:
+        make("up", MODE="test")
+        desk.aws.stacks[-1]["StackStatus"] = "DELETE_COMPLETE"  # and then the command was stopped
+    make("up", MODE="live")
+    [*_, bucket] = desk.aws.buckets
+    desk.aws.stacks[-1]["StackStatus"] = "DELETE_COMPLETE"  # somebody deleted it in the console
+    make("down")
+    assert set(desk.aws.secrets) == {"nora-files"} and set(desk.aws.registries) == {"nora"}
+    assert bucket in desk.aws.buckets
+    assert len([name for name in desk.aws.logs if name.endswith("MADEUP2")]) == 2
+
+
+def test_a_live_stack_whose_secret_still_counts_as_a_tests_takes_it_over_when_it_goes(desk, make):
+    make("up")
+    for thing in (desk.aws.secrets["nora-files"], desk.aws.registries["nora"]):
+        thing["tags"]["nora-mode"] = "test"
+    make("down")
+    assert desk.aws.secrets and desk.aws.registries
+
+
+def test_a_name_that_another_stack_has_in_other_letters_is_refused(desk, make):
+    make("up")
+    desk.aws.changes.clear()
+    with pytest.raises(SystemExit, match="taken by another stack, Nora"):
+        make("up", STACK="nora")
+    assert desk.aws.changes == []
+
+
+@pytest.mark.parametrize(("status", "commands", "says"), [
+    ("CREATE_COMPLETE", ("up", "down"), "not one of Nora's"),
+    ("REVIEW_IN_PROGRESS", ("up", "down"), "Delete it in the CloudFormation console"),
+    ("UPDATE_ROLLBACK_FAILED", ("up",), "Continue update rollback")])
+def test_a_stack_it_can_do_nothing_with_is_left_as_it_is_and_the_way_out_is_said(
+    desk, make, status, commands, says,
+):
+    make("up")
+    [stack] = desk.aws.stacks
+    stack["StackStatus"] = status
+    if status == "CREATE_COMPLETE":  # somebody else's, that happens to have the name
+        stack["Parameters"] = [{"ParameterKey": "Size", "ParameterValue": "1"}]
+    desk.aws.changes.clear()
+    for command in commands:
+        with pytest.raises(SystemExit, match=says) as stopped:
+            make(command)
+        assert str(stopped.value).strip().count("\n") == 0
+    assert desk.aws.changes == []
+
+
+def test_no_name_that_aws_makes_is_too_long_with_the_longest_name_of_a_stack(desk, make):
+    longest = max(len(name) for name, made in json.loads(desk.template)["Resources"].items()
+                  if made["Type"] in ("AWS::IAM::Role", "AWS::Lambda::Function"))
+    make("status", STACK="N" * 18)
+    assert 18 + 1 + longest + 1 + 13 <= 64  # AWS ends a name with up to 13 of its own letters
+    with pytest.raises(SystemExit, match="at most 18"):
+        make("status", STACK="N" * 19)
 
 
 def test_something_of_another_name_is_left_alone(desk, make):
@@ -351,3 +451,6 @@ def test_the_name_of_the_image_covers_all_that_the_three_builds_copy():
     assert {"Dockerfile", "deploy/aws/start.py", "nora", "uv.lock", "portal", "app/src",
             "deploy/portal/Dockerfile.dockerignore"} <= copied
     assert all((deploy.ROOT / name).exists() for name in copied)
+    # git does not name these, so they must not reach the image either.
+    left_out = (deploy.ROOT / "deploy/portal/Dockerfile.dockerignore").read_text().splitlines()
+    assert "portal/.env*" in left_out[left_out.index("!portal/"):]

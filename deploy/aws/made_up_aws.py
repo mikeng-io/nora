@@ -5,7 +5,7 @@ import base64
 import json
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,6 +29,13 @@ class Refused(Exception):
         self.code, self.says = code, says
 
 
+def _pages(all_: list, token: str | None, says: str, name: str) -> dict:
+    """What AWS answers of a long list: a part, and a token for the next."""
+    start = int(token or 0)
+    more = {says: str(start + 2)} if start + 2 < len(all_) else {}
+    return {name: all_[start:start + 2], **more}
+
+
 def _tags(given: list[dict]) -> dict[str, str]:
     return {tag["Key"]: tag["Value"] for tag in given}
 
@@ -49,6 +56,9 @@ class Account:
         self.buckets: dict[str, dict] = {}
         self.logs: dict[str, dict] = {}
         self.schedules: dict[str, str] = {}  # with the role of each
+        self.hours = 0  # that have gone by: every change takes one
+        self.tasks: list[datetime] = []  # when each running task of the sign-in service was made
+        self.falls_back = False  # the next new task does not start, and AWS keeps the old one
         self.fails: list[tuple[str, str]] = []  # what goes wrong in the next stack, and why
         self.lines: list[str] = []  # what the functions wrote into their log
         self.stays = ""  # the state the next deletion of a stack ends in, when it fails
@@ -65,6 +75,7 @@ class Account:
             ask = given.pop(model.name)
             name = re.sub(r"(?<!^)(?=[A-Z])", "_", model.name).lower()
             if not re.match("get|list|describe", name):
+                self.hours += 1
                 self.changes.append((name, ask))
             try:
                 said = getattr(self, name)(**ask) or {}
@@ -81,6 +92,9 @@ class Account:
 
     def changed(self, name: str) -> list[dict]:
         return [ask for each, ask in self.changes if each == name]
+
+    def now(self) -> datetime:
+        return NOW + timedelta(hours=self.hours)
 
     # --- Who, and the stack.
 
@@ -110,7 +124,7 @@ class Account:
         assert {name for name, each in asked.items() if "Default" not in each} <= set(values)
         assert values.get("Mode", "live") in asked["Mode"]["AllowedValues"]
 
-    def create_stack(self, StackName, TemplateBody, Parameters, Tags, ClientRequestToken,
+    def create_stack(self, StackName, TemplateBody, Parameters, Tags,
                      Capabilities):
         self._check(TemplateBody, Parameters)
         try:
@@ -124,6 +138,7 @@ class Account:
                  "StackId": f"arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{StackName}/{number}",
                  "Parameters": Parameters, "_template": TemplateBody, "_events": []}
         self.stacks.append(stack)
+        stack["_written"], self.tasks = self.now(), [self.now() + timedelta(minutes=1)]
         ends = f"MADEUP{number}"
         stack["_parts"] = {logical: (
             f"{StackName}-{logical}-{ends}" if kind != "AWS::S3::Bucket"
@@ -132,15 +147,16 @@ class Account:
                 "ClusterEB0386A7": "AWS::ECS::Cluster",
                 "SignInService4756C22B": "AWS::ECS::Service"}.items()}
         tags = _tags(Tags) | {"aws:cloudformation:stack-name": StackName}
+        self._event(stack, StackName, "CREATE_IN_PROGRESS")
         for logical, (name, kind) in stack["_parts"].items():
             if kind == "AWS::Logs::LogGroup":
                 self.logs[name] = {**tags}
             elif kind == "AWS::S3::Bucket" and not self.fails:
                 self.buckets[name] = {"tags": {**tags}, "files": ["a", "b"]}
-            self._event(stack, logical, "CREATE_COMPLETE", ClientRequestToken)
-        return self._end(stack, "CREATE", "ROLLBACK_COMPLETE", ClientRequestToken)
+            self._event(stack, logical, "CREATE_COMPLETE")
+        return self._end(stack, "CREATE", "ROLLBACK_COMPLETE")
 
-    def update_stack(self, StackName, TemplateBody, Parameters, Tags, ClientRequestToken,
+    def update_stack(self, StackName, TemplateBody, Parameters, Tags,
                      Capabilities):
         self._check(TemplateBody, Parameters)
         stack = self._stack(StackName)
@@ -150,21 +166,27 @@ class Account:
                 stack["_template"], stack["Parameters"], stack["Tags"]):
             self.changes.pop()
             raise Refused("ValidationError", "No updates are to be performed.")
+        self._event(stack, StackName, "UPDATE_IN_PROGRESS")
         if not self.fails:
+            if Parameters[0] != stack["Parameters"][0]:  # the address: its secret changes, no task
+                stack["_written"] = self.now()
             stack |= {"_template": TemplateBody, "Parameters": Parameters, "Tags": Tags}
-        return self._end(stack, "UPDATE", "UPDATE_ROLLBACK_COMPLETE", ClientRequestToken)
+        return self._end(stack, "UPDATE", "UPDATE_ROLLBACK_COMPLETE")
 
-    def _event(self, stack: dict, logical: str, status: str, token: str, reason: str = "") -> None:
-        physical, kind = stack["_parts"].get(logical, ("", "AWS::Lambda::Function"))
+    def _event(self, stack: dict, logical: str, status: str, reason: str = "") -> None:
+        physical, kind = stack.get("_parts", {}).get(logical, ("", "AWS::Lambda::Function"))
+        if logical == stack["StackName"]:
+            physical, kind = stack["StackId"], "AWS::CloudFormation::Stack"
         stack["_events"].insert(0, {
-            "StackId": stack["StackId"], "EventId": str(len(stack["_events"])), "Timestamp": NOW,
+            "StackId": stack["StackId"], "EventId": str(len(stack["_events"])),
+            "Timestamp": self.now(),
             "StackName": stack["StackName"], "LogicalResourceId": logical, "ResourceType": kind,
             "PhysicalResourceId": physical, "ResourceStatus": status,
-            "ClientRequestToken": token, **({"ResourceStatusReason": reason} if reason else {})})
+            **({"ResourceStatusReason": reason} if reason else {})})
 
-    def _end(self, stack: dict, did: str, undone: str, token: str) -> dict:
+    def _end(self, stack: dict, did: str, undone: str) -> dict:
         for logical, reason in self.fails:
-            self._event(stack, logical, f"{did}_FAILED", token, reason)
+            self._event(stack, logical, f"{did}_FAILED", reason)
         stack["StackStatus"] = undone if self.fails else f"{did}_COMPLETE"
         self.fails = []
         door = "https://made-up.lambda-url.on.aws/"
@@ -176,20 +198,22 @@ class Account:
             "TelegramAddress": "https://events.lambda-url.on.aws/telegram"}.items()]
         return {"StackId": stack["StackId"]}
 
-    def list_stack_resources(self, StackName):
-        return {"StackResourceSummaries": [
+    def list_stack_resources(self, StackName, NextToken=None):
+        return _pages([
             {"LogicalResourceId": logical, "PhysicalResourceId": name, "ResourceType": kind,
              "LastUpdatedTimestamp": NOW, "ResourceStatus": "CREATE_COMPLETE"}
-            for logical, (name, kind) in self._stack(StackName)["_parts"].items()]}
+            for logical, (name, kind) in self._stack(StackName)["_parts"].items()],
+            NextToken, "NextToken", "StackResourceSummaries")
 
-    def describe_stack_events(self, StackName):
-        return {"StackEvents": self._stack(StackName)["_events"]}
+    def describe_stack_events(self, StackName, NextToken=None):
+        return _pages(self._stack(StackName)["_events"], NextToken, "NextToken", "StackEvents")
 
-    def delete_stack(self, StackName, ClientRequestToken):
+    def delete_stack(self, StackName):
         stack = self._stack(StackName)
+        self._event(stack, stack["StackName"], "DELETE_IN_PROGRESS")
         stack["StackStatus"], self.stays = self.stays or "DELETE_COMPLETE", ""
         if stack["StackStatus"] == "DELETE_FAILED":
-            self._event(stack, "GatewayLink", "DELETE_FAILED", ClientRequestToken, "still in use")
+            self._event(stack, "GatewayLink", "DELETE_FAILED", "still in use")
 
     # --- Its secrets: the stack's own holds the database's address, `up`'s the four files.
 
@@ -216,11 +240,16 @@ class Account:
                     and stack["StackStatus"] != "DELETE_COMPLETE"):
                 [address] = [each["ParameterValue"] for each in stack["Parameters"]
                              if each["ParameterKey"] == "DatabaseAddress"]
-                return {"SecretString": address}
+                return {"SecretString": address, "CreatedDate": stack["_written"]}
         return {"SecretString": self._secret(SecretId)["versions"][-1], **self._told(SecretId)}
 
     def describe_secret(self, SecretId):
         return {"Name": SecretId, "Tags": _listed(self._secret(SecretId)["tags"])}
+
+    def tag_resource(self, Tags=None, SecretId=None, resourceArn=None, tags=None):
+        thing = self.secrets[SecretId] if SecretId else (
+            self.registries[resourceArn.rpartition("/")[2]])
+        thing["tags"] |= _tags(Tags or tags)
 
     def delete_secret(self, SecretId, ForceDeleteWithoutRecovery):
         assert ForceDeleteWithoutRecovery
@@ -271,8 +300,9 @@ class Account:
 
     # --- Buckets, logs, schedules and the sign-in service.
 
-    def list_buckets(self, Prefix, BucketRegion):
-        return {"Buckets": [{"Name": name} for name in self.buckets if name.startswith(Prefix)]}
+    def list_buckets(self, Prefix, BucketRegion, ContinuationToken=None):
+        return _pages([{"Name": name} for name in self.buckets if name.startswith(Prefix)],
+                      ContinuationToken, "ContinuationToken", "Buckets")
 
     def get_bucket_tagging(self, Bucket):
         if not self.buckets[Bucket]["tags"]:
@@ -292,22 +322,26 @@ class Account:
             raise Refused("BucketNotEmpty")
         del self.buckets[Bucket]
 
-    def describe_log_groups(self, logGroupNamePrefix):
-        return {"logGroups": [
+    def describe_log_groups(self, logGroupNamePrefix, nextToken=None):
+        return _pages([
             {"logGroupName": name,
              "logGroupArn": f"arn:aws:logs:{REGION}:{ACCOUNT}:log-group:{name}"}
-            for name in self.logs if name.startswith(logGroupNamePrefix)]}
+            for name in self.logs if name.startswith(logGroupNamePrefix)],
+            nextToken, "nextToken", "logGroups")
 
     def filter_log_events(self, logGroupName, startTime, filterPattern):
-        assert startTime == int(NOW.timestamp() * 1000)
+        [began, *_] = [event["Timestamp"] for event in self.stacks[-1]["_events"]
+                       if event["ResourceStatus"].endswith("IN_PROGRESS")]
+        assert startTime == int(began.timestamp() * 1000)
         return {"events": [{"message": line} for line in self.lines
                            if "FunctionLog" in logGroupName and filterPattern.strip('"') in line]}
 
     def delete_log_group(self, logGroupName):
         del self.logs[logGroupName]
 
-    def list_schedules(self, GroupName):
-        return {"Schedules": [{"Name": name} for name in self.schedules]}
+    def list_schedules(self, GroupName, NextToken=None):
+        return _pages([{"Name": name} for name in self.schedules], NextToken, "NextToken",
+                      "Schedules")
 
     def get_schedule(self, Name):
         return {"Name": Name, "Target": {"Arn": "arn:aws:scheduler:::aws-sdk:sqs:sendMessage",
@@ -318,6 +352,15 @@ class Account:
 
     def update_service(self, cluster, service, forceNewDeployment):
         assert forceNewDeployment
+        if not self.falls_back:
+            self.tasks = [self.now()]
+        self.falls_back = False
+
+    def list_tasks(self, cluster, serviceName):
+        return {"taskArns": [str(number) for number, _ in enumerate(self.tasks)]}
+
+    def describe_tasks(self, cluster, tasks):
+        return {"tasks": [{"taskArn": each, "createdAt": self.tasks[int(each)]} for each in tasks]}
 
     def describe_services(self, cluster, services):
         return {"services": [{"serviceName": services[0], "status": "ACTIVE", "runningCount": 1,

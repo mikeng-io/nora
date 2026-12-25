@@ -199,12 +199,13 @@ It asks for the database's address and does not show it. Where nobody can type, 
 6. prints the address of the web app and what is left for you: steps 3 and 4.
 
 **Type the same command again** after a change of the code, the files or the database's address, and after a
-failure. It does only what is missing or changed. It needs the address again only when that has changed.
+failure. It does only what is missing or changed. It needs the address again only when that has changed,
+or when the first try failed.
 
 | you may add | |
 |---|---|
 | `MODE=test` | for a trial: the sign-in service runs on [Fargate Spot](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html), and `make aws-down` leaves nothing |
-| `STACK=NoraTest` | another name, for a second installation beside the first, with a PostgreSQL server of its own |
+| `STACK=NoraTest` | another name of at most 18 letters, digits and hyphens, for a second installation beside the first, with a PostgreSQL server of its own |
 | `NORA_IMAGE=…` `PORTAL_IMAGE=…` | ready images for ARM of Nora and of her web app, in place of building them here, which is slow |
 
 **Two modes.** Without a word it is `live`. In `test` everything is the same but the machine under the sign-in
@@ -218,6 +219,8 @@ Correct it and type the same command again: a stack whose first try failed is de
 - The usual reason for a failure at `Schema` is a wrong address of the database.
 - The sign-in service makes a database and a role for each of its two parts, fills them, and starts. If it cannot,
   the reason is in the log group whose name starts with `Nora-SignInLog`.
+- When something stops working after a good `up`, what keeps a function from starting is in the log group whose
+  name starts with `Nora-FunctionLog`.
 - Behind the web app's address, `/live` answers when the web API runs, and `/ready` once the database and
   the sign-in service answer too. When she cannot start, the page still opens, and both answer with
   `Runtime.ExitError`.
@@ -236,8 +239,9 @@ aws lambda put-function-concurrency --reserved-concurrent-executions 10 --functi
 ```
 
 **3. The web app.** Open the address that `make aws-up` printed in a browser. After a quiet time the page
-is there in one to two seconds. What Nora answers follows an estimated 3 seconds later, because she is
-started for the first call of her API. Until she answers, the page that asks who somebody is and the
+is there in one to two seconds. What Nora answers follows later, because she is
+started for the first call of her API: on a real stack the ways to sign in were there after 6.7 seconds, and after
+1.0 second when she was awake. Until she answers, the page that asks who somebody is and the
 sign-in page say that she may be waking up. A page that is loaded again, or used by several people at
 once, can reach another copy, which has that wait once more.
 
@@ -261,8 +265,9 @@ Neon writes after the database's name. `read -rs DATABASE_URL && export DATABASE
 shell's history.
 
 Whoever has just signed in can add a passkey for this address. Somebody who manages something, the first
-admin too, needs a [code](../../docs/operations/ory.md#passkeys-at-the-host) for their first one. **Not tried
-on a real stack yet:** make it in the same way.
+admin too, needs a [code](../../docs/operations/ory.md#passkeys-at-the-host) for their first one. Make it
+in the same way. On a real stack the first admin, `show` and `code` worked; typing the code into the web app was
+not tried.
 
 ```bash
 uv run nora --config FOLDER/config.toml passkeys code "Ash" --by "Ash" --region REGION \
@@ -400,6 +405,7 @@ It goes by the mode the stack was made in, whatever you type now.
 
 - **In `test`** it deletes the stack and all that AWS keeps without it: her files and their bucket, the images,
   the secret with the four files, at once and for good, and the logs. `make aws-status` then finds nothing.
+  What a `live` stack of the same name has used stays, and is named.
 - **In `live`** it deletes the stack alone, and prints the name of each thing that stays and still costs what it
   did: her files, the secret with the key that opens them, the images, and the logs, which empty themselves
   after 30 days. **To delete these too, for good, say so by the stack's name:** add `DELETE_DATA=Nora`. Look at

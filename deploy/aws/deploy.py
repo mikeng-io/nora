@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -104,9 +103,9 @@ class Installation:
     ) -> None:
         self.given, self.address, self.template = given, address, template
         self.name = given.get("STACK") or "Nora"
-        # AWS cuts a longer name short where it names a bucket after it.
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,29}", self.name):
-            raise Stopped("STACK is at most 30 letters, digits and hyphens, a letter first.")
+        # With a longer one AWS cuts the names it makes short, and what belongs to it is not found.
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,17}", self.name):
+            raise Stopped("STACK is at most 18 letters, digits and hyphens, a letter first.")
         if given.get("MODE", "") not in ("", "live", "test"):
             raise Stopped("MODE is live or test.")
         if not session.region_name:
@@ -126,11 +125,18 @@ class Installation:
 
     def stack(self) -> dict | None:
         try:
-            return self.stacks.describe_stacks(StackName=self.name)["Stacks"][0]
+            found = self.stacks.describe_stacks(StackName=self.name)["Stacks"][0]
         except ClientError as exc:
             if "does not exist" in str(exc):
                 return None
             raise
+        if found["StackStatus"] == "REVIEW_IN_PROGRESS":
+            raise Stopped("This stack was begun by hand and never made. Delete it in the "
+                          "CloudFormation console, then type the same command again.")
+        if "NoraFiles" not in values_of(found):
+            raise Stopped("The stack of this name is not one of Nora's. Say another name, "
+                          "STACK=NoraTest, for example.")
+        return found
 
     def part(self, starts: str, kind: str) -> str:
         """AWS's own name for the one part of the stack that is meant."""
@@ -147,6 +153,11 @@ class Installation:
         except self.aws["secretsmanager"].exceptions.ResourceNotFoundException:
             return None
 
+    def held_address(self) -> dict:
+        """The database's address as the stack has it, and when that was written."""
+        return self.aws["secretsmanager"].get_secret_value(SecretId=self.part(
+            "DatabaseAddressSecret", "AWS::SecretsManager::Secret"))
+
     def has_image(self, tag: str) -> bool:
         ecr = self.aws["ecr"]
         try:
@@ -161,9 +172,24 @@ class Installation:
         and no tag of another stack. Without a tag that says test it counts as live."""
         for what, name, tags, delete in (
                 *self.kept_buckets(), *self.kept_secret(), *self.kept_images(), *self.kept_logs()):
-            made_for = tags.get(STACK_TAG) or tags.get("aws:cloudformation:stack-name")
-            if made_for in (None, self.name):
+            if self.is_mine(tags):
                 yield Left(what, name, tags.get(MODE_TAG, "live"), delete)
+
+    def is_mine(self, tags: Mapping[str, str]) -> bool:
+        return made_for(tags) in ("", self.name)
+
+    def claim(self) -> None:
+        """Take over for live what `up` once made for a test: `down` deletes unasked what is
+        tagged test. Never the other way. What the stack itself makes has the stack's own tags."""
+        live = listed({MODE_TAG: "live"})
+        for _, _, tags, _ in self.kept_secret():
+            if self.is_mine(tags) and tags.get(MODE_TAG) == "test":
+                self.aws["secretsmanager"].tag_resource(SecretId=self.secret, Tags=live)
+        for _, _, tags, _ in self.kept_images():
+            if self.is_mine(tags) and tags.get(MODE_TAG) == "test":
+                [found] = self.aws["ecr"].describe_repositories(
+                    repositoryNames=[self.repository])["repositories"]
+                self.aws["ecr"].tag_resource(resourceArn=found["repositoryArn"], tags=live)
 
     def kept_buckets(self) -> Iterator[Found]:
         starts = f"{self.name.lower()}-files"
@@ -217,14 +243,21 @@ class Installation:
 
     def up(self) -> None:
         self.where()
-        files = self.files()
         stack = self.stack()
+        for what, name, tags, _ in (*self.kept_secret(), *self.kept_images()):
+            if not self.is_mine(tags):  # names in small letters: Nora's and nora's are the same
+                raise Stopped(f"The name {name} is taken by another stack, {made_for(tags)}, "
+                              f"for {what}. Say another STACK.")
+        files = self.files()
         status = stack["StackStatus"] if stack else ""
         made_as = mode_of(stack) if stack else ""
         if status.endswith("IN_PROGRESS") or status.startswith("DELETE"):
             raise Stopped(
                 f"AWS says {status} of this stack. When it is being changed, wait and look with "
                 "`make aws-status`. When its deletion failed, end that with `make aws-down`.")
+        if status == "UPDATE_ROLLBACK_FAILED":
+            raise Stopped("AWS could not undo an update. In the CloudFormation console choose "
+                          "`Continue update rollback`, then type the same command again.")
         first = not stack or status in FAILED_FIRST
         mode = self.given.get("MODE") or made_as or "live"
         if not first and mode != made_as:
@@ -245,6 +278,8 @@ class Installation:
 
         say(f"Mode: {mode}. The checks are done; from here on AWS is changed.")
         tags = {STACK_TAG: self.name, MODE_TAG: mode}
+        if mode == "live":
+            self.claim()
         image = f"{self.registry(tags)}:{tag}"
         if ready:
             say(f"Image: {tag} is there already.")
@@ -257,17 +292,38 @@ class Installation:
         self.deploy(template, first, tags, {
             "DatabaseAddress": self.address, "ImageUri": image, "NoraFiles": arn,
             "FilesVersion": version, "Mode": mode})
-        if moved:
-            say("Sign-in service: starting anew, because the database's address changed.")
-            cluster, service = (self.part("Cluster", "AWS::ECS::Cluster"),
-                                self.part("SignIn", "AWS::ECS::Service"))
-            self.aws["ecs"].update_service(
-                cluster=cluster, service=service, forceNewDeployment=True)
-            self.aws["ecs"].get_waiter("services_stable").wait(cluster=cluster, services=[service])
+        self.start_sign_in_anew()
         outputs = outputs_of(self.stack() or {})
         sign_in = tomllib.loads(outputs["SignInToml"])["identity"]["managed"]
         self.hand_over("apply", sign_in)
         self.tell(outputs, sign_in)
+
+    def start_sign_in_anew(self) -> None:
+        """When it runs from before the database's address was last written, which it reads only as
+        it starts. Asked of AWS each time, because an earlier `up` may have ended before this."""
+        ecs, cluster, service = self.aws["ecs"], self.part("Cluster", "AWS::ECS::Cluster"), (
+            self.part("SignIn", "AWS::ECS::Service"))
+        written = self.held_address()["CreatedDate"]
+
+        def running() -> list[bool]:
+            """For each of its tasks, whether it started with this address."""
+            tasks = ecs.list_tasks(cluster=cluster, serviceName=service)["taskArns"]
+            return [task["createdAt"] > written for task in ecs.describe_tasks(
+                cluster=cluster, tasks=tasks)["tasks"]] if tasks else []
+
+        if all(running()):
+            return
+        say("Sign-in service: starting anew, because the database's address changed.")
+        ecs.update_service(cluster=cluster, service=service, forceNewDeployment=True)
+        with suppress(WaiterError):
+            ecs.get_waiter("services_stable").wait(cluster=cluster, services=[service])
+        # It is stable, too, when AWS gave up on the new one and went back to the old.
+        now = running()
+        if not now or not all(now):
+            log = self.part("SignInLog", "AWS::Logs::LogGroup")
+            raise Stopped("The sign-in service did not start with the database's new address. Why "
+                          f"is in the log group {log} in CloudWatch. Then type the same command "
+                          "again.")
 
     def files(self) -> str:
         """The four files as the secret holds them, once they are what AWS and she can take."""
@@ -311,8 +367,7 @@ class Installation:
     def find_address(self, template: dict, first: bool) -> bool:
         """The database's address: the one given, else the stack's own, else asked for. Whether it
         is another than the stack has."""
-        before = "" if first else self.aws["secretsmanager"].get_secret_value(SecretId=self.part(
-            "DatabaseAddressSecret", "AWS::SecretsManager::Secret"))["SecretString"]
+        before = "" if first else self.held_address()["SecretString"]
         self.address = self.address or before
         if not self.address:
             if not sys.stdin.isatty():
@@ -406,12 +461,11 @@ class Installation:
     def deploy(
         self, template: str, first: bool, tags: dict[str, str], values: dict[str, str],
     ) -> None:
-        token = uuid.uuid4().hex
         change = self.stacks.create_stack if first else self.stacks.update_stack
         try:
             stack = change(
                 StackName=self.name, TemplateBody=template, Capabilities=["CAPABILITY_IAM"],
-                ClientRequestToken=token, Tags=listed(tags), Parameters=[
+                Tags=listed(tags), Parameters=[
                     {"ParameterKey": name, "ParameterValue": value}
                     for name, value in values.items()])["StackId"]
         except ClientError as exc:
@@ -421,33 +475,40 @@ class Installation:
             return
         say(f"Stack: AWS is {'making' if first else 'updating'} it. This takes many minutes. "
             f"To watch: https://{self.region}.console.aws.amazon.com/cloudformation")
-        self.wait("stack_create_complete" if first else "stack_update_complete", stack, token)
+        self.wait("stack_create_complete" if first else "stack_update_complete", stack)
         say("Stack: done.")
 
-    def wait(self, until: str, stack: str, token: str) -> None:
+    def wait(self, until: str, stack: str) -> None:
         try:
             # Up to three hours: to undo or delete the network's link alone takes many minutes.
             self.stacks.get_waiter(until).wait(StackName=stack, WaiterConfig={"MaxAttempts": 360})
         except WaiterError:
-            raise Stopped(self.why(stack, token)) from None
+            raise Stopped(self.why(stack)) from None
 
-    def why(self, stack: str, token: str) -> str:
+    def why(self, stack: str) -> str:
         """The first thing that went wrong, what her functions said then, and where the logs are."""
-        events = [event for page in self.stacks.get_paginator("describe_stack_events").paginate(
-            StackName=stack) for event in page["StackEvents"]
-            if event.get("ClientRequestToken") == token]
+        status = self.stacks.describe_stacks(StackName=stack)["Stacks"][0]["StackStatus"]
+        if status.endswith("IN_PROGRESS"):
+            return "AWS has not finished. `make aws-status` says how far it is."
+        last = []  # what AWS did last, newest first, back to where the stack itself began it
+        for page in self.stacks.get_paginator("describe_stack_events").paginate(StackName=stack):
+            last += page["StackEvents"]
+            began = [number for number, event in enumerate(last)
+                     if event.get("PhysicalResourceId") == stack and event["ResourceStatus"] in (
+                         "CREATE_IN_PROGRESS", "UPDATE_IN_PROGRESS", "DELETE_IN_PROGRESS")]
+            if began:
+                last = last[:began[0] + 1]
+                break
         failed = [
             f"{event['LogicalResourceId']}: {event.get('ResourceStatusReason', 'no reason given')}"
-            for event in events if event["ResourceStatus"].endswith("FAILED")
+            for event in last if event["ResourceStatus"].endswith("FAILED")
             # What AWS stopped only because something else had failed.
             and "cancelled" not in event.get("ResourceStatusReason", "").lower()]
-        if not failed:
-            return "AWS has not finished. `make aws-status` says how far it is."
-        began = int(min(event["Timestamp"] for event in events).timestamp() * 1000)
+        since = int(last[-1]["Timestamp"].timestamp() * 1000)
         logs = [name for _, name, _, _ in self.kept_logs()]
-        said = [line for name in logs if "-FunctionLog" in name for line in self.said(name, began)]
+        said = [line for name in logs if "-FunctionLog" in name for line in self.said(name, since)]
         return "\n".join([
-            f"AWS could not finish. The first thing that failed:\n  {failed[-1]}",  # newest first
+            f"AWS could not finish. The first thing that failed:\n  {(failed or [status])[-1]}",
             *(["What Nora's functions said:"] if said else []), *(f"  {line}" for line in said),
             *(["More is in these log groups in CloudWatch:"] if logs else []),
             *(f"  {name}" for name in logs), "Then run the same command again."])
@@ -495,8 +556,10 @@ class Installation:
         ran = self.in_her_environment(
             "scripts/managed_identity_handoff.py", *given, may_fail=True, **env)
         if ran.returncode and "different-import" in ran.stdout:
-            say("People: handed over before, from other files. What changed in identity.toml or "
-                "policy.toml since then does not change who they are or what they may do.")
+            say("People: these files were not handed over. The database has a handover from other "
+                "ones, and whether that one finished is not known here. When she knows the people, "
+                "there is nothing to do. When she does not, put back identity.toml and policy.toml "
+                "as they were the first time and type the same command again.")
         elif ran.returncode:
             raise Stopped(f"{ran.stdout}The people in identity.toml and policy.toml could not be "
                           "handed over. docs/engineering/managed-identity-handoff.md says more.")
@@ -530,6 +593,8 @@ Left for you, once; deploy/aws/README.md says how:
             status = stack["StackStatus"]
             if status.endswith("IN_PROGRESS") and status != "DELETE_IN_PROGRESS":
                 raise Stopped(f"AWS says {status}. Wait until it has finished, then try again.")
+            if mode_of(stack) == "live":
+                self.claim()
             say(f"Stack: deleting it. It was made as {mode_of(stack)}. This takes many minutes.")
             self.delete(stack)
         else:
@@ -552,9 +617,8 @@ Left for you, once; deploy/aws/README.md says how:
             "are still in it.")
 
     def delete(self, stack: dict) -> None:
-        token = uuid.uuid4().hex
-        self.stacks.delete_stack(StackName=stack["StackId"], ClientRequestToken=token)
-        self.wait("stack_delete_complete", stack["StackId"], token)
+        self.stacks.delete_stack(StackName=stack["StackId"])
+        self.wait("stack_delete_complete", stack["StackId"])
 
     def delete_schedules(self) -> None:
         """What she set herself for later. Each names the stack's queue and role, which are gone,
@@ -593,6 +657,11 @@ def listed(tags: Mapping[str, str]) -> list[dict[str, str]]:
 
 def plain(tags: list[dict[str, str]]) -> dict[str, str]:
     return {tag["Key"]: tag["Value"] for tag in tags}
+
+
+def made_for(tags: Mapping[str, str]) -> str:
+    """The stack that a thing belongs to, or nothing when no tag says."""
+    return tags.get(STACK_TAG) or tags.get("aws:cloudformation:stack-name", "")
 
 
 def key_of(secret_toml: str) -> str:
