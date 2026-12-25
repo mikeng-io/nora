@@ -27,7 +27,7 @@ from nora.domain.api import (
     ServiceRegistration,
     recognise_services,
 )
-from nora.domain.authentication import App
+from nora.domain.authentication import App, DiscordApplication
 from nora.infra.push_keys import load_private_key
 
 _THIS_MACHINE = frozenset({"127.0.0.1", "localhost"})
@@ -91,6 +91,32 @@ class PublicDoorConfig(BaseModel):
         return self
 
 
+_FIELD = 2**255 - 19
+_ORDER_8 = 0x05fc536d880238b13933c6d305acdfd5f098eff289f4c345b027b2c28f95e826
+#: The Ed25519 points of small order by their y, however it is written: a signature under one of
+#: them can be made without any private key.
+_SMALL_ORDER = frozenset({
+    0, 1, _FIELD - 1, _FIELD, _FIELD + 1, _ORDER_8, _FIELD - _ORDER_8})
+
+
+class AppDiscordConfig(BaseModel):
+    """`[api.apps.<id>.discord]`: the Discord application that shows the app as an Activity, and
+    its public key, both as Discord's developer portal gives them."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    application_id: str = Field(pattern=r"^[0-9]{1,20}$")
+    public_key: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
+
+    @field_validator("public_key")
+    @classmethod
+    def _nobody_can_forge(cls, value: str) -> str:
+        # The last bit is the sign of x and no part of y.
+        if int.from_bytes(bytes.fromhex(value), "little") & (2**255 - 1) in _SMALL_ORDER:
+            raise ValueError("public_key is one that anybody can sign for")
+        return value
+
+
 class AppConfig(BaseModel):
     """One app that learns who somebody is, named by its client id: what people call it, the
     address its page is at, the one address the issuer sends them back to, and how long it lets
@@ -103,6 +129,7 @@ class AppConfig(BaseModel):
     redirect_url: str
     # An hour is Hydra's own, so a client registered without one agrees with it.
     stay_seconds: int = Field(default=3600, ge=300, le=86400)
+    discord: AppDiscordConfig | None = None
 
     @field_validator("name")
     @classmethod
@@ -195,6 +222,10 @@ class ApiConfig(BaseModel):
                for app in self.apps.values() for url in (app.url, app.redirect_url)):
             raise ValueError("an [api.apps] address must not be on the portal's own host "
                              "or the issuer's, whatever its port")
+        # Discord signs for the application alone, so a note to one app would open its twin.
+        shown = [app.discord.application_id for app in self.apps.values() if app.discord]
+        if len(shown) != len(set(shown)):
+            raise ValueError("each of [api.apps] needs a discord application_id of its own")
         return self
 
     @model_validator(mode="after")
@@ -237,7 +268,9 @@ class ApiConfig(BaseModel):
         """The apps the installation names."""
         return tuple(
             App(client_id=client_id, name=app.name, url=app.url, redirect_url=app.redirect_url,
-                stay=timedelta(seconds=app.stay_seconds))
+                stay=timedelta(seconds=app.stay_seconds),
+                discord=None if app.discord is None else DiscordApplication(
+                    app.discord.application_id, bytes.fromhex(app.discord.public_key)))
             for client_id, app in self.apps.items())
 
     def registrations(self) -> tuple[tuple[ServiceRegistration, str], ...]:

@@ -14,6 +14,7 @@ from nora.domain.lineage import (
     MESSAGE,
     PLAY,
     PORTAL,
+    PRESENCE,
     UNRESOLVED,
     Lineage,
     LineageEntry,
@@ -48,6 +49,11 @@ class RetrievalAccess:
             room_key(room.platform, cid) for room in rooms
             if room.persons and (managed or room.persons <= people) for cid in room.ids
         )
+
+    async def _held(self, room: RoomFacts) -> RoomFacts:
+        """A direct room with its holder as its people: its member list may name nobody."""
+        holder = await self.access.direct_owner(room.platform, room.primary_id)
+        return replace(room, persons=frozenset({holder} if holder is not None else ()))
 
     async def unit_room_index(
         self, unit: str,
@@ -147,6 +153,9 @@ class RetrievalAccess:
                 alias for r in rooms if r.ids & direct[r.platform] for alias in _rooms(r)
             )
             if here.platform == PORTAL:
+                rendered = replace(rendered, rooms=tuple([
+                    await self._held(r) if room_key(r.platform, r.primary_id) in dm_rooms else r
+                    for r in rendered.rooms]))
                 # The room it was asked for, and no other person's: a portal room is direct.
                 rooms, dm_rooms = (*rooms, here), dm_rooms | _rooms(here)
             live = rendered.live
@@ -278,13 +287,30 @@ def _permits(
             target.room is None or target.room.persons != participants or len(participants) != 1
         ):
             return False
-    if source != "claim" or origin not in dm_rooms:
+    if source not in ("claim", "edge"):
         return all(
             section_permits(entries, target, origin=origin) for _, entries in lineage.sections
         )
 
+    here = target.room
+
+    def crosses(source_room: str | None) -> bool:
+        """The web app shows what came from a direct room to that room's holder alone."""
+        return here is None or here.platform != PORTAL or (bool(here.persons) and any(
+            room.persons == here.persons for room in target.resolve(source_room)))
+
+    def own_presence(entry: LineageEntry) -> bool:
+        """The web app shows its holder a claim, and its links, resting on where they were."""
+        return (entry.kind == PRESENCE and entry.subject is not None and here is not None
+                and here.platform == PORTAL
+                and (origin not in dm_rooms or here.is_room(origin) or crosses(origin))
+                and here.persons == frozenset({target.canonical(entry.subject)}))
+
     def claim_entry_permits(entry: LineageEntry) -> bool:
-        if entry.origin in dm_rooms and entry.kind in (MESSAGE, UNRESOLVED):
+        if own_presence(entry):
+            return True
+        if (source == "claim" and origin in dm_rooms and entry.origin in dm_rooms
+                and entry.kind in (MESSAGE, UNRESOLVED) and crosses(entry.origin)):
             # A claim may be read across a DM boundary while its evidence stays in the DM.
             return entry_permits(replace(entry, origin=reading_room), target, origin=reading_room)
         return entry_permits(entry, target, origin=origin)

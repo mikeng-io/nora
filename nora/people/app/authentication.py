@@ -19,6 +19,7 @@ from nora.domain.authentication import (
     RoomAuthentication,
     SessionBinding,
 )
+from nora.domain.identity import Identifier
 from nora.domain.managed import (
     ManagedAccount,
     ManagedPerson,
@@ -273,24 +274,42 @@ class AccountSessions:
             log.error("managed session unavailable: %s", type(error).__name__)
             return AuthenticationResult(Verdict.UNAVAILABLE)
 
-    async def _check(
-        self, authentication: AccountAuthentication | RoomAuthentication
-    ) -> AuthenticationResult:
-        account = await self._bindings.record_for(account=authentication.account)
+    async def holder(self, account: Identifier) -> tuple[Verdict, SessionBinding | None]:
+        """Who holds `account` now, as a sign-in with it decides that, recording nothing. The
+        binding is there only for `ALLOWED`; anything but `DENIED` beside it was not read."""
+        try:
+            verdict, binding, _ = await self._holder(account)
+        except Exception as error:  # noqa: BLE001 — an unreadable authority names nobody
+            log.error("account holder unavailable: %s", type(error).__name__)
+            return Verdict.UNAVAILABLE, None
+        return verdict, binding
+
+    async def _holder(
+        self, held: Identifier,
+    ) -> tuple[Verdict, SessionBinding | None, str]:
+        account = await self._bindings.record_for(account=held)
         if account is None:
-            return AuthenticationResult(Verdict.DENIED)
+            return Verdict.DENIED, None, ""
         verdict, person = await active_canonical_person(self._bindings, account.person_id)
         if verdict is Verdict.UNKNOWN_SCOPE:  # an account bound to nobody is a fault, not a refusal
-            return AuthenticationResult(Verdict.UNAVAILABLE)
+            return Verdict.UNAVAILABLE, None, ""
         if verdict is not Verdict.ALLOWED or person is None:
-            return AuthenticationResult(verdict)
+            return verdict, None, ""
         canonical = person.person_id
         identity = await self._registry.identity_state(external_id=canonical)
         if identity.verdict is not Verdict.ALLOWED:
-            return AuthenticationResult(Verdict.DENIED if identity.verdict is Verdict.DENIED
-                                        else Verdict.UNAVAILABLE)
-        binding = SessionBinding(canonical, str(person.revision), account.account_id,
-                                 str(account.revision))
+            return (Verdict.DENIED if identity.verdict is Verdict.DENIED
+                    else Verdict.UNAVAILABLE), None, ""
+        return Verdict.ALLOWED, SessionBinding(
+            canonical, str(person.revision), account.account_id,
+            str(account.revision)), person.display_name
+
+    async def _check(
+        self, authentication: AccountAuthentication | RoomAuthentication
+    ) -> AuthenticationResult:
+        verdict, binding, display_name = await self._holder(authentication.account)
+        if binding is None:
+            return AuthenticationResult(verdict)
         if authentication.binding is not None and authentication.binding != binding:
             return AuthenticationResult(Verdict.DENIED)
         if authentication.purpose == "sign_in" and isinstance(
@@ -300,7 +319,7 @@ class AccountSessions:
             if verdict is not Verdict.ALLOWED:
                 return AuthenticationResult(verdict)
         return AuthenticationResult(Verdict.ALLOWED,
-            AuthenticatedPrincipal(authentication, binding, person.display_name))
+            AuthenticatedPrincipal(authentication, binding, display_name))
 
     async def _capture(
         self, authentication: AccountAuthentication, binding: SessionBinding,
