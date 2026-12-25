@@ -61,9 +61,12 @@ func (p *Part) read(w http.ResponseWriter, r *http.Request, contract, collection
 	answer(w, r, http.StatusOK, outcome, payload)
 }
 
+// ownAccounts tells who is signed in now. The identity kept from an earlier sign-in is not told:
+// the next one may be another account's (docs/design/platform/liveness.md).
 func (p *Part) ownAccounts(w http.ResponseWriter, r *http.Request, _ Caller) {
-	self := p.App.Health().Self
-	if self.FBID == "" {
+	now := p.App.Health()
+	self := now.Self
+	if now.State != domain.StateAuthenticated || self.FBID == "" {
 		p.read(w, r, "platform", "own-accounts", outcomeUnavailable, nil)
 		return
 	}

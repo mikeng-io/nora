@@ -1,11 +1,7 @@
 package instameow
 
-// The operations the layers above call. Each takes domain values and returns
-// domain values or a classified error; none of them hands back a wire struct.
-//
-// Which thread id a verb takes is a per-verb fact (outbound.go's table), and
-// it is decided HERE, from a ThreadRef that carries both: /unsend is long,
-// everything else is short. The long id never leaves this package.
+// The operations the layers above call, in domain values and classified errors, never a wire struct.
+// A ThreadRef carries both ids of a thread, and the long one never leaves this package.
 
 import (
 	"context"
@@ -126,16 +122,6 @@ func (b *Bridge) Typing(ctx context.Context, thread domain.ThreadRef, typing boo
 		return err
 	}
 	return setTyping(ctx, cli, thread.Short.String(), typing)
-}
-
-// Unsend retracts a message (LONG id), reporting rather than deciding what
-// `direct_unsend_message` said.
-func (b *Bridge) Unsend(ctx context.Context, thread domain.ThreadRef, messageID string) (confirmed bool, err error) {
-	cli, err := b.client()
-	if err != nil {
-		return false, err
-	}
-	return unsendMessage(ctx, cli, thread.Long.String(), messageID)
 }
 
 // Members reads one thread's membership, never short and never empty, with

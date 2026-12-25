@@ -40,9 +40,6 @@ func (f failingPorts) React(context.Context, domain.ThreadRef, string, string, b
 	return false, f.err
 }
 func (f failingPorts) Typing(context.Context, domain.ThreadRef, bool) error { return f.err }
-func (f failingPorts) Unsend(context.Context, domain.ThreadRef, string) (bool, error) {
-	return false, f.err
-}
 func (f failingPorts) Members(context.Context, domain.ThreadRef) (domain.Thread, error) {
 	return domain.Thread{}, f.err
 }

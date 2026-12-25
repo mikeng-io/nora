@@ -92,10 +92,6 @@ func (f *fakeMessaging) Typing(_ context.Context, _ domain.ThreadRef, typing boo
 	return f.call(fmt.Sprintf("typing %v", typing))
 }
 
-func (f *fakeMessaging) Unsend(context.Context, domain.ThreadRef, string) (bool, error) {
-	return false, errors.New("nothing here unsends")
-}
-
 func (f *fakeMessaging) Members(context.Context, domain.ThreadRef) (domain.Thread, error) {
 	if f.slow != nil {
 		<-f.slow
@@ -441,6 +437,33 @@ func TestWhatIsToldOfAChat(t *testing.T) {
 	_, said := w.ask(t, "nora", http.MethodGet, "/v1/platform/own-accounts", "")
 	if want := `[{"accounts":["100000000000001","10000001"],"id":"100000000000001","name":"nora_example"}]`; items(said["payload"].(map[string]any)) != want {
 		t.Errorf("own accounts = %v\nwant %s", said["payload"], want)
+	}
+}
+
+// The identity kept from an earlier sign-in is not told as Nora's while nobody is signed in. A lost
+// socket leaves her signed in.
+func TestWhoSheIsIsToldOnlyWhileSheIsSignedIn(t *testing.T) {
+	for name, is := range map[string]struct {
+		change func(*domain.Session)
+		want   string
+	}{
+		"signed in":        {func(*domain.Session) {}, "ok"},
+		"the socket broke": {func(now *domain.Session) { now.Connected = false }, "ok"},
+		"checkpointed":     {func(now *domain.Session) { now.State = domain.StateCheckpointed }, "unavailable"},
+		"signed out":       {func(now *domain.Session) { now.State = domain.StateLoggedOut }, "unavailable"},
+		"starting": {func(now *domain.Session) {
+			now.State, now.Detail, now.HasClient = domain.StateLoggedOut, app.DetailStarting, false
+		}, "unavailable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, func(_ *world, now *domain.Session) { is.change(now) })
+			for _, who := range []string{"nora", "bridge-projection"} {
+				_, said := w.ask(t, who, http.MethodGet, "/v1/platform/own-accounts", "")
+				if said["outcome"] != is.want || (said["payload"] != nil) != (is.want == "ok") {
+					t.Errorf("%s is told %v, want %s", who, said, is.want)
+				}
+			}
+		})
 	}
 }
 
