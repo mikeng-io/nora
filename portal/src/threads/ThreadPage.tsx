@@ -150,7 +150,7 @@ function TakesPlace({ event, asked, pictured }: { event: Event; asked: Offer | n
     <section className="blk takes">
       <h2>{day ? eventTime(day) : t("event.where")}</h2>
       {at && !pictured && <p>{at}</p>}
-      {event.places.some((p) => p.search) && <ul className="go-there">{event.places.map(({ name, search }, i) => search && <li key={i}>{event.places.length > 1 && <span>{name}</span>}<Elsewhere search={search} name={name} /></li>)}</ul>}
+      {event.places.some((p) => p.words) && <ul className="go-there">{event.places.map(({ name, words }, i) => words && <li key={i}>{event.places.length > 1 && <span>{name}</span>}<Elsewhere words={words} name={name} /></li>)}</ul>}
       <Found week={week} event={event} />
       {by && <p className="small soft">{by}</p>}
       {asked && (asked.can_pick || asked.mine) && <OfferChips id={asked.id} given={asked} />}

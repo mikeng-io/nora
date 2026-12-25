@@ -86,8 +86,8 @@ export function EventPeople({ event }: { event: Event }) {
 }
 
 /** The way to a place that nobody saved, on a map elsewhere. Nothing is told to it before somebody goes there. */
-export const Elsewhere = ({ search, name }: { search?: string | null; name: string | null }) => search && (
-  <a className="b sm" href={`https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: search })}`} target="_blank" rel="noreferrer noopener" aria-label={t("event.googleMapsOf", { place: name ?? search })}>
+export const Elsewhere = ({ words, name }: { words?: string | null; name: string | null }) => words && (
+  <a className="b sm" href={`https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: words })}`} target="_blank" rel="noreferrer noopener" aria-label={t("event.googleMapsOf", { place: name ?? words })}>
     {t("event.googleMaps")}<ExternalLink className="i" aria-hidden="true" />
   </a>
 );
@@ -115,7 +115,7 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
       {event.places.length > 0 && <Block title={t(event.places.length > 1 ? "event.whereOpen" : "event.where")}>
         <ReadNotice error={week.failed.find((f) => f.what === "places")?.error} what={t("read.places")} />
         <ul className="list">
-          {event.places.map(({ id, name, search }, i) => {
+          {event.places.map(({ id, name, words }, i) => {
             const place = id ? week.placeOf(id) : undefined;
             return (
               <li key={id ?? i}>
@@ -124,7 +124,7 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
                     <PlaceMark place={place} />
                     <div><b>{place.name}</b></div>
                   </button>
-                ) : <div className="li"><div><b>{name ?? t("event.unnamedPlace")}</b></div><Elsewhere search={search} name={name} /></div>}
+                ) : <div className="li"><div><b>{name ?? t("event.unnamedPlace")}</b></div><Elsewhere words={words} name={name} /></div>}
               </li>
             );
           })}

@@ -123,7 +123,7 @@ test("an event at a place that Nora found has its flag there, and its card says 
     it.event = { ...it.event, places };
     return now;
   }));
-  const hall = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, search: "Cedar Hall" };
+  const hall = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, words: "Cedar Hall" };
   await at([hall]);
   await says("Cedar Hall");
   await vi.waitFor(() => onceDone(() => expect([flags(), ways(), words().includes("CSDI Portal")]).toEqual([["[3,4]"], 1, true])), 5_000);

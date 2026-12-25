@@ -332,7 +332,7 @@ test("where a place is still open, both are named, and one that cannot be told i
 });
 
 test("a place that nobody saved has a small map where Nora found it, says whose data that is, and has a way there by its name", async () => {
-  const { event, ...dinner } = sample("thread-dinner"), found = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, search: "Cedar Hall & Yard" }, bare = { ...found, name: "Willow Yard", point: null, search: "Willow Yard" };
+  const { event, ...dinner } = sample("thread-dinner"), found = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, words: "Cedar Hall & Yard" }, bare = { ...found, name: "Willow Yard", point: null, words: "Willow Yard" };
   const told = async (places: NonNullable<ThreadDetail["event"]>["places"], more = {}) => {
     const thread = { ...dinner, event: { ...event!, places, ...more } };
     answers((path, query) => (path === ONE ? ok(thread) : path === LIST ? ok(page("since" in query && !thread.event.since ? [] : [thread])) : undefined));
@@ -349,7 +349,7 @@ test("a place that nobody saved has a small map where Nora found it, says whose 
   expect((await told([found, bare])).ways).toEqual(["Cedar Hall & Yard", "Willow Yard"]);
   // Without a day it is on no large map, so the small one leads nowhere.
   expect(await told([found], { since: null, until: null, date: null })).toMatchObject({ map: "DIV", credit: true });
-  expect(await told([{ ...bare, search: null }])).toMatchObject({ map: null, ways: [] });
+  expect(await told([{ ...bare, words: null }])).toMatchObject({ map: null, ways: [] });
 });
 
 test("a thread that is open after its event ended leads to the place, for the map has the event no more", async () => {
