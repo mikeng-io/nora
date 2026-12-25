@@ -8,7 +8,7 @@ import { eventOf } from "./event";
 /** When something holds, as Nora was told, seen from now: when it begins, then until when it goes on. Null when nobody said, and once it is over. */
 export function spanTime({ since, until }: Pick<Schemas["ClaimItem"], "since" | "until">, now: number): string | null {
   if (since && Date.parse(since) > now) return dayOrClock(since);
-  return until && Date.parse(until) > now ? t("span.until", { time: dayOrClock(until) }) : null;
+  return until && Date.parse(until) > now ? t("span.until", { time: dayOrClock(until, true) }) : null;
 }
 
 /** When a thread's matter takes place: by its event, or by the span of the situation it is. Null once that is over, for it is not to come. */

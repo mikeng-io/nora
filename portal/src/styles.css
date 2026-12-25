@@ -1352,7 +1352,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .held > h2 { margin-bottom: 8px; }
 .held > h2 + .small { margin: -4px 0 12px; }
 .slips { display: grid; }
-.slip { min-width: 0; }
+.slip { min-width: 0; } .slips.inside { margin: 10px 0 4px; padding-left: 14px; border-left: 2px solid var(--p6); } .slips.inside .slip { margin: 0; }
 .glance { display: flex; align-items: center; gap: 4px 12px; width: 100%; min-height: 44px; padding: 9px 0; text-align: left; border-radius: 8px; }
 .slip .belief { min-width: 0; font-size: 16px; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere; }
 .glance .spanned { margin-left: auto; text-align: right; }

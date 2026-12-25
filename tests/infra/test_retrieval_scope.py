@@ -201,11 +201,13 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
         await engine.dispose()
 
 
-async def write_edge(scenario: Scenario, source: str, target: str, kind: str) -> None:
+async def write_edge(
+    scenario: Scenario, source: str, target: str, kind: str, **fields,
+) -> None:
     await scenario.graph.create(EDGE, {
         "id": f"edge:{kind}:{source}:{target}", "unit": UNIT, "kind": "edge",
         "basis": "computed", "state": "live", "exposure": "internal", "writer": "fixture",
-        "type": kind, "src_id": source, "dst_id": target, "asserted_at": AT,
+        "type": kind, "src_id": source, "dst_id": target, "asserted_at": AT, **fields,
     })
 
 

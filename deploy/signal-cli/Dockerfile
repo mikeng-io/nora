@@ -13,7 +13,7 @@
 #
 # Java 25 is REQUIRED: signal-cli 0.14.7 ships class file version 69. Temurin 21
 # fails at class load with UnsupportedClassVersionError.
-FROM eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd AS verified
+FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb AS verified
 
 ARG SIGNAL_CLI_VERSION=0.14.7
 ARG SIGNAL_CLI_KEY=FA10826A74907F9EC6BBB7FC2BA2CD21B5B09570
@@ -30,7 +30,7 @@ RUN gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "${SIGNAL_CLI_KE
  && tar xzf /tmp/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz -C /opt
 
 # Only the verified distribution crosses into runtime: no archive or build GPG.
-FROM eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd
+FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
 ARG SIGNAL_CLI_VERSION=0.14.7
 # The Compose healthcheck probes the running daemon with curl.
 RUN apt-get update \

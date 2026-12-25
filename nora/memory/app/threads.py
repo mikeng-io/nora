@@ -47,7 +47,7 @@ from nora.memory.app.member_reads import (
 from nora.memory.app.sent_things import Sent, said_in, screened, sent_with
 from nora.memory.app.thread_events import each_once, event_of, held_event, lies_in, span
 from nora.memory.app.thread_evidence import NORA, author_of, evidence_of, form_of, shows
-from nora.memory.app.thread_shape import chains_of, linked, shape_of
+from nora.memory.app.thread_shape import chains_of, linked, shape_of, with_matters
 from nora.memory.domain.events import Event, EventKey, PartOfDay
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.matters import stated_sort
@@ -69,6 +69,7 @@ from nora.memory.domain.threads import (
     is_open,
     is_open_intention,
     is_part,
+    is_past,
     is_situation,
     owed_at,
     parse_address,
@@ -263,6 +264,11 @@ class _Draft:
                      for place in (self.event.places if self.event else ())
                      if place.place_id is not None)
 
+    @property
+    def over(self) -> bool:
+        """Whether it is a matter that no longer goes on, by what the viewer may see alone."""
+        return is_situation(self.anchor) and is_past(self.anchor, self.kids, self.now, *self.parts)
+
     def event_key(self) -> EventKey:
         """Its place among the threads whose event has a time."""
         span = self.event.span() if self.event else None
@@ -322,16 +328,21 @@ class ThreadReads:
                 raise NotVisible
             held = walk.take(await read.anchor_candidates(key, with_event=coming))
             candidates = tuple(row for row in held if is_open(row) and (
-                not coming or lies_in(row, walk, since, until)))
+                not coming or lies_in(row, held_event(row, walk), walk, since, until)))
             now = self._guard.read_clock()
-            shape = await shape_of(read, walk, candidates, now)
-            # What is coming is told of each event, whatever matter it is a step of.
+            if coming:  # A matter is told by its own name, though only a part says the day.
+                candidates, shape = await with_matters(read, walk, candidates, now, key)
+            else:
+                shape = await shape_of(read, walk, candidates, now)
             stands = shape.anchors if coming else shape.listed
             anchors = tuple(row for row in candidates if stands(row, now))
+            drafts = [draft for draft in await _assemble(read, walk, anchors, now)
+                      if not draft.over]
             if coming:
-                anchors = each_once(anchors, shape, walk)
-            drafts = sorted(await _assemble(read, walk, anchors, now),
-                            key=lambda draft: place(draft).sort())
+                alone = each_once({d.anchor.graph_id: d.event for d in drafts}, anchors, shape, now)
+                drafts = [d for d in drafts if d.anchor.graph_id in alone
+                          and lies_in(d.anchor, d.event, walk, since, until)]
+            drafts.sort(key=lambda draft: place(draft).sort())
             if after is not None:
                 drafts = [d for d in drafts if place(d).sort() > after]
             return drafts[:limit], len(drafts) > limit, walk.complete
@@ -458,7 +469,7 @@ class ThreadReads:
             kind="intention" if anchor.kind == "intention" else "situation",
             text=text, state="open" if is_open(anchor) else "settled",
             reasoning=None if account else reasoning(anchor),
-            asserted_at=None if account else anchor.asserted_at,
+            asserted_at=None if account else _told(anchor),
             ending=ending(anchor), ended_at=None if is_open(anchor) else ended_at(anchor),
             items_since=draft.counts.get(anchor.graph_id),
             people=tuple({person.id: person for row in (anchor, *draft.parts)
@@ -606,7 +617,8 @@ async def _assemble(
         if not is_open(anchor) and (end := ended_at(anchor)) is not None:
             changed = end
         address = thread_address(read.scope.unit, key)
-        event = event_of(anchor, (k for k in kids[key] if is_open_intention(k)), walk)
+        event = event_of(anchor, (k for k in kids[key] if is_open_intention(k)), parts[key],
+                         walk, now)
         named = (anchor, *parts[key], *(k for k in kids[key] if detail or is_open_intention(k)))
         if detail:
             named += (*evidence[key], *own_closers.values())
@@ -736,12 +748,12 @@ async def _counts(
     """Items since each claim, one count per viewable room; a failed count fails the read."""
     by_room: dict[str, list[GraphRow]] = {}
     for row in rows:
-        if row.kind == "claim" and row.origin_room is not None and row.asserted_at is not None:
+        if row.kind == "claim" and row.origin_room is not None and _told(row) is not None:
             by_room.setdefault(row.origin_room, []).append(row)
     counts: dict[str, int | None] = {}
     for room, claims in by_room.items():
-        result = await read.items_since(room, tuple(c.asserted_at for c in claims
-                                                    if c.asserted_at is not None))
+        result = await read.items_since(room, tuple(
+            at for claim in claims if (at := _told(claim)) is not None))
         if result.status == "unavailable" and result.cause != "reading_room_unavailable":
             raise Unsettled
         if result.status == "partial":
@@ -753,7 +765,12 @@ async def _counts(
 
 def _changed(row: GraphRow) -> datetime | None:
     """When a row last changed; an ended intention shows its end, never when it was said."""
-    return ended_at(row) if _ended_intention(row) else row.asserted_at
+    return ended_at(row) if _ended_intention(row) else _told(row)
+
+
+def _told(row: GraphRow) -> datetime | None:
+    """When a row was written; a claim that was only dated later, when it was told."""
+    return said_at(row) if row.kind == "claim" else row.asserted_at
 
 
 def _at(row: GraphRow) -> datetime | None:

@@ -4784,7 +4784,7 @@
       "to": "excused",
       "reason": "Expiry scheduling checks whether this exact unit and claim already has an expiry publication.",
       "proof_kind": "structural-columns",
-      "owner": "b5dd811f342ce1c6f769"
+      "owner": "57ed0805e1ed6ee570d2"
     },
     "excuse": "operational-metadata"
   },
@@ -5852,9 +5852,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "e5a54c3a10908652492a",
+    "fingerprint": "162f7f63adc3e3c3fee6",
     "replaces": "80b874ac4e8ed17fd075",
-    "replacement_reason": "The claim heads also carry the claim's own confidence, span, title, summary, attribute and value; the rows and predicate are unchanged.",
+    "replacement_reason": "The claim heads also carry the claim's own confidence, span, title, summary, attribute and value, and when it was told; the rows and predicate are unchanged.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",

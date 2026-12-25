@@ -67,24 +67,27 @@ async def apply(url: str, policy: Policy, plan: Path, *, back: bool) -> int:
     done = written_lines(applied)
     counts: Counter[str] = Counter()
     engine = create_sql_engine(url)
+    matters = memory.wire.SqlMattersToJoin(engine)
     try:
+        hung = {link: now for unit in {row["unit"] for row in done} for link, now in (
+            await matters.still_hung(unit, {row["id"] for row in done})).items()}
         if back:
-            for row in done:
+            for unit, link in dict.fromkeys(
+                (row["unit"], link) for row in done for link in hung.get(row["id"], ())
+            ):
                 _, outcome = await write_change(
-                    engine, policy, row["unit"], memory.wire.unhang(row["unit"], row["id"]),
-                    (row["id"],))
+                    engine, policy, unit, memory.wire.unhang(unit, link), (link,))
                 counts[outcome] += 1
         else:
-            parts = {row["part"] for row in done}
+            parts = {row["part"] for row in done if row["id"] in hung}
             for row in _planned(plan):
                 if row["part"] in parts:
                     continue
                 unit, part, main = row["unit"], row["part"], row["main"]
-                new, outcome = await write_change(
-                    engine, policy, unit, memory.wire.hang(unit, part, main), (part, main))
+                link = memory.wire.hang(unit, part, main)
+                note_written(applied, {"unit": unit, "id": link.id, "part": part})
+                _, outcome = await write_change(engine, policy, unit, link, (part, main))
                 counts[outcome] += 1
-                if new is not None:
-                    note_written(applied, {"unit": unit, "id": new, "part": part})
     finally:
         await engine.dispose()
     print(f"memory join-matters ({'UNDONE' if back else 'APPLIED'})")

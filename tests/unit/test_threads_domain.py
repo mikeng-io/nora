@@ -46,16 +46,17 @@ def test_only_a_situation_that_still_wants_something_is_an_anchor():
 
 def test_an_intention_is_listed_by_itself_only_without_a_matter_behind_it():
     step = _intention("step")
-    assert not is_listed(step, [_situation("dinner")], [], {}, NOW)
-    assert is_listed(step, [_situation("reels", sort="noticed")], [], {}, NOW)
-    assert is_listed(step, [_situation("dinner", "retired")], [], {}, NOW)
+    assert not is_listed(step, [_situation("dinner")], [], {}, {}, NOW)
+    assert is_listed(step, [_situation("reels", sort="noticed")], [], {}, {}, NOW)
+    assert is_listed(step, [_situation("dinner", "retired")], [], {}, {}, NOW)
 
 
 def test_a_matter_is_listed_unless_it_hangs_under_an_open_one():
     names, dinner = _situation("names"), _situation("dinner")
-    assert is_listed(dinner, [], [], {}, NOW) and not is_listed(names, [], [dinner], {}, NOW)
-    assert is_listed(names, [], [_situation("dinner", "retired")], {}, NOW)
-    assert is_listed(names, [], [_situation("reels", sort="noticed")], {}, NOW)
+    assert is_listed(dinner, [], [], {}, {}, NOW)
+    assert not is_listed(names, [], [dinner], {}, {}, NOW)
+    assert is_listed(names, [], [_situation("dinner", "retired")], {}, {}, NOW)
+    assert is_listed(names, [], [_situation("reels", sort="noticed")], {}, {}, NOW)
 
 
 def test_a_settled_row_is_a_thread_only_when_nothing_open_outlived_it():

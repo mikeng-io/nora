@@ -33,6 +33,8 @@ _PLATFORM_METHODS: dict[str, AuthenticationMethod] = {
     "signal": "signal_code",
     "whatsapp": "whatsapp_code",
 }
+#: One look at what works serves everybody who asks meanwhile, so one that hangs is given up.
+_LOOK_SECONDS = 5.0
 
 
 class CodeSignIn:
@@ -74,15 +76,16 @@ class CodeSignIn:
     async def sendable(self) -> tuple[str, ...]:
         """The platforms a code can go out on now; none while that cannot be read."""
         async with self._well_asked:
-            now = asyncio.get_running_loop().time()
-            if self._well_known is None or now >= self._well_known[0]:
+            clock = asyncio.get_running_loop().time
+            if self._well_known is None or clock() >= self._well_known[0]:
                 found = await self._ask_what_works()
-                self._well_known = (now + self._well_for, found)
+                self._well_known = (clock() + self._well_for, found)
             return self._well_known[1]
 
     async def _ask_what_works(self) -> tuple[str, ...]:
         try:
-            well = await self._well()
+            async with asyncio.timeout(_LOOK_SECONDS):
+                well = await self._well()
         except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
             log.error("where a sign-in code can go is unread: %s", type(exc).__name__)
             return ()

@@ -53,7 +53,7 @@ The thread is the anchor and what its edges reach, within the read's bounds.
 |---|---|
 | **what it is** | a situation's [title and summary](../cognition/claims.md#the-parts-of-a-claim), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
-| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations), and else the span the situation is valid for |
+| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations), else the one day its open parts agree on, and else the span the situation is valid for. Parts settle a day and never an hour: an errand of that day has its own. A plan that says an hour gone by when it was told of, and no end, says only when it was noted, and takes the day of its step or its parts |
 | **who is in it** | the people the anchor concerns or is owed to |
 | **its parts** | the open situations that hang under it, each by its name |
 | **where it comes from** | the rows it rests on, draws on or cites, [as something to read](#where-it-comes-from) |
@@ -91,8 +91,9 @@ The thread is the anchor and what its edges reach, within the read's bounds.
   4. the thread's address, so the order is total.
 - **What is coming.** The list may be asked for the open threads whose event lies in a span
   of time, in the order the events begin. From now on, that is what is coming; a plan is in it by
-  its day, and a thread that says no time is not. One event is told once: by the step that holds it
-  rather than by its plan, and by a plan rather than by the parts of the same day under it.
+  its day, and a thread that says no time is not. One matter is one event: its steps and its parts
+  of the same day are told with it, under its name and with the people of all of them. A part on
+  another day is told by itself, and so is one whose matter the reader may not see.
 - A list of threads is paged by [cursor](../api/conventions.md#paging) in that order.
   The order is computed again for each page and nothing is held for the caller
   between pages, because [nothing stores a thread](#threads). So a thread whose

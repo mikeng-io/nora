@@ -14,14 +14,7 @@ from zoneinfo import ZoneInfo
 
 import nora.memory as memory
 from nora.app.operator_asking import add_steps, asking, new_files, tell
-from nora.app.operator_plan import (
-    beside,
-    note_written,
-    spread,
-    write_change,
-    write_private,
-    written_lines,
-)
+from nora.app.operator_plan import Written, beside, spread, write_change, write_private
 from nora.app.revise_cli import more_than_none
 from nora.config import Config
 from nora.infra.sql.engine import create_sql_engine
@@ -81,26 +74,25 @@ async def find(cfg: Config, url: str, plan: Path, *, per_minute: float, limit: i
 async def apply(url: str, policy: Policy, plan: Path, *, back: bool) -> int:
     """Write each day of the plan as a revision of what is planned, or with `back` one as it was. A
     plan that changed since it was looked at is left as it is."""
-    applied = beside(plan, "applied.json")
-    done = {row["was"]: row["id"] for row in written_lines(applied)}
-    days = [row for row in _planned(plan) if (row["id"] in done) is back]
     counts: Counter[str] = Counter()
     engine = create_sql_engine(url)
     situations = memory.wire.SqlOpenSituations(engine)
     try:
-        for row in days:
+        written = await Written.read(engine, beside(plan, "applied.json"))
+        for row in _planned(plan):
             unit, was = row["unit"], row["id"]
+            if written.stands(was) is not back:
+                continue
             said = await situations.on_day(
-                unit, done[was], None, _at(row["had_end"]), None,
-            ) if back else await situations.on_day(
-                unit, was, _at(row["valid_from"]), _at(row["valid_to"]), row["part_of_day"])
+                unit, written.current(was), *(
+                    (None, _at(row["had_end"]), None) if back else
+                    (_at(row["valid_from"]), _at(row["valid_to"]), row["part_of_day"])))
             if said is None:
                 counts["changed since, left as it is"] += 1
                 continue
-            new, outcome = await write_change(engine, policy, unit, *said)
+            written.note(unit, was, said[0], back=back)
+            _, outcome = await write_change(engine, policy, unit, *said)
             counts[outcome] += 1
-            if new is not None and not back:
-                note_written(applied, {"unit": unit, "id": new, "was": was})
     finally:
         await engine.dispose()
     print(f"memory date-plans ({'UNDONE' if back else 'APPLIED'})")

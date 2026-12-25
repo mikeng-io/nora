@@ -124,8 +124,13 @@ export function dayLabel(ms: number, now = clockNow()): string {
   return Math.abs(daysTo(ms, now)) < 7 ? dayName().format(ms) : dated(ms, now);
 }
 
-/** An instant in a few words. One at the very start or end of a day stands for that day alone. */
-export const dayOrClock = (iso: string, now = clockNow()) => (minuteOf(Date.parse(iso)) % (24 * 60 - 1) < 1 ? dayLabel(Date.parse(iso), now) : clock(iso, now));
+/** The last moment before an end, for what ends at midnight ends with the day before. */
+export const lastOf = (iso: string) => Date.parse(iso) - 1;
+/** An instant in a few words. One at the very start or end of a day stands for that day alone, and an end at midnight for the day before. */
+export function dayOrClock(iso: string, ends = false, now = clockNow()): string {
+  const day = minuteOf(Date.parse(iso)) % (24 * 60 - 1) < 1;
+  return day ? dayLabel(ends ? lastOf(iso) : Date.parse(iso), now) : clock(iso, now);
+}
 
 /** A day that a list is parted by: today and yesterday by those words, and with its year when it is not this one. */
 export function dayHeading(ms: number, now = clockNow()): string {

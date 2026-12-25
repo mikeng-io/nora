@@ -5,7 +5,7 @@
 # (CA certificates to speak TLS to instagram.com, and curl for the compose
 # healthcheck).
 
-FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 WORKDIR /src
 
 # go.mod and go.sum first so the module download layer survives a code edit.
@@ -40,7 +40,7 @@ COPY internal ./internal
 RUN go vet ./... && IG_BRIDGE_IMAGE_BUILD=1 go test ./... && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/instagram-bridge ./cmd/instagram-bridge
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 ARG NORA_VERSION=""
 ENV OTEL_SERVICE_VERSION=${NORA_VERSION}
 

@@ -1,5 +1,6 @@
 """The portal shows a person only claims from rooms known to be shared, or from their own DM."""
 from dataclasses import replace
+from datetime import timedelta
 from uuid import NAMESPACE_DNS, uuid5
 
 import sqlalchemy as sa
@@ -70,6 +71,41 @@ async def test_portal_shows_own_dm_and_group_claims_but_hides_other_and_unknown_
     assert by_id["own-dm-claim"]["origin"] == "direct message"
     assert by_id["group-claim"]["origin"] == f"signal:{ROOM}"
     assert by_id["group-guess"]["verdict"] is None
+
+
+async def test_a_part_is_told_with_the_matter_it_hangs_under_where_that_may_be_seen(scenario):
+    async def note(key, days, *, under=None, room=ROOM, link=None, **fields):
+        await scenario.claim(key, **{
+            "part": "situation", "sort": "plan", "identities": [PERSON], "exposure": "external",
+            "origin_room": f"signal:{room}", "asserted_at": AT + timedelta(days=days), **fields})
+        if under:
+            await write_edge(
+                scenario, key, under, "draws_on", **{"exposure": "external", **(link or {})})
+
+    await note("dinner-first", 0, state="superseded")
+    await note("dinner", 1, replaces="dinner-first")
+    await scenario.item("private", room=DM, dm=True, person=OTHER, exposure="external")
+    await note("private-matter", 1, room=DM)
+    await note("over", 1, valid_to=AT)
+    await note("under-private", 2, under="private-matter")
+    await note("under-over", 3, under="over")
+    await note("names", 5, under="dinner-first")
+    await note("question", 4, under="names")
+    await note("premise", 6, under="dinner", part="fact", sort=None)
+    # A link the reader may not see says nothing of the two they may.
+    for key, link in {
+        "by-internal": {"exposure": "internal"}, "by-operator": {"exposure": "operator"},
+        "by-private": {"origin_room": f"signal:{DM}"},
+    }.items():
+        await note(key, 0, under="dinner", link=link)
+    read = wire.subject_claims(scenario.engine, access=IdentityAccess(
+        file_persons=scenario.persons, file_policy=scenario.policy)).read
+    asked = {"unit": UNIT, "viewer": PERSON, "viewer_rooms": frozenset({("signal", ROOM)})}
+    under = {claim["id"]: claim["under"] for claim in await read(**asked)}
+    assert "private-matter" not in under
+    assert {key: matter for key, matter in under.items() if matter} == {"names": "dinner"}
+    newest = [claim["id"] for claim in await read(**asked, newest=3)]
+    assert newest == ["premise", "dinner", "names"], "a matter is not cut off its newest part"
 
 
 async def test_portal_memory_is_unavailable_when_a_room_holder_cannot_be_read(

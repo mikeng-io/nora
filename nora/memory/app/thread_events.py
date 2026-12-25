@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable
-from dataclasses import replace
-from datetime import datetime, timedelta
+from collections.abc import Iterable, Mapping
+from datetime import datetime, time
 from typing import cast, get_args
 from zoneinfo import ZoneInfo
 
 from nora.domain.time_text import ZONE
 from nora.memory.app.member_reads import Walk
 from nora.memory.app.thread_shape import Shape
-from nora.memory.domain.events import Event, PartOfDay, event_in_span
+from nora.memory.domain.events import Event, PartOfDay, event_in_span, matter_event
 from nora.memory.domain.matters import PLAN
 from nora.memory.domain.query_engine import GraphRow
+from nora.memory.domain.threads import is_open, is_past, said_at
 from nora.memory.domain.time_trigger import aware_instant
 
 log = logging.getLogger("nora.memory.threads")
@@ -45,11 +45,19 @@ def span(row: GraphRow) -> tuple[datetime | None, datetime | None]:
     return aware_instant(image.get("valid_from")), aware_instant(image.get("valid_to"))
 
 
+def _only_noted(row: GraphRow) -> bool:
+    """Whether a claim's span says only when it was noted: an hour gone by then, and no end."""
+    # A day that somebody said, such as today, begins at its first moment and is no such hour.
+    (begins, ends), told = span(row), said_at(row)
+    return (begins is not None and ends is None and told is not None and begins <= told
+            and begins.astimezone(ZoneInfo(ZONE)).time() != time.min)
+
+
 def lies_in(
-    row: GraphRow, walk: Walk, since: datetime | None, until: datetime | None,
+    row: GraphRow, event: Event | None, walk: Walk, since: datetime | None,
+    until: datetime | None,
 ) -> bool:
-    """Whether its event lies in the span; one without a place in time is left out."""
-    event = held_event(row, walk)
+    """Whether what is told of the row lies in the span; without a place in time it is left out."""
     try:
         return event is not None and event.lies_in(since, until)
     except ValueError:
@@ -58,36 +66,29 @@ def lies_in(
         return False
 
 
-def event_of(anchor: GraphRow, steps: Iterable[GraphRow], walk: Walk) -> Event | None:
-    """When and where a matter takes place: as its first step with an event says, whose place
-    stands also beside the plan's own day when it has no time."""
+def event_of(
+    anchor: GraphRow, steps: Iterable[GraphRow], parts: Iterable[GraphRow], walk: Walk,
+    now: datetime,
+) -> Event | None:
+    """When and where a thread takes place, by `matter_event`; an intention's own event is its
+    own to say."""
     own = held_event(anchor, walk)
-    told = own if anchor.kind == "intention" else None
-    for step in steps:
-        told = told or held_event(step, walk)
-    if told is None or own is None or told.since is not None or told.day is not None:
-        return told or own
-    return replace(own, places=told.places, created_by=told.created_by)
+    if anchor.kind == "intention":
+        return own or next(filter(None, (held_event(step, walk) for step in steps)), None)
+    return matter_event(
+        next(filter(None, (held_event(step, walk) for step in steps)), None), own,
+        [event for part in parts if is_open(part) and not is_past(part, (), now)
+         and not _only_noted(part) and (event := held_event(part, walk))],
+        ZONE, noted=_only_noted(anchor))
 
 
-def each_once(rows: Collection[GraphRow], shape: Shape, walk: Walk) -> tuple[GraphRow, ...]:
-    """What is coming without the plans told of already: by a step with the event, or by the plan
-    of the same days that they hang under."""
-    coming = {row.graph_id for row in rows}
-
-    def told(row: GraphRow) -> bool:
-        key = row.graph_id
-        return any(step.graph_id in coming for step in shape.resting.get(key, ())) or any(
-            plan.graph_id in coming and _days(plan, walk) == _days(row, walk)
-            for plan in shape.above.get(key, ()))
-
-    return tuple(row for row in rows if row.kind == "intention" or not told(row))
-
-
-def _days(row: GraphRow, walk: Walk) -> tuple[object, object] | None:
-    event = held_event(row, walk)
-    held = event.span() if event else None
-    if held is None:
-        return None
-    begins, ends = (at.astimezone(ZoneInfo(ZONE)) for at in held)
-    return begins.date(), max(begins, ends - timedelta(microseconds=1)).date()
+def each_once(
+    events: Mapping[str, Event | None], rows: Iterable[GraphRow], shape: Shape, now: datetime,
+) -> frozenset[str]:
+    """Which of the rows are told of by themselves in what is coming: one matter is one event, so a
+    step or a part of the same days is told with its matter, and so is one that says no day."""
+    days = {key: event.days(ZONE) for key, event in events.items() if event}
+    return frozenset(row.graph_id for row in rows if not any(
+        matter.graph_id in days and (
+            days[matter.graph_id] == days.get(row.graph_id) or _only_noted(row))
+        for matter in shape.inside(row, now)))
