@@ -151,7 +151,7 @@
   }
  },
  "nora/app/social_poller.py": {
-  "file_lines": 976
+  "file_lines": 969
  },
  "nora/config.py": {
   "file_lines": 2216
@@ -673,8 +673,7 @@
   "internal_docstrings": 3
  },
  "tests/integration/test_bridge_queue_telemetry.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "tests/integration/test_composition_bridge.py": {
   "internal_docstrings": 1

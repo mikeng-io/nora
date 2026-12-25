@@ -5,6 +5,7 @@ frame's taken_at, so the detector does not depend on the two sharing a clock.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
@@ -556,3 +557,18 @@ class PersonSocialItem:
     readings: tuple[Reading, ...] = ()
     #: When it was recorded, in microseconds since the epoch.
     recorded_us: int = 0
+
+
+#: A list page's items, as the web client asks for them (the bridge's
+#: `timelinePageSize`).
+LIST_PAGE_ITEMS = 12
+#: The re-walk's pages per member beyond what the back-fill can have recorded
+#: (`relist_max_pages`): one page of news recorded on top of it.
+RELIST_EXTRA_PAGES = 1
+
+
+def relist_max_pages(backfill_max_items: int) -> int:
+    """The re-walk's last page per member: the pages the back-fill's items
+    fill, and `RELIST_EXTRA_PAGES` more. No walk is longer, whatever an old
+    pinned post makes their oldest recorded item."""
+    return math.ceil(backfill_max_items / LIST_PAGE_ITEMS) + RELIST_EXTRA_PAGES

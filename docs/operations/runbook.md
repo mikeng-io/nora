@@ -680,8 +680,8 @@ container by `docker-compose.yml`.
   `${VAR}` interpolation in this config system.
 - Compose passes `LANGFUSE_OTLP_HEADERS` with `:-` (optional), not `:?` (required),
   because **tracing is never load-bearing**: an unset credential must degrade to
-  no-auth, not refuse to boot. `test_otlp_http_setup_does_not_crash_on_an_unreachable_endpoint`
-  pins the same property for a dead collector.
+  no-auth, not refuse to boot. `test_a_wrong_setting_costs_the_traces_and_never_the_process`
+  pins the same property for a wrong setting.
 - `trace_attributes` emits **provenance only, never message content** — there is a
   dedicated test. `doctrine_sha256` on every span is DEC-5's trace-to-prompt linkage.
 

@@ -32,7 +32,7 @@ import sqlalchemy as sa
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from nora.app.social_poller import SocialPoller, relist_max_pages
+from nora.app.social_poller import SocialPoller
 from nora.config import SocialPollConfig
 from nora.domain.social_stream import (
     Failed,
@@ -44,6 +44,7 @@ from nora.domain.social_stream import (
     SocialItem,
     StoryFrame,
     StorySnapshot,
+    relist_max_pages,
 )
 from nora.infra.social.instagram_source import InstagramSocialSource, _when
 from nora.infra.social.subjects import instagram_roster

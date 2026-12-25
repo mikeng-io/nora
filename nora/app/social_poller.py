@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import random
 import time
 import uuid
@@ -42,6 +41,7 @@ from nora.domain.social_stream import (
     cursor_is_bad,
     decide,
     frame_item,
+    relist_max_pages,
 )
 from nora.infra.sql.social_stream import Backfill, Relist, SqlSocialStreamStore
 from nora.obs.metrics import Metrics
@@ -61,20 +61,6 @@ _LASTING = frozenset({FailureKind.NOT_FOUND, FailureKind.UNSUPPORTED})
 #: the igid and the username before they leave, so on a back-fill page it is
 #: the cursor.
 _REFUSED_REQUEST = "invalid_id"
-
-#: A list page's items, as the web client asks for them (the bridge's
-#: `timelinePageSize`).
-LIST_PAGE_ITEMS = 12
-#: The re-walk's pages per member beyond what the back-fill can have recorded
-#: (`relist_max_pages`): one page of news recorded on top of it.
-RELIST_EXTRA_PAGES = 1
-
-
-def relist_max_pages(backfill_max_items: int) -> int:
-    """The re-walk's last page per member: the pages the back-fill's items
-    fill, and `RELIST_EXTRA_PAGES` more. No walk is longer, whatever an old
-    pinned post makes their oldest recorded item."""
-    return math.ceil(backfill_max_items / LIST_PAGE_ITEMS) + RELIST_EXTRA_PAGES
 
 #: The members to poll on the source's network, or None when they could not be
 #: read (`nora.infra.social.subjects.instagram_roster` for Instagram).
