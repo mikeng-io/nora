@@ -160,7 +160,8 @@ the part of it; and where: one place, or several while the choice is open.
   deadline and the conditions do. One that has passed is no longer coming, and its
   intention stays open until its own ending.
 - **It is coming** until it ends, or until it begins when no end is known; a day, until
-  that day is over where Nora lives.
+  that day is over where it takes place, else where its unit lives. An hour belongs to the zone of
+  its place in the same way.
 
 ## A gathering
 

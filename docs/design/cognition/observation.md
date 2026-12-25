@@ -137,6 +137,9 @@ stay or trip cites them.
   aggregate folded from its items, carrying its source position, coverage and
   any target it cannot resolve. A partial snapshot replaces only what it
   covers.
+- A **series** is the readings of one source and one field: the latest, the range of each day and the
+  baseline, so a pattern that no single reading shows can be seen beside what people said. Whoever
+  sends readings declares their fields, and no field is known to code by name.
 - A **deed** is what one pass did, folded from that pass's items ([below](#deeds)).
 - **Presence** is a current head per person composed from spatial state (derived
   from spatial collector episodes) and operational digital activity state

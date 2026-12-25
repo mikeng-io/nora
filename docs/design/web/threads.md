@@ -40,8 +40,9 @@ rows belong together beyond the edges they already have.
   row that itself hangs under another stands alone, so nothing is hidden in a ring. Of several
   parts of one sort the newest says how the matter stands; the others, and those that are over,
   are told as earlier ones.
-- **Over without being closed.** A matter leaves the list once its time has passed, and one
-  without an end once nothing was said of it or of its parts for a month and no open
+- **Over or quiet without being closed.** A matter leaves the list once its time has passed. What
+  was [due by a day](../cognition/claims.md#situations) stays as overdue. That one, or one without
+  an end, leaves as quiet once nothing was said of it or of its parts for a month and no open
   intention rests on it. Its address goes on to lead to it, and a new word takes it up again.
 - A situation that was only noticed anchors nothing. One whose sort nobody gave yet counts
   as ongoing while it is still to begin or to end, or while an open intention rests on it, and

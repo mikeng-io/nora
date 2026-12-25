@@ -5,11 +5,12 @@ owns:
   - profile: "the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed"
   - situation: "a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part"
   - sort: "what a situation asks of people: a plan, a question, something ongoing, or only noticed"
-  - label: "what a claim is found and shown by: its title and summary, for a fact or a trait its subject, attribute and value, and for a situation when, where, who, why, its result and what is open; made from the belief and never evidence of anything"
+  - label: "what a claim is found and shown by: its title and summary, for a fact or a trait its subject, attribute and value, and for a situation when, where, who, its result and what is open; made from the belief and never evidence of anything"
   - title: "what a claim is called, in a few words"
   - summary: "what a claim says holds now and what is still open, in one or two plain sentences"
   - attribute: "which one thing about its subject a fact or a trait states, a word of one vocabulary, with its value alone in a few words"
-  - effect: "what something new does to a claim that is held: it repeats, adds to, changes, ends or corrects it, or it is none of these and is a claim of its own"
+  - effect: "what something new does to a claim that is held: it repeats, adds to, changes, ends, corrects or disputes it, or it is none of these and is a claim of its own"
+  - quiet: "what is said of an open matter that nobody spoke of for a month: it leaves the list, and stays open for whatever comes in about it"
   - digest: "one or two sentences on what matters about an entity, written afresh from its claims"
   - reviser: "the upkeep that gives a stored claim the title, summary, attribute and value its writer left out, and changes nothing else"
   - culture: "a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members"
@@ -29,7 +30,7 @@ A profile is the claims about one entity in one unit, read in three parts.
 
 | part | is | support |
 |---|---|---|
-| **fact** | an attribute that still holds about the entity and needs no time to make sense: its name, a person's home, work, partner or instruction about themselves, what it has, a course's teacher, or a project's status or date | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
+| **fact** | an attribute that still holds about the entity and needs no time to make sense: its name, a person's home, work, partner or instruction about themselves, what it has, a course's teacher, a project's status or date, or what was decided or agreed and keeps holding | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
 | **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence |
 | **guess** | a pattern seen once, or why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
 
@@ -47,10 +48,12 @@ the claims and never from the digest before it, so nothing drifts.
 ## Situations
 
 A situation is a claim that only makes sense with the time it happened or is
-due: a changing circumstance, a plan or an event. A trip, meal, client meeting, booking,
-decision or agreed split is a situation, closed once it is over. Situations
-are not profile parts; they appear in intentions and situations and as
-connected records.
+due: a changing circumstance, a plan or an event. A trip, meal, client meeting or booking
+is a situation, closed once it is over. Situations are not profile parts; they appear in
+intentions and situations and as connected records.
+
+**What was decided and keeps holding is a fact** about what it governs: a rule, a choice, an agreed
+split. Its belief says why and what was turned down, and a later reversal meets it and changes it.
 
 **Each says what sort of situation it is**, one word of a closed list, the same for a
 household and a project:
@@ -68,25 +71,40 @@ missing never refuses the claim; it then counts as noticed, unless it is still t
 or an open intention rests on it. What was only noticed is over from the start: it ends when it
 happened, and is found by its day, by whom it concerns and by search.
 
-**A plan says its day** by the span it is valid for, and nothing else about time is kept beside it:
-from the day it begins to the day it ends, the same one for a dinner, with an hour only where
+**A plan says its day** by the span it is valid for: from the day it begins to the day it ends, the same one for a dinner, with an hour only where
 somebody said one, and else the **part of the day** where that much is known. The reflection gives it
 as soon as it is known, and a revision moves it or takes it away. A plan is over by itself when its
 span is, and one that was given no end when nothing was said of it since the day it began. "Tonight"
 names a day. Its day is told as an [event](../agenda/README.md#an-event) is; an event that Nora holds
 for the same matter goes before it, because it also says where. Another situation's span only says
-when it holds. Something ongoing is over like a question, once nothing was said of it for a month.
+when it holds.
+
+**It takes place on a day or has to be done by one**, and says which. What is due by a day, such as a
+payment, a slip or a notice, is not over when that day passes: it is overdue until it is done or
+called off, and it never gives its matter a day.
+
+**Silence alone ends nothing.** A matter that nobody spoke of for a month is **quiet**: it leaves the list,
+and whatever comes in about it still finds it open. A contract, an application or a search may be
+silent for months and be alive.
+
+**What repeats is a fact with a repeating time**: every Tuesday at seven, a dose on Sundays, a class.
+Code reads the next one from it. One day that differs is a plan for that day that hangs under it, and
+leaves the rule as it is.
 
 ### One matter, one situation
 
 What was planned and what came of it are one situation: a dinner that took place gains its result
-and ends. What comes in about a matter that is open revises it. Reflection is shown the open matters, each by
-its name, its day, its sort and where it stands. A new one that may be the same as an open one of
-some of the same people is refused with the one to revise: a plan for the same day, or, where one of
-them has no day, one whose words are found in the other's note. Words that many open matters share
-count for nothing. Its writer may answer what sets it apart, for likeness only asks. Something
-that has a life of its own inside a matter, such as who is coming or a question about the bill, may
-be a situation that **hangs under** it: it [draws on](graph.md#rows-edges-and-two-axes) the matter,
+and ends. What comes in about a matter that is open revises it. Reflection is shown the open matters,
+each by its name, its day, its sort and where it stands. A new one that may be the same as an open
+one is refused with the one to revise: one about the same thing or in the same words, for the same day or
+where one of them has no day. The same day and the same person are not enough, for in a unit of one
+that is every pair. Words that many open matters share count for nothing. Its writer may answer what
+sets it apart, for likeness only asks.
+
+**What can change on its own is a claim of its own**: of a list of things, tasks, cases or candidates,
+each that has a state of its own. One claim for the whole list loses what became of its pieces.
+Something that has a life of its own inside a matter, such as who is coming or a question about the
+bill, may be a situation that **hangs under** it: it [draws on](graph.md#rows-edges-and-two-axes) the matter,
 which is its premise, so it is weighed again when the matter changes. It keeps hanging there when it
 is revised. Old ones that turn out to be one matter are hung together as upkeep, after the operator
 looked at which; nothing is merged or deleted. A question about a matter is a part of it, however
@@ -121,8 +139,9 @@ made from the one above it:
   never eats is theirs and not the dinner's; who drives that night is the dinner's; where people
   were and how they travelled is [computed](observation.md#aggregates); a forecast or a route is
   looked up when it matters, and is an item once it was. No situation copies any of it.
-- **The belief alone is what Nora holds true.** The label restates it, is never evidence or
-  graded, and is never the only thing a decision about a person rests on.
+- **The belief alone is what Nora holds true**, and it says the whole of it as it stands, never only
+  the news. The label restates it, is never evidence or graded, and is never the only thing a
+  decision about a person rests on. A label without its belief is sent back.
 - **Doubt stands in the belief, once and in plain words**, such as "may come", because a reader
   heeds words before a mark. How sure Nora is stands beside it as well. What a claim is no
   proof of is not listed.
@@ -141,15 +160,16 @@ made from the one above it:
 | **summary** | what holds now and then what is still open, in one or two plain sentences | the same |
 | **subject**, **attribute** and **value** | what it is about, which one thing about that, and that alone in a few words | facts and traits |
 | **sort** | what it asks of people | situations |
-| **when**, **where** | its day and its place, linked to what the graph knows of that place | situations |
+| **when**, **where** | the day it is on or due by, and its place, linked to what the graph knows of that place | situations |
 | **who** | its people, each linked, with their answer and their part in it: coming, not sure, drives | situations |
-| **why** | the reason for it, or for its last change | situations |
+| **why** | the reason for it, or for its last change | facts and situations |
 | **result** | how it turned out | situations |
 | **open** | what is still to be settled | situations |
+| **waits for** | what has to happen first, [linked](graph.md#rows-edges-and-two-axes) where Nora holds it | situations |
 
 - **The attributes are one vocabulary, held in one place.** Each word says what kind its value is
-  of, which is words, a date, a measure, a link or another entity, and whether a subject has one
-  or several. Whoever writes, checks, finds or draws a value reads it there, so a page knows how
+  of, which is words, a date, a repeating time, a measure, a link or another entity, and whether a
+  subject has one or several. Whoever writes, checks, finds or draws a value reads it there, so a page knows how
   to draw a value it never saw, and no reader keeps a list of its own.
 - **It assumes no way of life.** The common words suit a person, a group, a project, a course and
   a thing alike; a kind of subject has words only for what those cannot say. A word that fits
@@ -185,25 +205,33 @@ handed to the writer, where the writer may read it, who says what the new thing 
 | **changes** | it was so, and now it is otherwise | a revision; the version before was true until then |
 | **ends** | it was so and is over | the claim gets its end |
 | **corrects** | it was never so | a revision; the version before was wrong, and what [draws on](graph.md#rows-edges-and-two-axes) it is weighed again |
+| **disputes** | another account that cannot be true beside it, and nothing settles which | a revision that holds both, each with who gives it, until something does |
 | none | it is another thing | a claim of its own, with what sets it apart |
 
 - **Likeness only asks.** Code never joins two claims because they look alike; the writer judges.
-- **Code carries, the writer judges.** The links and the day of the held claim move to its revision
-  by code, and so does its evidence, which code counts. The writer gives the words and the effect.
+- **Code carries, the writer judges.** The writer gives the effect, the whole belief and, of the
+  label, only what is new or taken away. Everything else of the held claim moves to its revision by
+  code: the rest of the label, the links, the day, and its evidence, which code counts. So nothing
+  falls out because nobody repeated it.
 - **Evidence stays with what it supports.** Where a fact or a trait has another value, because it
   changed or was wrong, the evidence for the old value stays with the version that said it.
-- **Nothing falls out unsaid.** A number, a date, a place or a person that the held claim names and
-  the revision does not is handed back once: it is put in, or the writer says why it goes, and
-  that is kept.
+- **A value that changed is given**, or the claim is sent back; the ones before it stay readable
+  with their days, so a time that improves or a price that fell is seen as a course.
+- **What is sent back is never lost.** It goes back with the writer's own words, and what does not
+  return is stored as it was first written.
 - **Nora is no witness for herself.** A claim cites no claim, and her own message is evidence only
   of what she said or did.
 - **Nothing new, nothing written.** A second pass over the same evidence changes nothing.
 
 ## Support and precedence
 
-- The subject's own statement outranks another person's, which outranks
-  deduction, which outranks induction. An outranked claim stays inspectable.
-- A person's instruction about themselves comes only from that person.
+- On their own wishes, tastes and plans, a person's own statement outranks another's. On anything
+  else, a record made at the time or a direct check outranks a retelling, whoever tells it. Any
+  statement outranks deduction, which outranks induction. An outranked claim stays inspectable.
+- A person's instruction about themselves comes from that person. One that somebody passes on, such
+  as a parent for a child, is held as passed on, with who did.
+- That something was done is known from its result, not from the word of whoever was to do it, a
+  person or another agent.
 - A typed value keeps its unit, condition, valid time and uncertainty; what
   cannot be represented faithfully stays a reading of its source.
 - Depicting or sharing something establishes no ownership, residence,

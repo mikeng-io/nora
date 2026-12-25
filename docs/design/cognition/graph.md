@@ -67,27 +67,26 @@ its reasons reconsiderable.
 closed by) is computed; an edge Nora judges (likes, knows) is inferred; an
 edge from her own decision (rests on, serves) is committed.
 
-Three edge families never stand in for each other:
+Four edge families never stand in for each other:
 
 | edge | from → to | is evidence |
 |---|---|---|
 | **cites** | a row → the observed or computed rows it rests on | yes, the only evidence |
 | **about** | a row → the entities it concerns | no: an index for retrieval |
 | **draws on** | a claim or intention → another claim or intention | no: context or premise |
+| **waits for** | an open situation → the one that has to end first | no: an order between matters |
 
-An `about` edge is a retrieval index. It is computed with the row it indexes
-when code derives it from that row's identity pointers, and inferred when the
-model declares a subject: with a new row, or later in orient's link from an
-existing item or exchange to an entity that already exists. Each stage's basis
-rule governs the row and its evidential and premise edges (`cites`, `draws on`,
-`rests on`, `serves`).
+An `about` edge is computed with the row it indexes when code derives it from that
+row's identity pointers, and inferred when the model declares a subject: with a new
+row, or later in orient's link from an existing item or exchange to an entity that
+already exists. Each stage's basis rule governs the row and its other edges.
 
 **Support and dependency stay apart.** `cites` is evidential support: it gives
 a claim its strength and must trace to observed or computed rows. `draws on` is
 inferential dependency: claim B built on claim A's premise. It is recorded so
 revision can follow the chain, and it adds no strength. When a row is revised,
 retired or contradicted, every claim that draws on it and every intention that
-rests on it is due for reconsideration.
+rests on it is due for reconsideration, and so is what waits for it when it ends.
 
 The edge vocabulary is closed and reviewed: each type names its legal
 endpoint kinds. A new meaning is a reviewed edge type, never a new store.
