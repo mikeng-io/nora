@@ -74,7 +74,8 @@ def build_shared(
         observations=observation_store,
         portal_lines=history,
         asked_about=turn_reads(
-            engine=engine, access=access, managed=managed, policy=allowlist,
+            cfg=cfg, metrics=metrics, engine=engine, access=access, managed=managed,
+            policy=allowlist,
             documents=documents_store, screen=screen,
             lineage=lineage_policy(cfg, policy=allowlist, persons=persons, access=access)),
     )

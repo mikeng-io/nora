@@ -12,7 +12,7 @@ from typing import Any, Generic, Protocol, TypeVar
 from uuid import UUID
 
 from nora.domain.documents import is_handle
-from nora.domain.instagram_links import is_story_frame_code, link_shape
+from nora.domain.story_reads import STORY_RECEIPT, asks_for_story, is_story_text
 from nora.memory.domain.acts import Act, ActAuthority, Outcome
 from nora.memory.domain.authored_output import authored_text, without_reasoning
 
@@ -76,29 +76,6 @@ def _document_reference(value: object) -> dict[str, str | int]:
     return ref
 
 
-def _is_interactive_story(text: str) -> bool:
-    with suppress(ValueError):
-        payload = json.loads(text)
-        return isinstance(payload, dict) and payload.get("source_kind") == "instagram_story"
-    return False
-
-
-def _asks_for_story(name: str, arguments: object) -> bool:
-    """The call alone names a story, so a look with no story result is still caught."""
-    if not isinstance(arguments, dict):
-        return False
-    if name == "media_fetch":
-        return any(is_story_frame_code(arguments.get(key)) for key in ("code", "url"))
-    if arguments.get("what") == "story":
-        return True
-    links = [arguments.get(key) for key in ("link", "url")]
-    # social_fetch opens a link pasted without its scheme, so its shape is read with one.
-    return any(
-        link_shape(link if "://" in link else f"https://{link.strip()}") == "story"
-        for link in links if isinstance(link, str)
-    )
-
-
 class ActEnvelope:
     def __init__(self, store: ActStore) -> None:
         self._store = store
@@ -139,15 +116,14 @@ class ActEnvelope:
                     continue
                 if ref:
                     receipts.append(json.dumps(ref))
-        elif name in {"social_fetch", "media_fetch"} and (
-            any(_is_interactive_story(text) for text in texts)
-            or _asks_for_story(name, arguments)
+        elif asks_for_story(name, arguments) or (
+            name in {"social_fetch", "media_fetch"} and any(is_story_text(t) for t in texts)
         ):
             # Live story reads and follow-up frame looks keep only a receipt in the pass,
             # dropping the subject, frame code, question and all story content before indexing.
             # The arguments catch a refused, empty, cancelled or crashed read with no story result.
             arguments = {}
-            receipts = [json.dumps({"source_kind": "instagram_story"})]
+            receipts = [json.dumps(STORY_RECEIPT)]
         else:
             receipts = [self._tool_text(text) for text in texts]
         content = {

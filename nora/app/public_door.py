@@ -24,7 +24,6 @@ from nora.access import EmptyPersons, IdentityAccess
 from nora.app.api import (
     build_public_door,
     live_changes,
-    location_unit_for,
     public_operations,
     public_routes,
     recognition,
@@ -109,6 +108,7 @@ from nora.people import (
     RecognitionOperations,
     SocialChoiceOperations,
     SqlStatementReads,
+    app_sign_in,
     managed_services,
     named_viewable_rooms,
     ory_session,
@@ -451,6 +451,9 @@ def _parts(
         content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
         canary=cfg.doctrine.canary)
 
+    telegram = wires["people"].telegram_session(cfg)
+    if telegram is not None:
+        owned.append(telegram.close)
     names = RoomNames(policy, SqlRoomNames(engine))
     thread_graph = _graph_reads(cfg, memory, engine, access, lineage)
     return DoorParts(
@@ -485,7 +488,7 @@ def _parts(
             included=included_members(cfg, access), settings=cfg.media.recognition),
         providers=wires["people"].provider_sign_in(
             shared.managed, cfg=cfg, session=shared.ory, sessions=sessions, opener=opener,
-            admin_key=admin_key),
+            admin_key=admin_key, telegram=telegram),
         links=wires["people"].portal_links(
             shared.managed, sessions,
             code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
@@ -514,7 +517,7 @@ def _parts(
             named_rooms=functools.partial(
                 named_viewable_rooms, topology=shared.managed.topology,
                 authority=shared.managed.authority),
-            location_unit=functools.partial(location_unit_for, policy)),
+            location_unit=policy.location_unit),
         page_faults=page_faults, page_visits=cfg.obs.tracing.page_visits, uploads=uploads,
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
@@ -569,7 +572,7 @@ def public_door(parts: DoorParts) -> web.Application:
         unit_label=parts.policy.unit_name,
         presence=parts.presence,
         presence_circles=parts.presence_circles,
-        location_unit=functools.partial(location_unit_for, parts.policy), past_days=parts.past_days,
+        location_unit=parts.policy.location_unit, past_days=parts.past_days,
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
@@ -632,6 +635,9 @@ def public_door(parts: DoorParts) -> web.Application:
         if parts.page_visits else None,
         issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url, apps=parts.apps,
         in_a_unit=access.in_a_unit,
+        app_sign_in=None if parts.issuer is None or not parts.issuer_url else app_sign_in(
+            managed, parts.issuer, apps=parts.apps, issuer_url=parts.issuer_url,
+            portal_origin=parts.portal_origin),
         statements=managed.statements,
         fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,
     )

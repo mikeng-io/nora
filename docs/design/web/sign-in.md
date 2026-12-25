@@ -3,8 +3,9 @@ class: design
 subject: "sign-in to the portal: the ways in, the session, fresh proof and what an outage does"
 owns:
   - sign-in: "proving to the portal which registered person this is"
-  - sign-in step: "a request on the public door that takes part in proving who somebody is, or in a client sign-in, and does nothing else: made before anyone knows who is asking, except the steps that need the browser's session"
+  - sign-in step: "a request on the public door that takes part in proving who somebody is, or in the sign-in of a client or an app, and does nothing else: made before anyone knows who is asking, except the steps that need the browser's session"
   - sign-in code: "a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else"
+  - signed note: "what Discord signs on each request it passes to an app it shows: which account sent it, to which application, and until when"
   - fresh proof: "a proof of control made moments ago, required before an act that a borrowed device must not perform"
   - strong proof: "a passkey or a second factor: what a person proves themselves with that no chat account receives"
   - proof ceremony: "one challenge a person's device answers once, to sign in, or to become a new strong proof"
@@ -18,37 +19,34 @@ links:
 # Sign-in
 
 Ory Kratos, which already holds the [identity record](../identity/identity.md#where-each-fact-is-held),
-holds the credentials and the session too. The portal has no login of its own. The one proof
-Nora checks herself is a [sign-in code](#a-sign-in-code); Kratos still opens the session.
+holds the credentials and the session too. The portal has no login of its own. Nora herself checks two proofs
+of its visitors, a [sign-in code](#a-sign-in-code) and [Telegram's word](#telegram); Kratos still opens the session.
 Ory Hydra, the [issuer](../api/callers.md#client-sign-in), holds the client sign-ins and tells the
 [apps](../api/callers.md#apps) who somebody is. It asks Nora, who answers from the session.
 
 ## Only people Nora already knows
 
-Nobody registers. An identity exists because it was admitted, and sign-in proves
-that a visitor is one. A provider account that no identity holds is refused, with
-the same answer whoever it belongs to.
+Nobody registers. An identity exists because it was admitted, and sign-in proves that a visitor is one. A
+provider account that no identity holds is refused, with the same answer whoever it belongs to.
 
 | way in | proves control of |
 |---|---|
-| **Discord** | that account, [at its own sign-in](#at-a-platforms-own-sign-in) |
+| **Discord** or **Telegram** | that account, [at its own sign-in](#at-a-platforms-own-sign-in) |
 | **a sign-in code** | a chat account Nora can write to privately, such as Signal or WhatsApp; she delivers the code there herself |
 | **a passkey** | a device the person added after signing in another way |
 
 - Nora provides Kratos with the accounts her [binding store](../identity/identity.md#where-each-fact-is-held)
-  holds. A binding that ends takes its way in with it, and ends the sessions it
-  opened.
-- Nora records which account each session was opened with, where
-  [that can be told](#at-a-platforms-own-sign-in). Where an act needs proof
-  of one exact account, as [linking](../identity/linking.md) does, a session opened
-  another way is not that proof. The one exception is an
-  [administrator's own side of a link](../identity/linking.md#carrying-a-code).
+  holds. A binding that ends takes its way in with it, and ends the sessions it opened.
+- Nora records which account each session was opened with, where [that can be
+  told](#at-a-platforms-own-sign-in). Where an act needs proof of one exact account, as
+  [linking](../identity/linking.md) does, a session opened another way is not that proof. The one exception is
+  an [administrator's own side of a link](../identity/linking.md#carrying-a-code).
 
 ## At a platform's own sign-in
 
-The browser goes to the platform's page and comes back to the portal. Kratos holds Nora's
-client there, makes the state and the proof key, and asks the platform which account it was.
-The browser never talks to Kratos: the door hands it what the browser brought back.
+The browser goes to the platform's page and comes back to the portal. At Discord Kratos is Nora's client and
+asks which account it was; at [Telegram](#telegram) the door is. The browser never talks to Kratos: the door
+hands it what the browser brought back.
 
 - **It comes back to the portal's own origin only.** Where Kratos would have it sent anywhere
   else, the way in is unavailable.
@@ -56,9 +54,9 @@ The browser never talks to Kratos: the door hands it what the browser brought ba
   answer fits, signed by the door, so another person's answer slipped into it opens nothing. The
   proof key ties the platform's code to that ceremony, so a code taken from somebody else opens
   nothing either; where a platform is asked without one, the way in is unavailable.
-- **Kratos matches the account; Nora decides.** She keeps the session only if her binding store
+- **At Discord Kratos matches the account; Nora decides.** She keeps the session only if her binding store
   still gives every account it could have been to that person, unchanged since the sign-in.
-- **Kratos names the platform, not the account.** For a person with several accounts there,
+- **There Kratos names the platform, not the account.** For a person with several accounts,
   Nora cannot tell which one it was, so she records none and the session proves no exact one.
 - **The way back leaves nothing.** What fits the answer stays in the one tab that went, and is taken out
   once, by the next page that the tab loads. The app reads the answer out of the address before it draws or
@@ -67,14 +65,26 @@ The browser never talks to Kratos: the door hands it what the browser brought ba
   back to a tab that began nothing, or loads the page again is told so and finds the ways in again.
 - An unknown account, somebody suspended and an old, used or foreign answer are refused in the
   same words. A platform or a Kratos that does not answer is unavailable.
-- **It is a first way in, as a sign-in code is.** Signing in with it again is
-  [fresh proof](#fresh-proof) for a person without a second factor or a passkey, and never for
-  one who has either.
+- **It is a first way in, as a sign-in code is.** Signing in with it again is [fresh proof](#fresh-proof) for
+  a person without a second factor or a passkey, and never for one who has either.
 - A sign-in that is refused or cut off leaves no session anybody holds.
 
 A platform can be a way in only if its sign-in names an account by its
-[permanent identifier](../identity/identity.md#identifiers). Telegram's names it by another
-number and gives the permanent one beside it, which Kratos does not read, so Telegram is none.
+[permanent identifier](../identity/identity.md#identifiers).
+
+### Telegram
+
+Telegram's sign-in names an account by another number and gives the permanent one beside it, which
+Kratos does not read. So the door is Telegram's client itself: it asks Telegram whose answer it was,
+finds the person in her binding store, and has Kratos open the session, as after a right code.
+
+- **Telegram's word is a signed token, and all of it is checked**: that Telegram signed it, for this
+  client, not too long ago, and for the very request this browser made.
+- **Without the permanent number nobody signs in.** A name or the other number never stands in for it.
+- **The session records the exact account** and is proof of it, for [linking](../identity/linking.md) too.
+- **Nothing is kept between leaving and coming back.** Any copy of the door can finish, for ten minutes,
+  what another began. Which answers were used is recorded.
+- Telegram away, or its keys, is unavailable. Her [bridge](../platform/telegram.md) there plays no part.
 
 ## A sign-in code
 
@@ -120,11 +130,10 @@ never talks to Kratos: Nora hands it the ceremony and hands Kratos the answer.
 - **Proving again renews the session in use** and opens no other. Kratos, or Nora for a code,
   checks what was shown, and Nora records the time beside that one session: another browser of
   the same person has proved nothing.
-- **A proof belongs to the account whose session added it**, and what a passkey let in belongs
-  to that passkey's account. When the account ends, the proofs added through it go with the
-  sessions it opened, so that whoever held the phone keeps no way in. Of somebody who holds a
-  management action the [last one stays](#fresh-proof), and the answer names it, so that they
-  add another and remove it.
+- **A proof belongs to the account whose session added it**, and what a passkey let in belongs to that
+  passkey's account. When the account ends, the proofs added through it go with the sessions it opened, so
+  that whoever held the phone keeps no way in. Of somebody who holds a management action the [last one
+  stays](#fresh-proof), and the answer names it, so that they add another and remove it.
 - **Removing a proof ends the person's other sessions**, because it may have opened them.
 - **A proof of an identity that was linked into another counts for nothing**: it opens
   nothing, is not shown, and does not stand in the way of a code.
@@ -139,20 +148,19 @@ never talks to Kratos: Nora hands it the ceremony and hands Kratos the answer.
 
 A visitor who is not signed in reaches the **sign-in steps** on the
 [public door](../api/callers.md#two-doors-one-api), and nothing else there. A step proves who
-someone is, or opens a session or a [client sign-in](../api/callers.md#client-sign-in). It
-reads nothing out but which ways in this installation offers, the same for everybody and never
-whether somebody has set one up.
+someone is, or opens a session or a [client sign-in](../api/callers.md#client-sign-in), or signs
+somebody in to an app [inside Discord](#inside-discord). It reads nothing out but which ways in
+this installation offers, the same for everybody and never whether somebody has set one up.
 
-The portal exposes only the steps it uses: signing in, proving again, the OAuth requests a
-client signs in with, and the issuer's hand-offs to Nora. Three need the browser's session and
-answer for its person only: proving again, the opening of a ceremony that adds a proof, and
-the hand-offs. Adding and removing a proof are `management` operations, with
-[fresh proof](#fresh-proof). Signing out, and ending a session or a client
-sign-in from You, is not a step: it is the `management` operation
-[end a session](../api/contracts.md#who-owns-what) (see [fresh proof](#fresh-proof)).
-Everything else Kratos offers a person, including registering, editing the record and
-attaching a provider account, is closed. Attaching an account is a [link](../identity/linking.md), which needs both
-holders; a settings page that could do it alone would go around that consent.
+The steps are only those in use: signing in, proving again, the OAuth requests a client signs in with, the
+issuer's hand-offs to Nora, and the one that an app's server calls. Three need the browser's session and
+answer for its person only: proving again, the opening of a ceremony that adds a proof, and the hand-offs.
+Adding and removing a proof are `management` operations, with [fresh proof](#fresh-proof). Signing out, and
+ending a session or a client sign-in from You, is not a step: it is the `management` operation [end a
+session](../api/contracts.md#who-owns-what) (see [fresh proof](#fresh-proof)). Everything else Kratos offers a
+person, including registering, editing the record and attaching a provider account, is closed. Attaching an
+account is a [link](../identity/linking.md), which needs both holders; a settings page that could do it alone
+would go around that consent.
 
 ## Handing somebody on
 
@@ -172,6 +180,30 @@ what the issuer gave it, and then leaves for where she says.
   the app, at the one address the installation names.
 - **What is refused or cannot be asked says so in words.** So does a request the issuer itself could send
   back to nobody. Neither page repeats anything its address says, for anybody can write that.
+
+## Inside Discord
+
+An [app](../api/callers.md#apps) that Discord shows stands in a frame, where no page of the portal can
+open. There Discord signs, on every request it passes to the app, which account sent it: a **signed
+note**. The app's own server hands Nora that note with the request it would have sent the browser away
+with, and is given the code the browser would have come back with.
+
+- **Nora checks the note herself**, by the key of the one Discord application that the installation names
+  for this app. The app's word for who is there counts for nothing. No two apps have the same Discord
+  application, because a note to one would sign people in to the other.
+- **A note is as good as a key to that app while it is taken**, so it is taken for no longer than the app
+  lets somebody stay, nor past the end Discord gives it. It is a key to nothing else: it opens no
+  [session](#the-session) and no client sign-in, and is no [fresh proof](#fresh-proof).
+- **Nora decides who it is as at [Discord's own sign-in](#at-a-platforms-own-sign-in)**: the person her
+  binding store gives that account to, active, and still the same when consent is asked for.
+- **The issuer is asked as by a browser.** Nora makes the app's request at its public side, answers its
+  two questions by the rules for [handing somebody on](#handing-somebody-on), and is led nowhere but to the issuer,
+  those two pages and the app's one address. So the number, the name and the token are the same
+  whichever way somebody comes in, and the code counts once, for whoever holds the app's proof key.
+- **It answers a server, never a page.** A request that says which site it comes from, as a browser's
+  does, is refused.
+- Whatever does not fit is refused in the same words. What cannot be read, and an issuer that does not
+  answer or leads elsewhere, is unavailable.
 
 ## The way back
 
@@ -200,6 +232,10 @@ the number.
 
 - It is checked on every request, with the identity's state. Suspending someone,
   or ending a session from You, takes effect on the next request.
+- **One browser holds one session.** Signing in ends the one it held until then, whoever that belonged to,
+  and the device that was told of Nora's messages goes with it. Other browsers keep theirs. Where the old
+  one cannot be ended, the new sign-in stands and it is tried again for about an hour, while the
+  door stays up.
 - It belongs to the browser and is never readable by the page. Another client of Nora's
   API, such as the [command line](../api/callers.md#the-command-line), holds a
   [client sign-in](../api/callers.md#client-sign-in) instead, approved in the browser and
@@ -239,8 +275,10 @@ the phone receives it.
 
 - An identity is given a [management action](../identity/access.md#the-access-model) only
   once it has a passkey or a second factor, and it keeps at least one while it holds any.
-  Whoever gives the action first confirms with the person which of them are theirs; any
-  other is removed, because it may have been added from a borrowed phone.
+  Whoever gives the first one confirms with the person which of them are theirs; any
+  other is removed before anything is given, because it may have been added from a borrowed
+  phone, and every sign-in of the person ends. They are shown only what each is and when it
+  was added, which the person sees as well. Somebody who manages already is not asked again.
 - Removing the last one is refused while any management action is allowed to them, even one
   denied elsewhere, and when that cannot be read.
 - From then on its fresh proof is one of those, and so is the proof for adding another.

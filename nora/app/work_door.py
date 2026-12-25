@@ -18,6 +18,7 @@ from aiohttp import web
 
 from nora.app.api import PRIVATE_API_PORT, open_private_door
 from nora.app.lifecycle import close_dependencies
+from nora.app.source_health import STEADY_READING_INTERVAL_MS
 from nora.app.startup import StartupError
 from nora.app.telegram_inside import TelegramInside
 from nora.app.work_upkeep import Upkeep
@@ -213,6 +214,7 @@ class WorkDoorProcess:
             upkeep=Upkeep(cfg, deps).run)
         self._runner: web.AppRunner | None = None
         self._calls: set[asyncio.Task[Any]] = set()
+        self._read_at = 0.0
 
     @property
     def port(self) -> int:
@@ -267,4 +269,22 @@ class WorkDoorProcess:
     async def _whole(self, look: Awaitable[Answer]) -> Answer:
         async with (one_piece_of_work(self.deps.bridge_runtime.store._engine),
                     self._telegram.one_piece_of_work()):
-            return await look
+            answer = await look
+            await self._read_platforms()
+            return answer
+
+    async def _read_platforms(self) -> None:
+        # No loop does it here, and the status page tells of a platform by this record alone.
+        recorder = self.deps.health_recorder
+        if recorder is None or monotonic() < self._read_at:
+            return
+        self._read_at = monotonic() + STEADY_READING_INTERVAL_MS / 1000
+        await self._telegram.ask_again()
+        for adapter in self.deps.registry:
+            try:
+                health = await adapter.health()
+            except Exception as exc:  # noqa: BLE001 — a platform that cannot say never undoes the work
+                log.warning("%s could not say how it is (%s)", adapter.platform, type(exc).__name__)
+                await recorder.unknown(adapter.platform)
+            else:
+                await recorder.sample(health)

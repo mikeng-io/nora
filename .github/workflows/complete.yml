@@ -16,7 +16,10 @@ concurrency:
 jobs:
   classify:
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: write # A push whose code a newer push also tests cancels its own run.
     outputs:
       complete_push: ${{ steps.plan.outputs.complete_push }}
     steps:
@@ -29,6 +32,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 -m scripts.ci_plan classify-complete
 
   complete-plan:

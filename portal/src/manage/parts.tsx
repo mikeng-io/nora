@@ -8,6 +8,7 @@ import { submit } from "../api/submit";
 import { listed, t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { withProof } from "../shell/proof";
+import { clock } from "../time";
 import type { ManageOp } from "./access";
 import { told } from "./Board";
 
@@ -28,10 +29,10 @@ const WHY: Partial<Record<string, MessageKey>> = {
   subject_without_second_factor: "manage.why.subjectWithoutSecondFactor",
 };
 
-/** What is to be changed for somebody in one place: its steps, what is allowed after them all, and what stood when it was decided. `confirmed` says again that one's own last right goes. */
-export type Plan = { place: Place; ops: ManageOp[]; wanted: readonly Action[]; revision: string; confirmed?: boolean };
-/** How it ended: done, or to be said again because one's own last right goes, or begun by Nora, who finishes it by herself. Null is anything else. */
-type End = "done" | "last" | "finishing" | null;
+/** What is to be changed for somebody in one place: its steps, what is allowed after them all, and what stood when it was decided. `confirmed` says again that one's own last right goes. `proofs` are what somebody signs in with who looked after nothing until now, and `theirs` which of them they said are their own. */
+export type Plan = { place: Place; ops: ManageOp[]; wanted: readonly Action[]; revision: string; confirmed?: boolean; proofs?: Schemas["SubjectProofItem"][]; theirs?: string[] };
+/** How it ended: done, or to be said again because one's own last right goes, or begun by Nora, who finishes it by herself, or what is left to do once they said what is theirs. Null is anything else. */
+type End = "done" | "last" | "finishing" | Plan | null;
 
 const ACTIONS: Record<Action, MessageKey> = { speak: "manage.choice.talk", view: "manage.choice.look", direct: "manage.privately", manage_members: "manage.keeps.members", manage_grants: "manage.keeps.grants", delegate: "manage.keeps.delegate" };
 /** What is given or taken in words, each by itself. */
@@ -42,7 +43,7 @@ export function useManage() {
   const client = useQueryClient(), { act, busy, failure } = useAct(WHY);
   const [still, setStill] = useState<string | null>(null), [partly, setPartly] = useState(false);
   const manage = async (plan: Plan): Promise<End> => {
-    const { ops, wanted, confirmed } = plan, out = ops.flatMap((op) => (op.kind === "deny" ? op.actions : []));
+    const { ops, wanted, confirmed, theirs } = plan, out = ops.flatMap((op) => (op.kind === "deny" ? op.actions : []));
     let end: End = null;
     setStill(null);
     setPartly(false);
@@ -54,7 +55,7 @@ export function useManage() {
         const asked = { effect: kind.endsWith("allow") ? "allow" as const : "deny" as const, subject, actions, resource: place, revision };
         let said: Schemas["ManagementOperationItem"] | undefined;
         const done = await withProof(async () => {
-          const answer = await submit("/v1/management/operations", person, kind.startsWith("retract") ? { kind: "retract", ...asked, confirmed: !!confirmed } : { kind: "grant", ...asked }).catch((e): Done & { payload?: undefined } => {
+          const answer = await submit("/v1/management/operations", person, kind.startsWith("retract") ? { kind: "retract", ...asked, confirmed: !!confirmed } : { kind: "grant", ...asked, their_proofs: theirs ?? null }).catch((e): Done & { payload?: undefined } => {
             // Lost on the way at a later step, it still has to be said that the steps before were done.
             if (e instanceof SignedOut) throw e;
             return { outcome: "unavailable" };
@@ -68,6 +69,10 @@ export function useManage() {
         }
         if (done.reason === "own_last_management_action" && !confirmed) {
           end = "last";
+          return { outcome: "denied", reason: "left" };
+        }
+        if (done.reason === "subject_proofs_unconfirmed" && said?.proofs) {
+          end = { ...plan, ops: ops.slice(i), revision, proofs: said.proofs };
           return { outcome: "denied", reason: "left" };
         }
         if (done.outcome !== "complete") {
@@ -98,7 +103,8 @@ export function useManage() {
 const WILL: Record<ManageOp["kind"], MessageKey> = { allow: "manage.will.give", retract_allow: "manage.will.take", deny: "manage.will.shut", retract_deny: "manage.will.back" };
 
 /** Says who gets or loses what and where, before it is done, with what follows from it where that is more than it seems; or why it cannot be done. */
-export function Sure({ children, plan, places, name, go, busy, onGo, onLeave }: { children?: ReactNode; plan: Plan; places: Place[]; name: string; go: string | null; busy: boolean; onGo: () => void; onLeave: () => void }) {
+export function Sure({ children, plan, places, name, go, busy, onGo, onLeave }: { children?: ReactNode; plan: Plan; places: Place[]; name: string; go: string | null; busy: boolean; onGo: (theirs?: string[]) => void; onLeave: () => void }) {
+  const [theirs, setTheirs] = useState<string[]>([]);
   const box = useRef<HTMLDivElement>(null), takes = plan.ops.some((op) => op.kind === "deny" || op.kind === "retract_allow");
   // The board is a box of its own height, so what is asked at its edge would open out of sight.
   useEffect(() => void box.current?.scrollIntoView?.({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }), []);
@@ -106,8 +112,16 @@ export function Sure({ children, plan, places, name, go, busy, onGo, onLeave }: 
     <div className="leave swap" ref={box} role="alert" data-gives={!takes || undefined}>
       {go && <ul className="will">{plan.ops.map((op) => <li key={op.kind}>{t(WILL[op.kind], { name, what: listed(inWords(op.actions)), place: told(places, plan.place) })}</li>)}</ul>}
       {children && <p className="small">{children}</p>}
+      {plan.proofs && (
+        <ul className="theirs">{plan.proofs.map((p) => (
+          <li key={p.id}><label>
+            <input type="checkbox" checked={theirs.includes(p.id)} onChange={(e) => setTheirs(e.target.checked ? [...theirs, p.id] : theirs.filter((id) => id !== p.id))} />
+            <span>{t(p.kind === "passkey" ? "manage.theirs.passkey" : "you.app")} <span className="small soft">{t("you.added", { time: clock(p.added_at) })}</span></span>
+          </label></li>
+        ))}</ul>
+      )}
       <div>
-        {go && <button type="button" className={takes ? "b bad sm" : "b pri sm"} disabled={busy} onClick={onGo}>{go}</button>}
+        {go && <button type="button" className={takes ? "b bad sm" : "b pri sm"} disabled={busy || (!!plan.proofs && !theirs.length)} onClick={() => onGo(plan.proofs && theirs)}>{go}</button>}
         <button type="button" className="b q sm" autoFocus={!!plan.confirmed} onClick={onLeave}>{t("manage.leaveIt")}</button>
       </div>
     </div>

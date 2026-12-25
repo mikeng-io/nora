@@ -26,8 +26,8 @@ from nora.domain.access_contract import (
     authored,
 )
 from nora.domain.api import Caller, CallerKind, OperationAnswer
-from nora.domain.authentication import SessionProof
-from nora.domain.managed import AccessQuestion, Outcome, Verdict, unavailable
+from nora.domain.authentication import HeldProof, SessionProof
+from nora.domain.managed import AccessQuestion, Outcome, Verdict, complete, unavailable
 from nora.people import GrantOperations
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.managed import ManagedServices
@@ -35,6 +35,7 @@ from nora.people.app.management_reach import scope_of
 from nora.people.app.session_operations import ManagementOperation
 from nora.testing.managed import FakeBindingStore
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
+from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.web.test_management_reach_api import (
     ADMINS,
@@ -48,6 +49,23 @@ from tests.web.test_management_reach_api import (
 
 OPERATIONS = "/v1/management/operations"
 NOTHING = "nothing"
+
+
+class Registry(FakeIdentityRegistry):
+    """Ends the sessions the door knows, unless it is `away`."""
+
+    def __init__(self, sessions: FakeSessionAuthority) -> None:
+        super().__init__()
+        self._live = sessions
+        self.away = False
+
+    async def drop_sessions(self, *, external_id: str) -> Outcome:
+        if self.away:
+            return unavailable("away")
+        for session in tuple(self._live.by_token.values()):
+            if session.external_id == external_id:
+                self._live.end(session.session_id)
+        return complete()
 
 
 class Gate(FakeBindingStore):
@@ -109,6 +127,7 @@ class Desk:
     world: World
     client: Any
     grants: GrantOperations
+    registry: Registry
     rid: dict[ResourceAddress, str] = field(default_factory=dict)
 
     async def revision(self, person: str, subject: str, place: ResourceAddress) -> str:
@@ -175,6 +194,8 @@ def proved(world: World, person: str, *, second_factor: bool = True) -> None:
         proofs=(SessionProof(datetime.now(UTC), second_factor=second_factor),))
     if second_factor:
         world.sessions.strong[person] = frozenset({"passkey"})
+        world.proofs.hold(HeldProof(
+            f"key-{person}", "passkey", "A word of theirs", datetime.now(UTC), holder=person))
 
 
 @pytest.fixture
@@ -183,9 +204,10 @@ async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
     await world.person("second", "Second")
     for person in (*ADMINS, "members", "second"):
         proved(world, person)
+    registry = Registry(world.sessions)
     services = ManagedServices(
         world.bindings, world.statements, world.grants, world.topology,
-        FakeIdentityRegistry(), FakeLinkRequests())
+        registry, FakeLinkRequests(), proofs=world.proofs)
     world.authority = services.authority
     grants = GrantOperations(services=services, sessions=world.sessions)
     door = build_public_door(
@@ -199,4 +221,4 @@ async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
             fresh_proof_seconds=300, grants=grants),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions)
     client = await aiohttp_client(door)
-    return Desk(world, client, grants, await ids_of(_getter(client)))
+    return Desk(world, client, grants, registry, await ids_of(_getter(client)))

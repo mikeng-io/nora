@@ -6,12 +6,13 @@ earlier change is in the record, so nothing it rests on can move before the effe
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from nora.domain.access_contract import (
     MANAGEMENT_ACTIONS,
@@ -37,6 +38,7 @@ from nora.domain.api import (
     Read,
     ReadOutcome,
 )
+from nora.domain.authentication import HeldProof
 from nora.domain.managed import (
     MembershipState,
     OperationJournalState,
@@ -51,12 +53,13 @@ from nora.domain.management import (
     ActorKind,
     Delegation,
     Operation,
+    Scope,
     Target,
     TargetKind,
 )
 from nora.people.app.authentication import list_own_sessions
 from nora.people.app.managed import ManagedServices
-from nora.people.app.managed_ops import _scope_from
+from nora.people.app.managed_ops import _scope_from, end_every_sign_in
 from nora.people.app.management_invocation import HumanManagement
 from nora.people.app.management_reach import (
     Reach,
@@ -67,6 +70,7 @@ from nora.people.app.management_reach import (
     revision_of,
     scope_of,
 )
+from nora.people.app.proof_records import held_by
 from nora.people.app.session_operations import (
     REASONS,
     ManagementOperation,
@@ -87,6 +91,10 @@ _JOURNALED = MappingProxyType({
     (GRANT, True): "delegate", (RETRACT, True): "revoke_delegation",
 })
 _KINDS = MappingProxyType({journaled: kind for (kind, _), journaled in _JOURNALED.items()})
+#: The journal's kind for proofs taken from a subject who did not call them theirs.
+_REMOVED = "remove_unconfirmed_proofs"
+#: How long a first management action may keep others waiting at the gate.
+_FIRST_SECONDS = 20.0
 _INVALID = frozenset(reason.value for reason in StatementRefusal)
 
 
@@ -103,6 +111,8 @@ class StatementAsked:
     resource: str
     revision: str
     confirmed: bool = False
+    #: Which of the subject's strong proofs they said are theirs; None when they were not asked.
+    their_proofs: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         if not self.actions or len({a in MANAGEMENT_ACTIONS for a in self.actions}) != 1:
@@ -111,6 +121,10 @@ class StatementAsked:
     @property
     def management(self) -> bool:
         return self.actions <= MANAGEMENT_ACTIONS
+
+    @property
+    def gives_management(self) -> bool:
+        return self.management and self.kind == GRANT and self.effect is Effect.ALLOW
 
     @property
     def journaled(self) -> str:
@@ -136,12 +150,14 @@ class _Refused:
     outcome: OperationOutcome
     reason: ManagementRejection | None = None
     revision: str | None = None
+    #: The subject's strong proofs, for whoever has to ask them which are theirs.
+    proofs: tuple[HeldProof, ...] | None = None
 
     @property
     def final(self) -> bool:
         """Whether its id is spent: not when it could not be checked, or proof was wanting."""
         return (self.outcome is not OperationOutcome.UNAVAILABLE
-                and self.reason != "no_second_factor")
+                and self.reason not in ("no_second_factor", "subject_proofs_unconfirmed"))
 
 
 @dataclass(frozen=True)
@@ -152,6 +168,8 @@ class _Proof:
     caller: bool | None
     #: Of whom may manage more afterwards; true where nobody else does.
     subject: bool | None
+    #: Each one that person holds; None is unknown, or nobody manages more afterwards.
+    held: tuple[HeldProof, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +189,12 @@ class _Change:
         if isinstance(statement.subject, Identity):
             return self.ids is not None and statement.subject.id in self.ids
         return self.ids is None
+
+    def first(self, asked: StatementAsked) -> bool:
+        """Whether it gives a management action to somebody whom nothing allows one yet."""
+        return asked.gives_management and not any(
+            item.effect is Effect.ALLOW and item.action in MANAGEMENT_ACTIONS
+            and self.of_subject(item) for item in self.before)
 
     def revision_in(self, statements: frozenset[Statement]) -> str:
         """Names what `statements` say of the subject there, as far as the caller may read."""
@@ -237,6 +261,8 @@ class GrantOperations:
             services.bindings, services.registry, services.registration, services.authority,
             services.scoped_profile)
         self._sessions = sessions
+        self._proofs = services.proofs
+        self._registry = services.registry
         self._clock = clock
 
     async def submit(
@@ -298,7 +324,41 @@ class GrantOperations:
                  and asked.subject_id != person else None)
         return _Proof(
             listed.status is OutcomeStatus.COMPLETE, await self._second_factor(person),
-            True if other is None else await self._second_factor(other))
+            True if other is None else await self._second_factor(other),
+            await self._held(other) if other is not None and asked.gives_management else None)
+
+    async def _held(self, person: str) -> tuple[HeldProof, ...] | None:
+        """Each strong proof `person` holds under any of their ids; None when that is unknown."""
+        if self._proofs is None:
+            return None
+        _, held = await held_by(self._bindings, self._proofs, person)
+        return held
+
+    async def _leave_only_theirs(self, person: str, asked: StatementAsked) -> _Refused | None:
+        """Remove what the subject did not call theirs, then end every sign-in of theirs."""
+        subject, theirs = asked.subject_id or "", asked.their_proofs or frozenset()
+        held = await self._held(subject)
+        if self._proofs is None or held is None:
+            return _unavailable()
+        others = [proof for proof in held if proof.id not in theirs]
+        if len(others) == len(held):
+            return replace(_rejected("subject_proofs_unconfirmed"), proofs=held)
+        if others:
+            written = await self._bindings.record_operation(OperationRecord(
+                journal_id(person, uuid4()), _REMOVED, OperationJournalState.COMPLETE,
+                MappingProxyType({}), detail="asked", actor=person,
+                snapshot=MappingProxyType({
+                    "subject": subject, "proofs": [proof.id for proof in others]})))
+            if written.status is not OutcomeStatus.COMPLETE:
+                return _unavailable()
+        for proof in others:
+            await self._proofs.remove(proof.holder, proof.id)
+        left = await self._held(subject)
+        if left is None or any(proof.id not in theirs for proof in left):
+            return _unavailable()
+        # Last, for until it was gone another one could open a session.
+        ended = await end_every_sign_in(self._bindings, self._registry, subject)
+        return None if ended.status is OutcomeStatus.COMPLETE else _unavailable()
 
     async def _second_factor(self, person: str) -> bool | None:
         """Whether `person` has a passkey or a second factor; None when that is unknown."""
@@ -364,6 +424,25 @@ class GrantOperations:
         refused = await self._refusal(person, asked, change, proof, reach)
         if refused is not None:
             return await self._refuse(person, asked, key, refused)
+        if asked.subject_id is None or asked.subject_id == person or not change.first(asked):
+            return await self._apply(person, asked, key, place, scope, change)
+        if not asked.their_proofs:
+            return _ended(asked, _unavailable() if proof.held is None else replace(
+                _rejected("subject_proofs_unconfirmed"), proofs=proof.held))
+        # Nobody adds a proof to the subject until the action is in force, which from then on
+        # takes one of theirs. This is the one change that asks the sign-in service at the gate.
+        async with (asyncio.timeout(_FIRST_SECONDS) as limit,
+                    self._bindings.person_lock(asked.subject_id)):
+            refused = await self._leave_only_theirs(person, asked)
+            if refused is not None:
+                return _ended(asked, refused)
+            limit.reschedule(None)  # what is begun from here on is not cut short
+            return await self._apply(person, asked, key, place, scope, change)
+
+    async def _apply(
+        self, person: str, asked: StatementAsked, key: str, place: ReachedResource, scope: Scope,
+        change: _Change,
+    ) -> ManagementOperation:
         payload = (
             Delegation(subject=asked.subject, actions=asked.actions, effect=asked.effect)
             if asked.management
@@ -464,7 +543,7 @@ class GrantOperations:
 def _ended(asked: StatementAsked, refused: _Refused) -> ManagementOperation:
     return ManagementOperation(
         asked.id, asked.kind, asked.subject_id or "anyone", refused.outcome, refused.reason,
-        revision=refused.revision)
+        revision=refused.revision, proofs=refused.proofs)
 
 
 def _from_record(record: OperationRecord, operation_id: UUID) -> ManagementOperation:
