@@ -3260,6 +3260,21 @@
       "title": "Outcome",
       "type": "string"
      },
+     "proofs": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/SubjectProofItem"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Proofs"
+     },
      "reason": {
       "anyOf": [
        {
@@ -3287,7 +3302,8 @@
          "invalid_statement",
          "subject_without_second_factor",
          "last_administrator",
-         "own_last_management_action"
+         "own_last_management_action",
+         "subject_proofs_unconfirmed"
         ],
         "type": "string"
        },
@@ -8674,6 +8690,35 @@
     "title": "Stay",
     "type": "object"
    },
+   "SubjectProofItem": {
+    "description": "One strong proof of somebody else, as far as they need to recognise it: the word they gave\nit stays theirs.",
+    "properties": {
+     "added_at": {
+      "format": "date-time",
+      "title": "Added At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "passkey",
+       "second_factor"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "added_at"
+    ],
+    "title": "SubjectProofItem",
+    "type": "object"
+   },
    "SystemSkill": {
     "description": "One skill she can use: one written for her, or one she learned in a unit.",
     "properties": {
@@ -12956,6 +13001,25 @@
       "minLength": 1,
       "title": "Subject",
       "type": "string"
+     },
+     "their_proofs": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 256,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxItems": 100,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For a subject's first management action: which of the `proofs` that `subject_proofs_unconfirmed` named they told the caller are theirs. Every other one of theirs is removed first, and their sessions end.",
+      "title": "Their Proofs"
      }
     },
     "required": [

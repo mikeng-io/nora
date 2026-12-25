@@ -138,7 +138,7 @@ test("what goes on after the proof is what was read before it, once: where someb
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   await access.prove();
-  await act(async () => void (await access.change({ id: "other", kind: "grant", effect: "allow", subject: "person-jonas", actions: ["view"], resource: "room-flat", revision: "nothing" })));
+  await act(async () => void (await access.change({ id: "other", kind: "grant", their_proofs: null, effect: "allow", subject: "person-jonas", actions: ["view"], resource: "room-flat", revision: "nothing" })));
   await sees(() => expect(knots("Jonas")[1]).toBe("look"));
   await press(button(box.querySelector("[role=dialog]")!, "Use your passkey"));
   await sees(() => expect(at("Flat 12").querySelector("[role=alert]")?.textContent).toContain("Somebody else changed this"));
@@ -171,7 +171,7 @@ test("what a member list gives cannot be taken back: that is said first, and onl
   const { manage, access } = await open(), { statementList } = await import("../api/sample/manage");
   // Somebody gave it as well, and taking that back leaves what the list holds.
   const revision = statementList("room-flat").payload!.items.find((s) => s.subject !== "anyone" && s.subject.id === "person-lin")!.revision;
-  await act(async () => void (await access.change({ id: "given", kind: "grant", effect: "allow", subject: "person-lin", actions: ["speak"], resource: "room-flat", revision })));
+  await act(async () => void (await access.change({ id: "given", kind: "grant", their_proofs: null, effect: "allow", subject: "person-lin", actions: ["speak"], resource: "room-flat", revision })));
   await sees(() => expect(row("Lin").querySelectorAll("td")[1]!.hasAttribute("data-pending")).toBe(false));
   manage.mockClear();
   await press(row("Lin").querySelector("button"));
@@ -534,6 +534,21 @@ test("a management action is given only after it was said what it means, and one
   await sees(() => expect(ops(manage)[0]).toMatchObject({ kind: "retract_allow", actions: ["delegate"] }));
 });
 
+test("before somebody looks after anything for the first time it is asked which of what they sign in with is theirs, and only that is sent", async () => {
+  const { manage } = await open(), asks = () => box.querySelector(".person1 [role=alert]");
+  await press(row("Mei").querySelector("button"));
+  await press(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]"));
+  await press(button(box, "Give it"));
+  await sees(() => expect(asks()!.textContent).toContain("Ask Mei which of these they set up themselves."));
+  const ticks = () => [...asks()!.querySelectorAll<HTMLInputElement>("input")];
+  expect([ticks().map((i) => i.checked), button(box, "Give it")!.disabled, box.querySelector(".person1 .danger")]).toEqual([[false, false], true, null]);
+  await press(ticks()[0]);
+  await press(button(box, "Give it"));
+  await sees(() => expect(asks()).toBeNull());
+  expect(manage.mock.calls.map(([op]) => (op as { their_proofs: string[] | null }).their_proofs)).toEqual([null, ["passkey:theirs"]]);
+  await sees(() => expect(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]")!.getAttribute("aria-checked")).toBe("true"));
+});
+
 test("arrows move along the choices and change nothing, and the place is not lost once a question is answered", async () => {
   const { manage } = await open();
   await press(row("Jonas").querySelector("button"));
@@ -851,7 +866,7 @@ test("what somebody else changed while it was being decided is not written over:
   const { access, manage } = await open();
   await press(row("Jonas").querySelector("button"));
   await press(button(at("Flat 12"), "Talk"));
-  await act(async () => void (await access.change({ id: "theirs", kind: "grant", effect: "deny", subject: "person-jonas", actions: ["speak", "view"], resource: "room-flat", revision: "nothing" })));
+  await act(async () => void (await access.change({ id: "theirs", kind: "grant", their_proofs: null, effect: "deny", subject: "person-jonas", actions: ["speak", "view"], resource: "room-flat", revision: "nothing" })));
   await sees(() => expect(knots("Jonas")[1]).toBe("shut"));
   await press(button(at("Flat 12"), "Change it"));
   await sees(() => expect(at("Flat 12").querySelector("[role=alert]")?.textContent).toContain("Somebody else changed this a moment ago"));
@@ -1083,6 +1098,9 @@ test("nobody moves when they are given something, whatever it is", async () => {
   const first = souls();
   await press(row("Mei").querySelector("button"));
   await press(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]"));
+  await press(button(box, "Give it"));
+  await sees(() => expect(box.querySelector(".theirs input")).not.toBeNull());
+  await press(box.querySelector(".theirs input"));
   await press(button(box, "Give it"));
   await sees(() => expect(row("Mei").querySelector("b svg")).not.toBeNull());
   expect(souls()).toEqual(first);

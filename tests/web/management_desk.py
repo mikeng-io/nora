@@ -26,7 +26,7 @@ from nora.domain.access_contract import (
     authored,
 )
 from nora.domain.api import Caller, CallerKind, OperationAnswer
-from nora.domain.authentication import SessionProof
+from nora.domain.authentication import HeldProof, SessionProof
 from nora.domain.managed import AccessQuestion, Outcome, Verdict, unavailable
 from nora.people import GrantOperations
 from nora.people.app.grant_operations import StatementAsked
@@ -175,6 +175,8 @@ def proved(world: World, person: str, *, second_factor: bool = True) -> None:
         proofs=(SessionProof(datetime.now(UTC), second_factor=second_factor),))
     if second_factor:
         world.sessions.strong[person] = frozenset({"passkey"})
+        world.proofs.hold(HeldProof(
+            f"key-{person}", "passkey", "A word of theirs", datetime.now(UTC), holder=person))
 
 
 @pytest.fixture
@@ -185,7 +187,7 @@ async def desk(aiohttp_client: Any, tmp_path: Path) -> Desk:
         proved(world, person)
     services = ManagedServices(
         world.bindings, world.statements, world.grants, world.topology,
-        FakeIdentityRegistry(), FakeLinkRequests())
+        FakeIdentityRegistry(), FakeLinkRequests(), proofs=world.proofs)
     world.authority = services.authority
     grants = GrantOperations(services=services, sessions=world.sessions)
     door = build_public_door(

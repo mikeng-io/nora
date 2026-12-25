@@ -26,13 +26,14 @@ from nora.domain.access_contract import (
     derived_from,
 )
 from nora.domain.api import OperationOutcome
-from nora.domain.authentication import SessionProof
+from nora.domain.authentication import HeldProof, SessionProof
 from nora.domain.changes import decode_change, encode_change
 from nora.domain.managed import (
     OperationJournalState,
     OperationRecord,
     PersonLifecycle,
     Verdict,
+    unavailable,
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.people import ManagedChangeAudience, named_viewable_rooms
@@ -84,7 +85,7 @@ async def test_a_grant_and_its_retraction_take_effect_read_back_and_say_what_sti
     assert payload == {
         "id": op, "kind": "grant", "subject": "bob", "outcome": "complete", "reason": None,
         "recorded_at": payload["recorded_at"], "still": None,
-        "link": None, "state": None, "code": None, "until": None,
+        "link": None, "state": None, "code": None, "until": None, "proofs": None,
         "revision": await desk.revision("unitadmin", "bob", NORTH)}
     assert payload["recorded_at"] is not None
     response = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("unitadmin"))
@@ -195,6 +196,7 @@ async def test_a_change_is_told_only_to_whoever_may_read_such_a_statement_there(
     audience = ManagedChangeAudience(
         topology=desk.world.topology, authority=desk.world.authority)
     views = {who: await audience.reach(who) for who in (*ADMINS, "members", "viewer")}
+    await desk.world.add(_allow("carol", Action.MANAGE_MEMBERS, HOME))
     desk.world.sessions.strong["carol"] = frozenset({"passkey"})
 
     async def told(person: str, subject: str, action: str, place: ResourceAddress) -> set[str]:
@@ -257,7 +259,8 @@ async def test_out_of_reach_not_theirs_to_change_and_not_there_are_one_answer(
                  if k not in ("id", "kind", "recorded_at")}
         assert shown == {"subject": "bob", "outcome": "denied", "reason": "not_allowed",
                          "still": None, "revision": None,
-                         "link": None, "state": None, "code": None, "until": None}
+                         "link": None, "state": None, "code": None, "until": None,
+                         "proofs": None}
     assert desk.world.statements.statements == before
 
 
@@ -305,14 +308,116 @@ async def test_a_management_action_goes_only_to_somebody_who_can_prove_themselve
 ) -> None:
     given = await desk.ask("unitdelegate", "grant", "allow", "carol", "manage_members", FAMILY)
     assert said(given) == ("rejected", "subject_without_second_factor")
-    desk.world.sessions.strong["carol"] = frozenset({"passkey"})
+    proved(desk.world, "carol")
     assert said(await desk.ask(
-        "unitdelegate", "grant", "allow", "carol", "manage_members", FAMILY)) == (
-            "complete", None)
+        "unitdelegate", "grant", "allow", "carol", "manage_members", FAMILY,
+        their_proofs=["key-carol"])) == ("complete", None)
     desk.world.sessions.strong.pop("carol", None)
     assert said(await desk.ask(
         "unitdelegate", "retract", "allow", "carol", "manage_members", FAMILY)) == (
             "complete", None)
+
+
+def _lent(desk: Desk, person: str = "carol", name: str = "key-lent") -> None:
+    """A passkey somebody added in the name of `person`, from a phone they had lent."""
+    desk.world.proofs.hold(HeldProof(name, "passkey", None, datetime.now(UTC), holder=person))
+
+
+def _keys(desk: Desk, person: str = "carol") -> list[str]:
+    return [proof.id for proof in desk.world.proofs.by_holder[person]]
+
+
+async def _makes_carol(desk: Desk, *theirs: str, **more: Any) -> dict[str, Any]:
+    return await desk.ask("unitdelegate", "grant", "allow", "carol", "manage_members", FAMILY,
+                          **({"their_proofs": list(theirs)} if theirs else {}), **more)
+
+
+async def test_before_a_first_management_action_what_is_not_theirs_is_named_and_goes(
+    desk: Desk,
+) -> None:
+    proved(desk.world, "carol")
+    _lent(desk)
+    recorded = len(desk.world.bindings.operations)
+    for theirs in ((), ("key-nobody-has",)):
+        asked = await _makes_carol(desk, *theirs)
+        assert said(asked) == ("rejected", "subject_proofs_unconfirmed")
+        named = asked["payload"]["proofs"]
+        assert [(p["id"], p["kind"]) for p in named] == [
+            ("key-carol", "passkey"), ("key-lent", "passkey")]
+        assert all(set(p) == {"id", "kind", "added_at"} for p in named)  # and not her word for it
+    assert _keys(desk) == ["key-carol", "key-lent"]
+    assert len(desk.world.bindings.operations) == recorded
+    assert not desk.stands("carol", Action.MANAGE_MEMBERS, FAMILY)
+
+    given = await _makes_carol(desk, "key-carol")
+
+    assert said(given) == ("complete", None) and given["payload"]["proofs"] is None
+    assert _keys(desk) == ["key-carol"]
+    # One of her sessions may have been opened with it.
+    assert not desk.world.sessions.by_token["token-carol"].active
+    assert await desk.may("carol", Action.MANAGE_MEMBERS, FAMILY) is Verdict.ALLOWED
+
+
+async def test_whoever_manages_already_is_not_asked_again_and_keeps_every_proof(
+    desk: Desk,
+) -> None:
+    proved(desk.world, "carol")
+    assert said(await _makes_carol(desk, "key-carol")) == ("complete", None)
+    _lent(desk, name="key-of-her-own")
+    more = await desk.ask("unitdelegate", "grant", "allow", "carol", "manage_grants", FAMILY,
+                          their_proofs=["key-carol"])
+    assert said(more) == ("complete", None)
+    assert _keys(desk) == ["key-carol", "key-of-her-own"]
+
+
+async def test_nothing_is_given_while_what_is_not_theirs_cannot_be_read_or_removed(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proved(desk.world, "carol")
+    _lent(desk)
+    proofs = desk.world.proofs
+    proofs.down = True
+    assert said(await _makes_carol(desk, "key-carol")) == ("unavailable", None)
+    proofs.down = False
+    with monkeypatch.context() as broken:
+        async def lost(*_: str) -> Any:
+            return unavailable("lost")
+        broken.setattr(proofs, "remove", lost)
+        assert said(await _makes_carol(desk, "key-carol")) == ("unavailable", None)
+    assert not desk.stands("carol", Action.MANAGE_MEMBERS, FAMILY)
+    assert said(await _makes_carol(desk, "key-carol")) == ("complete", None)
+    assert _keys(desk) == ["key-carol"]
+
+
+async def test_one_added_while_the_first_management_action_is_given_goes_too(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proved(desk.world, "carol")
+    record = desk.world.statements
+    whole = record.change
+
+    async def meanwhile(**change: Any) -> Any:
+        _lent(desk)
+        return await whole(**change)
+
+    monkeypatch.setattr(record, "change", meanwhile)
+    assert said(await _makes_carol(desk, "key-carol")) == ("complete", None)
+    assert _keys(desk) == ["key-carol"]
+
+
+async def test_the_same_request_again_removes_nothing_that_was_added_since(desk: Desk) -> None:
+    proved(desk.world, "carol")
+    op = str(uuid4())
+    revision = await desk.revision("unitdelegate", "carol", FAMILY)
+    assert said(await _makes_carol(desk, "key-carol", op=op, revision=revision)) == (
+        "complete", None)
+    assert said(await desk.ask(
+        "unitdelegate", "retract", "allow", "carol", "manage_members", FAMILY)) == (
+            "complete", None)
+    _lent(desk, name="key-new")
+    assert said(await _makes_carol(desk, "key-carol", op=op, revision=revision)) == (
+        "complete", None)
+    assert _keys(desk) == ["key-carol", "key-new"]
 
 
 async def test_lifting_a_deny_of_a_management_action_asks_the_same_of_its_subject(
@@ -660,11 +765,12 @@ async def test_nobody_waits_at_the_gate_for_the_sign_in_service_or_a_second_reac
 
     watched("strong_proofs")
     watched("list_sessions")
-    sessions.strong["carol"] = frozenset({"passkey"})
+    proved(desk.world, "carol")
     before = desk.world.grants.asks
     done = await desk.submit("unitdelegate", StatementAsked(
         uuid4(), "grant", Effect.ALLOW, Identity("carol"), frozenset({Action.MANAGE_MEMBERS}),
-        desk.rid[FAMILY], await desk.revision("unitdelegate", "carol", FAMILY)))
+        desk.rid[FAMILY], await desk.revision("unitdelegate", "carol", FAMILY),
+        their_proofs=frozenset({"key-carol"})))
     assert done.outcome.value == "complete"
     assert {who for who, _ in asked} == {"unitdelegate", "carol"}
     assert not any(held for _, held in asked)

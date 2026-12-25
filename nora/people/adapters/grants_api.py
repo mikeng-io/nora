@@ -50,6 +50,11 @@ class GrantOperation(_StatementOperation):
     factor is given a management action."""
 
     kind: Literal["grant"]
+    their_proofs: Annotated[list[Annotated[str, Field(min_length=1, max_length=256)]] | None,
+                            Field(max_length=100, description=(
+        "For a subject's first management action: which of the `proofs` that "
+        "`subject_proofs_unconfirmed` named they told the caller are theirs. Every other one of "
+        "theirs is removed first, and their sessions end."))] = None
 
 
 class RetractOperation(_StatementOperation):
@@ -74,4 +79,6 @@ def statement_asked(body: GrantOperation | RetractOperation) -> StatementAsked:
         actions=frozenset(Action(name) for name in body.actions), resource=body.resource,
         revision=body.revision,
         confirmed=body.confirmed if isinstance(body, RetractOperation) else False,
+        their_proofs=(frozenset(body.their_proofs) if isinstance(body, GrantOperation)
+                      and body.their_proofs is not None else None),
     )
