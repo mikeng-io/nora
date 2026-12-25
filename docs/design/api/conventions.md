@@ -146,10 +146,10 @@ A read ends in one of three outcomes:
 - The operation, what it changed and who asked are recorded together, by the area that
   owns the kind. There is no second record of it in front.
 - **A process without a database writes the identity down before the effect begins**, where a
-  restart does not lose it. One begun without an end is *uncertain*. Where the effect ends with
-  the process, as a sound does, the operation names instead the run it was made for, and one made
-  for an earlier run is *rejected* before any effect. A process that can do neither does not offer
-  the kind.
+  restart does not lose it, for as long as the operation could still be sent. One begun without an
+  end is *uncertain*. Where the effect ends with the process, as a sound does, the operation names
+  instead the run it was made for. One made for an earlier run has no effect now and is *uncertain*,
+  because that run may have done it. A process that can do neither does not offer the kind.
 - **One identity, one owner.** A contract may gather kinds of
   [several owners](contracts.md#who-owns-what). Each keeps the records of its own kinds,
   and the door finds the owner that holds an identity by asking each of them. A

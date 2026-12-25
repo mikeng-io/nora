@@ -220,7 +220,8 @@ never reads the graph, and what it needs arrives in the operation it was given.
 - `show_typing` is a [report](conventions.md#operations) of where Nora is now: only the latest is
   kept, in memory.
 - **A bridge and a reader know no id of Nora's.** What they read is named by the platform's own
-  word, so it is asked for by a [query](conventions.md#paths-and-methods).
+  word, so it is asked for by a [query](conventions.md#paths-and-methods), and an operation names
+  the same way, in its body, what it is about.
 - A social write passes the [action boundary](../social/actions.md), which checks it again
   for itself. **Every social write goes through the social writer**, the public reply included,
   so one halt and one count hold for the account. While a halt stands each answers *rejected*,
@@ -240,7 +241,7 @@ never reads the graph, and what it needs arrives in the operation it was given.
 ## Sound
 
 - A controller tells the process that owns its connection what happened, such as a track
-  that ended, as a report operation carrying the event's own identity, the playback and
+  that ended, as a `playback_event` carrying the event's own identity, the playback and
   the [connection's generation](../voice/README.md#the-controller). It is applied once,
   however often it is sent.
 - A [player](../voice/music.md) has the same words as the [group's music](../web/music.md) for the
