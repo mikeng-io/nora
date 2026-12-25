@@ -12,6 +12,8 @@ import json
 import re
 import time
 import unicodedata
+from functools import partial
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -752,36 +754,20 @@ def _seconds(function: Any, text: str) -> float:
     return best
 
 
-@pytest.mark.parametrize(
-    "unit",
-    [
-        "<a:",
-        "[",
-        "](",
-        "<",
-        "http://",
-        "\n[",
-        "]:",
-        "- ",
-        "1. ",
-        "*",
-        "\n#",
-        "\nstyle x\n",
-        " ",
-        "(",
-        "[[](",
-        "\nclass ",
-    ],
-)
+@pytest.mark.parametrize("unit", [
+    "<a:", "[", "](", "<", "http://", "\n[", "]:", "- ", "1. ", "*", "_a", "\n#", "\nstyle x\n",
+    " ", "(", "[[](", "\nclass ",
+])
 def test_no_extraction_pattern_is_slower_than_linear(unit: str) -> None:
     # A doubling test: a pattern that rescans from every start costs about 16x when
     # the input grows 4x. The first `_LINK` and then `_AUTOLINK` both did.
     from nora.documents.check import _diagram, _markdown
 
-    for function in (_markdown, _diagram):
-        small = _seconds(function, unit * (4000 // len(unit)))
-        large = _seconds(function, unit * (16000 // len(unit)))
-        assert large < max(small * 9, 0.05), (function.__name__, unit, small, large)
+    for function, drawn in product((_markdown, _diagram), (True, False)):
+        read = partial(function, drawn=drawn)
+        small = _seconds(read, unit * (4000 // len(unit)))
+        large = _seconds(read, unit * (16000 // len(unit)))
+        assert large < max(small * 9, 0.05), (function.__name__, drawn, unit, small, large)
 
 
 def test_the_isolation_contract_names_every_package_beside_documents() -> None:

@@ -170,14 +170,32 @@ async def test_relay_refuses_an_internal_quote_before_speaking():
     assert fire.spoken[0][2].endswith(PUBLIC)
 
 
-async def test_document_publish_returns_a_finding_for_an_internal_quote():
+@pytest.mark.parametrize("written", [
+    PRIVATE, "".join(f"&#{ord(letter)};" for letter in PRIVATE),
+    PRIVATE.replace(" ", "_"), PRIVATE.replace("blue", "&#98;_lue_"),
+], ids=["as it is", "in character references", "joined by marks", "a mark beside a reference"])
+async def test_document_publish_returns_a_finding_for_an_internal_quote(written: str):
     publish = _tools(_service())["document_publish"]
+    spec = _doc(PUBLIC)
+    spec["root"]["children"] = [{"type": "Markdown", "props": {"text": written}}]
     with act_event("pass-1", _authority("called")):
         _show()
-        refused = await publish(spec=_doc(PRIVATE))
+        refused = await publish(spec=spec)
         assert refused["status"] == "bad_arguments"
         assert refused["findings"] == ["Remove the quoted internal material."]
         assert (await publish(spec=_doc(PUBLIC)))["status"] == "ok"
+
+
+async def test_a_document_quotes_nothing_internal_in_a_diagram_whatever_its_marks():
+    said = "Ada's key, Ben's key: both hang in the hall's cupboard, on Cleo's hook."
+    label = "".join(f"#{ord(letter)};" for letter in said)
+    spec = _doc(PUBLIC)
+    spec["root"]["children"] = [{"type": "Mermaid", "props": {
+        "caption": "c", "source": f'flowchart LR\n  A["{label}"]'}}]
+    with act_event("pass-1", _authority("called")):
+        _show(said)
+        assert (await _tools(_service())["document_publish"](spec=spec))["findings"] == [
+            "Remove the quoted internal material."]
 
 
 def test_internal_corpus_exists_only_in_the_pass_that_rendered_the_row():

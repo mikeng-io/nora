@@ -22,6 +22,8 @@ from typing import Any, Literal, cast
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
+from nora.documents.drawn import as_drawn
+
 MAX_BYTES = 256 * 1024
 CARD_MAX_BYTES = 16 * 1024  # a page of messages carries and screens every card on it
 MAX_NODES = 500
@@ -518,7 +520,8 @@ def _strip_ansi(document: Any) -> Finding | None:
 _LINK = re.compile(r"\[([^\[\]]*)\]\([^()]*\)")
 _REFERENCE = re.compile(r"(?m)^[ \t]*\[[^\[\]]*\]:[ \t]*\S+.*$")
 _AUTOLINK = re.compile(r"<[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]*>|\b(?:https?|ftp)://\S+")
-_MARKDOWN_NOISE = re.compile(r"(?m)^[ \t]*(?:[#>]+|[-*+]|\d+\.)[ \t]+|[*_`~|]+")
+_MARKDOWN_NOISE = re.compile(r"(?m)^[ \t]*\d+\.[ \t]+|[~|]+")
+_MARKDOWN_MARKS = re.compile(r"(?m)^[ \t]*(?:[#>]+|[-*+]|\d+\.)[ \t]+|[*_`~|]+")
 _DIAGRAM_STYLE = re.compile(r"(?m)^[ \t]*(?:style|classDef|linkStyle|class)\b.*$")
 _DIAGRAM_HEAD = re.compile(
     r"^(?:flowchart|graph|sequenceDiagram|stateDiagram-v2|stateDiagram|classDiagram|erDiagram|gantt"
@@ -532,20 +535,22 @@ def _squash(text: str) -> str:
     return _SPACE.sub(" ", unicodedata.normalize("NFC", text)).strip()
 
 
-def _markdown(text: str) -> str:
+def _markdown(text: str, drawn: bool) -> str:
     text = _REFERENCE.sub(" ", text)
     text = _LINK.sub(r"\1", text)
     text = _AUTOLINK.sub(" ", text)
-    return _squash(_MARKDOWN_NOISE.sub(" ", text))
+    if not drawn:
+        return _squash(_MARKDOWN_MARKS.sub(" ", text))
+    return _squash(_MARKDOWN_NOISE.sub(" ", as_drawn(text, diagram=False)))
 
 
-def _diagram(text: str) -> str:
+def _diagram(text: str, drawn: bool) -> str:
     text = _DIAGRAM_STYLE.sub(" ", text)
     text = _DIAGRAM_HEAD.sub(" ", text, count=1)
-    return _squash(_DIAGRAM_NOISE.sub(" ", text))
+    return _squash(_DIAGRAM_NOISE.sub(" ", as_drawn(text) if drawn else text))
 
 
-def _strings(kind: str, p: dict[str, Any]) -> list[str]:
+def _strings(kind: str, p: dict[str, Any], drawn: bool = True) -> list[str]:
     """Yield searchable text in reading order, excluding URLs, media codes, colours and enums."""
     items = p.get("items", [])
     match kind:
@@ -554,7 +559,7 @@ def _strings(kind: str, p: dict[str, Any]) -> list[str]:
         case "Section" | "Card":
             return [p.get("title", ""), p.get("description", "")]
         case "Markdown":
-            return [_markdown(p["text"])]
+            return [_markdown(p["text"], drawn)]
         case "Table":
             return [
                 p.get("caption", ""),
@@ -575,7 +580,7 @@ def _strings(kind: str, p: dict[str, Any]) -> list[str]:
                 for s in (
                     i["label"],
                     i["title"],
-                    _markdown(i.get("text", "")),
+                    _markdown(i.get("text", ""), drawn),
                     *i.get("people", []),
                 )
             ]
@@ -589,14 +594,14 @@ def _strings(kind: str, p: dict[str, Any]) -> list[str]:
         case "Stat":
             return [p["label"], p["value"], p.get("detail", "")]
         case "Accordion":
-            return [s for i in items for s in (i["title"], _markdown(i["text"]))]
+            return [s for i in items for s in (i["title"], _markdown(i["text"], drawn))]
         case "Code":
             return [p.get("language", ""), p["text"]]
         case "Chart":
             unit = p.get("unit", "")
             return [p.get("title", ""), unit, p["caption"], *(d["label"] for d in p["data"])]
         case "Mermaid":
-            return [p["caption"], _diagram(p["source"])]
+            return [p["caption"], _diagram(p["source"], drawn)]
         case "Map":
             return [p["caption"], *(pl["name"] for pl in p["places"])]
         case "Image":
@@ -649,6 +654,20 @@ def _strings(kind: str, p: dict[str, Any]) -> list[str]:
             ]
         case _:
             return []
+
+
+def _said(document: dict[str, Any], drawn: bool) -> str:
+    return "\n".join(
+        part for node, _, _ in _walk(document["root"])
+        for raw in _strings(node["type"], node.get("props", {}), drawn)
+        if (part := _squash(raw))
+    )
+
+
+def marks_apart(document: dict[str, Any]) -> str:
+    """The words of a checked spec as written, with a space for each mark, for a screen to read
+    beside its `text`: words joined by marks are words to a reader."""
+    return _said(document, drawn=False)
 
 
 def readable(document: dict[str, Any]) -> str:
@@ -718,11 +737,7 @@ def _check(raw: bytes | str | dict[str, Any], schema: str, limit: int) -> Checke
                     "Shorten it or split it into linked documents.",
                 ))
             title = str(document["root"]["props"]["title"])
-            text = "\n".join(
-                part for node, _, _ in _walk(document["root"])
-                for raw in _strings(node["type"], node.get("props", {}))
-                if (part := _squash(raw))
-            )
+            text = _said(document, drawn=True)
         canonical = json.dumps(
             document, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
         )
