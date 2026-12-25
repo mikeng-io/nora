@@ -47,8 +47,9 @@ def _github(monkeypatch, runs):
     listed = [_master_run(
         id=number, path=ci_plan.ci_ledger.COMPLETE_WORKFLOW, event="push", head_sha=sha,
         status=status, conclusion=conclusion, created_at=datetime.now(UTC).isoformat(),
-    ) for number, (sha, (status, conclusion, _)) in enumerate(runs.items(), start=2)]
-    began = [began for _, _, began in runs.values()]
+        run_attempt=again[0] if again else 1,
+    ) for number, (sha, (status, conclusion, _, *again)) in enumerate(runs.items(), start=2)]
+    began = [run[2] for run in runs.values()]
     calls = []
 
     def gh(_repo, *args):
@@ -118,6 +119,68 @@ def test_a_push_leaves_its_run_to_a_newer_one_only_while_another_works(
     assert ci_plan.main() == 0, "a run started again by hand always tests"
 
 
+def _stopped(calls):
+    return [int(call[2]) for call in calls if call[0] == "run"]
+
+
+def _take(repo, sha, current):
+    return ci_turn.take(repo, sha, current, lambda *refs: ci_plan._needs_full_run(repo, *refs))
+
+
+STOPPED = ("in_progress", "cancelled", False)
+AGAIN = ("in_progress", None, True, 2)
+
+
+@pytest.mark.parametrize(("earlier", "stopped"), [
+    ([BUSY, BUSY, WAITING], [3, 4]), ([BUSY], []),
+    ([STOPPED, BUSY, BUSY], [4]), ([AGAIN, BUSY, BUSY], [4]), ([BUSY, AGAIN, BUSY], [4]),
+], ids=["oldest-stays", "alone", "oldest-already-stopped", "oldest-by-hand", "between-by-hand"])
+def test_the_newest_run_stops_those_between_it_and_the_oldest_at_work(
+    master, monkeypatch, earlier, stopped,
+):
+    repo, shas = master
+    calls = _github(monkeypatch, dict(zip(shas, [*earlier, *[WAITING] * (4 - len(earlier))],
+                                          strict=True)))
+    assert _take(repo, shas[3], 2 + len(earlier))
+    assert _stopped(calls) == stopped
+
+
+def test_a_run_of_code_the_newest_does_not_hold_is_not_stopped(master, monkeypatch):
+    repo, shas = master
+    calls = _github(monkeypatch, {shas[0]: BUSY, "f" * 40: BUSY, shas[3]: WAITING})
+    assert _take(repo, shas[3], 4)
+    assert _stopped(calls) == []
+
+
+def test_a_run_that_leaves_stops_no_other(master, monkeypatch):
+    repo, shas = master
+    runs = dict.fromkeys(shas[:3], BUSY)
+    calls = _github(monkeypatch, runs | {shas[3]: BUSY})
+    monkeypatch.setattr(ci_turn.time, "sleep", lambda seconds: None)
+    assert not _take(repo, shas[2], 4)
+    assert _stopped(calls) == [4]
+
+
+@pytest.mark.parametrize(("refused", "asked"), [("api", []), ("run", [3, 4])],
+                         ids=["no-answer", "not-taken"])
+def test_a_run_that_cannot_stop_another_still_tests(master, monkeypatch, refused, asked):
+    repo, shas = master
+    _github(monkeypatch, dict.fromkeys(shas, BUSY))
+    answer = ci_plan.testmon_record._gh
+
+    calls = []
+
+    def gh(repo, *args):
+        calls.append(args)
+        if args[0] == refused:
+            raise RuntimeError("502")
+        return answer(repo, *args)
+
+    monkeypatch.setattr(ci_plan.testmon_record, "_gh", gh)
+    assert _take(repo, shas[3], 5)
+    assert _stopped(calls) == asked
+
+
 def test_a_run_that_cannot_cancel_itself_tests_everything(master, monkeypatch):
     repo, _ = master
 
@@ -159,9 +222,9 @@ def test_a_full_run_answers_for_the_pushes_without_one(master, monkeypatch, left
 
 @pytest.mark.parametrize(("push", "conclusion", "began", "code"), [
     (1, "cancelled", False, ci_turn.LATER), (3, "cancelled", False, 1),
-    (1, "cancelled", True, 1), (1, "failure", True, 1),
-], ids=["left-to-a-newer", "newest", "timed-out", "red"])
-def test_a_release_waits_for_the_newer_push_only_when_its_run_was_left(
+    (1, "cancelled", True, ci_turn.LATER), (3, "cancelled", True, 1), (1, "failure", True, 1),
+], ids=["left-to-a-newer", "newest", "stopped-for-a-newer", "newest-timed-out", "red"])
+def test_a_release_waits_for_the_newer_push_only_when_its_run_was_left_or_stopped(
     master, monkeypatch, push, conclusion, began, code,
 ):
     repo, shas = master
