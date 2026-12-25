@@ -42,6 +42,12 @@ async def test_a_stacks_flags_are_asked_for_together(config: Path, left_out: str
     assert said == f"for an AWS stack, give {left_out} too"
 
 
+async def test_flags_given_empty_still_mean_a_stack(config: Path) -> None:
+    """As from shell variables that nobody set: the installation at home is not meant instead."""
+    said = await _refused(config, dict.fromkeys(FLAGS, ""))
+    assert said == f"for an AWS stack, give {' and '.join(FLAGS)} too"
+
+
 async def test_the_stacks_database_is_never_taken_from_secret_toml(
     config: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

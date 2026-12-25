@@ -59,7 +59,8 @@ def add_passkeys_subcommand(
                                  help="who you are, for the record: your id or name")
         add_region_flag(command)
         add_address_flags(command, *_ADDRESSES)
-        command.set_defaults(func=passkeys)
+        # None is a flag that was not given: an empty one still means a stack, and is refused.
+        command.set_defaults(func=passkeys, **dict.fromkeys(_STACK))
 
 
 async def passkeys(args: argparse.Namespace) -> int:
@@ -68,7 +69,7 @@ async def passkeys(args: argparse.Namespace) -> int:
 
     cfg = _config(args)
     try:
-        if any(getattr(args, name) for name in _STACK):
+        if any(getattr(args, name) is not None for name in _STACK):
             cfg, url = _of_the_stack(cfg, args)
         else:
             url = _database_url(cfg)

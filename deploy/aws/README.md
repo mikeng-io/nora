@@ -276,7 +276,8 @@ uv run nora --config FOLDER/config.toml passkeys code "Ash" --by "Ash" --region 
 ```
 
 `FOLDER` holds your four files, and the last three values are from `SignInToml`. `show` and `remove` take
-the same flags. If it says that it could not be finished, look first whether your role has that policy.
+the same flags. If one says that it could not be finished or read, look first whether your role has
+that policy.
 
 **The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
 or the stack is deleted and made again, the address is another one and every passkey is lost.
