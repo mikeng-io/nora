@@ -20,6 +20,8 @@ from opentelemetry.trace.propagation.tracecontext import (
 from nora.platform.bridge.contract import MAX_MEMBERS_PAGE, milliseconds
 
 _SUBMIT_SECONDS, _READ_SECONDS, _FILE_SECONDS = 30, 10, 60
+#: How long a connection may take to open. Apart from the rest, so that its end says nothing went.
+_CONNECT_SECONDS = 5
 #: More pages than any room has: a cursor that never ends is no list.
 _MAX_PAGES = 200
 
@@ -28,8 +30,12 @@ class BridgeUnavailableError(RuntimeError):
     """Transport failure reaching the bridge — distinct from a platform
     rejection, and never reinterpreted as a delivered or refused send."""
 
-    def __init__(self, message: str, *, status: int | None = None) -> None:
+    def __init__(
+        self, message: str, *, status: int | None = None, never_sent: bool = False,
+    ) -> None:
         super().__init__(message)
+        #: No connection was had, so nothing of the request went out and it can be asked again.
+        self.never_sent = never_sent
         #: The HTTP status the bridge answered, when it answered at all: a 503 to who she is, before
         #: the login, is what `bridge_not_ready` reads.
         self.status = status
@@ -121,7 +127,8 @@ class BridgeCalls:
         try:
             async with self._session.request(
                     method, self._endpoint.base_url.rstrip("/") + path, headers=headers,
-                    allow_redirects=False, timeout=aiohttp.ClientTimeout(total=seconds),
+                    allow_redirects=False, timeout=aiohttp.ClientTimeout(
+                        total=seconds, connect=_CONNECT_SECONDS),
                     **sent) as answer:
                 raw = await answer.read()
                 told = None
@@ -130,7 +137,9 @@ class BridgeCalls:
                         told = await answer.json()
                 return answer.status, told if isinstance(told, dict) else {}, raw
         except (TimeoutError, aiohttp.ClientError) as exc:
-            raise BridgeUnavailableError(f"{method}: {type(exc).__name__}") from exc
+            raise BridgeUnavailableError(
+                f"{method}: {type(exc).__name__}", never_sent=isinstance(
+                    exc, aiohttp.ClientConnectorError | aiohttp.ConnectionTimeoutError)) from exc
 
     async def _collection(
         self, method: str, path: str, **sent: Any,

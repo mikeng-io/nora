@@ -244,12 +244,6 @@
  "nora/obs/metric_specs.py": {
   "file_lines": 1507
  },
- "nora/platform/bridge/journal.py": {
-  "internal_docstrings": 2
- },
- "nora/platform/bridge/service.py": {
-  "internal_docstrings": 2
- },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1374,
   "functions": {
