@@ -5,7 +5,7 @@ owns:
   - purpose: "a maintain intention that work comes from while it holds, with what good looks like, the check that shows it, its limits and what ends it"
   - outside: "whatever can answer Nora that is not Nora: a person, a test, a measurement, a source, a finished job, the clock"
   - limits: "what the operator set beforehand for work nobody watches: what it may spend, touch and say, and how often"
-  - change to herself: "a revision of a lesson, a skill, a schedule or a setting of her own, tried against a check she cannot alter and kept only if it does better"
+  - change to herself: "a revision of a lesson, a skill, a schedule or a setting of her own, measured by a check she cannot alter and taken back when it does worse"
 area: cognition
 links:
   - {to: docs/design/cognition/loop.md, rel: uses}
@@ -99,9 +99,11 @@ what should get better, how that is checked and the way back.
 | her instructions | say which behaviour should change and which results show it, never quoting an instruction; the operator writes and tries it |
 | law, limits, a purpose somebody gave her, and any check that judges her | not touch, and not route around |
 
-- **Tried before it counts.** The old and the new do the same cases, set aside for that and more than
-  once. The new is kept only if it does better, and the old stands otherwise. Taking a bad change out
-  later does not take out what was learned from it meanwhile.
+- **How it is tried follows what a mistake would cost.** Where the next results show it and it can be
+  taken back, it counts at once and goes back when they are worse; trying it first would only slow her.
+  Where harm would not be seen soon, would reach a person or could not be taken back, the old and the
+  new first do the same cases, more than once, and the new is kept when it does better at what called
+  for it and no worse elsewhere.
 - **One change at a time**, or nobody knows which one it was.
 - **The check is not hers.** It runs where she cannot write. She sees its results and never its answers
   beforehand.

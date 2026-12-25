@@ -221,6 +221,9 @@ handed to the writer, where the writer may read it, who says what the new thing 
   changed or was wrong, the evidence for the old value stays with the version that said it.
 - **A value that changed is given**, or the claim is sent back; the ones before it stay readable
   with their days, so a time that improves or a price that fell is seen as a course.
+- **What was borne out was so.** A held value that results or its own subject confirmed in their time
+  has changed and was not wrong: code sends back a *corrects* on it unless the writer says why that
+  evidence itself was false. Or a world that moved would undo what was rightly concluded before.
 - **What is sent back is never lost.** It goes back with the writer's own words, and what does not
   return is stored as it was first written.
 - **Nora is no witness for herself.** A claim cites no claim, and her own message is evidence only

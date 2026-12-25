@@ -69,7 +69,7 @@
 | case version | the explicit version of one case that a run plan binds and comparison requires to be equal |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | case world | the dependency bindings, endpoints, transports and handles a case declares for its isolated world |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | change notice | word that something in a contract changed for this caller, naming the contract, the collection and whether content or access changed, and nothing else |  | [design/api/conventions.md](design/api/conventions.md) |
-| change to herself | a revision of a lesson, a skill, a schedule or a setting of her own, tried against a check she cannot alter and kept only if it does better |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
+| change to herself | a revision of a lesson, a skill, a schedule or a setting of her own, measured by a check she cannot alter and taken back when it does worse |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
 | check expectation | a deterministic outcome or tools assertion in an expectation |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | checkpoint | a job's own record of what is done, doing, next and decided, kept apart from what code observed |  | [design/subagents/README.md](design/subagents/README.md) |
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
