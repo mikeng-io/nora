@@ -451,7 +451,7 @@ then be refused.
 | `capture`: `second_reader` | another process reads this bot's updates | stop the other reader, recreate the bridge |
 | `capture`: `admission_unavailable` | `/bridge-projection/telegram.json` is missing, unreadable or withheld (`access_unknown`); the update is held, not refused | check `bridge-projection` runs with `TELEGRAM_BRIDGE_ACCOUNT_KEY` set |
 | `capture`: `standby` | another copy of the bridge holds the reader lock in `./state/bridge/telegram` | expected during a replacement; otherwise stop the other copy |
-| `capture`: `journal_broken` | the journal cannot append; reading stopped and nothing more is confirmed | free disk or fix permissions on `./state/bridge/telegram`, recreate the bridge. Every bridge has this word: Signal's and WhatsApp's start anew by themselves once the journal can be written, Discord's goes on, Instagram's is recreated |
+| `capture`: `journal_broken` | the journal cannot be written or read. Every bridge has this word and tries again every 10 seconds; what it has taken waits in its memory, so do not restart it. Signal's and WhatsApp's receive nothing meanwhile, and Telegram's confirms nothing | free disk or fix permissions under `./state/bridge/`; it goes on by itself, and Signal's and WhatsApp's start anew once. If it stays, the bridge's log says `interior corruption`: a line in the middle is damaged. Keep a copy of the file before you touch it |
 
 Telegram keeps unconfirmed updates for a day; a longer stop is a gap.
 

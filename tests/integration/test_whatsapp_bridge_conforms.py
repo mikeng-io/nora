@@ -259,8 +259,9 @@ async def test_a_bridge_killed_during_a_send_never_sends_it_again(
         assert await bridge.sent() == ["text"]
 
 
+@pytest.mark.parametrize("torn", ["", '99 1 {"envel'], ids=["whole", "half a line"])
 async def test_a_broken_journal_closes_the_connection_and_is_told_until_it_is_mended(
-    clean_pg_url: str, redis_url: str, tmp_path: Path, redis_client: Any,
+    clean_pg_url: str, redis_url: str, tmp_path: Path, redis_client: Any, torn: str,
 ) -> None:
     journal = tmp_path / "journal.jsonl"
     async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
@@ -268,8 +269,10 @@ async def test_a_broken_journal_closes_the_connection_and_is_told_until_it_is_me
             return transport_state(await nora.health()) == state
 
         await _until(lambda: _reads("up"))
+        with journal.open("a") as file:
+            file.write(torn)
         journal.chmod(0o444)
-        await bridge.ask("POST", "/write", id="3EB0E001", text="refused")
+        await bridge.ask("POST", "/write", id="3EB0E001", text="held in memory")
 
         async def _told() -> bool:
             health = await nora.health()
@@ -281,7 +284,32 @@ async def test_a_broken_journal_closes_the_connection_and_is_told_until_it_is_me
         journal.chmod(0o644)
         await _until(lambda: _reads("up"), 30)
         assert await bridge.ask("GET", "/starts") == {"starts": 2}
-        await _came(redis_client, "waits at WhatsApp")
+        await _came(redis_client, "held in memory", "waits at WhatsApp")
+
+
+@pytest.mark.parametrize("torn", ['99 1 {"envel', '99 1 {"envelope":1}\n'],
+                         ids=["half a line", "a whole line that is wrong"])
+async def test_a_line_torn_by_a_crash_costs_no_message_at_the_next_start(
+    clean_pg_url: str, redis_url: str, tmp_path: Path, redis_client: Any, torn: str,
+) -> None:
+    async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
+        async def _up() -> bool:
+            return transport_state(await nora.health()) == "up"
+
+        await _until(_up)
+        await bridge.ask("POST", "/write", id="3EB0E001", text="one")
+        await _came(redis_client, "one")
+        await bridge.ask("POST", "/stop")
+        with (tmp_path / "journal.jsonl").open("a") as file:
+            file.write(torn)
+        await bridge.ask("POST", "/start")
+        await _until(_up)
+        await bridge.ask("POST", "/write", id="3EB0E002", text="two")
+        await _came(redis_client, "one", "two")
+        await bridge.ask("POST", "/restart")
+        await _until(_up)
+        await bridge.ask("POST", "/write", id="3EB0E003", text="three")
+        await _came(redis_client, "one", "two", "three")
 
 
 async def test_what_people_write_reaches_nora_once_whoever_was_away(

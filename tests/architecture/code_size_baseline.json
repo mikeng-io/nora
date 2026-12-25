@@ -92,7 +92,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 219
+   "Deliverer.deliver": 220
   }
  },
  "nora/agent/registry.py": {
@@ -291,7 +291,6 @@
   "comment_blocks": 1
  },
  "scripts/ci_plan.py": {
-  "file_lines": 803,
   "internal_docstrings": 2
  },
  "scripts/engineering_dispatch.py": {
@@ -1006,7 +1005,7 @@
   "comment_blocks": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
-  "file_lines": 969,
+  "file_lines": 963,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_identity_startup_wait.py": {
@@ -1233,7 +1232,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 1,
-  "file_lines": 1402
+  "file_lines": 1403
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,

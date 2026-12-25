@@ -575,7 +575,7 @@ class EngagementPipeline:
                     # the call site, and as `nora.domain.audience.TAG` rather
                     # than a literal, because `reasoning_strip_log.path` reads it.
                     audience=audience_names.TAG,
-                    force_reply_send=request.occasion == "tag",
+                    answer_owed=request.occasion == "tag",
                 )
                 # Attribute the stop reason to invocation because the turn can still recover.
                 annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})

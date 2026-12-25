@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from html import escape
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -59,12 +59,20 @@ _T = TypeVar("_T")
 TranscriptRead = tuple[tuple[TranscriptLine, ...], int, int, bool]
 
 
+class LanguageRead(Protocol):
+    """What a unit, or one direct room of it, writes in."""
+
+    async def __call__(
+        self, unit: str, room: str | None = None, *, now: datetime,
+    ) -> str: ...
+
+
 class WakeRoomFloor:
     def __init__(
         self, policy: Policy, access: IdentityAccess, room_for: Callable[[str, str], Room],
         records: SqlTranscriptHistory, audit: SqlRecordStore, presence: PresenceReader,
         documents: DocumentsContextReader | None, screen: Callable[[str], str | None], *,
-        display_name: str, language: str, record_chars: int, prompt_window: int,
+        display_name: str, language: LanguageRead, record_chars: int, prompt_window: int,
         media_join: MediaJoin | None = None,
         room_at: Callable[[str, str, datetime], Room] | None = None,
         presence_unavailable_cause: str | None = None,
@@ -91,7 +99,12 @@ class WakeRoomFloor:
         self._media_join = media_join
 
     async def scope(self, claim: WakeClaim) -> tuple[PassScope, bool]:
-        return await _rights(self._scope(claim))
+        scope, direct = await _rights(self._scope(claim))
+        room = scope.room
+        language = await self._language(
+            scope.unit, None if room.whole_unit else room_key(room.platform, room.conversation_id),
+            now=claim.claimed)
+        return replace(scope, language=language), direct
 
     async def _scope(self, claim: WakeClaim) -> tuple[PassScope, bool]:
         scope, direct = await self.scope_for(claim.group.unit, claim.group.room)
@@ -255,7 +268,7 @@ class WakeRoomFloor:
                 )
             ),
             transcript,
-            (render_rooms(rooms, now=now, language=self._language)
+            (render_rooms(rooms, now=now, language=scope.language)
              if room_index.rooms is not None else _unavailable("rooms")),
             render_reads((key,)),
             documents.result(),
@@ -373,7 +386,8 @@ class WakeRoomFloor:
                 for key, room in rooms.items() if key in by_room
             }
             unit = tasks.create_task(self._unit_reads(
-                allowed, claim, now, {key: room.roster for key, room in readers.items()}))
+                allowed, claim, now, {key: room.roster for key, room in readers.items()},
+                scope.language))
         presence, directory = unit.result()
         documents = []
         lines: list[TranscriptLine] = []
@@ -467,13 +481,13 @@ class WakeRoomFloor:
 
     async def _unit_reads(
         self, allowed: frozenset[str], claim: WakeClaim, now: datetime,
-        known: dict[str, Roster],
+        known: dict[str, Roster], language: str,
     ) -> tuple[ContextBlock, ContextBlock]:
         """The unit's presence and room directory, from one read of each."""
         platform, id_ = split_room(min(allowed, default=""))
         if platform is None:
             return (_unavailable("presence", cause=self._presence_unavailable_cause),
-                    render_rooms((), now=now, language=self._language)
+                    render_rooms((), now=now, language=language)
                     if not allowed else _unavailable("rooms"))
         presence, directory = await self._presence.unit(
             platform=platform, conversation_id=id_, allowed_rooms=allowed, known=known,
@@ -482,11 +496,12 @@ class WakeRoomFloor:
             _unavailable("presence", cause=self._presence_unavailable_cause)
             if self._presence_unavailable_cause is not None
             else render_unit_presence(presence),
-            await self._directory(directory, claim, now, presence.directory),
+            await self._directory(directory, claim, now, presence.directory, language),
         )
 
     async def _directory(
         self, directory: UnitRooms, claim: WakeClaim, now: datetime, rooms: tuple[KnownRoom, ...],
+        language: str,
     ) -> ContextBlock:
         if directory.rooms is None:
             return _unavailable("rooms")
@@ -508,7 +523,7 @@ class WakeRoomFloor:
                 lines.append(RoomLine(entry, activity_unavailable=True))
             else:
                 lines.append(RoomLine(entry, activity.last_ts))
-        return render_rooms(lines, now=now, language=self._language)
+        return render_rooms(lines, now=now, language=language)
 
     def _room(self, platform: str, id_: str, now: datetime) -> Room:
         return self._room_at(platform, id_, now) if self._room_at is not None else self._room_for(

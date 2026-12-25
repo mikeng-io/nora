@@ -525,6 +525,7 @@ async function untilJournalMended() {
   try { sock?.end(); } catch { try { sock?.ws?.close(); } catch { /* already gone */ } }
   for (;;) {
     await new Promise((resolve) => { setTimeout(resolve, JOURNAL_RETRY_MS); });
+    await onChain(() => {}); // what WhatsApp gave before the end is in the journal or held by it
     try {
       journal.recover();
       journal.probe();
@@ -616,7 +617,7 @@ async function initDurable() {
       owner: { kind: 'event_receipt', id: event_id, generation: null },
       op: 'react', request, metrics, tracer, parent,
     }),
-    metrics, jlog, tracer,
+    metrics, jlog, tracer, onBroken: captureDied,
   });
 
   if (redisUp) {

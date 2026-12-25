@@ -6,7 +6,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -17,9 +17,12 @@ from opentelemetry.trace.propagation.tracecontext import (
     TraceContextTextMapPropagator,
 )
 
+from nora.domain.actions import NeverSentError
 from nora.platform.bridge.contract import MAX_MEMBERS_PAGE, milliseconds
 
 _SUBMIT_SECONDS, _READ_SECONDS, _FILE_SECONDS = 30, 10, 60
+#: How long a connection may take to open. Apart from the rest, so that its end says nothing went.
+_CONNECT_SECONDS = 5
 #: More pages than any room has: a cursor that never ends is no list.
 _MAX_PAGES = 200
 
@@ -33,6 +36,10 @@ class BridgeUnavailableError(RuntimeError):
         #: The HTTP status the bridge answered, when it answered at all: a 503 to who she is, before
         #: the login, is what `bridge_not_ready` reads.
         self.status = status
+
+
+class BridgeAwayError(BridgeUnavailableError, NeverSentError):
+    """No connection was had, so nothing of the request went out and it can be asked again."""
 
 
 @dataclass(frozen=True)
@@ -82,11 +89,12 @@ def moment_ms(value: object) -> int | None:
     return milliseconds(at) if at.tzinfo is not None else None
 
 
-def held_twice(credentials: Mapping[str, str]) -> list[str]:
+def held_twice(credentials: Iterable[tuple[str, str]]) -> list[str]:
     """The settings, by name, whose credential another of them has too: what one bridge was shown
-    would open the other."""
-    values = [value for value in credentials.values() if value]
-    return sorted(name for name, value in credentials.items() if value and values.count(value) > 1)
+    would open the other. One name that two of them give is such a case as well."""
+    given = [(name, value) for name, value in credentials if value]
+    values = [value for _, value in given]
+    return sorted({name for name, value in given if values.count(value) > 1})
 
 
 class BridgeCalls:
@@ -120,7 +128,8 @@ class BridgeCalls:
         try:
             async with self._session.request(
                     method, self._endpoint.base_url.rstrip("/") + path, headers=headers,
-                    allow_redirects=False, timeout=aiohttp.ClientTimeout(total=seconds),
+                    allow_redirects=False, timeout=aiohttp.ClientTimeout(
+                        total=seconds, connect=_CONNECT_SECONDS),
                     **sent) as answer:
                 raw = await answer.read()
                 told = None
@@ -128,6 +137,8 @@ class BridgeCalls:
                     with contextlib.suppress(ValueError):
                         told = await answer.json()
                 return answer.status, told if isinstance(told, dict) else {}, raw
+        except (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError) as exc:
+            raise BridgeAwayError(f"{method}: {type(exc).__name__}") from exc
         except (TimeoutError, aiohttp.ClientError) as exc:
             raise BridgeUnavailableError(f"{method}: {type(exc).__name__}") from exc
 

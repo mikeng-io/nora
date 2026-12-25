@@ -45,6 +45,7 @@ export function createPipeline({
   tracer = null,           // tracing.initTracing() surface (null = no spans)
   metrics = null,
   jlog = () => {},
+  onBroken = () => {},     // the journal cannot be written or read: told once, with why
 }) {
   const inc = (name, labels) => metrics?.inc(name, { platform, ...labels });
   // Last attempt span context per `{event_id}:{phase}` — this-process only;
@@ -76,12 +77,12 @@ export function createPipeline({
 
   function ensureLedger() {
     if (ledgerReady) return;
-    ledgerReady = true;
     for (const r of journal.recover()) {
       if (r && r.envelope && Array.isArray(r.transitions)) {
         for (const t of r.transitions) commitTransition(t);
       }
     }
+    ledgerReady = true;
   }
 
   function commitTransition(t) {
@@ -161,9 +162,20 @@ export function createPipeline({
   }
 
   function halt(err) {
+    if (broken) return;
     broken = err;
     jlog('capture.halt', { reason: 'journal_broken' });
-    return err;
+    onBroken(err);
+  }
+
+  /** Keep a record on disk, or in memory while the disk refuses: it goes on from there like any
+   * other. Throws only when memory is full too. */
+  function keep(record) {
+    try {
+      journal.append(record, { hold: true });
+    } finally {
+      if (journal.unwritable) halt(new JournalError('what arrives waits in memory'));
+    }
   }
 
   /**
@@ -174,7 +186,6 @@ export function createPipeline({
    * upstream receive.
    */
   async function capture(event, rawMsg) {
-    if (broken) return;
     const parsed = parseEvent(event, { log: (m) => jlog('capture.parse_skip', { detail: m.slice(0, 120) }) });
     if (!parsed) {
       inc('bridge_capture_total', { outcome: 'skipped' });
@@ -318,14 +329,14 @@ export function createPipeline({
       // The committed transition states ride the SAME record — no crash
       // window between a transition and the event it belongs to exists,
       // and the ledger rebuild on restart re-folds them in journal order.
-      journal.append({
+      keep({
         envelope: env,
         ...(react ? { react } : {}),
         ...(declared.length ? { transitions: declared } : {}),
       });
     } catch (err) {
       captureSpan?.end?.('journal_failed');
-      throw halt(err);
+      throw err;
     }
     for (const t of declared) commitTransition(t);
     captureSpan?.end?.();
@@ -363,15 +374,11 @@ export function createPipeline({
       }
       pspan?.end?.();
       origEventId = res.eventId;
-      try {
-        journal.append({ enqueued: {
-          event_id: eventId,
-          stream_id: res.streamId,
-          orig_event_id: res.eventId,
-        } });
-      } catch (err) {
-        throw halt(err);
-      }
+      keep({ enqueued: {
+        event_id: eventId,
+        stream_id: res.streamId,
+        orig_event_id: res.eventId,
+      } });
       inc('bridge_enqueue_total', { outcome: 'enqueued' });
       if (!item.react || !runReceipt) settled(eventId);
     }
@@ -402,16 +409,12 @@ export function createPipeline({
         // Settled — confirmed/rejected/uncertain/started are durable verdicts
         // the action store already owns; the marker closes the journal phase
         // so replay never re-attempts a receipt that ran.
-        try {
-          journal.append({ receipted: {
-            event_id: eventId,
-            action_id: `${origEventId}:react:0`,
-            state,
-          } });
-          settled(eventId);
-        } catch (err) {
-          throw halt(err);
-        }
+        keep({ receipted: {
+          event_id: eventId,
+          action_id: `${origEventId}:react:0`,
+          state,
+        } });
+        settled(eventId);
       }
     }
     return true;
@@ -450,9 +453,9 @@ export function createPipeline({
       do {
         drainAgain = false;
         await drain();
-      } while (drainAgain && !broken);
+      } while (drainAgain);
     })().catch((err) => {
-      if (err instanceof JournalError) throw err;
+      if (err instanceof JournalError) { halt(err); return; }
       jlog('capture.drain_error', { reason: 'drain_failed' });
       inc('bridge_enqueue_total', { outcome: 'failed' });
     }).finally(() => { drainRunning = false; });
@@ -465,23 +468,18 @@ export function createPipeline({
    * diagnosis in admitted rooms, never queued, never guessed.
    */
   function noteAmbiguous({ conversationId, conversationType, senderId, stanzaId, targetId, identity, reason, kind = 'edit' }) {
-    if (broken) return;
     if (!admits(conversationId, senderId, conversationType)) return;
-    try {
-      journal.append({ ambiguous: {
-        platform, account_key: accountKey, kind,
-        conversation_id: conversationId, sender_id: senderId,
-        stanza_id: stanzaId || null, target_id: targetId || null,
-        // The upstream identity whose transition could not be grounded —
-        // the diagnosis a replayed ambiguous record re-derives from.
-        identity: identity || null,
-        reason: String(reason || 'unknown').slice(0, 80),
-        received_ms: Date.now(),
-      } });
-      inc('bridge_capture_total', { outcome: 'ambiguous' });
-    } catch (err) {
-      throw halt(err);
-    }
+    keep({ ambiguous: {
+      platform, account_key: accountKey, kind,
+      conversation_id: conversationId, sender_id: senderId,
+      stanza_id: stanzaId || null, target_id: targetId || null,
+      // The upstream identity whose transition could not be grounded —
+      // the diagnosis a replayed ambiguous record re-derives from.
+      identity: identity || null,
+      reason: String(reason || 'unknown').slice(0, 80),
+      received_ms: Date.now(),
+    } });
+    inc('bridge_capture_total', { outcome: 'ambiguous' });
   }
 
   /**
@@ -490,6 +488,7 @@ export function createPipeline({
    * raises before upstream ever starts.
    */
   async function replay() {
+    ensureLedger();
     const records = journal.recover();
     const plan = journal.plan(records);
     jlog('capture.replay', {

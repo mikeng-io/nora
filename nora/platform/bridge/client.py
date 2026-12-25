@@ -4,16 +4,17 @@ write arrives another way, and never through here."""
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
 from dataclasses import replace
-from typing import Any
+from typing import Any, TypeVar
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import aiohttp
 
-from nora.domain.actions import ActionOwner
+from nora.domain.actions import ActionOwner, NeverSentError
 from nora.domain.identity import PlatformIdentity
 from nora.domain.latch import DegradeLatch
 from nora.domain.media import MediaBytes
@@ -29,6 +30,7 @@ from nora.domain.ports import (
     SendResult,
     TextStyle,
 )
+from nora.domain.turn_deadline import seconds_left
 from nora.domain.utf16 import utf16_len
 from nora.platform.bridge.calls import (
     BridgeCalls,
@@ -53,6 +55,7 @@ __all__ = [
 ]
 
 log = logging.getLogger("nora.platform.bridge.client")
+_Answer = TypeVar("_Answer")
 
 #: What says that the act was not done and will not be.
 _REFUSED = ("rejected", "unsupported", "denied")
@@ -62,6 +65,9 @@ _TURNED_AWAY = (400, 401, 403, 404, 413)
 #: How long an act may take before nobody waits for its end, and how often its record is asked
 #: meanwhile. Signal gives a message with a file 60 seconds, Telegram 30 for each part.
 _ACT_SECONDS, _ASK_AGAIN_SECONDS = 90.0, 1.0
+#: How long an act waits for a bridge that is away, as at every release, and what it leaves of the
+#: turn's time: a turn that ends in the middle of a send leaves the message in doubt.
+_AWAY_SECONDS, _LEFT_SECONDS = 60.0, 10.0
 
 
 def bridge_not_ready(exc: BaseException) -> bool:
@@ -73,6 +79,22 @@ def bridge_not_ready(exc: BaseException) -> bool:
     cause = exc.__cause__
     return (isinstance(cause, aiohttp.ClientConnectorError)
             and isinstance(cause.os_error, ConnectionRefusedError))
+
+
+async def _once_there(ask: Callable[[], Awaitable[_Answer]]) -> _Answer:
+    """What `ask` says, asked again while it surely had no effect: the caller sees to that."""
+    left = seconds_left()
+    wait = _AWAY_SECONDS if left is None else min(_AWAY_SECONDS, left - _LEFT_SECONDS)
+    until = asyncio.get_running_loop().time() + wait
+    while True:
+        try:
+            return await ask()
+        except Exception as exc:
+            if isinstance(exc, BridgeUnavailableError) and not isinstance(exc, NeverSentError):
+                raise
+            if asyncio.get_running_loop().time() + _ASK_AGAIN_SECONDS >= until:
+                raise
+        await asyncio.sleep(_ASK_AGAIN_SECONDS)
 
 
 def _that_fit(mentions: Iterable[Mention], text: str) -> list[Mention]:
@@ -113,6 +135,7 @@ class BridgeAdapter(DegradeLatch):
         self._transport_owner: BridgeAdapter | None = None
         self._ordinal = 0
         self._unowned = uuid4().hex  # in the ids of acts that are nobody's work
+        self._known: PlatformIdentity | None = None
 
     def bind_owner(self, owner: ActionOwner | None) -> BridgeAdapter:
         """A facade with a durable action owner — how a fenced work identity
@@ -162,22 +185,22 @@ class BridgeAdapter(DegradeLatch):
 
     async def _act(self, operation: Mapping[str, Any]) -> dict[str, Any]:
         """`complete`, one of `_REFUSED` or `uncertain`: its record ends it, never a second try."""
-        until = asyncio.get_running_loop().time() + _ACT_SECONDS
         try:
-            outcome, item = await self._calls.submit(operation)
+            outcome, item = await _once_there(lambda: self._calls.submit(operation))
         except BridgeUnavailableError as exc:
-            if exc.status in _TURNED_AWAY:
+            if isinstance(exc, NeverSentError) or exc.status in _TURNED_AWAY:
                 return {"outcome": "rejected"}
-            return await self._reconcile(operation["id"], until)
+            return await self._reconcile(operation["id"])
         if outcome == "complete" or outcome in _REFUSED:
             if item.get("reason") == "operation_conflict":
                 # The record under the id is of another act, whose end says nothing of this one.
                 log.warning("an act was refused: its id is spent on another; nothing was sent")
             return {**item, "outcome": outcome}
-        return await self._reconcile(operation["id"], until)
+        return await self._reconcile(operation["id"])
 
-    async def _reconcile(self, action_id: str, until: float) -> dict[str, Any]:
+    async def _reconcile(self, action_id: str) -> dict[str, Any]:
         """Ask on while the act is under way; a missing or another's record leaves it in doubt."""
+        until = asyncio.get_running_loop().time() + _ACT_SECONDS
         while True:
             try:
                 item = await self._calls.operation(action_id)
@@ -200,9 +223,12 @@ class BridgeAdapter(DegradeLatch):
     # ---- PlatformAdapter -------------------------------------------------
 
     async def resolve_identity(self) -> PlatformIdentity:
+        root = self._transport_owner or self
         try:
             accounts = await self._calls.own_accounts()
         except BridgeUnavailableError as exc:
+            if isinstance(exc, NeverSentError) and root._known is not None:
+                return root._known  # away, as at every release: the act itself waits for it
             if exc.status == 503 and await self._refused_there():
                 # A setting to be put right: no waiting cures it.
                 raise BridgeUnavailableError(
@@ -211,10 +237,11 @@ class BridgeAdapter(DegradeLatch):
         primary = accounts[0].get("id") if accounts else None
         if not isinstance(primary, str) or not primary.strip():
             raise BridgeUnavailableError("the bridge told no usable account of Nora's")
-        return PlatformIdentity(
+        root._known = PlatformIdentity(
             platform=self.platform, primary=primary,
             aliases=frozenset(str(form) for account in accounts
                               for form in account.get("accounts") or ()))
+        return root._known
 
     async def _refused_there(self) -> bool:
         try:
@@ -266,7 +293,8 @@ class BridgeAdapter(DegradeLatch):
         if self._dm_gate is None:
             return not self._dm_recipients or target.conversation_id in self._dm_recipients
         try:
-            return await self._dm_gate(target.conversation_id)
+            gate = self._dm_gate
+            return await _once_there(lambda: gate(target.conversation_id))
         except Exception as error:  # noqa: BLE001 — raising would read as an uncertain act
             log.error("recipient check failed; nothing sent: error=%s", type(error).__name__)
             return False
@@ -286,7 +314,7 @@ class BridgeAdapter(DegradeLatch):
         for i, a in enumerate(attachments):
             key = file_key(f"{self.platform}:out-{self._next_action_id('send')}-{i}")
             try:
-                await self._calls.put_file(key, a.content)
+                await _once_there(functools.partial(self._calls.put_file, key, a.content))
             except BridgeUnavailableError as exc:
                 # Nothing was asked to be sent yet.
                 log.warning("a file for a message was not taken; nothing sent: %s", exc)

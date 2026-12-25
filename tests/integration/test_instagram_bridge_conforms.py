@@ -137,6 +137,56 @@ async def test_what_arrives_is_captured_once_while_nobody_can_ask(
     assert "a message" not in world.log.read_text()
 
 
+@pytest.mark.parametrize("torn", ['99 deadbeef {"type', '99 deadbeef {"type":"event"}\n'],
+                         ids=["half a line", "a whole line that is wrong"])
+async def test_a_journal_that_breaks_is_told_until_it_is_mended_and_costs_no_message(
+    world: InstagramWorld, redis_client: Any, torn: str,
+) -> None:
+    """At a start and while the connection stays, over a volume that turned read-only."""
+    _admits(world)
+    journal = world.kept / "journal" / "instagram.jsonl"
+
+    async def _becomes(address: str, state: str) -> None:
+        nora = BridgeAdapter("instagram", BridgeEndpoint(address, GOOD))
+        try:
+            async with asyncio.timeout(10):
+                while transport_state(await nora.health()) != state:  # noqa: ASYNC110 — nobody tells
+                    await asyncio.sleep(0.05)
+        finally:
+            await nora.close()
+
+    def _breaks() -> None:
+        with journal.open("a") as file:
+            file.write(torn)
+        journal.chmod(0o444)
+
+    address = await world.start()
+    await _becomes(address, "up")
+    world.arrive("one", "message one")
+    await _until(redis_client, 1)
+    await world._end_bridge()
+    _breaks()
+    address = await world.start()
+    await _becomes(address, "needs_a_person")
+    journal.chmod(0o644)
+    await _becomes(address, "up")
+    world.arrive("two", "message two")
+    await _until(redis_client, 2)
+    _breaks()
+    world.arrive("three", "message three")
+    await _becomes(address, "needs_a_person")
+    await _until(redis_client, 3)
+    journal.chmod(0o644)
+    await _becomes(address, "up")
+    address = await world.start()
+    world.arrive("four", "message four")
+    await _until(redis_client, 4)
+    await _becomes(address, "up")
+    entries = [str(fields) for _, fields in await redis_client.xrange(STREAM)]
+    assert [n for entry in entries for n in ("one", "two", "three", "four")
+            if f"message {n}" in entry] == ["one", "two", "three", "four"]
+
+
 async def test_a_message_of_another_room_is_refused_before_anything_is_sent(
     world: InstagramWorld,
 ) -> None:

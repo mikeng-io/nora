@@ -15,9 +15,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import uuid4
 
-import aiohttp
-
-from nora.domain.actions import ActionOwner
+from nora.domain.actions import ActionOwner, NeverSentError
 from nora.domain.identity import PlatformIdentity
 from nora.domain.latch import DegradeLatch
 from nora.domain.lineage import room_ref
@@ -136,7 +134,7 @@ class BridgeControlClient:
                 if exc.status is not None and exc.status < 500:
                     return VoiceAnswer(
                         Voiced.UNKNOWN if reached else Voiced.REFUSED, "not_served")
-                if not reached and isinstance(exc.__cause__, aiohttp.ClientConnectorError):
+                if not reached and isinstance(exc, NeverSentError):
                     return VoiceAnswer(Voiced.REFUSED, "nobody_answers")
                 outcome, result, reached = "", {}, True
             if outcome == "complete":

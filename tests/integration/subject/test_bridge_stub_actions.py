@@ -9,6 +9,7 @@ import yaml
 from evals.case import World, load_corpus
 from evals.outcome import PASS
 from evals.projection import evidence_text
+from nora.agent.finished_answer import MADE_BY_CODE
 from nora.domain.identity import room_handle
 from nora.subject.effects import result_values
 from nora.subject.eval_evidence import read_events
@@ -20,6 +21,7 @@ from tests.integration.subject.eval_runner_support import (
     MILES,
     POLICY,
     REPLY,
+    ROOM,
     GeneratedModel,
     case,
     check,
@@ -28,6 +30,16 @@ from tests.integration.subject.eval_runner_support import (
     runner,
     say,
 )
+
+#: What the scripted model says last. An answer is still owed then, so code sends it.
+PROSE = "Generated terminal response."
+
+
+def _calls(events, name, *, by_code=False):
+    """The results of the calls that the model made, or of those that code made for her."""
+    return [result_values(event["result"]) for event in events
+            if event["kind"] == "tool_finished" and event["tool"]["name"] == name
+            and event["tool"]["toolUseId"].startswith(MADE_BY_CODE) == by_code]
 
 
 @pytest.fixture
@@ -54,9 +66,8 @@ def run_tag(clean_pg_url, pg_template, tmp_path, example_config_path, monkeypatc
             events = read_events(evidence.path)
         assert trial.verdict == PASS, trial
         (projection,) = trial.projections
-        (result,) = [event["result"] for event in events
-                     if event["kind"] == "tool_finished" and event["tool"]["name"] == tool]
-        return projection, result_values(result)
+        (result,) = _calls(events, tool)
+        return projection, result
 
     return run
 
@@ -87,6 +98,8 @@ async def test_declared_reaction_uncertain_reaches_the_tool(run_tag):
     _ledger_actions(projection, "react", "uncertain", emoji=emoji, remove=False)
     assert result["status"] == "unavailable"
     assert "could not be confirmed" in result["note"]
+    # A reaction in doubt answers nobody: her words follow it, once.
+    assert len(_ledger_actions(projection, "send", "confirmed", text=PROSE)) == 1
 
 
 async def test_declared_send_rejected(run_tag):
@@ -164,12 +177,12 @@ async def test_signal_relay_settles_in_the_destination_bridge_ledger(
         events = read_events(evidence.path)
 
     assert trial.verdict == PASS, trial.error
-    results = {event["tool"]["name"]: result_values(event["result"])
-               for event in events if event["kind"] == "tool_finished"}
-    (listed,) = results["room_list"]
+    ((listed,),) = _calls(events, "room_list")
     (destination,) = [entry for entry in listed["rooms"] if entry["room"] == reference]
     assert destination["members"] == "could not check"
-    (relayed,) = results["message_send"]
+    # The send in the destination room ends first, then the relay that asked for it.
+    (there,), (relayed,) = _calls(events, "message_send")
+    assert there == {"status": "ok"}
     assert (relayed["status"], relayed["room"]) == ("ok", reference)
     assert room not in str(listed) and room not in str(relayed)
     projection, = trial.projections
@@ -177,4 +190,8 @@ async def test_signal_relay_settles_in_the_destination_bridge_ledger(
                                 text=f"{MILES.name}: {REPLY}")
     assert action["request"]["target"]["id"] == room
     assert action["platform_ms"] is not None
+    # The relay leaves the calling room its answer: the words she ended with go there, once.
+    assert _calls(events, "message_send", by_code=True) == [[{"status": "ok"}]]
+    (answer,) = _ledger_actions(projection, "send", "confirmed", text=PROSE)
+    assert (answer["platform"], answer["request"]["target"]["id"]) == ROOM
     assert not [event for event in events if event["kind"] == "external_service_mismatch"]

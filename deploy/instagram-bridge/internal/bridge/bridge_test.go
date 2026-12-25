@@ -200,9 +200,10 @@ func TestJournalTornTail(t *testing.T) {
 	if !repaired || len(recs) != 2 {
 		t.Fatalf("torn tail recover = %d records repaired=%v, want 2/true", len(recs), repaired)
 	}
-	// And the file must actually be truncated — a second recover is clean.
+	// The next write takes the torn line away, and what follows it is no damage.
+	appendRec(t, j2, `{"n":3}`)
 	recs2, repaired2, err := j2.Recover()
-	if err != nil || repaired2 || len(recs2) != 2 {
+	if err != nil || repaired2 || len(recs2) != 3 {
 		t.Fatalf("post-truncate recover = %d/%v/%v", len(recs2), repaired2, err)
 	}
 }
@@ -216,10 +217,8 @@ func TestJournalInteriorCorruption(t *testing.T) {
 	}
 	appendRec(t, j, `{"n":1}`)
 	f, _ := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
-	f.WriteString("999 deadbeef {garbage\n")
+	f.WriteString("999 deadbeef {garbage\n" + journalLine(json.RawMessage(`{"n":2}`)))
 	f.Close()
-	appendRec(t, j, `{"n":2}`)
-	j.size = 0 // size is stale after the manual append; Recover must not rely on it for this check
 	j2, _ := OpenJournal(path, 0)
 	if _, _, err := j2.Recover(); err == nil {
 		t.Fatal("interior corruption must refuse recovery")

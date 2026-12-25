@@ -17,7 +17,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -94,7 +93,8 @@ type Sink struct {
 	wake      chan struct{}
 	done      chan struct{}
 
-	healthy atomic.Bool // journal path intact
+	healthy atomic.Bool // the journal takes what it is given
+	started atomic.Bool // Start has read the journal
 
 	// seenSources is the capture-level dedupe: every journaled source_key.
 	// Rebuilt from the journal at boot and set after each committed append,
@@ -196,7 +196,7 @@ func NewSink(cfg SinkConfig) *Sink {
 	return s
 }
 
-// Healthy is the journal half of the upstream gate.
+// Healthy is the journal half of the upstream gate: false from a failed write until all is on disk.
 func (s *Sink) Healthy() bool { return s.healthy.Load() }
 
 // UpstreamOK is the supervisor's gate: upstream receive runs only while
@@ -225,8 +225,8 @@ func (s *Sink) NotCapturing() string {
 // Emit implements instameow's EventSink. The hot path, serialized per
 // account: normalize → admit → journal (fsync) → in-order pending append.
 func (s *Sink) Emit(ev any) {
-	if !s.healthy.Load() {
-		return // halted; nothing drains a broken journal into Redis
+	if !s.started.Load() {
+		return // the journal was never read, so nobody knows what is a repeat
 	}
 	receivedMS := time.Now().UnixMilli()
 
@@ -296,9 +296,7 @@ func (s *Sink) Emit(ev any) {
 				"type": recAmbiguous, "reason": reason,
 				"source_key": env.SourceKey, "envelope": env,
 			})
-			if err := s.journal.Append(rec); err != nil {
-				s.halt(fmt.Sprintf("journal append failed: %v", err))
-			}
+			s.record(rec)
 			return
 		}
 		env = norm.Env
@@ -320,8 +318,7 @@ func (s *Sink) Emit(ev any) {
 	rec, _ := json.Marshal(map[string]any{
 		"type": recEvent, "envelope": env, "transitions": norm.Transitions,
 	})
-	if err := s.journal.Append(rec); err != nil {
-		s.halt(fmt.Sprintf("journal append failed: %v", err))
+	if !s.record(rec) {
 		return
 	}
 	s.seenSources[env.SourceKey] = true
@@ -461,10 +458,52 @@ func (s *Sink) commitTransition(t Transition) {
 	}
 }
 
+// record keeps one record of the journal, in memory while the disk refuses it: it goes on from there
+// like any other, and is written first once the disk takes it. False only when it is lost.
+func (s *Sink) record(rec json.RawMessage) bool {
+	held, err := s.journal.Keep(rec)
+	switch {
+	case err != nil:
+		s.halt(err.Error())
+	case held:
+		s.halt("what arrives waits in memory")
+	default:
+		s.mended()
+	}
+	return err == nil
+}
+
+func (s *Sink) mended() {
+	if s.healthy.CompareAndSwap(false, true) {
+		slog.Info("the journal can be written; all that waited is on disk")
+	}
+}
+
+// JournalRetry is how often a journal that cannot be written or read is tried again.
+var JournalRetry = 10 * time.Second
+
+// mend tries a broken journal until it is mended: a quiet account writes nothing that would.
+func (s *Sink) mend(ctx context.Context) {
+	tick := time.NewTicker(JournalRetry)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if !s.healthy.Load() && s.journal.Probe() == nil {
+				s.mended()
+			}
+		}
+	}
+}
+
+// halt tells once that the journal is broken. The open connection stays, for what it brings is held;
+// no new one is opened meanwhile, so that Instagram keeps the rest.
 func (s *Sink) halt(reason string) {
 	if s.healthy.CompareAndSwap(true, false) {
 		s.metrics.Count("capture_halted")
-		slog.Error("durable capture halted; upstream receive stops", "reason", reason)
+		slog.Error("the journal cannot be written", "reason", reason)
 		if s.onHalt != nil {
 			s.onHalt(reason)
 		}
@@ -479,7 +518,7 @@ func (s *Sink) SetReceipt(fn func(ctx context.Context, room, messageID, emoji st
 
 // Start runs preflight and boot: probe → recover → replay pending enqueues
 // and pending receipts → drain. It must complete successfully before
-// upstream receive starts.
+// upstream receive starts, and may be tried again when it did not.
 func (s *Sink) Start(ctx context.Context) error {
 	if err := s.journal.Probe(); err != nil {
 		s.healthy.Store(false)
@@ -491,7 +530,7 @@ func (s *Sink) Start(ctx context.Context) error {
 		return err
 	}
 	if repaired {
-		slog.Warn("journal torn tail truncated; replaying intact prefix")
+		slog.Warn("a torn last line of the journal is left out")
 	}
 	s.healthy.Store(true)
 
@@ -571,6 +610,8 @@ func (s *Sink) Start(ctx context.Context) error {
 	var lanes sync.WaitGroup
 	lanes.Go(func() { s.drain(ctx) })
 	lanes.Go(func() { s.drainReceipts(ctx) })
+	lanes.Go(func() { s.mend(ctx) })
+	s.started.Store(true)
 	go func() {
 		lanes.Wait()
 		close(s.done)
@@ -789,10 +830,8 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 		"canonical_event_id": canonicalID,
 		"stream_id":          streamID, "queued_ms": env.QueuedMS,
 	})
-	if err := s.journal.Append(rec); err != nil {
-		// The event IS on the stream but its confirmation failed: replay
-		// re-enqueues, the Lua returns the same id — consistent, not a dup.
-		s.halt(fmt.Sprintf("journal confirm failed: %v", err))
+	// Where not even memory took it, a replay enqueues the event again and the Lua answers the same id.
+	if !s.record(rec) {
 		return
 	}
 	s.metrics.Count("enqueued")
@@ -898,9 +937,7 @@ func (s *Sink) doReceipt(ctx context.Context, env *Envelope, canonicalID string)
 			"type": recReceipted, "event_id": env.EventID,
 			"canonical_event_id": canonicalID, "state": state,
 		})
-		if err := s.journal.Append(rec); err != nil {
-			s.halt(fmt.Sprintf("journal receipt record failed: %v", err))
-		}
+		s.record(rec)
 	}
 	if s.receipt == nil {
 		// No reaction sender is installed yet — the intent stays pending.

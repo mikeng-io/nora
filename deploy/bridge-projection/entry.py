@@ -224,9 +224,9 @@ def _all(args: argparse.Namespace) -> int:
 def main() -> int:
     args = build_parser().parse_args()
     setup_logging(service="bridge-projection", level="INFO", format="json", secrets=[])
-    if shared := held_twice({
-            f"{p.upper()}_BRIDGE_PROJECTION_CREDENTIAL": _platform_env(p, "PROJECTION_CREDENTIAL")
-            or "" for p in PLATFORMS}):
+    if shared := held_twice(
+            (f"{p.upper()}_BRIDGE_PROJECTION_CREDENTIAL",
+             _platform_env(p, "PROJECTION_CREDENTIAL") or "") for p in PLATFORMS):
         log.error("%s hold one credential: each bridge needs its own", ", ".join(shared))
         return 2
     if args.all:

@@ -141,12 +141,12 @@ class World:
         self._servers: list[web.AppRunner] = []
         self._running: list[asyncio.Task[Any]] = []
 
-    async def serve(self, app: web.Application) -> str:
+    async def serve(self, app: web.Application, port: int = 0) -> str:
         """As a bridge's own process serves it: a client that hangs up ends nothing there, which
         aiohttp's `TestServer` does."""
         server = web.AppRunner(app, access_log=None, shutdown_timeout=0.05)
         await server.setup()
-        await web.TCPSite(server, "127.0.0.1", 0).start()
+        await web.TCPSite(server, "127.0.0.1", port, reuse_address=True).start()
         self._servers.append(server)
         return "http://{}:{}".format(*server.addresses[0])
 
@@ -170,10 +170,14 @@ class World:
         await self.open_platform()
         return self
 
-    async def start(self) -> str:
+    async def start(self, port: int = 0) -> str:
         """End the process there is, in the middle of whatever it does, and start one anew."""
+        await self.end()
+        return await self.serve(await self.open_bridge(), port)
+
+    async def end(self) -> None:
+        """As at a release: nobody listens at the bridge's address any more."""
         await self._end_bridge()
-        return await self.serve(await self.open_bridge())
 
     async def _end_bridge(self) -> None:
         for task in self._running:

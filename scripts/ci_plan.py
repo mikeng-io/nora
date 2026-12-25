@@ -18,10 +18,8 @@ from urllib.parse import unquote
 from scripts import affected_tests, ci_ledger, ci_ory, ci_turn, testmon_record
 
 # What holds the Instagram bridge to the platform contract; the `go` job runs it.
-_BRIDGE_SUITE = (
-    "tests/instagram_world.py", "tests/integration/test_instagram_bridge_conforms.py",
-    "tests/web/api_conformance.py",
-)
+_BRIDGE_SUITE = ("tests/fixtures/instagram_bridge/", "tests/web/api_conformance.py",
+                 "tests/instagram_world.py", "tests/integration/test_instagram_bridge_conforms.py")
 _PORTAL_SHARES = (
     "app/src/lib/documents/",
     "app/src/components/documents/",
@@ -47,7 +45,6 @@ JOBS = (
     "codeql-go",
     "codeql-actions",
 )
-
 
 _PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
 # What each real-service job runs, beyond its own tests. A pull request starts the job
@@ -114,7 +111,7 @@ def classify(
         # These component contracts read shared generated schemas/fixtures.
         if path.startswith("nora/documents/"):
             plan["portal"] = plan["codeql-javascript"] = True
-        if path.startswith("tests/fixtures/instagram_bridge/") or path in _BRIDGE_SUITE:
+        if path.startswith(_BRIDGE_SUITE):
             plan["go"] = plan["codeql-go"] = True
         # The new portal is built from these until the old one goes.
         if path.startswith(_PORTAL_SHARES):
@@ -150,16 +147,11 @@ def classify(
                 plan[web_job] = True
                 if dependency or name.endswith("config.json"):
                     plan["codeql-javascript"] = True
-        elif (
-            path.startswith(("deploy/instagram-bridge/", "deploy/http-egress/")) and suffix != ".md"
-        ):
+        elif source and path.startswith(("deploy/instagram-bridge/", "deploy/http-egress/")):
             plan["go"] = plan["codeql-go"] = True
         elif path.startswith("deploy/aws/") and suffix != ".md":
             plan["aws"] = True
-        elif (
-            path.startswith(("deploy/whatsapp-bridge/", "deploy/voice-sidecar/"))
-            and suffix != ".md"
-        ):
+        elif source and path.startswith(("deploy/whatsapp-bridge/", "deploy/voice-sidecar/")):
             plan["whatsapp-bridge"] = plan["codeql-javascript"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue
@@ -633,10 +625,12 @@ def _verify_complete(
     if sharded and os.environ["GITHUB_EVENT_NAME"] == "push":
         lines.extend(_escape_report(attempts, selection))
     if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
-        try:
-            lines.extend(_candidate_lines(repo, attempts, entries))
-        except _LEDGER_ERRORS as exc:
-            lines.append(f"Candidate history unavailable: {exc}")
+        # A minute of reading older runs, which a release does not wait for.
+        if os.environ["GITHUB_EVENT_NAME"] != "push":
+            try:
+                lines.extend(_candidate_lines(repo, attempts, entries))
+            except _LEDGER_ERRORS as exc:
+                lines.append(f"Candidate history unavailable: {exc}")
         from scripts.ci_shards import costliest_files
 
         lines.extend(costliest_files(repo / "complete-durations"))
@@ -762,20 +756,22 @@ def main() -> int:
         return 1 if blocked else 0
     paths: list[str] = []
     docs: list[str] = []
-    eligible = False
+    eligible = version_only = False
     is_pr = "pull_request" in event
     try:
         paths = changed_paths(event, repo) if (
             is_pr or ("before" in event and "after" in event)) else []
         plan = classify(paths, repo) if is_pr else dict.fromkeys(JOBS, True)
         docs = [p for p in paths if affected_tests._is_doc_or_data(p, repo)]
-        # Retain selector metadata for explicit consumers. Automatic backend
-        # CI uses the fixed fast baseline rather than this dependency record.
         testmon = is_pr and any(affected_tests.needs_record(p) for p in paths)
-        # Manual dispatch needs every target. The workflow invokes complete
-        # acceptance and records dependencies only on that explicit path.
+        # Manual dispatch runs complete acceptance and records dependencies.
         targets = affected_tests.select(paths, repo, testmon=False) if is_pr else "ALL"
         eligible = is_pr and release_eligible(repo, event)
+        # By the rule that starts a release: CI and Complete passed on the code under this version.
+        if version_only := eligible and ci_turn.holds(functools.partial(
+            _release_verdict, repo, event["pull_request"]["base"]["sha"],
+        )):
+            plan = {**dict.fromkeys(JOBS, False), "contracts": True}
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
@@ -790,7 +786,8 @@ def main() -> int:
         print("plan=" + json.dumps(plan), file=output)
         print("readers=" + json.dumps(targets), file=output)
         print("docs_only=" + str(docs_only).lower(), file=output)
-        text_only = is_pr and not error and affected_tests.text_only(paths, repo)
+        text_only = is_pr and not error and (
+            version_only or affected_tests.text_only(paths, repo))
         print("text_only=" + str(text_only).lower(), file=output)
         print("testmon=" + str(testmon).lower(), file=output)
         print("release_eligible=" + str(eligible).lower(), file=output)

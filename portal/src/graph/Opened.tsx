@@ -5,6 +5,7 @@ import { askable } from "../api/messages";
 import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
 import { useNames } from "../shell/people";
+import { beyond, threadName } from "../threads/called";
 import { useAsks } from "../threads/data";
 import { Evidence, type Seen } from "../threads/Evidence";
 import { Note } from "../threads/Note";
@@ -12,12 +13,13 @@ import { Sent } from "../threads/sent";
 import { useRoomName } from "../shell/rooms";
 import { clock } from "../time";
 import { labelOf } from "../you/profile";
+import { tiesOf } from "./Card";
 import { cutOf, type Held } from "./holdings";
 import { NORA, type Knot, type Link as Edge } from "./model";
 import { storyOf } from "./story";
 import { noted, quoted, saidOf, useRowWords, Words, wordsOf } from "./words";
 
-const FEW = 9;
+const FEW = 6;
 /** How many messages of a conversation are shown before all are asked for. */
 const TALK = 6;
 /** How many of the rows one further on have their words read before somebody goes there. */
@@ -36,7 +38,8 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
   const under = knot.before.map((l) => ({ l, k: l.from })).sort((a, b) => a.k.t - b.k.t);
   // The messages of a conversation are what it is, not what it rests on.
   const talk = r.form === "exchange", said = talk ? under.filter(({ l }) => l.as === "cites") : [], before = under.filter((o) => !said.includes(o));
-  const after = knot.after.map((l) => ({ l, k: l.to })).sort((a, b) => a.k.t - b.k.t);
+  const after = knot.after.map((l) => ({ l, k: l.to })).sort((a, b) => b.k.t - a.k.t);
+  const partOf = [...new Map(tiesOf(knot).matters.map((k) => [k.matter!.id, k.matter!])).values()].slice(0, 3);
   // Whatever fails here is said where the page says so, and asked again.
   useEffect(() => { if (!known) held.one(r.id).catch(() => {}); held.follow(knot, 1).catch(() => {}); }, [held, knot, r.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -65,6 +68,12 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
               {r.room && <Link className="chip" to="/rooms/$id" params={{ id: r.room.id }} viewTransition>{r.room.name ? roomName(r.room) : t("graph.room")}</Link>}
             </div>
           )}
+          {partOf.length > 0 && (
+            <div className="gabout">
+              <span className="small soft">{t("graph.partOfThreads")}</span>
+              {partOf.map((m) => <Link key={m.id} className="chip" to="/threads/$id" params={{ id: m.id }} viewTransition>{threadName(m)}</Link>)}
+            </div>
+          )}
           {said.length > 0 && <Evidence talked few={TALK} seen={said.map(({ k }) => seenOf(k))} open={(id) => open(said.find((o) => o.k.row.id === id)!.k)} />}
           <div className="gacts">
             {r.of && <button className="b sm" onClick={() => void held.one(r.of!).then((k) => k && open(k), () => {})}>{t("graph.toMessage")}</button>}
@@ -84,7 +93,7 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
 const seenOf = ({ row: { id, at, by, people, form, text, attached } }: Knot): Seen =>
   ({ id, at, text: form === "media" ? null : text, sent: attached, as: "said", by: by === NORA ? "nora" : people.find((p) => p.id === by) ?? null });
 
-const LINE: Record<Edge["as"], MessageKey | null> = { cites: null, draws_on: "graph.line.drawsOn", rests_on: null, serves: "graph.line.serves", closed_by: "graph.line.closed" };
+const LINE: Record<Edge["as"], MessageKey | null> = { cites: null, draws_on: null, rests_on: null, serves: "graph.line.serves", closed_by: "graph.line.closed" };
 
 type Beside = { l: Edge; k: Knot }[];
 /** What it is called where it stands beside another: how it is tied to it, or what it is, and how it ended or when it was. */
@@ -119,6 +128,7 @@ function Side({ name, none, rows, open }: { name: MessageKey; none?: MessageKey;
       <button className="gto" onClick={() => open(k)}>
         <i className="gpin" data-pin={k.row.id} />
         <span className={quoted(k) ? "quoted" : undefined}><Words k={k} /></span>
+        {k.read && noted(k.row) && k.row.text && beyond(k.row, wordsOf(k)).slice(0, 1).map((says) => <span key={says} className="gsays soft">{says}</span>)}
         <span className={k.row.state === "open" ? "small will-t" : "small soft"}>{besideOf({ l, k }, words)}</span>
       </button>
     </li>

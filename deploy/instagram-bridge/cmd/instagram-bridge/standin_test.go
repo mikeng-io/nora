@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
 	gateway "instagram-bridge/internal/gateway/instameow"
 	"instagram-bridge/internal/gateway/instameow/fakeig"
@@ -36,6 +37,7 @@ const (
 
 func TestMain(m *testing.M) {
 	if outside := os.Getenv(outsideEnv); outside != "" {
+		bridge.JournalRetry = 100 * time.Millisecond
 		os.Exit(run(os.Args[1:], standInFor(outside)))
 	}
 	os.Exit(m.Run())

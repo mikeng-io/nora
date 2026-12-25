@@ -76,13 +76,23 @@ async def world(clean_pg_url, tmp_path, monkeypatch) -> AsyncIterator[World]:
         await built.engine.dispose()
 
 
-async def _said(world: World, *steps: Step) -> tuple[list[tuple[str, bool]], Any]:
+async def _said(world: World, *steps: Step, owner_lost: bool = False,
+                ) -> tuple[list[tuple[str, bool]], Any]:
     """Each line of hers and whether it carries a card, and the process's metrics."""
     runner = LiveAgentRunner(models=FixedModelSource(Scripted(*steps)),
                              retry=factory.build_retry_policy(timeout_seconds=5.0))
     nora = process(world, runner, cards=_ground(world))  # type: ignore[arg-type]
     try:
         await owe(world, "Fixture what now?", at_ms=MS)
+        if owner_lost:  # when her first line is written, nobody can say whose room it is
+            known, lost = nora.store._direct_owner, [True]
+
+            async def owner(platform: str, address: str) -> str | None:
+                if lost and lost.pop():
+                    raise RuntimeError("identity lookup is down")
+                return await known(platform, address)
+
+            nora.store._direct_owner = owner
         await nora.run_next()
     finally:
         await nora.close()
@@ -142,3 +152,12 @@ async def test_only_a_later_answer_takes_their_place(world, steps, said):
                   for c in step] for step in steps]
     lines, _ = await _said(world, *steps)
     assert lines == said
+
+
+@pytest.mark.parametrize("steps", [[WORDS], [[send()], [send()]]], ids=["prose", "tries-again"])
+async def test_a_line_whose_owner_was_not_known_is_written_once_on_the_next_try(world, steps):
+    """Nothing was written the first time, so this is no send in doubt."""
+    lines, metrics = await _said(world, *steps, owner_lost=True)
+    assert lines == [(WORDS, False)]
+    assert metrics.get("nora_silent_failures_total", reason="send_uncertain",
+                       platform="portal", audience="tag") == 0

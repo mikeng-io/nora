@@ -78,8 +78,9 @@ def _resolved(told: set[str]) -> dict:
 
 @pytest.mark.parametrize("lacking", sorted(_PAIRS))
 def test_the_wrapper_names_what_a_bridge_in_use_lacks(lacking, capsys):
-    settings = {"platforms": {"signal": {"account": ""}, **{
-        name: {"enabled": True} for name in ("discord", "whatsapp", "instagram")}}}
+    settings = {"platforms": {"signal": {"account": "", "mode": "bridge"}, **{
+        name: {"enabled": True, "mode": "bridge"} for name in ("discord", "whatsapp")},
+        "instagram": {"enabled": True}}}
     validate_bridge_credentials(_resolved(_PAIRS), settings)
     with pytest.raises(ValueError, match="lacks a credential"):
         validate_bridge_credentials(_resolved(_PAIRS - {lacking}), settings)
@@ -89,10 +90,27 @@ def test_the_wrapper_names_what_a_bridge_in_use_lacks(lacking, capsys):
 
 def test_the_wrapper_asks_nothing_for_a_bridge_not_in_use_or_of_an_older_release():
     signal = {name for name in _PAIRS if name.startswith("SIGNAL")}
-    off = {"platforms": {"signal": {}, "discord": {"enabled": False}}}
+    off = {"platforms": {"signal": {"mode": "bridge"}, "discord": {"enabled": False}}}
     validate_bridge_credentials(_resolved(signal), off)
     older = {"services": {"signal-bridge": {"environment": {"NORA_BRIDGE_API_TOKEN": "x"}}}}
     validate_bridge_credentials(older, off)
+
+
+def test_the_wrapper_asks_nothing_for_a_bridge_where_nora_holds_the_connection_herself():
+    validate_bridge_credentials(_resolved(set()), {"platforms": {
+        "signal": {"mode": "direct"}, "discord": {"enabled": True, "mode": "direct"}}})
+
+
+def test_the_wrapper_asks_for_the_credential_the_settings_name(capsys):
+    signal = {name for name in _PAIRS if name.startswith("SIGNAL")}
+    settings = {"platforms": {"signal": {"mode": "bridge", "credential_env": "ITS_NAME"}}}
+    with pytest.raises(ValueError, match="lacks a credential"):
+        validate_bridge_credentials(_resolved(signal), settings)
+    assert "replaced: ITS_NAME\n" in capsys.readouterr().out
+    model = _resolved(signal - {"SIGNAL_BRIDGE_CREDENTIAL"})
+    given = projection(settings, {"ITS_NAME": "made-up"})["services"]["nora"]["environment"]
+    model["services"]["nora"]["environment"].update(given)
+    validate_bridge_credentials(model, settings)
 
 
 _VOICE = {"VOICE_CONTROLLER_CREDENTIAL", "VOICE_CONTROLLER_RECOGNISER", "VOICE_OWNER_CREDENTIAL",

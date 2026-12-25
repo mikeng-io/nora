@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 from ..doctrine.loader import Doctrine
 from ..documents.drawn import as_drawn
-from ..domain.actions import ActionOwner
+from ..domain.actions import ActionOwner, NeverSentError
 from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
 from ..domain.cards import card_lines, card_texts
 from ..domain.lineage import PORTAL
@@ -52,6 +52,13 @@ from .tool_hooks import (
 from .unsent import UnsentWords
 
 log = logging.getLogger("nora.guards")
+
+
+def _answers(text: str, metadata: Mapping[str, Any] | None) -> bool:
+    """Words, or the reaction GIF sent in their place; any other bare file answers nothing."""
+    media = (metadata or {}).get("media")
+    return bool(text.strip()) or (isinstance(media, Mapping) and media.get("mode") == "alone")
+
 
 class DeliveredObserver(Protocol):
     """Notify engagement only after delivery. Indicator failures must never interrupt the turn."""
@@ -135,8 +142,7 @@ class Deliverer(PollActs):
         self._votes = 0
         self._polled = False
         self._unsure_votes: set[str] = set()
-        self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
-        self.may_have_answered = False  # an answer left, and nobody knows whether it arrived
+        self.send_unresolved = 0  # wire-admitted sends with no recorded outcome, or in doubt
         self.unsent: UnsentWords | None = None  # set by a `message_send` that takes a card
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
@@ -355,11 +361,12 @@ class Deliverer(PollActs):
         return True
 
     def _settled(self, result: SendResult, *, answers: bool) -> bool:
-        """The send has its outcome; an answer that may have arrived stands for unsent words."""
-        self.send_unresolved -= 1
+        """Close a send; an answer that may have arrived stays open: recovery never repeats it."""
         uncertain = getattr(result, "uncertain", False)
-        self.may_have_answered = self.may_have_answered or (answers and uncertain)
-        if self.unsent is not None and answers and (result.ok or uncertain):
+        if not (answers and uncertain):
+            self.send_unresolved -= 1
+        arrived = result.ok or uncertain
+        if self.unsent is not None and answers and arrived:
             self.unsent.answered()
         return result.ok
 
@@ -498,15 +505,14 @@ class Deliverer(PollActs):
         if bind_owner is not None and getattr(adapter, "action_owner", None) is None:
             adapter = bind_owner(ActionOwner(kind="live_invocation", id=str(row_id)))
         self.send_unresolved += 1
-        act_refusal = None
-        told = SendResult(ok=False)  # all that is known of it, should anything raise
+        act_refusal, told = None, SendResult(ok=False)  # all that is known, should anything raise
         try:
             async def send() -> SendResult:
                 nonlocal told
                 if self._hold_lapsed():
                     # A line's act stays open under its handle: the turn run again writes it.
                     return SendResult(ok=False, uncertain=line is not None)
-                told = SendResult(ok=False, uncertain=line is None)
+                told = SendResult(ok=False, uncertain=True)
                 told = await (line.record() if line else adapter.send(
                     target=self._target, text=outbound.text,
                     mentions=outbound.mentions, styles=outbound.styles,
@@ -530,22 +536,23 @@ class Deliverer(PollActs):
             result = SendResult(ok=False)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("send raised", error)
-            result = told
-        uncertain = getattr(result, "uncertain", False)
+            # What the platform said stands, also where only the record of it failed.
+            never = isinstance(error, NeverSentError) and not told.ok
+            result = SendResult(ok=False) if never else told
 
         try:
             if line is None:
                 await self._store.set_delivery_outcome(
                     row_id=row_id,
-                    status=(DeliveryStatus.SENT if result.ok else
-                            DeliveryStatus.UNCERTAIN if uncertain else
-                            DeliveryStatus.WITHHELD if act_refusal == STOPPED else
-                            DeliveryStatus.FAILED),
+                    status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
+                            if getattr(result, "uncertain", False) else DeliveryStatus.WITHHELD
+                            if act_refusal == STOPPED else DeliveryStatus.FAILED),
                     ts=result.timestamp,          # the platform's stamp, not ours
                     # Save a handle for edits, reactions and quotes only on confirmed sends
                     # because failures and uncertain sends cannot establish an ID.
                     platform_message_id=result.platform_message_id if result.ok else None,
-                    platform_message_ids=tuple(result.platform_message_ids) if result.ok else None,
+                    platform_message_ids=(tuple(result.platform_message_ids)
+                                          if result.ok else None),
                 )
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("delivery_status update failed", error)
@@ -560,11 +567,11 @@ class Deliverer(PollActs):
             # Signal delivery immediately because draining the loop can take another model round.
             # Fallback is settled too: it was delivered, and a lingering indicator would misreport.
             self._on_delivered.settle()
-        elif uncertain:
+        elif getattr(result, "uncertain", False):
             # Not a proven non-send: its own status and reason, never folded into `failed`, and
             # still a possible silent failure, so the counter keeps it under the honest reason.
-            self._metrics.inc(
-                "nora_replies_total", status="uncertain", platform=self._target.platform)
+            self._metrics.inc("nora_replies_total", status="uncertain",
+                              platform=self._target.platform)
             self._metrics.inc("nora_silent_failures_total", reason="send_uncertain",
                               platform=self._target.platform, audience=self._audience)
         elif act_refusal != STOPPED:  # what a person stopped is withheld, not a failed send
@@ -580,5 +587,6 @@ class Deliverer(PollActs):
         # Resolve uncertain sends explicitly: a pending audit row keeps bridge authority alive.
         lapsed = self._hold is not None and self._hold.lost and not result.ok
         self._last_outcome = act_refusal or ("hold_unconfirmed" if lapsed else None) or (
-            "sent" if result.ok else "send_uncertain" if uncertain else "send_failed")
-        return self._settled(result, answers=fulfils and bool(outbound.text.strip()))
+            "sent" if result.ok else "send_uncertain" if getattr(result, "uncertain", False)
+            else "send_failed")
+        return self._settled(result, answers=fulfils and _answers(outbound.text, record_metadata))

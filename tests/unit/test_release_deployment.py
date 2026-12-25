@@ -323,11 +323,12 @@ def test_preflight_failure_can_retry_the_identical_release(
     assert not (tmp_path / 'release-attempt.json').exists()
 
 
+@pytest.mark.parametrize('mode', ['', 'mode = "bridge"\n'], ids=['no mode', 'bridge'])
 def test_a_bridge_without_its_credentials_stops_a_release_that_can_be_tried_again(
-        release_runtime, tmp_path, monkeypatch):
+        mode, release_runtime, tmp_path, monkeypatch):
     wrapper, manifest, calls, _fault = release_runtime
     config = tmp_path / 'config.toml'
-    config.write_text('[platforms.signal]\naccount = ""\n')
+    config.write_text(f'[platforms.signal]\naccount = ""\n{mode}')
     given, plain = {}, wrapper.subprocess.run
 
     def execute(command, **kwargs):

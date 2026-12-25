@@ -349,26 +349,36 @@ async def test_an_anonymous_admins_message_names_no_person_even_in_a_person_only
 # ---- 3 · confirmation follows the journal -----------------------------------------------
 
 
-async def test_a_journal_that_cannot_append_stops_reading_and_confirms_nothing(world):
+async def test_a_journal_that_cannot_append_confirms_nothing_and_reading_goes_on_once_it_can(world):
     bridge = world.bridge()
-    task = world.run(bridge.capture())
+    world.run(bridge.capture())
     await _until(lambda: bridge.state == "reading")
     world.cfg().journal_path.chmod(0o444)
     uid = world.fake.push(message=_message(GROUP, "cannot be held"))
-    await _until(lambda: task.done())
-    assert bridge.state == "journal_broken"
-    assert uid in world.fake.pending_ids, "the update was never confirmed"
-    assert all(o is None or o <= uid for o in world.fake.offsets)
+    await _until(lambda: bridge.state == "journal_broken")
     client = await world.client(bridge)
     capture = (await _health(client))["capture"]
     assert (capture["state"], capture["reason"]) == ("unavailable", "journal_broken")
-    # Positive control: a writable journal takes the same update and confirms it.
-    await bridge.close()  # the operator recreates the bridge
+    assert uid in world.fake.pending_ids, "the update was never confirmed"
+    assert all(o is None or o <= uid for o in world.fake.offsets)
     world.cfg().journal_path.chmod(0o644)
-    again = world.bridge()
-    world.run(again.capture())
     await _confirmed_past(world, uid)
-    assert [e["message"]["body"] for e in world.envelopes_in_journal()] == ["cannot be held"]
+    assert [env["message"]["body"] for env in world.envelopes_in_journal()] == ["cannot be held"]
+    assert (await _health(client))["capture"]["state"] == "ok"
+
+
+async def test_a_lock_that_cannot_be_made_beside_the_journal_is_told(world):
+    journal = world.cfg().journal_path
+    journal.parent.parent.mkdir(exist_ok=True)
+    journal.parent.write_text("in the way")
+    bridge = world.bridge()
+    world.run(bridge.capture())
+    await _until(lambda: bridge.state == "journal_broken")
+    parts = await _health(await world.client(bridge))
+    assert [parts[name]["reason"] for name in ("session", "capture")] == [
+        "starting", "journal_broken"]
+    journal.parent.unlink()
+    await _until(lambda: bridge.state == "reading")
 
 
 async def test_a_crash_between_append_and_confirm_redelivers_and_the_key_recognises_it(world):
