@@ -190,8 +190,9 @@ class DiscordSender:
             log.error(
                 "send failed: %s (channel=%s, id=%s)", type(exc).__name__, post_channel, request_id
             )
-            # A poll may have reached Discord before its answer was lost.
-            return SendResult(ok=False, uncertain=bodies is not None)
+            # It may have reached Discord before its answer was lost, unless nobody was reached.
+            return SendResult(
+                ok=False, uncertain=not isinstance(exc, aiohttp.ClientConnectorError))
         if bodies is not None and isinstance(body, dict):
             bodies.append(body)
         message_id = body.get("id") if isinstance(body, dict) else None

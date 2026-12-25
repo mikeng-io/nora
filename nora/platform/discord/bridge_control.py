@@ -1,6 +1,7 @@
-"""Forward Discord control to the bridge that owns Gateway and music sessions. Return None on stale
-snapshots so synchronous readers cannot mistake them for current state. Every transport failure
-is None or False, never a fabricated answer."""
+"""Ask the bridge that owns the Gateway and the music sessions: its reads through the `platform`
+contract, its player and voice at addresses of their own. Return None on stale snapshots so
+synchronous readers cannot mistake them for current state. Every transport failure is None or
+False, never a fabricated answer."""
 
 from __future__ import annotations
 
@@ -27,7 +28,6 @@ from nora.domain.ports import (
     OutboundAttachment,
     OutboundQuote,
     ReactionResult,
-    Roster,
     SendResult,
     Speaker,
     TextStyle,
@@ -35,17 +35,22 @@ from nora.domain.ports import (
     speakable,
 )
 from nora.memory import ActAuthority, EffectRecorder, Outcome
-from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, server_listing
+from nora.platform.bridge.client import BridgeAdapter
+from nora.platform.bridge.contract import MAX_ASKED_ACCOUNTS
 
 log = logging.getLogger("nora.discord.bridge")
 
 
 class BridgeControlClient:
-    """The bridge's `/v1/*` control surface, as the app consumes it."""
+    """The Discord bridge beside what Nora sends: `calls` for its reads, and here its player and
+    voice, which know the caller by the shared `voice_token`."""
 
-    def __init__(self, endpoint: BridgeEndpoint, *,
+    def __init__(self, endpoint: BridgeEndpoint, *, voice_token: str = "",
                  timeout_seconds: float = 30.0, effects: EffectRecorder | None = None) -> None:
         self._endpoint = endpoint
+        self.calls = BridgeCalls(endpoint)
+        self._voice_token = voice_token
         self._effects = effects
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
         self._session: aiohttp.ClientSession | None = None
@@ -56,10 +61,11 @@ class BridgeControlClient:
     async def _client(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
             self._session = aiohttp.ClientSession(headers={
-                "Authorization": f"Bearer {self._endpoint.token}"})
+                "Authorization": f"Bearer {self._voice_token}"})
         return self._session
 
     async def close(self) -> None:
+        await self.calls.close()
         if self._session is not None and not self._session.closed:
             await self._session.close()
 
@@ -91,25 +97,20 @@ class BridgeControlClient:
             return None
         return data.get("outcome") if isinstance(data, dict) else None
 
-    async def read(self, op: str, params: dict[str, Any]) -> dict[str, Any] | None:
-        """`POST /v1/reads` → `{available, value}` — `available` is the
-        bridge's own "the cache could be read" flag; transport failure is
-        `None`, which every caller maps to its port's unavailable answer."""
-        try:
-            session = await self._client()
-            async with session.post(
-                    f"{self._endpoint.base_url}/v1/reads",
-                    json={"op": op, "params": params},
-                    timeout=self._timeout) as resp:
-                if resp.status != 200:
-                    return None
-                data = await resp.json()
-        except (TimeoutError, aiohttp.ClientError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
+    async def activity(self, kind: str, people: Iterable[str]) -> list[dict[str, Any]] | None:
+        """What `people` are doing as `kind` asks, None unless all of them could be asked."""
+        told: list[dict[str, Any]] = []
+        asked = sorted(people)
+        for at in range(0, len(asked), MAX_ASKED_ACCOUNTS):
+            some = await self.calls.query(
+                "activity", kind=kind, people=asked[at:at + MAX_ASKED_ACCOUNTS])
+            if some is None or not some.found:
+                return None
+            told.extend(some.items)
+        return told
 
     async def get(self, path: str) -> dict[str, Any] | None:
-        """`GET` on the shared surface — `None` on any non-200/transport
+        """`GET` of the voice addresses — `None` on any non-200/transport
         failure, matching every other method's discipline."""
         try:
             session = await self._client()
@@ -211,9 +212,8 @@ class BridgeMusicTool:
 
 
 class BridgeVoicePresence:
-    """`VoicePresenceSource` over `/v1/reads` op `voice_presence`. NEVER
-    raises; `None` is "the bridge could not read the cache", an absent key
-    is that member's real "not in voice"."""
+    """`VoicePresenceSource` over the bridge's activity. NEVER raises; `None` is "the bridge could
+    not read the cache", an absent key is that member's real "not in voice"."""
 
     def __init__(self, *, control: BridgeControlClient) -> None:
         self._control = control
@@ -221,25 +221,18 @@ class BridgeVoicePresence:
     async def in_voice(
         self, *, member_ids: frozenset[str],
     ) -> dict[str, VoiceChannelRef] | None:
-        if not member_ids:
-            return {}
-        data = await self._control.read(
-            "voice_presence", {"member_ids": sorted(member_ids)})
-        if data is None or not data.get("available"):
+        told = await self._control.activity("in_voice", member_ids)
+        if told is None:
             return None
-        members = data.get("value") or {}
         return {
-            mid: VoiceChannelRef(
-                channel_id=str(ref.get("channel_id") or ""),
-                channel_name=ref.get("channel_name"),
-            )
-            for mid, ref in members.items()
-            if isinstance(ref, dict) and ref.get("channel_id")
-        }
+            str(item["id"]): VoiceChannelRef(
+                channel_id=str(item["room"]["id"]).rpartition("/")[2],
+                channel_name=item["room"].get("name"))
+            for item in told if isinstance(item.get("room"), dict)}
 
 
 class BridgeDiscordPresence:
-    """`DiscordPresenceSource` over `/v1/reads` op `member_presence`.
+    """`DiscordPresenceSource` over the bridge's activity.
     NEVER raises; `None` is "the bridge could not read the cache"."""
 
     def __init__(self, *, control: BridgeControlClient) -> None:
@@ -248,47 +241,14 @@ class BridgeDiscordPresence:
     async def presence(
         self, *, member_ids: frozenset[str],
     ) -> dict[str, DiscordPresenceState] | None:
-        if not member_ids:
-            return {}
-        data = await self._control.read(
-            "member_presence", {"member_ids": sorted(member_ids)})
-        if data is None or not data.get("available"):
+        told = await self._control.activity("online", member_ids)
+        if told is None:
             return None
-        states = data.get("value") or {}
         return {
-            mid: DiscordPresenceState(
-                status=str(s.get("status") or "offline"),
-                game=s.get("game"), listening=s.get("listening"),
-                custom_status=s.get("custom_status"),
-            )
-            for mid, s in states.items() if isinstance(s, dict)
-        }
-
-
-class BridgeDiscordRoster:
-    """`RosterSource` over `/v1/reads` op `roster`, the bridge's `held_roster`:
-    `available=False` on any read failure, never an empty room."""
-
-    platform = "discord"
-
-    def __init__(self, *, control: BridgeControlClient) -> None:
-        self._control = control
-
-    async def roster(self, *, conversation_id: str) -> Roster:
-        data = await self._control.read(
-            "roster", {"conversation_id": conversation_id})
-        if data is None or not data.get("available"):
-            return Roster(available=False)
-        value = data.get("value") or {}
-        return Roster(
-            available=True,
-            members=tuple(frozenset(str(i) for i in ids) for ids in value.get("members") or ()),
-            member_names={
-                key: tuple(names) for key, names in (value.get("member_names") or {}).items()
-            },
-            room_name=str(value.get("room_name") or ""),
-            server_name=str(value.get("server_name") or ""),
-        )
+            str(item["id"]): DiscordPresenceState(
+                status=str(item.get("state") or "offline"), game=item.get("game"),
+                listening=item.get("listening"), custom_status=item.get("custom_status"))
+            for item in told}
 
 
 class BridgeChannelDirectory:
@@ -307,9 +267,9 @@ class BridgeChannelDirectory:
         self._ttl = ttl_seconds
         self._clock = clock
         #: Each server's read time, taken before the read, with its channels, threads and the
-        #: channels' categories, None from a bridge that does not tell them.
+        #: channels' categories.
         self._held: dict[
-            str, tuple[float, dict[str, str], dict[str, str], dict[str, str] | None]] = {}
+            str, tuple[float, dict[str, str], dict[str, str], dict[str, str]]] = {}
 
     async def refresh(self) -> None:
         """Read every server at once, each on its own, so one that hangs holds up no other. A
@@ -323,21 +283,14 @@ class BridgeChannelDirectory:
         asked = self._clock()
         try:
             async with asyncio.timeout(self._read_seconds):
-                data = await self._control.read("channels", {"guild_id": guild_id})
+                told = await self._control.calls.query("rooms", within=guild_id)
         except TimeoutError:
-            data = None
-        value = data.get("value") if data and data.get("available") else None
-        channels, threads, categories = (
-            (value.get(key) for key in ("channels", "threads", "categories"))
-            if isinstance(value, dict) else (None, None, None))
-        if not isinstance(channels, dict):
+            told = None
+        if told is None or not told.found:
             self._held.pop(guild_id, None)
             return
-        self._held[guild_id] = (
-            asked, {str(k): str(v) for k, v in channels.items()},
-            {str(k): str(v) for k, v in threads.items()} if isinstance(threads, dict) else {},
-            {str(k): str(v) for k, v in categories.items()}
-            if isinstance(categories, dict) else None)
+        listing = server_listing(told.items)
+        self._held[guild_id] = (asked, listing.channels, listing.threads, listing.categories)
 
     async def run(self, *, interval_seconds: float = 5.0) -> None:
         """The refresh loop the composition spawns as a background task —
@@ -413,9 +366,7 @@ class BridgeDiscordAdapter(DegradeLatch):
         """Memoize the bridge's self handle for display. None affects presentation only."""
         if not self._handle_fetched:
             self._handle_fetched = True
-            data = await self._control.get("/v1/self")
-            handle = (data or {}).get("handle")
-            self._own_handle = handle if isinstance(handle, str) else None
+            self._own_handle = await self._delegate.own_name()
         return self._own_handle
 
     async def listen(
@@ -525,7 +476,6 @@ __all__ = [
     "BridgeControlClient",
     "BridgeDiscordAdapter",
     "BridgeDiscordPresence",
-    "BridgeDiscordRoster",
     "BridgeMusicTool",
     "BridgeVoicePresence",
 ]

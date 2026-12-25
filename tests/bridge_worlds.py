@@ -1,0 +1,330 @@
+"""The Signal, Telegram and Discord bridges whole, over a real Postgres and a platform of ours: what
+a test needs to start one, end it in the middle of an effect and start it again."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import importlib.util
+import json
+import sys
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import uuid4
+
+import sqlalchemy as sa
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import MESSAGES
+from nora.obs.metrics import Metrics
+from nora.platform.bridge.intake import IntakeSettings
+from nora.platform.bridge.operations import BridgeActionRecords
+from nora.platform.bridge.service import DurableActionService
+from nora.platform.bridge.serving import NORA, PROJECTION
+from nora.platform.discord.bridge_app import ACTIONS, DiscordBridge, DiscordRestActionService
+from nora.platform.telegram.bot_api import BotApi
+from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
+from nora.testing.signal_daemon import FakeSignalDaemon
+from nora.testing.telegram_bot_api import FakeBotApi
+from nora.web.v1.services import Services, issue_service_credential
+from tests.fakes import (
+    FakeDiscordChannel,
+    FakeDiscordClient,
+    FakeDiscordGuild,
+    FakeDiscordMember,
+)
+
+GOOD, _GOOD = issue_service_credential()
+OTHER, _OTHER = issue_service_credential()
+NARROW, _NARROW = issue_service_credential()
+FOREIGN, _FOREIGN = issue_service_credential()
+SERVICES = Services([
+    (NORA, _GOOD), (replace(NORA, name="another"), _OTHER), (PROJECTION, _NARROW)])
+VOICE_TOKEN = "made-up-voice-token"  # noqa: S105 — a synthetic one
+ACCOUNT = "acct-1"
+_BOT_TOKEN = "7000000001:GENERATEDfakeTokenValue_0123456789abc"  # noqa: S105 — generated
+
+GROUP, SENDER, OWN = "g-room-1", "+00000000002", "+00000000001"
+CHAT = "-1009000000001"
+GUILD, CHANNEL, VOICE = "100000000000000001", "100000000000000002", "100000000000000003"
+MEMBERS = ("100000000000000004", "100000000000000005")
+#: By platform, a room and the server it is on.
+ROOMS = {"signal": GROUP, "telegram": CHAT, "discord": f"{GUILD}/{CHANNEL}"}
+
+
+def signal_wrapper() -> Any:
+    """The Signal bridge's own module, which stands beside its image."""
+    name = "signal_bridge_wrapper"
+    if name not in sys.modules:
+        path = Path(__file__).resolve().parents[1] / "deploy/signal-bridge/wrapper.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec is not None and spec.loader is not None
+        sys.modules[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules[name])
+    return sys.modules[name]
+
+
+class Outside:
+    """A platform's servers: every effect happens and is counted, and then its answer may be broken
+    off, or not come before the bridge has ended."""
+
+    def __init__(self) -> None:
+        self.effects, self.breaks_next, self.loses_next = 0, False, False
+        self.ended = asyncio.Event()
+        self._put_and_lost: set[str] = set()
+
+    async def happened(self) -> bool:
+        """One effect was had; False when the connection breaks now."""
+        self.effects += 1
+        if self.breaks_next:
+            self.breaks_next = False
+            return False
+        if self.loses_next:
+            self.loses_next = False
+            await self.ended.wait()
+        return True
+
+    def over(
+        self, app: web.Application, is_effect: Callable[[web.Request], Awaitable[bool]],
+    ) -> web.Application:
+        """`app` with this happening to its effects. An HTTP client repeats a `PUT` whose connection
+        broke, because what is there already is put there again without any effect."""
+        @web.middleware
+        async def _outside(request: web.Request, handler: Any) -> web.StreamResponse:
+            answer = await handler(request)
+            if request.path in self._put_and_lost:
+                self._put_and_lost.discard(request.path)
+            elif await is_effect(request) and not await self.happened():
+                if request.method == "PUT":
+                    self._put_and_lost.add(request.path)
+                assert request.transport is not None
+                request.transport.abort()
+                raise ConnectionResetError("broken off")
+            return answer
+
+        app.middlewares.insert(0, _outside)
+        return app
+
+
+class World:
+    """One bridge over its platform. `start` is also what starts it again."""
+
+    platform = ""
+
+    def __init__(self, database_url: str, kept: Path) -> None:
+        self.engine = create_sql_engine(database_url)
+        self.database_url, self.kept, self.outside = database_url, kept, Outside()
+        self.bridge: Any = None
+        self.line = ""
+        self._servers: list[TestServer] = []
+        self._running: list[asyncio.Task[Any]] = []
+
+    async def serve(self, app: web.Application) -> str:
+        server = TestServer(app)
+        await server.start_server(shutdown_timeout=0.05)
+        self._servers.append(server)
+        return str(server.make_url("")).rstrip("/")
+
+    async def pending_line(self, room: str | None = None) -> str:
+        """A line Nora wrote down before it is sent."""
+        async with self.engine.begin() as conn:
+            return str((await conn.execute(sa.insert(MESSAGES).values(
+                platform=self.platform, conversation_id=room or ROOMS[self.platform],
+                conversation_type="group", sender_id="nora", ts=1, body="pending", is_nora=1,
+                delivery_status="pending", raw_json=json.dumps({"tag_id": uuid4().hex}))
+                .returning(MESSAGES.c.id))).scalar_one())
+
+    async def open_platform(self) -> None:
+        raise NotImplementedError
+
+    async def open_bridge(self) -> web.Application:
+        raise NotImplementedError
+
+    async def __aenter__(self) -> World:
+        self.line = await self.pending_line()
+        await self.open_platform()
+        return self
+
+    async def start(self) -> str:
+        """End the process there is, in the middle of whatever it does, and start one anew."""
+        await self._end_bridge()
+        return await self.serve(await self.open_bridge())
+
+    async def _end_bridge(self) -> None:
+        for task in self._running:
+            task.cancel()
+        await asyncio.gather(*self._running, return_exceptions=True)
+        self._running.clear()
+        while len(self._servers) > 1:
+            await self._servers.pop().close()
+        self.outside.ended.set()
+        self.outside.ended = asyncio.Event()
+
+    async def __aexit__(self, *_exc: object) -> None:
+        await self._end_bridge()
+        for server in self._servers:
+            await server.close()
+        await self.engine.dispose()
+
+
+class SignalWorld(World):
+    platform = "signal"
+
+    async def open_platform(self) -> None:
+        daemon = FakeSignalDaemon()
+        daemon.groups = [{"id": GROUP, "name": "Sample", "members": [
+            {"number": SENDER, "uuid": str(uuid4())}, {"number": OWN}]}]
+        self.daemon = daemon
+
+        async def _is_effect(request: web.Request) -> bool:
+            return request.method == "POST" and str(
+                (await request.json()).get("method")).startswith("send")
+
+        self.platform_url = await self.serve(self.outside.over(daemon.app(), _is_effect))
+
+    async def open_bridge(self) -> web.Application:
+        wrapper = signal_wrapper()
+        self.bridge = wrapper.Bridge(wrapper.BridgeConfig(
+            account_key=ACCOUNT, services=SERVICES, signal_http=self.platform_url,
+            signal_account=OWN, port=0, redis_url="", database_url=self.database_url,
+            journal_path=self.kept / "journal.jsonl", attach_dir=self.kept / "attachments",
+            projection_dir=self.kept, correlation_key=b"made-up-key", key_version=1,
+            intake=IntakeSettings("http://127.0.0.1:1", "made-up")),
+            store=SqlBridgeStore(self.engine), metrics=Metrics())
+        app: web.Application = self.bridge.routes()
+        return app
+
+
+class TelegramWorld(World):
+    platform = "telegram"
+
+    async def open_platform(self) -> None:
+        self.api = FakeBotApi(token=_BOT_TOKEN)
+        self.api.add_chat({"id": int(CHAT), "type": "supergroup", "title": "Sample"})
+
+        async def _is_effect(request: web.Request) -> bool:
+            return request.path.endswith("/sendMessage")
+
+        self.platform_url = await self.serve(self.outside.over(self.api.app(), _is_effect))
+
+    async def open_bridge(self) -> web.Application:
+        self.bridge = TelegramBridge(
+            TelegramBridgeConfig(
+                account_key=ACCOUNT, services=SERVICES, bot_token=_BOT_TOKEN,
+                api_base=self.platform_url, port=0, redis_url="", database_url=self.database_url,
+                journal_path=self.kept / "journal.jsonl", projection_dir=self.kept,
+                correlation_key=b"made-up-key", key_version=1,
+                intake=IntakeSettings("http://127.0.0.1:1", "made-up")),
+            api=BotApi(_BOT_TOKEN, base_url=self.platform_url), redis_client=None,
+            store=SqlBridgeStore(self.engine), metrics=Metrics())
+        assert await self.bridge.identify()
+        app: web.Application = self.bridge.routes()
+        return app
+
+    async def _end_bridge(self) -> None:
+        if self.bridge is not None:
+            await self.bridge.api.close()
+        await super()._end_bridge()
+
+
+class DiscordWorld(World):
+    platform = "discord"
+
+    async def open_platform(self) -> None:
+        self.posts: list[str] = []
+
+        async def _post(request: web.Request) -> web.Response:
+            await request.read()
+            self.posts.append(request.match_info["channel"])
+            return web.json_response({"id": str(777000110 + len(self.posts))})
+
+        async def _react(_request: web.Request) -> web.Response:
+            return web.Response(status=204)
+
+        app = web.Application()
+        app.router.add_post("/channels/{channel}/messages", _post)
+        app.router.add_route(
+            "*", "/channels/{channel}/messages/{message}/reactions/{emoji}/@me", _react)
+
+        async def _is_effect(_request: web.Request) -> bool:
+            return True
+
+        self.platform_url = await self.serve(self.outside.over(app, _is_effect))
+
+    async def _touched(self, *_args: Any, **_kwargs: Any) -> None:
+        """What the gateway's own client does, which no server of ours sees."""
+        if not await self.outside.happened():
+            raise ConnectionResetError("broken off")
+
+    async def open_bridge(self) -> web.Application:
+        self.guild = guild = FakeDiscordGuild(int(GUILD))
+        guild.name = "Sample"  # type: ignore[attr-defined]
+        text = FakeDiscordChannel(int(CHANNEL), "general", guild, 0)
+        voice = FakeDiscordChannel(int(VOICE), "voice", guild, 2)
+        guild.channels.extend([text, voice])
+        text.typing = self._touched
+        text.fetch_message.return_value = SimpleNamespace(id=777000111, edit=self._touched)
+        for member in MEMBERS:
+            guild.add_member(FakeDiscordMember(int(member), voice=SimpleNamespace(channel=voice)))
+        self.bridge = bridge = DiscordBridge(
+            services=SERVICES, voice_token=VOICE_TOKEN, account_key=ACCOUNT,
+            client=FakeDiscordClient([guild]), bot_token=_BOT_TOKEN, api_base=self.platform_url,
+            correlation_key=b"made-up-key", custody_dir=self.kept / "attachments",
+            projection=lambda: {"enabled": True, "rooms": [ROOMS["discord"]]}, metrics=Metrics())
+        bridge.attach(records=BridgeActionRecords(DurableActionService(
+            store=SqlBridgeStore(self.engine), platform="discord", account_key=ACCOUNT,
+            execute=DiscordRestActionService(bridge).run, receipt_intents=frozenset, ops=ACTIONS),
+            source="discord-bridge"))
+        app = bridge.routes()
+        self._running.append(asyncio.create_task(bridge.start()))
+        async with asyncio.timeout(10):
+            while not bridge.self_id:  # noqa: ASYNC110 — the bridge tells nobody
+                await asyncio.sleep(0.01)
+        return app
+
+    async def _end_bridge(self) -> None:
+        await super()._end_bridge()
+        if self.bridge is not None:
+            with contextlib.suppress(Exception):
+                await self.bridge.close()
+
+
+WORLDS: dict[str, type[World]] = {
+    world.platform: world for world in (SignalWorld, TelegramWorld, DiscordWorld)}
+
+
+def act(kind: str, platform: str, line: str, **said: Any) -> dict[str, Any]:
+    """An operation of `kind` in the platform's room, for the line Nora wrote down."""
+    room = ROOMS[platform]
+    of_message = {"room": room, "subject": "777000111", "account": SENDER,
+                  "sent_at": datetime(2026, 12, 25, tzinfo=UTC).isoformat()}
+    bodies: dict[str, dict[str, Any]] = {
+        "send": {"subject": room, "text": "hello"},
+        "edit": {**of_message, "text": "hello"},
+        "react": {**of_message, "emoji": "👍"},
+        "withdraw": of_message,
+        "poll": {"subject": room, "question": "Which?", "options": ["one", "two"]},
+        "vote": {"room": room, "subject": f"poll:{SENDER}:1700000000001", "options": ["1"]},
+        "show_typing": {"subject": room},
+        "operate": {"subject": room, "call": "rename", "values": {}},
+        "relink": {},
+    }
+    common = {} if kind in ("relink", "operate") else {"direct": False}
+    authority = {} if kind == "relink" else {
+        "authority": {"kind": "live_invocation", "id": line}}
+    return {"id": str(uuid4()), "kind": kind, **bodies[kind], **common, **authority, **said}
+
+
+#: What makes another effect of each kind under the same identity.
+OTHERWISE: dict[str, dict[str, Any]] = {
+    "send": {"text": "goodbye"}, "edit": {"text": "goodbye"}, "react": {"emoji": "🎉"},
+    "withdraw": {"subject": "777000112"}, "poll": {"question": "Who?"}, "vote": {"options": ["0"]},
+    "show_typing": {"thread": "7"}, "operate": {"call": "close"}, "relink": {},
+}

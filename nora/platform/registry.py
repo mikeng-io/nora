@@ -69,7 +69,7 @@ async def _resolve_bridge_identity(
                 "%s bridge identity still unavailable after %.0fs",
                 adapter.platform, _BRIDGE_IDENTITY_WAIT_SECONDS)
             raise BridgeUnavailableError(
-                "/v1/self stayed unavailable through the whole identity wait")
+                "its account stayed unavailable through the whole identity wait")
         try:
             identity = await asyncio.wait_for(
                 adapter.resolve_identity(), timeout=remaining)
@@ -95,7 +95,7 @@ async def _resolve_bridge_identity(
                 "%s bridge identity still unavailable after %.0fs",
                 adapter.platform, _BRIDGE_IDENTITY_WAIT_SECONDS)
             raise BridgeUnavailableError(
-                "/v1/self answered only after the identity wait bound")
+                "it told its account only after the identity wait bound")
         if waited:
             log.info("%s bridge identity resolved after waiting",
                      adapter.platform)
@@ -124,6 +124,11 @@ class BuildContext:
         [str], Callable[[dict], Awaitable[bool]] | None
     ] | None = None
     bridge_token: str = ""
+    #: What each platform's bridge knows Nora by.
+    bridge_credentials: Mapping[str, str] = field(default_factory=dict)
+
+    def bridge(self, platform: str, cfg: Any) -> BridgeEndpoint:
+        return BridgeEndpoint(cfg.base_url, self.bridge_credentials.get(platform, ""))
 
 
 @dataclass(frozen=True)
@@ -143,7 +148,7 @@ async def _build_signal(cfg: Any, ctx: BuildContext) -> Built:
         # The standalone signal-bridge holds the daemon; `account` is the
         # wire's account_key — no derive_account against signal-cli.
         return Built(BridgeAdapter(
-            "signal", BridgeEndpoint(cfg.base_url, ctx.bridge_token),
+            "signal", ctx.bridge("signal", cfg),
             dm_recipients=ctx.dm_recipients.get("signal", frozenset()),
             dm_gate=ctx.dm_gates.get("signal")), bridge=True)
     try:
@@ -167,10 +172,11 @@ async def _build_discord(cfg: Any, ctx: BuildContext) -> Built:
     if is_bridge(cfg):
         # The standalone discord-bridge owns the Gateway, the music manager
         # and the voice-controller hub; the app holds only proxies.
-        endpoint = BridgeEndpoint(cfg.base_url, ctx.bridge_token)
+        endpoint = ctx.bridge("discord", cfg)
         return Built(BridgeDiscordAdapter(
             delegate=BridgeAdapter("discord", endpoint),
-            control=BridgeControlClient(endpoint, effects=ctx.discord_control_effects),
+            control=BridgeControlClient(endpoint, voice_token=ctx.bridge_token,
+                                        effects=ctx.discord_control_effects),
             speaker=ctx.discord_speaker), bridge=True)
     if not ctx.discord_token:
         raise AdapterRegistryError(
@@ -189,7 +195,7 @@ async def _build_discord(cfg: Any, ctx: BuildContext) -> Built:
 async def _build_whatsapp(cfg: Any, ctx: BuildContext) -> Built:
     if is_bridge(cfg):
         return Built(BridgeAdapter(
-            "whatsapp", BridgeEndpoint(cfg.base_url, ctx.bridge_token),
+            "whatsapp", ctx.bridge("whatsapp", cfg),
             dm_recipients=ctx.dm_recipients.get("whatsapp", frozenset()),
             dm_gate=ctx.dm_gates.get("whatsapp")), bridge=True)
     return Built(WhatsAppAdapter(
@@ -201,16 +207,14 @@ async def _build_whatsapp(cfg: Any, ctx: BuildContext) -> Built:
 async def _build_instagram(cfg: Any, ctx: BuildContext) -> Built:
     if is_bridge(cfg):
         return Built(BridgeAdapter(
-            "instagram", BridgeEndpoint(cfg.base_url, ctx.bridge_token)),
-            bridge=True)
+            "instagram", ctx.bridge("instagram", cfg)), bridge=True)
     return Built(InstagramAdapter(cfg.base_url, summons=ctx.instagram_summons),
                  bridge=False)
 
 
 async def _build_telegram(cfg: Any, ctx: BuildContext) -> Built:
     # Bridge only: the telegram-bridge is the bot's one reader and holds its token.
-    return Built(BridgeAdapter(
-        "telegram", BridgeEndpoint(cfg.base_url, ctx.bridge_token)), bridge=True)
+    return Built(BridgeAdapter("telegram", ctx.bridge("telegram", cfg)), bridge=True)
 
 
 @dataclass(frozen=True)
@@ -297,6 +301,7 @@ class AdapterRegistry:
         ] | None = None,
         dm_gates: Mapping[str, Callable[[str], Awaitable[bool]]] | None = None,
         bridge_token: str = "",
+        bridge_credentials: Mapping[str, str] | None = None,
         owner: Any = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -315,6 +320,7 @@ class AdapterRegistry:
             instagram_summons=instagram_summons,
             dm_recipients=dm_recipients or {}, dm_gates=dm_gates or {},
             signal_consent=signal_consent, bridge_token=bridge_token,
+            bridge_credentials=bridge_credentials or {},
         )
         adapters: dict[str, PlatformAdapter] = {}
         identities: dict[str, PlatformIdentity] = {}

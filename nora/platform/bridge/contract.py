@@ -7,7 +7,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, Protocol, get_args
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
@@ -51,13 +51,26 @@ MAX_MEMBERS_PAGE = 1000
 MAX_ASKED_ACCOUNTS = 100
 #: Bytes in custody are told apart by whoever reads them.
 FILE_MEDIA_TYPE = "application/octet-stream"
+#: The reason of a send the platform refused for coming too soon.
+RATE_LIMITED = "rate_limited"
 _MESSAGE_ID_CHARS = 256
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _SCOPE = Scope(kind=ScopeKind.INSTALLATION)
 
 Id = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 MessageId = Annotated[str, StringConstraints(min_length=1, max_length=_MESSAGE_ID_CHARS)]
 #: Kept in the record and read back in a path, so it holds nothing that a path or a log may not.
 OperationId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._~:-]{1,128}$")]
+
+
+def milliseconds(at: datetime) -> int:
+    """A time as the platforms count it, to the last digit."""
+    return (at - _EPOCH) // timedelta(milliseconds=1)
+
+
+def moment(ms: int) -> datetime:
+    """The time a platform gave in milliseconds."""
+    return _EPOCH + timedelta(milliseconds=ms)
 
 
 # What a bridge tells.
@@ -84,9 +97,9 @@ class PlatformRoomItem(BaseModel):
     id: str
     name: str | None = Field(description="Null when it cannot be told.")
     server: PlatformServer | None = Field(
-        None, description="Null on a platform that has none.")
+        default=None, description="Null on a platform that has none.")
     category: str | None = Field(
-        None, description="The heading it stands under on its server, null without one.")
+        default=None, description="The heading it stands under on its server, null without one.")
     threads: list[str] = Field(
         default_factory=list, description="The open threads in it that all its members may read.")
 
@@ -102,7 +115,8 @@ class PlatformMemberItem(BaseModel):
     accounts: list[str] = Field(
         description="Every id by which the platform may name them in a message, `id` among them.")
     bot: bool | None = Field(
-        None, description="Whether it is an application, null when the platform does not say.")
+        default=None,
+        description="Whether it is an application, null when the platform does not say.")
 
 
 class PlatformActivityItem(BaseModel):
@@ -111,11 +125,12 @@ class PlatformActivityItem(BaseModel):
     id: str
     kind: Literal["online", "in_voice"]
     state: Literal["online", "idle", "dnd", "offline"] | None = Field(
-        None, description="For `online`; null when the platform says something else.")
+        default=None, description="For `online`; null when the platform says something else.")
     game: str | None = None
     listening: str | None = None
     custom_status: str | None = None
-    room: RoomRef | None = Field(None, description="For `in_voice`: the voice room it is in.")
+    room: RoomRef | None = Field(
+        default=None, description="For `in_voice`: the voice room it is in.")
 
 
 class _Query(BaseModel):
@@ -158,7 +173,8 @@ class ActAuthority(_Sent):
 
     kind: Literal["work", "live_invocation", "otp_challenge"]
     id: Id
-    generation: int | None = Field(None, description="Which claim of the `work` it was, else null.")
+    generation: int | None = Field(
+        default=None, description="Which claim of the `work` it was, else null.")
 
 
 class TextMention(_Sent):
@@ -212,7 +228,8 @@ class _Operation(_Sent):
 class _InRoom(_Operation):
     authority: ActAuthority
     direct: bool = Field(description="Whether the room is between Nora and one person.")
-    thread: Id | None = Field(None, description="The thread or topic in the room, else null.")
+    thread: Id | None = Field(
+        default=None, description="The thread or topic in the room, else null.")
 
 
 class Send(_InRoom):
@@ -234,9 +251,9 @@ class _OnMessage(_InRoom):
         description="The message, by the platform's own word; null where it has none, and then "
                     "`account` and `sent_at` name it.")
     account: Annotated[str, StringConstraints(max_length=128)] = Field(
-        "", description="Who wrote the message, empty when unknown.")
+        default="", description="Who wrote the message, empty when unknown.")
     sent_at: AwareDatetime | None = Field(
-        None, description="When the message was sent, to the millisecond.")
+        default=None, description="When the message was sent, to the millisecond.")
 
 
 class Edit(_OnMessage):
@@ -308,7 +325,7 @@ class Linking(BaseModel):
 
     state: Literal["starting", "showing", "joining"]
     code: list[str] | None = Field(
-        None, description="The rows of the code to scan, while it is shown. Never logged.")
+        default=None, description="The rows of the code to scan, while it is shown. Never logged.")
 
 
 class PlatformOperationItem(BaseModel):
@@ -319,18 +336,20 @@ class PlatformOperationItem(BaseModel):
     subject: str | None
     outcome: OperationOutcome
     reason: str | None = Field(
-        None, description="Why it was not done, or why nobody knows: `rate_limited`, "
+        default=None, description="Why it was not done, or why nobody knows: `rate_limited`, "
                           "`operation_conflict`, `no_such_file`, or the kind's own word.")
     recorded_at: datetime
-    authority: ActAuthority | None = Field(None, description="Whose work it was recorded for.")
+    authority: ActAuthority | None = Field(
+        default=None, description="Whose work it was recorded for.")
     messages: list[str] = Field(
         default_factory=list,
         description="The platform's own word for each message it took, in the order they went.")
     sent_at: datetime | None = Field(
-        None, description="When the platform says it took the first.")
+        default=None, description="When the platform says it took the first.")
     retry_after_seconds: float | None = Field(
-        None, description="With `rate_limited`: how long the platform asks to wait, if it said.")
-    linking: Linking | None = Field(None, description="Of a `relink` that is pending.")
+        default=None,
+        description="With `rate_limited`: how long the platform asks to wait, if it said.")
+    linking: Linking | None = Field(default=None, description="Of a `relink` that is pending.")
 
 
 KINDS: tuple[type[_Operation], ...] = (

@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from nora.platform.bridge.client import RATE_LIMITED
+from nora.platform.bridge.contract import RATE_LIMITED
 from nora.platform.bridge.service import ActionReply
 
 from .bot_api import BotApi, BotApiRefusedError, BotApiUncertainError, BotApiUnreachableError

@@ -1,22 +1,22 @@
-"""Adapt the bridge wire API while leaving inbound delivery to stream readers."""
+"""Nora's side of a platform bridge: what she sends, reads and asks of its health. What people
+write arrives another way, and never through here."""
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import logging
-from collections.abc import Awaitable, Callable, Set
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping, Set
+from dataclasses import replace
 from typing import Any
+from uuid import NAMESPACE_URL, uuid5
 
 import aiohttp
-from opentelemetry.trace.propagation.tracecontext import (
-    TraceContextTextMapPropagator,
-)
 
 from nora.domain.actions import ActionOwner
 from nora.domain.identity import PlatformIdentity
 from nora.domain.latch import DegradeLatch
+from nora.domain.media import MediaBytes
 from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.domain.ports import (
     AdapterHealth,
@@ -29,24 +29,31 @@ from nora.domain.ports import (
     SendResult,
     TextStyle,
 )
+from nora.platform.bridge.calls import (
+    BridgeCalls,
+    BridgeEndpoint,
+    BridgeUnavailableError,
+    moment_ms,
+)
+from nora.platform.bridge.contract import (
+    CAPTURE,
+    HAND_OVER,
+    RATE_LIMITED,
+    SESSION,
+    SIGN_IN,
+    moment,
+)
 from nora.platform.bridge.wire import attachment_key_ok
-from nora.platform.signal.directory import ids_of
+
+__all__ = [
+    "BridgeAdapter", "BridgeEndpoint", "BridgeMediaSource", "BridgeRoster",
+    "BridgeUnavailableError", "bridge_not_ready",
+]
 
 log = logging.getLogger("nora.platform.bridge.client")
 
-#: What a bridge says of a session that only a person can open again.
-_ENDED_SESSIONS = ("checkpointed", "logged_out")
-
-
-class BridgeUnavailableError(RuntimeError):
-    """Transport failure reaching the bridge — distinct from a platform
-    rejection, and never reinterpreted as a delivered or refused send."""
-
-    def __init__(self, message: str, *, status: int | None = None) -> None:
-        super().__init__(message)
-        #: The HTTP status the bridge answered, when it answered at all —
-        #: `/v1/self`'s 503-until-login is what `bridge_not_ready` reads.
-        self.status = status
+#: An outcome that says what became of the act; after any other its record is asked.
+_SETTLED = ("complete", "rejected", "unsupported", "pending")
 
 
 def bridge_not_ready(exc: BaseException) -> bool:
@@ -60,26 +67,9 @@ def bridge_not_ready(exc: BaseException) -> bool:
             and isinstance(cause.os_error, ConnectionRefusedError))
 
 
-#: The rejection kind a bridge answers for a platform rate limit; its message is
-#: `retry_after=<seconds>` when the platform named a wait.
-RATE_LIMITED = "rate_limited"
-
-
-def rate_limit(error: Any) -> tuple[bool, float | None]:
-    """Whether a rejection is a rate limit, and the seconds to wait when the platform named them."""
-    if not isinstance(error, dict) or error.get("kind") != RATE_LIMITED:
-        return False, None
-    _, _, value = str(error.get("message") or "").partition("retry_after=")
-    try:
-        return True, max(float(value), 0.0)
-    except ValueError:
-        return True, None
-
-
-@dataclass(frozen=True)
-class BridgeEndpoint:
-    base_url: str
-    token: str
+def file_key(name: str) -> str:
+    """The key of a file that is sent with an act: the same each time the act is tried."""
+    return str(uuid5(NAMESPACE_URL, f"nora:bridge-file:{name}"))
 
 
 class BridgeAdapter(DegradeLatch):
@@ -97,7 +87,7 @@ class BridgeAdapter(DegradeLatch):
         self._owner = owner
         self._dm_recipients = dm_recipients
         self._dm_gate = dm_gate
-        self._session: aiohttp.ClientSession | None = None
+        self._calls = BridgeCalls(endpoint)
         self._transport_owner: BridgeAdapter | None = None
         self._ordinal = 0
 
@@ -108,6 +98,7 @@ class BridgeAdapter(DegradeLatch):
                               dm_recipients=self._dm_recipients,
                               dm_gate=self._dm_gate)
         bound._transport_owner = self._transport_owner or self
+        bound._calls = bound._transport_owner._calls
         # One latch for the root and every facade: a work-bound or OTP send
         # can never pass a degraded root (platform-liveness.md).
         bound.share_latch(bound._transport_owner)
@@ -118,92 +109,93 @@ class BridgeAdapter(DegradeLatch):
         """Return None when unbound so delivery can mint authority from its pending audit append."""
         return self._owner
 
-    async def _client(self) -> aiohttp.ClientSession:
-        if self._transport_owner is not None:
-            return await self._transport_owner._client()
-        if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession(headers={
-                "Authorization": f"Bearer {self._endpoint.token}"})
-        return self._session
-
     async def close(self) -> None:
-        if self._transport_owner is not None:
-            return
-        if self._session is not None and not self._session.closed:
-            await self._session.close()
-
-    async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        # Propagate W3C context only in headers so linking delivery spans cannot change the request
-        # hash or idempotence.
-        carrier: dict[str, str] = {}
-        try:
-            TraceContextTextMapPropagator().inject(carrier)
-        except Exception:  # noqa: BLE001 — tracing is never load-bearing
-            carrier = {}
-        try:
-            session = await self._client()
-            async with session.post(
-                    f"{self._endpoint.base_url}{path}", json=body,
-                    headers=carrier or None,
-                    timeout=aiohttp.ClientTimeout(total=30)) as resp:
-                if resp.status != 200:
-                    raise BridgeUnavailableError(
-                        f"{path} -> {resp.status}", status=resp.status)
-                return await resp.json()
-        except (TimeoutError, aiohttp.ClientError) as exc:
-            raise BridgeUnavailableError(f"{path}: {type(exc).__name__}") from exc
-
-    async def _get(self, path: str) -> dict[str, Any]:
-        try:
-            session = await self._client()
-            async with session.get(
-                    f"{self._endpoint.base_url}{path}",
-                    timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                if resp.status != 200:
-                    raise BridgeUnavailableError(
-                        f"{path} -> {resp.status}", status=resp.status)
-                return await resp.json()
-        except (TimeoutError, aiohttp.ClientError) as exc:
-            raise BridgeUnavailableError(f"{path}: {type(exc).__name__}") from exc
+        if self._transport_owner is None:
+            await self._calls.close()
 
     async def link_again(self, attempt_id: str) -> tuple[str, list[str] | None]:
         """How an attempt to link the account again stands, which this question begins or keeps
         going, and the rows of the code to scan while there is one. It is never logged."""
-        said = await self._post("/v1/links", {"id": attempt_id})
-        code = said.get("code")
+        outcome, item = await self._calls.submit({"id": attempt_id, "kind": "relink"})
+        if outcome == "complete":
+            return "linked", None
+        if outcome == "rejected":
+            return str(item.get("reason") or "failed"), None
+        linking = item.get("linking")
+        if outcome != "pending" or not isinstance(linking, dict):
+            raise BridgeUnavailableError(f"linking again is {outcome}")
+        code = linking.get("code")
         rows = code if isinstance(code, list) and all(isinstance(r, str) for r in code) else None
-        return str(said.get("state") or ""), rows
+        return str(linking.get("state") or ""), rows
 
-    async def _put_bytes(self, path: str, data: bytes) -> None:
-        try:
-            session = await self._client()
-            async with session.put(
-                    f"{self._endpoint.base_url}{path}", data=data,
-                    timeout=aiohttp.ClientTimeout(total=60)) as resp:
-                if resp.status not in (200, 201):
-                    raise BridgeUnavailableError(
-                        f"{path} -> {resp.status}", status=resp.status)
-        except (TimeoutError, aiohttp.ClientError) as exc:
-            raise BridgeUnavailableError(f"{path}: {type(exc).__name__}") from exc
-
-    async def _action(self, op: str, request: dict[str, Any],
-                      action_id: str) -> dict[str, Any]:
+    def _operation(self, kind: str, target: ConversationTarget, action_id: str,
+                   **said: Any) -> dict[str, Any]:
+        """An act in the words of the contract, with whose work it is."""
         owner = (self._owner.to_dict() if self._owner is not None
                  else {"kind": "live_invocation", "id": "app"})
-        return await self._post("/v1/actions", {
-            "action_id": action_id, "owner": owner, "op": op,
-            "request": request})
+        return {"id": action_id, "kind": kind, "authority": owner,
+                "direct": target.conversation_type == "dm", "thread": target.thread or None,
+                **said}
+
+    async def _act(self, operation: Mapping[str, Any]) -> dict[str, Any]:
+        """What became of an act; after a lost answer its record says it, never a second try."""
+        try:
+            outcome, item = await self._calls.submit(operation)
+        except BridgeUnavailableError:
+            return await self._reconcile(operation["id"])
+        if outcome in _SETTLED and item.get("reason") != "operation_conflict":
+            return {**item, "outcome": outcome}
+        return await self._reconcile(operation["id"])
+
+    async def _reconcile(self, action_id: str) -> dict[str, Any]:
+        """Keep missing or mismatched records uncertain because the act may still be in flight."""
+        try:
+            item = await self._calls.operation(action_id)
+        except BridgeUnavailableError:
+            item = None
+        if item is None or (self._owner is not None and not self._mine(item)):
+            return {"outcome": "uncertain"}
+        return item
+
+    def _mine(self, item: Mapping[str, Any]) -> bool:
+        authority, owner = item.get("authority"), self._owner
+        return isinstance(authority, dict) and owner is not None and (
+            authority.get("kind"), authority.get("id")) == (owner.kind, owner.id)
 
     # ---- PlatformAdapter -------------------------------------------------
 
     async def resolve_identity(self) -> PlatformIdentity:
-        data = await self._get("/v1/self")
-        primary = data.get("primary")
+        try:
+            accounts = await self._calls.own_accounts()
+        except BridgeUnavailableError as exc:
+            if exc.status == 503 and await self._refused_there():
+                # A setting to be put right: no waiting cures it.
+                raise BridgeUnavailableError(
+                    "the platform refused the bridge's token", status=403) from exc
+            raise
+        primary = accounts[0].get("id") if accounts else None
         if not isinstance(primary, str) or not primary.strip():
-            raise BridgeUnavailableError("/v1/self returned no usable primary identity")
+            raise BridgeUnavailableError("the bridge told no usable account of Nora's")
         return PlatformIdentity(
             platform=self.platform, primary=primary,
-            aliases=frozenset(data.get("aliases") or ()))
+            aliases=frozenset(str(form) for account in accounts
+                              for form in account.get("accounts") or ()))
+
+    async def _refused_there(self) -> bool:
+        try:
+            sign_in = (await self._calls.health()).get(SIGN_IN, {})
+        except BridgeUnavailableError:
+            return False
+        return bool(sign_in.get("reason") == "token_refused")
+
+    async def own_name(self) -> str | None:
+        """What Nora's account is called there, None when the bridge does not say."""
+        try:
+            accounts = await self._calls.own_accounts()
+        except BridgeUnavailableError:
+            return None
+        name = accounts[0].get("name") if accounts else None
+        return name if isinstance(name, str) else None
 
     async def listen(self, *, on_message: Callable[[NormalizedMessage],
                                                    Awaitable[None]]) -> None:
@@ -253,230 +245,170 @@ class BridgeAdapter(DegradeLatch):
         # Retries must reproduce that order and reject changed bytes.
         keys = []
         for i, a in enumerate(attachments):
-            key = f"out-{self._next_action_id('send')}-{i}"
+            key = file_key(f"{self.platform}:out-{self._next_action_id('send')}-{i}")
             try:
-                await self._put_bytes(f"/v1/attachments/{key}", a.content)
+                await self._calls.put_file(key, a.content)
             except BridgeUnavailableError as exc:
                 if exc.status == 413:
                     return SendResult(ok=False)
                 raise
-            keys.append({"key": key, "file_name": a.filename,
-                         "media_type": a.media_type})
-        request: dict[str, Any] = {
-            "target": {"kind": "dm" if target.conversation_type == "dm" else "group",
-                       "id": target.conversation_id, "thread": target.thread},
-            "text": text,
-            "mentions": [{"start": m.start, "length": m.length,
-                          "recipient": m.recipient, "handle": m.handle}
-                         for m in mentions],
-            "styles": [{"start": s.start, "length": s.length,
-                        "style": s.style.value}
-                       for s in styles],
-            "preview": vars(preview) if preview else None,
-            "attachments": keys,
-            "quote": vars(quote) if quote else None,
-        }
-        action_id = self._next_action_id("send")
-        try:
-            data = await self._action("send", request, action_id)
-        except BridgeUnavailableError:
-            # Read persisted state after a lost POST response because another submission could
-            # repeat an effect.
-            data = await self._reconcile(action_id)
-        state = data["state"]
-        if state == "confirmed":
-            # `platform_ref` is the platform's own handle for the sent
-            # message — `Deliverer` lands it on the audited row so a later
+            keys.append({"key": key, "name": a.filename, "media_type": a.media_type})
+        item = await self._act(self._operation(
+            "send", target, self._next_action_id("send"), subject=target.conversation_id,
+            text=text,
+            mentions=[{"start": m.start, "length": m.length, "account": m.recipient,
+                       "handle": m.handle} for m in mentions],
+            styles=[{"start": s.start, "length": s.length, "style": s.style.value.lower()}
+                    for s in styles],
+            preview=vars(preview) if preview else None, attachments=keys,
+            quote=None if quote is None else {
+                "id": quote.platform_message_id, "account": quote.author_id,
+                "sent_at": moment(quote.ts).isoformat()}))
+        outcome = item.get("outcome")
+        if outcome == "complete":
+            # The platform's own handle for the sent message lands on the audited row, so a later
             # reaction, edit or quote naming it resolves.
-            return SendResult(
-                ok=True, timestamp=data.get("platform_ms"),
-                platform_message_id=data.get("platform_ref") or None,
-                platform_message_ids=tuple(
-                    str(r) for r in (data.get("platform_refs") or ()) if r
-                ) or ((
-                    str(data["platform_ref"]),)
-                    if data.get("platform_ref") else ()))
-        if state == "rejected":
-            retryable, wait = rate_limit(data.get("error"))
-            return SendResult(ok=False, retryable=retryable, retry_after=wait)
-        if state == "uncertain":
+            return self._sent(item)
+        if outcome in ("rejected", "unsupported"):
+            limited = item.get("reason") == RATE_LIMITED
+            wait = item.get("retry_after_seconds")
+            return SendResult(ok=False, retryable=limited, retry_after=(
+                float(wait) if limited and isinstance(wait, int | float) else None))
+        if outcome == "uncertain":
             # The send may have landed. The flag keeps the ambiguity REACHABLE
             # — `Deliverer` records it as such and nothing retries blindly.
             return SendResult(ok=False, uncertain=True)
-        raise BridgeUnavailableError(f"send left {state}")
+        raise BridgeUnavailableError(f"send left {outcome}")
 
-    async def _reconcile(self, action_id: str) -> dict[str, Any]:
-        """Keep missing or mismatched records uncertain because the POST may still be in flight."""
-        try:
-            session = await self._client()
-            async with session.get(
-                    f"{self._endpoint.base_url}/v1/actions/{action_id}",
-                    timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                if resp.status == 404:
-                    return {"state": "uncertain"}
-                if resp.status != 200:
-                    return {"state": "uncertain"}
-                row = await resp.json()
-        except (TimeoutError, aiohttp.ClientError):
-            return {"state": "uncertain"}
-        if (self._owner is not None and self._owner.kind == "live_invocation"
-                and row.get("message_id") is not None
-                and str(row["message_id"]) != self._owner.id):
-            return {"state": "uncertain"}
-        return row
+    @staticmethod
+    def _sent(item: Mapping[str, Any]) -> SendResult:
+        refs = tuple(str(ref) for ref in item.get("messages") or () if ref)
+        return SendResult(ok=True, timestamp=moment_ms(item.get("sent_at")),
+                          platform_message_id=refs[0] if refs else None,
+                          platform_message_ids=refs)
 
     async def poll(self, *, target: ConversationTarget, question: str,
                    options: tuple[str, ...], multiple: bool) -> SendResult:
         """Create a native poll; the bridge records its definition once the platform confirms."""
-        return await self._settled("poll", target, {
-            "target": self._target(target), "question": question,
-            "options": list(options), "multiple": multiple})
+        return await self._settled("poll", target, subject=target.conversation_id,
+                                   question=question, options=list(options), multiple=multiple)
 
     async def vote(self, *, target: ConversationTarget, poll: str,
                    options: tuple[str, ...]) -> SendResult:
         """Replace Nora's selection on a recorded poll, named by the bridge's own object refs."""
-        return await self._settled("vote", target, {
-            "target": self._target(target), "poll": poll, "options": list(options)})
+        return await self._settled("vote", target, room=target.conversation_id, subject=poll,
+                                   options=list(options))
 
-    @staticmethod
-    def _target(target: ConversationTarget) -> dict[str, Any]:
-        return {"kind": "dm" if target.conversation_type == "dm" else "group",
-                "id": target.conversation_id, "thread": target.thread}
-
-    async def _settled(self, op: str, target: ConversationTarget,
-                       request: dict[str, Any]) -> SendResult:
-        """Read a lost answer back by id; an unsupported op is refused before any effect."""
+    async def _settled(self, kind: str, target: ConversationTarget, **said: Any) -> SendResult:
+        """Read a lost answer back by id; an unsupported kind is refused before any effect."""
         try:
             allowed = await self._recipient_allowed(target)
         except Exception as error:  # noqa: BLE001 — raising would read as an uncertain act
-            log.error("recipient check failed; %s not sent: error=%s", op, type(error).__name__)
+            log.error("recipient check failed; %s not sent: error=%s", kind, type(error).__name__)
             allowed = False
         if not allowed:
             return SendResult(ok=False)
-        action_id = self._next_action_id(op)
-        try:
-            data = await self._action(op, request, action_id)
-        except BridgeUnavailableError:
-            data = await self._reconcile(action_id)
-        state = data.get("state")
-        if state == "confirmed":
-            ref = data.get("platform_ref") or None
-            return SendResult(ok=True, timestamp=data.get("platform_ms"),
-                              platform_message_id=ref,
-                              platform_message_ids=(str(ref),) if ref else ())
-        if state == "uncertain":
+        item = await self._act(self._operation(kind, target, self._next_action_id(kind), **said))
+        outcome = item.get("outcome")
+        if outcome == "complete":
+            return self._sent(item)
+        if outcome == "uncertain":
             return SendResult(ok=False, uncertain=True)
-        if state == "rejected":
-            return SendResult(ok=False, supported=data.get("outcome") != "unsupported")
-        raise BridgeUnavailableError(f"{op} left {state}")
+        if outcome in ("rejected", "unsupported"):
+            return SendResult(ok=False, supported=outcome != "unsupported")
+        raise BridgeUnavailableError(f"{kind} left {outcome}")
 
     async def react(self, *, target: ConversationTarget, emoji: str,
                     to_author: str, to_timestamp: int,
                     to_message_id: str = "", remove: bool = False
                     ) -> ReactionResult:
-        request = {"target": {"kind": "dm" if target.conversation_type == "dm" else "group",
-                              "id": target.conversation_id, "thread": target.thread},
-                   "emoji": emoji, "to_author": to_author,
-                   "to_timestamp": to_timestamp, "to_message_id": to_message_id,
-                   "remove": remove}
-        data = await self._action("react", request, self._next_action_id("react"))
-        state = data["state"]
-        if state == "confirmed":
+        outcome, item = await self._calls.submit(self._operation(
+            "react", target, self._next_action_id("react"), room=target.conversation_id,
+            subject=to_message_id or None, account=to_author,
+            sent_at=moment(to_timestamp).isoformat() if to_timestamp else None,
+            emoji=emoji, remove=remove))
+        if outcome == "complete":
             return ReactionResult(ok=True)
-        # The shared action service answers `state: rejected` with `outcome: unsupported`.
-        if state == "unsupported" or data.get("outcome") == "unsupported":
+        if outcome == "unsupported":
             return ReactionResult(ok=False, supported=False)
-        if state in ("rejected", "uncertain"):
+        if outcome == "uncertain" or (
+                outcome == "rejected" and item.get("reason") != "operation_conflict"):
             return ReactionResult(ok=False)
-        raise BridgeUnavailableError(f"react left {state}")
+        raise BridgeUnavailableError(f"react left {outcome}")
 
     async def health(self) -> AdapterHealth:
         try:
-            data = await self._get("/v1/health")
-            aside, oldest = data.get("set_aside"), data.get("set_aside_oldest_seconds")
-            return AdapterHealth(
-                platform=self.platform, connected=bool(data.get("ok")),
-                degraded=bool(data.get("degraded", False)),
-                detail=str(data.get("detail") or ""),
-                signed_out=(data.get("paired") is False or data.get("token") == "refused"
-                            or data.get("session") in _ENDED_SESSIONS),
-                set_aside=aside if type(aside) is int else None,
-                set_aside_oldest_seconds=(float(oldest) if isinstance(oldest, int | float)
-                                          and not isinstance(oldest, bool) else None))
+            parts = await self._calls.health()
         except BridgeUnavailableError as exc:
-            return AdapterHealth(platform=self.platform, connected=False,
-                                 detail=str(exc))
+            return AdapterHealth(platform=self.platform, connected=False, detail=str(exc))
+
+        def _is(name: str, *states: str) -> bool:
+            return parts.get(name, {}).get("state") in states
+
+        hand_over = parts.get(HAND_OVER, {})
+        aside, oldest = hand_over.get("set_aside"), hand_over.get("set_aside_oldest_seconds")
+        ill = (str(parts[name].get("reason") or name)
+               for name in (SIGN_IN, SESSION, CAPTURE, HAND_OVER)
+               if name in parts and not _is(name, "ok"))
+        return AdapterHealth(
+            platform=self.platform, connected=_is(SESSION, "ok", "degraded"),
+            degraded=_is(SESSION, "degraded") or _is(HAND_OVER, "degraded", "unavailable")
+            or _is(CAPTURE, "degraded", "unavailable"),
+            detail=next(ill, ""), signed_out=_is(SIGN_IN, "unavailable"),
+            set_aside=aside if type(aside) is int else None,
+            set_aside_oldest_seconds=(float(oldest) if isinstance(oldest, int | float)
+                                      and not isinstance(oldest, bool) else None))
 
 
 class BridgeMediaSource:
-    """The `MediaSource` whose bytes live in bridge custody — `ref.platform_id`
-    is the attachment custody key the bridge stored under PUT
-    /v1/attachments at capture time."""
+    """The `MediaSource` whose bytes live in bridge custody: `ref.platform_id` is the key the
+    bridge holds them under since it captured the message."""
 
     def __init__(self, platform: str, endpoint: BridgeEndpoint) -> None:
         self.platform = platform
         self._endpoint = endpoint
 
-    async def fetch(self, *, ref: Any) -> Any:
-        from nora.domain.media import MediaBytes
+    async def fetch(self, *, ref: Any) -> MediaBytes:
         if not attachment_key_ok(ref.platform_id):
             # No bridge holds bytes under such a key, and it could name another path of the bridge.
             return MediaBytes(available=False, reason="absent")
         try:
-            async with aiohttp.ClientSession(headers={
-                    "Authorization": f"Bearer {self._endpoint.token}"}) as s, s.get(
-                    f"{self._endpoint.base_url}/v1/attachments/{ref.platform_id}",
-                    timeout=aiohttp.ClientTimeout(total=60)) as resp:
-                if resp.status == 200:
-                    return MediaBytes(available=True, data=await resp.read())
-                if resp.status == 404:
-                    return MediaBytes(available=False, reason="absent")
-                return MediaBytes(available=False,
-                                  reason=f"bridge_{resp.status}")
-        except (TimeoutError, aiohttp.ClientError):
-            return MediaBytes(available=False, reason="bridge_unreachable")
-
-
-def _member_record(m: object) -> bool:
-    """A signal-cli member record whose id fields are strings or null (hidden)."""
-    return isinstance(m, dict) and bool(ids_of(m)) and all(
-        m[k] is None or isinstance(m[k], str) for k in ("number", "uuid", "username") if k in m)
+            async with BridgeCalls(self._endpoint) as calls:
+                data = await calls.get_file(ref.platform_id)
+        except BridgeUnavailableError as exc:
+            return MediaBytes(available=False, reason=(
+                "bridge_unreachable" if exc.status is None else f"bridge_{exc.status}"))
+        if data is None:
+            return MediaBytes(available=False, reason="absent")
+        return MediaBytes(available=True, data=data)
 
 
 class BridgeRoster:
-    """Read platform-specific group identifiers through the bridge roster operation. Fails closed:
-    an unlisted group or malformed member is unavailable."""
+    """Who can read a room, as its bridge tells it whole. Fails closed: a room the bridge does not
+    know, a page that is missing and a member it cannot name are all unavailable."""
 
     def __init__(self, platform: str, endpoint: BridgeEndpoint) -> None:
         self.platform = platform
         self._endpoint = endpoint
 
     async def roster(self, *, conversation_id: str) -> Roster:
-        try:
-            async with aiohttp.ClientSession(headers={
-                    "Authorization": f"Bearer {self._endpoint.token}"}) as s, s.post(
-                    f"{self._endpoint.base_url}/v1/reads",
-                    json={"op": "roster", "params": {"conversation_id": conversation_id}},
-                    timeout=aiohttp.ClientTimeout(total=30)) as resp:
-                if resp.status != 200:
-                    log.warning("%s roster read returned HTTP %s", self.platform, resp.status)
-                    return Roster(available=False)
-                data = await resp.json()
-        except (TimeoutError, aiohttp.ClientError, ValueError) as exc:
-            log.warning("%s roster read failed: %s", self.platform, type(exc).__name__)
-            return Roster(available=False)
-        if not isinstance(data, dict):
-            return Roster(available=False)
-        members = data.get("members")
-        name = data["name"] if isinstance(data.get("name"), str) else ""
-        if data.get("available") is not True or not isinstance(members, list):
-            return Roster(available=False, room_name=name)
-        if self.platform == "whatsapp":
-            if any(not isinstance(m, list) or not m
-                   or any(not isinstance(i, str) or not i for i in m) for m in members):
-                return Roster(available=False)
-            return Roster(available=True, members=tuple(frozenset(m) for m in members),
-                          room_name=name)
-        if any(not _member_record(m) for m in members):
-            return Roster(available=False)
-        return Roster(available=True, members=tuple(ids_of(m) for m in members), room_name=name)
+        async with BridgeCalls(self._endpoint) as calls:
+            members, rooms = await asyncio.gather(
+                calls.query("members", room=conversation_id),
+                calls.query("rooms", room=conversation_id))
+        room = rooms.items[0] if rooms is not None and rooms.items else {}
+        server = room.get("server") or {}
+        unread = Roster(available=False, room_name=str(room.get("name") or ""),
+                        server_name=str(server.get("name") or ""))
+        if members is None or not members.found:
+            log.warning("%s roster is unavailable", self.platform)
+            return unread
+        forms = [member.get("accounts") for member in members.items]
+        if any(not isinstance(ids, list) or not ids
+               or any(not isinstance(i, str) or not i for i in ids) for ids in forms) or (
+                self.platform == "instagram" and not forms):  # a chat has her in it at least
+            return unread
+        return replace(
+            unread, available=True, members=tuple(frozenset(ids or ()) for ids in forms),
+            member_names={str(member["id"]): tuple(member["names"]) for member in members.items
+                          if member.get("names")})

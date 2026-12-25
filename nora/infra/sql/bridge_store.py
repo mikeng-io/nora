@@ -550,6 +550,18 @@ class SqlBridgeStore:
             return "replay", dict(row)
         return "conflict", dict(row)
 
+    async def settled_action(
+        self, conn: AsyncConnection, *, action_id: str, platform: str, account_key: str,
+        owner_kind: str, owner_id: str, request: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """The row of this very action when it was begun before, so a repeat changes nothing."""
+        row = (await conn.execute(sa.select(BRIDGE_ACTION).where(
+            BRIDGE_ACTION.c.action_id == action_id, BRIDGE_ACTION.c.state != "prepared",
+            BRIDGE_ACTION.c.platform == platform, BRIDGE_ACTION.c.account_key == account_key,
+            BRIDGE_ACTION.c.owner_kind == owner_kind, BRIDGE_ACTION.c.owner_id == owner_id,
+            BRIDGE_ACTION.c.request_hash == request_hash(request)))).mappings().one_or_none()
+        return None if row is None else dict(row)
+
     async def action_state(self, conn: AsyncConnection, action_id: str,
                            state: str, *, expected: str | None = "started",
                            platform_ref: str | None = None,

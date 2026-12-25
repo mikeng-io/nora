@@ -19,27 +19,26 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-import aiohttp
-
 from nora.config_reload import ReloadFiles
 from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.bridge.admission import ACCESS_UNKNOWN, UnknownReason
+from nora.platform.bridge.calls import (
+    BridgeCalls,
+    BridgeEndpoint,
+    BridgeUnavailableError,
+    server_listing,
+)
 from nora.platform.bridge.grants import ManagedGrants, ReadSenders
 
 __all__ = [
     "DEFAULT_PROJECTION_DIR",
     "ENV_ACCOUNT_KEY",
-    "ENV_API_TOKEN",
     "ENV_BASE_URL",
-    "ENV_BRIDGE_PORT",
     "ENV_HEALTH_PORT",
     "ENV_PLATFORM",
     "ENV_PROJECTION_DIR",
-    "ENV_READS_URL",
-    "ENV_SELF_URL",
-    "ENV_TOKEN_FALLBACK",
     "KEEP_LAST_GOOD_SECONDS",
     "PLATFORMS",
     "BridgeChannelDirectory",
@@ -68,12 +67,7 @@ _CONFIRM_SECONDS = 60.0
 ENV_PLATFORM = "NORA_BRIDGE_PLATFORM"
 ENV_ACCOUNT_KEY = "NORA_BRIDGE_ACCOUNT_KEY"
 ENV_PROJECTION_DIR = "NORA_BRIDGE_PROJECTION_DIR"
-ENV_SELF_URL = "NORA_BRIDGE_SELF_URL"
 ENV_BASE_URL = "NORA_BRIDGE_BASE_URL"
-ENV_READS_URL = "NORA_BRIDGE_READS_URL"
-ENV_BRIDGE_PORT = "NORA_BRIDGE_PORT"
-ENV_API_TOKEN = "NORA_BRIDGE_API_TOKEN"  # noqa: S105 — names an env var, not a secret
-ENV_TOKEN_FALLBACK = "NORA_BRIDGE_TOKEN"  # noqa: S105 — contract: API_TOKEN first, TOKEN second
 ENV_HEALTH_PORT = "NORA_BRIDGE_PROJECTION_PORT"
 
 #: The exact field set the frozen contract permits — no extras, so no
@@ -280,11 +274,11 @@ class BridgeChannelDirectory:
     reads and return None for stale snapshots to deny access without inventing a roster."""
 
     def __init__(
-        self, *, reads_url: str | None, token: str | None = None,
+        self, *, calls: BridgeCalls | None = None,
         ttl_seconds: float = _DIRECTORY_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._url, self._token = reads_url, token
+        self.calls = calls
         self._ttl, self._clock = ttl_seconds, clock
         self._fetched_at = self._asked_at = 0.0
         self._channels: dict[str, dict[str, str]] = {}
@@ -328,46 +322,30 @@ class BridgeChannelDirectory:
             or bool(self._needed - set(self._channels))
         )
 
-    async def refresh(
-        self, session: aiohttp.ClientSession, guild_ids: Iterable[str],
-    ) -> None:
+    async def refresh(self, guild_ids: Iterable[str]) -> None:
         """One read per needed guild → one swapped snapshot. Runs on the
         publisher tick cadence (~3s), far inside the TTL."""
         self._needed = {str(g) for g in guild_ids}
-        if not self._needed or self._url is None:
-            self._failed = set(self._needed) if self._url is None else set()
+        if not self._needed or self.calls is None:
+            self._failed = set(self._needed) if self.calls is None else set()
             return
-        headers = (
-            {"Authorization": f"Bearer {self._token}"} if self._token else {}
-        )
         asked = self._clock()
         channels: dict[str, dict[str, str]] = {}
         threads: dict[str, str] = {}
         failed: set[str] = set()
         for guild_id in self._needed:
             try:
-                async with session.post(
-                    self._url, headers=headers,
-                    json={"op": "channels", "params": {"guild_id": guild_id}},
-                ) as resp:
-                    resp.raise_for_status()
-                    body = await resp.json()
-                if not body.get("available"):
-                    failed.add(guild_id)
-                    continue
-                value = body.get("value") or {}
-                gmap = value.get("channels")
-                if isinstance(gmap, dict):
-                    channels[guild_id] = {str(k): str(v) for k, v in gmap.items()}
-                tmap = value.get("threads")
-                if isinstance(tmap, dict):
-                    threads.update({str(k): str(v) for k, v in tmap.items()})
-            except Exception as exc:  # noqa: BLE001 — a guild read fails closed
+                async with asyncio.timeout(_BRIDGE_FETCH_TIMEOUT):
+                    told = await self.calls.query("rooms", within=guild_id)
+            except TimeoutError:
+                told = None
+            if told is None or not told.found:
                 failed.add(guild_id)
-                log.warning(
-                    "channel directory read failed for a guild: %s",
-                    type(exc).__name__,
-                )
+                log.warning("channel directory read failed for a guild")
+                continue
+            listing = server_listing(told.items)
+            channels[guild_id] = listing.channels
+            threads.update(listing.threads)
         self._channels, self._threads, self._failed = channels, threads, failed
         self._asked_at, self._fetched_at = asked, self._clock()
 
@@ -381,8 +359,7 @@ class ProjectionPublisher:
         self, *, platform: str, config_path: Path, out_dir: Path,
         account_key: str, config_loader: Callable[[Path], Any], ack_emoji: str,
         metrics: Metrics | None = None,
-        self_url: str | None = None, self_token: str | None = None,
-        reads_url: str | None = None, read_senders: ReadSenders | None = None,
+        bridge_url: str = "", credential: str = "", read_senders: ReadSenders | None = None,
     ) -> None:
         if platform not in PLATFORMS:
             raise ValueError(f"unknown bridge platform {platform!r}")
@@ -398,15 +375,12 @@ class ProjectionPublisher:
         self._config_loader = config_loader
         self._ack_emoji = ack_emoji
         self.metrics = metrics if metrics is not None else Metrics()
-        self.self_url = self_url
-        self._reads_url = reads_url
+        self._bridge_url, self._credential = bridge_url, credential
         self._grants = ManagedGrants(platform, read_senders)
-        self._self_token = self_token
         self._cfg: Any = None
         self._reloads: Any = None  # ReloadFiles, once `_ensure_sources` could load them
-        self._directory = BridgeChannelDirectory(
-            reads_url=reads_url, token=self_token,
-        )
+        self._directory = BridgeChannelDirectory()
+        self._ask_bridge(bridge_url)
         self._self_aliases: frozenset[str] = frozenset()
         self._self_stale = True
         self._self_floor = False
@@ -415,7 +389,6 @@ class ProjectionPublisher:
         self._write_stale = False
         self._last_good = _LastGood(self.target)
         self._settings: Literal["unread", "loaded", "kept", "withheld"] = "unread"
-        self._session: aiohttp.ClientSession | None = None
         self.last_write_ms: int | None = None
 
     @property
@@ -431,6 +404,11 @@ class ProjectionPublisher:
 
     # ---- sources -----------------------------------------------------------
 
+    def _ask_bridge(self, url: str) -> None:
+        """Ask the bridge at `url` from now on, unless it would refuse every question."""
+        if url and self._credential:
+            self._directory.calls = BridgeCalls(BridgeEndpoint(url, self._credential))
+
     def _ensure_sources(self) -> bool:
         """Require validated config plus live policy and identity; retry failed boot loads."""
         if self._cfg is None:
@@ -441,12 +419,9 @@ class ProjectionPublisher:
                     "config load refused: %s", type(exc).__name__,
                 )
                 return False
-            if self._reads_url is None:
-                base = getattr(
-                    getattr(self._cfg.platforms, self.platform), "base_url", None,
-                )
-                if base:
-                    self._directory._url = f"{base}/v1/reads"
+            if not self._bridge_url:
+                self._ask_bridge(getattr(
+                    getattr(self._cfg.platforms, self.platform), "base_url", None) or "")
         if self._reloads is None:
             try:
                 self._reloads = ReloadFiles(
@@ -474,31 +449,21 @@ class ProjectionPublisher:
 
     async def _refresh_self(self) -> None:
         """Clear fetched aliases on lookup failure because retained self IDs may have rotated."""
-        if self.self_url is None:
+        if self._directory.calls is None:
             self._self_aliases = frozenset()
             self._self_stale = not self._self_floor
             return
-        if self._session is None:
-            self._session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=_BRIDGE_FETCH_TIMEOUT),
-            )
         try:
-            headers = (
-                {"Authorization": f"Bearer {self._self_token}"}
-                if self._self_token else {}
-            )
-            async with self._session.get(self.self_url, headers=headers) as resp:
-                resp.raise_for_status()
-                body = await resp.json()
-            got = {body.get("primary"), body.get("self_id")} | set(
-                body.get("aliases") or ()
-            )
-            self._self_aliases = frozenset(str(v) for v in got if v)
-            self._self_stale = False
-        except Exception as exc:  # noqa: BLE001 — fail closed on identity
+            async with asyncio.timeout(_BRIDGE_FETCH_TIMEOUT):
+                accounts = await self._directory.calls.own_accounts()
+        except (TimeoutError, BridgeUnavailableError) as exc:  # fail closed on identity
             self._self_aliases = frozenset()
             self._self_stale = True
             log.warning("self alias refresh failed: %s", type(exc).__name__)
+            return
+        self._self_aliases = frozenset(
+            str(form) for account in accounts for form in account.get("accounts") or () if form)
+        self._self_stale = False
 
     async def _refresh_directory(self) -> None:
         """Refresh only covered guilds so unrelated directory data cannot affect readiness."""
@@ -506,14 +471,7 @@ class ProjectionPublisher:
             c.guild for c in self._reloads.policy.conversations
             if c.platform == self.platform and c.guild
         }
-        if guild_ids and self._session is None:
-            self._session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=_BRIDGE_FETCH_TIMEOUT),
-            )
-        if self._session is not None:
-            await self._directory.refresh(self._session, guild_ids)
-        else:
-            self._directory._needed = guild_ids  # never-read => stale
+        await self._directory.refresh(guild_ids)
 
     # ---- publish -----------------------------------------------------------
 
@@ -658,9 +616,8 @@ class ProjectionPublisher:
         }
 
     async def close(self) -> None:
-        if self._session is not None:
-            await self._session.close()
-            self._session = None
+        if self._directory.calls is not None:
+            await self._directory.calls.close()
 
     async def run(self, *, health_port: int = 0) -> None:
         """The long-running loop: tick on the existing reload cadence, forever,

@@ -32,7 +32,7 @@ class HealthPart(BaseModel):
     id: str
     state: PartState
     reason: str | None = Field(
-        None, pattern=r"^[a-z][a-z0-9_]*$",
+        default=None, pattern=r"^[a-z][a-z0-9_]*$",
         description="Why it is not well, in one word of the part's own.")
     last_event_age_seconds: float | None = None
     #: How many of a platform's events were set aside, by its bridge or from the queue, and the
