@@ -270,7 +270,8 @@ test("what it comes from shows three, then all of them, and what one person said
     ["example.com · washi", "https://www.example.com/paper/washi", "this one sells it by weight example.com · washi"],
     ["en.wikipedia.org · Relief printing", "https://en.wikipedia.org/wiki/Relief_printing", "en.wikipedia.org · Relief printing"],
   ]);
-  expect([...box.querySelectorAll(".seen .bub[data-sent]")].map((b) => b.textContent)).toEqual(["A voice message", "A table with three cut lino blocks and an open tin of blue ink"]);
+  // A picture that came without words stands for itself.
+  expect([...box.querySelectorAll(".seen .bub[data-sent]")].map((b) => b.textContent)).toEqual(["A voice message"]);
   expect(button("Show fewer")).toBeTruthy();
 });
 
