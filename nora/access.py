@@ -548,7 +548,7 @@ class IdentityAccess:
         nearer nickname applies."""
         if self._persons is not None:
             return self._persons.name_transcript(transcript, platform=platform)
-        # Once for each sender: every line's own read was half of a turn's statements.
+        # Once for each sender, because naming one takes several reads.
         senders = dict.fromkeys(row.sender_id for row in transcript if not row.is_nora)
         refs = {sender: await self.resolve_ref(platform, sender, scope=scope)
                 for sender in senders}
