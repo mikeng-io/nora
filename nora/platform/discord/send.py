@@ -112,6 +112,7 @@ class DiscordSender:
             # Allow a missing parent so a deletion race cannot discard the reply itself.
             message["message_reference"] = {
                 "message_id": quote.platform_message_id,
+                "channel_id": target.thread or channel_id,  # only a message of this very room
                 "fail_if_not_exists": False,
             }
         return await self._post(
