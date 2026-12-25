@@ -307,9 +307,8 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
             "NORA_PRESENCE_DIRECTORY_KEY") == ""
     old_bridge, new_bridge = (model["services"]["instagram-bridge"]["environment"]
                               for model in (old_model, new_model))
-    for name in ("INSTAGRAM_LIKE_DOC_ID", "INSTAGRAM_UNLIKE_DOC_ID",
-                 "INSTAGRAM_STORY_LIKE_DOC_ID", "INSTAGRAM_STORY_UNLIKE_DOC_ID"):
-        if name not in old_bridge:
+    for kind in ("LIKE", "UNLIKE", "STORY_LIKE", "STORY_UNLIKE"):
+        if (name := f"INSTAGRAM_{kind}_DOC_ID") not in old_bridge:
             assert new_bridge.pop(name) == ""
     old_db, new_db = old_model["services"]["db"], new_model["services"]["db"]
     if not old_db.get("command"):
