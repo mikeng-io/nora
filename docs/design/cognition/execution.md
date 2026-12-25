@@ -68,6 +68,9 @@ for each request, which names a kind and a key as a nudge does.
 - It answers only when everything it started has ended, and it says what is
   left: nothing, something at a named time, or that this is not known.
 - It never says that nothing is left when it could not look.
+- Its process may be one of many copies of a single started Nora that was held for days. So nothing
+  made at the start counts as unique or as recent: each claim of work and each hold of a room has
+  its own identity, and an age is told by a clock that went on meanwhile.
 
 ## Tool calls
 

@@ -2,7 +2,9 @@
 
 import json
 import os
+import random
 import runpy
+import ssl
 import subprocess
 import sys
 import time
@@ -16,6 +18,24 @@ import tomlkit
 
 HERE = Path("/tmp/nora")  # noqa: S108 -- the only place a function can write
 FILES = ("config.toml", "identity.toml", "policy.toml", "secret.toml")
+#: More than any correction of the wall clock, less than any snapshot waits.
+HELD_SECONDS = 1.0
+
+_running = time.monotonic
+_ahead = time.time() - _running()
+
+
+def monotonic() -> float:
+    """The running clock, moved on by the time this process was held in a snapshot, when it stands
+    still: an old right or a dead connection would look new. Copies of one snapshot would also draw
+    the same random numbers, of which the ids of traces are made."""
+    global _ahead
+    ahead = time.time() - _running()
+    if ahead - _ahead > HELD_SECONDS:
+        _ahead = ahead
+        random.seed()
+        ssl.RAND_add(os.urandom(32), 32)
+    return _running() + _ahead
 
 
 def _put(into: dict, values: dict) -> None:
@@ -61,10 +81,10 @@ def write_files() -> None:
     """The installer's four files, with what only the stack knows put into config.toml."""
     secrets = boto3.client("secretsmanager")
 
-    def secret(name: str) -> str:
-        return secrets.get_secret_value(SecretId=os.environ[name])["SecretString"]
+    def secret(name: str, **which: str) -> str:
+        return secrets.get_secret_value(SecretId=os.environ[name], **which)["SecretString"]
 
-    files = json.loads(secret("FILES_SECRET"))
+    files = json.loads(secret("FILES_SECRET", VersionId=os.environ["FILES_VERSION"]))
     if missing := [name for name in FILES if name not in files]:
         raise ValueError(f"the secret with Nora's files has no {', '.join(missing)}")
     config = tomllib.loads(files["config.toml"])
@@ -137,5 +157,6 @@ if __name__ == "__main__":
     except Exception as exc:  # a line in the log, never a traceback with a value in it
         sys.exit(_said(exc))
     # In this process, because a second Python would load again what this one holds.
+    time.monotonic = monotonic  # before any of hers takes the name
     sys.argv = [sys.argv[1], "--config", str(HERE / "config.toml"), *sys.argv[2:]]
     runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)
