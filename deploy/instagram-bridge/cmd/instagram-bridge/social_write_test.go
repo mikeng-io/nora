@@ -82,13 +82,14 @@ func TestALikeAndAnUnlikeAreEachSentOnceForTheirOwnPost(t *testing.T) {
 	likes := &fakeig.Likes{}
 	b := newTestBridge(t, &fakeIG{}, withLikes(likes))
 	page := "https://www.instagram.com/p/" + fakeig.CarouselShortcode + "/"
+	own := `"media_id":"` + fakeig.CarouselMediaID + `","actor_id":"18247361241432477","client_mutation_id":"1"}}`
 	for operation, want := range map[string]fakeig.DocRequest{
 		"media_like": {FriendlyName: fakeig.LikeDocument, DocID: testLikeDocID,
-			Variables: `{"container_module":"single_post","media_id":"` + fakeig.CarouselMediaID + `"}`},
+			Variables: `{"include_hidden_likes_string_variant":false,"input":{"container_module":"single_post",` + own},
 		"media_unlike": {FriendlyName: fakeig.UnlikeDocument, DocID: testUnlikeDocID,
-			Variables: `{"media_id":"` + fakeig.CarouselMediaID + `"}`},
+			Variables: `{"include_hidden_likes_string_variant":false,"input":{` + own},
 	} {
-		want.Endpoint, want.Referer = "https://www.instagram.com/graphql/query", page
+		want.Endpoint, want.Referer = "https://www.instagram.com/api/graphql", page
 		before := len(likes.Calls())
 		rec := act(b, operation, "post:"+fakeig.CarouselShortcode)
 		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"ok":true}` {
@@ -191,8 +192,11 @@ func TestOnlyAnAnswerThatProvesItSaysTheLikeDidNotHappen(t *testing.T) {
 		"not JSON":         {fakeig.RESTAnswer{Body: `<html>`}, 502, "uncertain"},
 		"old document 200": {fakeig.RESTAnswer{Body: `{"errors":[{"message":"unknown doc_id"}]}`}, 501, "unsupported"},
 		"block in error":   {fakeig.RESTAnswer{Body: `{"errors":[{"message":"x","description":"feedback_required"}]}`}, 403, "writes_blocked"},
-		"an error":         {fakeig.RESTAnswer{Body: `{"data":{"xdt_mark_media_like":null},"errors":[{"message":"no"}]}`}, 502, "uncertain"},
+		"an error":         {fakeig.RESTAnswer{Body: `{"data":{"xig_media_like":null},"errors":[{"message":"no"}]}`}, 502, "uncertain"},
 		"no root":          {fakeig.RESTAnswer{Body: `{"data":{},"status":"ok"}`}, 502, "uncertain"},
+		"a page":           {fakeig.RESTAnswer{Body: `<!DOCTYPE html><html>`}, 502, "uncertain"},
+		"not liked":        {fakeig.RESTAnswer{Body: `{"data":{"xig_media_like":{"media":{"has_liked":false}}}}`}, 502, "uncertain"},
+		"without a word":   {fakeig.RESTAnswer{Body: `{"data":{"xig_media_like":{"media":null}}}`}, 502, "uncertain"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			wantFailure(t, likeOf(newTestBridge(t, &fakeIG{}, withLikes(likesAnswering(tc.answer)))), tc.status, tc.code)

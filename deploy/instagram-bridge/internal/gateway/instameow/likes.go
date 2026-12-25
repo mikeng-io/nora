@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"instagram-bridge/internal/domain"
@@ -26,27 +27,37 @@ const (
 
 func likeDoc(docID string) webDoc {
 	return webDoc{
-		friendlyName: "usePolarisLikeMediaLikeMutation", endpoint: graphqlQueryEndpoint,
-		docID: docID, env: EnvLikeDocID, label: "media_like", root: "xdt_mark_media_like",
+		friendlyName: "usePolarisLikeMediaXIGLikeMutation", endpoint: graphqlAPIEndpoint,
+		docID: docID, env: EnvLikeDocID, label: "media_like", root: "xig_media_like",
 	}
 }
 
 func unlikeDoc(docID string) webDoc {
 	return webDoc{
-		friendlyName: "usePolarisLikeMediaUnlikeMutation", endpoint: graphqlQueryEndpoint,
-		docID: docID, env: EnvUnlikeDocID, label: "media_unlike", root: "xdt_api__v1__media__media_id__unlike",
+		friendlyName: "usePolarisLikeMediaXIGUnlikeMutation", endpoint: graphqlAPIEndpoint,
+		docID: docID, env: EnvUnlikeDocID, label: "media_unlike", root: "xig_media_unlike",
 	}
 }
 
-// setLiked sends one like or unlike, once. It has its own sender because graphqlDoc refuses a
-// mutation, so that no read can become one. ErrNotPosted means that Instagram refused; any other
-// failure may have taken effect.
-func setLiked(ctx context.Context, issuer DocIssuer, d webDoc, media domain.MediaID) error {
-	vars := map[string]string{"media_id": media.String()}
-	if d.env == EnvLikeDocID {
-		vars["container_module"] = "single_post"
+// likeInput is what the web client sends from a post's own page. It adds the last two to every
+// mutation by itself.
+type likeInput struct {
+	ContainerModule  string `json:"container_module,omitempty"`
+	MediaID          string `json:"media_id"`
+	ActorID          string `json:"actor_id"`
+	ClientMutationID string `json:"client_mutation_id"`
+}
+
+// setLiked sends one like or unlike, once, as the account `actor`. It has its own sender because
+// graphqlDoc refuses a mutation, so that no read can become one. ErrNotPosted means that Instagram
+// refused; any other failure may have taken effect.
+func setLiked(ctx context.Context, issuer DocIssuer, d webDoc, media domain.MediaID, actor string) error {
+	liked := d.env == EnvLikeDocID
+	input := likeInput{MediaID: media.String(), ActorID: actor, ClientMutationID: "1"}
+	if liked {
+		input.ContainerModule = "single_post"
 	}
-	payload, err := json.Marshal(vars)
+	payload, err := json.Marshal(map[string]any{"include_hidden_likes_string_variant": false, "input": input})
 	if err != nil {
 		return err
 	}
@@ -62,7 +73,9 @@ func setLiked(ctx context.Context, issuer DocIssuer, d webDoc, media domain.Medi
 	if reason == "" && bytes.Contains(raw, []byte("feedback_required")) {
 		reason = domain.BlockFeedbackRequired // a GraphQL error names it deeper in the answer
 	}
-	_, _, err = graphqlAnswer(span, d.label, resp, raw, err, &d)
+	if _, _, err = graphqlAnswer(span, d.label, resp, raw, err, &d); err == nil {
+		err = saysLiked(raw, d.root, liked)
+	}
 	if err == nil {
 		return nil
 	}
@@ -81,6 +94,23 @@ func setLiked(ctx context.Context, issuer DocIssuer, d webDoc, media domain.Medi
 		return domain.Classify(domain.ErrUpstreamRejected, &fixedTextError{msg: failed.msg})
 	}
 	return failed
+}
+
+// saysLiked checks the answer's own word on the post, so an answer without it is never a success.
+func saysLiked(raw []byte, root string, want bool) error {
+	var answer struct {
+		Data map[string]struct {
+			Media struct {
+				HasLiked *bool `json:"has_liked"`
+			} `json:"media"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &answer) == nil {
+		if is := answer.Data[root].Media.HasLiked; is != nil && *is == want {
+			return nil
+		}
+	}
+	return domain.Classify(domain.ErrUpstreamRejected, errors.New("the answer does not say so"))
 }
 
 func refusedDocument(d webDoc, raw []byte) bool {
@@ -146,9 +176,18 @@ func (b *Bridge) SetLiked(ctx context.Context, media domain.MediaID, liked bool)
 	if err != nil {
 		return err
 	}
+	own := b.ownFBID()
+	if own == 0 {
+		return domain.Classify(domain.ErrUnavailable, errors.New("the account's own id is not known yet"))
+	}
+	actor := strconv.FormatInt(own, 10)
+	if live, ok := issuer.(sessionDocs); ok {
+		live.actor = actor
+		issuer = live
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), likeTimeout)
 	defer cancel()
-	err = setLiked(ctx, issuer, d, media)
+	err = setLiked(ctx, issuer, d, media, actor)
 	b.checkRejected(ctx, err)
 	return err
 }

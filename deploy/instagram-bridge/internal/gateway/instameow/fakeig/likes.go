@@ -11,11 +11,11 @@ import (
 
 // The web client's two like documents, and a clean answer to each, as its own code declares them.
 const (
-	LikeDocument   = "usePolarisLikeMediaLikeMutation"
-	UnlikeDocument = "usePolarisLikeMediaUnlikeMutation"
+	LikeDocument   = "usePolarisLikeMediaXIGLikeMutation"
+	UnlikeDocument = "usePolarisLikeMediaXIGUnlikeMutation"
 
-	LikedJSON   = `{"data":{"xdt_mark_media_like":{"__typename":"XDTMediaDict","id":"1"}},"status":"ok"}`
-	UnlikedJSON = `{"data":{"xdt_api__v1__media__media_id__unlike":{"__typename":"XDTEmptyRecord"}},"status":"ok"}`
+	LikedJSON   = `{"data":{"xig_media_like":{"media":{"id":"1","has_liked":true}}},"extensions":{"is_final":true}}`
+	UnlikedJSON = `{"data":{"xig_media_unlike":{"media":{"id":"1","has_liked":false}}},"extensions":{"is_final":true}}`
 )
 
 // Likes is a gateway's DocIssuer that takes likes and unlikes and records every request. Any

@@ -295,7 +295,11 @@ func docIssuerFor(cli Client) (DocIssuer, error) {
 
 // sessionDocs is the live DocIssuer: `MakeGraphQLRequest`'s request, built
 // here with the endpoint and doc_id as data (this file's header).
-type sessionDocs struct{ h *httpclient.HTTPClient }
+type sessionDocs struct {
+	h *httpclient.HTTPClient
+	// actor is sent as `av` when set, as the web client does for what an account does.
+	actor string
+}
 
 func (s sessionDocs) MakeDocRequest(
 	ctx context.Context, endpoint, referer, friendlyName, docID string, variables []byte,
@@ -306,6 +310,7 @@ func (s sessionDocs) MakeDocRequest(
 	payload.Variables = string(variables)
 	payload.ServerTimestamps = "true"
 	payload.DocID = docID
+	payload.Av = s.actor
 	// The library sets this per document from its table, and leaves it empty
 	// for the profile document graphql sends.
 	payload.Jssesw = ""
