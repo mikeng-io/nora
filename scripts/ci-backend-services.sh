@@ -17,7 +17,13 @@ ory() {
   docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90
 }
 
-names=(redis browser ory)
+bytecode() {
+  # A new checkout holds none, and every worker would compile the same files before its first test.
+  # A file that cannot be compiled is not this step's to judge: whatever imports it will say so.
+  .venv/bin/python -m compileall -q -j 0 nora evals scripts plugins .venv/lib > /dev/null || true
+}
+
+names=(redis browser ory bytecode)
 pids=()
 for name in "${names[@]}"; do
   # Each line is printed as it comes, so a part that hangs still shows how far it got.
