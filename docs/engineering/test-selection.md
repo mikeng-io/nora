@@ -90,8 +90,10 @@ of a push reports each failed test as selected or `ESCAPED`: whether the merged 
 the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
 random, can show as `ESCAPED`: check the runs before it counts against the selection.
 
-`ory`, `ory-journey`, `portal-browser` and `graph-reader-pins` run on a pull request
-only for the paths listed in `scripts/ci_plan.py`. All but the last run on every
+A component job runs on a pull request for its own folder and for what its build or tests read
+elsewhere, as `scripts/ci_plan.py` lists. That file also lists the paths no component reads, such
+as a Dockerfile or `docker-compose.yml`. The security scanners go by the kind of file, in every
+folder. A path in no list starts every job. All but the last run on every
 master push.
 
 ## Records and limits
