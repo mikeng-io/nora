@@ -891,9 +891,8 @@ credential: it lives in `.env`, never in `secret.toml`.
 `secret.toml` — and writing `{platform}.json` into the named
 `bridge-projection` volume every bridge mounts read-only. It has no
 `depends_on` on the app: it keeps publishing while Nora is stopped.
-Per-platform bridge endpoints resolve from `<PLATFORM>_BRIDGE_{SELF,READS,
-BASE}_URL`, then the shared `NORA_BRIDGE_*` envs, then the configured
-`base_url`. Redis runs with scoped ACLs (default user off), AOF everysec and
+It finds a platform's bridge at `<PLATFORM>_BRIDGE_BASE_URL`, then
+`NORA_BRIDGE_BASE_URL`, then the configured `base_url`. Redis runs with scoped ACLs (default user off), AOF everysec and
 `noeviction` on the named `redis-data` volume; the three role passwords are
 credentials delivered through `secret.toml`/`.env`.
 
