@@ -3,6 +3,7 @@ switch the gallery, and what everybody's web app is then told."""
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import uuid
 from collections.abc import AsyncIterator
@@ -122,6 +123,10 @@ async def test_only_whoever_looks_after_the_primary_unit_switches_a_feature(door
         status, said = await door.switch(person, ON)
         assert (status, said["outcome"], said["payload"]) == (200, "denied", None), person
         assert (await door.get("/v1/system/setups", person))["outcome"] == "nothing_found"
+        # Nobody is asked to prove who they are for what is not theirs to do.
+        door.fresh["is"] = False
+        assert (await door.switch(person, ON))[1].get("outcome") == "denied", person
+        door.fresh["is"] = True
     assert await door.told() == []
 
 
@@ -168,3 +173,18 @@ async def test_where_the_record_cannot_be_read_no_app_shows_it_and_manage_does_n
     assert (found["outcome"], item["features"], bool(item["timezone"])) == ("ok", [], True)
     assert (found["from"]["complete"], found["from"]["failed"]) == (False, ["system.features"])
     assert (await door.get("/v1/system/setups", "unitadmin"))["outcome"] == "unavailable"
+
+
+async def test_a_record_that_does_not_answer_holds_no_app_up(
+    door: Door, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("nora.app.installation_api._FEATURES_SECONDS", 0.2)
+    await door.switch("unitadmin", ON)
+    async with door.engine.begin() as conn:
+        await conn.execute(sa.text("LOCK TABLE feature_change IN ACCESS EXCLUSIVE MODE"))
+        async with asyncio.timeout(10):
+            found = await door.get("/v1/system/installations", "carol")
+    [item] = found["payload"]["items"]
+    assert (item["features"], bool(item["timezone"]), found["from"]["failed"]) == (
+        [], True, ["system.features"])
+    assert await door.told() == ["gallery"]

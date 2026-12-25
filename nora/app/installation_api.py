@@ -3,6 +3,7 @@ the same one item for everyone signed in (docs/design/api/contracts.md)."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -31,6 +32,8 @@ log = logging.getLogger("nora.app.installation_api")
 
 _DAY_SECONDS = 86_400
 _SOURCE = "system.installations"
+#: Every web app starts with this read, so the rest of it never waits longer for the record.
+_FEATURES_SECONDS = 2.0
 
 
 class Uploads(BaseModel):
@@ -100,7 +103,8 @@ def installations_route(
         failed: tuple[str, ...] = ()
         on: list[FeatureName] = []
         try:
-            changes = {} if features is None else await features.newest_changes()
+            async with asyncio.timeout(_FEATURES_SECONDS):
+                changes = {} if features is None else await features.newest_changes()
             on = [name for name, change in changes.items() if change.turned_on]
         except Exception as exc:  # noqa: BLE001 — a feature that cannot be told is not shown
             log.error("features unavailable: %s", type(exc).__name__)

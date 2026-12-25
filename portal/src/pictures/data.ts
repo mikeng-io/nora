@@ -6,8 +6,9 @@ import { now } from "../now";
 
 /** Whether there is a page of the pictures, as it was switched under Manage. Undefined until that is known, and where Nora cannot tell there is none. */
 export function useGallery(): boolean | undefined {
-  const { data, isPending } = useQuery(q.installation);
-  return isPending ? undefined : !!data?.payload?.items[0]?.features?.includes("gallery");
+  // Asked again after it failed, a read is pending once more: that it was answered before still counts.
+  const { data, isFetched } = useQuery(q.installation);
+  return !data && !isFetched ? undefined : !!data?.payload?.items[0]?.features?.includes("gallery");
 }
 
 export type Item = Schemas["MediaItem"];
