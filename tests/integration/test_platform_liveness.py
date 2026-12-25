@@ -31,7 +31,6 @@ from nora.platform.registry import (
     AdapterRegistry,
 )
 from nora.platform.signal.adapter import SignalAdapter
-from nora.platform.whatsapp.adapter import WhatsAppAdapter
 from nora.subject.platform_bridge import StandInBridge
 from nora.testing import FakePlatformAdapter
 
@@ -137,7 +136,6 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
     direct = {
         "signal": SignalAdapter("http://127.0.0.1:1", "+852999", metrics=Metrics()),
         "discord": DiscordAdapter("tok"),
-        "whatsapp": WhatsAppAdapter("http://127.0.0.1:1"),
     }
     upstreams = {name: _Upstream() for name in direct}
     for name, adapter in direct.items():

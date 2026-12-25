@@ -886,8 +886,11 @@ standalone `<p>-bridge` process owns the platform session, inbound arrives
 over Redis Streams (`nq:in:<platform>:<account_key>`), and the app consumes
 through `[bridges]` (`redis_url_env`, `lease_seconds`). Any
 platform with `mode = "bridge"` needs the Redis env resolved at boot.
-`mode = "direct"` keeps the in-process adapter. Never run a direct adapter
-and a bridge on the same account — that is two sessions on one registration.
+`mode = "direct"`, which only Signal and Discord have, keeps the in-process
+adapter. Never run a direct adapter and a bridge on the same account — that is
+two sessions on one registration. WhatsApp and Instagram have only the bridge,
+also where the line is left out: Nora refuses `"direct"` there at her start and
+says what to write.
 `[platforms.telegram]` has only the bridge mode and is off by default; its
 bridge holds the bot token (`TELEGRAM_BOT_TOKEN`), so the app never does
 ([runbook](runbook.md#4b-2-telegram-telegram-bridge)). The one exception is

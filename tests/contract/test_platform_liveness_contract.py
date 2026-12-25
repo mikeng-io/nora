@@ -31,7 +31,8 @@ def _section(mode: str) -> SimpleNamespace:
 
 
 def _cases():
-    return [(entry.name, mode) for entry in PLATFORMS for mode in ("direct", "bridge")]
+    return [(entry.name, mode) for entry in PLATFORMS for mode in ("direct", "bridge")
+            if mode == "bridge" or entry.name in ("signal", "discord")]
 
 
 async def _adapter_for(name: str, mode: str):

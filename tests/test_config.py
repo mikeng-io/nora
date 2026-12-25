@@ -94,6 +94,17 @@ def test_unknown_nested_key_is_a_startup_failure(toml_path):
         load(toml_path)
 
 
+@pytest.mark.parametrize("platform", ["whatsapp", "instagram"])
+def test_a_platform_with_a_bridge_alone_refuses_direct_and_says_what_to_write(toml_path, platform):
+    header = f"[platforms.{platform}]\n"
+    text = toml_path.read_text()
+    assert getattr(load(toml_path).platforms, platform).mode == "bridge"
+    toml_path.write_text(text.replace(header, header + 'mode = "direct"\n'))
+    with pytest.raises(ConfigError, match='write mode = "bridge" or leave the line out') as refused:
+        load(toml_path)
+    assert f"platforms.{platform}.mode" in str(refused.value)
+
+
 def test_missing_required_key_is_a_startup_failure(toml_path):
     toml_path.write_text(toml_path.read_text().replace(_trigger_line(toml_path) + "\n", ""))
     with pytest.raises(ConfigError, match="text"):

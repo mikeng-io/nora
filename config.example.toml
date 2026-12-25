@@ -44,7 +44,7 @@ base_url = "http://discord-bridge:18093"
 [platforms.whatsapp]
 enabled = false                  # off by default; requires pairing first
 base_url = "http://whatsapp-bridge:18081"  # bridge holds the paired session; no token or account here
-# mode = "bridge"                 # what the bridge serves; `direct`, the default, has no server
+# mode = "bridge"                 # the one way there is
 # account_key = "default"
 
 [platforms.instagram]

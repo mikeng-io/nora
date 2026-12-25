@@ -35,7 +35,6 @@ from nora.platform.discord.music_notify import ResolveMusicChannel, no_music_cha
 from nora.platform.signal.account import AccountError, derive_account
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.signal.self_id import MetricsSink
-from nora.platform.whatsapp.adapter import WhatsAppAdapter
 
 log = logging.getLogger("nora.platform.registry")
 
@@ -189,15 +188,10 @@ async def _build_discord(cfg: Any, ctx: BuildContext) -> Built:
 
 
 async def _build_whatsapp(cfg: Any, ctx: BuildContext) -> Built:
-    if is_bridge(cfg):
-        return Built(BridgeAdapter(
-            "whatsapp", ctx.bridge("whatsapp", cfg),
-            dm_recipients=ctx.dm_recipients.get("whatsapp", frozenset()),
-            dm_gate=ctx.dm_gates.get("whatsapp")), bridge=True)
-    return Built(WhatsAppAdapter(
-        cfg.base_url, dm_recipients=ctx.dm_recipients.get("whatsapp", frozenset()),
-        dm_gate=ctx.dm_gates.get("whatsapp"),
-    ), bridge=False)
+    return Built(BridgeAdapter(
+        "whatsapp", ctx.bridge("whatsapp", cfg),
+        dm_recipients=ctx.dm_recipients.get("whatsapp", frozenset()),
+        dm_gate=ctx.dm_gates.get("whatsapp")), bridge=True)
 
 
 async def _build_instagram(cfg: Any, ctx: BuildContext) -> Built:

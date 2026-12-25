@@ -1,11 +1,5 @@
-/**
- * Normalization-parity tests: the JS `parse_event` port must produce the
- * `message_to_dict`-shaped NormalizedMessage the app rehydrates, with
- * transition routing fields (`kind`, `upstream`) for envelope identity.
- * Drop rules mirror `nora/platform/whatsapp/parser.py`.
- *
- * Run: node --test normalize.test.mjs
- */
+// `parseEvent` gives the NormalizedMessage the app rehydrates, with `kind` and `upstream` for the
+// envelope's identity.
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 
@@ -15,7 +9,7 @@ import {
 } from './wa_jid.js';
 import { createRecentMessageCache, extractMessageEvent, normalizeJid } from './bridge_helpers.js';
 
-// -- JID helpers (port of nora/platform/whatsapp/jid.py) -------------------------
+// -- JID helpers ----------------------------------------------------------------
 
 test('parseJid splits user, device, server — matching JidParts', () => {
   assert.deepEqual(parseJid('85290000100:7@s.whatsapp.net'), {

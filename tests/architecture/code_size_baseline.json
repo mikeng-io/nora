@@ -152,7 +152,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2186
+  "file_lines": 2196
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -245,7 +245,7 @@
   "file_lines": 1507
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1373,
+  "file_lines": 1374,
   "functions": {
    "DiscordBridge._observation_events": 200
   }
@@ -977,9 +977,6 @@
   "internal_docstrings": 2
  },
  "tests/test_web_fetch_tool.py": {
-  "comment_blocks": 2
- },
- "tests/test_whatsapp_send.py": {
   "comment_blocks": 2
  },
  "tests/test_whereis.py": {

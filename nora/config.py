@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     PrivateAttr,
@@ -76,6 +77,17 @@ def _resolve_context_field(instance: BaseModel, field: str, info: ValidationInfo
     object.__setattr__(instance, field, _resolve_path(value, base))
 
 
+def _no_direct(mode: Any) -> Any:
+    if mode == "direct":
+        raise ValueError('mode = "direct" is gone: Nora reaches this platform through its bridge '
+                         'alone, so write mode = "bridge" or leave the line out')
+    return mode
+
+
+#: The mode of a platform whose bridge is the one way there is.
+BridgeOnly = Annotated[Literal["bridge"], BeforeValidator(_no_direct)]
+
+
 class SignalPlatformConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -117,9 +129,7 @@ class WhatsAppPlatformConfig(BaseModel):
 
     enabled: bool = False
     base_url: str = "http://whatsapp-bridge:18081"
-    # "bridge": inbound over Redis Streams (the durable handoff), sends via the bridge's contract.
-    # "direct" (default) speaks to an address that only an evaluation's stand-in serves.
-    mode: Literal["direct", "bridge"] = "direct"
+    mode: BridgeOnly = "bridge"
     account_key: str = "default"
     credential_env: str = "WHATSAPP_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
 
@@ -132,7 +142,7 @@ class InstagramPlatformConfig(BaseModel):
 
     enabled: bool = False
     base_url: str = "http://instagram-bridge:18082"
-    mode: Literal["bridge"] = "bridge"  # the one way there is
+    mode: BridgeOnly = "bridge"
     account_key: str = "default"
     credential_env: str = "INSTAGRAM_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
 

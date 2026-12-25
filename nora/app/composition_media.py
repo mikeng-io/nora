@@ -331,11 +331,7 @@ async def _build_media_custody(
                     timeout_seconds=media.timeout_seconds, max_bytes=media.max_bytes
                 )
             ),
-            *(
-                [BridgeMediaSource("whatsapp", bridge_endpoint(cfg, "whatsapp"))]
-                if cfg.platforms.whatsapp.mode == "bridge"
-                else []
-            ),
+            BridgeMediaSource("whatsapp", bridge_endpoint(cfg, "whatsapp")),
             BridgeMediaSource("instagram", bridge_endpoint(cfg, "instagram")),
         ]
     )

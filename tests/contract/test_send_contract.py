@@ -41,7 +41,6 @@ from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.signal.adapter import SignalAdapter
-from nora.platform.whatsapp.adapter import WhatsAppAdapter
 from nora.testing import FakeAdapter
 from tests.contract.telegram_rig import (  # noqa: F401 — telegram_database is a fixture
     TELEGRAM_GROUP,
@@ -51,7 +50,6 @@ from tests.contract.telegram_rig import (  # noqa: F401 — telegram_database is
 
 GROUP = ConversationTarget("signal", "Z3JvdXA=", "group")
 DISCORD_GROUP = ConversationTarget("discord", "111/222", "group")
-WHATSAPP_GROUP = ConversationTarget("whatsapp", "152099000000000000@g.us", "group")
 
 
 def _target_for(adapter):
@@ -60,8 +58,6 @@ def _target_for(adapter):
     platform = getattr(adapter, "platform", "")
     if platform == "discord":
         return DISCORD_GROUP
-    if platform == "whatsapp":
-        return WHATSAPP_GROUP
     if platform == "telegram":
         return TELEGRAM_GROUP
     return GROUP
@@ -101,27 +97,12 @@ async def _discord_adapter(aiohttp_server, *, status: int = 200):
     return DiscordAdapter("tok", base_url=str(server.make_url("")).rstrip("/"))
 
 
-async def _whatsapp_adapter(aiohttp_server, *, status: int = 200):
-    """A `WhatsAppAdapter` pointed at a stand-in for the bridge's `/send`."""
-    async def handler(request: web.Request) -> web.Response:
-        if status != 200:
-            return web.json_response({"error": "boom"}, status=status)
-        return web.json_response({"ok": True, "id": "3EB0F1", "timestamp_ms": 1754300000000})
-
-    app = web.Application()
-    app.router.add_post("/send", handler)
-    server = await aiohttp_server(app)
-    return WhatsAppAdapter(str(server.make_url("")).rstrip("/"))
-
-
 async def _built(name: str, aiohttp_server, *, broken: bool):
     status = 500 if broken else 200
     if name == "signal":
         return await _signal_adapter(aiohttp_server, status=status)
     if name == "discord":
         return await _discord_adapter(aiohttp_server, status=status)
-    if name == "whatsapp":
-        return await _whatsapp_adapter(aiohttp_server, status=status)
     return FakeAdapter(account="+15550000000", succeed=not broken)
 
 
@@ -138,13 +119,13 @@ async def _adapter(request, aiohttp_server, telegram_database, *, broken: bool):
     yield await _built(request.param, aiohttp_server, broken=broken)
 
 
-@pytest.fixture(params=["signal", "discord", "whatsapp", "telegram", "fake"])
+@pytest.fixture(params=["signal", "discord", "telegram", "fake"])
 async def working(request, aiohttp_server, telegram_database):
     async for adapter in _adapter(request, aiohttp_server, telegram_database, broken=False):
         yield adapter
 
 
-@pytest.fixture(params=["signal", "discord", "whatsapp", "telegram", "fake"])
+@pytest.fixture(params=["signal", "discord", "telegram", "fake"])
 async def broken(request, aiohttp_server, telegram_database):
     """An adapter whose transport refuses the send."""
     async for adapter in _adapter(request, aiohttp_server, telegram_database, broken=True):
@@ -152,7 +133,7 @@ async def broken(request, aiohttp_server, telegram_database):
 
 
 @pytest.mark.parametrize(
-    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, BridgeAdapter, FakeAdapter],
+    "impl", [SignalAdapter, DiscordAdapter, BridgeAdapter, FakeAdapter],
 )
 def test_send_accepts_the_ports_decoration_parameters(impl):
     """`isinstance` against a runtime_checkable Protocol only checks NAMES, so
@@ -168,15 +149,13 @@ def test_send_accepts_the_ports_decoration_parameters(impl):
 
 
 @pytest.mark.parametrize(
-    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, BridgeAdapter, FakeAdapter],
+    "impl", [SignalAdapter, DiscordAdapter, BridgeAdapter, FakeAdapter],
 )
 def test_both_implementations_are_platform_adapters(impl):
     if impl is SignalAdapter:
         instance = impl("http://x", "+1", metrics=Metrics())
     elif impl is DiscordAdapter:
         instance = impl("tok")
-    elif impl is WhatsAppAdapter:
-        instance = impl("http://x")
     elif impl is BridgeAdapter:
         instance = impl("telegram", BridgeEndpoint("http://x", "t"))
     else:
