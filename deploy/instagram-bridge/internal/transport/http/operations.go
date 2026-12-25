@@ -25,6 +25,8 @@ type Ledger interface {
 	Begin(ctx context.Context, a bridge.Act) (bridge.BeginOutcome, *bridge.ActionRow, error)
 	Get(ctx context.Context, actionID string) (*bridge.ActionRow, error)
 	Finish(ctx context.Context, actionID, state, platformRef string, platformRefs []string, platformMS *int64, errKind, errMsg string) error
+	// InAnotherRoom says that Nora has the message, and not in this room.
+	InAnotherRoom(ctx context.Context, messageID, room string) (bool, error)
 }
 
 const (

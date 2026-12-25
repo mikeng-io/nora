@@ -229,6 +229,23 @@ var (
 	bodySlots        = make(chan struct{}, maxBodyReaders)
 )
 
+// idleTimeout is how long a connection may wait for its next request.
+var idleTimeout = 30 * time.Second
+
+// NewServer is the HTTP server over h. No connection stays open for want of a request or of a body:
+// a body nobody reads is waited for no longer than one that was refused, and readBody gives its own
+// more time.
+func NewServer(address string, h http.Handler) *http.Server {
+	return &http.Server{Addr: address, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idleTimeout,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Without a body a deadline would end the request itself, however long its answer takes.
+			if r.Body != http.NoBody {
+				_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(refusedBodyDrain))
+			}
+			h.ServeHTTP(w, r)
+		})}
+}
+
 // readBody reads a request body of at most `limit` bytes. It returns 200 with
 // them, 503 when too many bodies are being read, 413 over the limit, and 400
 // when the body did not come whole.
@@ -247,6 +264,10 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64, within time.D
 	// A writer that cannot set deadlines (a test recorder) is read without one.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(within))
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err == nil {
+		// The body is whole. What is done with it may take longer than it took to arrive.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
+	}
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {

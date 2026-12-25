@@ -6,7 +6,10 @@ package httptransport
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"mime"
 	"slices"
+	"strings"
 
 	"instagram-bridge/internal/app"
 	"instagram-bridge/internal/bridge"
@@ -57,6 +60,9 @@ func (p *Part) send(ctx context.Context, room domain.ThreadFBID, op *operation) 
 		if _, err := domain.ParseMessageID(replyTo); err != nil {
 			return rejected("invalid", "the quoted message has no id of instagram's")
 		}
+		if end := p.elsewhere(ctx, replyTo, op); end != nil {
+			return *end
+		}
 	}
 	wire := make([]bridge.WireMention, 0, len(op.Mentions))
 	for _, m := range op.Mentions {
@@ -66,15 +72,23 @@ func (p *Part) send(ctx context.Context, room domain.ThreadFBID, op *operation) 
 		wire = append(wire, bridge.WireMention{
 			Start: m.Start, Length: m.Length, Recipient: m.Account, Handle: orEmpty(m.Handle)})
 	}
-	uploads := make([]domain.Upload, 0, len(op.Attachments))
+	if !bridge.MentionsFit(op.Text, wire) {
+		return rejected("invalid", "the mentions overlap, or name a place outside the text")
+	}
+	// All files are looked at before anything is sent, and each is loaded when its turn comes.
 	for _, file := range op.Attachments {
-		data, state := p.held(file.Key)
-		if state != outcomeOK {
+		if kind, _, err := mime.ParseMediaType(file.MediaType); err != nil || !strings.Contains(kind, "/") {
+			return rejected("invalid", "a file has no media type")
+		}
+		record, there := p.Custody.Stat(file.Key)
+		if !there {
 			return rejected("no_such_file", "the bridge does not hold the file")
 		}
-		uploads = append(uploads, domain.Upload{Filename: file.Name, MimeType: file.MediaType, Data: data})
+		if record.Size == 0 || record.Size > bridge.MaxAttachmentBytes {
+			return rejected("invalid", "a file is empty or too large")
+		}
 	}
-	if op.Text == "" && len(uploads) == 0 {
+	if op.Text == "" && len(op.Attachments) == 0 {
 		return rejected("invalid", "there is nothing to send")
 	}
 
@@ -97,8 +111,16 @@ func (p *Part) send(ctx context.Context, room domain.ThreadFBID, op *operation) 
 		}
 		took(sent)
 	}
-	for _, upload := range uploads {
-		sent, err := p.App.SendMedia(ctx, room, upload, replyTo)
+	for _, file := range op.Attachments {
+		data, state := p.held(file.Key)
+		if state != outcomeOK { // it went after it was looked at
+			if len(end.messages) > 0 {
+				return uncertain("partial", "some of it was sent, and a file of the rest is gone")
+			}
+			return rejected("no_such_file", "the bridge does not hold the file")
+		}
+		sent, err := p.App.SendMedia(ctx, room,
+			domain.Upload{Filename: file.Name, MimeType: file.MediaType, Data: data}, replyTo)
 		if err != nil && len(end.messages) > 0 {
 			return uncertain("partial", "some of it was sent; what became of the rest is unknown")
 		}
@@ -118,6 +140,9 @@ func (p *Part) react(ctx context.Context, room domain.ThreadFBID, op *operation)
 	if op.Emoji == "" {
 		return rejected("invalid", "a reaction, and taking one away, needs its emoji")
 	}
+	if end := p.elsewhere(ctx, message.String(), op); end != nil {
+		return *end
+	}
 	confirmed, err := p.App.React(ctx, room, message, op.Emoji, op.Remove)
 	if err != nil {
 		return failed(err)
@@ -126,6 +151,21 @@ func (p *Part) react(ctx context.Context, room domain.ThreadFBID, op *operation)
 		return uncertain("unconfirmed", "the reaction was accepted and is not shown yet")
 	}
 	return ending{state: bridge.ActionConfirmed}
+}
+
+// elsewhere ends an act about a message of another room: the authority to act is for one room, and
+// Instagram takes a message's id in any. An older message Nora has nowhere goes on.
+func (p *Part) elsewhere(ctx context.Context, messageID string, op *operation) *ending {
+	another, err := p.Store.InAnotherRoom(ctx, messageID, op.room())
+	end := rejected("other_room", "the message is of another room")
+	if err != nil {
+		slog.ErrorContext(ctx, "action store unavailable", "step", "find the message")
+		end = rejected("unavailable", "the message could not be looked up, so nothing was sent")
+	}
+	if err == nil && !another {
+		return nil
+	}
+	return &end
 }
 
 // notDone are the failures after which Instagram has definitely not done it.

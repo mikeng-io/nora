@@ -108,7 +108,9 @@ CREATE TABLE messages (
   edited_ms bigint,
   is_nora smallint NOT NULL DEFAULT 0,
   delivery_status text NOT NULL DEFAULT 'sent',
-  external_id text
+  external_id text,
+  platform_message_id text,
+  platform_message_ids_json jsonb
 );
 CREATE TABLE otp_challenge (
   challenge_id uuid PRIMARY KEY,
@@ -539,6 +541,32 @@ func TestPGLiveOwnerParity(t *testing.T) {
 	}
 	if v, _ := store.validateOwner(ctx, store.pool, OwnerLiveInvocation, "1", nil, "room-1"); v.OK {
 		t.Fatal("resolved row must deny")
+	}
+}
+
+// A message is looked up by platform, room and id together, each part of a longer send of hers too.
+func TestPGAMessageIsKnownByItsRoom(t *testing.T) {
+	store, pool := testPG(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO messages (platform, account_key, conversation_id, direction, sender_id, raw_json,
+		  is_nora, platform_message_id, platform_message_ids_json)
+		 VALUES ('instagram', 'acct-1', 'room-1', 'in', 's', '{}', 0, 'theirs', NULL),
+		        ('instagram', 'acct-1', 'room-2', 'out', 'nora', '{}', 1, 'first', '["first", "second"]'),
+		        ('discord', 'acct-1', 'room-3', 'in', 's', '{}', 0, 'elsewhere', NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		id, room string
+		want     bool
+	}{
+		{"theirs", "room-1", false}, {"theirs", "room-2", true},
+		{"second", "room-2", false}, {"second", "room-1", true},
+		{"unknown", "room-1", false}, {"elsewhere", "room-1", false},
+	} {
+		if another, err := store.InAnotherRoom(ctx, c.id, c.room); err != nil || another != c.want {
+			t.Errorf("%s in %s: %v, %v; want %v", c.id, c.room, another, err, c.want)
+		}
 	}
 }
 

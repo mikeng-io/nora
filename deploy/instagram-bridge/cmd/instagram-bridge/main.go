@@ -66,8 +66,12 @@ func run(args []string, instead *standIn) int {
 	}
 
 	callers, err := httptransport.CallersFromEnv(os.Getenv)
+	if err == nil {
+		err = callers.NoneIs(map[string]string{
+			"NORA_BRIDGE_TOKEN": token, "NORA_INSTAGRAM_WRITE_TOKEN": writeToken})
+	}
 	if err != nil {
-		slog.Error("a recogniser cannot be read", "error", err)
+		slog.Error("the callers' settings are refused", "error", err)
 		return 2
 	}
 	if token == "" {
@@ -135,12 +139,7 @@ func run(args []string, instead *standIn) int {
 		shutdownTracing = func(context.Context) error { return nil }
 	}
 
-	srv := &http.Server{
-		Addr:    fmt.Sprintf(":%d", *port),
-		Handler: parts.handler(token, writeToken),
-		// Each request body has its own read deadline (transport/http's readBody).
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := httptransport.NewServer(fmt.Sprintf(":%d", *port), parts.handler(token, writeToken))
 
 	var wg sync.WaitGroup
 	// DURABLE CAPTURE PREFLIGHT, BEFORE UPSTREAM RECEIVE (frozen contract):

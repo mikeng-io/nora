@@ -123,7 +123,7 @@ type callerHandler func(w http.ResponseWriter, r *http.Request, caller Caller)
 func (p *Part) Handler() http.Handler {
 	known := http.NewServeMux()
 	route := func(pattern string, allowed func(Caller) bool, h callerHandler) {
-		known.HandleFunc(pattern, observability.PatternOnlyRoute(pattern, func(w http.ResponseWriter, r *http.Request) {
+		known.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			caller, _ := p.Callers.identify(r)
 			switch {
 			case !allowed(caller):
@@ -133,7 +133,7 @@ func (p *Part) Handler() http.Handler {
 			default:
 				h(w, r, caller)
 			}
-		}))
+		})
 	}
 	anybody := func(Caller) bool { return true }
 	service := func(c Caller) bool { return !c.Operator }
@@ -152,7 +152,12 @@ func (p *Part) Handler() http.Handler {
 	route("PUT /v1/platform/blobs/{key}", reader("blobs"), p.takeFile)
 	known.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 
-	return observability.TraceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Only a known caller's request is traced, and by its pattern: a raw path is the caller's words.
+	traced := observability.TraceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, pattern := known.Handler(r)
+		observability.PatternOnlyRoute(pattern, known.ServeHTTP)(w, r)
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isRoot(r.URL.Path) {
 			p.root(w, r)
 			return
@@ -161,8 +166,8 @@ func (p *Part) Handler() http.Handler {
 			refuse(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		known.ServeHTTP(w, r)
-	}))
+		traced.ServeHTTP(w, r)
+	})
 }
 
 func isRoot(path string) bool { return path == "/live" || path == "/ready" || path == "/metrics" }

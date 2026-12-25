@@ -55,6 +55,8 @@ func (m *memoryLedger) Begin(_ context.Context, a bridge.Act) (bridge.BeginOutco
 	return bridge.BeginExecute, nil, err
 }
 
+func (*memoryLedger) InAnotherRoom(context.Context, string, string) (bool, error) { return false, nil }
+
 func (m *memoryLedger) Get(_ context.Context, id string) (*bridge.ActionRow, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -585,6 +585,22 @@ func (s *ActionStore) pendingOutbound(ctx context.Context, q querier, conversati
 	return nil, nil
 }
 
+// InAnotherRoom says whether Nora's transcript has the message in some room and not in this one. One
+// it does not have at all is in no other room.
+func (s *ActionStore) InAnotherRoom(ctx context.Context, messageID, room string) (bool, error) {
+	var here, somewhere bool
+	// A send of hers may be several messages. The two halves of each part have an index of their own.
+	const has = `(platform_message_id = $2 OR (is_nora = 1 AND platform_message_ids_json ? $2))`
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM messages
+		 WHERE platform = $1 AND conversation_id = $3 AND `+has+`)`,
+		s.platform, messageID, room).Scan(&here); err != nil || here {
+		return false, err
+	}
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM messages
+		 WHERE platform = $1 AND `+has+`)`, s.platform, messageID).Scan(&somewhere)
+	return somewhere, err
+}
+
 // JournalReceiptIntents returns the per-call intent-set reader the action
 // store injects: every journaled event envelope carrying a frozen `receipt`
 // contributes its ids — the journaled event_id, the recomputed canonical

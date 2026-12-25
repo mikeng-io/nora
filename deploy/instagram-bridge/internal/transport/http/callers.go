@@ -105,6 +105,20 @@ func (c *Callers) Add(caller Caller, recogniser string) error {
 	return nil
 }
 
+// NoneIs refuses a bearer of the older addresses that is also a caller's credential here: it would
+// open both. The error names the setting, never the value.
+func (c *Callers) NoneIs(bearers map[string]string) error {
+	for name, bearer := range bearers {
+		digest := sha256.Sum256([]byte(bearer))
+		for _, one := range c.known {
+			if subtle.ConstantTimeCompare(digest[:], one.digest[:]) == 1 {
+				return fmt.Errorf("%s is the credential of %s as well", name, one.caller.Name)
+			}
+		}
+	}
+	return nil
+}
+
 // Knows says whether the named caller has a credential here.
 func (c *Callers) Knows(name string) bool {
 	return slices.ContainsFunc(c.known, func(one recognised) bool { return one.caller.Name == name })

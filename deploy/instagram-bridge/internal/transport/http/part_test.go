@@ -15,8 +15,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -111,7 +114,14 @@ type fakeLedger struct {
 	deny      bool
 	finishErr error
 	beginErr  error
-	slow      chan struct{} // when set, what holds up the writing down
+	slow      chan struct{}     // when set, what holds up the writing down
+	rooms     map[string]string // by message, the room Nora has it in
+	findErr   error
+}
+
+func (f *fakeLedger) InAnotherRoom(_ context.Context, messageID, room string) (bool, error) {
+	in, has := f.rooms[messageID]
+	return has && in != room, f.findErr
 }
 
 func (f *fakeLedger) Begin(ctx context.Context, a bridge.Act) (bridge.BeginOutcome, *bridge.ActionRow, error) {
@@ -196,6 +206,7 @@ type world struct {
 	part   *Part
 	chat   *fakeMessaging
 	ledger *fakeLedger
+	files  string
 	url    string
 }
 
@@ -205,7 +216,8 @@ func (c changing) Snapshot() domain.Session { return *c.now }
 
 func newWorld(t *testing.T, change ...func(*world, *domain.Session)) *world {
 	t.Helper()
-	custody, err := bridge.NewCustody(t.TempDir())
+	files := t.TempDir()
+	custody, err := bridge.NewCustody(files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +228,7 @@ func newWorld(t *testing.T, change ...func(*world, *domain.Session)) *world {
 		}
 	}
 	now := signedIn
-	w := &world{chat: &fakeMessaging{}, ledger: &fakeLedger{}}
+	w := &world{chat: &fakeMessaging{}, ledger: &fakeLedger{}, files: files}
 	w.part = &Part{Callers: callers, Store: w.ledger, Custody: custody, Metrics: bridge.NewMetrics(),
 		NotCapturing: func() string { return "" }}
 	for _, f := range change {
@@ -299,6 +311,14 @@ func attachment(key, name, mime string) map[string]any {
 // fileKey is a key of Nora's, which has the form of a UUID.
 var fileKey = fmt.Sprintf("%08d-%04d-%04d-%04d-%012d", 1, 2, 3, 4, 5)
 
+// lose takes a file out of custody behind the bridge's back.
+func (w *world) lose(t *testing.T, key string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(w.files, key+".bin")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (w *world) hold(t *testing.T, key string, data []byte) {
 	t.Helper()
 	if _, err := w.part.Custody.Put(key, bytes.NewReader(data), fileMediaType, "", ""); err != nil {
@@ -378,6 +398,21 @@ func TestCallersAreReadFromTheSettings(t *testing.T) {
 		} else if strings.Contains(err.Error(), wrong) {
 			t.Errorf("%s: the error repeats the value", name)
 		}
+	}
+}
+
+// A bearer of the older addresses that is a caller's credential too would open both.
+func TestNoBearerIsACallersCredential(t *testing.T) {
+	callers := &Callers{}
+	if err := callers.Add(Nora, recogniserOf(credentialOf("nora"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := callers.NoneIs(map[string]string{"ONE": "", "TWO": "another secret"}); err != nil {
+		t.Errorf("bearers of their own are refused: %v", err)
+	}
+	err := callers.NoneIs(map[string]string{"ONE": "another secret", "TWO": credentialOf("nora")})
+	if err == nil || !strings.Contains(err.Error(), "TWO") || strings.Contains(err.Error(), credentialOf("nora")) {
+		t.Errorf("Nora's credential as a bearer: %v", err)
 	}
 }
 
@@ -538,8 +573,14 @@ func TestAMessageThatCannotBeSentWholeIsNotSentAtAll(t *testing.T) {
 		"a file the bridge does not hold": {sending("a", with("attachments", []any{attachment(fileKey, "a.png", "image/png")})), "no_such_file"},
 		"a mention of nobody":             {sending("a", with("mentions", []any{map[string]any{"start": 0, "length": 5, "account": "someone"}})), "invalid"},
 		"a quote with a broken id":        {sending("a", with("quote", quote("mid.$a b"))), "invalid"},
-		"a room that is none":             {sending("a", with("subject", "someone")), "no_such_room"},
-		"nothing":                         {sending("a", with("text", "")), "invalid"},
+		"a mention that overlaps another": {sending("a", with("mentions", []any{
+			map[string]any{"start": 0, "length": 5, "account": "100000000000002", "handle": "one_example"},
+			map[string]any{"start": 3, "length": 5, "account": "100000000000003", "handle": "two_example"}})), "invalid"},
+		"a mention at a huge offset": {sending("a", with("mentions", []any{
+			map[string]any{"start": math.MaxInt64, "length": math.MaxInt64, "account": "100000000000002", "handle": "one_example"}})), "invalid"},
+		"a file with no media type": {sending("a", with("attachments", []any{attachment(fileKey, "a.png", "a picture")})), "invalid"},
+		"a room that is none":       {sending("a", with("subject", "someone")), "no_such_room"},
+		"nothing":                   {sending("a", with("text", "")), "invalid"},
 	} {
 		w := newWorld(t)
 		outcome, item := w.submit(t, c.op)
@@ -893,6 +934,84 @@ func TestNothingAnybodyWroteReachesALog(t *testing.T) {
 	for _, span := range spans.Ended() {
 		if strings.Contains(fmt.Sprint(span.Name(), span.Attributes(), span.Events(), span.Status()), secret) {
 			t.Errorf("the span %s repeats it", span.Name())
+		}
+	}
+}
+
+// An id Instagram takes in any room is good only in the room Nora has the message in. A message she
+// has nowhere is an old one, and goes on.
+func TestAMessageIsNamedOnlyInItsOwnRoom(t *testing.T) {
+	quoting := sending("a", with("quote", map[string]any{
+		"id": "mid.$theirs", "account": "100000000000002", "sent_at": "2026-12-24T10:00:00Z"}))
+	for name, op := range map[string]string{"a quote": quoting, "a reaction": reacting("a", "👍")} {
+		for _, c := range []struct {
+			rooms   map[string]string
+			findErr error
+			outcome string
+			reason  any
+			went    int
+		}{
+			{map[string]string{"mid.$theirs": room}, nil, "complete", nil, 1},
+			{map[string]string{"mid.$theirs": "100000000000099"}, nil, "rejected", "other_room", 0},
+			{nil, nil, "complete", nil, 1},
+			{nil, errors.New("no database"), "rejected", "unavailable", 0},
+		} {
+			w := newWorld(t, func(w *world, _ *domain.Session) { w.ledger.rooms, w.ledger.findErr = c.rooms, c.findErr })
+			outcome, item := w.submit(t, op)
+			if went := w.chat.went(); outcome != c.outcome || item["reason"] != c.reason || len(went) != c.went {
+				t.Errorf("%s of a message in %v: %s %v, went out: %v", name, c.rooms, outcome, item["reason"], went)
+			}
+		}
+	}
+}
+
+// All files are looked at first, and each is loaded only when its turn comes: they are never all in
+// memory. One that went meanwhile leaves the message partly sent.
+func TestAFileIsLoadedWhenItsTurnComes(t *testing.T) {
+	w := newWorld(t, func(w *world, _ *domain.Session) { w.chat.slow = make(chan struct{}) })
+	second := strings.Replace(fileKey, "00000001", "00000002", 1)
+	w.hold(t, fileKey, []byte("one"))
+	w.hold(t, second, []byte("two"))
+	done := make(chan map[string]any)
+	go func() {
+		_, said := w.ask(t, "nora", http.MethodPost, "/v1/platform/operations", sending("a", with("text", ""),
+			with("attachments", []any{attachment(fileKey, "1.png", "image/png"), attachment(second, "2.png", "image/png")})))
+		done <- said
+	}()
+	time.Sleep(150 * time.Millisecond) // the first is on its way
+	w.lose(t, second)
+	close(w.chat.slow)
+	if said := <-done; said["outcome"] != "uncertain" {
+		t.Errorf("it is told as %v", said)
+	}
+	if went := w.chat.went(); !slices.Equal(went, []string{"media 1.png"}) {
+		t.Errorf("went out: %v", went)
+	}
+}
+
+// Whoever has no credential writes nothing into a trace, and nobody's path stands in one.
+func TestATraceHoldsNoPathOfACallers(t *testing.T) {
+	spans := recordServerSpans(t)
+	w := newWorld(t)
+	const trace, secret = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "words-in-a-path"
+	paths := []string{"/v1/" + secret, "/v1/platform/operations/" + secret, "/v1/platform/x/../" + secret}
+	for _, path := range paths {
+		if status, _ := w.ask(t, "", http.MethodGet, path, "", "traceparent", trace); status != http.StatusUnauthorized {
+			t.Errorf("%s without a credential: %d", path, status)
+		}
+	}
+	if ended := spans.Ended(); len(ended) != 0 {
+		t.Errorf("a caller nobody knows is in %d spans", len(ended))
+	}
+	for _, path := range paths {
+		w.ask(t, "nora", http.MethodGet, path, "", "traceparent", trace)
+	}
+	if len(spans.Ended()) == 0 {
+		t.Error("Nora's requests are in no span")
+	}
+	for _, span := range spans.Ended() {
+		if said := fmt.Sprint(span.Name(), span.Attributes(), span.Events(), span.Status()); strings.Contains(said, secret) {
+			t.Errorf("a span has the path: %s", said)
 		}
 	}
 }

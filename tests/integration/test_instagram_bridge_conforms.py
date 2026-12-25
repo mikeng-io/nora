@@ -17,7 +17,9 @@ from uuid import uuid4
 
 import aiohttp
 import pytest
+import sqlalchemy as sa
 
+from nora.infra.sql.schema import MESSAGES
 from nora.platform.bridge.contract import KIND_NAMES
 from nora.platform.bridge.serving import RECOGNISER_ENV
 from scripts.api_contract import read_part
@@ -129,6 +131,45 @@ async def test_what_arrives_is_captured_once_while_nobody_can_ask(
              if sum(json.dumps(text) in str(entry) for entry in entries) == 1]
     assert (len(entries), texts) == (2, ["a message", "another message"])
     assert "a message" not in world.log.read_text()
+
+
+async def test_a_message_of_another_room_is_refused_before_anything_is_sent(
+    world: InstagramWorld,
+) -> None:
+    """The room is Nora's own record of it, in the schema she has."""
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.insert(MESSAGES), [
+            {"platform": "instagram", "conversation_id": room, "conversation_type": "group",
+             "sender_id": SENDER, "ts": 1, "body": "b", "platform_message_id": name}
+            for room, name in ((ROOM, "mid.$here"), ("100000000000099", "mid.$there"))])
+    address = await world.start()
+    became = {}
+    async with _nora() as nora:
+        for name in ("mid.$here", "mid.$there", "mid.$nowhere"):
+            about = {"subject": name, "account": SENDER}
+            quote = {"id": name, "account": SENDER, "sent_at": "2026-12-24T10:00:00Z"}
+            for body in (act("react", "instagram", world.line, **about),
+                         act("send", "instagram", world.line, quote=quote)):
+                before = world.outside.effects
+                async with nora.post(f"{address}/v1/platform/operations", json=body) as done:
+                    item = (await done.json())["payload"]
+                became[name, body["kind"]] = (
+                    item["outcome"], item["reason"], world.outside.effects - before)
+    went, refused = ("complete", None, 1), ("rejected", "other_room", 0)
+    assert became == {(name, kind): refused if name == "mid.$there" else went
+                      for name in ("mid.$here", "mid.$there", "mid.$nowhere")
+                      for kind in ("react", "send")}
+
+
+@pytest.mark.parametrize("name", ["NORA_BRIDGE_TOKEN", "NORA_INSTAGRAM_WRITE_TOKEN"])
+async def test_a_credential_that_would_open_two_doors_is_refused(
+    world: InstagramWorld, name: str,
+) -> None:
+    world.settings = {name: GOOD}
+    with pytest.raises(AssertionError):
+        await world.start()
+    log = world.log.read_text()
+    assert name in log and GOOD not in log
 
 
 async def _until(redis_client: Any, count: int) -> None:
