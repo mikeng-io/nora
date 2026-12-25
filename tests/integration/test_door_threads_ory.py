@@ -145,7 +145,9 @@ async def test_a_file_is_checked_and_sent_with_every_default_thread_held(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, rustfs_client: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cfg = _with_files(door_config(example_config, tmp_path, ory), monkeypatch, rustfs_client)
+    cfg = _with_files(door_config(
+        example_config, tmp_path, ory, pool_size=8, statement_timeout_seconds=30.0),
+        monkeypatch, rustfs_client)
     async with door_world(cfg, clean_pg_url) as world:
         picture = await _picture(world)
         assert (await world.get("/v1/files/documents", headers=world.headers))[0] == 200
