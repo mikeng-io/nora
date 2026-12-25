@@ -67,6 +67,21 @@ _BROWSER_PATHS = (
 _GRAPH_READER_PATHS = (
     "nora/", "evals/", "scripts/", "tests/architecture/graph_", "tests/architecture/test_graph_",
 )
+# What a component's own build or tests read outside its folder.
+_READ_BY = {
+    "portal-static": ("deploy/portal/", "nora/documents/", ".release-please-manifest.json"),
+    "aws": ("deploy/ory/", "deploy/postgres/", "config.example.toml"),
+}
+# No component job builds or tests these. The backend tests that open one still run: Affected
+# selects them by the record. A path that is in no list starts every job.
+_NO_COMPONENT = (
+    "deploy/", "assets/", "voice-lab/", ".githooks/", ".github/ISSUE_TEMPLATE/",
+    "docker-compose.yml", "Dockerfile", ".dockerignore", ".gitignore", ".env.example",
+    "config.example.toml", "identity.example.toml", "policy.example.toml", "secret.example.toml",
+    "release-please-config.json", ".release-please-manifest.json",
+)
+_ACTIONS_ONLY = (".github/workflows/", ".github/dependabot.yml")
+_EVERY_JOB = (".github/workflows/ci.yml", "scripts/ci_plan.py", "scripts/ci_ory.py")
 COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
 
 
@@ -93,12 +108,12 @@ def classify(
             plan["portal-static"] = True
         name = Path(path).name
         suffix = Path(path).suffix
-        # Build and analyzer policy can affect every component.
-        if (
-            path.startswith(".github/") and not affected_tests._is_doc_or_data(path, repo)
-        ) or path in {"Makefile", "scripts/ci_plan.py", "scripts/ci_ory.py"}:
+        if path in _EVERY_JOB:
             plan = dict.fromkeys(JOBS, True)
             break
+        for job, read in _READ_BY.items():
+            if source and path.startswith(read):
+                plan[job] = True
         dependency = name in {
             *_PYTHON_DEPS,
             "package.json",
@@ -127,16 +142,24 @@ def classify(
             plan["go"] = plan["codeql-go"] = True
         elif path.startswith("deploy/aws/") and suffix != ".md":
             plan["aws"] = True
+        elif path.startswith("deploy/whatsapp-bridge/") and suffix != ".md":
+            plan["whatsapp-bridge"] = plan["codeql-javascript"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue
-        elif path.startswith(("nora/", "evals/", "tests/", "scripts/")) or path in _PYTHON_DEPS:
+        elif path.startswith(_ACTIONS_ONLY):
+            plan["codeql-actions"] = True
+        elif path.startswith(_NO_COMPONENT):
+            continue
+        elif path.startswith((
+            "nora/", "evals/", "tests/", "scripts/", "plugins/", "Makefile",
+        )) or path in _PYTHON_DEPS:
             plan["python"] = True
             # Runtime Markdown changes behavior but is not Python source.
             if suffix == ".py" or dependency:
                 plan["codeql-python"] = True
             if suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"}:
                 plan["codeql-javascript"] = True
-        else:
+        else:  # The build and analyzer policy under `.github/`, and what no list knows.
             plan = dict.fromkeys(JOBS, True)
             break
     # The Ory gate is split in two for wall-clock headroom; both halves share
