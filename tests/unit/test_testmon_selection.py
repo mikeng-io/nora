@@ -207,6 +207,34 @@ def test_a_changed_name_reaches_the_tests_that_import_it():
     assert not _edit(body, other.format("OTHER"), name="tests/test_a.py").tests
 
 
+@pytest.mark.parametrize(("test", "after", "listed"), [
+    ("from m import Store", "class Store:\n    def get(self): pass\n    def put(self): 0\n", True),
+    ("import m", "class Store:\n    def get(self): pass\nclass Other: pass\n", True),
+    ("from m import Store", "class Store:\n    def get(self): pass\nclass Other: pass\n", False),
+], ids=["new-method", "new-name-in-the-module", "new-name-beside-it"])
+def test_what_is_added_reaches_the_tests_that_may_list_it(test, after, listed):
+    """A test may forbid an addition: `vars(Store)`, or every class of a module."""
+    before = "class Store:\n    def get(self): pass\n"
+    found = _reach(before, after, f"{test}\ndef test_it(): pass\n", name="tests/test_a.py")
+    assert found.tests == ({"tests/test_a.py"} if listed else set())
+
+
+def test_a_method_added_to_a_protocol_reaches_what_checks_against_it():
+    before = "class Port(Protocol):\n    def get(self): ...\n"
+    other = "from m import Port\ndef fits(x): return isinstance(x, Port)\n"
+    found = _reach(before, before + "    def put(self): ...\n", other)
+    assert found.functions["other.py"] == {"fits"}
+
+
+@pytest.mark.parametrize("body", [
+    "def run(n=2): return n\n", "LIMIT = 2\ndef run(n=LIMIT): return n\n",
+    "@cached(2)\ndef run(): return 5\n",
+    "LIMIT = 2\nclass A:\n    def run(self, n=LIMIT): return n\n",
+], ids=["default", "default-by-name", "decorator", "method"])
+def test_a_changed_default_or_decorator_changes_the_function(body):
+    assert {name.rpartition(".")[2] for name in _edit(body).functions["m.py"]} == {"run"}
+
+
 def test_a_function_moved_down_the_file_was_not_changed(recorded):
     """The record numbers a file's functions, so one more above them once renamed them all."""
     source = (recorded / "pkg/core.py").read_text()

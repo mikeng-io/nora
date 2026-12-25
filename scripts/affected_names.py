@@ -164,6 +164,8 @@ class Changes:
 
     functions: set[str] = field(default_factory=set)
     names: set[str] = field(default_factory=set)
+    # New names, and classes that only got new methods: only what lists them sees those.
+    grown: set[str] = field(default_factory=set)
     # Top-level code that gives no name a value differs, so anything may.
     whole: bool = False
 
@@ -229,15 +231,22 @@ def compare(old: Module, new: Module) -> Changes:
         if not was and name not in old.imports and not (
             hasattr(builtins, name) or name.startswith("__")
         ):
+            changes.grown.add(name)
             continue
         if len(was) == len(now) == 1 and isinstance(was[0], ast.ClassDef) and isinstance(
             now[0], ast.ClassDef,
         ):
             if _only_grew(was[0], now[0]):
+                changes.grown.add(name)
+                # `isinstance` against a protocol looks for every one of its methods.
+                if any(_last(base) == "Protocol" for base in now[0].bases):
+                    changes.names.add(name)
                 continue
             changes.functions.update(
                 method for method in old.functions if method.startswith(f"{name}."))
         changes.names.add(name)
+        if name in new.functions:  # Its decorators or defaults: a call answers differently.
+            changes.functions.add(name)
     for name in changes.functions & new.functions.keys():
         texts = [[ast.get_docstring(node) for node in version.functions[name]]
                  for version in (old, new)]
@@ -277,6 +286,9 @@ class _File:
                      for name, nodes in self.module.functions.items()}
         self.signs = {name: _uses(part for node in nodes for part in _signature(node))
                       for name, nodes in self.module.functions.items()}
+        self.defaults = {name: _uses(part for node in nodes for part in (
+            *node.decorator_list, *node.args.defaults, *filter(None, node.args.kw_defaults)))
+                         for name, nodes in self.module.functions.items()}
         self.loose = _uses(self.module.loose)
         self.loose_calls = _calls(self.module.loose)
         self.reads: dict[str, set[str]] = defaultdict(set)
@@ -313,6 +325,48 @@ class Reached:
     tests: set[str] = field(default_factory=set)
     # A module whose top-level code reads a changed name without giving one a value.
     whole: set[str] = field(default_factory=set)
+
+
+def _module(path: str) -> str:
+    return path.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
+
+
+def _aliases(imported: dict[str, set[str]], module: str, name: str) -> Iterator[str]:
+    """What `module.name` is called in a file with these imports."""
+    for alias, origins in imported.items():
+        if f"{module}.{name}" in origins:
+            yield alias
+        elif f"{module}.*" in origins:
+            yield name
+        elif module in origins:
+            yield f"{alias}.{name}"
+
+
+def _listed(
+    path: str, name: str, file: Callable[[str], _File | None],
+    importers: Callable[[str], Iterable[str]], is_test: Callable[[str], bool],
+) -> tuple[set[str], set[tuple[str, str]]]:
+    """The tests that import a grown name or its module, and the test helpers that do."""
+    tests: set[str] = set()
+    helpers: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str]] = set()
+    pending = [(path, name)]
+    while pending:
+        here = pending.pop()
+        if here in seen:
+            continue
+        seen.add(here)
+        for other in importers(here[0]):
+            if (importer := file(other)) is None:
+                continue
+            for alias in _aliases(importer.imported, _module(here[0]), here[1]):
+                if is_test(other):
+                    tests.add(other)
+                elif other.startswith("tests/"):
+                    helpers.add((other, alias))
+                elif "." not in alias:  # Another module passes the name on.
+                    pending.append((other, alias))
+    return tests, helpers
 
 
 def reach(
@@ -356,20 +410,10 @@ def reach(
     for name in changes.functions:
         function(path, name)
 
-    def local(where: str, module: str, name: str) -> Iterator[str]:
-        """What `module.name` is called in the file `where`."""
-        for alias, origins in files[where].imported.items():
-            if f"{module}.{name}" in origins:
-                yield alias
-            elif f"{module}.*" in origins:
-                yield name
-            elif module in origins:
-                yield f"{alias}.{name}"
-
     def outward(where: str, name: str, queue: list[tuple[str, str]]) -> None:
         if "." in name:
             return
-        module = where.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
+        module = _module(where)
         parts = where.split("/")
         for depth in range(1, len(parts)):
             package = "/".join((*parts[:depth], "__init__.py"))
@@ -380,11 +424,16 @@ def reach(
         for other in importers(where):
             if (importer := file(other)) is None:
                 continue
-            for alias in local(other, module, name):
+            for alias in _aliases(files[other].imported, module, name):
                 if is_test(other):
                     found.tests.add(other)
                 else:
                     queue.append((importer.path, alias))
+
+    for name in changes.grown:
+        tests, helpers = _listed(path, name, file, importers, is_test)
+        found.tests |= tests
+        names.extend(helpers)
 
     while names or called:
         if names:
@@ -396,6 +445,8 @@ def reach(
             typed = not all(map(_plain, here.module.statements.get(name, [ast.Pass()])))
             for other, uses in here.runs.items():
                 if name in uses:
+                    function(where, other)
+                if name in here.defaults[other]:
                     function(where, other)
                 if typed and name in here.signs[other]:  # A tool's schema is its annotations.
                     names.append((where, other.partition(".")[0]))
@@ -425,7 +476,8 @@ def reach(
                     called.append((where, owner if tail in _ON_CALL and owner else tail))
             if name in here.module.statements:
                 for other in importers(where):
-                    module = where.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
+                    module = _module(where)
                     if not is_test(other) and file(other) is not None:
-                        called.extend((other, alias) for alias in local(other, module, name))
+                        called.extend((other, alias) for alias in _aliases(
+                            files[other].imported, module, name))
     return found

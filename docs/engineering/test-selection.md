@@ -74,7 +74,8 @@ every test until Complete publishes a new record.
 
 `scripts/affected_names.py` compares the two versions of a file by name, not by line. A new
 function, constant or import changes nothing that was there, and neither does a function's place
-in the file. A changed constant, class or signature is followed through every function and
+in the file. A new name selects only the tests that import its module whole, and a new method the
+tests that import its class, because such a test may list what is there. A changed constant, class or signature is followed through every function and
 constant that uses its name, in its own module and in the ones that import it. So is a function
 that code calls while a module loads, and one whose docstring changed, because a tool's docstring
 is prompt text. When top-level code that names nothing uses a changed name, or either version
