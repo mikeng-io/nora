@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-pytest_plugins = ["scripts.pytest_cost"]
+pytest_plugins = ["scripts.pytest_cost", "scripts.pytest_order"]
 
 # Two by default; a dedicated CI runner raises it to its own vCPUs.
 MAX_WORKERS = int(os.environ.get("NORA_TEST_MAX_WORKERS", "2"))

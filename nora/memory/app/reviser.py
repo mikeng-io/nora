@@ -27,6 +27,7 @@ from nora.memory.domain.claim_parts import (
     VALUE_MAX,
     ClaimParts,
     claim_parts,
+    left_the_language,
     unknown_attribute,
 )
 
@@ -66,7 +67,8 @@ what connects two subjects, such as a relationship or ownership.
 - value: that attribute's value alone, a few words, at most {VALUE_MAX} characters. \
 Examples: No meat; Waiting for approval.
 
-Write in the language the note is mostly written in.
+Write every title, summary and value in the language the block names, whatever language the note \
+is in. Names stay as they are written.
 Answer with JSON alone: \
 {{"claims": [{{"n": 1, "title": "", "summary": "", "sort": "", "attribute": "", "value": ""}}]}}
 n is the note's number. Leave out a key you are unsure of, and a note you can say nothing of.
@@ -143,7 +145,7 @@ def batches(claims: Iterable[ClaimToRevise]) -> list[tuple[ClaimToRevise, ...]]:
             for i in range(0, len(held), BATCH)]
 
 
-def render_claims_to_revise(batch: Sequence[ClaimToRevise]) -> str:
+def render_claims_to_revise(batch: Sequence[ClaimToRevise], language: str) -> str:
     zone = ZoneInfo(ZONE)
 
     def attrs(claim: ClaimToRevise, n: int) -> tuple[tuple[str, str], ...]:
@@ -154,7 +156,7 @@ def render_claims_to_revise(batch: Sequence[ClaimToRevise]) -> str:
 
     return assemble([ContextBlock(
         name="claims_to_revise", order=10, key="turn",
-        attrs=(("today", f"{datetime.now(zone):%Y-%m-%d %a}"),),
+        attrs=(("today", f"{datetime.now(zone):%Y-%m-%d %a}"), ("language", language)),
         body=compose_body(render_elements(
             list(batch), tag="note", attrs=attrs, body=lambda c: c.text[:NOTE_CHARS],
         )))], sep="\n\n")
@@ -192,12 +194,12 @@ def screened(parts: ClaimParts, screen: Callable[[str], str | None]) -> ClaimPar
 
 async def revise_batch(
     claims: ClaimsToRevise, asked: Asked, screen: Callable[[str], str | None],
-    batch: Sequence[ClaimToRevise], report: RevisionReport,
+    batch: Sequence[ClaimToRevise], report: RevisionReport, *, language: str,
 ) -> bool:
     """Ask about one batch and store what it gives. False when nothing answered, which leaves
-    the claims due. An answer nobody can read is asked for again claim by claim, and a claim that
-    alone gets none is left as it is."""
-    prompt = render_claims_to_revise(batch)
+    the claims due. What nobody can read or is in the wrong language is asked for once more, claim
+    by claim; what is no better then is left out."""
+    prompt = render_claims_to_revise(batch, language)
     report.calls += 1
     try:
         answer = await asked.complete(system=INSTRUCTION, prompt=prompt)
@@ -214,22 +216,32 @@ async def revise_batch(
         report.output_tokens += answer.output_tokens
     entries = answer_entries(answer, len(batch), key="claims")
     if entries is None and len(batch) > 1:
-        done = [await revise_batch(claims, asked, screen, (claim,), report) for claim in batch]
+        done = [await revise_batch(claims, asked, screen, (claim,), report, language=language)
+                for claim in batch]
         return any(done)
     looked_at: dict[str, ClaimParts] = {}
+    again: list[ClaimToRevise] = []
     for n, claim in enumerate(batch, 1):
         entry = (entries or {}).get(n, {})
+        parts = claim_parts(entry, claim.part)
+        if left_the_language(parts.summary, language):
+            if len(batch) > 1:
+                again.append(claim)
+                continue
+            parts = replace(parts, title=None, summary=None)
         report.unknown_attributes += claim.part == "fact" and unknown_attribute(entry)
-        looked_at[claim.id] = screened(claim_parts(entry, claim.part), screen)
-    filled = await claims.fill(batch[0].unit, looked_at)
+        looked_at[claim.id] = screened(parts, screen)
+    filled = await claims.fill(batch[0].unit, looked_at) if looked_at else 0
     report.filled += filled
-    report.left += len(batch) - filled
-    return True
+    report.left += len(looked_at) - filled
+    done = [await revise_batch(claims, asked, screen, (claim,), report, language=language)
+            for claim in again]
+    return bool(looked_at) or any(done)
 
 
 async def revise_claims(
     claims: ClaimsToRevise, asked: Asked | None, screen: Callable[[str], str | None], *,
-    per_minute: float, limit: int, parallel: int = 1,
+    language: str, per_minute: float, limit: int, parallel: int = 1,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     progress: Callable[[RevisionReport], None] = lambda _: None,
 ) -> RevisionReport:
@@ -242,7 +254,7 @@ async def revise_claims(
     if asked is None:
         report.calls, report.estimated = len(work), True
         report.input_tokens = sum(
-            estimate_tokens(INSTRUCTION) + estimate_tokens(render_claims_to_revise(batch))
+            estimate_tokens(INSTRUCTION) + estimate_tokens(render_claims_to_revise(batch, language))
             for batch in work)
         report.output_tokens = len(work) * THINKING_TOKENS + len(held) * ANSWER_TOKENS
         return report
@@ -261,7 +273,8 @@ async def revise_claims(
                 if report.stopped:
                     return
                 started = True
-            answered = await revise_batch(claims, asked, screen, batch, report)
+            answered = await revise_batch(
+                claims, asked, screen, batch, report, language=language)
             in_a_row = 0 if answered else in_a_row + 1
             report.stopped |= in_a_row >= FAILED_IN_A_ROW
             progress(report)

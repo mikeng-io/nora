@@ -131,19 +131,19 @@ def otlp(otel_stack, monkeypatch, request):
     return provider
 
 
-def _jaeger_trace(trace_id: str, timeout: float = 15.0) -> dict:
-    """One trace document from Jaeger's own API — the readback that counts."""
+def _jaeger_trace(trace_id: str, timeout: float = 15.0, *, spans: int = 1) -> dict:
+    """One trace from Jaeger's own API, once so many spans are in: they come in batches."""
     deadline = time.monotonic() + timeout
     while True:
         try:
             data = json.loads(
                 _http(f"{JAEGER}/api/traces/{trace_id}"))["data"]
-            if data:
+            if data and len(data[0]["spans"]) >= spans:
                 return data[0]
         except (OSError, ValueError, KeyError):
             pass
         if time.monotonic() > deadline:
-            raise AssertionError(f"trace {trace_id} not in Jaeger")
+            raise AssertionError(f"trace {trace_id} not in Jaeger with {spans} span(s)")
         time.sleep(0.3)
 
 
@@ -536,7 +536,7 @@ class TestLinkedLifecycle:
 
         # ----- Jaeger readback: the acceptance is the exported documents ----
         assert {attempt_a_trace, _trace_id_of(sp_b), _trace_id_of(sp_ack)} == {producer_trace}
-        by_id = {span["spanID"]: span for span in _jaeger_trace(producer_trace)["spans"]}
+        by_id = {s["spanID"]: s for s in _jaeger_trace(producer_trace, spans=5)["spans"]}
 
         def above(span):
             return next((r["spanID"] for r in span["references"]
@@ -1151,7 +1151,7 @@ class TestRealCaptureBoundary:
         # The capture root, read back from the backend by the carrier the
         # JOURNALED envelope froze — context existed before fsync, not minted
         # at publish.
-        spans = {s["operationName"]: s for s in _jaeger_trace(cap_trace_id)["spans"]}
+        spans = {s["operationName"]: s for s in _jaeger_trace(cap_trace_id, spans=2)["spans"]}
         cap = spans["queue.capture"]
         assert cap["references"] == []
         assert cap["spanID"] == cap_span_id

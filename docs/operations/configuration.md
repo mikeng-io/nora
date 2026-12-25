@@ -773,8 +773,8 @@ aws_log_group = "/nora/spans"
 ```
 
 The address names the region, and each request is signed for it as the process's own role. The log
-stream is the name of the process, `nora` or `public-door`; X-Ray makes it. You make the log group,
-in the same region, because X-Ray refuses spans for one that is not there.
+stream is the name of the process: `nora`, `public-door` or `telegram-receiver`. X-Ray makes it.
+You make the log group, in the same region, because X-Ray refuses spans for one that is not there.
 
 - **Before each answer,** the process sends the spans it holds, since AWS may freeze it afterwards.
   That waits for at most 2 seconds. Spans that cannot be sent are logged and dropped, and the work

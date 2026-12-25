@@ -147,7 +147,7 @@ class ShownPart:
     sort: str | None
     people: tuple[ActivePerson, ...]
     at: datetime | None
-    #: Whether a newer part of its sort says how it stands now, or its own time has passed.
+    #: Whether a newer part of its sort says how it stands now, or it is over or quiet itself.
     earlier: bool
 
 

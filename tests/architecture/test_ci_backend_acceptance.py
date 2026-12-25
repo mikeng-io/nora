@@ -188,7 +188,11 @@ def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
     _, full = _acceptance_source()
     fast = next(s for s in steps if s.get('name') == 'Fast backend baseline')
     assert full['if'] == "github.event_name == 'workflow_dispatch'"
-    assert fast['if'] == "github.event_name != 'workflow_dispatch'"
+    text_only = "needs.classify.outputs.text_only"
+    assert fast['if'] == f"github.event_name != 'workflow_dispatch' && {text_only} != 'true'"
+    text = next(s for s in steps if s.get('name') == 'Text checks')
+    assert text['if'] == f"{text_only} == 'true'"
+    assert text['run'] == 'uv run python -m scripts.ci_fast_tests text'
     assert fast['run'] == 'uv run python -m scripts.ci_fast_tests'
     assert fast['env'] == {"GH_TOKEN": "${{ github.token }}"}
     upload = next(
