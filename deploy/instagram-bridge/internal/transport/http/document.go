@@ -25,6 +25,7 @@ var contract = readContract(contractJSON)
 type document struct {
 	schemas     object
 	unsupported []any
+	operationID object // the form of the id an operation is read back by
 	patterns    map[string]*regexp.Regexp
 }
 
@@ -39,6 +40,12 @@ func readContract(raw []byte) *document {
 	}
 	d := &document{schemas: doc.Components.Schemas, patterns: map[string]*regexp.Regexp{}}
 	d.unsupported, _ = doc.Paths["/v1/platform/operations"]["post"]["x-nora-unsupported"].([]any)
+	parameters, _ := doc.Paths["/v1/platform/operations/{id}"]["get"]["parameters"].([]any)
+	if len(parameters) != 1 {
+		panic("the contract document does not say what an operation is read back by")
+	}
+	d.operationID, _ = parameters[0].(object)["schema"].(object)
+	d.compile(d.operationID)
 	for _, schema := range d.schemas {
 		d.compile(schema)
 	}

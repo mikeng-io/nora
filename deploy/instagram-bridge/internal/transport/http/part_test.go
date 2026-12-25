@@ -355,7 +355,7 @@ func TestAnOperationIsTheCallersOwn(t *testing.T) {
 		t.Errorf("Nora reads another's operation: %v", said)
 	}
 	// `/` in an id is no way to another's.
-	if _, said := w.ask(t, "nora", http.MethodGet, "/v1/platform/operations/another%2Fsame", ""); said["outcome"] != "nothing_found" {
+	if status, said := w.ask(t, "nora", http.MethodGet, "/v1/platform/operations/another%2Fsame", ""); status != http.StatusBadRequest {
 		t.Errorf("Nora reads another's operation by its name: %v", said)
 	}
 	// A receipt is the bridge's own act.

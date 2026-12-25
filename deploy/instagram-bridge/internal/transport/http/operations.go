@@ -335,21 +335,21 @@ func itemOf(id string, row *bridge.ActionRow, inFlight bool) *operationItem {
 // act, and nobody's to read.
 func (p *Part) operation(w http.ResponseWriter, r *http.Request, caller Caller) {
 	id := r.PathValue("id")
+	if !contract.fits(contract.operationID, id) {
+		badRequest(w)
+		return
+	}
 	if p.Store == nil {
 		p.read(w, r, "platform", "operations", outcomeUnavailable, nil)
 		return
 	}
-	var row *bridge.ActionRow
-	inFlight := false
-	if !strings.Contains(id, "/") {
-		actionID := caller.actionID(id)
-		inFlight = p.begun.has(actionID) // before the row: it may end in between
-		var err error
-		if row, err = p.Store.Get(r.Context(), actionID); err != nil {
-			slog.ErrorContext(r.Context(), "action store unavailable", "step", "read back")
-			p.read(w, r, "platform", "operations", outcomeUnavailable, nil)
-			return
-		}
+	actionID := caller.actionID(id)
+	inFlight := p.begun.has(actionID) // before the row: it may end in between
+	row, err := p.Store.Get(r.Context(), actionID)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "action store unavailable", "step", "read back")
+		p.read(w, r, "platform", "operations", outcomeUnavailable, nil)
+		return
 	}
 	if row == nil || row.OwnerKind == bridge.OwnerEventReceipt {
 		p.read(w, r, "platform", "operations", outcomeNothing, nil)
