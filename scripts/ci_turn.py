@@ -20,6 +20,9 @@ _RECENT = timedelta(hours=1)
 #: `scripts.ci_plan release-verdict` answers this while the runs are not over, or were left to a
 #: newer push: the release is prepared when a later run ends.
 LATER = 3
+# The release workflow writes it into a release PR it opens before that commit's runs are over.
+EARLY = ("Opened while CI and Complete were still running. "
+         "Only the release workflow merges it, once both have passed.")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -146,15 +149,18 @@ class NoAnswerInTimeError(Exception):
     """GitHub took longer than the job that asks can wait."""
 
 
-def holds(verdict: Callable[[], int], seconds: float = 15) -> bool:
-    """Whether a release verdict says yes. Without an answer in time it does not."""
+def holds(verdict: Callable[[], int], body: str | None = "", seconds: float = 15) -> bool:
+    """Whether a release verdict says yes. Without an answer in time it does not.
+
+    A release PR opened early says so in its body: for that one «not over yet» will do.
+    """
     def late(*_: object) -> None:
         raise NoAnswerInTimeError
 
     before = signal.signal(signal.SIGALRM, late)
     signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
-        return verdict() == 0
+        return verdict() in ((0, LATER) if EARLY in (body or "") else (0,))
     except Exception as error:  # noqa: BLE001 - what cannot be told is not passed
         print(f"release verdict unavailable: {type(error).__name__}")
         return False

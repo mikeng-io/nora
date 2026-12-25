@@ -27,7 +27,7 @@ build counter with named milestones:
 
 | part | means | moved by |
 |---|---|---|
-| patch | every releasable master push | automatic preparation after a passing release verdict |
+| patch | every releasable master push | automatic: its PR opens at once and merges after a passing release verdict |
 | minor | a milestone Mike names (a cutover, a capability landing) | Mike, by owner dispatch at an exact SHA |
 | major | a product generation | Mike only, by owner dispatch |
 
