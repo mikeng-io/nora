@@ -37,6 +37,7 @@ from nora.platform.discord.music_commands import register
 from nora.policy import Policy
 from nora.testing import FakeStreamRedis
 from tests.contract.test_computer_event_store_contract import _event
+from tests.fakes import FakeDiscordCommands
 
 PASS = PassContext(
     "unit-1", "signal:room-1", False, "called", "engagement", "pass-1", "trace-1", "model-1",
@@ -199,9 +200,11 @@ async def test_unscoped_discord_writes_still_go_out_through_the_envelope(acts, k
         trigger = str(interaction.id)
     else:
         wire = AsyncMock()
-        tree = SimpleNamespace(sync=wire, add_command=lambda command: None)
+        client = SimpleNamespace(
+            ws=SimpleNamespace(session_id="ready-session"), application_id=1,
+            http=FakeDiscordCommands())
+        tree = SimpleNamespace(sync=wire, client=client, add_command=lambda command: None)
         monkeypatch.setattr("discord.app_commands.CommandTree", lambda client: tree)
-        client = SimpleNamespace(ws=SimpleNamespace(session_id="ready-session"), application_id=1)
         await register(client, object(), command_acts=commands)
         await register(client, object(), command_acts=commands)
         trigger = "ready-session"
