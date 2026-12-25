@@ -66,13 +66,10 @@ def _altered(note: SignedNote) -> SignedNote:
         json.dumps({**said, "user_id": "200000000000000009"}).encode()).decode())
 
 
-def _loose_bits(text: str) -> str:
-    """The same bytes, written with a last letter whose spare bits are not zero."""
-    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    assert text.endswith("==")
-    loose = f"{text[:-3]}{letters[letters.index(text[-3]) + 1]}=="
-    assert base64.b64decode(loose) == base64.b64decode(text)
-    return loose
+def test_a_note_is_taken_without_the_padding_of_its_base64() -> None:
+    note = _note()
+    bare = replace(note, payload=note.payload.rstrip("="), signature=note.signature.rstrip("="))
+    assert bare != note and read_discord_note(bare, APP, NOW)
 
 
 @pytest.mark.parametrize("spoil", [
@@ -81,13 +78,11 @@ def _loose_bits(text: str) -> str:
     lambda note: replace(note, timestamp=f"0{AT}"),
     lambda note: replace(note, timestamp=""),
     lambda note: replace(note, signature=""),
-    lambda note: replace(note, signature=_loose_bits(note.signature)),
-    lambda note: replace(note, signature=note.signature.rstrip("=")),
     lambda note: replace(note, payload=f"{note.payload}\n"),
     lambda note: replace(note, payload=""),
     lambda note: replace(note, payload="\u00e9"),
 ], ids=["another account", "another time", "a time written otherwise", "no time", "no signature",
-        "loose signature", "unpadded signature", "payload with a line break", "no payload",
+        "payload with a line break", "no payload",
         "not base64"])
 def test_a_note_changed_in_any_part_names_nobody(spoil: Any) -> None:
     assert read_discord_note(spoil(_note()), APP, NOW) is None

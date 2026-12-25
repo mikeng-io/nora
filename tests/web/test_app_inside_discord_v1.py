@@ -59,6 +59,7 @@ class ScriptedHydra:
     told: list[Any] = field(default_factory=list)
     client: dict[str, Any] = field(default_factory=dict)
     during_login: Any = None
+    refuses_all: bool = False
     url: str = ""
 
     def _at(self, step: str, usual: str) -> str:
@@ -66,6 +67,8 @@ class ScriptedHydra:
             hydra=self.url, portal=PORTAL, usual=usual, state=self.asked.get("state", ""))
 
     async def public(self, request: web.Request) -> web.Response:
+        if self.refuses_all:
+            return web.Response(status=500)
         said = dict(request.query)
         step = ("app" if "consent_verifier" in said else
                 "consent" if "login_verifier" in said else "login")
@@ -147,6 +150,11 @@ def request(**changed: Any) -> dict[str, Any]:
              "nonce": "generated-nonce", "code_challenge": "c" * 43,
              "code_challenge_method": "S256", **note(), **changed}
     return {name: value for name, value in whole.items() if value is not None}
+
+
+def _logged(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records
+            if record.name == "nora.people.app_sign_in"]
 
 
 @asynccontextmanager
@@ -266,9 +274,16 @@ async def test_who_nora_does_not_let_in_is_refused_and_who_cannot_be_told_is_una
         await world.bindings.set_membership(
             person_id="person_alpha", scope=UNIT, member=False, source="test")
         assert await world.ask() == REFUSED
+
+
+async def test_an_account_that_was_unlinked_lets_nobody_in_though_the_person_is_a_member() -> None:
+    async with _world() as world:
         account = world.bindings.accounts["account-1"]
         world.bindings.accounts["account-1"] = replace(account, state=AccountState.REVOKED)
         assert await world.ask() == REFUSED
+        assert world.hydra.seen == []
+        world.bindings.accounts["account-1"] = account
+        assert (await world.ask())[0] == 200
 
 
 @pytest.mark.parametrize("ending", ["suspended", "unlinked", "store away"])
@@ -299,13 +314,37 @@ async def test_who_holds_the_account_is_asked_again_before_the_app_is_told(endin
     {"redirect_uris": [APP.redirect_url, "https://game.example/other"]},
     {"grant_types": ["urn:ietf:params:oauth:grant-type:device_code"], "redirect_uris": []},
 ])
-async def test_a_client_that_is_not_the_entry_is_refused_as_in_the_browser(
-    client: dict[str, Any],
+async def test_a_client_that_is_not_the_entry_is_refused_as_in_the_browser_and_logged(
+    client: dict[str, Any], caplog: pytest.LogCaptureFixture,
 ) -> None:
     async with _world() as world:
         world.hydra.client = client
         assert await world.ask() == REFUSED
         assert world.hydra.told == ["person_alpha"]
+    assert _logged(caplog) == ["sign-in to the app example-game is refused: its client at the "
+                               "issuer is not what [api.apps] says"]
+
+
+async def test_what_could_not_be_told_is_logged_by_the_app_and_a_refused_person_is_not(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with _world() as world:
+        world.registry.down = True
+        assert await world.ask() == UNAVAILABLE
+        world.registry.down = False
+        world.topology.down = True
+        assert await world.ask() == UNAVAILABLE
+        world.topology.down = False
+        world.hydra.leads = {"login": "{portal}/sign-in/issuer/login"}
+        assert await world.ask() == UNAVAILABLE
+        world.hydra.refuses_all = True
+        assert await world.ask() == UNAVAILABLE
+        assert [line.partition(" is unavailable: ")[2] for line in _logged(caplog)] == [
+            "holder-unread", "RuntimeError", "issuer-led-astray:login_challenge", "status:500"]
+        caplog.clear()
+        assert await world.ask(**note(user_id="200000000000000009")) == REFUSED
+        assert await world.ask(client_id="example-nobody") == REFUSED
+        assert _logged(caplog) == []
 
 
 BACK = "https://game.example/enter/back?in=discord"
@@ -340,12 +379,13 @@ async def test_an_issuer_that_leads_elsewhere_is_unavailable_and_not_followed(
         world.hydra.leads = {step: leads_to}
         assert await world.ask() == UNAVAILABLE
         assert not [seen for seen in world.hydra.seen if seen.startswith("elsewhere")]
-    said = "\n".join(record.getMessage() for record in caplog.records)
-    assert APP.client_id in said and "evil" not in said and "=lc" not in said
+    [said] = _logged(caplog)
+    assert said.startswith("sign-in to the app example-game is unavailable: issuer-led-astray:")
+    assert "evil" not in said and "=" not in said
 
 
 async def test_an_issuer_too_slow_for_the_whole_way_is_unavailable(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def for_ever() -> None:
         await asyncio.Event().wait()
@@ -354,6 +394,7 @@ async def test_an_issuer_too_slow_for_the_whole_way_is_unavailable(
         monkeypatch.setattr("nora.people.app.app_sign_in.WALK_SECONDS", 0.05)
         world.hydra.during_login = for_ever
         assert await world.ask() == UNAVAILABLE
+    assert _logged(caplog) == ["sign-in to the app example-game is unavailable: issuer-slow"]
 
 
 async def test_nothing_of_a_sign_in_is_logged(caplog: pytest.LogCaptureFixture) -> None:

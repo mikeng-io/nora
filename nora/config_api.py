@@ -91,6 +91,14 @@ class PublicDoorConfig(BaseModel):
         return self
 
 
+_FIELD = 2**255 - 19
+_ORDER_8 = 0x05fc536d880238b13933c6d305acdfd5f098eff289f4c345b027b2c28f95e826
+#: The Ed25519 points of small order by their y, however it is written: a signature under one of
+#: them can be made without any private key.
+_SMALL_ORDER = frozenset({
+    0, 1, _FIELD - 1, _FIELD, _FIELD + 1, _ORDER_8, _FIELD - _ORDER_8})
+
+
 class AppDiscordConfig(BaseModel):
     """`[api.apps.<id>.discord]`: the Discord application that shows the app as an Activity, and
     its public key, both as Discord's developer portal gives them."""
@@ -99,6 +107,14 @@ class AppDiscordConfig(BaseModel):
 
     application_id: str = Field(pattern=r"^[0-9]{1,20}$")
     public_key: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
+
+    @field_validator("public_key")
+    @classmethod
+    def _nobody_can_forge(cls, value: str) -> str:
+        # The last bit is the sign of x and no part of y.
+        if int.from_bytes(bytes.fromhex(value), "little") & (2**255 - 1) in _SMALL_ORDER:
+            raise ValueError("public_key is one that anybody can sign for")
+        return value
 
 
 class AppConfig(BaseModel):

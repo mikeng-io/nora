@@ -115,7 +115,11 @@ def test_an_app_may_name_the_discord_application_that_shows_it() -> None:
 @pytest.mark.parametrize("change", [
     {"application_id": ""}, {"application_id": "example"}, {"application_id": None},
     {"application_id": 100000000000000001}, {"public_key": ""}, {"public_key": "0a" * 31},
-    {"public_key": "0g" * 32}, {"public_key": None}, {"secret": "generated"}])
+    {"public_key": "0g" * 32}, {"public_key": None},
+    # Points of small order: the same made-up signature passes for any note.
+    {"public_key": "00" * 32}, {"public_key": "01" + "00" * 31}, {"public_key": "00" * 31 + "80"},
+    {"public_key": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"},
+    {"secret": "generated"}])
 def test_a_discord_application_that_no_note_could_be_checked_by_is_refused(
     change: dict[str, Any],
 ) -> None:

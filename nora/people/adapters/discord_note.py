@@ -31,10 +31,7 @@ class _Said(BaseModel):
 
 
 def _bytes(text: str) -> bytes:
-    raw = base64.b64decode(text, validate=True)
-    if base64.b64encode(raw).decode() != text:
-        raise ValueError("not the one way to write these bytes")
-    return raw
+    return base64.b64decode(text + "=" * (-len(text) % 4), validate=True)
 
 
 def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

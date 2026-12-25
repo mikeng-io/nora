@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import re
 import secrets
 from collections.abc import AsyncIterator, Sequence
@@ -15,8 +14,6 @@ from yarl import URL
 from nora.domain.authentication import App, AppRequest
 from nora.domain.managed import Outcome, complete, unavailable
 from nora.infra.ory.http import HttpStatus, request
-
-log = logging.getLogger("nora.infra.ory.hydra_walk")
 
 _LEADS_ON = {302: HttpStatus.OK, 303: HttpStatus.OK}
 # What Hydra writes its challenges and codes with; anything else was put there by somebody.
@@ -77,11 +74,10 @@ class HydraWalk:
             return self._astray(name)
         return complete(), found[0]
 
-    def _astray(self, name: str) -> tuple[Outcome, None]:
-        # The address is not logged: whatever it holds is somebody's sign-in.
-        log.error("the issuer did not lead the app %s to its %s; compare its client there and "
-                  "[api.apps]", self._app.client_id, name)
-        return unavailable("issuer-led-astray"), None
+    @staticmethod
+    def _astray(name: str) -> tuple[Outcome, None]:
+        # The address is told to nobody: whatever it holds is somebody's sign-in.
+        return unavailable(f"issuer-led-astray:{name}"), None
 
 
 @asynccontextmanager

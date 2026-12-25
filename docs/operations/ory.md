@@ -283,12 +283,23 @@ own. All fields are text and all are needed:
 |---|---|
 | 200, `{"code": "…"}` | exchange it at the issuer with the verifier and the same `redirect_uri`, as after a sign-in in a browser. The number and the name are the same |
 | 403, `{"error": "refused"}` | this person does not come in, or the request, the note or the settings do not fit; it never says which |
-| 503, `{"error": "unavailable"}` | it could not be told: try again. Where it stays so, the door's log says whether the client at the issuer and the entry differ |
+| 503, `{"error": "unavailable"}` | it could not be told: try again. The door's log says why |
 | 400 | a field is missing, or not of its form |
 | 403, `{"error": "forbidden"}` | the request names an `Origin`, as a page's does: call it from the server |
 
 - **A note is good for as long as `stay_seconds`**, counted from when Discord made it, and never past the 12 hours
   Discord gives it. One that is too old is refused, and only a newer one from Discord helps.
+- **What the door logs.** For every 503, one line with the app's id and what failed; and for a 403 one line with the
+  app's id only where the client at the issuer is not what the entry says. Every other 403, and each 400, is
+  not logged: it is about the person, their note or the app's request, about an app or a `discord` entry that
+  is not there, or the issuer no longer knew the question it had just asked. No line names a person, an account, a note or a code.
+
+  | in the line of a 503 | look at |
+  |---|---|
+  | `transport:…`, `status:…` | whether the door's machine can open the issuer's address, and Hydra's admin port |
+  | `issuer-slow` | the whole way took over 10 seconds |
+  | `issuer-led-astray:…` | the client at the issuer: it is not registered, or not with this redirect address or scope; or the portal's pages that Hydra is told |
+  | `holder-unread` and any other | Kratos, or Nora's database |
 - **The door reaches the issuer at its public address**, as the app's server does. So the door's machine must
   be able to open the issuer's address; if it cannot, nobody comes in and the answer is 503.
 
