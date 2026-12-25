@@ -396,13 +396,17 @@ class _Examination:
             return
         address = self._address.rstrip("/") + re.sub(r"\{[^}]+\}", file.key, path)
         digest = hashlib.sha256(file.content).hexdigest()
-        for asked, status, wanted in (({}, 200, file.content),
-                                      ({"Range": "bytes=1-1"}, 206, file.content[1:2]),
-                                      ({"If-None-Match": f'"{digest}"'}, 304, b"")):
-            headers = {"Authorization": f"Bearer {credential}", **asked}
+        given = ""
+        for asked, status, wanted in ((None, 200, file.content),
+                                      ("Range", 206, file.content[1:2]),
+                                      ("If-None-Match", 304, b"")):
+            headers = {"Authorization": f"Bearer {credential}"}
+            if asked is not None:
+                headers[asked] = "bytes=1-1" if asked == "Range" else given
             async with self._session.get(address, headers=headers) as answer:
                 right = (answer.status, await answer.read()) == (status, wanted)
-                if not right or digest not in answer.headers.get("ETag", ""):
+                given = answer.headers.get("ETag", "")
+                if not right or digest not in given:
                     self._fault("bytes", where, "a file is read whole or in part, as it is, with "
                                                 "its hash as the ETag, and is 304 to who holds it")
 
@@ -579,8 +583,7 @@ class _Examination:
 
     async def _read_back(self, ask: _Operation, body: Json, first: Json) -> Json | None:
         own = await ask.read(body["id"])
-        if own is None or own["outcome"] != "ok" or own["payload"].get(
-                "outcome", first["outcome"]) != first["outcome"]:
+        if not _tells(own, first["outcome"]):
             self._fault("read-back", ask.where, "whoever sent it reads how it ended")
         unknown = await ask.read(str(uuid4()))
         others = await ask.read(body["id"], self._server.other)
@@ -670,6 +673,8 @@ class _Examination:
                 self._server.effects is not None and await self._effects() != before + 1):
             self._fault("broken off", ask.where, "one the outside may have taken is `uncertain`, "
                                                  f"and not done again, and was told {told}")
+        if not _tells(await ask.read(body["id"]), told[-1]):
+            self._fault("broken off", ask.where, "it is read back as its sender was told")
 
     async def _after_a_restart(
         self, ask: _Operation, body: Json, first: Json, record: Json | None,
@@ -716,6 +721,8 @@ class _Examination:
         if (again or {}).get("outcome") != "uncertain" or await self._effects() != before + 1:
             self._fault("stopped", ask.where, "one begun without an end is `uncertain`, and is not "
                                               "done again: its identity is written down first")
+        if again and not ask.bound and not _tells(await ask.read(body["id"]), again["outcome"]):
+            self._fault("stopped", ask.where, "it is read back as its sender was told")
 
     async def _sent_while_under_way(self, ask: _Operation, body: Json) -> None:
         try:
@@ -723,9 +730,12 @@ class _Examination:
                 answer = await ask.raw(body)
         except TimeoutError:
             return  # it waits for the first to end, and has said nothing false
-        if self._fits(ask.where, ask.entry, answer) and answer[1]["outcome"] != "pending":
+        # One that waited may end `uncertain` with the first, when the server gives the outside up.
+        if self._fits(ask.where, ask.entry, answer) and answer[1]["outcome"] not in (
+                "pending", "uncertain"):
             self._fault("repeat", ask.where, "one sent again while the first is under way is "
-                                             f"`pending`, and was told `{answer[1]['outcome']}`")
+                                             "`pending`, or `uncertain` with it, and was told "
+                                             f"`{answer[1]['outcome']}`")
 
 
 @dataclass(frozen=True)
@@ -776,6 +786,12 @@ class _Operation:
 
 def _standing(body: Json) -> Json:
     return {"outcome": body["outcome"], "payload": body["payload"]}
+
+
+def _tells(record: Json | None, outcome: str | None) -> bool:
+    """Whether what was read back says that it ended so; a record without a word agrees."""
+    return record is not None and record["outcome"] == "ok" and (
+        (record["payload"] or {}).get("outcome", outcome) == outcome)
 
 
 def _filled(path: str) -> str:

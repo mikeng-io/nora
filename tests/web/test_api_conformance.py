@@ -214,6 +214,15 @@ async def test_an_operation_nobody_counts_stops_or_restarts_is_said_too(report_o
     ]
 
 
+async def test_a_server_whose_repeat_waits_and_ends_uncertain_with_the_first_is_right(
+    report_on: Any,
+) -> None:
+    report = await report_on(Broken(parts={"records": _WaitsAndGivesUp}))
+
+    assert said(report) == []
+    assert report.unchecked == []
+
+
 # One server for each rule, broken in exactly that.
 
 
@@ -312,6 +321,28 @@ class _TakesABreakForAFailure(FileOperationRecords):
                 return Ended(OperationOutcome.UNAVAILABLE)
 
         return await super().submit(request, effect=_caught)
+
+
+class _ReadsNothingOfWhatIsUncertain(FileOperationRecords):
+    async def get(self, request: ReadRequest) -> Read[Any]:
+        read = await super().get(request)
+        return nothing() if (read.payload or {}).get("outcome") == "uncertain" else read
+
+
+class _WaitsAndGivesUp(FileOperationRecords):
+    """One at a time, each for as long as this server gives the platform."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._one = asyncio.Lock()
+
+    async def submit(self, request: OperationRequest, *, effect: Any) -> OperationAnswer[Any]:
+        async def _in_time(asked: OperationRequest) -> Ended:
+            async with asyncio.timeout(0.1):
+                return await effect(asked)  # type: ignore[no-any-return]
+
+        async with self._one:
+            return await super().submit(request, effect=_in_time)
 
 
 class _TellsAnybody(FileOperationRecords):
@@ -509,6 +540,8 @@ BROKEN: dict[str, tuple[str, Broken]] = {
         "repeat", Broken(parts={"records": _RefusesWhatIsUnderWay})),
     "a connection broken after the effect, told as a failure": (
         "broken off", Broken(parts={"records": _TakesABreakForAFailure})),
+    "an uncertain end that is read back as nothing": (
+        "broken off, stopped", Broken(parts={"records": _ReadsNothingOfWhatIsUncertain})),
     "a conflict without its reason": (
         "conflict", Broken(parts={"records": _RefusesWithoutAReason})),
     "a repeat that is done again": (
