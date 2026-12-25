@@ -47,7 +47,7 @@ func standInFor(address string) *standIn {
 		options: func(o *gateway.Options) {
 			o.State, o.Detail, o.Connected = domain.StateAuthenticated, "", true
 			o.Self = domain.Self{FBID: fmt.Sprint(fakeig.SelfFBID), IGID: "10000009", Username: "nora_example"}
-			o.Client, o.Upload = session, session.Upload
+			o.Client, o.Upload, o.DocIssuer = session, session.Upload, &outsideLikes{outside: session}
 		},
 		started: func(parts bridgeParts) {
 			if err := parts.part.Callers.Add(httptransport.Caller{Name: "another"}, os.Getenv(anotherEnv)); err != nil {
@@ -119,6 +119,22 @@ func (o *outside) SetTyping(ctx context.Context, thread string, typing bool) err
 		return err
 	}
 	return o.happened(ctx, "show typing", map[string]any{"room": thread, "typing": typing})
+}
+
+// outsideLikes is a like and an unlike, which happen at the session's address too.
+type outsideLikes struct {
+	fakeig.Likes
+	outside *outside
+}
+
+func (l *outsideLikes) MakeDocRequest(
+	ctx context.Context, endpoint, referer, friendlyName, docID string, variables []byte,
+) (*http.Response, []byte, error) {
+	resp, raw, err := l.Likes.MakeDocRequest(ctx, endpoint, referer, friendlyName, docID, variables)
+	if err != nil {
+		return resp, raw, err
+	}
+	return resp, raw, l.outside.happened(ctx, friendlyName, map[string]any{"document": docID})
 }
 
 // arrival is a message somebody wrote, or what became of the session.

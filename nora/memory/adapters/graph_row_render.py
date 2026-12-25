@@ -14,6 +14,7 @@ from nora.domain.offers import ANSWERED, OfferPayload, offer_standing, offer_sum
 from nora.domain.prompt import escape, evidence_time, one_line
 from nora.domain.sightings import said_beside
 from nora.domain.time_text import ZONE
+from nora.memory.adapters.profile_snapshot import PROFILE_PARTS
 from nora.memory.app.act_scope import (
     graph_handles,
     mark_pass_do_not_share,
@@ -21,6 +22,7 @@ from nora.memory.app.act_scope import (
     remember_in_portal,
     remember_internal,
     remember_kept_here,
+    remember_own_note,
 )
 from nora.memory.domain.events import Event, event_in_span
 from nora.memory.domain.exchanges import clip_exchange_text
@@ -428,6 +430,14 @@ def _keep_in_portal(room: RoomFacts, fragments: Iterable[str]) -> None:
             remember_in_portal(mask_coordinates(fragment))
 
 
+def _own_note(row: RetrievedRow, room: RoomFacts) -> bool:
+    """A note about its reader alone, read in their own web chat: nobody else is there to hear."""
+    subjects = frozenset(who.id for who in row.identities)
+    return (room.platform == PORTAL and row.kind == "claim" and row.part in PROFILE_PARTS
+            and row.exposure in ("location", "internal")
+            and bool(subjects) and subjects == room.persons)
+
+
 def _line(
     row: RetrievedRow, now: datetime, room: RoomFacts, dm_rooms: Set[str],
     due: Set[str], handles: Mapping[str, str],
@@ -444,7 +454,8 @@ def _line(
                 "item": _item}[row.kind](row, now)
     _keep_in_portal(room, (*text_fragments(row.content), render_graph_content(row.content), main))
     private = origin_marker(row, room, dm_rooms)
-    internal = bool(private) or not may_disclose(row.exposure, room.location)
+    own = not private and _own_note(row, room)
+    internal = bool(private) or not (own or may_disclose(row.exposure, room.location))
     parts = [private, DO_NOT_SHARE if internal else ""]
     if row.room_id and row.origin_room not in dm_rooms:
         parts.append(room_words(room_handle(row.room_id)))
@@ -508,6 +519,9 @@ def _line(
         mark_pass_do_not_share()
         for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
             remember_internal(mask_coordinates(fragment))
+    elif own:
+        for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
+            remember_own_note(mask_coordinates(fragment))
     else:
         _keep_here((*text_fragments(row.content), render_graph_content(row.content), main),
                    row.exposure, direct=from_direct_room(row, dm_rooms))

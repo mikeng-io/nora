@@ -453,14 +453,15 @@ async def test_a_profile_holds_what_rests_on_the_readers_own_presence_alone(abou
     rests = Lineage.of({ROW: (LineageEntry(PRESENCE, subject=whose),)}).to_json()
     await about.scenario.entity("entity:reader", unit=UNIT, pointer_kind="identity",
                                 pointer_ref=PERSON)
-    key = await _belief(about, room=None, origin_room=None, part="fact", lineage=rests)
+    key = await _belief(about, room=None, origin_room=None, part="fact", lineage=rests,
+                        exposure="internal", identities=[PERSON])
     await write_edge(about.scenario, key, "entity:reader", "about", unit=UNIT, lineage=rests)
     await about.send()
 
     context, _ = await _assembled(about)
     profiles = context[context.index("<profiles"):context.index("</profiles>")]
 
-    assert (SAID in profiles) is shown
+    assert (SAID in profiles) is shown and "Do not share" not in profiles
 
 
 async def test_a_document_of_the_portal_room_is_shown_by_its_title(about):

@@ -10,7 +10,7 @@
   "body": {
     "error": {
       "code": "uncertain",
-      "message": "media_like returned a non-200: 500"
+      "message": "media_like failed (HTTP 500)"
     }
   }
 }

@@ -20,6 +20,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.self_presence import transport_state
+from nora.infra.social.write_backend import InstagramSessionWriteBackend
 from nora.infra.sql.schema import MESSAGES
 from nora.platform.bridge.calls import BridgeEndpoint
 from nora.platform.bridge.client import BridgeAdapter
@@ -195,6 +196,33 @@ async def test_a_credential_that_would_open_two_doors_is_refused(
         await world.start()
     log = world.log.read_text()
     assert name in log and GOOD not in log
+
+
+async def test_a_like_and_an_unlike_reach_it_with_the_credential_of_their_own(
+    world: InstagramWorld,
+) -> None:
+    """What the write bridge calls it with is the social writes' own bearer. Neither the shared one
+    nor Nora's own credential opens them, and theirs opens nothing else."""
+    likes, shared = "generated-likes", "generated-shared"
+    world.settings = {
+        "NORA_INSTAGRAM_WRITE_TOKEN": likes, "NORA_BRIDGE_API_TOKEN": shared,
+        "INSTAGRAM_LIKE_DOC_ID": "91", "INSTAGRAM_UNLIKE_DOC_ID": "92"}
+    address = await world.start()
+
+    async def _does(operation: str, credential: str) -> tuple[bool, str]:
+        did = await InstagramSessionWriteBackend(base_url=address, auth_token=credential).perform(
+            network="instagram", account="primary", operation=operation,
+            canonical_target_id="post:ABC123")
+        return did.ok, did.code
+
+    assert await _does("media_like", shared) == (False, "unsupported")  # it is served no write
+    for other in (GOOD, NARROW):
+        assert await _does("media_like", other) == (False, "auth_failed")
+    assert world.happened == []
+    assert (await _does("media_like", likes))[0] and (await _does("media_unlike", likes))[0]
+    assert [one["said"]["document"] for one in world.happened] == ["91", "92"]
+    async with _nora(likes) as writer, writer.get(f"{address}/v1/platform/own-accounts") as said:
+        assert said.status == 401
 
 
 async def _until(redis_client: Any, count: int) -> None:

@@ -332,11 +332,13 @@ services:
       - INSTAGRAM_COMMENT_WRITES=${INSTAGRAM_COMMENT_WRITES:-off}
       - INSTAGRAM_COMMENT_DAILY_CAP=${INSTAGRAM_COMMENT_DAILY_CAP:-10}
       - INSTAGRAM_COMMENT_MIN_INTERVAL=${INSTAGRAM_COMMENT_MIN_INTERVAL:-90s}
-      # The story and timeline reads' GraphQL doc_ids (docs/design/cognition/loop.md
-      # docs/design/cognition/loop.md), from the host's .env: they rotate with
-      # Instagram's web builds and are never in the repo. Unset is a 501.
+      # The GraphQL doc_ids of the story and timeline reads, a like and an unlike,
+      # from the host's .env: they rotate with Instagram's web builds and are
+      # never in the repo. Unset is a 501.
       - INSTAGRAM_STORY_DOC_ID=${INSTAGRAM_STORY_DOC_ID:-}
       - INSTAGRAM_TIMELINE_DOC_ID=${INSTAGRAM_TIMELINE_DOC_ID:-}
+      - INSTAGRAM_LIKE_DOC_ID=${INSTAGRAM_LIKE_DOC_ID:-}
+      - INSTAGRAM_UNLIKE_DOC_ID=${INSTAGRAM_UNLIKE_DOC_ID:-}
     depends_on: [redis]
     command: ["--port", "18082", "--session", "/session"]
     healthcheck:

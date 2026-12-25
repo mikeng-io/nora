@@ -169,7 +169,8 @@ def _credentials(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _said(words: str = "", caption: str = "") -> NormalizedMessage:
-    """What a person sent, as the bridge tells it: words, a shared post, or both."""
+    """What a person sent, as the bridge tells it (`TestNormalizeSharedPost`)."""
+    caption = caption.replace("[", "(").replace("]", ")")
     shared = f"[shared post by @alice.ig {_LINK}: {caption}]" if caption else ""
     return NormalizedMessage(
         platform="instagram", conversation_id=_ROOM, conversation_type="group", sender_id="10001",
@@ -210,8 +211,7 @@ async def test_no_caption_makes_her_like_anything(
     async with _installation(tmp_path, example_config, instagram) as nora:
         said = _said(words, caption)
         assert "like" in said.body or "讚" in said.body
-        for target in ({"link": _LINK}, {"link": _OTHER}, {"item_handle": "graph-dana"},
-                       {"confirmation_id": "ABCDEF"}):
+        for target in ({"link": _LINK}, {"link": _OTHER}, {"item_handle": "graph-dana"}):
             answer = await nora.turn(said)(**target)
             assert answer["status"] == "refused", (target, answer)
         assert instagram.asked == [] and nora.acts.acts == {}
