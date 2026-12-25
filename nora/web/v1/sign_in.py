@@ -20,14 +20,18 @@ from .routes import SignInStep, SignInStepResult
 
 log = logging.getLogger("nora.web.v1")
 
+ReplacedSession = Callable[[str], Awaitable[None]]
+
 
 def make_sign_in_view(
     step: SignInStep[Any, Any],
     *,
     portal_origin: str,
     session_cookie: str,
+    replaced: ReplacedSession | None = None,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
-    """Build the aiohttp handler for one declared sign-in step."""
+    """Build the aiohttp handler for one declared sign-in step. `replaced` is told the token that
+    the browser held until the step opened another session for it."""
     act: Callable[..., Awaitable[Any]] = step.handler
 
     async def _handle(request: web.Request) -> web.Response:
@@ -94,6 +98,9 @@ def make_sign_in_view(
                 secure=True,
                 samesite="Lax",
             )
+            held = request.cookies.get(session_cookie)
+            if replaced is not None and held and held != result.session_token:
+                await replaced(held)
         return response
 
     return _handle

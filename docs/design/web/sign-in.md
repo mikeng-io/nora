@@ -200,6 +200,9 @@ the number.
 
 - It is checked on every request, with the identity's state. Suspending someone,
   or ending a session from You, takes effect on the next request.
+- **One browser holds one session.** Signing in ends the one it held until then, whoever that belonged to,
+  and the device that was told of Nora's messages goes with it. Other browsers keep theirs. Where the old
+  one cannot be ended, the new sign-in stands and it is tried again for about an hour.
 - It belongs to the browser and is never readable by the page. Another client of Nora's
   API, such as the [command line](../api/callers.md#the-command-line), holds a
   [client sign-in](../api/callers.md#client-sign-in) instead, approved in the browser and

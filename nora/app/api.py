@@ -104,6 +104,7 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    ReplacedSessions,
     SessionAuthority,
     SocialChoiceOperations,
     SqlRecognitionChoice,
@@ -246,7 +247,9 @@ def build_public_door(
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
     steps += () if providers is None else provider_sign_in_steps(providers)
     steps += () if proofs is None else proof_steps(proofs, codes=sign_in)
-    close_hooks = tuple(part.close for part in (sign_in, providers) if part is not None)
+    replaced = ReplacedSessions(sessions)
+    close_hooks = tuple(
+        part.close for part in (sign_in, providers, replaced) if part is not None)
 
     app = build_door(
         routes=routes,
@@ -261,7 +264,7 @@ def build_public_door(
         operations=operations,
         record_operation=api_operation_recorder(metrics),
         blobs=blobs,
-        changes=changes, identities=identities, reports=reports,
+        changes=changes, identities=identities, reports=reports, replaced=replaced.end,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
