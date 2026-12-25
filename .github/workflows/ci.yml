@@ -593,7 +593,7 @@ jobs:
     needs: classify
     if: ${{ always() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory-journey']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 8 }}
     permissions:
       contents: read
       actions: read

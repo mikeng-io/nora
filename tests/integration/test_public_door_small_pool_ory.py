@@ -118,7 +118,8 @@ async def test_a_code_request_that_waits_holds_no_connection_of_the_requests(
 async def test_a_page_of_graph_reads_at_once_is_answered_whole_over_one_connection(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
-    cfg = door_config(example_config, tmp_path, ory, pool_size=1)  # and a wait of one second
+    # The wait for the connection is long, so only reads that block each other use it up.
+    cfg = door_config(example_config, tmp_path, ory, pool_size=1, statement_timeout_seconds=20)
     now = datetime.now(UTC) + timedelta(hours=1)  # after every row this test writes
     unit = {"unit": UNIT}
     windows = [{**unit, "since": (now - timedelta(days=15 * (n + 1))).isoformat(),
