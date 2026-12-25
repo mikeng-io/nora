@@ -463,8 +463,7 @@ def _parts(
     return DoorParts(
         shared=shared, policy=policy, room_names=names, sessions=sessions,
         kratos_public=kratos_public, sign_in=sign_in,
-        documents=SqlDocumentStore(engine),
-        exports=SqlComputerExportStore(engine),
+        documents=SqlDocumentStore(engine), exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
         memory_operations=memory.memory_intake(
             engine, registration, timezone=cfg.cognition.timezone),
@@ -513,9 +512,8 @@ def _parts(
         drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled,
         offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
         music=wires["music"].door(
-            engine, member_units=access.member_units,
-            names=names_of,
-            blobs=shared.blobs, session=shared.session, run=searches.run),
+            engine, member_units=access.member_units, names=names_of, blobs=shared.blobs,
+            session=shared.session, run=searches.run),
         places=wires["location"].door_places(
             engine, positions=positions, member_units=access.member_units,
             bindings=shared.managed.bindings, current_circles=access.current_circles,
