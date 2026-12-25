@@ -10,6 +10,7 @@ from aws_cdk import (
     Acknowledgment,
     App,
     ArnFormat,
+    Aws,
     CfnCondition,
     CfnCustomResource,
     CfnOutput,
@@ -578,14 +579,22 @@ model = iam.ManagedPolicy(stack, "Model", statements=[
                for name in MODELS for region in (stack.region, "")),
         StringEquals={"bedrock:InferenceProfileArn": profiles})])
 # The computer her commands and files run on, for minutes at a time. It has no role, and a network of
-# its own with no way out and no names: a program there, whoever wrote it, reaches nothing.
+# its own with no way out and no names: a program there, whoever wrote it, reaches nothing. Not every
+# Region has it, so nothing of it is made until somebody wants one.
+computer_zone = CfnParameter(
+    stack, "ComputerZone", default="", allowed_pattern=r"([a-z]+\d-az\d)?",
+    description="The ID of a zone that has Code Interpreter, for her computer; empty for none.")
+wanted = CfnCondition(stack, "HasComputer", expression=Fn.condition_not(
+    Fn.condition_equals(computer_zone, "")))
 nowhere = ec2.CfnVPC(stack, "Nowhere", cidr_block="10.1.0.0/24", enable_dns_support=False)
 walls = ec2.CfnSecurityGroup(
     stack, "Walls", group_description="Nothing in or out", vpc_id=nowhere.ref,
     # Without a rule AWS adds one that allows everything out.
     security_group_egress=[ec2.CfnSecurityGroup.EgressProperty(
         ip_protocol="icmp", cidr_ip="255.255.255.255/32", from_port=252, to_port=86)])
-room = ec2.CfnSubnet(stack, "Room", vpc_id=nowhere.ref, cidr_block="10.1.0.0/24")
+room = ec2.CfnSubnet(stack, "Room", vpc_id=nowhere.ref, cidr_block="10.1.0.0/24",
+                     availability_zone_id=computer_zone.value_as_string)
+# Its `Ref` is its ID, though AWS's documentation says the ARN.
 computer = agentcore.CfnCodeInterpreterCustom(
     # A name is taken once in an account and may have no hyphen, unlike the stack's.
     stack, "Computer", name=Fn.join("_", Fn.split("-", Fn.ref("AWS::StackName"))),
@@ -594,16 +603,22 @@ computer = agentcore.CfnCodeInterpreterCustom(
 use_computer = iam.ManagedPolicy(stack, "UseComputer", statements=[may(
     [f"bedrock-agentcore:{call}" for call in (
         "StartCodeInterpreterSession", "InvokeCodeInterpreter", "StopCodeInterpreterSession")],
-    computer.ref)])
+    computer.attr_code_interpreter_arn)])
+for made in (nowhere, walls, room, computer, use_computer.node.default_child):
+    made.cfn_options.condition = wanted
+use_computer_if_any = iam.ManagedPolicy.from_managed_policy_arn(
+    stack, "UseComputerIfAny", Fn.condition_if(
+        wanted.logical_id, use_computer.managed_policy_arn, Aws.NO_VALUE).to_string())
 take_work = iam.ManagedPolicy(stack, "TakeWork", statements=[may(
     ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], queue.queue_arn)])
 work, work_version = started(
     "Work", "nora", "work-door", "--port", "8080", seconds=LONGEST,
-    rights=(write, sign_in_admin, start_work, take_work, model, use_computer),
+    rights=(write, sign_in_admin, start_work, take_work, model, use_computer_if_any),
     # Her 503 uses the message up all the same. Kept, it would hold back its room's next messages
     # for half an hour.
     environment={"PORTAL": portal, "AWS_LWA_PASS_THROUGH_PATH": "/work",
-                 "COMPUTER": computer.ref})
+                 "COMPUTER": Fn.condition_if(
+                     wanted.logical_id, computer.attr_code_interpreter_arn, Aws.NO_VALUE).to_string()})
 # To publish it is to start her, and she refuses to start while her sign-in service does not answer.
 work_version.node.add_dependency(sign_in, api, task_doors)
 Validations.of(work).acknowledge(Acknowledgment(

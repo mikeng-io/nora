@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -71,6 +72,7 @@ def test_the_first_up_makes_everything_in_order_and_says_what_is_left(desk, make
     [image] = desk.tools.pushed()
     assert _values(desk) == {
         "DatabaseAddress": ADDRESS, "ImageUri": image, "FilesVersion": f"{1:032d}", "Mode": "live",
+        "ComputerZone": "",
         "NoraFiles": f"arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:nora-files-madeup"}
     held = json.loads(desk.aws.secrets["nora-files"]["versions"][0])
     assert held["config.toml"] == FILES["config.toml"].removeprefix("# mine\n\n")
@@ -97,6 +99,16 @@ def test_a_second_up_changes_nothing_and_asks_for_no_address(desk, make, capsys)
     assert desk.aws.changes == []
     assert len(desk.tools.calls("docker")) == built
     assert "Stack: unchanged." in capsys.readouterr().out
+
+
+def test_her_computer_is_made_where_the_files_switch_it_on_and_goes_when_they_do_not(desk, make):
+    config = desk.folder / "config.toml"
+    for enabled, zone in (("true", "apse1-az1"), ("false", "")):
+        config.write_text(f"{FILES['config.toml']}[computer]\nenabled = {enabled}\n")
+        make("up")
+        assert _values(desk)["ComputerZone"] == zone
+    asked = json.loads(desk.template)["Parameters"]["ComputerZone"]["AllowedPattern"]
+    assert all(re.fullmatch(asked, zone) for zone in ("", *deploy.COMPUTER_ZONES.values()))
 
 
 def test_the_template_passes_through_a_bucket_of_its_own_and_holds_no_secret(desk, make):
@@ -247,6 +259,8 @@ def test_a_handover_from_other_files_is_no_failure_and_is_not_called_finished(de
     ({"policy.toml": "made-up-token = = 1"}, "policy.toml is not valid TOML"),
     ({"secret.toml": "[credentials]\n"}, "no MEDIA_ENCRYPTION_KEY"),
     ({"config.toml": FILES["config.toml"].replace(REGION, "us-east-1")}, "must be ap-southeast-1"),
+    ({"config.toml": "[computer]\nenabled = true\n", "REGION": "ap-east-1"},
+     "AWS has none in ap-east-1"),
     ({"policy.toml": f'a = "{"x" * 65_536}"'}, "64 KB"),
     ({"DATABASE_ADDRESS": "postgresql://owner:made-up-password@db.test"}, "a whole address"),
     ({"DATABASE_ADDRESS": ""}, "DATABASE_ADDRESS"),

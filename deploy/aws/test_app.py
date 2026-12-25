@@ -16,6 +16,8 @@ from aws_cdk import aws_cloudfront as cloudfront
 BUCKET = {"Ref": "FILES"}
 BUCKET_ARN = {"Fn::GetAtt": ["FILES", "Arn"]}
 IN_THE_BUCKET = {"Fn::Join": ["", [BUCKET_ARN, "/*"]]}
+#: Not its `Ref`, which AWS documents as this and which is the ID.
+COMPUTER_ARN = {"Fn::GetAtt": ["Computer", "CodeInterpreterArn"]}
 ORY = Path(__file__).resolve().parents[1] / "ory"
 #: The host in the web app's address, which is CloudFront's.
 HOST = {"Fn::GetAtt": ["WebApp", "DomainName"]}
@@ -55,7 +57,11 @@ def _references(made: object) -> Iterator[str]:
 
 
 def _named(template: dict, reference: dict) -> str:
-    """What a `Ref` or `Fn::GetAtt` names, without the end CDK adds."""
+    """What a `Ref` or `Fn::GetAtt` names, without the end CDK adds, and on what condition."""
+    if "Fn::If" in reference:
+        condition, there, otherwise = reference["Fn::If"]
+        assert otherwise == {"Ref": "AWS::NoValue"}
+        return f"{_named(template, there)} if {condition}"
     [name] = [reference["Ref"]] if "Ref" in reference else reference["Fn::GetAtt"][:1]
     assert name in template["Resources"] or name in template["Parameters"]
     return name if name in template["Parameters"] else name[:-8]
@@ -147,7 +153,7 @@ def test_the_outputs_are_the_config_and_each_policy(template):
 
 def test_the_database_address_is_not_shown(template):
     assert set(template["Parameters"]) == {
-        "DatabaseAddress", "ImageUri", "NoraFiles", "FilesVersion", "Mode"}
+        "DatabaseAddress", "ImageUri", "NoraFiles", "FilesVersion", "Mode", "ComputerZone"}
     address = template["Parameters"]["DatabaseAddress"]
     assert (address["Type"], address["NoEcho"]) == ("String", True)
     assert "Default" not in address and "ROLE:PASSWORD@HOST" in address["ConstraintDescription"]
@@ -372,7 +378,7 @@ def test_the_task_is_the_smallest_there_is(template):
 def test_only_a_test_runs_the_task_on_spare_capacity(template):
     """In live the service and its cluster say what they said before there was another mode."""
     assert template["Parameters"]["Mode"]["Default"] == "live"
-    assert template["Conditions"] == {"Test": {"Fn::Equals": [{"Ref": "Mode"}, "test"]}}
+    assert template["Conditions"]["Test"] == {"Fn::Equals": [{"Ref": "Mode"}, "test"]}
 
     def said(kind: str, test: bool) -> dict:
         chosen = {name: value["Fn::If"][1 if test else 2]
@@ -386,7 +392,7 @@ def test_only_a_test_runs_the_task_on_spare_capacity(template):
         {"CapacityProvider": "FARGATE_SPOT", "Weight": 1}]
     assert said("AWS::ECS::Cluster", True) == {"CapacityProviders": ["FARGATE_SPOT"]}
     assert live == test
-    assert json.dumps(template).count('"Fn::If"') == 3  # nothing else differs
+    assert json.dumps(template).count('"Fn::If": ["Test"') == 3  # nothing else differs
 
 
 def _functions(template: dict) -> dict:
@@ -421,7 +427,8 @@ def _statements(template: dict, policy: str) -> list[dict]:
 
 @pytest.mark.parametrize(("name", "more"), [
     ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin", "StartWork", "ReadAddress"]),
-    ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model", "UseComputer"]),
+    ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model",
+              "UseComputer if HasComputer"]),
     ("Events", ["RecordMessage"])])
 def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
     role = template["Resources"][_functions(template)[name]["Role"]["Fn::GetAtt"][0]]["Properties"]
@@ -453,13 +460,31 @@ def test_the_computer_has_no_role_and_reaches_no_network(template):
         "Room", "Walls"}
 
 
+def test_nothing_of_the_computer_is_made_until_a_zone_is_given_for_it(template):
+    """Not every Region has the service, and a stack without a computer must work there too."""
+    assert template["Parameters"]["ComputerZone"]["Default"] == ""
+    assert template["Conditions"]["HasComputer"] == {
+        "Fn::Not": [{"Fn::Equals": [{"Ref": "ComputerZone"}, ""]}]}
+    made = {name for name, each in template["Resources"].items() if "Condition" in each}
+    assert {re.sub("[0-9A-F]{8}$", "", name) for name in made} == {
+        "Nowhere", "Walls", "Room", "Computer", "UseComputer"}
+    assert {template["Resources"][name]["Condition"] for name in made} == {"HasComputer"}
+    room = template["Resources"]["Room"]["Properties"]
+    assert room["AvailabilityZoneId"] == {"Ref": "ComputerZone"} and "AvailabilityZone" not in room
+    # What is always there names them only where they are there.
+    for name in set(template["Resources"]) - made:
+        always = json.loads(json.dumps(template["Resources"][name]), object_hook=lambda part: (
+            {} if part.get("Fn::If", [""])[0] == "HasComputer" else part))
+        assert not made & set(_references(always))
+
+
 def test_her_work_alone_may_use_the_computer_and_only_this_one(template):
     told = {name: each["Environment"]["Variables"].get("COMPUTER")
             for name, each in _functions(template).items()}
-    assert told == {"Work": {"Ref": "Computer"}, "PublicDoor": None, "Events": None,
-                    "Migrate": None}
+    there = {"Fn::If": ["HasComputer", COMPUTER_ARN, {"Ref": "AWS::NoValue"}]}
+    assert told == {"Work": there, "PublicDoor": None, "Events": None, "Migrate": None}
     assert _statements(template, "UseComputer") == [{
-        "Effect": "Allow", "Resource": {"Ref": "Computer"}, "Action": [
+        "Effect": "Allow", "Resource": COMPUTER_ARN, "Action": [
             "bedrock-agentcore:StartCodeInterpreterSession",
             "bedrock-agentcore:InvokeCodeInterpreter",
             "bedrock-agentcore:StopCodeInterpreterSession"]}]

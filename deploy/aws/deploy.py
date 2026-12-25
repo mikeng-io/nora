@@ -32,6 +32,17 @@ KEPT_IMAGES = json.dumps({"rules": [{
     "rulePriority": 1, "action": {"type": "expire"}, "selection": {
         "tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 5}}]})
 
+#: The first zone, by its ID, of each Region in which AWS runs Code Interpreter in a network of ours:
+#: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html. One that is here
+#: stays as it is: with another zone AWS would have to make a second computer under a name it has.
+COMPUTER_ZONES = {region: f"{zone}-az1" for region, zone in {
+    "us-east-1": "use1", "us-east-2": "use2", "us-west-1": "usw1", "us-west-2": "usw2",
+    "ca-central-1": "cac1", "sa-east-1": "sae1", "eu-central-1": "euc1", "eu-west-1": "euw1",
+    "eu-west-2": "euw2", "eu-west-3": "euw3", "eu-south-1": "eus1", "eu-south-2": "eus2",
+    "eu-north-1": "eun1", "ap-south-1": "aps1", "ap-south-2": "aps2", "ap-northeast-1": "apne1",
+    "ap-northeast-2": "apne2", "ap-southeast-1": "apse1", "ap-southeast-2": "apse2",
+    "ap-southeast-5": "apse5", "ap-southeast-7": "apse7"}.items()}
+
 
 class Stopped(Exception):
     """Why it goes no further, in words for whoever typed the command."""
@@ -255,6 +266,7 @@ class Installation:
                 raise Stopped(f"The name {name} is taken by another stack, {made_for(tags)}, "
                               f"for {what}. Say another STACK.")
         files = self.files()
+        zone = self.computer_zone(files)
         status = stack["StackStatus"] if stack else ""
         made_as = mode_of(stack) if stack else ""
         if status.endswith("IN_PROGRESS") or status.startswith("DELETE"):
@@ -299,7 +311,7 @@ class Installation:
             self.delete(stack)
         self.deploy(template, first, tags, {
             "DatabaseAddress": self.address, "ImageUri": image, "NoraFiles": arn,
-            "FilesVersion": version, "Mode": mode})
+            "FilesVersion": version, "Mode": mode, "ComputerZone": zone})
         self.start_sign_in_anew()
         outputs = outputs_of(self.stack() or {})
         sign_in = tomllib.loads(outputs["SignInToml"])["identity"]["managed"]
@@ -366,6 +378,16 @@ class Installation:
                 f"MEDIA_ENCRYPTION_KEY is not the one in the secret {self.secret}. Nobody could "
                 "read her files on AWS any more. Put the old one back into secret.toml.")
         return held
+
+    def computer_zone(self, files: str) -> str:
+        """Where her computer is made, or nothing when config.toml does not switch it on."""
+        config = tomllib.loads(json.loads(files)["config.toml"])
+        if not config.get("computer", {}).get("enabled"):
+            return ""
+        if self.region not in COMPUTER_ZONES:
+            raise Stopped(f"config.toml switches her computer on, and AWS has none in {self.region}. "
+                          "Set `enabled = false` in [computer], or say another REGION.")
+        return COMPUTER_ZONES[self.region]
 
     def folder(self) -> Path:
         if not self.given.get("FILES"):

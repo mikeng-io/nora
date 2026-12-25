@@ -33,7 +33,8 @@ template they use. Its stack makes:
 - **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
   (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a
   reflection. Once an hour a schedule has it look for work whose message was lost.
-- **[her computer](#her-computer)**, on which she runs commands and works with files, for minutes at a time.
+- **[her computer](#her-computer)**, on which she runs commands and works with files, for minutes at a time. It is made
+  only when you switch it on.
 - **an address for Telegram** as a fourth function, which
   [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message. It
   records the message and starts her work, and loads nothing else of Nora.
@@ -351,8 +352,11 @@ after 30 minutes, and work under the same key waits until then.
 
 With `enabled = true` in `[computer]` she can run commands and Python and work with files, on a machine of
 [AgentCore Code Interpreter](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-interpreter-tool.html).
-Which one is filled in for you; leave `[computer.scoped]` and `[computer.browse]` out. It has 2 processors and
-8 GB, and Python with the usual libraries for numbers and tables.
+`make aws-up` makes it then, and takes it away when you switch it off again. Which one it is is filled in for
+you; leave `[computer.scoped]` and `[computer.browse]` out. It has 2 processors and 8 GB, and Python with the
+usual libraries for numbers and tables. AWS does not have it in
+[every Region](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html): in one without
+it `make aws-up` says so before it changes anything, and all else of her works there.
 
 **It is lent for one piece of work.** The first command opens a machine for the group, or for the person she
 talks to in private. When she has answered it is ended, with all its files and whatever still runs. If her run
@@ -381,8 +385,10 @@ AWS's own meter, which it prints last, can be an hour late. This runs on yours t
 hers has to pass, for a few cents, and one that tries to reach something from it:
 
 ```bash
-NORA_TEST_CODE_INTERPRETER="$(aws cloudformation describe-stack-resource --stack-name Nora \
-    --logical-resource-id Computer --query StackResourceDetail.PhysicalResourceId --output text)" \
+ID="$(aws cloudformation describe-stack-resource --stack-name Nora --logical-resource-id Computer \
+    --query StackResourceDetail.PhysicalResourceId --output text)"
+NORA_TEST_CODE_INTERPRETER="$(aws bedrock-agentcore-control get-code-interpreter \
+    --code-interpreter-id "$ID" --query codeInterpreterArn --output text)" \
   uv run pytest tests/contract/test_sandbox_runtime_contract.py -k "on_aws or on-aws"   # in the root
 ```
 

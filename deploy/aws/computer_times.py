@@ -100,9 +100,8 @@ def main() -> None:
     fresh, back, out = (float(price) for price in given.prices.split(","))
     for trace, held in by_trace(spans).items():
         print(trace, json.dumps(summary(held, (fresh, back, out)), indent=2))
-    computer = made["Computer"].rpartition("/")[2]
     print("AWS's meter for all of them, in cents:",
-          metered_cents(session.client("cloudwatch"), computer, since, until))
+          metered_cents(session.client("cloudwatch"), made["Computer"], since, until))
 
 
 if __name__ == "__main__":
