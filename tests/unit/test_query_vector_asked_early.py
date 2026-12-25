@@ -200,5 +200,5 @@ async def test_a_vector_that_is_there_does_not_take_the_time_kept_for_the_walk()
 async def test_no_question_asks_for_nothing(query):
     embedder = _Embedder()
     await _service(_Graph(embedder), embedder).retrieve(
-        ROOM, RetrievalAnchors(query=query), BOUNDS)
+        ROOM, RetrievalAnchors(query=query), BOUNDS, claim_subjects=("someone",))
     assert embedder.calls == []
