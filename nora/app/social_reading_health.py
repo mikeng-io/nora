@@ -11,12 +11,13 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from nora.domain.ports import SocialSource
-from nora.domain.social_stream import Account, Failed, FailureKind, Probe
+from nora.domain.social_stream import Failed, FailureKind, Probe
 
 #: How often she reads her own account. In between the last answer stands.
 OWN_READ_EVERY = timedelta(hours=1)
-#: What stops every read of the login, whoever was asked about.
-_STOPS = frozenset({FailureKind.HALT, FailureKind.BACK_OFF})
+#: How long it stands where the next read has to wait: for room under the hourly limit, or for a
+#: pause to end.
+ANSWER_STANDS = 2 * OWN_READ_EVERY
 
 #: The poller's own way to call: counted against its hourly limit, and never two at once.
 Call = Callable[[Any, int, Callable[[], Awaitable[Any]]], Awaitable[tuple[Any, int]]]
@@ -25,46 +26,41 @@ Call = Callable[[Any, int, Callable[[], Awaitable[Any]]], Awaitable[tuple[Any, i
 class SocialReadingHealth:
     def __init__(
         self, *, source: SocialSource, call: Call, afford: Callable[[int], bool],
-        say: Callable[[str], Awaitable[None]],
+        clean: Callable[[], Awaitable[None]], say: Callable[[str], Awaitable[None]],
     ) -> None:
         self._source = source
         self._call = call
         self._afford = afford
+        self._clean = clean
         self._say = say
-        # None: not asked yet, or the login could not read since.
         self._asked_at: datetime | None = None
         self._found: str | None = None
+        # One bad answer is not an outage: it is said when the next one is bad too.
         self._doubted = False
 
-    async def stopped(self, *, paused: bool) -> None:
-        """The login reads nothing now: it waits by itself, or it is out."""
-        self._asked_at = None
-        await self._settle("degraded" if paused else "unavailable")
-
-    async def look(self, now: datetime) -> Failed | None:
-        """Record how reading stands, asking for her own account when that is due. Answers a
-        failure that stops the login, for the poller to act on."""
-        own = await self._source.own_account()
-        if own is None:
+    async def stand(self, now: datetime, *, out: bool) -> None:
+        """Say how reading stands, without a call to the network. `out`: the poller's own word
+        that its login may not read."""
+        if out or await self._source.own_account() is None:
             self._asked_at = None
             await self._settle("unavailable")
-            return None
-        if self._doubted or self._asked_at is None or now - self._asked_at >= OWN_READ_EVERY:
-            if not self._afford(self._source.probe_cost + 2):
-                return None
-            self._asked_at = now
-            answer = await self._ask(own)
-            if isinstance(answer, Failed):
-                return answer
-            await self._settle(answer)
-        elif self._found is not None:
-            await self._settle(self._found)
-        return None
+        elif self._asked_at is None:
+            self._found = None
+        elif self._found is not None and not self._doubted \
+                and now - self._asked_at < ANSWER_STANDS:
+            await self._say(self._found)
 
-    async def _ask(self, own: Account) -> str | Failed:
-        """Each way she reads, once, because one of them can break alone."""
-        source = self._source
-        answers = []
+    async def ask(self, now: datetime) -> Failed | None:
+        """Read her own account in each way she reads others', when that is due. Answers a
+        failure that stops the login, for the poller to act on."""
+        due = self._asked_at is None or now - self._asked_at >= OWN_READ_EVERY
+        if not (due or self._doubted) or not self._afford(self._source.probe_cost + 2):
+            return None
+        own = await self._source.own_account()
+        if own is None:
+            return None
+        self._asked_at = now
+        source, good = self._source, []
         for stage, cost, read in (
             ("probe", source.probe_cost, lambda: source.probe(account=own)),
             ("story", 1, lambda: source.story(account=own)),
@@ -72,14 +68,24 @@ class SocialReadingHealth:
         ):
             answer, _ = await self._call(stage, cost, read)
             if isinstance(answer, Probe) and answer.rate_limited:
-                return Failed(FailureKind.BACK_OFF, "rate_limited")
-            if isinstance(answer, Failed) and answer.kind in _STOPS:
+                answer = Failed(FailureKind.BACK_OFF, "rate_limited")
+            if isinstance(answer, Failed) and answer.kind in (
+                FailureKind.HALT, FailureKind.BACK_OFF,
+            ):
+                await self._settle(
+                    "degraded" if answer.kind is FailureKind.BACK_OFF else "unavailable")
                 return answer
-            answers.append(not isinstance(answer, Failed))
-        return "up" if all(answers) else "degraded" if any(answers) else "unavailable"
+            if isinstance(answer, Probe):
+                # As a member's does, it ends the doubling: a read that is turned away hourly must
+                # not lengthen the pause that everybody waits for.
+                await self._clean()
+            # Without its counts a profile never tells her of a new post.
+            good.append(answer.counts_available if isinstance(answer, Probe)
+                        else not isinstance(answer, Failed))
+        await self._settle("up" if all(good) else "degraded" if any(good) else "unavailable")
+        return None
 
     async def _settle(self, found: str) -> None:
-        """One bad answer is not an outage: it is said when the next one is bad too."""
         if found != "up" and found != self._found and not self._doubted:
             self._doubted = True
             return

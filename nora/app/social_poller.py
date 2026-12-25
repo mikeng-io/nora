@@ -61,9 +61,8 @@ _HALTS_TO_LOCK = 2
 #: A failed probe whose answer will not change on its own (no such account,
 #: no mechanism, an id that is not an id) waits for the ceiling, not the floor.
 _LASTING = frozenset({FailureKind.NOT_FOUND, FailureKind.UNSUPPORTED})
-#: The bridge's 400 for a request it will not send. The adapter shape-checks
-#: the igid and the username before they leave, so on a back-fill page it is
-#: the cursor.
+#: The bridge's 400 for a request it will not send. The adapter shape-checks the igid and
+#: the username before they leave, so on a back-fill page it is the cursor.
 _REFUSED_REQUEST = "invalid_id"
 
 #: The members to poll on the source's network, or None when they could not be
@@ -139,7 +138,7 @@ class SocialPoller:
         # Latest answered access flags; an absent probe remains unknown.
         self._probes: dict[str, Probe] = {}
         self._reading = SocialReadingHealth(
-            source=source, call=self._call, afford=self._afford,
+            source=source, call=self._call, afford=self._afford, clean=self._clean_probe,
             say=lambda state: self._transition(STATUS_SCOPE, state, event="poll"))
 
     async def run(self) -> None:
@@ -166,11 +165,8 @@ class SocialPoller:
         if not self._seeded:
             await self._restore(now)
             self._seeded = True
+        await self._reading.stand(now, out=bool(self._halted or self._locked_at_ms is not None))
         if not await self._login_ready(now):
-            await self._reading.stopped(paused=self._halted is False)
-            return
-        if stop := await self._stops(await self._reading.look(now)):
-            self._skip(stop)
             return
         roster = await self._roster()
         if roster is None:
@@ -196,6 +192,10 @@ class SocialPoller:
             if stop is not None:
                 self._skip(stop)
                 return
+        # After the members who are due, so that a pause her own account earns never costs them.
+        if stop := await self._stops(await self._reading.ask(now)):
+            self._skip(stop)
+            return
         if await self._adaptive(roster, now) is not None:
             return
         if await self._backfill(roster) is not None:

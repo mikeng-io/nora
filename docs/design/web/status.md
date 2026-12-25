@@ -143,11 +143,14 @@ She reads the accounts of members who allowed it, and when that fails she learns
 post. Told from those reads, the page would move with who posts and who is followed. So about once an
 hour she reads her own account in each way she reads theirs, and only that is recorded.
 
-- **It is slow** when one way of reading fails and another works, or while Instagram asked her to
-  pause; and down when none works or her login is out.
+- **It is slow** when one way of reading fails and another works, or Instagram turns that read away;
+  and down when none works or her login is out.
 - **One bad answer is not an outage.** It is said when the next one, minutes later, is bad too.
-- **After a start nothing is said to work before she has read.**
-- Her own reads count against the same hourly limit as every other.
+- **A pause that a member's read brought is not said**, for it could tell that they posted. The last
+  answer stands for up to two hours; after that nobody can say.
+- **A start proves nothing.** She says that reading works only once she has read; what was said before
+  the start stands until its last sign of life is too old.
+- **Members come first.** Her own reads follow those that are due, and count against the same limit.
 
 ## How she is
 
