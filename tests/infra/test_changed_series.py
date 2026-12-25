@@ -396,3 +396,53 @@ async def test_new_words_for_a_series_that_was_changed_need_no_reason_for_its_ti
         world.now += _HOUR / 4
         await _admitted(world.revise(citations=[]))
     assert (await world.held())["date_moves"] == 0
+
+
+_COUNT = {"count": 10}
+_FROM_TOMORROW = {"at": day(3, 22).isoformat(), "recurrence": {"count": 5}}
+
+
+@pytest.mark.parametrize(("rule", "changes", "told", "sent"), [
+    (_COUNT, [(3, {}), (5, {})],
+     "next on Saturday 2026-11-07 at 21:00 (Asia/Hong_Kong), then daily 5 more times in all.", 5),
+    (_COUNT, [(3, {}), (5, {"recurrence": {"interval": 2}})],
+     "next on Saturday 2026-11-07 at 21:00 (Asia/Hong_Kong), then daily, every 2, 5 more times in "
+     "all.", 5),
+    ({"count": 5}, [(2, _FROM_TOMORROW)],
+     "next on Wednesday 2026-11-04 at 22:00 (Asia/Hong_Kong), then daily 3 more times in all.", 3),
+    # Told three, she says that five more were meant.
+    ({"count": 5}, [(2, _FROM_TOMORROW), (2, _FROM_TOMORROW)],
+     "next on Wednesday 2026-11-04 at 22:00 (Asia/Hong_Kong), then daily 5 more times in all.", 5),
+    ({"count": 4}, [(3, {})], "next on Thursday 2026-11-05 at 21:00 (Asia/Hong_Kong), for the "
+     "last time.", 1),
+], ids=["words-twice", "then-the-step", "same-number", "number-meant-as-more", "last-one"])
+async def test_what_a_change_is_told_to_send_is_what_is_sent(series, rule, changes, told, sent):
+    world = await series(**rule)
+    number = 0
+    for after, change in changes:
+        await world.through(number + 1, after)
+        number, world.now = after, day(after, 23)
+        note = await _admitted(world.revise(change))
+    assert note.endswith(told)
+    said = len(world.said)
+    await world.through(number + 1, number + 20)
+    assert len(world.said) - said == sent
+
+
+@pytest.mark.parametrize(("rule", "told", "sent"), [
+    ({"until": day(2, 23).isoformat()}, "It is due now, for the last time.", 1),
+    ({"count": 4}, "It is due now, and next on Wednesday 2026-11-04 at 21:00 (Asia/Hong_Kong), "
+     "then daily 3 more times in all.", 3),
+], ids=["last-day", "days-to-come"])
+async def test_a_change_before_todays_send_has_gone_out_is_told_that_it_is_due_now(
+    series, rule, told, sent,
+):
+    world = await series(**rule)
+    await world.look(day(1))
+    await world.published(day(2) + _HOUR / 6)  # due at nine and not sent yet
+    assert (await _admitted(world.revise())).endswith(told)
+    said = len(world.said)
+    await world.look(day(2, 22))
+    assert len(world.said) == said + 1
+    await world.through(3, 9)
+    assert len(world.said) == said + sent

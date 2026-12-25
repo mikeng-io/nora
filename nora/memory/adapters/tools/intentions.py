@@ -492,35 +492,36 @@ async def submit_operations(
     return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
 
 
-def _admitted_note(entry: Proposal, now: datetime, goes_on: object = None) -> str:
-    """What an admitted intention will do, so that a wrong day shows before she tells anybody."""
+def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:
+    """What an admitted intention will do by the trigger `stored`, to show a wrong time at once."""
     note, data = _ENTRY_NOTES["admitted"], fields(entry)
     if not isinstance(data, CreateIntention):
         return note
     if data.delivery_mode == "when_it_comes_up":
         return f"{note} It waits until the subject comes up: nothing is sent at a set time."
-    if (trigger := decode_time_trigger(data.trigger)) is None:
+    if (trigger := decode_time_trigger(stored)) is None:
         return note
-    zone = ZoneInfo(trigger.zone)
+    zone, rule, due = ZoneInfo(trigger.zone), trigger.recurrence, trigger.elapsed(now)
 
     def day(at: datetime) -> str:
         return f"{at.astimezone(zone):%A %Y-%m-%d at %H:%M} ({trigger.zone})"
 
-    past, _ = trigger.occurrences_around(now)
-    ahead = decode_time_trigger(goes_on) or trigger
-    _, future = ahead.occurrences_around(now)
-    if (rule := trigger.recurrence) is None:
-        return (f"{note} It comes due once, on {day(future)}, and does not repeat." if future
-                else f"{note} It is due now.")
-    if future is None:
-        return f"{note} No time of it is still to come."
-    if trigger.occurrence(1) is None:
-        return f"{note} It comes due once before its end, on {day(future)}."
-    end = f"until {day(rule.until)}" if rule.until else f"{rule.count} times in all"
+    owed = f"It is due now{f', {due} times' if due > 1 else ''}"
+    if (future := trigger.occurrence(due)) is None:
+        return f"{note} {owed}{', for the last time' if rule else ''}."
+    if rule is None:
+        return f"{note} It comes due once, on {day(future)}, and does not repeat."
+    again = isinstance(entry, Revise)
+    start = f"{owed}, and next" if due else f"It comes due {'next' if again else 'first'}"
+    if trigger.occurrence(due + 1) is None:
+        return (f"{note} {start} on {day(future)}, for the last time." if due or again
+                else f"{note} It comes due once before its end, on {day(future)}.")
+    end = (f"until {day(rule.until)}" if rule.until
+           else f"{rule.count} {'more ' if again else ''}times in all")
     step = f"{rule.every.value}, every {rule.interval}," if rule.interval > 1 else rule.every.value
-    if ahead.recurrence and (on := ahead.recurrence.day):
+    if on := rule.day:
         step += f" on day {on}{' or the last of a shorter month' if on > 28 else ''},"
-    return f"{note} It comes due {'next' if past else 'first'} on {day(future)}, then {step} {end}."
+    return f"{note} {start} on {day(future)}, then {step} {end}."
 
 
 def _bare_day(raw: object) -> str | None:

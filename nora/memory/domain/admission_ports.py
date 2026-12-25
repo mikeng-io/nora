@@ -28,7 +28,7 @@ class Stored:
     id: str
     base: str | None = None
     other_deliveries: tuple[str, ...] = ()
-    #: What a revised series goes on with, where that is not what its writer gave.
+    #: The trigger an intention now runs by, which may not be the one its writer gave.
     trigger: object = field(default=None, compare=False)
 
 

@@ -16,7 +16,7 @@ from nora.memory.adapters.tools.intentions import (
     _repair,
     resolve_operation_handles,
 )
-from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission import Refusal, fields
 from nora.memory.domain.admission_proposals import CreateIntention, Revise
 from nora.memory.domain.time_trigger import missed_field
 from nora.obs.metrics import Metrics
@@ -178,20 +178,24 @@ def test_a_time_trigger_that_would_come_late_or_never_names_its_leaf(at, recurre
 
 def test_an_admitted_intention_says_the_next_day_it_comes_due_or_that_it_has_none() -> None:
     once = _opened(_reminder())
-    assert "once, on Friday 2026-10-02 at 15:00 (Asia/Hong_Kong)" in _admitted_note(once, _NOW)
-    assert "It is due now" in _admitted_note(once, _NOW + timedelta(days=9))
+    stored = fields(once).trigger
+    assert "once, on Friday 2026-10-02 at 15:00 (Asia/Hong_Kong)" in _admitted_note(
+        once, _NOW, stored)
+    assert _admitted_note(once, _NOW + timedelta(days=9), stored).endswith("It is due now.")
     weekly = _opened(_reminder(trigger={
         **_AT, "recurrence": {"every": "weekly", "until": "2026-12-31"}}))
-    ahead, running, over = (_admitted_note(weekly, _NOW + timedelta(days=days))
-                            for days in (0, 9, 99))
+    ahead, due, late, last = (
+        _admitted_note(weekly, _NOW + timedelta(days=days), fields(weekly).trigger)
+        for days in (0, 2, 80, 99))
     assert "first on Friday 2026-10-02 at 15:00 (Asia/Hong_Kong)" in ahead
     assert "weekly until Thursday 2026-12-31" in ahead
-    assert "next on Friday 2026-10-16 at 15:00" in running
-    assert "still to come" in over
+    assert "due now, and next on Friday 2026-10-09 at 15:00" in due
+    assert "due now, 12 times, and next on Friday 2026-12-25" in late and "last time" in late
+    assert last.endswith("It is due now, 13 times, for the last time.")
     waiting = _opened(_reminder(
         drop=("trigger",), delivery="when_it_comes_up", deadline="2026-12-31",
         condition={"form": "untyped", "value": "The venue answered."}))
-    assert "nothing is sent at a set time" in _admitted_note(waiting, _NOW)
+    assert "nothing is sent at a set time" in _admitted_note(waiting, _NOW, None)
 
 
 async def _answer(operations: object) -> dict:

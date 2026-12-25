@@ -344,7 +344,6 @@ class SqlAdmissionStore:
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
         support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
         grade_target: RowData | None = None
-        goes_on: Mapping[str, object] | None = None
 
         async def before_write(conn: AsyncConnection) -> None:
             nonlocal grade_target
@@ -372,7 +371,6 @@ class SqlAdmissionStore:
                 )
 
         async def after_write(conn: AsyncConnection) -> None:
-            nonlocal goes_on
             if decision.deliveries:
                 await _additional_deliveries(conn, decision.deliveries, write_context)
             for type_ in carried if base is not None else ():
@@ -382,10 +380,9 @@ class SqlAdmissionStore:
                     await _computed_about(conn, part.row, write_context)
             if scheduled:
                 await lock_deliveries(conn, context.unit)
-                if base is not None and repeats(base.trigger):
-                    goes_on = await carry_on(conn, row, base.trigger, now)
-                    if goes_on is None:
-                        raise AdmissionWriteRefusedError(Refusal("series_over", "trigger"))
+                if (base is not None and repeats(base.trigger)
+                        and await carry_on(conn, row, base.trigger, now) is None):
+                    raise AdmissionWriteRefusedError(Refusal("series_over", "trigger"))
                 await check_deliveries(conn, context.unit, (stored.id, *stored.other_deliveries))
             nudge_first_due(conn, row)
             if is_lesson:
@@ -429,7 +426,7 @@ class SqlAdmissionStore:
             raise AdmissionUnavailableError(commit_uncertain=exc.commit_uncertain) from exc
         except DeliveryReadError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
-        return goes_on
+        return row.get("trigger")
 
 
 async def _weakened(

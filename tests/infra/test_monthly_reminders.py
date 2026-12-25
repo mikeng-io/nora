@@ -123,8 +123,9 @@ async def test_a_series_that_ends_before_its_second_time_is_told_to_come_due_onc
     series, until, once,
 ):
     world = await _opened(series, date(2027, 4, 15))
-    note = await _admitted(_changed(world, date(2027, 4, 1), every="yearly",
-                                    until=f"{until}T00:00:00+00:00"))
+    trigger = {**(await world.held())["trigger"], "recurrence": {
+        "every": "yearly", "until": f"{until}T00:00:00+00:00"}}
+    note = await _admitted(world.write(trigger, content="Renew the lease"))
     assert ("once before its end, on Thursday 2027-04-15" in note) is once
     assert ("then yearly on day 15" in note) is not once
 
