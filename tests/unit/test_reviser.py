@@ -11,8 +11,10 @@ from nora.memory.app.reviser import (
     BATCH,
     INSTRUCTION,
     ClaimToRevise,
+    RevisionReport,
     batches,
     render_revision,
+    revise_batch,
     revise_claims,
 )
 from nora.memory.domain.claim_parts import ClaimParts
@@ -128,7 +130,9 @@ async def test_a_claim_whose_second_call_fails_stays_due():
     claims = _Claims(_claim(1), _claim(2))
     wrong = _said({"n": 1, "title": "Dinner", "summary": "No table yet."},
                   {"n": 2, "title": "Dinner", "summary": "No table yet."})
-    report, _ = await _run(claims, _Model(wrong, TimeoutError()), language="zh-Hant")
+    report, model = RevisionReport(applied=True), _Model(wrong, TimeoutError())
+    assert not await revise_batch(
+        claims, model, lambda _: None, claims.claims, report, language="zh-Hant")
     assert (claims.stored, report.calls, report.failed_calls) == ({}, 3, 2)
 
 
