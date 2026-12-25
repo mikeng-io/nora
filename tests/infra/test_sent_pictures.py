@@ -14,6 +14,7 @@ import sqlalchemy as sa
 
 from nora.app.api import build_public_door
 from nora.domain.authentication import PersonSession
+from nora.infra.sql.cognitive_graph_schema import EDGE
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.media import media_blob_route
@@ -26,7 +27,7 @@ from nora.obs.metrics import Metrics
 from nora.testing.blobs import FakeBlobStore
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.infra.gallery_world import still
-from tests.infra.test_graph_holdings import NOW, TOKENS, ago, edge, forget, intention
+from tests.infra.test_graph_holdings import NOW, TOKENS, ago, claim, edge, forget, intention
 from tests.infra.test_graph_holdings import scenario as scenario
 from tests.infra.test_graph_holdings_items import media, message, touch
 from tests.infra.test_graph_holdings_told import talk
@@ -39,9 +40,9 @@ WALK = "intention:walk"
 class World:
     """The threads world, where only B views the other room, with bytes behind its pictures."""
 
-    def __init__(self, scenario: Any) -> None:
+    def __init__(self, scenario: Any, limit: float = 60) -> None:
         self.scenario, self.graph, self.blobs = scenario, _Graph(scenario), FakeBlobStore()
-        self.fails, self.waits = False, 0.0
+        self.fails, self.waits, self.limit = False, 0.0, limit
         self.reads: Any = None
         self.http: Any = None
 
@@ -80,7 +81,8 @@ class World:
                 expires_at=NOW + timedelta(days=1), methods=("code",)))
         shared: dict[str, Any] = {
             "graph": self.graph.engine, "bindings": _Bindings(), "viewer_access": self.graph.ask,
-            "screen": _screen(), "room_label": _label, "read_timeout": 60, "pictures": pictures}
+            "screen": _screen(), "room_label": _label, "read_timeout": self.limit,
+            "pictures": pictures}
         self.http = await client(build_public_door(
             routes=(threads_route(**shared), holdings_route(**shared)),
             blobs=(media_blob_route(reads),), metrics=Metrics(), bindings=self.graph.bindings,
@@ -88,11 +90,12 @@ class World:
         return self
 
     async def sent(self, name: str, *, room: str = ROOM, minutes: int = 9, words: str = "",
-                   kind: str = "image/jpeg", copied: bool = True, raw: str = "{}") -> str:
+                   kind: str = "image/jpeg", copied: bool = True, raw: str = "{}",
+                   label: str = "") -> str:
         """A message with one picture and the picture's row, as ingest records both."""
         data = still(colour=(minutes * 9 % 256, len(self.blobs.blobs) * 40 % 256, 200))
         sha = await self.blobs.put(data=data)
-        label = "video" if kind.startswith("video") else "image"
+        label = label or ("video" if kind.startswith("video") else "image")
         key = f"item:{name:0<64}".replace("-", "0")
         native = await message(
             self.scenario, key, f"{words} [{label} {sha[:6]}]".strip(), room=room,
@@ -272,13 +275,15 @@ async def test_a_long_talk_hides_no_other_threads_newest_picture(world: World) -
     assert told[WALK] == pictures(await world.thread())[0]
 
 
+@pytest.mark.parametrize("fault", ["SELECT 1/0", "SELECT pg_sleep(60)"])
 async def test_a_picture_that_cannot_be_looked_up_costs_a_list_no_words(
-    world: World, monkeypatch: pytest.MonkeyPatch,
+    scenario: Any, aiohttp_client: Any, monkeypatch: pytest.MonkeyPatch, fault: str,
 ) -> None:
+    world = await World(scenario, limit=10).opened(aiohttp_client)
     await world.resting_on(await world.sent("d0"))
 
     async def broken(conn: Any, *_: Any) -> Any:
-        await conn.execute(sa.text("SELECT 1/0"))
+        await conn.execute(sa.text(fault))
 
     monkeypatch.setattr(query_engine_member, "newest_media", broken)
     body = await world.get(f"/v1/graph/threads?{urlencode({'unit': UNIT})}")
@@ -295,3 +300,28 @@ async def test_words_do_not_wait_for_a_slow_gallery(
     thread = await asyncio.wait_for(world.thread(), 20)
     assert thread["payload"]["rests_on"][0]["text"] == "look at her"
     assert thread["from"]["complete"] is False
+
+
+async def test_a_list_shows_no_picture_that_only_a_belief_cites(world: World) -> None:
+    """The thread's page shows the belief and not what it rests on; nor is a direct room's shown."""
+    await claim(world.scenario, "claim:fact", part="fact", identities=[A])
+    for key in (await world.sent("a0"), await world.sent("c0", room=DM_A, minutes=3)):
+        await edge(world.scenario, "claim:fact", key, "cites")
+    await world.resting_on("claim:fact")
+    assert (await world.listed())["picture"] is None
+
+
+async def test_stickers_take_no_pictures_place(world: World) -> None:
+    keys = [await world.sent("a0", minutes=30)]
+    keys += [await world.sent(f"b{n}", minutes=20 - n, label="sticker") for n in range(8)]
+    await world.resting_on(await talk(world.scenario, "aggregate:talk", *keys))
+    assert (await world.listed())["picture"] is not None
+
+
+async def test_a_line_that_was_forgotten_leads_to_no_picture(world: World) -> None:
+    await world.resting_on(await talk(world.scenario, "aggregate:talk", await world.sent("a0")))
+    assert (await world.listed())["picture"] is not None
+    async with world.scenario.engine.connect() as conn:
+        line = await conn.scalar(sa.select(EDGE.c.id).where(EDGE.c.src_id == "aggregate:talk"))
+    await forget(world.scenario, line)
+    assert (await world.listed())["picture"] is None

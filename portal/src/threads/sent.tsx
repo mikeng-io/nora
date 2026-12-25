@@ -1,10 +1,12 @@
 // What came with a message: a picture, a voice message, a file. Nora says what it is and, where she looked, what it shows.
+import { CatchBoundary } from "@tanstack/react-router";
 import { AudioLines, File, FileText, Film, Image, Mic, Play, Sticker, Vote, type LucideIcon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Schemas } from "../api/client";
 import { blobUrl } from "../api/pictures";
 import { t, type MessageKey } from "../i18n";
 import { lasts, ratioOf } from "../pictures/data";
+import { Broken } from "../shell/Lost";
 
 export type SentWith = Schemas["SentWith"];
 type Picture = Schemas["AttachedPicture"];
@@ -65,6 +67,6 @@ export function useLarge(shots: Shot[]): [open: (key: string, from: HTMLElement)
   const at = shots.findIndex((s) => s.key === key);
   return [
     (to, from) => { back.current = from; setKey(to); },
-    at >= 0 && <Suspense fallback={null}><Large shots={shots} start={at} back={back} close={() => setKey(null)} /></Suspense>,
+    at >= 0 && <CatchBoundary getResetKey={() => key!} errorComponent={Broken}><Suspense fallback={null}><Large shots={shots} start={at} back={back} close={() => setKey(null)} /></Suspense></CatchBoundary>,
   ];
 }

@@ -77,8 +77,8 @@ function Group({ group, talked, open }: { group: Seen[]; talked: boolean; open: 
 }
 
 function Piece({ seen: s, open, shots, large }: { seen: Seen; open: ((id: string) => void) | undefined; shots: Shot[]; large: (key: string, from: HTMLElement) => void }) {
-  // A picture stands for itself; where there are no words, what it shows stands as words, and the way to its row needs some.
-  const lines = (s.sent ?? []).filter((thing) => !thing.picture || (!s.text && (!!thing.description || !!open)));
+  // A picture stands for itself, or its sender would seem to have said what Nora sees in it. Only the way to its row needs some words.
+  const lines = (s.sent ?? []).filter((thing) => !thing.picture || (!s.text && !!open));
   const words = s.as === "said" ? s.text && <Linked text={s.text} plain={!!open} /> : <span className={s.gone ? "gone" : undefined}>{s.text}</span>;
   const things = !!lines.length && <Sent things={lines} />;
   const below = s.as === "told" && (s.below ?? (s.at && (s.guess ? age(s.at) : clock(s.at))));

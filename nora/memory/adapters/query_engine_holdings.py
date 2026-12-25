@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.media import HANDLE_CHARS
+from nora.domain.media import COVER_ROLE, HANDLE_CHARS
 from nora.domain.sent import words_and_sent
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.graph_revocations import graph_visible
@@ -164,7 +164,11 @@ async def newest_media(
     with some. None is admitted yet, and who may see one is not asked here."""
     m, p, e = MESSAGES.c, METADATA.tables["media_item"].c, EDGE.c
     media, sent = METADATA.tables["media_item"], m.id == p.message_id
-    here = (p.unit == unit, m.unit == unit, p.state == "live")
+    # Neither a sticker nor the cover of a link takes the place of a picture.
+    sticker = sa.func.strpos(sa.func.coalesce(m.body, ""),
+                             sa.literal("[sticker ") + sa.func.left(p.sha256, HANDLE_CHARS))
+    here = (p.unit == unit, m.unit == unit, p.state == "live", sticker == 0,
+            p.role.is_distinct_from(COVER_ROLE))
     asked = sa.union_all(
         sa.select(p.graph_id.label("asked"), p.graph_id.label("item")).where(
             p.unit == unit, p.graph_id.in_(graph_ids)),
@@ -173,7 +177,7 @@ async def newest_media(
         sa.select(e.src_id, p.graph_id).select_from(
             EDGE.join(MESSAGES, m.graph_id == e.dst_id).join(media, sent)).where(
             *here, e.unit == unit, e.type == "cites", e.state == "live",
-            e.src_id.in_(graph_ids)),
+            e.src_id.in_(graph_ids), ~sa.func.nora_graph_revoked(e.unit, e.id)),
     ).subquery("asked")
     place = sa.func.row_number().over(
         partition_by=asked.c.asked, order_by=(m.ts.desc(), p.graph_id)).label("place")

@@ -68,7 +68,9 @@ async def newest_pictures(
 ) -> dict[str, tuple[SentThing, ...]] | None:
     """By thread a few of the newest pictures the rows it cites came with, for a list that shows
     the first its viewer may see; None when they cannot be read now."""
-    rows = {thread: {row.graph_id for row in direct if shows(read, row, ("media_item",))}
+    # Only what a thread's page opens too: never what a belief it rests on cites.
+    rows = {thread: {row.graph_id for row in direct if row.source in _RAW_WORDS
+                     and shows(read, row, ("media_item",))}
             for thread, direct in cited.items()}
     asked = tuple(sorted(set().union(*rows.values())))
     if not asked:

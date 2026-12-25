@@ -44,13 +44,13 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-test("a picture stands beside the words of its message, and what it shows stands as words only where there are none", async () => {
+test("a picture stands beside the words of its message, and nothing that Nora sees in it stands as what somebody said", async () => {
   await show(() => <Evidence seen={[words("a", "come make something", three.slice(0, 1)), words("b", null, three.slice(1, 2))]} />);
   const [with_, without] = [...box.querySelectorAll(".piece")];
   expect(with_!.querySelector(".bub")!.textContent).toBe("come make something");
   expect(with_!.querySelector<HTMLImageElement>(".came-pic img")!.alt).toBe(three[0]!.description);
-  expect(without!.querySelector(".bub")!.textContent).toBe(three[1]!.description);
-  expect(without!.querySelectorAll(".came-pic")).toHaveLength(1);
+  expect(without!.querySelector(".bub")).toBeNull();
+  expect(without!.querySelector<HTMLImageElement>(".came-pic img")!.alt).toBe(three[1]!.description);
 });
 
 test("without a picture of its own a thing is told as before, and one without a small copy or whose copy fails is a tile", async () => {
@@ -129,4 +129,16 @@ test("the card of a row has its picture, and a row keeps it when its shape is re
   const scene = { see: () => [100, 100], size: [1000, 800], room: { left: 0, right: 0, top: 0, bottom: 0 } };
   await show(() => <Card knot={knot} came={0} aside scene={scene as never} onScene={() => {}} />);
   expect(box.querySelectorAll(".ghover .ghpic img")).toHaveLength(1);
+});
+
+test("where the large view cannot be loaded that is said beside the picture, and the page stays", async () => {
+  vi.resetModules();
+  vi.doMock("./Large", () => { throw new Error("away"); });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { Evidence: Fresh } = await import("./Evidence");
+  await show(() => <Fresh seen={[words("a", "look", three.slice(0, 1))]} />);
+  await act(async () => box.querySelector<HTMLButtonElement>(".came-pic")!.click());
+  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector("[role=alert]")).not.toBeNull(); }, 5_000);
+  expect([box.querySelector(".bub")!.textContent, box.querySelectorAll(".came-pic").length]).toEqual(["look", 1]);
+  vi.doUnmock("./Large");
 });
