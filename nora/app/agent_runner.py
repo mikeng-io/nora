@@ -257,5 +257,5 @@ class LiveAgentRunner:
             outcome="in_doubt" if guard.send_in_doubt else "not_sent" if owed else "sent",
         )
         annotate(**{"nora.message_send_made_by_code": True})
-        # Only these judged the words or were a person's stop. Recovery may send them after the rest.
+        # Only these judged the words or were a person's stop: recovery gets them otherwise.
         return "" if owed and status in ("refused", "held_for_review") else text
