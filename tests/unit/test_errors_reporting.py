@@ -192,6 +192,7 @@ def sent(monkeypatch):
     monkeypatch.setattr(sentry_sdk, "init", lambda **kw: real(**kw, transport=_Memory))
     assert setup_errors(enabled=True, dsn_env="DSN", credentials={
         "DSN": "https://k@example.ingest.sentry.io/1"})
+    sentry_sdk.get_isolation_scope().clear_breadcrumbs()  # what an earlier test logged
     yield events
     sentry_sdk.get_global_scope().set_client(None)
 
