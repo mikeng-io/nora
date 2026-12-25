@@ -1,0 +1,157 @@
+"""The one description of Nora's API is put together from every server's document, and the build
+fails where it is old or two servers disagree (`scripts/api_contract.py`)."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+from scripts.api_contract import (
+    PARTS,
+    WHOLE,
+    DisagreementError,
+    put_together,
+    read_parts,
+    rendered,
+)
+
+Document = dict[str, Any]
+REF = "#/components/schemas/"
+
+
+def _reference(name: str) -> Document:
+    return {"application/json": {"schema": {"$ref": REF + name}}}
+
+
+def _bridge(*, unsupported: tuple[str, ...] = ()) -> Document:
+    """A small part: one collection asked for by a query, and an operation of two kinds."""
+    def _kind(kind: str) -> Document:
+        return {"type": "object", "properties": {"kind": {"const": kind}}}
+
+    submit: Document = {
+        "operationId": "submit_platform_operations", "x-nora-kind": "operation",
+        "x-nora-contract": "platform", "x-nora-name": "platform_operations",
+        "x-nora-callers": ["service"], "x-nora-operation-kinds": ["send", "vote"],
+        "requestBody": {"required": True, "content": {"application/json": {"schema": {
+            "oneOf": [{"$ref": REF + "ops.send"}, {"$ref": REF + "ops.vote"}],
+            "discriminator": {"propertyName": "kind", "mapping": {
+                "send": REF + "ops.send", "vote": REF + "ops.vote"}}}}}},
+        "responses": {"200": {"description": "Ended.", "content": _reference("ops.result")}}}
+    if unsupported:
+        submit["x-nora-unsupported"] = list(unsupported)
+    return {"openapi": "3.1.0", "paths": {
+        "/v1/platform/operations": {"post": submit},
+        "/v1/platform/own-accounts": {"get": {
+            "operationId": "list_own_accounts", "x-nora-kind": "list",
+            "x-nora-callers": ["service"], "x-nora-name": "own_accounts",
+            "responses": {"200": {"description": "Read.", "content": _reference("Account")}}}},
+    }, "components": {"schemas": {
+        "ops.send": _kind("send"), "ops.vote": _kind("vote"),
+        "ops.result": {"type": "object"}, "Account": {"type": "object"}}}}
+
+
+def test_the_committed_whole_is_what_the_parts_say_now() -> None:
+    assert WHOLE.read_text() == rendered(put_together(read_parts())), (
+        "rewrite it: make api-contract")
+
+
+def test_the_public_part_is_a_true_part_of_the_whole() -> None:
+    whole, public = put_together(read_parts()), read_parts()["public-door"]
+    for name, shape in public["components"]["schemas"].items():
+        assert whole["components"]["schemas"][name] == shape
+    for path, methods in public["paths"].items():
+        for method, entry in methods.items():
+            held = whole["paths"][path][method]
+            assert "public-door" in held["x-nora-servers"]
+            assert set(entry.get("x-nora-callers", ())) <= set(held.get("x-nora-callers", ()))
+            assert set(entry.get("x-nora-operation-kinds", ())) <= set(
+                held.get("x-nora-operation-kinds", ()))
+            for answers in entry["responses"].values():
+                for content in answers.get("content", {}).values():
+                    assert str(content["schema"].get("$ref", "")) in str(held["responses"])
+
+
+def test_one_contract_served_by_both_doors_holds_the_kinds_of_each() -> None:
+    whole = put_together(read_parts())
+    submit = whole["paths"]["/v1/intake/operations"]["post"]
+
+    assert submit["x-nora-servers"] == list(PARTS)
+    assert {"message", "event"} <= set(submit["x-nora-operation-kinds"])
+    body = submit["requestBody"]["content"]["application/json"]["schema"]
+    assert set(body["discriminator"]["mapping"]) == set(submit["x-nora-operation-kinds"])
+    assert len(body["oneOf"]) == len(submit["x-nora-operation-kinds"])
+
+
+def test_two_servers_of_one_part_are_one_entry_that_says_what_each_lacks() -> None:
+    whole = put_together({"first": _bridge(), "second": _bridge(unsupported=("vote",))})
+    submit = whole["paths"]["/v1/platform/operations"]["post"]
+
+    assert submit["x-nora-servers"] == ["first", "second"]
+    assert submit["x-nora-unsupported"] == {"second": ["vote"]}
+    assert submit["x-nora-operation-kinds"] == ["send", "vote"]
+    assert submit["requestBody"] == _bridge()["paths"]["/v1/platform/operations"]["post"][
+        "requestBody"]
+
+
+def test_how_each_server_is_signed_in_to_is_said_of_its_own_routes() -> None:
+    first, second = _bridge(), _bridge()
+    first["security"], second["security"] = [{"session": []}], [{"service": []}]
+    del second["paths"]["/v1/platform/own-accounts"]
+
+    paths = put_together({"first": first, "second": second})["paths"]
+
+    assert paths["/v1/platform/own-accounts"]["get"]["security"] == [{"session": []}]
+    assert paths["/v1/platform/operations"]["post"]["security"] == [
+        {"session": []}, {"service": []}]
+
+
+def _another_shape(document: Document) -> None:
+    document["components"]["schemas"]["Account"]["properties"] = {"id": {"type": "string"}}
+
+
+def _another_answer(document: Document) -> None:
+    document["paths"]["/v1/platform/own-accounts"]["get"]["parameters"] = [{"name": "limit"}]
+
+
+def _another_name_for_a_kind(document: Document) -> None:
+    schemas = document["components"]["schemas"]
+    schemas["other.send"] = schemas.pop("ops.send")
+    body = document["paths"]["/v1/platform/operations"]["post"]["requestBody"]["content"][
+        "application/json"]["schema"]
+    body["oneOf"][0] = {"$ref": REF + "other.send"}
+    body["discriminator"]["mapping"]["send"] = REF + "other.send"
+
+
+def _one_name_for_two_routes(document: Document) -> None:
+    paths = document["paths"]
+    paths["/v1/platform/rooms"] = paths.pop("/v1/platform/own-accounts")
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    (_another_shape, "`Account` has another shape"),
+    (_another_answer, "describe it differently, in parameters"),
+    (_another_name_for_a_kind, "`send` has two shapes"),
+    (_one_name_for_two_routes, "are both called `list_own_accounts`"),
+], ids=["a shape", "a filter", "a kind's name", "a route's name"])
+def test_two_parts_that_disagree_are_not_put_together(
+    change: Callable[[Document], None], message: str,
+) -> None:
+    other = copy.deepcopy(_bridge())
+    change(other)
+
+    with pytest.raises(DisagreementError, match=message):
+        put_together({"first": _bridge(), "second": other})
+
+
+def test_health_has_a_second_shape_only_for_callers_who_do_not_see_the_first() -> None:
+    parts = read_parts()
+    entry = put_together(parts)["paths"]["/v1/system/health"]["get"]
+    assert entry["responses"]["200"]["content"]["application/json"]["schema"] == {"anyOf": [
+        {"$ref": REF + "health.list"}, {"$ref": REF + "measured_health.list"}]}
+
+    parts["public-door"]["paths"]["/v1/system/health"]["get"]["x-nora-callers"].append("operator")
+    with pytest.raises(DisagreementError, match="one caller would find two shapes"):
+        put_together(parts)

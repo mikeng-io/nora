@@ -8,19 +8,12 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
-
-class PartState(StrEnum):
-    """Health state of one measured installation part."""
-
-    OK = "ok"
-    DEGRADED = "degraded"
-    UNAVAILABLE = "unavailable"
+from nora.domain.api import PartState
 
 
 @dataclass(frozen=True)

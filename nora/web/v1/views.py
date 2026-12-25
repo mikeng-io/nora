@@ -122,6 +122,9 @@ def _make_list_view(
     trace_id: TraceId,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     """Build the aiohttp handler for a declared collection list route."""
+    list_handler = route.list_handler
+    if list_handler is None:
+        raise ValueError(f"route {route.stable_name!r} has no list_handler")
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[_CALLER_KEY]
@@ -137,7 +140,7 @@ def _make_list_view(
             caller=caller, params=params, cursor=cursor, limit=limit,
         )
         return await _run_list_handler(
-            handler=route.list_handler,
+            handler=list_handler,
             item_type=route.item_type,
             read_request=read_request,
             contract=route.contract.value,
@@ -358,10 +361,11 @@ def register_collection_routes(
 ) -> None:
     query_groups: dict[ContractName, list[CollectionRoute[Any]]] = {}
     for route in declared_routes:
-        app.router.add_get(
-            route.list_path,
-            _make_list_view(route, record=record, trace_id=trace_id),
-        )
+        if route.list_handler is not None:
+            app.router.add_get(
+                route.list_path,
+                _make_list_view(route, record=record, trace_id=trace_id),
+            )
         if route.item_path is not None:
             app.router.add_get(
                 route.item_path,

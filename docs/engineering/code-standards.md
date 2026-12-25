@@ -132,6 +132,13 @@ The stories behind the rules are in
 | Types are clean where the gate says. | `mypy` covers the packages named in the `typecheck` target; a package's own errors are measured by scoping the override, not command-line flags. | `make gate` |
 | A store method has a production caller. | No method exists only for a test. | `test_store_methods_have_production_callers` |
 
+### Servers of Nora's API
+
+| Rule | A reviewer checks | Held by |
+|---|---|---|
+| Every process of Nora's that is asked over a network [answers by the one standard](../design/api/README.md#one-standard-many-servers). | A Python server is built with `build_part` (`nora/web/v1/part.py`). A server in any language is examined by `tests/web/api_conformance.py`, with nothing left unchecked that its pull request does not name. | `test_api_conformance`; `test_private_door_conforms` |
+| Each server's contract document is committed, and the whole is put together from them. | It is an entry in `PARTS` (`scripts/api_contract.py`), and `make api-contract` rewrote `nora/web/contract/v1.json`. | `test_api_contract_whole`; `test_api_names` |
+
 ### Postgres and Alembic
 
 | Rule | A reviewer checks | Held by |
@@ -180,7 +187,7 @@ The stories behind the rules are in
 | How she looks follows `docs/design/appearance/README.md`. | The change is checked against its section before it is built. | review |
 | A change under `app/` runs its own tests and build. | `npm test` and `npm run build` in `app/`. | CI portal jobs |
 | A change under `portal/` runs its own checks and build. | `npm run check` and `npm run build` in `portal/`. | CI `portal-static` job |
-| The portal's types come from the public door's contract document. | `portal/contract/v1.json` is rewritten by `NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py`; only routes still in review are typed by hand, in `portal/src/api/proposed.ts`, and leave it when they merge. | `test_portal_contract_copy_matches_the_public_door` |
+| The portal's types come from the public door's contract document. | `portal/contract/v1.json` is rewritten by `make api-contract`; only routes still in review are typed by hand, in `portal/src/api/proposed.ts`, and leave it when they merge. | `test_portal_contract_copy_matches_the_public_door` |
 
 ### Deploy, config and secrets
 

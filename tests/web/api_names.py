@@ -9,11 +9,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Iterator, Mapping
-from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[2]
-COPY = ROOT / "portal" / "contract" / "v1.json"
+from scripts.api_contract import PARTS, ROOT, WHOLE
+
 DESIGN = ROOT / "docs" / "design" / "api"
 
 #: Every name that departs from the vocabulary, with the reason it must; one nothing needs any more
@@ -30,6 +29,7 @@ EXCEPTIONS: dict[str, str] = {
     "length intake/stop.subject": "a thread's address holds its unit and its anchor",
     "subject intake/message": "what is said is new: its line gets its id from this operation",
     "subject intake/save_place": "the place is new: it gets its id from this operation",
+    "subject intake/event": "the event is new to Nora, and its envelope says what it is about",
     "subject management/profile": "it is always about the caller",
     "subject management/add_notified_device": "the browser that asks: its device gets its id here",
     "subject management/turn_off_recognition": "it is always about the caller",
@@ -43,6 +43,10 @@ EXCEPTIONS: dict[str, str] = {
     "field page_faults.report.language": "the web app's languages, by their standard tags",
     "field PageVisitRequest.method": "HTTP's own names of its methods",
     "read-back MessageOperationItem.reason": "only a message she took is recorded",
+    "read-back BridgeEventItem.subject": "it names the recorded event by `event_id`",
+    "read-back BridgeEventItem.outcome": "only an event she recorded is read back",
+    "read-back BridgeEventItem.recorded_at": "only an event she recorded is read back",
+    "reasons BridgeEventItem": "why an envelope is refused, as every bridge reads it today",
     "read-back MusicOperationItem.subject": "its record keeps no subject: a migration",
 }
 
@@ -59,22 +63,41 @@ STANDARDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 #: What the design's tables name and no route serves yet. It only shrinks: a name leaves it in the
 #: pull request that builds it.
 NOT_BUILT: frozenset[str] = frozenset({
+    "collection computer/files", "collection computer/terminals",
     "collection graph/lessons", "collection graph/rooms", "collection graph/situations",
     "collection intake/unplaced-events",
+    "collection platform/activity", "collection platform/members",
+    "collection platform/own-accounts", "collection platform/rooms",
     "collection presence/activity",
-    "collection system/queues",
-    "kind intake/correction", "kind intake/event", "kind intake/reading",
-    "kind intake/roster_observation", "kind intake/woken_utterance",
+    "collection sources/comments", "collection sources/follow-requests",
+    "collection sources/memberships", "collection sources/mentions", "collection sources/places",
+    "collection sources/posts", "collection sources/profiles", "collection sources/stories",
+    "collection voice/connections", "collection voice/lists", "collection voice/venue-sessions",
+    "kind computer/browse", "kind computer/cancel", "kind computer/edit", "kind computer/import",
+    "kind computer/run", "kind computer/write",
+    "kind intake/correction", "kind intake/reading", "kind intake/roster_observation",
+    "kind intake/woken_utterance",
     "kind management/register", "kind management/register_room", "kind management/remove_room",
     "kind management/rename_room", "kind management/suspend",
+    "kind platform/edit", "kind platform/operate", "kind platform/poll", "kind platform/react",
+    "kind platform/relink", "kind platform/send", "kind platform/show_typing", "kind platform/vote",
+    "kind platform/withdraw",
+    "kind sources/engage", "kind sources/publish", "kind sources/refresh", "kind sources/relate",
     "kind system/clear_halt", "kind system/maintain", "kind system/pause", "kind system/reload",
     "kind system/resume",
+    "kind voice/add", "kind voice/clear", "kind voice/go_past", "kind voice/join",
+    "kind voice/leave", "kind voice/pause", "kind voice/play", "kind voice/playback_event",
+    "kind voice/put_next", "kind voice/remove", "kind voice/resume", "kind voice/say",
+    "kind voice/set_volume", "kind voice/stop",
 })
 
 _FILTERS = frozenset({"unit", "room", "person", "resource", "within", "since", "until", "date",
                       "state", "cursor", "limit"})
 _IDS = frozenset({"id", "subject", "unit", "room", "person", "resource", "within"})
 _LONGEST_ID = 128
+#: The contracts whose collections are asked for by a platform's own word (contracts.md «Between
+#: Nora's own parts»).
+_PLATFORM_WORDS = frozenset({"platform", "sources"})
 _NO_PLURAL = frozenset({"activity", "health", "media", "people"})
 #: Another word for something the vocabulary names already, and the word to use.
 _OTHER_WORDS: Mapping[str, str] = {
@@ -215,7 +238,6 @@ class _Reading:
             self._words(name, schema)
             if name not in _ENVELOPE and not self._wraps(schema):
                 self._shape(name, schema)
-        self._not_built()
 
     @staticmethod
     def _wraps(schema: Schema) -> bool:
@@ -269,7 +291,8 @@ class _Reading:
             for body in self._bodies(operation):
                 filters = {name: schema for name, schema in body["properties"].items()
                            if name not in ("collection", "words")}
-                if "words" not in body["properties"]:
+                # A bridge and a reader are asked by the platform's own word for a thing instead.
+                if "words" not in body["properties"] and contract not in _PLATFORM_WORDS:
                     self._fault(where, "the text a query looks for is `words`")
                 self._filters(where, contract, operation, filters)
                 self._known(contract, "collection", body["properties"]["collection"]["const"],
@@ -351,11 +374,13 @@ class _Reading:
                 outcome = fields.get("outcome", {})
                 for word in set(self._choices(outcome)) - self._operation_outcomes:
                     self._fault(where, f"`{word}` is no outcome of conventions.md")
+                before = len(self.faults)
                 for reason in self._choices(fields.get("reason", {})):
                     if reason.startswith("unknown_") or reason.endswith("_not_found"):
                         self._fault(where, f"call the reason `{reason}` `no_such_<thing>`")
                     if "conflict" in reason and reason != "operation_conflict":
                         self._fault(where, f"call the reason `{reason}` `operation_conflict`")
+                self._unless_excepted(f"reasons {name}", before)
 
     def _choices(self, schema: Schema) -> Iterable[str]:
         for form in self._forms(schema):
@@ -453,10 +478,10 @@ class _Reading:
             if not all("kind" in form.get("properties", {}) for form in self._forms(value)):
                 self._fault(where, "a `source` is an object told apart by its `kind`")
 
-    def _not_built(self) -> None:
-        served = {name.split(" ", 1)[1].split("/")[0] for name in self._built}
-        table = {f"{what} {contract}/{name}" for contract in served
-                 for what, names in self._table.get(contract, {}).items() for name in names}
+    def complete(self) -> None:
+        """What the design's tables name is built, or listed as not built."""
+        table = {f"{what} {contract}/{name}" for contract, held in self._table.items()
+                 for what, names in held.items() for name in names}
         missing = table - self._built
         for name in sorted(missing - NOT_BUILT):
             self._fault(name, "contracts.md names it and the document does not: correct the name, "
@@ -467,14 +492,19 @@ class _Reading:
 
 def faults(
     document: Mapping[str, Any], *, contracts: str | None = None, conventions: str | None = None,
+    part: bool = False,
 ) -> list[str]:
-    """One sentence for each name in `document` that is not the vocabulary's."""
+    """One sentence for each name in `document` that is not the vocabulary's. Of one server's
+    `part`, what it leaves out of the design's tables is no fault."""
     reading = _Reading(
         document,
         (DESIGN / "contracts.md").read_text() if contracts is None else contracts,
         (DESIGN / "conventions.md").read_text() if conventions is None else conventions,
     )
     reading.read()
+    if part:
+        return reading.faults
+    reading.complete()
     unused = [f"{key}: nothing needs this exception any more: remove it"
               for key in sorted(set(EXCEPTIONS) - reading.needed)]
     return [*reading.faults, *unused]
@@ -482,5 +512,11 @@ def faults(
 
 def served_document() -> dict[str, Any]:
     """The contract document as the public door serves it, which the portal's copy is held to."""
-    document: dict[str, Any] = json.loads(COPY.read_text())
+    document: dict[str, Any] = json.loads(PARTS["public-door"].read_text())
+    return document
+
+
+def whole_document() -> dict[str, Any]:
+    """The one description of Nora's API, put together from every server's document."""
+    document: dict[str, Any] = json.loads(WHOLE.read_text())
     return document

@@ -38,6 +38,8 @@ from nora.domain.api import (
     Read,
     ReadOutcome,
     ReadRequest,
+    Scope,
+    ScopeKind,
 )
 from nora.domain.room_hold import RoomHolds
 
@@ -147,7 +149,8 @@ class OperationKindSpec:
 @dataclass(frozen=True)
 class OperationRoute:
     """Declared operation submit and read-back routes for one contract. A path's body bound is
-    the largest its owners declare."""
+    the largest its owners declare. A kind in `unsupported` is described, listed as such in the
+    contract document and answered `unsupported` without reaching the handler."""
 
     contract: ContractName
     stable_name: str
@@ -158,6 +161,7 @@ class OperationRoute:
     get_handler: ItemHandler[Any]
     fresh_proof: FreshProofCheck | None = None
     max_body_bytes: int = SIGN_IN_MAX_BODY_BYTES
+    unsupported: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not isinstance(self.contract, ContractName):
@@ -173,6 +177,8 @@ class OperationRoute:
         seen_kinds = [k.kind for k in self.kinds]
         if len(seen_kinds) != len(set(seen_kinds)):
             raise ValueError(f"duplicate operation kind in {self.stable_name!r}")
+        if unknown := self.unsupported - set(seen_kinds):
+            raise ValueError(f"{self.stable_name!r} does not describe {min(unknown)!r}")
         if not (isinstance(self.result_type, type) and issubclass(self.result_type, BaseModel)):
             raise TypeError("OperationRoute.result_type must be a Pydantic BaseModel subclass")
         if not callable(self.submit_handler):
@@ -482,8 +488,10 @@ def _make_submit_view(
         op_request = OperationRequest(caller=caller, payload=payload)
         signed_out = False
         try:
-            settled = None
-            if kind in needs_fresh_proof and owner.fresh_proof is not None:
+            settled = None if kind not in owner.unsupported else OperationAnswer[Any](
+                outcome=OperationOutcome.UNSUPPORTED, payload=None, observed_at=datetime.now(UTC),
+                source=name, scope=Scope(kind=ScopeKind.INSTALLATION))
+            if settled is None and kind in needs_fresh_proof and owner.fresh_proof is not None:
                 ask_first = needs_fresh_proof[kind]
                 settled = None if ask_first is None else await ask_first(op_request)
                 missing = None if settled is not None else await owner.fresh_proof(caller)
@@ -616,6 +624,13 @@ def _register_schema(
     return {"$ref": f"#/components/schemas/{name}"}
 
 
+def _said_beforehand(owners: Sequence[OperationRoute]) -> dict[str, Any]:
+    """What a caller knows from the document alone: several owners, and the kinds not offered."""
+    unsupported = sorted(kind for owner in owners for kind in owner.unsupported)
+    return {**({"description": _SHARED_PATH} if len(owners) > 1 else {}),
+            **({"x-nora-unsupported": unsupported} if unsupported else {})}
+
+
 def add_operation_paths(
     paths: dict[str, Any],
     schemas: dict[str, Any],
@@ -695,8 +710,7 @@ def add_operation_paths(
                 },
             },
         }
-        if len(owners) > 1:
-            paths[route.submit_path]["post"]["description"] = _SHARED_PATH
+        paths[route.submit_path]["post"] |= _said_beforehand(owners)
         paths[route.get_path] = {
             "get": {
                 "operationId": f"get_{name}",

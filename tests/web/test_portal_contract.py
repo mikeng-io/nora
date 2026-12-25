@@ -1,19 +1,23 @@
-"""The portal's copy of the public door's contract document, which its types are generated from.
+"""The committed contract documents of Nora's two doors; the portal's types are generated from the
+public one, and the whole is put together from both (`scripts/api_contract.py`).
 
-The door builds its document from declared routes alone, so stand-ins for the stores suffice:
+A door builds its document from declared routes alone, so stand-ins for the stores suffice:
 no route is called. The change stream is declared as the public door serves it. With
-NORA_WRITE_PORTAL_CONTRACT=1 the test rewrites the copy first.
+NORA_WRITE_PORTAL_CONTRACT=1 the tests rewrite the copies first.
 """
 
 from __future__ import annotations
 
 import inspect
-import json
 import os
-from pathlib import Path
 from typing import Any
 
-from nora.app.api import public_operations, public_routes
+from nora.app.api import (
+    private_operations,
+    private_routes,
+    public_operations,
+    public_routes,
+)
 from nora.app.blobs_api import public_blobs
 from nora.app.page_faults_api import page_faults_route
 from nora.app.page_visits_api import page_visits_route
@@ -21,8 +25,7 @@ from nora.people import proof_steps
 from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps
 from nora.people.adapters.sign_in_api import sign_in_steps
 from nora.web.v1 import ChangesRoute, build_contract_document
-
-COPY = Path(__file__).resolve().parents[2] / "portal" / "contract" / "v1.json"
+from scripts.api_contract import PARTS, rendered
 
 
 class _StandIn:
@@ -55,13 +58,24 @@ def _public_contract() -> str:
         operations=operations, blobs=blobs, changes=changes,
         reports=(page_faults_route(None), page_visits_route(enabled=False)),
     )
-    return json.dumps(document, indent=1, sort_keys=True) + "\n"
+    return rendered(document)
+
+
+def _private_contract() -> str:
+    s = _StandIn()
+    return rendered(build_contract_document(private_routes(s), operations=private_operations(s)))
+
+
+def _assert_committed(server: str, current: str) -> None:
+    copy = PARTS[server]
+    if os.environ.get("NORA_WRITE_PORTAL_CONTRACT") == "1":
+        copy.write_text(current)
+    assert copy.read_text() == current, "rewrite it: make api-contract"
 
 
 def test_portal_contract_copy_matches_the_public_door() -> None:
-    current = _public_contract()
-    if os.environ.get("NORA_WRITE_PORTAL_CONTRACT") == "1":
-        COPY.write_text(current)
-    assert COPY.read_text() == current, (
-        "rewrite it: NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py"
-    )
+    _assert_committed("public-door", _public_contract())
+
+
+def test_the_private_doors_committed_document_is_what_it_serves() -> None:
+    _assert_committed("private-door", _private_contract())

@@ -236,7 +236,7 @@ def test_a_registered_kind_the_private_door_does_not_serve_stops_the_start() -> 
                                    contracts=frozenset({ContractName.INTAKE}),
                                    kinds=frozenset({"intake.message"}))
     reads, operations = _routes(Owner())
-    with pytest.raises(ValueError, match=r"'intake\.message', which the private door does not"):
+    with pytest.raises(ValueError, match=r"'intake\.message', which this server does not"):
         build_private_door(routes=reads, operations=operations, metrics=Metrics(),
                            token=OP_TOKEN, services=Services([(unserved, BRIDGE_RECOGNISER)]))
 

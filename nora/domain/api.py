@@ -193,6 +193,14 @@ class OperationOutcome(StrEnum):
 OPERATION_OUTCOMES: tuple[str, ...] = tuple(outcome.value for outcome in OperationOutcome)
 
 
+class PartState(StrEnum):
+    """Health state of one measured installation part."""
+
+    OK = "ok"
+    DEGRADED = "degraded"
+    UNAVAILABLE = "unavailable"
+
+
 class CallerKind(StrEnum):
     """Closed set of authenticated caller kinds accepted by the API."""
 
@@ -249,6 +257,14 @@ class ServiceRegistration:
         return f"{contract.value}.{kind}" in self.kinds
 
 
+def recogniser_digest(name: str, recogniser: str) -> bytes:
+    """The digest a `sha256:` recogniser names; a missing or malformed one is refused by `name`."""
+    if not isinstance(recogniser, str) or not _RECOGNISER_RE.fullmatch(recogniser):
+        raise ValueError(f"{name}: its recogniser is missing or is not "
+                         "`sha256:` and 64 lowercase hex digits")
+    return bytes.fromhex(recogniser.removeprefix("sha256:"))
+
+
 def recognise_services(
     registered: Iterable[tuple[ServiceRegistration, str]],
 ) -> tuple[tuple[bytes, ServiceRegistration], ...]:
@@ -260,10 +276,7 @@ def recognise_services(
         name = registration.name
         if any(known.name == name for _, known in entries):
             raise ValueError(f"service {name!r} is registered twice")
-        if not isinstance(recogniser, str) or not _RECOGNISER_RE.fullmatch(recogniser):
-            raise ValueError(f"service {name!r}: its recogniser is missing or is not "
-                             "`sha256:` and 64 lowercase hex digits")
-        digest = bytes.fromhex(recogniser.removeprefix("sha256:"))
+        digest = recogniser_digest(f"service {name!r}", recogniser)
         if digest in names:
             raise ValueError(f"services {names[digest]!r} and {name!r} share one credential")
         names[digest] = name

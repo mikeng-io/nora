@@ -89,7 +89,7 @@ from nora.memory import (
 from nora.music import DoorMusic, music_operations_route, music_routes
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
-from nora.obs.metrics import Metrics
+from nora.obs.metrics import Metrics, api_operation_recorder, api_read_recorder
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
     MAX_TOKEN_LIFETIME,
@@ -139,9 +139,10 @@ from nora.web.v1 import (
     PageTraces,
     ReportRoute,
     build_door,
+    build_service_door,
 )
 from nora.web.v1.changes import Clock
-from nora.web.v1.services import Services, service_reach
+from nora.web.v1.services import Services
 
 log = logging.getLogger("nora.app.api")
 
@@ -158,30 +159,6 @@ LIVE_CHANGE_TIMINGS = ChangeTimings(
 )
 
 
-def _make_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
-    def _record(contract: str, collection: str, outcome: str) -> None:
-        metrics.inc(
-            "nora_api_reads_total",
-            contract=contract,
-            collection=collection,
-            outcome=outcome,
-        )
-
-    return _record
-
-
-def _make_operation_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
-    def _record(contract: str, kind: str, outcome: str) -> None:
-        metrics.inc(
-            "nora_api_operations_total",
-            contract=contract,
-            kind=kind,
-            outcome=outcome,
-        )
-
-    return _record
-
-
 def build_private_door(
     *,
     routes: Sequence[CollectionRoute[Any]],
@@ -192,21 +169,15 @@ def build_private_door(
 ) -> web.Application:
     """Build the instrumented private door over the routes it is given: the operator, and each
     registered service within its registration. It takes no sign-in step and ignores cookies."""
-    known = services if services is not None else Services()
-    known.check_served(operations)
-
-    def _identify(authorization: str | None) -> Caller | None:
-        return identify_operator(authorization, token=token) or known.identify(authorization)
-
-    app = build_door(
+    app = build_service_door(
+        services=services if services is not None else Services(),
+        operator=functools.partial(identify_operator, token=token),
         routes=routes,
-        identify=_identify,
-        record=_make_recorder(metrics),
+        record=api_read_recorder(metrics),
         trace_id=current_trace_id,
         operations=operations,
-        record_operation=_make_operation_recorder(metrics),
+        record_operation=api_operation_recorder(metrics),
     )
-    app.middlewares.append(service_reach)
     instrument_aiohttp_app(app)
     return app
 
@@ -280,7 +251,7 @@ def build_public_door(
     app = build_door(
         routes=routes,
         identify=_identify,
-        record=_make_recorder(metrics),
+        record=api_read_recorder(metrics),
         trace_id=current_trace_id,
         sign_in_steps=steps,
         portal_origin=portal_origin,
@@ -288,7 +259,7 @@ def build_public_door(
         identify_cookie=_identify_cookie,
         on_close=close_hooks,
         operations=operations,
-        record_operation=_make_operation_recorder(metrics),
+        record_operation=api_operation_recorder(metrics),
         blobs=blobs,
         changes=changes, identities=identities, reports=reports,
     )

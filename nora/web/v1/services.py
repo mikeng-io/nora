@@ -19,6 +19,7 @@ from nora.domain.api import (
     ContractName,
     ServiceRegistration,
     recognise_services,
+    recogniser_digest,
 )
 
 from .body import CALLER_KEY
@@ -40,31 +41,41 @@ def issue_service_credential() -> tuple[str, str]:
 
 class Services:
     """The registered services, each with what recognises its credential, as
-    `recognise_services` accepts them."""
+    `recognise_services` accepts them, and the recogniser of the operator's credential at this
+    server, where the operator has one."""
 
-    def __init__(self, registered: Iterable[tuple[ServiceRegistration, str]] = ()) -> None:
+    def __init__(
+        self, registered: Iterable[tuple[ServiceRegistration, str]] = (), *,
+        operator: str | None = None,
+    ) -> None:
         self._entries = recognise_services(registered)
+        self._operator = None if operator is None else recogniser_digest("the operator", operator)
+        if any(digest == self._operator for digest, _ in self._entries):
+            raise ValueError("a service and the operator share one credential")
 
     def __repr__(self) -> str:
         return f"Services({', '.join(r.name for _, r in self._entries)})"
 
     def __bool__(self) -> bool:
-        return bool(self._entries)
+        return bool(self._entries) or self._operator is not None
 
     def identify(self, authorization: str | None) -> Caller | None:
-        """The service whose credential this bearer is, else `None`. Every recogniser is compared
-        in constant time, so how long it takes says nothing of which one, if any, matched."""
+        """The service or the operator whose credential this bearer is, else `None`. Every
+        recogniser is compared in constant time, so how long it takes says nothing of which one,
+        if any, matched."""
         if not authorization or not authorization.startswith("Bearer "):
             return None
         credential = authorization[len("Bearer "):]
         if not _CREDENTIAL_RE.fullmatch(credential):
             return None
         presented = _digest(credential)
-        found: ServiceRegistration | None = None
+        found: Caller | None = None
         for digest, registration in self._entries:
             if hmac.compare_digest(presented, digest):
-                found = registration
-        return None if found is None else Caller(kind=CallerKind.SERVICE, service=found)
+                found = Caller(kind=CallerKind.SERVICE, service=registration)
+        if self._operator is not None and hmac.compare_digest(presented, self._operator):
+            found = Caller(kind=CallerKind.OPERATOR)
+        return found
 
     def check_served(self, operations: Sequence[OperationRoute]) -> None:
         """Refuse a registered kind that no given operation route serves."""
@@ -72,7 +83,7 @@ class Services:
         for _, registration in self._entries:
             if unserved := sorted(registration.kinds - served):
                 raise ValueError(f"service {registration.name!r} names kind {unserved[0]!r}, "
-                                 "which the private door does not serve")
+                                 "which this server does not serve")
 
 
 @web.middleware

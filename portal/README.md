@@ -18,10 +18,11 @@ one page at a time sends what a person wrote, which needs the browser's locks.
 ## Types from the contract
 
 `contract/v1.json` is the public door's contract document. After a change to a
-public route, rewrite it from the repository root:
+public route, rewrite it, and the whole API's description it is a part of, from the
+repository root:
 
 ```bash
-NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py
+make api-contract
 ```
 
 `npm run contract` turns it into `src/api/contract.gen.ts`, which is not

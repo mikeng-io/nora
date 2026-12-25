@@ -397,7 +397,8 @@ def build_contract_document(
         )
         if list_params:
             list_op["parameters"] = list_params
-        paths[route.list_path] = {"get": list_op}
+        if route.list_handler is not None:
+            paths[route.list_path] = {"get": list_op}
 
         if route.item_path is not None:
             detail_type: Any = route.effective_detail_type
