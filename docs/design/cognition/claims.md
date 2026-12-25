@@ -198,7 +198,7 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
   name**: the rest of the label, the links, the days and the evidence. What the writer
   names stands as named, and only a part that says nothing alone goes, such as a value without its
   attribute. A new first day, or none any more, comes without the last day and the part of the day of
-  the old one, and so does an hour past the old end.
+  the old one, and so does an hour past the old end, unless the old version ended before it began.
 - **What code does not keep** is the old title and summary. Where a new one is missing the claim goes
   back, and after that it stays empty. A value the writer does not name stays and the writer is told
   which, to say another or take it away; the evidence of one that is no longer so stays with the version
