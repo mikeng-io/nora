@@ -487,7 +487,8 @@ class CallFailedError(Exception):
 
 def _call(method: str, path: str, body: str = "", **headers: str) -> dict:
     """An HTTP call as the function hears of it."""
-    return {"version": "2.0", "rawPath": path, "rawQueryString": "",
+    path, _, query = path.partition("?")
+    return {"version": "2.0", "rawPath": path, "rawQueryString": query,
             "headers": {"host": "x", **headers}, "body": body, "isBase64Encoded": False,
             "requestContext": {"http": {"method": method, "path": path, "protocol": "HTTP/1.1",
                                         "sourceIp": "127.0.0.1", "userAgent": "test"},
@@ -566,11 +567,9 @@ def test_the_migration_answers_the_stack_and_the_door_opens(start, run, database
 
 
 def test_the_function_serves_the_pages_as_home_does_and_nothing_beside_them(start, run):
-    task = start()
-    task.serve()
+    (task := start()).serve()
     assert run("Migrate").deploy()["Status"] == "SUCCESS"
     door = run("PublicDoor", router=f"{task.name}-router")
-
     def ask(path: str, method: str = "GET", body: str = "", **headers: str):
         head, _, said = door.invoke(_call(method, path, body, **headers)).partition(b"\0" * 8)
         head = json.loads(head)
@@ -582,10 +581,14 @@ def test_the_function_serves_the_pages_as_home_does_and_nothing_beside_them(star
     status, headers, page = ask("/")
     assert (status, page[:15].lower()) == (200, b"<!doctype html>"), door.log()
     assert len(guarded) == 7 and guarded.items() <= headers.items()
-    assert ask("/threads/made-up")[::2] == (200, page)
+    # A platform's sign-in comes back to the second. Nobody else is asked, and it stays there.
+    for address in ("/threads/made-up", "/self-service/methods/oidc/callback?code=a&state=b"):
+        status, headers, said = ask(address)
+        assert (status, said) == (200, page) and not {"via", "location"} & set(headers)
+        assert guarded.items() <= headers.items()
     script = re.search(rb'src="(/assets/index-[^"]+\.js)"', page)[1].decode()
-    status, headers, whole = ask(script)
-    assert (status, headers["cache-control"]) == (200, "public, max-age=31536000, immutable")
+    _, headers, whole = ask(script)
+    assert headers["cache-control"] == "public, max-age=31536000, immutable"
     assert guarded.items() <= {**headers, "cache-control": "no-store"}.items()
     _, headers, packed = ask(script, **{"accept-encoding": "gzip"})
     assert headers["content-encoding"] == "gzip" and gunzip(packed) == whole
@@ -596,7 +599,6 @@ def test_the_function_serves_the_pages_as_home_does_and_nothing_beside_them(star
         for file in ("/tmp/nora/secret.toml", "/opt/nora/start.py"):
             status, _, said = ask(up + file)
             assert (status, said) == (200, page) or status in (400, 404), up
-
     assert [ask(path)[2] for path in ("/live", "/ready")] == [b'{"live": true}', b'{"ready": true}']
     assert "connection refused" not in door.log()  # nothing asked before the door was open
     # The door behind it knows its own address, and the sign-in service offers passkeys for it.

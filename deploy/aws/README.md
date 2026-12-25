@@ -216,7 +216,13 @@ Then deploy it in one of two ways:
 
   A later one keeps every value you leave out.
 
-**4. The people.** Here she knows them from the sign-in service and not from `identity.toml`. Hand them
+**4. Telegram's sign-in.** Once, when the stack is there: at [@BotFather](https://t.me/BotFather) register
+`PublicDoorAddress`, the output that is the web app's address, with
+`self-service/methods/oidc/callback` behind it as the place people come back to. Put the client id and the
+secret that you get into `secret.toml`, write the files again as in step 2, and update the stack with the
+new `FilesVersion`. **This version of Nora does not read the two yet.**
+
+**5. The people.** Here she knows them from the sign-in service and not from `identity.toml`. Hand them
 over once, [as described there](../../docs/engineering/managed-identity-handoff.md), with `--region` and
 three of the addresses of `SignInToml`: `--kratos-admin-url`, `--keto-read-url` and `--keto-write-url`.
 Its `DATABASE_URL` is `postgresql+asyncpg://ROLE:PASSWORD@HOST/DATABASE?sslmode=verify-full`: put that in
@@ -245,7 +251,7 @@ What keeps a function from starting is in the log group whose name starts with `
 Behind `PublicDoorAddress`, `/live` answers when the web API runs, and `/ready` once the database and
 the sign-in service answer too.
 
-**5. The web app.** Open the output `PublicDoorAddress` in a browser. After a quiet time the first page
+**6. The web app.** Open the output `PublicDoorAddress` in a browser. After a quiet time the first page
 waits for a start, 6 to 10 seconds, and the files of a first visit may wait for another.
 
 **What works:** its sign-in page, the privacy page and the terms open. **What does not: nobody can sign in
@@ -254,10 +260,11 @@ not run, and the web app takes no code that you make in the sign-in service your
 ready for passkeys at this address, but somebody can add one only once they are signed in. Telegram is not
 affected.
 
-**The address is AWS's, and it stays as long as the stack does.** Delete the stack and make it again, and it
-is another one: a passkey belongs to the address it was made at, and stops working.
+**The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
+or the stack is deleted and made again, the address is another one, and every passkey and what you
+registered at @BotFather are lost: passkeys have to be added again, and step 4 done again.
 
-**6. Telegram.** Give it the output `TelegramAddress` and the secret, with
+**7. Telegram.** Give it the output `TelegramAddress` and the secret, with
 the command in step 5 of [Let Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her).
 The output is the whole `url`, `/telegram` included.
 
