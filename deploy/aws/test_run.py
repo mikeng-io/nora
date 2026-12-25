@@ -600,15 +600,15 @@ def test_the_function_serves_the_pages_as_home_does_and_nothing_beside_them(star
             status, _, said = ask(up + file)
             assert (status, said) == (200, page) or status in (400, 404), up
     held = [docker("exec", door.name, "ls", "/tmp")]  # no page needed Nora, so she is not loaded
+    # The door behind it knows its own address, and the sign-in service offers passkeys for it.
+    began = ("/v1/sign-in/passkey", "POST", "{}")
+    status, _, said = ask(*began, origin=PORTAL)
+    assert (status, json.loads(said)["options"]["rpId"]) == (200, PORTAL.partition("://")[2])
+    assert ask(*began, origin="https://other.example")[0] == 403
     assert [ask(path)[2] for path in ("/live", "/ready")] == [b'{"live": true}', b'{"ready": true}']
     assert ["nora" in each.split() for each in (*held, docker("exec", door.name, "ls", "/tmp"))] == [
         False, True]
     assert "connection refused" not in door.log()  # nothing asked before the door was open
-    # The door behind it knows its own address, and the sign-in service offers passkeys for it.
-    began = ("/v1/sign-in/passkey", "POST", "{}")
-    assert ask(*began, origin="https://other.example")[0] == 403
-    status, _, said = ask(*began, origin=PORTAL)
-    assert (status, json.loads(said)["options"]["rpId"]) == (200, PORTAL.partition("://")[2])
 
 
 def _kept_quiet(said: str) -> bool:

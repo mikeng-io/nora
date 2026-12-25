@@ -227,8 +227,8 @@ A new AWS account may run only 10 functions at once, which also protects the dat
 may run 1,000, and Neon's smallest database takes about 105 connections. Her work may run 20 times at
 once, and a run that reads many rooms opens more than 5 connections, so an installation with many busy
 rooms needs a larger database. On an older account, also keep the web app to
-10 at once: a browser asks for six files at the same time, so fewer would refuse some, and with many more a
-stranger could use up what AWS lets an account ask of itself. The stack leaves this as you set it:
+10 at once. One browser asks for six files at the same time, so with 10 one visitor is served in full, and
+no stranger can take up all the runs your account has. The stack leaves this as you set it:
 
 ```bash
 aws lambda put-function-concurrency --reserved-concurrent-executions 10 --function-name "$(
@@ -245,11 +245,12 @@ When the database's schema cannot be brought up to date, the stack fails at `Sch
 usual reason is a wrong address of the database.
 What keeps a function from starting is in the log group whose name starts with `Nora-FunctionLog`.
 Behind `PublicDoorAddress`, `/live` answers when the web API runs, and `/ready` once the database and
-the sign-in service answer too.
+the sign-in service answer too. When she cannot start, the page still opens, and both answer with
+`Runtime.ExitError`.
 
 **5. The web app.** Open the output `PublicDoorAddress` in a browser. After a quiet time the page
 is there in one to two seconds, and what Nora answers follows after 7 to 9, because she is loaded for the
-first call of her API.
+first call of her API. While several people use it at once, one of them can meet that wait again.
 
 **What works:** its sign-in page, the privacy page and the terms open. **What does not: nobody can sign in
 yet**, so nobody sees more than those. A sign-in code goes only by Signal or WhatsApp, which this stack does
