@@ -40,7 +40,7 @@ class SqlClaimsToRevise:
         return tuple(ClaimToRevise(
             row.unit, row.id, row.part, _content_text(row.content),
             (row.exposure, frozenset(_claim_rooms(row.origin_room, row.lineage)),
-             frozenset(row.identities)), row.told, row.valid_to,
+             frozenset(row.identities)), row.told, row.valid_to, row.origin_room,
         ) for row in rows)
 
     async def fill(self, unit: str, looked_at: Mapping[str, ClaimParts]) -> int:

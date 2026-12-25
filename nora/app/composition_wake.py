@@ -111,7 +111,7 @@ def build_wake(
     # A replay's clock is not the wall's, and its rows are to come from its passes alone.
     upkeep = None if reviser is None or replaying else ClaimReviser(
         memory.wire.SqlClaimsToRevise(engine), reviser, screen, metrics,
-        language=lambda unit: written(unit, now=clock()),
+        language=lambda unit, room: written(unit, room, now=clock()),
         pause_seconds=cfg.cognition.reviser.pause_seconds)
     return WakePoller(
         claims, runner, metrics, clock, config=cfg.cognition, review=review_pass, reviser=upkeep,

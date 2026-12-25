@@ -20,6 +20,7 @@ from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
 from nora.domain.time_text import ZONE
 from nora.domain.token_estimate import estimate_tokens
+from nora.domain.written_language import AS_WRITTEN
 from nora.memory.domain.attributes import ATTRIBUTES
 from nora.memory.domain.claim_parts import (
     SUMMARY_MAX,
@@ -34,6 +35,8 @@ from nora.memory.domain.claim_parts import (
 log = logging.getLogger("nora.memory.reviser")
 
 BATCH = 10
+#: Said where the messages, which this model does not see, are in a language nobody could name.
+OF_EACH_NOTE = "the one each note is in"
 NOTE_CHARS = 1500
 #: What one claim's parts come to in an answer, and the thinking one call may do before it.
 ANSWER_TOKENS, THINKING_TOKENS = 115, 700
@@ -87,6 +90,8 @@ class ClaimToRevise:
     #: When it was recorded and when it ends, without which nobody can tell what is over.
     told_at: datetime | None = None
     valid_to: datetime | None = None
+    #: Where it was said, which has a language of its own when it is a direct room.
+    room: str | None = None
 
 
 class ClaimsToRevise(Protocol):
@@ -156,7 +161,8 @@ def render_claims_to_revise(batch: Sequence[ClaimToRevise], language: str) -> st
 
     return assemble([ContextBlock(
         name="claims_to_revise", order=10, key="turn",
-        attrs=(("today", f"{datetime.now(zone):%Y-%m-%d %a}"), ("language", language)),
+        attrs=(("today", f"{datetime.now(zone):%Y-%m-%d %a}"),
+               ("language", OF_EACH_NOTE if language == AS_WRITTEN else language)),
         body=compose_body(render_elements(
             list(batch), tag="note", attrs=attrs, body=lambda c: c.text[:NOTE_CHARS],
         )))], sep="\n\n")
@@ -241,7 +247,8 @@ async def revise_batch(
 
 async def revise_claims(
     claims: ClaimsToRevise, asked: Asked | None, screen: Callable[[str], str | None], *,
-    language: Callable[[str], Awaitable[str]], per_minute: float, limit: int, parallel: int = 1,
+    language: Callable[[str, str | None], Awaitable[str]], per_minute: float, limit: int,
+    parallel: int = 1,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     progress: Callable[[RevisionReport], None] = lambda _: None,
 ) -> RevisionReport:
@@ -250,13 +257,14 @@ async def revise_claims(
     goes on where it stopped when it is run again."""
     held = await claims.to_revise(limit)
     work = batches(held)
-    languages = {unit: await language(unit) for unit in sorted({claim.unit for claim in held})}
+    spoken = {place: await language(*place) for place in {(c.unit, c.room) for c in held}}
     report = RevisionReport(asked is not None, Counter(claim.part for claim in held))
     if asked is None:
         report.calls, report.estimated = len(work), True
         report.input_tokens = sum(
             estimate_tokens(INSTRUCTION) + estimate_tokens(
-                render_claims_to_revise(batch, languages[batch[0].unit])) for batch in work)
+                render_claims_to_revise(batch, spoken[batch[0].unit, batch[0].room]))
+            for batch in work)
         report.output_tokens = len(work) * THINKING_TOKENS + len(held) * ANSWER_TOKENS
         return report
     waiting = iter(work)
@@ -275,7 +283,7 @@ async def revise_claims(
                     return
                 started = True
             answered = await revise_batch(
-                claims, asked, screen, batch, report, language=languages[batch[0].unit])
+                claims, asked, screen, batch, report, language=spoken[batch[0].unit, batch[0].room])
             in_a_row = 0 if answered else in_a_row + 1
             report.stopped |= in_a_row >= FAILED_IN_A_ROW
             progress(report)

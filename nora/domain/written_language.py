@@ -8,11 +8,14 @@ ENOUGH_WORDS = 60
 #: What a reader is told where the messages are in a language this module cannot name.
 AS_WRITTEN = "the one most messages here are in"
 
-_NOT_SAID = re.compile(r"```.*?```|`[^`]*`|https?://\S+|[@#]\S+", re.DOTALL)
+#: Nobody's own words: code, links, handles, and what a platform puts in brackets, such as a shared
+#: post's caption, whose own brackets are taken out where it is stored.
+_NOT_SAID = re.compile(
+    r"```.*?```|`[^`]*`|\[[^\[\]]*\]|https?://\S+|[@#][A-Za-z0-9_.]+", re.DOTALL)
 _HAN = re.compile(r"[\u3400-\u9fff]")
 _KANA = re.compile(r"[\u3040-\u30ff]")
 _WORD = re.compile(r"[^\W\d_\u3040-\u30ff\u3400-\u9fff]{2,}")
-_CANTONESE = re.compile(r"[嘅咗喺唔冇嚟啲咁哋嗰嘢佢乜咩啱畀諗攞]")
+_CANTONESE = re.compile(r"[嘅咗喺唔冇嚟啲咁哋嗰嘢佢乜咩啱畀諗攞睇瞓噉哂]|[聽尋琴]日|而家")
 _MANDARIN = re.compile(r"[的了在不沒没這这那們们是什麼么給给]")
 _SIMPLIFIED = re.compile(r"[们这说为时会对个来没过还给让问题点开关门车钱觉谁东见]")
 _TRADITIONAL = re.compile(r"[們這說為時會對個來沒過還給讓問題點開關門車錢覺誰東見]")

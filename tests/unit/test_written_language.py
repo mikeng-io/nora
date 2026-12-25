@@ -26,11 +26,17 @@ JAPANESE = "明日はどこでごはんを食べましょうか、考えてお�
     ([CANTONESE] * 8 + ["ok", "haha", "Alex Chan", "https://example.test/a/long/one"] * 60,
      "yue-Hant"),
     ([CANTONESE] * 10 + [" ".join([ENGLISH] * 60)], "yue-Hant"),
+    ([CANTONESE] * 10 + [f"[shared reel by @cook https://example.test — {ENGLISH}]"] * 40,
+     "yue-Hant"),
+    (["@大廚你今晚去唔去食飯呀"] * 10, "yue-Hant"),
+    (["好呀，聽日見啦"] * 20, "yue-Hant"),
     ([ENGLISH] * 10 + ["meet at 大家樂 tomorrow, the one next to the big station exit"], "en"),
     ([CANTONESE] * 2, None),
     ([], None),
 ], ids=["cantonese", "cantonese with english words", "mandarin", "simplified", "english", "french",
         "japanese", "more cantonese", "more english", "short words are nobody's language",
-        "one long paste", "a chinese name in english", "too little", "nothing"])
+        "one long paste",
+        "what others wrote and was shared", "to somebody by name", "cantonese in standard words",
+        "a chinese name in english", "too little", "nothing"])
 def test_the_language_is_the_one_most_is_written_in(messages, language):
     assert written_language(messages) == language
