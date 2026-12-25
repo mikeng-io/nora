@@ -204,7 +204,8 @@ It asks for the database's address and does not show it. Where nobody can type, 
 2. makes a registry for her images, which keeps the last five, and builds and sends the image, unless the one
    made of the same code is there;
 3. writes the files into the secret `nora-files`, if they changed;
-4. makes or updates the stack `Nora`. The first time takes many minutes;
+4. makes or updates the stack `Nora`. The first time takes many minutes. AWS reads the template from a private
+   bucket that is there only for that moment. Nothing secret is in the template;
 5. [hands over the people](../../docs/engineering/managed-identity-handoff.md) in `identity.toml` and `policy.toml`.
    Here she knows them from the sign-in service, so what you change in those two files later does not change who
    they are or what they may do;
@@ -437,6 +438,7 @@ It goes by the mode the stack was made in, whatever you type now.
   did: her files, the secret with the key that opens them, the images, and the logs, which empty themselves
   after 30 days. **To delete these too, for good, say so by the stack's name:** add `DELETE_DATA=Nora`. Look at
   `make aws-status` first: a registry or a secret that you made yourself under one of these names is on that list.
+- **In both** it deletes a bucket whose name starts with `nora-template`. One is left only when `up` was cut off.
 
 The bucket's name starts with `nora-files`. A stack made again makes a new, empty bucket, and the web app has
 another address. Reminders that wait on AWS go with the stack in both modes: the work itself is in your database.

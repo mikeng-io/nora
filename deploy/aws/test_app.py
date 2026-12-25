@@ -74,8 +74,8 @@ def test_the_template_stands_alone(written, template):
         "SSM::Parameter", "CloudFormation::CustomResource", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
         "SecretsManager::Secret", "ServiceDiscovery::PrivateDnsNamespace",
         "ServiceDiscovery::Service"}
-    # AWS takes a template up to this size in the request itself; a larger one needs a bucket.
-    assert len((written / "Nora.template.json").read_bytes()) <= 51_200
+    # AWS takes a template of 1 MB from a bucket, which is how deploy.py gives it.
+    assert len((written / "Nora.template.json").read_bytes()) <= 1_000_000
     stack = json.loads((written / "manifest.json").read_text())["artifacts"]["Nora"]["properties"]
     assert not {"requiresBootstrapStackVersion", "stackTemplateAssetObjectUrl",
                 "assumeRoleArn", "cloudFormationExecutionRoleArn"} & set(stack)

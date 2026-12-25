@@ -108,8 +108,7 @@ def ory_settings(service: str) -> dict:
 
 
 def short(path: str) -> str:
-    """A file of `deploy/ory/` without its comments and the spaces it can do without: a template
-    that is given in the request itself may have 51,200 bytes."""
+    """A file of `deploy/ory/` without its comments and the spaces it can do without."""
     text = (ORY / path).read_text()
     if path.endswith(".json"):
         return json.dumps(json.loads(text), separators=(",", ":"))
@@ -615,7 +614,7 @@ CfnOutput(stack, "WorkQueue", value=queue.queue_url,
 
 
 def widget(title: str, stat: str, *metrics: list) -> dict:
-    # A dot is what the line before says there: the whole template may have 51,200 bytes.
+    # A dot is what the line before says there, as AWS reads it, too.
     metrics = [["." if part == before else part for part, before in zip(line, last, strict=True)]
                for line, last in zip(metrics, ([None] * 4, *metrics), strict=False)]
     return {"type": "metric", "width": 12, "properties": {

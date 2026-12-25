@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import deploy
-from made_up_aws import ACCOUNT, API, PASSWORD, REGION, REGISTRY, Account, Tools
+from made_up_aws import ACCOUNT, API, PASSWORD, REGION, REGISTRY, Account, Refused, Tools
 
 ADDRESS = "postgresql://owner:made-up-password@db.test/nora?sslmode=require"
 NEWER = ADDRESS.replace("made-up", "newer")
@@ -97,6 +97,49 @@ def test_a_second_up_changes_nothing_and_asks_for_no_address(desk, make, capsys)
     assert desk.aws.changes == []
     assert len(desk.tools.calls("docker")) == built
     assert "Stack: unchanged." in capsys.readouterr().out
+
+
+def test_the_template_passes_through_a_bucket_of_its_own_and_holds_no_secret(desk, make):
+    make("up")
+    make("up", DATABASE_ADDRESS=NEWER)
+    for calls in (desk.aws.passing[:5], desk.aws.passing[5:]):
+        assert [name for name, _ in calls] == [
+            "create_bucket", "put_object", "list_object_versions", "delete_objects", "delete_bucket"]
+        assert len({ask["Bucket"] for _, ask in calls}) == 1
+        assert "ACL" not in calls[0][1]  # AWS makes a bucket closed to the public
+        assert calls[0][1]["CreateBucketConfiguration"]["Tags"] == [
+            {"Key": "nora-stack", "Value": "Nora"}, {"Key": "nora-mode", "Value": "live"}]
+        sent = calls[1][1]["Body"].getvalue().decode()
+        assert sent == desk.template
+        for secret in (ADDRESS, NEWER, "made-up-password", KEY, "made-up-token", PASSWORD):
+            assert secret not in sent
+    assert [name for name in desk.aws.buckets if "template" in name] == []
+
+
+@pytest.mark.parametrize("ends", [KeyboardInterrupt, Refused("ValidationError")])
+def test_the_templates_bucket_goes_when_up_is_stopped_or_refused(desk, make, monkeypatch, ends):
+    def end(**_):
+        assert len(desk.aws.buckets) == 1
+        raise ends
+
+    monkeypatch.setattr(desk.aws, "create_stack", end)
+    with pytest.raises(SystemExit):
+        make("up")
+    assert desk.aws.buckets == {}
+
+
+def test_a_template_that_was_left_is_named_and_goes_with_a_live_stack_too(desk, make, capsys):
+    make("up")
+    [files] = desk.aws.buckets
+    left = "nora-template-0123456789abcdef"  # as when the machine went off
+    desk.aws.buckets[left] = {"files": ["template.json"], "tags": {
+        "nora-stack": "Nora", "nora-mode": "live"}}
+    make("status")
+    said = capsys.readouterr().out
+    assert f"{left}: `make aws-down` deletes it" in said
+    assert f"{files}: `make aws-down` leaves it" in said
+    make("down")
+    assert list(desk.aws.buckets) == [files]
 
 
 def test_changed_files_give_a_new_version_and_an_update(desk, make):
