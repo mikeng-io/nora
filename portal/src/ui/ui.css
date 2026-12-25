@@ -1,0 +1,40 @@
+/* The official shadcn/ui set in Nora's look. Its names for colour, size, corner and type stand for hers here and nowhere else,
+   and the source beside this file stays as it was fetched. shadcn.css is the set's own base, copied from its package. */
+@import "tailwindcss/theme.css" layer(theme);
+/* In no layer: the page's own rules are in none either, and would win over any that is. Only what is named here is read
+   for class names, so a word that a page not moved yet has as a class of its own gets no rule. */
+@import "tailwindcss/utilities.css" source(none);
+@import "tw-animate-css";
+@import "./shadcn.css";
+@source "./*.tsx";
+@source "../manage/*.tsx";
+
+@custom-variant dark {
+  &:where([data-theme=dark], [data-theme=dark] *) { @slot; }
+  @media (prefers-color-scheme: dark) { &:where(:root:not([data-theme=light]), :root:not([data-theme=light]) *) { @slot; } }
+}
+
+@theme inline {
+  --color-background: var(--canvas); --color-foreground: var(--ink);
+  --color-card: var(--raised); --color-card-foreground: var(--ink);
+  --color-popover: var(--raised); --color-popover-foreground: var(--ink);
+  --color-primary: var(--copper); --color-primary-foreground: var(--on-copper);
+  --color-secondary: var(--p4); --color-secondary-foreground: var(--ink);
+  --color-muted: var(--p4); --color-muted-foreground: var(--soft);
+  --color-accent: var(--p4); --color-accent-foreground: var(--ink);
+  --color-destructive: var(--bad);
+  /* A line that carries nothing, and the one that alone shows where a field is. */
+  --color-border: var(--p7); --color-input: var(--p9); --color-ring: var(--copper);
+  --font-sans: var(--body); --font-heading: var(--display); --font-mono: var(--mono);
+  --text-xs: 13px; --text-sm: 15px; --text-base: 15px;
+  /* A step a quarter larger than the set's own, so that a control is 40 px high and a finger finds it. */
+  --spacing: 5px;
+  --radius-sm: 6px; --radius-md: 8px; --radius-lg: 10px; --radius-xl: 16px;
+}
+
+/* What the set expects of every element, for its own alone. */
+[data-slot] { border-color: var(--color-border); }
+/* What one presses is round, and the focus is one ring all over the web app. */
+[data-slot]:is([data-slot=button], [data-slot=badge], [data-slot=select-trigger], [data-slot^=toggle]) { border-radius: 99px; }
+[data-slot]:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { [data-slot] { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
