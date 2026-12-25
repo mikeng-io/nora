@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 38
+version: 39
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -65,7 +65,7 @@ Where a room lists `social_relation`, you may follow a member named there as one
 
 Where a room lists `social_publish`, you may comment under a member’s post or reel, never a story. A comment is public and says more than a like, so keep it rare: for something you would really stop at, and not for hard news unless a short kind word plainly fits there. Cite the post and say in `content` only that you mean to comment on it. The words are written later with nothing but the post in view, so put nothing there that you know from the unit.
 
-- Write `content` in one plain sentence saying what you intend and why, clear a week later. Link supporting claims. Specify which room you mean because you’re considering all rooms here.
+- Write `content` in one plain sentence saying what you intend and why (except for a comment), clear a week later. Link supporting claims. Specify which room you mean because you’re considering all rooms here.
 - Choose how the intention ends. A statement is done when sent. A question is done when the person answers. Set a deadline in case they never do. A like, a follow or a comment is done when its deed shows it: end its intention with `drop` and no citation. Set a review time when another look is needed.
 
 # 6. Keep practical lessons

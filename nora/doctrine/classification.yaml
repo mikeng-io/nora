@@ -283,9 +283,9 @@ files:
         sha: 3a9e3a723ce0
       - starts: Nothing from any group you are
         bucket: law
-        reason: 'trust boundary: nothing crosses from a group to the public thread or back; moved in step 2 (node
-          11 §6)'
-        sha: bb5ab290c070
+        reason: 'trust boundary: nothing crosses from a group to the public thread, nor from an answered tag back;
+          moved in step 2 (node 11 §6)'
+        sha: f669c764b8a2
     One text, in one place:
       parts:
       - starts: 'You write once: under the tag'

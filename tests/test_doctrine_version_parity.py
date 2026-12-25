@@ -38,7 +38,7 @@ PINNED: dict[str, tuple[int, str]] = {
     "public-comment": (1, "894c83718fe5ad165a8e745f4f6de5180647d3e3920a31d050c708b8308d331b"),
     "public-voice": (6, "c755f56a332581eea885db69e312429977990a5e639f450c167fa04ad92ae0c0"),
     "public-conduct": (13, "76895173d0f2bc093fa0dc6afb896fed4a64f619ac9c706a1054dcc5aa3336f2"),
-    "public-constraints": (6, "b7420296299b48ef4ff5cd9dffeb56255ec4f142551d9a15477dc265b1556368",
+    "public-constraints": (7, "76e4b3148ebe27e00057dce64c4fe5194509dc894277e05f1b06812db37d5d9f",
     ),
 }
 
