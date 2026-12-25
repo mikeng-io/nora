@@ -650,6 +650,7 @@ def _complete_cli(args: list[str]) -> int:
     elif command == "shard":
         return ci_shards.run_shard(int(values[0]))
     elif command == "merge":
+        ci_shards.latest_durations(repo)
         ci_shards.merge_shards(Path(values[0]), repo)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
             print(f"name={testmon_record.artifact_name(repo)}", file=output)
