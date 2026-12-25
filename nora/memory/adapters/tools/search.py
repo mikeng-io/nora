@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.ports import ToolSpec
-from nora.agent.room import Room, find_by_name
+from nora.agent.room import Room, RoomView, find_by_name
 from nora.agent.security import scan_identifiers
 from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import (
@@ -37,12 +37,14 @@ from nora.memory.app.act_scope import (
     seed_pass_shown,
 )
 from nora.memory.app.retrieval import RetrievalService
+from nora.memory.domain.admission_proposals import PassContext
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
 from nora.memory.domain.retrieval import (
     RETRIEVAL_TIMEOUT_SECONDS,
     SEARCH_KINDS,
+    ReaderAuthority,
     ReadingRoom,
     RetrievalAnchors,
     RetrievalBounds,
@@ -103,55 +105,30 @@ class GraphReadTools:
         identity_id = None
         started = monotonic()
         try:
-            target, resolved, dm_rooms = await self._access.authority(
-                reading, concerns, historical,
-            )
-            if target.room is None or (scope is not None and resolved.unit != scope.unit) or (
-                context is not None and (
-                    resolved.unit != context.unit
-                    or (context.room is not None and not target.room.is_room(context.room))
-                )
-            ):
-                raise RetrievalUnavailableError("reading_room_unavailable")
-            if (
-                not resolved.whole_unit and target.room.persons is None
-                and not self._access.access.is_file_backend
-            ):
-                raise RetrievalUnavailableError("access_view_unavailable")
-            if (name := sender or identity) is not None:
-                if resolved.whole_unit:
-                    matches = await self._unit_matches(target.rooms, resolved.search_rooms, name)
-                else:
-                    if (room is None or view is None or room.platform != reading.platform
-                            or not target.room.is_room(conversation_id) or not view.available):
-                        raise RetrievalUnavailableError("person_lookup_unavailable")
-                    matches = tuple(p for p in view.people if p.person_id == name)
-                    if not matches:
-                        matches = view.find(name)
-                    if target.room.persons is not None:
-                        members = {target.canonical(member) for member in target.room.persons}
-                        matches = tuple(
-                            p for p in matches if target.canonical(p.person_id) in members
-                        )
-                if not matches:
-                    return {"status": "nothing_found", "note": "No one by that name is known here."}
-                if len(matches) != 1:
-                    return {
-                        "status": "nothing_found",
-                        "note": "More than one person goes by that name here. Ask which one.",
-                    }
-                identity_id = matches[0].person_id
-                concerns |= {identity_id}
-                if sender is not None:
-                    anchors = replace(anchors, sender_ids=(identity_id,),
-                                      kind=anchors.kind or "message")
-                elif search and (anchors.query or anchors.exact_terms or anchors.kind):
-                    anchors = replace(anchors, person_ids=(identity_id,))
             shown = pass_shown()
             async with self._engine.request_snapshot():
+                held = await self._reader(reading, scope, context, historical)
+                if (name := sender or identity) is not None:
+                    matches = await self._named(name, held, room, view, conversation_id)
+                    if not matches:
+                        return {
+                            "status": "nothing_found", "note": "No one by that name is known here.",
+                        }
+                    if len(matches) != 1:
+                        return {
+                            "status": "nothing_found",
+                            "note": "More than one person goes by that name here. Ask which one.",
+                        }
+                    identity_id = matches[0].person_id
+                    concerns |= {identity_id}
+                    if sender is not None:
+                        anchors = replace(anchors, sender_ids=(identity_id,),
+                                          kind=anchors.kind or "message")
+                    elif search and (anchors.query or anchors.exact_terms or anchors.kind):
+                        anchors = replace(anchors, person_ids=(identity_id,))
                 if identity_id is not None and not (anchors.person_ids or anchors.sender_ids):
                     pointer = await self._pointer(
-                        reading, concerns, GraphReadTime(now, clock, historical), identity_id,
+                        reading, concerns, GraphReadTime(now, clock, historical), identity_id, held,
                     )
                     if pointer is None:
                         subject_note = " Nothing is remembered about them as a subject."
@@ -160,12 +137,12 @@ class GraphReadTools:
                 method = self._retrieval.search if search else self._retrieval.retrieve
                 result = await method(
                     reading, anchors, bounds, concerns=concerns, as_of=historical,
-                    already_shown=frozenset(shown or ()), now=now,
+                    already_shown=frozenset(shown or ()), now=now, held=held,
                 )
                 if result.status == "unavailable":
                     raise RetrievalUnavailableError(result.cause or "read_unavailable")
             selected, payload = _read_page(
-                result, now=now, room=target.room, dm_rooms=dm_rooms, shown=shown,
+                result, now=now, room=held.target.room, dm_rooms=held.dm_rooms, shown=shown,
                 start=start, end=end, search=search, subject_note=subject_note, kind=anchors.kind,
                 cap=occasion in ("wake", "review"),
             )
@@ -181,6 +158,44 @@ class GraphReadTools:
                 "note": f"Graph read unavailable: {cause}.",
             }
         return payload
+
+    async def _reader(
+        self, reading: ReadingRoom, scope: PassScope | None, context: PassContext | None,
+        historical: datetime | None,
+    ) -> ReaderAuthority:
+        """The one determination of a search's reader, made inside its request snapshot."""
+        held = await self._access.determine(reading, historical)
+        room, resolved = held.target.room, held.scope
+        if room is None or (scope is not None and resolved.unit != scope.unit) or (
+            context is not None and (
+                resolved.unit != context.unit
+                or (context.room is not None and not room.is_room(context.room))
+            )
+        ):
+            raise RetrievalUnavailableError("reading_room_unavailable")
+        if (
+            not resolved.whole_unit and room.persons is None
+            and not self._access.access.is_file_backend
+        ):
+            raise RetrievalUnavailableError("access_view_unavailable")
+        return held
+
+    async def _named(
+        self, name: str, held: ReaderAuthority, room: Room | None, view: RoomView | None,
+        conversation_id: str,
+    ) -> tuple[PersonRef, ...]:
+        target, here = held.target, held.target.room
+        if held.scope.whole_unit:
+            return await self._unit_matches(target.rooms, held.scope.search_rooms, name)
+        if (room is None or view is None or here is None
+                or room.platform != held.reading.platform
+                or not here.is_room(conversation_id) or not view.available):
+            raise RetrievalUnavailableError("person_lookup_unavailable")
+        matches = tuple(p for p in view.people if p.person_id == name) or view.find(name)
+        if here.persons is not None:
+            members = {target.canonical(member) for member in here.persons}
+            matches = tuple(p for p in matches if target.canonical(p.person_id) in members)
+        return matches
 
     async def _unit_matches(
         self, rooms: Sequence[RoomFacts], allowed: frozenset[str] | None, name: str,
@@ -219,18 +234,6 @@ class GraphReadTools:
                 "note": "I did not find those words in the recorded history I can read.",
             }
         try:
-            target, resolved, _dm_rooms = await self._access.authority(
-                reading, concerns, historical,
-            )
-            if target.room is None or (scope is not None and resolved.unit != scope.unit) or (
-                context is not None and (
-                    resolved.unit != context.unit
-                    or (context.room is not None and not target.room.is_room(context.room))
-                )
-            ):
-                raise RetrievalUnavailableError("reading_room_unavailable")
-            if target.room.persons is None and not self._access.access.is_file_backend:
-                raise RetrievalUnavailableError("access_view_unavailable")
             start = datetime.fromtimestamp(0, tz=UTC)
             bounds = RetrievalBounds(0, 1, 20, start, now)
             anchors = RetrievalAnchors(exact_terms=(words,), kind="message")
@@ -239,15 +242,17 @@ class GraphReadTools:
                 anchors=32, candidates=128, revision_hops=8, edges=256, rows=128,
                 seconds=RETRIEVAL_TIMEOUT_SECONDS,
             )
-            async with self._engine.open_audience(
-                reading, concerns, time, budget, consume_request_snapshot=True,
-            ) as read:
-                exact, count, scan_complete, missing = await exact_matches(read, anchors, 21)
-                selected = exact[: bounds.rows]
-                rows = await load_selected(
-                    read, {row.graph_id: 0 for row in selected}, frozenset(),
-                    fan_out=bounds.fan_out,
-                )
+            async with self._engine.request_snapshot():
+                held = await self._reader(reading, scope, context, historical)
+                async with self._engine.open_audience(
+                    reading, concerns, time, budget, consume_request_snapshot=True, held=held,
+                ) as read:
+                    exact, count, scan_complete, missing = await exact_matches(read, anchors, 21)
+                    selected = exact[: bounds.rows]
+                    rows = await load_selected(
+                        read, {row.graph_id: 0 for row in selected}, frozenset(),
+                        fan_out=bounds.fan_out,
+                    )
             output_complete = scan_complete and count is not None and count <= bounds.rows
             coverage = "complete" if output_complete else "partial"
             result = RetrievalResult(
@@ -291,9 +296,10 @@ class GraphReadTools:
 
     async def _pointer(
         self, reading: ReadingRoom, concerns: frozenset[str], time: GraphReadTime, identity: str,
+        held: ReaderAuthority,
     ) -> str | None:
         async with self._engine.open_audience(
-            reading, concerns, time, GraphReadBudget(1, 16, 8, 8, 1, 12),
+            reading, concerns, time, GraphReadBudget(1, 16, 8, 8, 1, 12), held=held,
         ) as read:
             result = await read.entity_keys((("identity", identity),))
         if result.status != "ok":

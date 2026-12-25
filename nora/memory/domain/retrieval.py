@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, Protocol
 
-from nora.domain.lineage import LiveRoom
+from nora.domain.lineage import LiveRoom, RenderRoom
 from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES, SEARCHABLE_SOURCES
@@ -66,6 +66,17 @@ class RetrievalScope:
     document_rooms: frozenset[str] = frozenset()
     play_audience: frozenset[str] | None = None
     unsettled: frozenset[str] = frozenset()  # existing channels the unit has no room for now
+
+
+@dataclass(frozen=True, slots=True)
+class ReaderAuthority:
+    """What the reader of one search may see, determined inside that search's request snapshot.
+    It is passed as an argument and never kept past the search."""
+
+    reading: ReadingRoom
+    target: RenderRoom
+    scope: RetrievalScope
+    dm_rooms: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,5 +304,5 @@ class ScopedGraph(Protocol):
 class RetrievalReader(Protocol):
     def open_retrieval(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
-        bounds: RetrievalBounds, now: datetime,
+        bounds: RetrievalBounds, now: datetime, *, held: ReaderAuthority | None = None,
     ) -> AbstractAsyncContextManager[ScopedGraph]: ...

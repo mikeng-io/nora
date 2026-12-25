@@ -29,7 +29,11 @@ from nora.memory.domain.query_engine import (
     GraphReadTime,
     ReadAuthority,
 )
-from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
+from nora.memory.domain.retrieval import (
+    ReaderAuthority,
+    ReadingRoom,
+    RetrievalUnavailableError,
+)
 
 _REQUIRED_TABLES = ("registry", "claim", "entity", "edge", "intention")
 _bound_snapshot: ContextVar[tuple[asyncio.Task, AsyncConnection] | None] = ContextVar(
@@ -78,14 +82,23 @@ class SqlGraphQueryEngine:
         budget: GraphReadBudget,
         *,
         consume_request_snapshot: bool = False,
+        held: ReaderAuthority | None = None,
     ) -> AsyncIterator[SqlGraphRead]:
+        """An audience read. `held` is the reader as its search determined it, taken only inside
+        the request snapshot it was asked in; otherwise the reader is determined here."""
         deadline = asyncio.get_running_loop().time() + budget.seconds
         started = monotonic()
         try:
-            async with asyncio.timeout_at(deadline):
-                target, scope, dm_rooms = await self._access.authority(
-                    room, concerns, time.system_at
-                )
+            if held is not None:
+                if _held_snapshot(self._engine) is None:
+                    # A snapshot opened now could hold rows newer than the answer.
+                    raise RetrievalUnavailableError("request_snapshot_unavailable")
+                target, scope, dm_rooms = self._access.reuse(held, room, concerns, time.system_at)
+            else:
+                async with asyncio.timeout_at(deadline):
+                    target, scope, dm_rooms = await self._access.authority(
+                        room, concerns, time.system_at
+                    )
             if target.room is None:
                 raise RetrievalUnavailableError("reading_room_unavailable")
             aliases = (
@@ -234,6 +247,15 @@ async def _unit_session(
         raise RetrievalUnavailableError("snapshot_unavailable") from exc
 
 
+def _held_snapshot(engine: AsyncEngine) -> AsyncConnection | None:
+    """The request snapshot this task holds open on `engine`."""
+    if (bound := _bound_snapshot.get()) is None:
+        return None
+    task, conn = bound
+    held = task is asyncio.current_task() and conn.engine is engine and conn.in_transaction()
+    return conn if held else None
+
+
 @asynccontextmanager
 async def _read_snapshot(
     engine: AsyncEngine,
@@ -241,16 +263,13 @@ async def _read_snapshot(
     *,
     consume_bound: bool = False,
 ) -> AsyncIterator[AsyncConnection]:
-    bound = _bound_snapshot.get()
-    if transaction is None and bound is not None:
-        task, conn = bound
-        if task is asyncio.current_task() and conn.engine is engine and conn.in_transaction():
-            if consume_bound:
-                # The anchors and first retrieval are one read. Another acquisition
-                # in this request must see forgets committed since that read began.
-                _bound_snapshot.set(None)
-            yield conn
-            return
+    if transaction is None and (conn := _held_snapshot(engine)) is not None:
+        if consume_bound:
+            # The anchors and first retrieval are one read. Another acquisition
+            # in this request must see forgets committed since that read began.
+            _bound_snapshot.set(None)
+        yield conn
+        return
     if transaction is not None:
         isolation = await transaction.get_isolation_level()
         if (
