@@ -8,6 +8,7 @@ links:
   - {to: docs/design/media/recognition.md, rel: uses}
   - {to: docs/design/media/custody.md, rel: uses}
   - {to: docs/design/web/README.md, rel: uses}
+  - {to: docs/design/web/manage.md, rel: uses}
 ---
 
 # The gallery
@@ -15,6 +16,9 @@ links:
 The gallery is where [recognition](../media/recognition.md) can be seen and put right. It
 shows the pictures and videos Nora holds, newest first, with names already on them. Nobody
 has to tag, confirm or answer anything, here or anywhere, for it to work.
+
+It is a [feature](manage.md#features): while it is switched off nothing in the web app leads to it and
+its address is a page that does not exist.
 
 ## What it shows
 

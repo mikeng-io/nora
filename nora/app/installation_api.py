@@ -3,6 +3,7 @@ the same one item for everyone signed in (docs/design/api/contracts.md)."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -20,12 +21,16 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.infra.sql.features import FeatureName, SqlFeatures
 from nora.web.v1 import CollectionRoute
 
 if TYPE_CHECKING:
     from nora.config import Config
 
+log = logging.getLogger("nora.app.installation_api")
+
 _DAY_SECONDS = 86_400
+_SOURCE = "system.installations"
 
 
 class Uploads(BaseModel):
@@ -61,6 +66,10 @@ class InstallationItem(BaseModel):
     apps: list[NamedApp] = Field(
         description="The apps, such as a game, where people come in as who they are at Nora. "
         "Empty where the installation names none.")
+    features: list[FeatureName] = Field(
+        description="The features of the web app that are switched on. A client shows nothing of "
+        "one that is not named. Empty also where that cannot be told, and then the answer is not "
+        "complete.")
 
 
 def installation_item(cfg: Config) -> InstallationItem:
@@ -72,7 +81,8 @@ def installation_item(cfg: Config) -> InstallationItem:
         notification_key=notifications.public_key if notifications.enabled else None,
         uploads=Uploads(size=media.max_bytes, count=ATTACHMENTS_MAX, media_types=None,
                         voice_seconds=None) if media.enabled and media.rustfs.enabled else None,
-        apps=[NamedApp(name=app.name, url=app.url) for app in cfg.api.named_apps()])
+        apps=[NamedApp(name=app.name, url=app.url) for app in cfg.api.named_apps()],
+        features=[])
 
 
 def _now_utc() -> datetime:
@@ -80,14 +90,25 @@ def _now_utc() -> datetime:
 
 
 def installations_route(
-    installation: InstallationItem, *, clock: Callable[[], datetime] = _now_utc,
+    installation: InstallationItem, *, features: SqlFeatures | None = None,
+    clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[InstallationItem]:
-    """Declare `system` `installations`: one item, read from the settings the door started with."""
+    """Declare `system` `installations`: one item, read from the settings the door started with
+    and, for what is switched under Manage, from the record at each call."""
 
     async def _list(_request: ReadRequest) -> Read[Page[InstallationItem]]:
-        return Read(outcome=ReadOutcome.OK, payload=Page(items=(installation,), order="id"),
-                    observed_at=clock(), source="system.installations",
-                    scope=Scope(kind=ScopeKind.INSTALLATION))
+        failed: tuple[str, ...] = ()
+        on: list[FeatureName] = []
+        try:
+            changes = {} if features is None else await features.newest_changes()
+            on = [name for name, change in changes.items() if change.turned_on]
+        except Exception as exc:  # noqa: BLE001 — a feature that cannot be told is not shown
+            log.error("features unavailable: %s", type(exc).__name__)
+            failed = ("system.features",)
+        item = installation.model_copy(update={"features": on})
+        return Read(outcome=ReadOutcome.OK, payload=Page(items=(item,), order="id"),
+                    observed_at=clock(), source=_SOURCE, failed_sources=failed,
+                    complete=not failed, scope=Scope(kind=ScopeKind.INSTALLATION))
 
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="installations", stable_name="installations",

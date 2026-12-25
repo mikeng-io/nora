@@ -80,6 +80,7 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.features import SqlFeatures
 from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -211,6 +212,8 @@ class DoorParts:
     #: How she is connected and what is on, for whoever looks after the primary unit.
     setup: Setup
     relinks: SqlRelinks
+    #: What of the web app is switched on under Manage.
+    features: SqlFeatures
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -452,7 +455,8 @@ def _parts(
         content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
         canary=cfg.doctrine.canary)
 
-    names = RoomNames(policy, SqlRoomNames(engine))
+    names, features = RoomNames(policy, SqlRoomNames(engine)), SqlFeatures(engine)
+    names_of = wires["music"].person_names(shared.managed.bindings.person)
     thread_graph = _graph_reads(cfg, memory, engine, access, lineage)
     return DoorParts(
         shared=shared, policy=policy, room_names=names, sessions=sessions,
@@ -498,16 +502,17 @@ def _parts(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
         looked_at=open_portals(cfg, engine),
         installation=installation_item(cfg), apps=cfg.api.named_apps(),
-        setup=Setup.from_config(cfg, policy, recorded_health, SqlSetupReads(engine)),
+        setup=Setup.from_config(cfg, policy, recorded_health, SqlSetupReads(engine),
+                                features=features, names=names_of),
         database_url=database_url, portal_origin=cfg.api.public.portal_origin,
-        live_changes=cfg.api.public.live_changes, relinks=SqlRelinks(engine),
+        live_changes=cfg.api.public.live_changes, relinks=SqlRelinks(engine), features=features,
         fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(engine, shared.managed, room_label=names),
         drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled,
         offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
         music=wires["music"].door(
             engine, member_units=access.member_units,
-            names=wires["music"].person_names(shared.managed.bindings.person),
+            names=names_of,
             blobs=shared.blobs, session=shared.session, run=searches.run),
         places=wires["location"].door_places(
             engine, positions=positions, member_units=access.member_units,
@@ -579,6 +584,7 @@ def public_door(parts: DoorParts) -> web.Application:
         gallery=gallery, attachments=attachments,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, setup=parts.setup, people=parts.people,
+        features=parts.features,
         notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer, drafts=parts.drafts, offers=offers,
@@ -602,7 +608,7 @@ def public_door(parts: DoorParts) -> web.Application:
         sent_files=parts.uploads and parts.uploads.sent,
         drafts=parts.drafts, cards_on=parts.cards_on,
         offers=offers, picks=parts.picks, gallery=gallery,
-        relinks=parts.relinks,
+        relinks=parts.relinks, features=parts.features,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

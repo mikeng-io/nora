@@ -3,7 +3,8 @@ class: design
 subject: Manage, the place where somebody who looks after a unit sees what was given to whom in it, and changes it
 owns:
   - Manage: "the place in the portal that shows the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so"
-  - This Nora: "the part of Manage that tells whoever looks after the primary unit how this installation is connected, which models it uses and what is switched on"
+  - This Nora: "the part of Manage that tells whoever looks after the primary unit how this installation is connected, which models it uses and what is switched on, and where they switch a feature of the web app"
+  - feature: "a part of everybody's web app that is off until whoever looks after the primary unit switches it on"
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
@@ -159,13 +160,30 @@ installation is set up. To anybody else the part is not there, and nothing hints
 | each connection | connected, needs you, not working or switched off, since when, and when somebody last wrote there. *Needs you* is an account the platform signed out, which only a person can bring back |
 | the models | which one talks, remembers, looks at pictures, listens and speaks, by its name |
 | the parts | which optional ones are on |
+| the web app's [features](#features) | on or off, since when and by whom |
 | the version | which one runs, and since when |
 
-All of it is to read, but for one thing: a WhatsApp that was signed out can be
-[linked again](../platform/whatsapp.md#linking-again) here, with fresh proof. The page shows the code
-to scan and says how it ended. What is shown is told from the settings Nora runs with and from what she
-[recorded](status.md) of her parts, so the public door asks no bridge. No credential, address, number
+All of it is to read, but for two things. A feature is switched here, and a WhatsApp that was signed
+out can be [linked again](../platform/whatsapp.md#linking-again), both with fresh proof. For the link
+the page shows the code to scan and says how it ended. What is shown is told from the settings Nora
+runs with and from what was [recorded](status.md), so the public door asks no bridge. No credential, address, number
 or account id is ever in it, and a private message is never what "last wrote" is taken from.
+
+### Features
+
+A feature is a part of everybody's web app that is switched while Nora runs, without a release or a
+restart. The [gallery](gallery.md) is the only one.
+
+- **It is one switch for the whole installation**, never for a person or a unit, and off until somebody
+  switches it on.
+- Each change is recorded under the feature's name with who made it and when, and the newest is how
+  it stands. The next feature adds a name and nothing else.
+- Everybody's app learns it from [what the installation offers](../api/contracts.md#reading), and one that
+  is open follows within a minute or so.
+- **Where the record cannot be read the feature is not shown**, and this page says that it cannot tell,
+  never that it is off.
+- **It hides a page and is no access rule.** Who may read what the page is made of is the same either
+  way.
 
 ## What it never shows
 

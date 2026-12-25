@@ -809,8 +809,10 @@
           "management.remove_proof",
           "management.renew_notified_device",
           "management.retract",
+          "management.turn_off_feature",
           "management.turn_off_recognition",
           "management.turn_off_social_reading",
+          "management.turn_on_feature",
           "management.turn_on_recognition",
           "management.turn_on_social_reading",
           "management.unlink",
@@ -1871,6 +1873,115 @@
     "title": "FaceReferenceItem",
     "type": "object"
    },
+   "FeatureItem": {
+    "description": "A feature of everybody's web app, switched by the `management` operations\n`turn_on_feature` and `turn_off_feature`. One that was never switched is off.",
+    "properties": {
+     "changed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Changed At"
+     },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while it was never switched."
+     },
+     "id": {
+      "const": "gallery",
+      "title": "Id",
+      "type": "string"
+     },
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "on",
+     "changed_by",
+     "changed_at"
+    ],
+    "title": "FeatureItem",
+    "type": "object"
+   },
+   "FeatureOperationItem": {
+    "description": "One recorded switch of a feature, or the refusal of one whose id is another operation's.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "turn_on_feature",
+       "turn_off_feature"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "default": "complete",
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "const": "operation_conflict",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "subject": {
+      "const": "gallery",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "FeatureOperationItem",
+    "type": "object"
+   },
    "GuessedPoint": {
     "additionalProperties": false,
     "description": "A point that nobody was heard at: a part of a guess, and never a position.",
@@ -2745,6 +2856,15 @@
       "title": "Apps",
       "type": "array"
      },
+     "features": {
+      "description": "The features of the web app that are switched on. A client shows nothing of one that is not named. Empty also where that cannot be told, and then the answer is not complete.",
+      "items": {
+       "const": "gallery",
+       "type": "string"
+      },
+      "title": "Features",
+      "type": "array"
+     },
      "id": {
       "description": "Always `installation`: there is one.",
       "title": "Id",
@@ -2797,7 +2917,8 @@
      "map_seconds",
      "notification_key",
      "uploads",
-     "apps"
+     "apps",
+     "features"
     ],
     "title": "InstallationItem",
     "type": "object"
@@ -8285,13 +8406,20 @@
     "type": "object"
    },
    "SetupItem": {
-    "description": "This Nora as she runs. Nothing of it is changed here.",
+    "description": "This Nora as she runs. Of all of it only `features` are changed through this API.",
     "properties": {
      "connections": {
       "items": {
        "$ref": "#/components/schemas/ConnectionItem"
       },
       "title": "Connections",
+      "type": "array"
+     },
+     "features": {
+      "items": {
+       "$ref": "#/components/schemas/FeatureItem"
+      },
+      "title": "Features",
       "type": "array"
      },
      "id": {
@@ -8352,7 +8480,8 @@
      "connections",
      "models",
      "parts",
-     "plugins"
+     "plugins",
+     "features"
     ],
     "title": "SetupItem",
     "type": "object"
@@ -11875,6 +12004,62 @@
     "title": "ReadEnvelope[PagePayload[DraftItem]]",
     "type": "object"
    },
+   "feature_operations.turn_off_feature": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_off_feature`: nobody's web app shows it. It hides a page and\nchanges nothing of who may read what the page is made of.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_off_feature",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "const": "gallery",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "TurnOffFeatureOperation",
+    "type": "object"
+   },
+   "feature_operations.turn_on_feature": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_on_feature`: everybody's web app shows it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_on_feature",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "const": "gallery",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "TurnOnFeatureOperation",
+    "type": "object"
+   },
    "file_uploads.envelope": {
     "properties": {
      "from": {
@@ -13081,6 +13266,9 @@
         "$ref": "#/components/schemas/RelinkItem"
        },
        {
+        "$ref": "#/components/schemas/FeatureOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -13121,7 +13309,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -13209,6 +13397,9 @@
         "$ref": "#/components/schemas/RelinkItem"
        },
        {
+        "$ref": "#/components/schemas/FeatureOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -13249,7 +13440,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem]]",
     "type": "object"
    },
    "management_operations.retract": {
@@ -23267,8 +23458,10 @@
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
           "retract": "#/components/schemas/management_operations.retract",
+          "turn_off_feature": "#/components/schemas/feature_operations.turn_off_feature",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_off_social_reading": "#/components/schemas/management_operations.turn_off_social_reading",
+          "turn_on_feature": "#/components/schemas/feature_operations.turn_on_feature",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition",
           "turn_on_social_reading": "#/components/schemas/management_operations.turn_on_social_reading",
           "unlink": "#/components/schemas/management_operations.unlink"
@@ -23335,6 +23528,12 @@
          },
          {
           "$ref": "#/components/schemas/relink_operations.relink"
+         },
+         {
+          "$ref": "#/components/schemas/feature_operations.turn_on_feature"
+         },
+         {
+          "$ref": "#/components/schemas/feature_operations.turn_off_feature"
          }
         ]
        }
@@ -23503,7 +23702,9 @@
      "grant",
      "retract",
      "add_notified_device",
-     "relink"
+     "relink",
+     "turn_on_feature",
+     "turn_off_feature"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -23527,7 +23728,9 @@
      "add_notified_device",
      "renew_notified_device",
      "remove_notified_device",
-     "relink"
+     "relink",
+     "turn_on_feature",
+     "turn_off_feature"
     ],
     "x-nora-outcomes": [
      "complete",
