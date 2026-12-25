@@ -556,8 +556,9 @@ def _ends_early(trigger: dict) -> str | None:
     start = read_time(trigger.get("at"))
     if start is None or end is None or start <= end:
         return None
-    return (f"The series would end on {end:%Y-%m-%d}, before it starts on {start:%Y-%m-%d}. "
-            "Check the year.")
+    year = start.year + ((end.month, end.day) < (start.month, start.day))
+    return (f"until, {end:%Y-%m-%d}, comes before the series starts on {start:%Y-%m-%d}. The next "
+            f"{end:%B} {end.day} after that is in {year}.")
 
 
 def _series_faults(raw: dict) -> list[str | None]:
@@ -575,7 +576,7 @@ def _series_faults(raw: dict) -> list[str | None]:
 def _invalid_field(field: str, raw: dict) -> str:
     """The refused field's note and all a series still needs: each try sends the prompt again."""
     notes = (_field_note(field, raw), *_series_faults(raw))
-    return " ".join(dict.fromkeys(note for note in notes if note))
+    return " Also: ".join(dict.fromkeys(note for note in notes if note))
 
 
 def _field_note(field: str, raw: dict) -> str:
@@ -588,9 +589,9 @@ def _field_note(field: str, raw: dict) -> str:
     if field == "trigger.at" and read_time(trigger.get("at")) is not None:
         if trigger.get("recurrence"):
             return "The first time has passed. Start at the first one still to come."
-        return ("That time has passed, so sending it again changes nothing. If it is the time they "
-                "asked for, set no other: tell them and ask which they mean. If you worked it out "
-                "wrongly, correct it.")
+        return ("That time has passed and nothing was set. Do not choose another day or year for "
+                "them: tell them, and ask when they want it. Only if they named no such date, as "
+                "with in an hour, work it out again.")
     if field == "trigger.at":
         return ("Write at as an ISO 8601 timestamp with its weekday, date, hour and offset, such "
                 "as Fri 2026-10-02T15:00:00+08:00.")

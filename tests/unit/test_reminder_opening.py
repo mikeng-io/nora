@@ -80,6 +80,11 @@ def test_a_message_only_nora_sends_is_for_the_other_person_named() -> None:
     assert (entry.owner, entry.owed_to) == ("nora", "author")
 
 
+def test_a_time_that_has_passed_is_not_answered_with_another_of_her_own() -> None:
+    note = _note(_reminder(trigger={**_AT, "at": "2020-10-02T15:00+08:00"}), "trigger.at")
+    assert "Do not choose another day or year" in note and "ask when they want it" in note
+
+
 def test_a_date_that_is_not_its_weekday_is_refused_with_the_days_beside_it() -> None:
     raw = _reminder(trigger={**_AT, "at": "Mon 2026-10-04T15:00+08:00"})
     assert _parsed(raw) == Refusal("invalid_field", "trigger.at")
@@ -112,8 +117,8 @@ def test_a_refused_series_is_told_of_its_condition_and_its_end_in_the_same_answe
     backwards = {**_AT, "recurrence": {"every": "daily", "until": "2026-01-08"}}
     for trigger, field, end in (
         ({**_AT, "recurrence": {"every": "daily"}}, "trigger.recurrence.count", "Take a year"),
-        (backwards, "trigger.recurrence.until", "Check the year"),
-        (backwards, "condition", "would end on 2026-01-08, before it starts on 2026-10-02"),
+        (backwards, "trigger.recurrence.until", "January 8 after that is in 2027"),
+        (backwards, "condition", "2026-01-08, comes before the series starts on 2026-10-02"),
     ):
         note = _note(_reminder(trigger=trigger, condition=awaited), field)
         assert "leave condition out" in note and end in note
