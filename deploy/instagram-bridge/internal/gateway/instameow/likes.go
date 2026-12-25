@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -73,31 +74,43 @@ func setLiked(ctx context.Context, issuer DocIssuer, d webDoc, media domain.Medi
 	if reason == "" && bytes.Contains(raw, []byte("feedback_required")) {
 		reason = domain.BlockFeedbackRequired // a GraphQL error names it deeper in the answer
 	}
-	if _, _, err = graphqlAnswer(span, d.label, resp, raw, err, &d); err == nil {
-		err = saysLiked(raw, d.root, liked)
+	is := likedIn(raw, d.root)
+	if status == http.StatusOK && is != nil && *is == liked {
+		return nil // whatever else the answer complains of
 	}
-	if err == nil {
-		return nil
+	if err == nil && status >= 300 && status < 400 {
+		err = redirectError(d.label, resp)
+		failSpan(span, errorType(err), err)
+	} else if _, _, err = graphqlAnswer(span, d.label, resp, raw, err, &d); err == nil {
+		err = domain.Classify(domain.ErrUpstreamRejected, errors.New("the answer does not say so"))
 	}
 	// Fixed text: what Instagram or the transport says may name the post.
 	failed := &fixedTextError{msg: fmt.Sprintf("%s failed (HTTP %d)", d.label, status), cause: err}
+	_, stale := d.staleIn(raw)
 	switch {
 	case errors.Is(err, domain.ErrNeedsHuman):
+		if sentinel := humanSentinel(err); sentinel != nil {
+			failed.msg = d.label + ": " + sentinel.Error()
+		}
 		return failed
 	case reason != "":
 		return &domain.ActionBlocked{Reason: reason, Err: failed}
 	case status >= 400 && status < 500 && !errors.Is(err, domain.ErrStaleQuery):
 		// Also a 404, which is about the address or the document and says nothing of the post.
 		return domain.Classify(domain.ErrNotPosted, failed)
-	case errors.Is(err, domain.ErrStaleQuery) && !refusedDocument(d, raw):
-		// A 200 without the expected result and without a word about the document proves nothing.
+	case errors.Is(err, domain.ErrStaleQuery) && (!stale || is != nil):
+		// Without the expected result and without a word about the document, or with a word about
+		// the post, a 200 does not prove that nothing was done.
 		return domain.Classify(domain.ErrUpstreamRejected, &fixedTextError{msg: failed.msg})
+	case errors.Is(err, domain.ErrStaleQuery):
+		failed.msg = d.label + ": Instagram does not know the document; capture " + d.env + " again"
 	}
 	return failed
 }
 
-// saysLiked checks the answer's own word on the post, so an answer without it is never a success.
-func saysLiked(raw []byte, root string, want bool) error {
+// likedIn is the answer's own word on whether the post is liked, or nil. Without it no answer is
+// a success.
+func likedIn(raw []byte, root string) *bool {
 	var answer struct {
 		Data map[string]struct {
 			Media struct {
@@ -105,17 +118,10 @@ func saysLiked(raw []byte, root string, want bool) error {
 			} `json:"media"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(raw, &answer) == nil {
-		if is := answer.Data[root].Media.HasLiked; is != nil && *is == want {
-			return nil
-		}
+	if json.Unmarshal(raw, &answer) != nil {
+		return nil
 	}
-	return domain.Classify(domain.ErrUpstreamRejected, errors.New("the answer does not say so"))
-}
-
-func refusedDocument(d webDoc, raw []byte) bool {
-	_, refused := d.staleIn(raw)
-	return refused
+	return answer.Data[root].Media.HasLiked
 }
 
 // readLiked reads `has_liked` off the post. An answer about another post, or one without the

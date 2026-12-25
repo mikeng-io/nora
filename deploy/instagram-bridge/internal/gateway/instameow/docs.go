@@ -297,7 +297,8 @@ func docIssuerFor(cli Client) (DocIssuer, error) {
 // here with the endpoint and doc_id as data (this file's header).
 type sessionDocs struct {
 	h *httpclient.HTTPClient
-	// actor is sent as `av` when set, as the web client does for what an account does.
+	// actor marks what an account does and not a read. It is sent as `av`, as the web client does,
+	// and no redirect is followed, which could send the act twice or its tokens elsewhere.
 	actor string
 }
 
@@ -327,7 +328,11 @@ func (s sessionDocs) MakeDocRequest(
 	headers.Set("origin", restOrigin)
 	headers.Set("referer", referer)
 
-	resp, raw, err := s.h.MakeRequestOnce(ctx, endpoint, http.MethodPost, headers, []byte(form.Encode()), types.FORM)
+	send := s.h.MakeRequestOnce
+	if s.actor != "" {
+		send = s.h.MakeRequestOnceNoRedirect
+	}
+	resp, raw, err := send(ctx, endpoint, http.MethodPost, headers, []byte(form.Encode()), types.FORM)
 	// What MakeGraphQLRequest does after a successful request: the session's
 	// jar takes the answer's Set-Cookie (a rotated csrftoken, the www claim),
 	// so the next request carries what Instagram last handed out.
