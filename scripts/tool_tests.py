@@ -1,4 +1,4 @@
-"""The slow tests of the tools around Nora, which hold back only a change to their tool.
+"""The slowest tests of the tools around Nora, which hold back only a change to their tool.
 
 A fault in one of these tools costs a repeated run, and nobody who talks with Nora meets it. So a
 pull request that leaves the tool alone does not run them, and neither does the run a release waits
@@ -7,46 +7,65 @@ for. The nightly Complete runs every test.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from scripts import affected_tests
 
 
 class Tool(NamedTuple):
+    """Test files by name, so that a new one holds back every change until somebody adds it."""
+
     tests: tuple[str, ...]
     made_of: tuple[str, ...]
 
 
 TOOLS = (
     Tool(  # The evaluation runner and the isolated Nora it measures.
-        tests=("tests/integration/subject/", "tests/integration/test_eval_"),
-        made_of=("evals/", "nora/subject/", "nora/testing/"),
-    ),
-    Tool(  # What chooses and runs the tests, and the commit hooks.
         tests=(
-            "tests/infra/test_pii_hooks.py", "tests/integration/test_gate_receipt.py",
-            "tests/integration/test_pytest_gate.py", "tests/test_affected_tests.py",
+            "tests/integration/subject/test_eval_index_restore.py",
+            "tests/integration/subject/test_eval_journey_graph.py",
+            "tests/integration/subject/test_eval_journey_runner.py",
+            "tests/integration/subject/test_eval_kept_templates.py",
+            "tests/integration/subject/test_eval_parallel_trials.py",
+            "tests/integration/subject/test_eval_plan_receipt.py",
+            "tests/integration/subject/test_eval_replay_checkpoint.py",
+            "tests/integration/subject/test_eval_runner.py",
+            "tests/integration/subject/test_eval_seed.py",
+            "tests/integration/test_eval_trial_cut.py",
         ),
+        made_of=("evals/", "nora/subject/", "nora/testing/", "plugins/hk/nora_hk/evals/"),
+    ),
+    Tool(  # What chooses and runs the tests.
+        tests=("tests/integration/test_pytest_gate.py", "tests/test_affected_tests.py"),
         made_of=("scripts/", ".githooks/", ".github/"),
     ),
 )
-_EVERY = tuple(prefix for tool in TOOLS for prefix in tool.tests)
+NIGHTLY = frozenset(file for tool in TOOLS for file in tool.tests)
 
 
-def is_tool_test(file: str) -> bool:
-    return file.startswith(_EVERY)
+def _held(repo: Path, changed: list[str]) -> Iterator[str]:
+    """The nightly tests this diff can break. No record is asked: a push's run leaves them out."""
+    helpers = [path for path in changed if path.startswith("tests/")]
+    if any(map(affected_tests.needs_record, helpers)):
+        yield from NIGHTLY
+    borrowed = {PurePosixPath(path).stem for path in helpers if path.endswith(".py")}
+    for tool in TOOLS:
+        if any(path.startswith(tool.made_of) and not path.endswith(".md") for path in changed):
+            yield from tool.tests
+    for file in NIGHTLY:
+        if (repo / file).is_file() and (
+            file in changed or any(name in (repo / file).read_text() for name in borrowed)
+        ):
+            yield file
 
 
-def left_to_the_night(files: Iterable[str], changed: list[str]) -> set[str]:
-    """The tool tests among `files` that a pull request with this diff does not run."""
-    if not changed or any(
-        affected_tests._stays_all(path)
-        # Any test may use a changed helper.
-        or (path.startswith("tests/") and affected_tests.needs_record(path))
-        for path in changed
-    ):
-        return set()
-    waiting = tuple(prefix for tool in TOOLS for prefix in tool.tests
-                    if not any(path.startswith(tool.made_of) for path in changed))
-    return {file for file in files if waiting and file.startswith(waiting)} - set(changed)
+def settle(repo: Path, files: Iterable[str], changed: list[str]) -> tuple[list[str], list[str]]:
+    """What a pull request with this diff runs of `files`, and what it leaves to the night."""
+    files = set(files)
+    if not changed or any(map(affected_tests._stays_all, changed)):
+        return sorted(files), []
+    held = {file for file in _held(repo, changed) if (repo / file).is_file()}
+    waiting = files & (NIGHTLY - held)
+    return sorted((files | held) - waiting), sorted(waiting)

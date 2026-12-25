@@ -168,9 +168,8 @@ def plan(repo: Path, event: dict, sources: Sources | None = None) -> dict:
     except (OSError, ValueError) as exc:
         selection, cause = affected_tests.ALL, str(exc)
         files = expand(selection, repo)
-    night = tool_tests.left_to_the_night(files, result["changed"])
-    files = [file for file in files if file not in night]
-    result.update(selection=selection, cause=cause, night=sorted(night))
+    files, night = tool_tests.settle(repo, files, result["changed"])
+    result.update(selection=selection, cause=cause, night=night)
     suite = ci_shards.test_files(repo)
     result["suite_files"] = len(suite)
     try:

@@ -72,11 +72,11 @@ def test_files(repo: Path) -> list[str]:
 
 
 def publish_plan(repo: Path) -> None:
-    from scripts.tool_tests import is_tool_test
+    from scripts.tool_tests import NIGHTLY
 
     files = test_files(repo)
     if os.environ.get("GITHUB_EVENT_NAME") == "push":
-        files = [file for file in files if not is_tool_test(file)]
+        files = [file for file in files if file not in NIGHTLY]
     durations = json.loads((repo / DURATIONS).read_text()) if (repo / DURATIONS).exists() else {}
     shards = plan_shards(files, SHARDS, durations)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
@@ -269,6 +269,15 @@ def fast_class(shards: Iterable[Path]) -> dict[str, list[str]]:
         "fast": [node for node in recorded if durations[node] < _FAST_SECONDS],
         "recorded": recorded,
     }
+
+
+def merge_run(directory: Path, repo: Path) -> None:
+    """Merge this run's shards over the times earlier runs recorded, where GitHub has them."""
+    try:
+        latest_durations(repo)
+    except Exception as error:  # noqa: BLE001 - times only weigh machines, no verdict needs them
+        print(f"earlier times unavailable: {type(error).__name__}")
+    merge_shards(directory, repo)
 
 
 def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:

@@ -105,18 +105,19 @@ master push.
 
 ## Tests of our own tools
 
-Some slow tests check a tool around Nora and not Nora: the evaluation runner, the test selector
-and the commit hooks. A fault there costs a repeated run, and nobody who talks with Nora meets it.
+The slowest tests of a tool around Nora, the evaluation runner and the test selector, run in the
+night. A fault there costs a repeated run, and nobody who talks with Nora meets it.
 They hold back only a change that can break them: a pull request that touches the tool's code, a
 shared test helper or what every test depends on. Any other pull request leaves them out and its
 plan says how many, and so does the Complete run of a push, which a release waits for. The nightly
-Complete runs them all. `scripts/tool_tests.py` lists the tests and the code of each tool.
+Complete runs them all. `scripts/tool_tests.py` names each file and the code of its tool, so a new
+test holds back every change until somebody adds it there.
 
-A test belongs there only when a fault it catches cannot reach a person or the host. Tests of what
-a release installs stay out of it.
+A file belongs there only when a fault it catches cannot reach a person or the host. One that is
+the only test of a part of Nora, or of what a release installs, stays out of it.
 
-After such a push the record holds no tool test. A change to the tool then finds them by their
-imports, which selects more of them, not fewer.
+After such a push the record holds none of these tests, so a change to the tool runs all of its
+tests by name.
 
 ## Records and limits
 
