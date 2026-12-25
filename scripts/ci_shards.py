@@ -119,8 +119,9 @@ def run_shard(index: int) -> int:
     if record.exists():
         raise ValueError("Complete shards require a fresh testmon database")
     result = subprocess.run(  # noqa: S603 -- fixed runner and explicit test paths
-        [sys.executable, "-m", "scripts.pytest_gate", "--testmon", "--junit-dir",
-         str(bundle), "--fixture-usage", str(bundle / fixture_record.RECORD_NAME), *files],
+        [sys.executable, "-m", "scripts.pytest_gate", "--testmon", "--listed-skips",
+         "--junit-dir", str(bundle),
+         "--fixture-usage", str(bundle / fixture_record.RECORD_NAME), *files],
         check=False, env={**os.environ, LONGEST_ENV: "\n".join(planned[:LISTED])},
     )
     if result.returncode not in (0, 1):
@@ -203,7 +204,8 @@ def run_affected_shard(index: int, planned: list[str]) -> int:
         env = {**os.environ, INVENTORY_ENV: seen, "PYTEST_PLUGINS": ",".join(plugins),
                LONGEST_ENV: "\n".join(planned[:LISTED])}
         code = subprocess.run(  # noqa: S603 -- fixed runner and planned test paths
-            [sys.executable, "-m", "scripts.pytest_gate", "--junit-dir", str(bundle), *files],
+            [sys.executable, "-m", "scripts.pytest_gate", "--listed-skips",
+             "--junit-dir", str(bundle), *files],
             check=False, env=env,
         ).returncode
         if code not in (0, 1, 5):

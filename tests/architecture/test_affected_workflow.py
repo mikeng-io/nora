@@ -125,13 +125,14 @@ def test_shards_never_fail_fast_and_run_with_the_complete_shards_services():
     assert run["run"].rstrip().endswith('uv run python -m scripts.ci_plan affected shard "$SHARD"')
 
 
-@pytest.mark.parametrize("broken", [None, "apt", "redis", "npm", "docker"])
+@pytest.mark.parametrize("broken", [None, "apt", "redis", "npm", "ffprobe"])
 def test_a_shard_starts_no_tests_when_a_service_is_missing(tmp_path, broken):
     """The parts run side by side, and one that fails still fails the step, with its output."""
     (tmp_path / "scripts").mkdir()
     (tmp_path / "bin").mkdir()
     for name, path in (("apt", "scripts/ci-apt-baseline.sh"), ("redis", "scripts/install-redis.sh"),
-                       ("npm", "bin/npm"), ("docker", "bin/docker")):
+                       ("npm", "bin/npm"), ("docker", "bin/docker"), ("python", "bin/python3"),
+                       ("sudo", "bin/sudo"), ("ffmpeg", "bin/ffmpeg"), ("ffprobe", "bin/ffprobe")):
         (tmp_path / path).write_text(
             f"#!/bin/sh\necho {name} spoke\nexit {int(name == broken)}\n")
         (tmp_path / path).chmod(0o755)
@@ -244,7 +245,7 @@ def test_a_shard_records_its_inventory_and_pytests_exit(tmp_path, monkeypatch, c
     outcome = "failure" if code else "passed"
     calls = _fake_gate(monkeypatch, code, {KEPT: {"test_kept": outcome}}, deselected=[SMOKE])
     assert ci_shards.run_affected_shard(0, [SMOKE, KEPT]) == 0
-    assert calls == [[sys.executable, "-m", "scripts.pytest_gate", "--junit-dir",
+    assert calls == [[sys.executable, "-m", "scripts.pytest_gate", "--listed-skips", "--junit-dir",
                       ci_shards.AFFECTED_RESULT, *PLANNED]]
     bundle = tmp_path / ci_shards.AFFECTED_RESULT
     assert json.loads((bundle / "inventory.json").read_text()) == {
