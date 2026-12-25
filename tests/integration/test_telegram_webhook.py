@@ -68,6 +68,20 @@ def _said(telegram: FakeBotApi) -> list[tuple[int, str]]:
     return [(sent["params"]["chat_id"], sent["params"]["text"]) for sent in telegram.sent]
 
 
+async def test_taking_an_update_leaves_no_connection_open(called, telegram):
+    text = called.config.read_text()
+    called.config.write_text(text.replace("[store]\n", "[store]\nkeep_connections = false\n"))
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    async with called.door(telegram=inside) as door:
+        engines = (door.deps.bridge_runtime.store._engine, inside._engine)
+        opened = [[], []]
+        for engine, seen in zip(engines, opened, strict=True):
+            sa.event.listen(engine.sync_engine, "connect", lambda conn, _, to=seen: to.append(conn))
+        assert await _post(inside.port, update(41, "@nora_test_bot are you coming?")) == 200
+        assert [len(seen) for seen in opened] == [1, 0]
+        assert [engine.pool.checkedin() for engine in engines] == [0, 0]
+
+
 async def test_a_message_to_nora_is_answered_once_and_the_same_update_again_does_nothing(
     called, telegram,
 ):

@@ -7,9 +7,12 @@ of them. The read-only engine's guarantee is enforced by Postgres, not by its ca
 
 from __future__ import annotations
 
+import functools
 import os
 import ssl
-from collections.abc import Callable, Mapping
+import weakref
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qsl
@@ -27,6 +30,10 @@ _SESSION = {"jit": "off"}
 #: The system's list on Debian, Ubuntu and Alpine, and on Red Hat. A Python that was not built for
 #: the system may look for it elsewhere.
 _SYSTEM_AUTHORITIES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt")
+
+
+#: Engines made without `keep_connections`, each with how many pieces of work are under way.
+_PIECES: weakref.WeakKeyDictionary[sa.Engine, int] = weakref.WeakKeyDictionary()
 
 
 class DatabaseRefusedError(ValueError):
@@ -116,7 +123,7 @@ def create_sql_engine(
 ) -> AsyncEngine:
     """Create the read/write engine. A `pool_size` caps its connections with no overflow; a
     checkout waits `pool_timeout` at most. Without `keep_connections` each is closed after use,
-    under the same cap."""
+    or at the end of the `one_piece_of_work` it is used in, under the same cap."""
     options: dict[str, Any] = {} if pool_size is None else {"pool_size": pool_size,
                                                             "max_overflow": 0}
     if pool_timeout is not None:
@@ -125,8 +132,28 @@ def create_sql_engine(
         options["isolation_level"] = "AUTOCOMMIT"
     engine = _async_engine(url, session_settings or {}, **options)
     if not keep_connections:
-        sa.event.listen(engine.sync_engine, "checkin", _close_after_use)
+        _PIECES[engine.sync_engine] = 0
+        sa.event.listen(engine.sync_engine, "checkin", functools.partial(
+            _close_after_use, weakref.ref(engine.sync_engine)))
     return engine
+
+
+@asynccontextmanager
+async def one_piece_of_work(engine: AsyncEngine) -> AsyncIterator[None]:
+    """Keep the connections of an engine made without `keep_connections` until the last piece of
+    work under way ends, and close them then: the process may be frozen after it. Without this a
+    turn opens about 150, one after another. Any other engine keeps its own as always."""
+    sync = engine.sync_engine
+    if sync not in _PIECES:
+        yield
+        return
+    _PIECES[sync] += 1
+    try:
+        yield
+    finally:
+        _PIECES[sync] -= 1
+        if not _PIECES[sync]:
+            await engine.dispose()
 
 
 def reading(engine: AsyncEngine) -> AsyncEngine:
@@ -135,9 +162,13 @@ def reading(engine: AsyncEngine) -> AsyncEngine:
     return engine.execution_options(isolation_level="AUTOCOMMIT", clock_of=engine.sync_engine)
 
 
-def _close_after_use(_connection: Any, entry: sa.pool.ConnectionPoolEntry) -> None:
-    """Close a returned connection; its pool entry stays and opens a new one when next used."""
-    entry.invalidate()
+def _close_after_use(
+    of: weakref.ref[sa.Engine], _connection: Any, entry: sa.pool.ConnectionPoolEntry,
+) -> None:
+    """Close a returned connection unless work is under way; its pool entry opens a new one."""
+    engine = of()
+    if engine is None or not _PIECES[engine]:
+        entry.invalidate()
 
 
 def create_readonly_sql_engine(url: str) -> AsyncEngine:

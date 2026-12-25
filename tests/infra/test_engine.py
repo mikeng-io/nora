@@ -13,7 +13,11 @@ import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
 
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
+from nora.infra.sql.engine import (
+    create_readonly_sql_engine,
+    create_sql_engine,
+    one_piece_of_work,
+)
 
 
 async def test_the_readwrite_engine_can_write(clean_pg_url):
@@ -151,6 +155,37 @@ async def test_connections_not_kept_leave_none_open_and_still_serve_parallel_wor
         seen = await asyncio.gather(*(work() for _ in range(40)))
         assert 1 < max(seen) <= 15
         assert await _open_connections(observer, "closed_a") == 0
+    finally:
+        await engine.dispose()
+        await observer.dispose()
+
+
+async def test_a_piece_of_work_uses_its_connection_again_and_the_last_one_to_end_closes_it(
+    clean_pg_url,
+):
+    observer = create_sql_engine(clean_pg_url)
+    engine = create_sql_engine(clean_pg_url, keep_connections=False,
+                               session_settings={"application_name": "closed_c"})
+
+    async def used() -> int:
+        async with engine.connect() as conn:
+            return int(await conn.scalar(sa.text("SELECT pg_backend_pid()")))
+
+    async def held() -> int:
+        async with observer.connect() as conn:
+            return int(await conn.scalar(_BY_NAME, {"name": "closed_c"}))
+
+    try:
+        async with one_piece_of_work(engine):
+            first = await used()
+            with pytest.raises(LookupError):
+                async with one_piece_of_work(engine):  # another call, which fails and ends sooner
+                    assert await used() == first
+                    raise LookupError
+            assert (await used(), await held()) == (first, 1)
+        assert await _open_connections(observer, "closed_c") == 0
+        assert await used() != first  # and outside any piece each use closes its own again
+        assert await _open_connections(observer, "closed_c") == 0
     finally:
         await engine.dispose()
         await observer.dispose()
