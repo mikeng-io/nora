@@ -89,9 +89,10 @@ machine with different sources.
 
 ## Watches
 
-A watch reads one **source reference**, such as a page address, on behalf of a
-maintain intention while it holds, and stops when it ends. Its results are items
-like any other, so a delivery trigger can match a watched page having changed.
+A watch reads one **source reference**, such as a page address, a public account or a
+topic on a network, on behalf of a maintain intention while it holds, and stops when
+it ends. Its results are items like any other, so a delivery trigger can match a
+watched page having changed.
 
 - **A watch reads through an intake adapter** that can read one source reference
   on demand, under its spend controls and the

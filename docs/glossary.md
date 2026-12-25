@@ -229,6 +229,7 @@
 | Nora in the interface | where and how Nora herself, her words and her presence are shown among people in the portal |  | [design/appearance/components.md](design/appearance/components.md) |
 | Nora's API | the one interface through which every caller, the portal and the command line included, reads Nora or tells her something |  | [design/api/README.md](design/api/README.md) |
 | Nora's own accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
+| Nora's page | Nora's own profile, situations, promises and series, in the format every entity has, read by reflection and shown to the unit |  | [design/cognition/self.md](design/cognition/self.md) |
 | normalized message | the one typed value every platform's inbound message becomes, and the only form the app reads |  | [design/conversation/README.md](design/conversation/README.md) |
 | notified device | a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it |  | [design/web/chat.md](design/web/chat.md) |
 | nudge | the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends |  | [design/cognition/execution.md](design/cognition/execution.md) |
@@ -236,6 +237,7 @@
 | offer | a fixed set of options Nora puts to named people about one intention |  | [design/web/cards.md](design/web/cards.md) |
 | one identity |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | OODAS | the stage model both loops run: observe, orient, decide, act, study |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| open door | a reader of what a network shows to anybody, with no account behind it; the only one Nora may use unasked |  | [design/cognition/outside.md](design/cognition/outside.md) |
 | operation kind | one named change a contract offers, with one owner, which alone carries it out |  | [design/api/contracts.md](design/api/contracts.md) |
 | operation outcomes | the closed set of ways a request to change something ends |  | [design/api/conventions.md](design/api/conventions.md) |
 | operation table | a bridge's closed list of the platform operations it will forward, and of the parameters each may be given |  | [design/platform/administration.md](design/platform/administration.md) |
@@ -243,7 +245,7 @@
 | orchestrator |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
 | outage | a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
-| outside | whatever can answer Nora that is not Nora: a person, a test, a measurement, a source, a finished job, the clock |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
+| outside | whatever can answer Nora that is not Nora: a person, a test, a measurement, a source, a finished job, the clock |  | [design/cognition/outside.md](design/cognition/outside.md) |
 | own idea | an intention Nora told nobody, owed to nobody, which she may let go without a word |  | [design/cognition/promises.md](design/cognition/promises.md) |
 | page fault | that a page of the portal broke, what kind of error and where in the program, told to Nora in words of the portal's own |  | [design/web/README.md](design/web/README.md) |
 | page visit | one opening of a page until it can be used, with the requests it made for that, told to Nora in patterns and numbers |  | [design/web/README.md](design/web/README.md) |
@@ -292,6 +294,7 @@
 | reasoning | how an inferred row was reached, told, deduced, induced or abduced, held at low, medium or high confidence |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | recognition | comparing the faces and things in a held picture with learned references, off the ingest path and beside its reading |  | [design/media/recognition.md](design/media/recognition.md) |
 | recognition anchors | the features that must survive in every image of her |  | [design/appearance/identity.md](design/appearance/identity.md) |
+| record by field | how often what Nora said held, counted by code from corrections, checks and verdicts, for each field she speaks about |  | [design/cognition/self.md](design/cognition/self.md) |
 | recorded run | the model outputs of one live trial, kept so the same trial can be replayed deterministically |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | recorded social stream | the background observation of listed, opted-in members' own posts and stories |  | [design/social/instagram.md](design/social/instagram.md) |
 | RecordStore | the store port over the message record; SqlRecordStore is its Postgres implementation and FakeRecordStore its shared test fake |  | [engineering/code-standards.md](engineering/code-standards.md) |
@@ -340,6 +343,7 @@
 | sign-in code | a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sign-in step | a request on the public door that takes part in proving who somebody is, or in a client sign-in, and does nothing else: made before anyone knows who is asking, except the steps that need the browser's session |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | signal bridge | the wrapper that supervises the unmodified signal-cli and owns capture, queueing and the platform contract for Signal |  | [design/platform/signal.md](design/platform/signal.md) |
+| signed-in door | a reader that uses an account a person let in; what it opens was shown to that account and follows the person's choices |  | [design/cognition/outside.md](design/cognition/outside.md) |
 | silent failure | Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by counters and traces, never by error text to the room |  | [design/obs/README.md](design/obs/README.md) |
 | situation | a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | skill | instructions for getting one kind of thing done, whose name and when-to-load line are always shown and whose body loads on a call, never from a message |  | [design/agent/skills.md](design/agent/skills.md) |
@@ -410,6 +414,7 @@
 | watch | an outside source polled on behalf of a maintain intention while it holds, its results recorded as items |  | [design/agenda/README.md](design/agenda/README.md) |
 | wayfinding |  |  | [design/location/README.md](design/location/README.md) |
 | ways to read | the views the portal gives of one document: page, slides, paper, an older version and its list of contents, none of them another format |  | [design/documents/README.md](design/documents/README.md) |
+| what a source can show | declared by each source's adapter: what its answer proves, how old it may be, what a read costs and who can notice it |  | [design/cognition/outside.md](design/cognition/outside.md) |
 | whatsapp bridge | the service that holds the dedicated account's companion session and normalises its native events |  | [design/platform/whatsapp.md](design/platform/whatsapp.md) |
 | where each identity fact is held |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | who sees whom | whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves |  | [design/identity/access.md](design/identity/access.md) |

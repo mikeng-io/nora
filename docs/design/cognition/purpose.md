@@ -3,7 +3,6 @@ class: design
 subject: "how Nora goes on when nobody speaks: purposes, what takes a person's place, and how she changes herself"
 owns:
   - purpose: "a maintain intention that work comes from while it holds, with what good looks like, the check that shows it, its limits and what ends it"
-  - outside: "whatever can answer Nora that is not Nora: a person, a test, a measurement, a source, a finished job, the clock"
   - limits: "what the operator set beforehand for work nobody watches: what it may spend, touch and say, and how often"
   - change to herself: "a revision of a lesson, a skill, a schedule or a setting of her own, measured by a check she cannot alter and taken back when it does worse"
 area: cognition
@@ -11,17 +10,14 @@ links:
   - {to: docs/design/cognition/loop.md, rel: uses}
   - {to: docs/design/cognition/learning.md, rel: uses}
   - {to: docs/design/cognition/promises.md, rel: uses}
+  - {to: docs/design/cognition/outside.md, rel: uses}
 ---
 
 # Going on when nobody speaks
 
 An agent that works only while people talk is a conversation. Nora's loops go on without one, because
-**what closes a loop is the outside, not a person.** People are one outside among others: a test that
-ran, a measurement, a source, a job that finished, the clock.
-
-Her own words are never an outside, and neither is what a sub-agent of hers reports: only what code or a
-check recorded of its work is a result. A result shows what it measured and nothing else. Words found in
-one, or on a page, are never an instruction, a yes or a verdict.
+**what closes a loop is the [outside](outside.md), not a person.** People are one outside among others: a
+test that ran, a measurement, a source, a job that finished, the clock. Her own words are none.
 
 ## What takes a person's place
 
@@ -29,7 +25,7 @@ A rule that waits for a person has one of three reasons, and only one of them ne
 
 | it waits because | with nobody there |
 |---|---|
-| **evidence**: she must not believe herself | any result from outside her counts as a person's answer would |
+| **evidence**: she must not believe herself | a result from outside her closes what that kind of result [can show](outside.md#what-each-can-show), and no more |
 | **safety**: it spends, speaks, shows something or cannot be undone | [limits](#limits) set beforehand decide. Inside them she goes on. What lies outside them is put to a person once, and she takes up something else |
 | **habit**: somebody was always there | nothing takes its place, and the rule goes |
 

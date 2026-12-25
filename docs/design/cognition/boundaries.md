@@ -38,9 +38,8 @@ authored text, the scope of every row, and what may leave Nora.
 ## Nora as an entity
 
 Nora is an entity like any other. Her acts are items, beliefs about her are
-claims, and her commitments are intentions. Her profile and lessons need an
-answer to her acts from outside her, a person's or a check's, never only her own
-earlier words.
+claims, and her commitments are intentions. What her own page may hold and what it
+is for is in [what Nora knows of herself](self.md).
 
 ## Scope
 

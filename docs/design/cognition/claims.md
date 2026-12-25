@@ -38,7 +38,7 @@ A date of birth is a fact because the date is the value of the attribute, and
 so is a release's date. A recurring pattern, such as travelling most years, is a trait.
 
 A collective's profile describes observed collective practice, never an
-average of its members. Nora's profile describes how she has come across.
+average of its members. Nora's is [her own page](self.md).
 
 **Whatever claims are about has a profile**: a person or a group, and as much a game, a client,
 a course or a project. It opens with what code counts, which is since when, how often and when

@@ -33,6 +33,8 @@ a change. No model decides what is recorded.
 | Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
 | source health | collector polls and adapter transitions | [coverage evidence](#source-coverage) held by the source |
 
+What an answer from each of them proves is declared with its adapter ([outside](outside.md#what-each-can-show)).
+
 Every source enters through one **intake**: an adapter per source turns what
 the source pushes, or what its collector reads, into items with their planes
 and registry rows, and reports the source's health. A new source is a new

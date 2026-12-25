@@ -61,7 +61,7 @@ Nora reads, never as code.
 | **going on with nobody there** | a [purpose](purpose.md) holds; decide opens what to try next with the result that would show it wrong; its result is an item, its verdict teaches, and the next step is due by itself |
 | **noticing someone has gone quiet** | a person's activity falls well below its baseline (stimulus); orient looks for a held explanation; with none, decide may open an intention delivered when it comes up, resting on the aggregate; their return closes it |
 | **learning a room's timing** | early reminders in a room leak while later ones are achieved; the track record shows it; a lesson forms; the next reminder rests on it and moves its support |
-| **choosing dinner for a group** | the plan is a claim; Nora's part is an intention owed to the attendees; decide reads their likes and constraints for that audience and judges fit; the pick is the verdict; a person's taste is revised only from their own explicit liking or dislike, never from a group pick or compromise |
+| **choosing dinner for a group** | the plan is a claim; Nora's part is an intention owed to the attendees; decide reads their likes and constraints for that audience; where these do not settle it, she [goes for what would](outside.md#going-unasked), if this room took such things up before; she judges fit; the pick is the verdict; a person's taste is revised only from their own explicit liking or dislike, never from a group pick or compromise |
 
 Each uses only items, aggregates, claims, intentions, edges, the five stages
 and their checks.
