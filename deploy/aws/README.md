@@ -251,7 +251,9 @@ the sign-in service answer too. When she cannot start, the page still opens, and
 
 **5. The web app.** Open the output `PublicDoorAddress` in a browser. After a quiet time the page
 is there in one to two seconds. What Nora answers follows an estimated 3 seconds later, because she is
-started for the first call of her API, and until then the sign-in page says that she is waking up. While several people use it at once, one of them can meet that wait again.
+started for the first call of her API. Until she answers, the page that asks who somebody is and the
+sign-in page say that she may be waking up. A page that is loaded again, or used by several people at
+once, can reach another copy, which has that wait once more.
 
 People sign in at [Telegram's own page](../../docs/operations/ory.md#signing-in-with-telegram). Follow its
 steps with these differences:
@@ -272,6 +274,15 @@ that command. Until then they cannot change what they manage in the web app.
 
 **The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
 or the stack is deleted and made again, the address is another one and every passkey is lost.
+
+**One update changes it: the first one of a stack made from 8.0.13 or earlier.** The web app then opens at the
+new `PublicDoorAddress`, the old address answers no more, and later updates keep the new one. Afterwards:
+
+- Put the new address under Telegram's **Allowed URLs**, as above. Until then nobody signs in there.
+- Everybody signs in at Telegram's page again and adds a new passkey, because the old ones fit the old
+  address alone. Somebody who manages something cannot add one here, as said above.
+
+`TelegramAddress`, to which Telegram sends the messages, stays as it was.
 
 **6. Telegram.** Give it the output `TelegramAddress` and the secret, with
 the command in step 5 of [Let Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her).

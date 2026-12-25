@@ -420,8 +420,6 @@ def test_the_web_apps_address_is_told_or_asked_for_and_makes_no_circle(template)
         "Effect": "Allow", "Action": "lambda:GetFunctionUrlConfig",
         "Resource": [arn := {"Fn::GetAtt": ["PublicDoor", "Arn"]},
                      {"Fn::Join": ["", [arn, ":now"]]}]}]
-    # The address belongs to that name of the function, and it is asked for by it.
-    assert 'Qualifier="now")["FunctionUrl"]' in Path(__file__).with_name("start.py").read_text()
     assert [_named(template, role) for role in own["Roles"]] == ["PublicDoorRole"]
     made = template["Resources"]
     order = [*TopologicalSorter({  # it raises on a circle
