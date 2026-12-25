@@ -83,4 +83,4 @@ require (
 // now fails earlier still — go.sum was generated WITH the replace, so the
 // build stops on a missing go.sum entry for the upstream req before it ever
 // reaches quic-go. Either way it does not build.
-replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20260808092153-100cef0a2fbd
+replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20261112020631-42bebc180e13
