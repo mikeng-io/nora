@@ -104,8 +104,8 @@ export class City {
 
   /** Names, beside those who made the map, whose data says where some of what lies on it is. */
   credited(also: string | null) {
-    // One that was folded stays so.
-    const attrib = () => this.map.getContainer().querySelector(".maplibregl-ctrl-attrib"), folded = !!attrib() && !attrib()!.classList.contains("maplibregl-compact-show");
+    // One that was folded stays so; one that is still empty was not.
+    const attrib = () => this.map.getContainer().querySelector(".maplibregl-ctrl-attrib"), folded = !!attrib()?.matches(".maplibregl-compact:not(.maplibregl-compact-show)");
     this.map.removeControl(this.makers);
     this.makers = new AttributionControl({ compact: true, ...(also && { customAttribution: also }) });
     this.map.addControl(this.makers, "top-right");
