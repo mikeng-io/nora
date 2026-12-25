@@ -79,6 +79,9 @@ class ScheduledReview(Protocol):
 
 
 class Upkeep(Protocol):
+    #: Whether it gives way to a reflection pass that runs or waits.
+    yields: bool
+
     def poll(self) -> None: ...
     def cancel(self) -> None: ...
     async def drain(self) -> None: ...
@@ -249,8 +252,9 @@ class WakePoller:
             self._record_claim(claim)
             self._passes[lane] = claim.pass_id
             self._running[lane] = asyncio.create_task(self._pass(claim, hold))
-        if unit is None and not groups and not self._running:
-            for job in self._upkeep:
+        idle = not groups and not self._running
+        for job in self._upkeep if unit is None else ():
+            if idle or not job.yields:
                 job.poll()
         self._last_poll = self._mono()
 

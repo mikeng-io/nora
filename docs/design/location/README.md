@@ -45,17 +45,25 @@ writes one thing: a place a person [saves](#place-resolution). People's position
   that answers say where in words.
 - An unreadable source is unavailable, never "not there". A person not sharing is a
   known state, not an error and not nothing.
+- **In a person's own web chat the map decides.** Their [portal room](../identity/direct-messages.md#the-portal-room)
+  has one reader, so there the audience is not a room's: where somebody is, and was on a day, is
+  what [their map](../web/map.md#who-sees-whom) shows them at that moment, asked anew for each
+  answer. Whoever is not on it reads as somebody unknown, and the usual places, hours and routes
+  told there are the person's own alone. The room does not become one where locations are told:
+  notes about places keep their limits in it, and what was told stays in it, as
+  [everything said there](../cognition/boundaries.md#scope) does.
 
 ### The map read
 
 The read behind the portal's [map](../web/map.md) is the one exception to names-only and
 episodes-only. It is a separate read of [Nora's API](../api/contracts.md), made for one
-signed-in viewer rather than a room. No pass, tool or
-[MCP client](../api/callers.md#mcp) can call it. For each person [that viewer may see](../web/map.md#who-sees-whom)
+signed-in viewer rather than a room. No [MCP client](../api/callers.md#mcp) can call it, and
+Nora only for the viewer themself, in [their own web chat](#position-reads). For each person [that viewer may see](../web/map.md#who-sees-whom)
 it returns the newest position the fold [admits](../presence/README.md#episodes-what-the-graph-records),
 with the place it is at and since when, and the [saved places](#place-resolution) of the viewer's
-units and of the circles they share, each with its own point. The fixes stay with the collector;
-nothing this read returns is stored, enters a model's context or goes into an outside query.
+units and of the circles they share, each with its own point. The fixes stay with the collector, and
+nothing this read returns is stored. In that chat she is told the place by name, and only the
+point of one without a name, to look its street up; an answer never carries it.
 
 It reads [past days](../web/map.md#who-sees-whom) too: stays, trips and times together, with
 places by name. They are the computed episodes, a stay still in progress included. A stay

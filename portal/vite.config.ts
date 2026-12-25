@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import { installable } from "./installable.ts";
@@ -13,10 +14,10 @@ const area = new URL("public/basemap/area.json", import.meta.url);
 const map = !process.env.VITEST && existsSync(area) ? JSON.parse(readFileSync(area, "utf8")) : null;
 
 export default defineConfig({
-  plugins: [react(), installable(map?.at)],
+  plugins: [react(), tailwindcss(), installable(map?.at)],
   define: { __RELEASE__: JSON.stringify(version), __MAP__: JSON.stringify(map) },
   // The document catalogue is still read from ../app, which finds its packages here.
-  resolve: { alias: { "@": fileURLToPath(new URL("../app/src", import.meta.url)) }, dedupe: ["zod", "@json-render/core", "@json-render/react", "react"] },
+  resolve: { alias: { "@portal": fileURLToPath(new URL("./src", import.meta.url)), "@": fileURLToPath(new URL("../app/src", import.meta.url)) }, dedupe: ["zod", "@json-render/core", "@json-render/react", "react"] },
   server: {
     host: "127.0.0.1",
     proxy: api ? { "/v1": { target: api, changeOrigin: false } } : undefined,

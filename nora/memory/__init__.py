@@ -11,6 +11,7 @@ from nora.memory.app.act_scope import corpus_kept_from_outside as corpus_kept_fr
 from nora.memory.app.act_scope import declare_act as declare_act
 from nora.memory.app.act_scope import graph_handles as graph_handles
 from nora.memory.app.act_scope import internal_corpus as internal_corpus
+from nora.memory.app.act_scope import internal_rows as internal_rows
 from nora.memory.app.act_scope import mark_pass_do_not_share as mark_pass_do_not_share
 from nora.memory.app.act_scope import pass_deed_revision as pass_deed_revision
 from nora.memory.app.act_scope import pass_shown as pass_shown
@@ -28,6 +29,7 @@ from nora.memory.app.act_scope import remember_deed_revision as remember_deed_re
 from nora.memory.app.act_scope import remember_in_portal as remember_in_portal
 from nora.memory.app.act_scope import remember_internal as remember_internal
 from nora.memory.app.act_scope import remember_kept_here as remember_kept_here
+from nora.memory.app.act_scope import remember_own_note as remember_own_note
 from nora.memory.app.act_scope import remember_tool_words as remember_tool_words
 from nora.memory.app.act_scope import resolve_graph_handle as resolve_graph_handle
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown

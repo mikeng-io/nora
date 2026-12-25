@@ -514,7 +514,7 @@ def _line(
             if value and (private_ref or not may_disclose(ref.exposure, room.location)):
                 mark_pass_do_not_share()
                 for fragment in (*text_fragments(ref.content), value):
-                    remember_internal(mask_coordinates(fragment))
+                    remember_internal(mask_coordinates(fragment), ref.graph_id)
             elif value:
                 _keep_here((*text_fragments(ref.content), value), ref.exposure,
                            direct=any(source in dm_rooms for source in ref.source_rooms))
@@ -530,11 +530,11 @@ def _line(
         if isinstance(note, Mapping) and note.get("do_not_share"):
             mark_pass_do_not_share()
             if isinstance(note.get("text"), str):
-                remember_internal(mask_coordinates(note["text"]))
+                remember_internal(mask_coordinates(note["text"]), row.graph_id)
     if internal:
         mark_pass_do_not_share()
         for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
-            remember_internal(mask_coordinates(fragment))
+            remember_internal(mask_coordinates(fragment), row.graph_id)
     elif own:
         for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
             remember_own_note(mask_coordinates(fragment))

@@ -44,7 +44,7 @@ WAKE = WakePolicy(quiet_seconds=1, cue_quiet_seconds=1, batch_max=1, max_age_sec
 
 @pytest.mark.parametrize("where", ["question", "option"])
 @pytest.mark.parametrize(("words", "read", "said", "status"), [
-    (KEPT, lambda: remember_internal(KEPT), KEPT, "refused"),
+    (KEPT, lambda: remember_internal(KEPT, "claim:kept"), KEPT, "refused"),
     (KEPT, lambda: remember_kept_here(KEPT, location=True), "", "refused"),
     (KEPT, lambda: remember_kept_here(KEPT, location=True), f"Ask them: {KEPT}", "ok"),
     ("At 10.123456, 20.123456", lambda: None, "", "refused"),

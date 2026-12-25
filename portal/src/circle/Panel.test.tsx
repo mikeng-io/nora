@@ -85,6 +85,9 @@ afterEach(async () => {
 
 test("with only what Nora serves today, the page shows people, Nora, the rooms, the places and what is planned", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
+  // A city that goes on opening: one that cannot be opened takes its pins away again.
+  vi.doMock("../map/city", () => ({ City: { open: () => new Promise(() => {}) } }));
+  onTestFinished(() => void vi.doUnmock("../map/city"));
   vi.resetModules();
   const page = await load();
   vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));

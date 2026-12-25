@@ -1,5 +1,28 @@
 # Changelog
 
+## [8.0.19](https://github.com/mikeng-io/nora/compare/v8.0.18...v8.0.19) (2026-12-25)
+
+
+### Bug Fixes
+
+* **app:** look a plan's place up while reflection passes wait ([9cdbde9](https://github.com/mikeng-io/nora/commit/9cdbde938f6d76457d3019001856e1cabca0f596))
+* **portal:** ask for the opened page's own code at once, and load the unit list by itself ([71d6181](https://github.com/mikeng-io/nora/commit/71d6181aea9e9bcf79876898e3f8fa283d3a8153))
+* **portal:** bring Tab back to the chosen right, and leave out what is not used ([1dee6a0](https://github.com/mikeng-io/nora/commit/1dee6a0e3d57bcc669b8abb818fd22b52a86b832))
+* **portal:** keep the knob of a switch light in the dark looks too ([75be7f3](https://github.com/mikeng-io/nora/commit/75be7f3f2023f02614d79cd35298cb7a769d7872))
+
+## [8.0.18](https://github.com/mikeng-io/nora/compare/v8.0.17...v8.0.18) (2026-12-25)
+
+
+### Features
+
+* **location:** tell a person in their own web chat what their map shows ([0437db2](https://github.com/mikeng-io/nora/commit/0437db2ede6eea32e8017b3b7a02ca439558d0f6))
+
+
+### Bug Fixes
+
+* **location:** mean the person themself in their own web chat ([c45c868](https://github.com/mikeng-io/nora/commit/c45c868cf3200d8c5f9856949af07cf77de7a7c1))
+* **location:** say that who shares need not be in the conversation ([3677c6e](https://github.com/mikeng-io/nora/commit/3677c6e0ed6bf021752c79657adddc29676d572c))
+
 ## [8.0.17](https://github.com/mikeng-io/nora/compare/v8.0.16...v8.0.17) (2026-12-25)
 
 

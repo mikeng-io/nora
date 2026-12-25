@@ -25,6 +25,8 @@ _IDLE_SECONDS, _BACKOFF_MAX_SECONDS = 600.0, 3600.0
 
 
 class ClaimReviser:
+    yields = True  # its calls use the model of the passes
+
     def __init__(
         self, claims: ClaimsToRevise, asked: AskedToRevise, screen: Callable[[str], str | None],
         metrics: Metrics, *, language: Callable[[str, str | None], Awaitable[str]],

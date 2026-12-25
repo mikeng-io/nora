@@ -486,7 +486,7 @@ def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str,
                 return {"status": "unavailable", "note": "This room's profile could not be shown."}
             marker = read.origin_marker(row)
             if marker or not may_disclose(row.exposure, location):
-                remember_internal(summary)
+                remember_internal(summary, row.graph_id)
             elif (direct := read.from_direct_room(row)) or row.exposure != "external":
                 remember_kept_here(summary, location=not direct)
             remember_tool_words(summary)

@@ -136,7 +136,7 @@ class ToolRegistry:
         refresher: Any = None,
         geocoder: Any = None,
         # Share the mobility store so derived presence uses the same lifecycle as other reads.
-        mobility: Any = None, unit_places: Any = None,
+        mobility: Any = None, unit_places: Any = None, map_reads: Any = None,
         ai_peer: str = "nora",
         unit_for: Callable[[str, str], str | None] | None = None,
         # Disabled computer tools remain discoverable and return unavailable.
@@ -288,7 +288,7 @@ class ToolRegistry:
         # answers without an address.
         self._geocoder = geocoder
         # Missing mobility data makes derived location unavailable.
-        self._mobility, self._unit_places = mobility, unit_places
+        self._mobility, self._unit_places, self._map_reads = mobility, unit_places, map_reads
         # Nora's configured author id for tool calls that act as her.
         self._ai_peer = ai_peer
         self._unit_for = unit_for
@@ -566,7 +566,7 @@ class ToolRegistry:
             social_source=self._social,
             presence_source=self._presence, presence_circles=self._circles,
             location_trusted=location_trusted,
-            mobility=self._mobility, unit_places=self._unit_places,
+            mobility=self._mobility, unit_places=self._unit_places, map_reads=self._map_reads,
             refresher=self._refresher,
             geocoder=self._geocoder,
             question=question, context_window=context_window,

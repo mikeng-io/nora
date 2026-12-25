@@ -706,7 +706,7 @@ async def _compose_dependencies(
         room_management=room_commands,
         search_client=search_client,
         social_client=social_client, social_actions=_sc.social_actions,
-        steam_client=steam_client,
+        steam_client=steam_client, managed=_stores_managed.services,
         subagent_desk=subagent_desk,
         version_manifest=version_manifest,
         video_desk=video_desk,
