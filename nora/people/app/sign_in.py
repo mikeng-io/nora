@@ -9,20 +9,18 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection
 
 from nora.domain.authentication import (
-    AccountAuthentication,
     AuthenticationMethod,
     OpenedSession,
 )
 from nora.domain.managed import (
     Outcome,
-    OutcomeStatus,
-    Verdict,
     complete,
     denied,
     unavailable,
 )
 from nora.domain.otp import OtpUnavailableError
 from nora.domain.otp_account import CODE_ISSUER, VerifiedAccountCode
+from nora.people.app.account_session import open_for_account
 from nora.people.app.authentication import SESSION_ISSUER as SESSION_ISSUER
 from nora.people.app.authentication import AccountSessions
 from nora.people.domain.sessions import SessionOpener, SignInCodes
@@ -149,14 +147,6 @@ class CodeSignIn:
             await asyncio.gather(*pending, return_exceptions=True)
         self._tasks.clear()
 
-    async def _end_quietly(self, token: str) -> None:
-        try:
-            outcome = await self._opener.end_session(token)
-            if outcome.status is not OutcomeStatus.COMPLETE:
-                log.error("ending unrecorded session failed: %s", outcome.status.value)
-        except Exception as exc:  # noqa: BLE001 — never leak token
-            log.error("ending unrecorded session raised: %s", type(exc).__name__)
-
     async def check(
         self, *, challenge_id: str, code: str,
     ) -> tuple[Outcome, VerifiedAccountCode | None]:
@@ -188,31 +178,7 @@ class CodeSignIn:
         if method is None:
             return denied("unsupported-platform"), None
 
-        open_outcome, opened = await self._opener.open_session(external_id=verified.person_id)
-        if open_outcome.status is OutcomeStatus.DENIED:
-            return denied("session-denied"), None
-        if open_outcome.status is not OutcomeStatus.COMPLETE or opened is None:
-            return unavailable("session-open-unavailable"), None
-        recorded = False
-        try:
-            if opened.session.external_id != verified.person_id:
-                return unavailable("session-owner-mismatch"), None
-            result = await self._account_sessions.check(AccountAuthentication(
-                issuer=SESSION_ISSUER,
-                session_id=opened.session.session_id,
-                account=verified.account,
-                method=method,
-                proof_issuer=CODE_ISSUER,
-                authenticated_at=opened.session.authenticated_at,
-                purpose="sign_in",
-                binding=verified.binding,
-            ))
-            if result.verdict is Verdict.DENIED:
-                return denied("account-check-denied"), None
-            if result.verdict is not Verdict.ALLOWED:
-                return unavailable("account-record-unavailable"), None
-            recorded = True
-            return complete(), opened
-        finally:
-            if not recorded:  # a cancelled request included
-                await self._end_quietly(opened.token)
+        return await open_for_account(
+            opener=self._opener, account_sessions=self._account_sessions,
+            account=verified.account, binding=verified.binding, method=method,
+            proof_issuer=CODE_ISSUER)

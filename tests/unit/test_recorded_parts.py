@@ -81,5 +81,14 @@ def test_every_part_that_is_switched_on_is_there_with_what_it_is_recorded_as(
         "platform.telegram": 5, "positions": 20}
 
 
+def test_a_platform_that_calls_her_is_read_at_a_sweep_and_stands_until_four_were_missed(
+    example_config: Any,
+) -> None:
+    parts = {part.id: part for part in recorded_parts(_config(
+        example_config, platforms={"telegram": {"enabled": True, "webhook": True}}))}
+    assert {name: part.silence_ms // MINUTE for name, part in parts.items()} == {
+        "messages": 5, "model": 5, "platform.signal": 5, "platform.telegram": 240}
+
+
 def test_a_refused_circle_stands_as_long_as_the_collector_may_wait() -> None:
     assert status_api._POSITIONS_BACKOFF_MS == MAX_BACKOFF_SECONDS * 1000

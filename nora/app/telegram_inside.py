@@ -65,6 +65,16 @@ class TelegramInside:
         if done and not self._identifying.result():
             raise StartupError("[platforms.telegram] Telegram refused the bot token")
 
+    async def ask_again(self) -> None:
+        """Ask Telegram anew who the bot is, so that the bridge's health tells of now and not of
+        this process's start. Nothing without the setting, or before Telegram first answered."""
+        if self._bridge is None or self._identifying is None or not self._identifying.done():
+            return
+        try:
+            await asyncio.wait_for(self._bridge.identify(), IDENTITY_SECONDS)
+        except TimeoutError:
+            self._bridge.state = "unreachable"
+
     async def _admit(self) -> None:
         # In the call as well: between two calls this process may be frozen and hear nothing.
         await self.identified()

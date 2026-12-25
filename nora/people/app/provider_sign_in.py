@@ -1,7 +1,8 @@
 """Sign in at a platform's own page (`docs/design/web/sign-in.md`).
 
 Kratos asks the provider which account it is and opens the session. Nora gives Kratos the
-accounts her binding store holds, and keeps a session only once her own store agrees.
+accounts her binding store holds, and keeps a session only once her own store agrees. A platform
+that Kratos cannot read an account from, Nora asks herself (`AccountSignIn`).
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import hmac
 import logging
 import secrets
 from collections.abc import Coroutine, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -37,6 +39,7 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.people.app.account_sign_in import AccountSignIn
 from nora.people.app.authentication import AccountSessions
 from nora.people.app.sign_in import SESSION_ISSUER
 from nora.people.domain.provider_sign_in import PROVIDER_METHODS, ProviderAuthority
@@ -53,16 +56,19 @@ _CLOSE_SECONDS = 5.0
 
 
 class ProviderSignIn:
-    """Begin and finish a sign-in at one of `providers`, and keep Kratos's accounts Nora's."""
+    """Begin and finish a sign-in at a platform, one of `providers` through Kratos or one that is
+    `asked` by Nora herself, and keep Kratos's accounts Nora's."""
 
     def __init__(
         self, *, providers: Sequence[str], authority: ProviderAuthority,
         sessions: SessionAuthority, opener: SessionOpener, account_sessions: AccountSessions,
         bindings: BindingStore, portal_origin: str,
+        asked: Mapping[str, AccountSignIn] = MappingProxyType({}),
     ) -> None:
         if unknown := set(providers) - set(PROVIDER_METHODS):
             raise ValueError(f"no sign-in at {sorted(unknown)}")
-        self.providers = tuple(sorted(providers))
+        self.providers = tuple(sorted({*providers, *asked}))
+        self._at_kratos, self._asked = frozenset(providers), asked
         self._authority = authority
         self._sessions = sessions
         self._opener = opener
@@ -81,6 +87,8 @@ class ProviderSignIn:
         """The ceremony the browser keeps and the provider's page it goes to; both name nobody."""
         if provider not in self.providers:
             return unavailable("not-offered"), None, None
+        if provider in self._asked:
+            return await self._asked[provider].begin()
         outcome, flow = await self._authority.begin(provider)
         if flow is None:
             if outcome.detail == PROVIDER_NOT_CONFIGURED:
@@ -128,6 +136,8 @@ class ProviderSignIn:
         one word: an unknown account, somebody suspended, an old or used answer, another's."""
         if provider not in self.providers or self._closed:
             return unavailable("not-offered"), None
+        if provider in self._asked:
+            return await self._asked[provider].finish(ceremony=ceremony, code=code, state=state)
         parts = ceremony.split(".")
         if len(parts) != 3 or not hmac.compare_digest(
                 parts[2], self._signed(provider, parts[0], parts[1], state)):
@@ -243,13 +253,15 @@ class ProviderSignIn:
 
     async def run(self, interval: float = PROVIDE_SECONDS) -> None:
         """Give Kratos the accounts now and again every `interval` seconds, until cancelled."""
-        while self.providers:
+        while self._at_kratos:
             await self.provide()
             await asyncio.sleep(interval)
 
     async def provide(self) -> bool:
         """Make the accounts that sign people in at Kratos the ones the binding store holds;
         whether it is done. A change that fails is tried again the next time."""
+        if not self._at_kratos:
+            return True
         try:
             done = await self._provide()
         except Exception as exc:  # noqa: BLE001 — the loop outlives a store that is down
@@ -316,12 +328,12 @@ class ProviderSignIn:
             (identifier.platform, identifier.value)
             for account in await self._bindings.accounts_for(person_id)
             for identifier in account.identifiers
-            if identifier.platform in self.providers and identifier.kind == "user_id")
+            if identifier.platform in self._at_kratos and identifier.kind == "user_id")
 
     async def _wanted(self) -> Mapping[str, ProviderAccounts]:
         """The accounts of everybody active, by person."""
         wanted: dict[str, set[tuple[str, str]]] = {}
-        for provider in self.providers:
+        for provider in sorted(self._at_kratos):
             for account in await self._bindings.accounts_on(provider):
                 for identifier in account.identifiers:
                     if identifier.kind == "user_id":
