@@ -28,6 +28,10 @@ class Stored:
     id: str
     base: str | None = None
     other_deliveries: tuple[str, ...] = ()
+    #: Of a revised claim: the names it lacks, and the attribute and value that its writer did not
+    #: say again.
+    unsaid: tuple[str, ...] = ()
+    kept: tuple[str, str] | None = None
     #: The trigger an intention now runs by, which may not be the one its writer gave.
     trigger: object = field(default=None, compare=False)
 

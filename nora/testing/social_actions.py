@@ -186,8 +186,8 @@ class InMemoryActStore:
         )
 
     def _find(self, executor: str, matches: Callable[[Act], bool]) -> Act | None:
-        """The stored act without its pass, as the SQL row gives it back."""
-        for act in self.acts.values():
+        """The newest stored act without its pass, as the SQL row gives it back."""
+        for act in reversed(self.acts.values()):
             if act.identity.executor == executor and matches(act):
                 return replace(act, authority=replace(act.authority, pass_context=None))
         return None

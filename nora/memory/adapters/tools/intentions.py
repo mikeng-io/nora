@@ -13,6 +13,7 @@ from pydantic import PlainSerializer, WrapValidator
 from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
 from nora.memory.adapters.tools.operation_list import operation_list
+from nora.memory.adapters.tools.shared import what_is_left
 from nora.memory.app.act_scope import (
     active_act_authority,
     graph_handles,
@@ -461,7 +462,7 @@ async def submit_operations(
                 and isinstance(raw, dict) and raw.get("op") == "open" and (day := _bare_day(raw))):
             result["note"] += f" Also: {day}"
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
-            result["note"] = _admitted_note(
+            result["note"] = what_is_left(outcome) or _admitted_note(
                 entry, now() if now else datetime.now(UTC), outcome.trigger)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
@@ -489,7 +490,10 @@ async def submit_operations(
             "note": "Use the operation results to repair individual refusals.",
         }
     _record(metrics, name, "ok")
-    return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
+    asks = any(isinstance(outcome, Stored) and outcome.unsaid for outcome in admission_outcomes)
+    return {"status": "ok", "operations": outcomes,
+            "note": ("Use the operation results to repair what is left." if asks
+                     else "All operations were admitted.")}
 
 
 def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:

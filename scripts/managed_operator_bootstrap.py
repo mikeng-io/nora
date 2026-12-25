@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, NoReturn
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from nora.app.sign_in_flags import add_address_flags, add_region_flag, sign_in_settings
 from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
 from nora.domain.access_contract import (
     MANAGEMENT_ACTIONS,
@@ -73,12 +74,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--delegatee", required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL", ""))
-    parser.add_argument("--kratos-admin-url", required=True)
-    parser.add_argument("--keto-read-url", required=True)
-    parser.add_argument("--keto-write-url", required=True)
+    add_address_flags(
+        parser, "kratos_admin_url", "keto_read_url", "keto_write_url", required=True)
     parser.add_argument("--kratos-admin-key-env", default="")
     parser.add_argument("--keto-key-env", default="")
-    parser.add_argument("--region", default="")
+    add_region_flag(parser)
     parser.add_argument("--timeout-seconds", type=float, default=5.0)
     return parser
 
@@ -195,15 +195,7 @@ async def run(argv: list[str] | None = None) -> int:
         op = _delegation(scope, args.delegatee)
         if make_url(args.database_url).drivername != "postgresql+asyncpg":
             return _report(denied("invalid-arguments"), command=args.command)
-        managed = IdentityBackendConfig(backend="managed", managed=ManagedOryConfig(
-            kratos_admin_url=args.kratos_admin_url,
-            keto_read_url=args.keto_read_url,
-            keto_write_url=args.keto_write_url,
-            kratos_admin_key_env=args.kratos_admin_key_env,
-            keto_key_env=args.keto_key_env,
-            region=args.region,
-            timeout_seconds=args.timeout_seconds,
-        )).managed
+        managed = IdentityBackendConfig(backend="managed", managed=sign_in_settings(args)).managed
     except (ValueError, ArgumentError):
         return _report(denied("invalid-arguments"), command=args.command)
     try:

@@ -41,6 +41,7 @@ from nora.memory.domain.admission_proposals import (
 from nora.memory.domain.events import Event
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
+from nora.memory.domain.revisions import KEPT, NAMES
 
 GRAPH_TABLES = {table.name: table for table in (CLAIM, EDGE, ENTITY, INTENTION)}
 _PLANES = (
@@ -223,6 +224,7 @@ class SqlAdmissionRows:
             finished_job=bool(row.get("finished_job")),
             on_nora_message=bool(row.get("on_nora_message")), words=_words(row),
             condition=_held_condition(row) if table == "intention" else None,
+            parts={name: row[name] for name in (*NAMES, *KEPT)} if table == "claim" else {},
         )
 
 
@@ -321,6 +323,7 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
                        table.c.done_when_form, table.c.holds_while_form))
     if table.name == "claim":
         needed.append(_about_nora_only(table).label("about_nora_only"))
+        needed.extend(table.c[name] for name in (*NAMES, *KEPT) if name != "window_end")
     if table.name == "fetched_pages":
         needed.append(table.c.url.label("fetched_url"))
     if table.name == "social_item":

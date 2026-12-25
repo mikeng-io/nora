@@ -267,20 +267,30 @@ steps with these differences:
 A sign-in code goes only by Signal or WhatsApp, which this stack does not run, and the web app takes no code
 that you make in the sign-in service yourself.
 
-Whoever has just signed in can add a passkey for this address. **Not yet somebody who manages something**,
-the first admin too: their first passkey needs a code
-[made at the host](../../docs/operations/ory.md#passkeys-at-the-host), and this stack has no place to run
-that command. Until then they cannot change what they manage in the web app.
+Whoever has just signed in can add a passkey for this address. Somebody who manages something, the first
+admin too, needs a [code](../../docs/operations/ory.md#passkeys-at-the-host) for their first one. **Not tried
+on a real stack yet:** make it on your own machine, in this repository, as you handed the people over: with
+a role that has `SignInAdminPolicy`, and the `DATABASE_URL` of step 4 (`read -rs DATABASE_URL && export
+DATABASE_URL` keeps it out of your shell's history).
+
+```bash
+uv run nora --config FOLDER/config.toml passkeys code "Ash" --by "Ash" --region REGION \
+  --kratos-admin-url URL --kratos-public-url URL
+```
+
+`FOLDER` holds your four files, and the last three values are from `SignInToml`. `show` and `remove` take
+the same flags. If one says that it could not be finished or read, look first whether your role has
+that policy.
 
 **The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
 or the stack is deleted and made again, the address is another one and every passkey is lost.
 
-**One update changes it: the first one of a stack made from 8.0.13 or earlier.** The web app then opens at the
+**One update changes it: that of a stack made before the web API began from a snapshot.** The web app then opens at the
 new `PublicDoorAddress`, the old address answers no more, and later updates keep the new one. Afterwards:
 
 - Put the new address under Telegram's **Allowed URLs**, as above. Until then nobody signs in there.
 - Everybody signs in at Telegram's page again and adds a new passkey, because the old ones fit the old
-  address alone. Somebody who manages something cannot add one here, as said above.
+  address alone. For somebody who manages something, `remove` the old one and make a `code`, as above.
 
 `TelegramAddress`, to which Telegram sends the messages, stays as it was.
 

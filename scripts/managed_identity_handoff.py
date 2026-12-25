@@ -61,7 +61,7 @@ from typing import NoReturn
 from pydantic import ValidationError
 
 from nora.app.composition_recognition import recognition_erasers
-from nora.config_identity import ManagedOryConfig
+from nora.app.sign_in_flags import add_address_flags, add_region_flag, sign_in_settings
 from nora.domain.managed import Outcome, OutcomeStatus
 from nora.infra.ory import OrySignInError
 from nora.people.app.managed_admission import (
@@ -166,15 +166,10 @@ def _parser() -> argparse.ArgumentParser:
             "--database-url", default=os.environ.get("DATABASE_URL", ""),
             help="postgresql+asyncpg URL of the managed target (DATABASE_URL)",
         )
-        target.add_argument("--kratos-admin-url", default="")
-        target.add_argument("--keto-read-url", default="")
-        target.add_argument("--keto-write-url", default="")
+        add_address_flags(target, "kratos_admin_url", "keto_read_url", "keto_write_url")
         target.add_argument("--kratos-admin-key-env", default="")
         target.add_argument("--keto-key-env", default="")
-        target.add_argument(
-            "--region", default="",
-            help="[identity.managed] region: sign each Ory call as this machine's AWS role",
-        )
+        add_region_flag(target)
         target.add_argument("--timeout-seconds", type=float, default=5.0)
     return parser
 
@@ -199,15 +194,7 @@ async def _target_services(
             raise ValueError("configured Ory credential is unavailable")
         return value
 
-    managed = ManagedOryConfig(
-        kratos_admin_url=args.kratos_admin_url,
-        keto_read_url=args.keto_read_url,
-        keto_write_url=args.keto_write_url,
-        kratos_admin_key_env=args.kratos_admin_key_env,
-        keto_key_env=args.keto_key_env,
-        region=args.region,
-        timeout_seconds=args.timeout_seconds,
-    )
+    managed = sign_in_settings(args)
     engine = create_sql_engine(args.database_url)
     try:
         async with aiohttp.ClientSession() as session:

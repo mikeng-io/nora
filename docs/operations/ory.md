@@ -480,6 +480,8 @@ nora passkeys code "Ada" --by me                  # a code for a manager who has
 ```
 
 A person is named by id or by their exact name, and `--by` is who you are: the journal keeps it.
+An [AWS stack](../../deploy/aws/README.md#deploy) has no such container: its step 5 runs the commands
+on your own machine.
 
 - **The first administrator**, who manages something and has no passkey yet: `code`.
 - **Somebody who lost theirs:** `remove` each lost one, then `code`.

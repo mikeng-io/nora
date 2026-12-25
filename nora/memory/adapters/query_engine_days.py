@@ -282,7 +282,7 @@ def _recorded(
 ) -> sa.CompoundSelect[Any]:
     """`Readings` as rows: a change of sharing has its `state`, with its order in `to_ms`."""
     asked = _asked("asked", targets)
-    state, health, fix = PRESENCE_MEMBER_STATE.c, SOURCE_HEALTH.c, PRESENCE_FIXES.c
+    state, fix = PRESENCE_MEMBER_STATE.c, PRESENCE_FIXES.c
     nobody = sa.cast(sa.null(), sa.Text)
     who = sa.select(
         asked.c.person_id, asked.c.subject_id, asked.c.circle_id).distinct().subquery("who")
@@ -296,14 +296,8 @@ def _recorded(
     ).select_from(who.join(PRESENCE_MEMBER_STATE, sa.and_(
         state.circle_id == who.c.circle_id, state.person_id == who.c.subject_id,
         state.at_ms >= sa.func.coalesce(in_force, lo), state.at_ms < hi)))
-    polls = sa.select(
-        nobody.label("person_id"), health.scope.label("circle_id"), nobody.label("unit"),
-        health.at_ms.label("at"),
-    ).where(
-        health.source == "presence", health.scope.in_(sorted({t.circle_id for t in targets})),
-        health.event == "poll", health.outcome == "ok", collector_readings(),
-        health.at_ms.between(lo - poll_gap_ms, hi + poll_gap_ms),
-    )
+    polls = _polls(
+        sorted({t.circle_id for t in targets}), lo - poll_gap_ms, hi + poll_gap_ms, poll_gap_ms)
     named = [t for t in targets if t.person_id in seen_from]
     whose = _columns("whose", [
         *((column, sa.Text, [getattr(t, column) for t in named for _ in t.subject_ids])
@@ -323,6 +317,34 @@ def _recorded(
     ).select_from(whose.join(received, sa.true()))
     return sa.union_all(changes, _joined(polls, poll_gap_ms), _joined(
         positions, DWELL_CAP_MS, _seen_elsewhere(_asked("family", targets))))
+
+
+def _polls(circles: Sequence[str], lo: int, hi: int, gap_ms: int) -> sa.Select[Any]:
+    """Of each circle's good polls enough to tell the gaps between them."""
+    # After one comes the last within the gap, or else the first beyond it: some 3,000 of the
+    # 300,000 a month holds.
+    health = SOURCE_HEALTH.c
+
+    def poll(circle: Any, order: Any, *when: sa.ColumnElement[bool]) -> Any:
+        return sa.select(health.at_ms).where(
+            health.source == "presence", health.scope == circle, health.event == "poll",
+            health.outcome == "ok", collector_readings(), *when,
+        ).order_by(order).limit(1).scalar_subquery()
+
+    asked = _columns("polled", [("circle_id", sa.Text, list(circles))]).c.circle_id
+    first, last = health.at_ms.asc(), health.at_ms.desc()
+    step = sa.select(
+        asked, poll(asked, first, health.at_ms.between(lo, hi)).label("at"),
+    ).cte("step", recursive=True)
+    at, circle = step.c.at, step.c.circle_id
+    step = step.union_all(sa.select(circle, sa.func.coalesce(
+        poll(circle, last, health.at_ms > at, health.at_ms <= sa.func.least(at + gap_ms, hi)),
+        poll(circle, first, health.at_ms > at + gap_ms, health.at_ms <= hi),
+    )).where(at.is_not(None)))
+    nobody = sa.cast(sa.null(), sa.Text)
+    return sa.select(
+        nobody.label("person_id"), step.c.circle_id, nobody.label("unit"), step.c.at,
+    ).where(step.c.at.is_not(None))
 
 
 def _seen_elsewhere(family: Any) -> Callable[[Any], sa.ColumnElement[bool]]:
