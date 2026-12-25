@@ -581,7 +581,7 @@ start:
 
 ## Claims without a title
 
-`[cognition.reviser]` gives stored claims the [title, summary, attribute and value](../design/cognition/claims.md#the-parts-of-a-claim)
+`[cognition.reviser]` gives stored claims the [title, summary, attribute and value](../design/cognition/claims.md#the-label)
 they lack. It is off unless `enabled = true`. On, it asks the reflection's own model
 about at most ten claims at a time, only while no reflection pass runs or waits. It never
 changes what a claim says.
