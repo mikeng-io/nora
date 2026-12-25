@@ -78,24 +78,52 @@ async def test_propose_reads_the_new_claim_and_its_topic_depth_one(scenario):
         assert {entity["id"], claim["id"]} <= pass_shown()
 
 
-async def test_a_claim_in_another_language_is_stored_and_asked_for_in_the_set_one_once(scenario):
+async def test_a_claim_in_another_language_is_stored_and_asked_for_once_in_the_set_one(scenario):
     await scenario.item("observed-source")
     await scenario.entity("entity-person", pointer_kind="identity", pointer_ref=PERSON)
     [tool] = [tool for tool in surface(scenario, "yue-Hant-HK").bind(SCOPE, NOW, lambda: None)
               if tool.tool_name == "graph_propose"]
     english = claim_payload(about=[about("entity-person")], content="Generated dinner.")
 
-    async def sent(**changes):
-        [entry] = (await _call(tool, operations=[{**english, **changes}]))["operations"]
-        assert entry["status"] == "admitted", entry
-        return entry["id"], "language `<rooms>` gives" in entry["note"]
+    async def sent(*changes):
+        answer = await _call(tool, operations=[{**english, **change} for change in changes])
+        assert {entry["status"] for entry in answer["operations"]} == {"admitted"}, answer
+        asked = ["language `<rooms>` gives" in entry["note"] for entry in answer["operations"]]
+        assert ("repair" in answer["note"]) is any(asked)
+        return [entry["id"] for entry in answer["operations"]], asked
 
+    fine = {"content": "星期六食飯。"}
     with wake_scope("observed-source", "entity-person"):
-        assert (await sent(content="星期六食飯。", summary="Saturday."))[1]
-        assert not (await sent(content="星期六食飯。", summary="未訂位。"))[1]
-        first, asked = await sent()
-        assert asked
-        assert not (await sent(op="revise", base=first, content="Generated lunch."))[1]
+        [_, _, held], asked = await sent({**fine, "summary": "Saturday."}, {
+            **fine, "summary": ["Saturday"]}, fine)
+        assert asked == [True, False, False]
+        [again], asked = await sent({"op": "revise", "base": held, "content": "Generated lunch."})
+        assert asked == [True]
+        assert (await sent({"op": "revise", "base": again, "content": "Generated tea."}))[1] == [
+            False]
+
+
+async def test_a_claim_said_again_in_the_set_language_keeps_what_was_not_repeated(scenario):
+    await scenario.item("observed-source")
+    await scenario.entity("entity-person", pointer_kind="identity", pointer_ref=PERSON)
+    [tool] = [tool for tool in surface(scenario, "yue-Hant-HK").bind(SCOPE, NOW, lambda: None)
+              if tool.tool_name == "graph_propose"]
+    plan = claim_payload(part="situation", sort="plan", title="Dinner", content="Dinner.",
+                         about=[about("entity-person")], valid_from="2026-10-02",
+                         valid_to="2026-10-02", part_of_day="evening", ref="dinner")
+    with wake_scope("observed-source", "entity-person"):
+        [first] = (await _call(tool, operations=[plan]))["operations"]
+        [second] = (await _call(tool, operations=[{
+            "op": "revise", "base": first["id"], "title": "食飯", "content": "星期五食飯。",
+        }]))["operations"]
+    assert second["status"] == "admitted", second
+    c = CLAIM.c
+    async with scenario.engine.connect() as conn:
+        rows = {row.id: row for row in await conn.execute(sa.select(
+            c.id, c.title, c.state, c.sort, c.valid_from, c.valid_to, c.part_of_day))}
+    was, now = rows[first["id"]], rows[second["id"]]
+    assert (was.state, now.state, now.title) == ("superseded", "live", "食飯")
+    assert now.valid_to is not None and now[3:] == was[3:]
 
 
 async def test_wake_can_cite_and_read_the_bracketed_handle_on_a_rendered_row(scenario):

@@ -214,15 +214,26 @@ def _pass_context() -> PassContext | None:
     return authority.pass_context if authority is not None else None
 
 
-def _ask_in_language(result: dict, operations: list, language: str, asked: set[str]) -> dict:
+def _with_the_rest(operations: list, asked: Mapping[str, Mapping]) -> list:
+    """A claim said again in the set language keeps what its writer did not repeat."""
+    return [{**{name: said for name, said in first.items() if name not in ("ref", "apart")}, **raw}
+            if isinstance(raw, Mapping) and (
+                first := asked.get(resolve_graph_handle(str(raw.get("base")))))
+            else raw for raw in operations]
+
+
+def _ask_in_language(result: dict, operations: list, language: str, asked: dict) -> dict:
     # It is stored first, so that nothing is lost when its writer does not say it again.
     for raw, stored in zip(operations, result["operations"], strict=True):
         if (stored["status"] != "admitted" or raw.get("part") not in WITH_PARTS
+                or stored["id"] in asked
                 or resolve_graph_handle(str(raw.get("base"))) in asked):
             continue
-        if any(left_the_language(raw.get(name), language) for name in ("content", "summary")):
-            asked.add(stored["id"])
-            result["note"] = "Use the operation results to repair what is left."
+        if any(isinstance(said := raw.get(name), str) and left_the_language(said, language)
+               for name in ("content", "summary")):
+            asked[stored["id"]] = raw
+            if result["status"] == "ok":
+                result["note"] = "Use the operation results to repair what is left."
             stored["note"] = (
                 "Stored, but not in the language `<rooms>` gives. Revise it now with this ID as "
                 "base: content, title and summary in that language, names as they are.")
@@ -258,7 +269,7 @@ class WakeToolSurface:
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
         stage: GradeStage | None = None,
     ) -> list[Any]:
-        reading, asked = scope.room, set[str]()
+        reading, asked = scope.room, dict[str, Mapping]()
         room = (None if reading.whole_unit
                 else self._room_for(reading.platform, reading.conversation_id))
         def read_now() -> datetime:
@@ -296,8 +307,8 @@ class WakeToolSurface:
                     references and cite observed or computed evidence.
             """
             return _ask_in_language(await submit_operations(
-                operations, self._admission, self._metrics, "graph_propose", self._parse_graph,
-                rediscover=rediscover, room_busy=room_busy,
+                _with_the_rest(operations, asked), self._admission, self._metrics, "graph_propose",
+                self._parse_graph, rediscover=rediscover, room_busy=room_busy,
             ), operations, self._language, asked)
 
         async def graph_commit(operations: self._commits) -> dict:
