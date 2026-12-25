@@ -23,7 +23,7 @@ def _as_list(raw: object) -> object:
 #: the weekday was left out and a reminder was set for the wrong day.
 _TIME_FIELDS = {
     "at": "The weekday they mean, then the ISO time with offset, such as "
-        "Fri 2026-10-02T15:00+08:00.",
+        "Fri 2025-10-03T15:00+08:00.",
     "until": "When it ends, included: ISO time with offset. Always give this or count, a year from "
         "now if they gave no end.",
 }
