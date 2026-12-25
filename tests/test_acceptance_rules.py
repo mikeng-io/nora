@@ -25,6 +25,7 @@ from nora.testing import (
     FakeMediaSource,
     FakeRecordStore,
 )
+from scripts.ci_shards import NAMED_TEST_FILES
 
 # R-90's fixture: one real image, and a roster that can name its sender — the
 # assembler resolves the transcript's speakers before the media join runs.
@@ -337,11 +338,13 @@ RULE_TESTS = {
 def _defining_files(names: set[str]) -> list[str]:
     """The test files that define one of the names: pytest can find a rule's test nowhere else."""
     defined = re.compile(r"^\s*(?:async )?def (test_\w+)\(", re.M)
+    # Naming a file overrides `collect_ignore`, so the files no run collects are left out here.
     # The plugin's conftest imports `tests`, so its files come last, as in `testpaths`.
     return [
         str(path.relative_to(ROOT)) for folder in ("tests", "plugins/hk/tests")
         for path in sorted((ROOT / folder).rglob("test_*.py"))
-        if names & set(defined.findall(path.read_text(encoding="utf-8")))]
+        if str(path.relative_to(ROOT)) not in NAMED_TEST_FILES
+        and names & set(defined.findall(path.read_text(encoding="utf-8")))]
 
 
 def _collected(files: list[str]) -> tuple[set[str], list[str], list[str]]:
