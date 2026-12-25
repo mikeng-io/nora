@@ -118,6 +118,17 @@ async def test_a_yearly_reminder_at_the_end_of_a_short_month_is_set_without_a_qu
     await _says(world, [date(2027, 4, 30), date(2028, 4, 30)])
 
 
+@pytest.mark.parametrize(("until", "once"), [("2027-12-26", True), ("2036-12-26", False)])
+async def test_a_series_that_ends_before_its_second_time_is_told_to_come_due_once(
+    series, until, once,
+):
+    world = await _opened(series, date(2027, 4, 15))
+    note = await _admitted(_changed(world, date(2027, 4, 1), every="yearly",
+                                    until=f"{until}T00:00:00+00:00"))
+    assert ("once before its end, on Thursday 2027-04-15" in note) is once
+    assert ("then yearly on day 15" in note) is not once
+
+
 async def test_an_ordinary_monthly_reminder_is_set_and_moved_without_a_question(series):
     world = await _opened(series, date(2027, 4, 15))
     assert (await world.held())["trigger"]["recurrence"]["day"] == 15

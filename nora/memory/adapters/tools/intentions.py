@@ -514,6 +514,8 @@ def _admitted_note(entry: Proposal, now: datetime, goes_on: object = None) -> st
                 else f"{note} It is due now.")
     if future is None:
         return f"{note} No time of it is still to come."
+    if trigger.occurrence(1) is None:
+        return f"{note} It comes due once before its end, on {day(future)}."
     end = f"until {day(rule.until)}" if rule.until else f"{rule.count} times in all"
     step = f"{rule.every.value}, every {rule.interval}," if rule.interval > 1 else rule.every.value
     if ahead.recurrence and (on := ahead.recurrence.day):
@@ -578,7 +580,7 @@ def _still_missing(field: str, raw: dict) -> list[str]:
 
 
 _SERIES_END = ("Say when the series ends: until, a time, or count, a whole number of times. Take a "
-               "year if they gave no end, and tell them.")
+               "year if they gave no end, ten for a yearly one, and tell them.")
 
 
 def _series_condition(raw: dict) -> str:
