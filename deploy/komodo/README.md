@@ -218,8 +218,9 @@ are `config.toml`, `identity.toml`, `policy.toml`, `secret.toml` and `.env`; com
 them in `files` when needed. Secret/env requests recreate owned credential readers.
 The wrapper derives readers from the resolved owned-service mounts, reconciles the
 normal cohort, then force-recreates only those readers. Infrastructure stays excluded.
-With the current Compose file, config selects Nora/presence/analytics/STT/voice-wake/voice-sidecar/
-Discord bridge/bridge projection; identity selects Nora/app/presence/analytics/bridge projection;
+With the current Compose file, config selects Nora/presence/analytics/voice-wake/voice-sidecar/
+Discord bridge/bridge projection. The speech recogniser loads 3 GB at each start, so a reload
+leaves it running: its container carries a digest of `[speech]`, and only a change there remakes it; identity selects Nora/app/presence/analytics/bridge projection;
 policy selects Nora/presence/analytics/bridge projection. The public API door reads all three while it runs. Re-derive this from the Compose revision being
 deployed: a mount identifies a possible reader, not how it applies the change. Read back the
 process-loaded value and start time, not just the mounted file.

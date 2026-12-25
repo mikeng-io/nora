@@ -1050,6 +1050,7 @@ def test_native_reconcile_forces_only_explicit_file_readers(tmp_path, monkeypatc
         'nora': {'volumes': [{'target': '/app/policy.toml'}, {'target': '/app/config.toml'}]},
         'presence': {'volumes': [{'target': '/app/config.toml'}]},
         'app': {'volumes': [{'target': '/app/identity.toml'}]},
+        'stt': {'volumes': [{'target': '/app/config.toml'}]},
         'signal-bridge': {}}}
     pins = dict.fromkeys(resolved['services'], 'synthetic-image')
     commands = []
@@ -1057,7 +1058,10 @@ def test_native_reconcile_forces_only_explicit_file_readers(tmp_path, monkeypatc
     wrapper.reconcile_services(['docker', 'compose'], pins,
                                wrapper.reload_services(resolved, pins, request))
     assert len(commands) == 1 and '--force-recreate' not in commands[0]
-    assert commands[0][-4:] == ['nora', 'presence', 'app', 'signal-bridge']
+    assert commands[0][-5:] == ['nora', 'presence', 'app', 'stt', 'signal-bridge']
+    # stt loads 3 GB: its own label remakes it, a reload of the whole file does not.
+    request.write_text(json.dumps({'files': ['config.toml']}))
+    assert wrapper.reload_services(resolved, pins, request) == ['nora', 'presence']
     request.write_text(json.dumps({'files': ['policy.toml']}))
     readers = wrapper.reload_services(resolved, pins, request)
     wrapper.reconcile_services(['docker', 'compose'], pins, readers)
