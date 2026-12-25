@@ -74,12 +74,19 @@ def yields(
     return True
 
 
+def _stop(repo: Path, run: int) -> bool:
+    """Cancel a run. False when GitHub does not take it: that run then goes on."""
+    try:
+        testmon_record._gh(repo, "run", "cancel", str(run))
+    except Exception as error:  # noqa: BLE001 - a run that goes on only takes longer
+        print(f"could not stop run {run}: {type(error).__name__}")
+        return False
+    return True
+
+
 def leave(repo: Path, current: int) -> bool:
     """Cancel this run, which says it proved nothing: a success or a skip would say otherwise."""
-    try:
-        testmon_record._gh(repo, "run", "cancel", str(current))
-    except Exception as error:  # noqa: BLE001 - a run that cannot leave tests everything
-        print(f"could not leave: {type(error).__name__}")
+    if not _stop(repo, current):
         return False
     time.sleep(75)  # The cancel ends this job well before.
     return True
@@ -91,14 +98,22 @@ def make_room(repo: Path, after: str, current: int) -> None:
     The oldest goes on to its end, so merges in a row never keep every run from finishing.
     """
     try:
+        reports = _reports(repo)
         held = _git(repo, "rev-list", "--first-parent", "--max-count=50", after).split()
-        earlier = sorted(run["id"] for run in _not_ended(_reports(repo))
-                         if run["id"] < current and run["head_sha"] in held)
-        for run in earlier[1:]:
-            testmon_record._gh(repo, "run", "cancel", str(run))
-            print(f"stopped run {run}: this one tests its code and more")
+        earlier = sorted(
+            run["id"] for run in _not_ended(reports)
+            if run["id"] < current and run["head_sha"] in held
+            # One started again by hand is wanted.
+            and run["run_attempt"] == 1
+            # One already stopped takes minutes to end, and is not at work.
+            and all(job["conclusion"] != "cancelled" for job in reports._jobs(run["id"]))
+        )
     except Exception as error:  # noqa: BLE001 - it only takes longer to get machines
         print(f"earlier runs left alone: {type(error).__name__}")
+        return
+    for run in earlier[1:]:
+        if _stop(repo, run):
+            print(f"stopped run {run}: this one tests its code and more")
 
 
 def take(
@@ -149,11 +164,8 @@ def holds(verdict: Callable[[], int], seconds: float = 15) -> bool:
 
 
 def carried_by_a_newer_push(repo: Path, source: str, complete: dict) -> bool:
-    """Whether the source's full run stepped aside; the newer push prepares the release.
-
-    A run stopped by its time limit is cancelled too, but it had begun its tests.
-    """
-    if complete.get("conclusion") != "cancelled" or complete.get("state") != "failure":
+    """Whether the source's full run ended for a newer push, which prepares the release."""
+    if complete.get("conclusion") != "cancelled":
         return False
     tip = _git(repo, "ls-remote", "origin", "refs/heads/master").split()
     return bool(tip) and tip[0] != source

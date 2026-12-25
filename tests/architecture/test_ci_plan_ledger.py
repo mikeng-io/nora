@@ -504,6 +504,9 @@ def test_candidate_history_skips_older_single_attempt_lookups(tmp_path, unavaila
         )
         for day in range(10, 16)
     }
+    # Stopped for a newer push: it takes no place in the history.
+    stopped = _master_run(id=99, created_at="2026-01-14T12:00:00Z", event="push",
+                          conclusion="cancelled")
     jobs_requested = []
 
     def gh(repo, command, endpoint, *flags, binary=False):
@@ -511,7 +514,7 @@ def test_candidate_history_skips_older_single_attempt_lookups(tmp_path, unavaila
         path, _, query = endpoint.removeprefix(f"repos/{REPO}/actions/").partition("?")
         if path.startswith("workflows/"):
             assert query.startswith("branch=master&created=") and "--slurp" in flags
-            listed = list(runs.values()) if path == "workflows/ci.yml/runs" else []
+            listed = [*runs.values(), stopped] if path == "workflows/ci.yml/runs" else []
             return json.dumps([{"workflow_runs": listed}])
         if path == "runs/15":
             return json.dumps(runs[15])
