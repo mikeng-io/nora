@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
-from scripts import ci_plan
+from scripts import affected_tests, ci_plan
 from tests.architecture.test_ci_plan_ledger import REPO, _master_run
 from tests.architecture.test_ci_release_eligibility import _RELEASE_BUMP, _release_repo
 
@@ -207,6 +208,7 @@ def test_document_readers_come_from_the_existing_selector(tmp_path, monkeypatch,
             set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins"}
         )
     assert values["docs_only"] == "true"
+    assert values["text_only"] == str("pull_request" in event_data).lower()
     assert values["testmon"] == "false"
 
 
@@ -571,6 +573,26 @@ def test_affected_plan_runs_every_file_in_twelve_shards_for_all(tmp_path):
                              edits={"Makefile": "# comment\n"})
     assert plan["selection"] == "ALL" and plan["cause"] == "Makefile selects every test"
     assert len(plan["shards"]) == 12 and _planned(plan) == SUITE
+
+
+@pytest.mark.parametrize(("edits", "expected"), [
+    ({"docs/notes.md": "# Notes\n"}, []),
+    ({"docs/page.md": "# Page\n"}, SUITE[:1]),
+    ({"docs/notes.md": "# Notes\n", "nora/feature.py": "VALUE = 2\n"}, SUITE),
+])
+def test_a_text_only_diff_plans_only_the_tests_that_open_its_pages(
+    tmp_path, monkeypatch, edits, expected,
+):
+    readers = {"docs/page.md": {SUITE[0], affected_tests.TEXT_CHECKS[0]}}
+    monkeypatch.setattr(affected_tests, "_fixture_state",
+                        lambda repo: SimpleNamespace(open_readers=readers))
+    plan, _ = _affected_plan(tmp_path, SUITE, edits=edits)
+    assert _planned(plan) == expected and plan["cause"] is None
+
+
+def test_a_text_only_diff_without_a_record_goes_by_the_selector(tmp_path):
+    plan, _ = _affected_plan(tmp_path, SUITE[:1], edits={"docs/notes.md": "# Notes\n"})
+    assert plan["selection"] == SUITE[:1]
 
 
 def test_affected_plan_with_an_empty_selection_plans_no_shard(tmp_path):

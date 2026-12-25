@@ -64,6 +64,38 @@ _DATA_EXTENSIONS = frozenset({".md", ".txt", ".json", ".toml", ".yaml", ".yml"})
 # it keeps the floor if that test ever changes how it enumerates.
 _ANY_MD_READER = "tests/architecture/test_doc_references_resolve.py"
 
+# These take document paths as sample input, or read only code from git history,
+# so a change of documents alone cannot turn them red.
+_NOT_DOCUMENT_READERS = frozenset({
+    "tests/test_affected_tests.py",
+    "tests/architecture/test_graph_query_reader_base.py",
+})
+
+# The checks of the text itself. A pull request of text alone runs these in `contracts`.
+TEXT_CHECKS = (
+    "tests/architecture/test_agent_skills.py",
+    "tests/architecture/test_contribution_content.py",
+    "tests/architecture/test_contribution_conventions.py",
+    "tests/architecture/test_decision_index_ids_are_unique.py",
+    "tests/architecture/test_decision_index_tests_exist.py",
+    "tests/architecture/test_design_is_design.py",
+    "tests/architecture/test_doc_references_resolve.py",
+    "tests/architecture/test_documents.py",
+    "tests/architecture/test_eval_case_review_is_cross_vendor.py",
+    "tests/architecture/test_eval_cases_are_proven.py",
+    "tests/architecture/test_generated_docs.py",
+    "tests/architecture/test_postgres_image_is_pinned.py",
+    "tests/architecture/test_pr_carries_what_its_diff_needs.py",
+    "tests/architecture/test_pr_text_before_posting.py",
+    "tests/architecture/test_pr_triage.py",
+    "tests/architecture/test_profile_vocabulary.py",
+    "tests/architecture/test_release_plan.py",
+    "tests/architecture/test_root_docs_are_instructions.py",
+    "tests/test_architecture_doc.py",
+    "tests/test_docs.py",
+    "tests/unit/test_issue_triage.py",
+)
+
 _TRAVERSAL_CALLS = frozenset(
     {"glob", "rglob", "iglob", "iterdir", "walk", "listdir", "scandir"},
 )
@@ -417,6 +449,20 @@ def _is_doc_or_data(path: str, repo: Path = ROOT) -> bool:
     return path.startswith(_DOCS_TREE_PREFIXES) and ext in _DATA_EXTENSIONS
 
 
+def text_only(paths: list[str], repo: Path = ROOT) -> bool:
+    """Whether a change is text for people and agents, which no running code reads."""
+    return bool(paths) and all(
+        path.endswith(".md") and _is_doc_or_data(path, repo) for path in paths
+    )
+
+
+def page_tests(paths: list[str], repo: Path = ROOT) -> list[str]:
+    """The tests recorded opening one of these pages, besides the text checks."""
+    readers = _fixture_state(repo).open_readers
+    opened = {test for path in paths for test in readers.get(path, ())}
+    return sorted(test for test in opened - set(TEXT_CHECKS) if (repo / test).is_file())
+
+
 def _importable(path: str) -> bool:
     """Whether an import statement can name this file; `deploy/x-bridge/entry.py` has no name."""
     return all(part.isidentifier() for part in path.removesuffix(".py").split("/"))
@@ -481,6 +527,7 @@ def _reached(
         # A file no import can name is loaded by its path, and a cached load reads no source.
         answered = known if not path.endswith(".py") or _importable(path) else set()
         migration = path.startswith(MIGRATIONS)
+        document = _is_doc_or_data(path, repo)
         for reader, facts in scan.items():
             reads_migration_directory = migration and facts.traverses and any(
                 _normalise_literal(raw) == MIGRATIONS.rstrip("/") for raw in facts.literals
@@ -488,7 +535,9 @@ def _reached(
             if reader != path and (
                 reads_migration_directory or _reads(facts, path, loose=not path.endswith(".py"))
             ):
-                targets.update(dependencies.readers_of(reader) - answered)
+                # A test that borrows a helper from another test does not read its documents.
+                own = document and reader in dependencies.tests
+                targets.update(({reader} if own else dependencies.readers_of(reader)) - answered)
     return targets
 
 
@@ -621,6 +670,8 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
             targets.update(_reached(repo, paths, python_paths, scan, state, changes))
         except (OSError, ValueError, SyntaxError, RuntimeError):
             return ALL
+    if all(_is_doc_or_data(path, repo) for path in changed):
+        targets -= _NOT_DOCUMENT_READERS
     if META_TESTS in targets:
         targets = {t for t in targets if not t.startswith(META_TESTS + "/")}
     return sorted(targets)

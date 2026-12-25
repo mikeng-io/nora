@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import math
@@ -119,6 +120,9 @@ def _select(repo: Path, paths: list[str], sources: Sources) -> tuple[list[str] |
         # Nothing here changes code a test runs, and what a test opens outlives a package bump.
         sources.fetch_earlier(repo)
     try:
+        if affected_tests.text_only(paths, repo):
+            with contextlib.suppress(FileNotFoundError):  # No record: the selector's scan answers.
+                return affected_tests.page_tests(paths, repo), None
         selection = sources.select(paths, repo)
     except Exception as exc:  # noqa: BLE001 -- a selector failure never narrows the run
         return affected_tests.ALL, f"selector failed: {type(exc).__name__}: {exc}"

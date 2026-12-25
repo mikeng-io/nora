@@ -296,6 +296,47 @@ def test_a_new_test_that_reads_a_new_doc_is_selected_for_that_doc(tmp_path):
     assert select(["docs/other.md"], repo) == [UNIVERSAL_DOC_READER]
 
 
+def test_a_document_named_in_a_test_does_not_reach_the_tests_that_borrow_its_helper(tmp_path):
+    repo = _synthetic(tmp_path, **{
+        "__init__.py": "",
+        "shared.py": "NOTES = 'docs/shared.md'\n",
+        "test_names.py": "NOTES = 'docs/notes.md'\ndef helper(): ...\ndef test_it(): ...\n",
+        "test_borrows.py": "from tests.test_names import helper\ndef test_it(): ...\n",
+        "test_shares.py": "from tests.shared import NOTES\ndef test_it(): ...\n",
+    })
+    assert select(["docs/notes.md"], repo) == [UNIVERSAL_DOC_READER, "tests/test_names.py"]
+    # A helper module is no test of its own, so its importers still read what it names.
+    assert select(["docs/shared.md"], repo) == [UNIVERSAL_DOC_READER, "tests/test_shares.py"]
+
+
+@pytest.mark.parametrize(("paths", "expected"), [
+    ([".agents/skills/nora-land/SKILL.md", ".github/pull_request_template.md",
+      "docs/engineering/orchestration.md", "README.md"], True),
+    (["nora/skills/navigation/SKILL.md"], False),
+    (["docs/operations/runbook.md", "nora/config.py"], False),
+    (["docs/operations/identity-preview.toml"], False),
+    ([], False),
+])
+def test_text_only_means_markdown_that_nothing_running_reads(paths, expected):
+    assert affected.text_only(paths) is expected
+
+
+def test_every_text_check_exists():
+    assert all((affected.ROOT / test).is_file() for test in affected.TEXT_CHECKS)
+
+
+@pytest.mark.parametrize("path", [
+    ".agents/skills/nora-land/SKILL.md", ".github/pull_request_template.md",
+    "docs/engineering/orchestration.md",
+])
+def test_a_document_alone_leaves_out_the_tests_that_read_no_document(path):
+    skipped = {"tests/test_affected_tests.py",
+               "tests/architecture/test_graph_query_reader_base.py"}
+    assert not skipped & set(_selected(path))
+    mixed = select([path, "tests/test_affected_tests.py"])
+    assert mixed != ALL and "tests/test_affected_tests.py" in mixed
+
+
 def test_a_dynamically_built_name_is_caught_by_its_extension(tmp_path):
     repo = _synthetic(tmp_path, **{
         "test_builds_name.py":

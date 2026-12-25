@@ -45,6 +45,7 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
       readers: ${{ steps.plan.outputs.readers }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
+      text_only: ${{ steps.plan.outputs.text_only }}
       testmon: ${{ steps.plan.outputs.testmon }}
       release_eligible: ${{ steps.plan.outputs.release_eligible }}
     steps:
@@ -128,13 +129,16 @@ jobs:
           tests/test_architecture_doc.py tests/test_docs.py
           tests/test_boundaries.py tests/test_deploy_assets.py
           tests/unit/test_release_deployment.py tests/unit/test_verify_deploy.py
+      - name: Text checks
+        if: needs.classify.outputs.text_only == 'true'
+        run: uv run python -m scripts.ci_fast_tests text
       - name: Fast backend baseline
         env:
           GH_TOKEN: ${{ github.token }}
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch' && needs.classify.outputs.text_only != 'true'
         run: uv run python -m scripts.ci_fast_tests
       - name: Upload fast backend baseline results
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' }}
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.classify.outputs.text_only != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fast-backend-baseline-${{ github.run_attempt }}
