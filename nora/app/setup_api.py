@@ -7,7 +7,7 @@ address, phone number or account is ever read for it."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal, Protocol
@@ -27,7 +27,8 @@ from nora.domain.api import (
 )
 from nora.domain.managed import OutcomeStatus
 from nora.domain.source_health import PartNow, RecordedPart
-from nora.web.v1 import CollectionRoute
+from nora.infra.sql.features import FEATURES, FeatureName, SqlFeatures
+from nora.web.v1 import CollectionRoute, PersonRef
 
 if TYPE_CHECKING:
     from nora.config import Config
@@ -76,8 +77,18 @@ class PartItem(BaseModel):
     on: bool
 
 
+class FeatureItem(BaseModel):
+    """A feature of everybody's web app, switched by the `management` operations
+    `turn_on_feature` and `turn_off_feature`. One that was never switched is off."""
+
+    id: FeatureName
+    on: bool
+    changed_by: PersonRef | None = Field(description="Null while it was never switched.")
+    changed_at: datetime | None
+
+
 class SetupItem(BaseModel):
-    """This Nora as she runs. Nothing of it is changed here."""
+    """This Nora as she runs. Of all of it only `features` are changed through this API."""
 
     id: str = Field(description="Always `setup`: there is one.")
     version: str | None = Field(description="Null where her own start did not record one.")
@@ -86,6 +97,7 @@ class SetupItem(BaseModel):
     models: list[ModelItem]
     parts: list[PartItem]
     plugins: list[str]
+    features: list[FeatureItem]
 
 
 class SetupReads(Protocol):
@@ -94,6 +106,10 @@ class SetupReads(Protocol):
     async def running(self) -> tuple[str | None, datetime] | None: ...
 
     async def last_messages(self, rooms: Mapping[str, frozenset[str]]) -> dict[str, int]: ...
+
+
+#: The names people go by, for those who have one.
+PersonNames = Callable[[frozenset[str]], Awaitable[Mapping[str, str]]]
 
 
 def _now_utc() -> datetime:
@@ -148,21 +164,25 @@ class Setup:
     policy: Policy
     health: RecordedHealth
     reads: SetupReads
+    features: SqlFeatures
+    names: PersonNames
     clock: Callable[[], datetime] = _now_utc
 
     @classmethod
     def from_config(
         cls, cfg: Config, policy: Policy, health: RecordedHealth, reads: SetupReads, *,
+        features: SqlFeatures, names: PersonNames,
         clock: Callable[[], datetime] = _now_utc,
     ) -> Setup:
         recorded = {part.id: part for part in health.parts}
-        names: tuple[ConnectionName, ...] = (
+        chats: tuple[ConnectionName, ...] = (
             "signal", "whatsapp", "discord", "instagram", "telegram")
         ways: dict[ConnectionName, RecordedPart | None] = {
-            name: recorded.get(f"platform.{name}") for name in names}
+            name: recorded.get(f"platform.{name}") for name in chats}
         ways["life360"] = recorded.get(_POSITIONS)
         return cls(ways, tuple(_models(cfg)), tuple(_switches(cfg)),
-                   tuple(sorted(cfg.plugins.enabled)), policy, health, reads, clock)
+                   tuple(sorted(cfg.plugins.enabled)), policy, health, reads,
+                   features, names, clock)
 
     async def item(self, at: datetime) -> SetupItem:
         now_ms = (at - _EPOCH) // timedelta(milliseconds=1)
@@ -184,7 +204,19 @@ class Setup:
                         part, states[part.id], now_ms),
                     last_message_at=_at(said.get(name)) if part is not None else None)
                 for name, part in self.connected_by.items()],
-            models=list(self.models), parts=list(self.parts), plugins=list(self.plugins))
+            models=list(self.models), parts=list(self.parts), plugins=list(self.plugins),
+            features=await self._features())
+
+    async def _features(self) -> list[FeatureItem]:
+        changes = await self.features.newest_changes()
+        names = await self.names(frozenset(change.person_id for change in changes.values()))
+        return [
+            FeatureItem(id=name, on=False, changed_by=None, changed_at=None)
+            if (change := changes.get(name)) is None else
+            FeatureItem(id=name, on=change.turned_on, changed_at=change.changed_at,
+                        changed_by=PersonRef(id=change.person_id,
+                                             name=names.get(change.person_id)))
+            for name in FEATURES]
 
     async def _since(self, part: RecordedPart, now: PartNow, now_ms: int) -> datetime | None:
         """Since when it is as it is, from the last time it was otherwise or its first record."""

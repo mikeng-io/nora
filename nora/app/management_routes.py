@@ -10,6 +10,7 @@ from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.setup_api import Setup, setups_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
+from nora.infra.sql.features import SqlFeatures
 from nora.people import (
     AuthorityService,
     DoorPeople,
@@ -47,6 +48,7 @@ def management_routes(
     recognition: RecognitionOperations | None,
     social: SocialChoiceOperations | None,
     setup: Setup | None,
+    features: SqlFeatures | None,
 ) -> list[CollectionRoute[Any]]:
     """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
     reach = None if people is None else people.reach
@@ -75,7 +77,7 @@ def management_routes(
             read_by_management, topology=topology, authority=authority,
             manages=looks_after_primary)))
     if installation is not None:
-        routes.append(installations_route(installation))
+        routes.append(installations_route(installation, features=features))
     if statement_reads is not None or statements is not None:
         if statement_reads is None or statements is None or topology is None or authority is None:
             raise ValueError("statement_reads, statements, topology and authority go together")

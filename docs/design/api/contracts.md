@@ -65,7 +65,7 @@ of several owners; a collection is never shared by two.
 | | `exports`, what the computer made | none | computer |
 | | `attachments`, the [files people sent](../media/custody.md#files-people-sent) in rooms | none | media |
 | | `media`, the pictures and videos, with the `marks` on a picture as its sub-collection, and what Nora generated; the bytes of one, and those a person [sends in](../web/chat.md#pictures-files-and-voice), under their [blob key](conventions.md#paths-and-methods); a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), [`acknowledge_recognition`](../media/consent.md#whose-yes-it-takes), [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent), and [`relink`](../platform/whatsapp.md#linking-again) | people |
+| `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), [`acknowledge_recognition`](../media/consent.md#whose-yes-it-takes), [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent), [`turn_on_feature`, `turn_off_feature`](../web/manage.md#features), and [`relink`](../platform/whatsapp.md#linking-again) | people |
 | | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
 | `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `setups`, `tools`, `skills`, `queues`; `page-faults` and `page-visits`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
 | `platform` | `own-accounts`, Nora's on the platform; `rooms`, `members`; `activity`, who is online or in a voice room | `send`, `edit`, `react`, `withdraw`, `poll`, `vote`, `show_typing`, `relink`, [`operate`](../platform/administration.md) | the shared runtime |
@@ -133,13 +133,15 @@ holds each one's shape.
 - *Installations* has one item, the same for every person signed in: what this installation
   offers and allows, such as the zone its days are in, how far back the map goes and what
   may be [sent in](../web/chat.md#pictures-files-and-voice). What is switched off is empty.
+  It names the web app's [features](../web/manage.md#features) that are on.
   It names no setting, host or version, and never says whether a credential is there. Ways to
   sign in are read before anybody is signed in, so they are a
   [sign-in step](conventions.md#paths-and-methods) and not here.
 - *Setups* has one item, for [whoever looks after the primary
   unit](../web/manage.md#this-nora) and nobody else: how each connection is, since when, and when
-  somebody last wrote there; the model used for each job; which optional parts are on; and the
-  version that runs. It is told from the settings and from what running Nora recorded. It names no
+  somebody last wrote there; the model used for each job; which optional parts are on; each
+  feature, with who switched it and when; and the version that runs. It is told from the settings and
+  from what was recorded. It names no
   credential, address, number or account. To anybody else it reads as nothing found.
 - In `system`, *page faults* are told and never read: a page of the web app says that it broke,
   in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them

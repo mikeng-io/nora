@@ -154,7 +154,7 @@ test("what cannot be read is said once, and what appears because of it does not 
   await show(page);
   await says("The map can't be read right now.");
   await act(async () => new Promise((r) => setTimeout(r, 300)));
-  expect([[...box.querySelectorAll(".panel .note")].map((n) => n.firstChild!.textContent), asked]).toEqual([["The map can't be read right now.", "Pictures can't be read right now."], 1]);
+  expect([[...box.querySelectorAll(".panel .note")].map((n) => n.firstChild!.textContent), asked]).toEqual([["The map can't be read right now."], 1]);
 });
 
 test("what a link leads to is waited for, and nothing else is shown in its place", async () => {

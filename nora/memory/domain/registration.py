@@ -156,6 +156,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "room_roster": "operational",
     "room_hold": "operational",
     "account_relink": "operational",
+    "feature_change": "operational",
     "room_name": "operational",
     "work_hold": "operational",
     "consolidation_watermark": "operational",

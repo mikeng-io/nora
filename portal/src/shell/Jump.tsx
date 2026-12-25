@@ -6,7 +6,7 @@ import { askAbout, toTalk } from "../conversation/state";
 import { add } from "../conversation/unsent";
 import { useApps } from "../apps/apps";
 import { t } from "../i18n";
-import { galleryOpen } from "../pictures/data";
+import { useGallery } from "../pictures/data";
 import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
 import { Arches, Reaching, Spool } from "./icons";
@@ -105,7 +105,7 @@ function Box() {
 
 function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known, "kind">)[] } {
   const navigate = useNavigate(), me = useMe()?.person.id;
-  const manages = useManageNamed(), apps = useApps();
+  const manages = useManageNamed(), apps = useApps(), gallery = useGallery();
   return useMemo(() => {
     const viewTransition = true;
     // The one who looks is found as the page of their own.
@@ -113,7 +113,7 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
     const pages = [
       { id: "threads", name: t("nav.threads"), mark: <Spool />, go: () => void navigate({ to: "/", viewTransition }) },
       { id: "circle", name: t("nav.circle"), mark: icon(UsersRound), go: () => void navigate({ to: "/circle", viewTransition }) },
-      ...(galleryOpen ? [{ id: "pictures", name: t("pictures.title"), mark: icon(Images), go: () => void navigate({ to: "/pictures", viewTransition }) }] : []),
+      ...(gallery ? [{ id: "pictures", name: t("pictures.title"), mark: icon(Images), go: () => void navigate({ to: "/pictures", viewTransition }) }] : []),
       { id: "graph", name: t("nav.graph"), note: t("graph.title"), mark: <Arches />, go: () => void navigate({ to: "/graph", viewTransition }) },
       { id: "music", name: t("nav.music"), mark: icon(Music2), go: () => void navigate({ to: "/music", viewTransition }) },
       ...apps.map(({ name, url }, n) => ({ id: `app-${n}`, name, note: t("nav.newTab"), mark: appIcon, go: () => openApp(url) })),
@@ -128,5 +128,5 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];
     return { pages, records };
-  }, [known, me, manages, apps, navigate]);
+  }, [known, me, manages, apps, gallery, navigate]);
 }
