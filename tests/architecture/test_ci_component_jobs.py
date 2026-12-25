@@ -17,6 +17,7 @@ from scripts import ci_plan
     ("assets/nora-crest.png", set()),
     ("assets/nora-emblem.svg", {"portal-static"}),
     ("deploy/portal/Caddyfile", {"portal-static"}),
+    ("deploy/portal/Dockerfile", {"portal-static", "aws"}),
     (".release-please-manifest.json", {"portal-static"}),
     ("deploy/ory/compose.yaml", {"ory", "ory-journey", "portal-browser", "aws"}),
     ("deploy/postgres/image", {"aws", "ory", "ory-journey", "portal-browser"}),

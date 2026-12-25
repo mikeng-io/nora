@@ -19,6 +19,9 @@ import tomlkit
 
 HERE = Path("/tmp/nora")  # noqa: S108 -- the only place a function can write
 FILES = ("config.toml", "identity.toml", "policy.toml", "secret.toml")
+DOOR = "nora.app.public_door_process"
+#: Where the door listens. The server of the pages is before it, on the port AWS's calls come to.
+DOOR_PORT = 8081
 #: More than any correction of the wall clock, less than any snapshot waits.
 HELD_SECONDS = 1.0
 
@@ -50,6 +53,13 @@ def _put(into: dict, values: dict) -> None:
             into[key] = value
 
 
+def portal_origin() -> str:
+    """Where people open the web app. The stack cannot tell it to the function that serves it."""
+    address = os.environ.get("PORTAL") or boto3.client("lambda").get_function_url_config(
+        FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"])["FunctionUrl"]
+    return address.rstrip("/")
+
+
 def settings() -> dict:
     """What only the stack knows, and what a function needs: it is frozen between calls, and one
     folder of its disk can be written to."""
@@ -66,7 +76,8 @@ def settings() -> dict:
             "keto_read_url": f"{sign_in}/keto-read",
             "keto_write_url": f"{sign_in}/keto-write"}},
         "api": {"public": {
-            "enabled": True, "host": "127.0.0.1", "port": 8080,
+            "enabled": True, "host": "127.0.0.1", "port": DOOR_PORT,
+            "portal_origin": portal_origin(),
             # A stream would hold a run, which is paid for by the second, for each open page.
             "live_changes": False}},
         "work_queue": {"queue": os.environ["QUEUE"],
@@ -152,6 +163,17 @@ class DeployStep(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+def serve_pages() -> None:
+    """The web app's own server with its own settings, as at home. It reads what strangers send, so
+    it is given nothing of this function's environment. Without it the function ends, and AWS
+    starts another."""
+    server = subprocess.Popen(
+        ["/opt/nora/caddy", "run", "--config", "/etc/caddy/Caddyfile"],
+        env={"HOME": "/tmp", "NORA_PUBLIC_DOOR": f"127.0.0.1:{DOOR_PORT}",  # noqa: S108
+             "NORA_ISSUER_ROUTES": "/opt/nora/health.caddy"})
+    threading.Thread(target=lambda: (server.wait(), os._exit(1)), daemon=True).start()
+
+
 def run(module: str, *arguments: str) -> None:
     """Nora's command in this process, because a second Python would load again what this holds."""
     time.monotonic = monotonic  # before any of hers takes the name
@@ -166,4 +188,6 @@ if __name__ == "__main__":
         write_files()
     except Exception as exc:  # a line in the log, never a traceback with a value in it
         sys.exit(_said(exc))
+    if sys.argv[1] == DOOR:
+        serve_pages()
     run(*sys.argv[1:])

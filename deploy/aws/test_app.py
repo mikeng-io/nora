@@ -5,7 +5,8 @@ import re
 import subprocess
 import sys
 import tomllib
-from base64 import b64decode
+from collections.abc import Iterator
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,8 @@ BUCKET = {"Ref": "FILES"}
 BUCKET_ARN = {"Fn::GetAtt": ["FILES", "Arn"]}
 IN_THE_BUCKET = {"Fn::Join": ["", [BUCKET_ARN, "/*"]]}
 ORY = Path(__file__).resolve().parents[1] / "ory"
+#: The host in the address of the function that serves the web app.
+HOST = {"Fn::Select": [2, {"Fn::Split": ["/", {"Fn::GetAtt": ["PublicDoorUrl", "FunctionUrl"]}]}]}
 
 #: The one she answers with, and the one she reflects with.
 MODELS = ("amazon.nova-2-lite-v1:0", "amazon.ergo-1.0")
@@ -27,6 +30,27 @@ def _only(template: dict, kind: str, starts: str = "") -> dict:
 
 def _all(template: dict, kind: str) -> dict:
     return {name: made for name, made in template["Resources"].items() if made["Type"] == kind}
+
+
+def _references(made: object) -> Iterator[str]:
+    """What a part of the template names, and so what must be there before it."""
+    if isinstance(made, list):
+        for each in made:
+            yield from _references(each)
+    elif isinstance(made, dict):
+        for key, value in made.items():
+            if key == "Ref":
+                yield value
+            elif key == "Fn::GetAtt":
+                yield value[0]
+            elif key == "DependsOn" and "Type" in made:  # a container of the task has one, too
+                yield from [value] if isinstance(value, str) else value
+            elif key == "Fn::Sub":
+                text, names = value if isinstance(value, list) else (value, {})
+                yield from set(re.findall(r"\$\{(\w+)", text)) - set(names)
+                yield from _references(names)
+            else:
+                yield from _references(value)
 
 
 def _named(template: dict, reference: dict) -> str:
@@ -187,9 +211,9 @@ def test_no_credential_is_in_the_plain_environment_or_an_output(template, contai
     secret = set(_all(template, "AWS::SecretsManager::Secret")) | {"DatabaseAddress"}
     plain = [made.get("Environment", []) for made in containers.values()]
     assert [[value["Name"] for value in each] for each in plain] == [
-        [], ["SETTINGS"], ["SETTINGS"], ["SETTINGS"]]
-    # Settings are plain text, not a reference that could bring a value in.
-    assert all(isinstance(value["Value"], str) for each in plain for value in each)
+        [], ["SETTINGS", "HELD"], ["SETTINGS", "HELD"], ["SETTINGS"]]
+    # They are plain text, and the one reference in them is the web app's address.
+    assert set(_references(plain)) == {"PublicDoorUrl"}
     shown = json.dumps([template["Outputs"], plain, [c["Command"] for c in containers.values()]])
     assert not [name for name in secret if name in shown]
     assert "resolve:" not in json.dumps(template)
@@ -277,13 +301,15 @@ def test_the_services_are_the_ones_deploy_ory_pins_and_sets(containers):
         assert containers[service]["Image"].split("@") == [
             f"oryd/{service}", pinned[service]["image"].split("@")[1]]
         wanted = yaml.safe_load((ORY / service / f"{service}.dev.yaml").read_text())
-        [settings] = containers[service]["Environment"]
-        made = json.loads(settings["Value"])
+        settings, held = (each["Value"] for each in containers[service]["Environment"])
+        parts = settings["Fn::Join"][1] if service == "kratos" else [settings]
+        made = json.loads("".join("HOST" if part == HOST else part for part in parts))
         file = {"kratos": lambda s: s["identity"]["schemas"][0], "keto": lambda s: s["namespaces"]}
         key, name = {"kratos": ("url", "identity.schema.json"),
                      "keto": ("location", "namespaces.ts")}[service]
-        held = file[service](made).pop(key)
-        text = b64decode(held.removeprefix("base64://")).decode()
+        assert file[service](made).pop(key) == "file:///tmp/held"
+        script, text = containers[service]["Command"][0], held
+        assert script.index('printf %s "$HELD" > /tmp/held\n') < script.index(f"{service} migrate")
         whole = (ORY / service / name).read_text()
         if service == "keto":
             assert "//" not in text  # a rule behind it would be off
@@ -293,6 +319,9 @@ def test_the_services_are_the_ones_deploy_ory_pins_and_sets(containers):
         for part in (r"\w+|[^\w\s]", r'"[^"]*"'):  # no two words run together, no text changed
             assert service == "kratos" or re.findall(part, text) == re.findall(part, whole)
         del wanted["dsn"], file[service](wanted)[key]
+        if service == "kratos":  # a passkey belongs to the one address the web app opens at
+            wanted["selfservice"]["methods"]["passkey"]["config"]["rp"] |= {
+                "id": "HOST", "origins": ["https://HOST"]}
         assert made == wanted
         assert "--dev" not in containers[service]["Command"][0]
     assert all("@sha256:" in made["Image"] for made in containers.values())
@@ -375,6 +404,41 @@ def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
     role = template["Resources"][_functions(template)[name]["Role"]["Fn::GetAtt"][0]]["Properties"]
     assert set(role) == {"AssumeRolePolicyDocument", "ManagedPolicyArns"}
     assert [_named(template, each) for each in role["ManagedPolicyArns"]] == ["RunNora", *more]
+
+
+def test_the_web_apps_address_is_told_or_asked_for_and_makes_no_circle(template):
+    """The sign-in service and the functions after it are told. The one whose address it is cannot
+    be: it may ask AWS for that address, and for no other function's."""
+    told = {name: each["Environment"]["Variables"].get("PORTAL")
+            for name, each in _functions(template).items()}
+    address = {"Fn::GetAtt": ["PublicDoorUrl", "FunctionUrl"]}
+    assert told == {"PublicDoor": None, "Work": address, "Events": address,
+                    "Migrate": "https://localhost"}  # it runs before there is one
+    assert template["Outputs"]["PublicDoorAddress"]["Value"] == address
+    own = _only(template, "AWS::IAM::ManagedPolicy", "OwnAddress")["Properties"]
+    assert own["PolicyDocument"]["Statement"] == [{
+        "Effect": "Allow", "Action": "lambda:GetFunctionUrlConfig",
+        "Resource": {"Fn::GetAtt": ["PublicDoor", "Arn"]}}]
+    assert [_named(template, role) for role in own["Roles"]] == ["PublicDoorRole"]
+    made = template["Resources"]
+    order = [*TopologicalSorter({  # it raises on a circle
+        name: set(_references(each)) & set(made) for name, each in made.items()}).static_order()]
+    [task] = _all(template, "AWS::ECS::TaskDefinition")
+    assert order.index("PublicDoor") < order.index("PublicDoorUrl") < order.index(task)
+
+
+def test_the_pages_their_server_and_its_settings_are_those_of_home():
+    """Not a copy of them: `deploy/portal`'s own image is what the function's is made with."""
+    recipe = Path(__file__).with_name("Dockerfile").read_text()
+    assert re.findall(r"^COPY --from=portal (.+)$", recipe, re.M) == [
+        "/srv /srv", "/etc/caddy/Caddyfile /etc/caddy/", "/usr/bin/caddy /opt/nora/caddy"]
+    home = (ORY.parent / "portal/Dockerfile").read_text()
+    assert re.search(r"^COPY deploy/portal/Caddyfile .*/etc/caddy/$", home, re.M)
+    assert re.search(r"^COPY --from=app /nora/portal/dist /srv$", home, re.M)
+    # What the function adds to those settings: two addresses that lead to the door, and no header.
+    added = re.sub(r"#.*", "", Path(__file__).with_name("health.caddy").read_text())
+    assert added.split() == """@health path /live /ready
+        handle @health { reverse_proxy {$NORA_PUBLIC_DOOR} }""".split()
 
 
 def test_what_takes_telegrams_messages_reads_and_nudges_and_changes_nothing(template):
@@ -495,6 +559,8 @@ def test_only_the_web_api_and_telegram_have_an_address_and_it_is_open_to_all(tem
     made = _functions(template)
     assert made["PublicDoor"]["Environment"]["Variables"][
         "AWS_LWA_INVOKE_MODE"] == "response_stream"
+    # It waits for the door, not for the server of the pages before it, which is there long before.
+    assert made["PublicDoor"]["Environment"]["Variables"]["AWS_LWA_READINESS_CHECK_PORT"] == "8081"
     # The port that asks for Telegram's secret, and not the bridge's own actions.
     assert made["Events"]["Environment"]["Variables"]["AWS_LWA_PORT"] == "9113"
     addresses = [each["Properties"] for each in _all(template, "AWS::Lambda::Url").values()]

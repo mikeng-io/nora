@@ -283,6 +283,7 @@ body and the headers Nora sets. She finds that role as she does
 - **When the role's keys cannot be renewed later,** or the gateway itself refuses a call, the
   answer is unavailable, never that a person is signed out or unknown.
 - **The clock matters.** AWS refuses a signature whose time is more than a few minutes off.
+- **Passkeys belong to the stack's own address,** at which its web app opens. The stack tells Kratos.
 - **What is missing.** The stack runs no Hydra, so there are no client sign-ins, and no
   [app](../design/api/callers.md#apps) learns who somebody is.
 - **The first admin.** The two commands that

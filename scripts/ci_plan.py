@@ -75,7 +75,7 @@ _READ_BY = {
     ),
     "ory": ("deploy/postgres/",),
     "portal-browser": ("deploy/postgres/",),
-    "aws": ("deploy/ory/", "deploy/postgres/", "config.example.toml"),
+    "aws": ("deploy/ory/", "deploy/postgres/", "deploy/portal/Dockerfile", "config.example.toml"),
 }
 # No component job builds or tests these. The backend tests that open one still run: Affected
 # selects them by the record. A path that is in no list starts every job.

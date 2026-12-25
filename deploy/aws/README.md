@@ -15,9 +15,11 @@ makes:
 - **an address in front of it** (an API Gateway HTTP API) that lets only calls signed by the right
   AWS role through, and two sets of rights to call it.
 
-- **Nora's web API** ([`nora public-door`](../../docs/operations/configuration.md#the-public-api-door))
-  as a Lambda function with an address of its own, and a second function that brings her database's
-  schema up to date before each new image is used.
+- **the [web app](../../portal/README.md) and Nora's web API**
+  ([`nora public-door`](../../docs/operations/configuration.md#the-public-api-door)) as one Lambda
+  function with an address of its own, and a second function that brings her database's schema up to
+  date before each new image is used. The pages are in the image, and
+  [the file server that sends them at home](../portal/README.md) sends them here, with the same settings.
 - **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
   (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a reflection,
   a sign-in code. Once an hour a schedule has it look for work whose message was lost.
@@ -46,15 +48,18 @@ At list price, a month of 730 hours, with nobody signing in:
 | [four secrets](https://aws.amazon.com/secrets-manager/pricing/) | $1.60 | $1.60 |
 | [the private name the gateway finds it by](https://aws.amazon.com/route53/pricing/) | $0.50 | $0.50 |
 | the secret with Nora's files | $0.40 | $0.40 |
-| [her last two images](https://aws.amazon.com/ecr/pricing/), 0.4 GB each | $0.08 | $0.08 |
+| [her last two images](https://aws.amazon.com/ecr/pricing/), 0.5 GB each | $0.10 | $0.10 |
 | the hourly look for lost work, at about 10 seconds each | $0.17 | $0.17 |
 | [two snapshots](https://aws.amazon.com/lambda/pricing/), by the memory of their functions | about $9 | about $9 |
 | **together** | **about $24** | **about $22** |
 
-The registry keeps up to five images, and the three older ones add at most $0.12. The
+The registry keeps up to five images, and the three older ones add at most $0.16. The
 [functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
 thousand calls of the web API cost less than $0.01. A start of the web API is paid as well: a thousand of
-them, at 6 to 10 seconds each, cost $0.14 to $0.23. A thousand starts of her work from its snapshot cost
+them, at 6 to 10 seconds each, cost $0.14 to $0.23. The first time a browser opens the web app it asks 53
+times, for 2.2 MB in all, and later 6 times, because it keeps the rest: a thousand first visits cost about
+$0.05, and up to about $1.50 with their starts, because a browser asks for six files at once and each run
+answers one. A thousand starts of her work from its snapshot cost
 $0.24. A thousand messages that she answers in 10 seconds each cost
 about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/bedrock/pricing/) takes
 for them: 3 to 4 cents a message. She also reflects on what was said, for about 20 cents each time. That
@@ -99,6 +104,7 @@ aws ecr put-lifecycle-policy --repository-name nora --lifecycle-policy-text '{"r
     "tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 5}}]}'
 aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
 docker build --platform linux/arm64 --network=host -t nora .
+docker build --platform linux/arm64 --network=host -t nora-portal -f deploy/portal/Dockerfile .
 docker build --platform linux/arm64 --provenance=false -t "$REGISTRY/nora:TAG" deploy/aws
 docker push "$REGISTRY/nora:TAG"
 ```
@@ -106,12 +112,11 @@ docker push "$REGISTRY/nora:TAG"
 The rule keeps the last five images, so that an update that fails finds the one before it.
 
 **2. Nora's four files,** as [the guide](../../docs/operations/configuration.md) describes them, in one
-secret. It holds at most 64 KB, so the command leaves out empty lines and comments. `config.toml` needs
-`portal_origin` in `[api.public]`, and `secret.toml` needs `MEDIA_ENCRYPTION_KEY`, from `openssl rand
--base64 32`: without it no function starts. Keep that key: her files are encrypted with it, and nobody
+secret. It holds at most 64 KB, so the command leaves out empty lines and comments. `secret.toml` needs
+`MEDIA_ENCRYPTION_KEY`, from `openssl rand -base64 32`: without it no function starts. Keep that key: her files are encrypted with it, and nobody
 reads them without it. Leave out `endpoint` in `[media.rustfs]` and the two keys `kratos_admin_key_env`
-and `keto_key_env`. The database, the bucket, the queue, the sign-in service and `[obs.tracing]` are
-filled in for you, and `[subagent]` and `[computer]` are off. For her to answer on Telegram with Amazon's
+and `keto_key_env`. The database, the bucket, the queue, the sign-in service, `[obs.tracing]` and
+`portal_origin`, the web app's address, are filled in for you, and `[subagent]` and `[computer]` are off. For her to answer on Telegram with Amazon's
 model, `config.toml` also needs these values, in the tables that are there:
 
 ```toml
@@ -218,9 +223,6 @@ Its `DATABASE_URL` is `postgresql+asyncpg://ROLE:PASSWORD@HOST/DATABASE?sslmode=
 place of what Neon writes after the database's name, which it refuses. Until then she takes a message,
 answers nobody, and her log says `unmapped sender`.
 
-Nobody can sign in to the web app from this stack yet. Passkeys are still set up for `localhost`, and a
-sign-in code goes only by Signal or WhatsApp, which this stack does not run. Telegram is not affected.
-
 A new AWS account may run only 10 functions at once, which also protects the database. An older one
 may run 1,000, and Neon's smallest database takes about 105 connections. Her work may run 20 times at
 once, and a run that reads many rooms opens more than 5 connections, so an installation with many busy
@@ -240,10 +242,22 @@ whose first try failed before you make it again: CloudFormation cannot update it
 
 When the database's schema cannot be brought up to date, the stack fails at `Schema` and shows why.
 What keeps a function from starting is in the log group whose name starts with `Nora-FunctionLog`.
-`PublicDoorAddress` is where it answers: `/live`, and `/ready` once the database and the sign-in
-service answer too.
+Behind `PublicDoorAddress`, `/live` answers when the web API runs, and `/ready` once the database and
+the sign-in service answer too.
 
-**5. Telegram.** Give it the output `TelegramAddress` and the secret, with
+**5. The web app.** Open the output `PublicDoorAddress` in a browser. After a quiet time the first page
+waits for a start, 6 to 10 seconds, and the files of a first visit may wait for another.
+
+**What works:** its sign-in page, the privacy page and the terms open. **What does not: nobody can sign in
+yet**, so nobody sees more than those. A sign-in code goes only by Signal or WhatsApp, which this stack does
+not run, and the web app takes no code that you make in the sign-in service yourself. The sign-in service is
+ready for passkeys at this address, but somebody can add one only once they are signed in. Telegram is not
+affected.
+
+**The address is AWS's, and it stays as long as the stack does.** Delete the stack and make it again, and it
+is another one: a passkey belongs to the address it was made at, and stops working.
+
+**6. Telegram.** Give it the output `TelegramAddress` and the secret, with
 the command in step 5 of [Let Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her).
 The output is the whole `url`, `/telegram` included.
 
@@ -339,7 +353,8 @@ with their new `FilesVersion`, which starts every function anew.
   the one door the gateway names in a header, which a caller cannot set. Keto also opens two ports
   of its own, 4468 and 4469, on every address of the task; the task's security group closes them.
 
-- The web API's address is open to the internet, and Nora's door decides who gets in, as at home. Its
+- The web app's address is open to the internet. The pages are the same for everybody, and for all else
+  Nora's door decides who gets in, as at home. It takes a change only from pages of that address. Its
   function reads the files, the address of the database and the bucket, and may call every door of the
   sign-in service, because it opens people's sessions there.
 - Each run of it answers one call at a time, and one is cut off after a minute. When the account
