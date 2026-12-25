@@ -33,8 +33,10 @@ spent: a ready set decides what a control is and how it behaves.
    corner and type take the values of Nora's own, so light, black and navy follow by themselves.
    What looks wrong everywhere is put right there.
 4. **Glisse keeps the glass**: the material of what floats, its buttons on the map, the button that
-   opens the conversation, and its menu. Its switch and its choice among a few go. The menu beside
-   every page has such a choice, so with both kinds two would stand on each page.
+   opens the conversation, and its menu. Its switch, its choice among a few, its two kinds of window
+   and its spinner go, each with the page or the shared part it stands in. The menu beside every page
+   has such a choice, so two kinds stand beside each other until that part has moved, and with both
+   kept for good they always would.
 5. **Pages move one at a time**, each when it is changed anyway and the rest together. A rule of the
    old stylesheet goes with its last user.
 
@@ -51,7 +53,9 @@ The conversation stays on assistant-ui, and cards and documents on json-render.
 - **Two ways to style stand side by side** until the last page has moved: the old stylesheet and
   the set's class names.
 - **More is downloaded.** The stylesheet every page needs grew from 47 to 54 kB compressed, and a page
-  that uses the set also loads the parts of it that it uses.
+  that uses the set also loads the parts of it that it uses: Manage, the first, 62 kB compressed. On a
+  slowed line and processor neither it nor the first page came later.
+- **Firefox before 128 is no longer served**, because Tailwind's rules need what came with it.
 - **The set's names are English words such as `grid` and `flex`.** An old class of the same name
   would get the set's rule once its page is read for class names.
 - **A look of the set's own remains** in what the variables do not reach, such as the size of a

@@ -561,6 +561,8 @@ test("arrows move along the choices and change nothing, and the place is not los
   expect(document.activeElement).toBe(all()[0]);
   await key("End");
   expect(manage).not.toHaveBeenCalled();
+  // Whoever leaves and comes back is on what is chosen again, and not where the arrows left off.
+  expect([document.activeElement === all()[3], ...all().map((b) => b.tabIndex)]).toEqual([true, 0, -1, -1, -1]);
   where = "All of Friends";
   await act(async () => all()[3]!.focus());
   await press(all()[3]);

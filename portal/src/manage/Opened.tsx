@@ -29,9 +29,6 @@ const CHOICES: { value: Choice; Icon: LucideIcon; name: MessageKey }[] = [
 /** What is asked about, with what is said of it besides. `ends`: what it was asked from goes away once it is done. */
 type Asked = { plan: Plan; ends: boolean; at: string; text: string | null; go: string | null; from: Element | null };
 
-/** Tab comes to the chosen one of a group of choices, not to the first: by this mark Base UI knows which that is. */
-export const tabStop = (chosen: boolean) => (chosen ? { "data-composite-item-active": "" } : {});
-
 /** One person, or anyone at all, opened in their row: what stands on each place, and what of it the one who asks may change. `able` is whether they have the proof that a change takes. */
 export function Opened({ who, member, unit, places, stands, able }: { who: Who; member: Somebody | undefined; unit: Place; places: Place[]; stands: Stands; able: boolean }) {
   const { manage, busy, failure, still } = useManage();
@@ -153,8 +150,9 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
                   </div>
                   {!readable(place) ? <span className="st soft">{t("manage.notShown")}</span> : choice ? (
                     // A press only asks: what is shown as chosen is what Nora says stands, and the arrows move without choosing.
+                    // Tab always comes to that one, and not to where the arrows left off, for a press there would ask for something else.
                     <ToggleGroup aria-label={t("manage.givenAt", { name, place: nameOf(place) })} aria-busy={busy} data-stands={is} value={value ? [value] : []} onValueChange={([to]) => { if (!busy && to) choose(place, to as Choice); }}>
-                      {choices.map(({ value: v, Icon, name }) => <ToggleGroupItem key={v} value={v} {...tabStop(v === value)} title={t(name)}><Icon className="i" aria-hidden="true" /><span className="sr">{t(name)}</span></ToggleGroupItem>)}
+                      {choices.map(({ value: v, Icon, name }) => <ToggleGroupItem key={v} value={v} tabIndex={v === (value ?? choices[0]!.value) ? 0 : -1} title={t(name)}><Icon className="i" aria-hidden="true" /><span className="sr">{t(name)}</span></ToggleGroupItem>)}
                     </ToggleGroup>
                   ) : <span className={is === "shut" ? "st refused" : is === "none" ? "st soft" : "st"}>{t(is === "none" && (around(stands, who, places, place).length || too.length) ? "manage.given.here" : GIVEN[is])}</span>}
                 </div>

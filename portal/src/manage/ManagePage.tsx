@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 import { above, allows, denied, given, inTree, looksAfter, type Who } from "./access";
 import { Board, held, nameOf } from "./Board";
-import { Opened, tabStop } from "./Opened";
+import { Opened } from "./Opened";
 import { ADD, REGISTER, REMOVE, ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
 import { Rooms } from "./Rooms";
@@ -68,7 +68,7 @@ export function ManagePage({ view }: { view: View }) {
 function Tops({ tops, value, onChoose }: { tops: Place[]; value: string; onChoose: (id: string) => void }) {
   const items = tops.map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })), says = t("manage.unit");
   // Pressing the chosen one again chooses nothing, for one of them is always looked at.
-  if (items.length === 2 && items.map((i) => i.label).join("").length <= BESIDE) return <ToggleGroup aria-label={says} value={[value]} onValueChange={([to]) => { if (to) onChoose(to); }}>{items.map((i) => <ToggleGroupItem key={i.value} value={i.value} {...tabStop(i.value === value)}>{i.label}</ToggleGroupItem>)}</ToggleGroup>;
+  if (items.length === 2 && items.map((i) => i.label).join("").length <= BESIDE) return <ToggleGroup aria-label={says} value={[value]} onValueChange={([to]) => { if (to) onChoose(to); }}>{items.map((i) => <ToggleGroupItem key={i.value} value={i.value} tabIndex={i.value === value ? 0 : -1}>{i.label}</ToggleGroupItem>)}</ToggleGroup>;
   return (
     <Select items={items} value={value} onValueChange={(to) => { if (to) onChoose(to); }}>
       <SelectTrigger aria-label={says}><SelectValue /></SelectTrigger>
