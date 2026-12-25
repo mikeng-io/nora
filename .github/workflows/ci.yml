@@ -244,6 +244,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         run: bash scripts/ci-apt-baseline.sh
@@ -466,6 +467,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         if: github.event_name == 'workflow_dispatch'
@@ -615,6 +617,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - uses: ./.github/actions/setup-ci-images
       - uses: ./.github/actions/setup-python-env
       - name: Match the audited Periphery Compose CLI
@@ -737,6 +740,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
         if: github.event_name == 'workflow_dispatch'
