@@ -32,7 +32,6 @@ def _explicit_event_environment(monkeypatch):
          set(ci_plan.JOBS) - {"aws", "contracts", "codeql-python"}),
         (["deploy/aws/uv.lock"], {"aws", "dependency-review"}, {"python", "ory"}),
         (["deploy/aws/README.md"], {"contracts"}, set(ci_plan.JOBS) - {"contracts"}),
-        (["deploy/portal/Caddyfile"], {"aws", "portal-static"}, {"python", "ory"}),
         (["uv.lock"], {"python", "dependency-review", "codeql-python"}, {"portal"}),
         (["app/package-lock.json"], {"portal", "dependency-review"}, {"go"}),
         (
