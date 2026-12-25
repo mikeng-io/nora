@@ -1689,6 +1689,7 @@ export const hant: Catalogue = {
   "signin.stays": "你會在這部裝置保持登入，直到你登出或登入過期。",
   "signin.again": "換一個號碼，或者再試一次",
   "signin.noWay": "這裏還未有方法登入，請聯絡管理這個 Nora 的人。",
+  "signin.waking": "Nora 還未回應。靜了一段時間後，她要幾秒鐘才醒來，很少超過十秒。",
   "signin.wrongCode": "驗證碼不正確，或者已經過期。",
   "signin.unavailable": "暫時未能確認登入，請稍後再試。",
 

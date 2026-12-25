@@ -1711,6 +1711,7 @@ export const en = {
   "signin.stays": "You stay signed in here till you sign out or it ends.",
   "signin.again": "Use another number or try again",
   "signin.noWay": "There is no way to sign in here yet. Ask whoever runs this Nora.",
+  "signin.waking": "Nora hasn't answered yet. After a quiet time she needs a few seconds to wake up, seldom more than ten.",
   "signin.wrongCode": "That code is not right, or it has expired.",
   "signin.unavailable": "Signing in can't be checked right now. Try again in a moment.",
 
