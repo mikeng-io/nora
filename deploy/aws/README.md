@@ -252,12 +252,17 @@ the sign-in service answer too. When she cannot start, the page still opens, and
 is there in one to two seconds, and what Nora answers follows after 7 to 9, because she is loaded for the
 first call of her API. While several people use it at once, one of them can meet that wait again.
 
-**What works:** its sign-in page, the privacy page and the terms open. **What is not tried yet: signing in.**
-The way for this stack is [Telegram's own page](../../docs/operations/ory.md#signing-in-with-telegram), with
-the two values in the same `secret.toml` and this address under **Allowed URLs**. Nobody has signed in here
-that way so far. A sign-in code goes only by Signal or WhatsApp, which this stack does not run, and the web
-app takes no code that you make in the sign-in service yourself. The sign-in service is ready for passkeys at
-this address, but somebody can add one only once they are signed in.
+People sign in at [Telegram's own page](../../docs/operations/ory.md#signing-in-with-telegram). Follow its
+steps with these differences:
+
+- Under **Allowed URLs** goes this address, without the slash at its end, and then
+  `/self-service/methods/oidc/callback`. Until it is there, Telegram's page says `redirect_uri required`.
+- `sign_in_providers = ["telegram"]` goes into `[identity.managed]` of `config.toml`, and the two values into
+  `secret.toml`. Then write the files again as in step 2, and update the stack with the new `FilesVersion`.
+- Somebody gets in only when step 4 handed them over with their Telegram account.
+
+A sign-in code goes only by Signal or WhatsApp, which this stack does not run, and the web app takes no code
+that you make in the sign-in service yourself. Whoever is signed in can add a passkey for this address.
 
 **The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
 or the stack is deleted and made again, the address is another one and every passkey is lost.
