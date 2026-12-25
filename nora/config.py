@@ -721,6 +721,15 @@ class SocialConfig(BaseModel):
                 "[social.actions] proactive_comment_enabled needs [social.instagram] enabled: "
                 "the post is read again before anything is written under it"
             )
+        placeholder = InstagramSummonsConfig.model_fields["handle"].default
+        if self.actions.proactive_comment_enabled and (
+            self.instagram.summons.handle.strip().removeprefix("@").casefold()
+            in ("", placeholder)
+        ):
+            raise ValueError(
+                "[social.actions] proactive_comment_enabled needs her own username in "
+                "[social.instagram.summons] handle: it is how her comment on a post is found"
+            )
         return self
 
     @model_validator(mode="after")

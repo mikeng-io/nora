@@ -296,6 +296,7 @@ async def test_a_comment_of_her_own_is_wired_without_any_summons(cfg, monkeypatc
         "social.instagram.enabled": True, "social.poll.enabled": True,
         "social.actions.enabled": True, "social.actions.enabled_networks": ("instagram",),
         "social.actions.proactive_comment_enabled": True,
+        "social.instagram.summons.handle": "generated.handle",
     }))
     try:
         acts = deps.engagement._tool_registry._social_actions

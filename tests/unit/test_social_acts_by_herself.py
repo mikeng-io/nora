@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from nora.config import SocialConfig
 from nora.config_social_actions import SocialActionsConfig
 from nora.domain.social_actions import (
     ActionFailureKind,
@@ -112,6 +113,18 @@ async def test_social_reading_switched_off_while_the_words_were_written_sends_no
     said = await _comment(world)
     assert (said["status"], said["reason"]) == ("refused", "proactive_member_only")
     assert len(writer.asked) == 1 and _untouched(world)
+
+
+def test_her_own_comments_need_her_real_username() -> None:
+    def social(**summons: str) -> SocialConfig:
+        return SocialConfig.model_validate({
+            "instagram": {"enabled": True, "summons": summons},
+            "actions": {"enabled": True, "proactive_comment_enabled": True}})
+
+    for unset in ({}, {"handle": "@NoraExample"}, {"handle": " "}):
+        with pytest.raises(ValidationError, match="her own username"):
+            social(**unset)
+    assert social(handle="generated.handle").actions.proactive_comment_enabled
 
 
 async def test_each_verb_has_a_daily_number_of_its_own() -> None:
