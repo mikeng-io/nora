@@ -89,10 +89,9 @@ machine with different sources.
 
 ## Watches
 
-A watch reads one **source reference**, such as a page address, a public account or a
-topic on a network, on behalf of a maintain intention while it holds, and stops when
-it ends. Its results are items like any other, so a delivery trigger can match a
-watched page having changed.
+A watch reads one **source reference**, such as a page address, on behalf of a
+maintain intention while it holds, and stops when it ends. Its results are items
+like any other, so a delivery trigger can match a watched page having changed.
 
 - **A watch reads through an intake adapter** that can read one source reference
   on demand, under its spend controls and the
@@ -161,8 +160,7 @@ the part of it; and where: one place, or several while the choice is open.
   deadline and the conditions do. One that has passed is no longer coming, and its
   intention stays open until its own ending.
 - **It is coming** until it ends, or until it begins when no end is known; a day, until
-  that day is over where it takes place, else where its unit lives. An hour belongs to the zone of
-  its place in the same way.
+  that day is over where Nora lives.
 
 ## A gathering
 

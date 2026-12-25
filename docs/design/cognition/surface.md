@@ -50,8 +50,7 @@ the engagement loop, and reflection reaches them by committing an intention.
 - A lookup whose answer depends on the room takes the room's name as she is
   shown it; a call without a known room is refused, never guessed.
 - Work on her computer answers the pass alone and is never reported to a room.
-  When the computer is busy the pass is told so and nothing is left queued. Longer work is a job under a
-  [purpose](purpose.md), which reports to its intention.
+  When the computer is busy the pass is told so and nothing is left queued.
 - The graph tools are loaded from the start; the rest are listed in the
   catalogue and loaded when she wants them.
 - A direct room's reflection holds the same looks, within what that room may
@@ -98,7 +97,7 @@ beside it.
 | **workspace** | her own computer, browser and files | yes | yes | yes |
 | **shared work** | what a room keeps: creating, revising, archiving, restoring and removing [documents](../documents/lifecycle.md); sharing one with the unit only when a person asks | yes | yes | no |
 | **noticed** | people, at once: a message, reaction, image, exported file, music, a social action | yes | as each tool's permits allow unasked; music and poll votes never | no |
-| **delegation** | work that reports later: a sub-agent job, a service job such as a video, or stopping a queued computer task | yes | under a [purpose](purpose.md), within its limits | under a purpose, within its limits |
+| **delegation** | work that reports later: a sub-agent job, a service job such as a video, or stopping a queued computer task | yes | no, while a job reports to a requester | no |
 | **people** | who someone is; a person's dispute; turning off [recognition](../media/recognition.md) of one's own face | on the asker's own authority | no | no |
 | **administration** | who is admitted, which rooms she is in, or a room itself | only a marked [administration request](../identity/administration.md), which then holds this class and the reply alone | no | no |
 | **graph** | the graph, through admission | below | below | below |

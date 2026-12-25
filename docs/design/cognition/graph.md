@@ -67,26 +67,27 @@ its reasons reconsiderable.
 closed by) is computed; an edge Nora judges (likes, knows) is inferred; an
 edge from her own decision (rests on, serves) is committed.
 
-Four edge families never stand in for each other:
+Three edge families never stand in for each other:
 
 | edge | from → to | is evidence |
 |---|---|---|
 | **cites** | a row → the observed or computed rows it rests on | yes, the only evidence |
 | **about** | a row → the entities it concerns | no: an index for retrieval |
 | **draws on** | a claim or intention → another claim or intention | no: context or premise |
-| **waits for** | an open situation or intention → the one that has to end first | no: an order between matters |
 
-An `about` edge is computed with the row it indexes when code derives it from that
-row's identity pointers, and inferred when the model declares a subject: with a new
-row, or later in orient's link from an existing item or exchange to an entity that
-already exists. Each stage's basis rule governs the row and its other edges.
+An `about` edge is a retrieval index. It is computed with the row it indexes
+when code derives it from that row's identity pointers, and inferred when the
+model declares a subject: with a new row, or later in orient's link from an
+existing item or exchange to an entity that already exists. Each stage's basis
+rule governs the row and its evidential and premise edges (`cites`, `draws on`,
+`rests on`, `serves`).
 
 **Support and dependency stay apart.** `cites` is evidential support: it gives
 a claim its strength and must trace to observed or computed rows. `draws on` is
 inferential dependency: claim B built on claim A's premise. It is recorded so
 revision can follow the chain, and it adds no strength. When a row is revised,
 retired or contradicted, every claim that draws on it and every intention that
-rests on it is due for reconsideration, and so is what waits for it when it ends.
+rests on it is due for reconsideration.
 
 The edge vocabulary is closed and reviewed: each type names its legal
 endpoint kinds. A new meaning is a reviewed edge type, never a new store.
@@ -138,7 +139,7 @@ row inspectable.
 
 | kind | basis | is | lifecycle |
 |---|---|---|---|
-| **entity** | computed when code resolves it; inferred when its identity is judged | an anchor of one **sort**: a person, a room, a unit or Nora, or a thing people deal with, such as a place, a project, a client, a course, a game, a topic or a [kept thing](../media/recognition.md#in-the-graph) | admitted, merged, retired |
+| **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit or Nora, or a thing people deal with, such as a place, a project, a client, a course, a game, a topic or a [kept thing](../media/recognition.md#in-the-graph) | admitted, merged, retired |
 | **item** | observed | something that happened: a message, link, reaction, online-status change, presence event (a stay or trip began or ended), fetched page, watch result, tool outcome, Nora's own send | append-only |
 | **aggregate** | computed | a derivation over items: computed episodes (exchanges, deeds, stays, trips, co-locations, outings), rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |
@@ -165,8 +166,8 @@ it when she decides and revises it when the decision changes; an intention witho
 refused. Its conditions say when it ends, never what it is for. The sentence records her
 decision and is evidence of nothing else.
 
-An intention is Nora's. It is **owed to** the person she gave her word, or to nobody when it is her
-[own idea](promises.md), and has one of two **forms**:
+An intention names its **owner** (Nora, or the person whose request she holds)
+and who it is **owed to**, and has one of two **forms**:
 
 - **achieve** — closes when its **done-when** condition is met by the recorded
   witness its form requires (the conditions table below);
@@ -249,8 +250,8 @@ A condition in none of these forms is **untyped** and cannot close
 mechanically. An untyped achieve intention must carry a deadline; when it
 passes, the intention ends unknown, never leaked. An untyped maintain intention
 must carry a deadline in its drop-when; each review keeps or drops it
-explicitly, and at the deadline it ends dropped; a typed one carries such a deadline too, and a
-[purpose](purpose.md) the end it was given. Untyped conditions are counted as loose.
+explicitly, and at the deadline it ends dropped; a typed one carries such a deadline too. Untyped conditions are counted
+as loose.
 
 An intention has at most one scheduled delivery at a time, and every delivery
 passes the unit-wide arbitration in [the loops](loop.md). An intention grants
@@ -262,9 +263,9 @@ disclosure rules and the cap on unsolicited proposals.
 A presentation is a read over rows, assembled for an occasion. Nothing writes a
 presentation.
 
-- **profile** — the claims about one entity, of any sort, in the parts [claims](claims.md#parts-of-a-profile)
-  defines, under what code counts of them. A room's or unit's profile is its culture; Nora's
-  is [her own page](self.md).
+- **profile** — the claims about one entity, in the parts [claims](claims.md)
+  defines. A room's or unit's profile is its culture; Nora's is how she has
+  come across.
 - **Intentions and situations** — Nora's current position in a room: what she holds open, owes
   and has on offer, what was recently settled and how, her newest deeds, and the open
   [situations](claims.md#situations). A settled intention shows its content, what it rested
@@ -286,7 +287,7 @@ presentation.
 | memory-graph entity and relation | entity; claim, or an observed or computed edge |
 | note (an open matter) | achieve intention |
 | memo (a settled matter) | a closed intention, kept with its verdict |
-| commitment, Nora's [promise](promises.md) | intention owed to a person |
+| commitment | achieve intention owed to a person |
 | decision | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
 | reminder | the scheduled delivery of an intention |
 | event, a gathering | an item once it happens; before it, a claim about the plan, and the event of Nora's intention for her own part |

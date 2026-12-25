@@ -73,9 +73,7 @@ replay — never model judgement:
   ([observation](observation.md#stimuli)).
 - **Operational telemetry stays outside the graph.** An ignored reading never
   receives a graph identity, registry entry, edge, search index entry or
-  stimulus; proof of polling belongs to operational source coverage. How Nora herself does, her
-  errors, failing tools, costs and test results, is declared as [series](observation.md#aggregates)
-  and reaches reflection as such, never line by line.
+  stimulus; proof of polling belongs to operational source coverage.
 
 ## Stage 2: source wake rules (evaluator admission)
 
@@ -115,11 +113,6 @@ parameter inherits the unit default:
   next pass started for another reason, and starts one itself only after waiting
   its sweep ceiling. While it waits it counts toward no batch. A deadline starts
   a pass on time.
-- **Her own work does not wait for company.** The end of a job she started, a result an
-  intention waited for and a look due under a [purpose](purpose.md) each settle by themselves
-  and start a pass, under the unit's brakes and the purpose's limits. So does a crossing in a
-  series a purpose names as its check, in the unit that holds the purpose; elsewhere a crossing
-  rides along.
 - **Non-blocking across sources.** Pending wake-capable stimuli are partitioned
   by their resolved source wake rule. The unit wakes as soon as **any** group
   satisfies its own quiet window, batch or age trigger and passes its own source

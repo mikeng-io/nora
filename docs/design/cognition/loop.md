@@ -267,17 +267,17 @@ answers it and opens or revises an intention, the intention comes due, and the
 pass that takes it up leaves the next deed, linked to it.
 
 - **Every step has a cause outside itself**: a time that came, something a
-  person said or did, a job that finished, a result. A deed of the reflection loop starts
-  nothing by itself; reflection meets its earlier work as open intentions and their deeds.
+  person said or did, a job that finished. A deed of the reflection loop starts
+  nothing; reflection meets its earlier work as open intentions and their deeds.
 - **Moving a date without news is counted and bounded.** News is an item from a
   person, a source or a finished job, recorded after the revision being
   replaced; her own attempts, failures and deeds are not news. News resets the
-  count. At the bound an own idea ends, a [promise](promises.md#noras-own-word) asks whom it is owed to, and a [purpose](purpose.md) looks less often.
+  count. At the bound the intention ends, or asks the person it is owed to.
 - **A due intention is never left unresolved.** A proactive pass that ends
   without fulfilling, moving or dropping it says so in its deed, which a wake
   must answer.
 - **An ended parent takes its children with it** to reconsideration: each is
-  due to be kept for its own reason or dropped, a promise only as [her word](promises.md#noras-own-word) allows, and none is delivered before. A
+  due to be kept for its own reason or dropped, and none is delivered before. A
   child whose trigger is the parent's own outcome, such as a job's report, goes
   ahead instead, whatever that outcome was.
 
@@ -289,8 +289,8 @@ Together the loops take in any stimulus, keep concerns that never finish,
 reach outward and take their results back in.
 
 **Stimuli**: every change [observation](observation.md#stimuli) lists. Code
-surfaces a stimulus; the model decides whether it means anything. The clock alone calls no model;
-a time that made an intention due does, with or without people ([purpose](purpose.md)).
+surfaces a stimulus; the model decides whether it means anything. Nothing calls a model
+because a clock advanced.
 
 **Watches**: a maintain intention names outside sources; code polls them while
 it holds; results enter through observe, where code alone decides what fires.

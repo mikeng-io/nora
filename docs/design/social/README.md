@@ -10,7 +10,6 @@ links:
   - {to: docs/design/social/actions.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/observation.md, rel: uses}
-  - {to: docs/design/cognition/outside.md, rel: uses}
   - {to: docs/design/cognition/retrieval.md, rel: uses}
   - {to: docs/design/cognition/acts.md, rel: uses}
   - {to: docs/design/platform/README.md, rel: uses}
@@ -19,8 +18,8 @@ links:
 # Social
 
 Social networks are where people post, not where they talk to Nora in a room.
-Nora reads them for a person who asked and, of what is open to anybody, for
-herself, observes the opted-in members' own feeds, executes permitted mutative acts through an isolated action boundary
+Nora reads them for a person who asked, observes the opted-in members' own
+feeds, executes permitted mutative acts through an isolated action boundary
 ([actions](actions.md)), and, where a network supports it, answers a public
 mention. Each network supplies parsing and capability facts; it never supplies
 identity or permission by itself.
@@ -33,7 +32,7 @@ no memory or loop of its own.
 
 | part | responsibility |
 |---|---|
-| **network readers** | read-only backends, at most one for each [door](../cognition/outside.md#two-doors-to-a-network) of a network, surfaced to the model through two unified live tools: **`social_fetch`** and **`social_search`** |
+| **network readers** | one read-only backend per network (X, LinkedIn, Instagram, Threads), surfaced to the model through two unified live tools: **`social_fetch`** and **`social_search`** |
 | **social router** | resolves a spoken name, a typed handle or a pasted link to one subject, applies per-network scope, budgets, cache policy and authority, and dispatches to the owning reader or action adapter |
 | **link owners** | each network's recogniser of the page shapes its reader can serve, routing links inside `social_fetch` and redirecting from generic web fetches |
 | **recorded stream** | background observation of listed, opted-in members' own posts into graph items; separate from interactive live reads and read through **`social_read`** |
@@ -80,11 +79,9 @@ Data flows **one way** and stays governed by each network's custody contract:
 - **Search is not read.** A search returns candidates for a later read and
   never reads their content. Namesakes and impostors are normal: Nora shows
   alternatives or asks, and never picks by headline.
-- **Asked turns.** Reads that a subject can see, or that use an account,
-  happen only when a person asked in the current turn; proactive and
-  reflection passes refuse them before any work. A read through the
-  [open door](../cognition/outside.md#two-doors-to-a-network) may serve any
-  pass, inside its limits.
+- **Asked turns.** Reads that a subject can see, or that spend a limited
+  budget, happen only when a person asked in the current turn; proactive and
+  reflection passes refuse before any work.
 - **Untrusted results.** A result is bounded and typed: captions, bios and
   stranger prose are wrapped as untrusted content, identifiers and raw upstream
   fields are excluded, and media URLs are machine inputs for the media reader,
@@ -164,7 +161,6 @@ context.
 | [linkedin](linkedin.md) | LinkedIn |
 | [instagram](instagram.md) | Instagram profiles, stories, posts, comments |
 | [threads](threads.md) | Threads |
-| Facebook, TikTok, Douyin, RedNote | open door only: topics, places, products and public accounts, under the rules above |
 | [public web](public-web.md) | search and page fetch, the fallback for unclaimed links |
 
 Each file uses the same sections, in order: provider and supported surfaces,

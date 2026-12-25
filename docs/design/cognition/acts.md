@@ -78,14 +78,13 @@ No executor claims an exactly-once effect its destination cannot provide.
 
 Only engagement passes invoke act tools, with one exception: a shared unit's
 reflection works in her own [workspace](surface.md#tool-classes), which no person
-sees, and under a [purpose](purpose.md) starts jobs within its limits, a computer task included. Every
-other act of the reflection loop is an intention a proactive pass later carries out.
+sees. Every other act of the reflection loop is an intention a proactive pass
+later carries out.
 
 ## Delegated work
 
 Delegated work is a **job**: work that runs outside both loops under its own
-executor and reports once, when it ends: to the person who asked, or to the intention it serves when
-Nora started it under a [purpose](purpose.md). Every job is one of three kinds.
+executor and reports once, when it ends. Every job is one of three kinds.
 
 | kind | is | runs on | holds |
 |---|---|---|---|

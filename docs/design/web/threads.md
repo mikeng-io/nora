@@ -28,7 +28,7 @@ rows belong together beyond the edges they already have.
 
 | whose | anchor |
 |---|---|
-| **ours**, the people's | an open [situation](../cognition/claims.md#situations) that is a plan, a question, a [promise](../cognition/promises.md) or ongoing and hangs under no other open one; or an open intention that holds an [event](../agenda/README.md#an-event) and rests on no such situation |
+| **ours**, the people's | an open [situation](../cognition/claims.md#situations) that is a plan, a question or ongoing and hangs under no other open one; or an open intention that holds an [event](../agenda/README.md#an-event) and rests on no such situation |
 | **Nora's** | any other open intention that serves no open intention and rests on no such situation: what she promised, prepares or watches |
 
 - An intention that rests on a matter of ours is that matter's **next step**, not a row
@@ -40,13 +40,11 @@ rows belong together beyond the edges they already have.
   row that itself hangs under another stands alone, so nothing is hidden in a ring. Of several
   parts of one sort the newest says how the matter stands; the others, and those that are over,
   are told as earlier ones.
-- **Over or quiet without being closed.** A matter leaves the list once its time has passed. What
-  was [due by a day](../cognition/claims.md#situations) stays as overdue. That one, or one without
-  an end, leaves as quiet once nothing was said of it or of its parts for a month and no open
-  intention rests on it. Its address goes on to lead to it, and a new word takes it up again.
-- A situation that was only noticed anchors nothing. One whose sort nobody gave yet counts
-  as ongoing while it is still to begin or to end, or while an open intention rests on it, and
-  else as noticed.
+- **What leaves the list** is a matter that has [ended](../cognition/claims.md#how-a-claim-ends) or is
+  [quiet](../cognition/claims.md#how-a-claim-ends). Its address goes on to lead to it, and a new word
+  takes a quiet one up again.
+- A situation that was only noticed anchors nothing. What one without a sort is, its
+  [sorts](../cognition/claims.md#situations) say.
 
 The thread is the anchor and what its edges reach, within the read's bounds.
 

@@ -50,11 +50,7 @@ part is [emergence](emergence.md).
 | file | defines |
 |---|---|
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
-| [claims](claims.md) | profile parts, situations, the belief and its label, what something new does, support and precedence, disputes and decay |
-| [promises](promises.md) | belief, promise and intention told apart; whose word, how it stands, what ends it |
-| [purpose](purpose.md) | how she goes on when nobody speaks, and how she changes herself |
-| [outside](outside.md) | what she cannot know by herself: her sources, what each can show, when she goes to one unasked |
-| [self](self.md) | what she knows of herself, and what that is used for |
+| [claims](claims.md) | profile parts, situations, how a claim ends, the belief and its label, what something new does, support and precedence, disputes and decay |
 | [acts](acts.md) | the act envelope; delegated work |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | [loops](loop.md) | OODAS, the engagement and reflection loops, what Nora will, can and did do, actions, passes, what a pass leaves, following up across passes, what keeps them open |
@@ -79,10 +75,6 @@ part is [emergence](emergence.md).
 - An act counts only once observe records it; only a recorded outcome closes
   an intention.
 - Code names the form, never the content.
-- What closes a loop is a result from outside Nora, a person's or any other. Waiting for a person
-  holds one matter, never the loop.
-- What Nora promised is kept or told, never dropped in silence.
-- What Nora has from her training is her own word and shows nothing.
 - The unit is the read boundary. Only the engagement loop composes deliveries;
   every delivery takes an admitted route through the common guards.
 - An unavailable read is unknown, never absence; a failed step fails closed and

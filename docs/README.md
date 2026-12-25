@@ -27,7 +27,7 @@
 | design | [design/cognition/README.md](design/cognition/README.md) | how Nora holds and works what she knows: one Cognitive Graph worked by two loops |
 | design | [design/cognition/acts.md](design/cognition/acts.md) | the act envelope and delegated work |
 | design | [design/cognition/boundaries.md](design/cognition/boundaries.md) | the authority of authored text, scope and egress |
-| design | [design/cognition/claims.md](design/cognition/claims.md) | what a claim holds and is shown by, what something new does to it, support and precedence, disputes and decay |
+| design | [design/cognition/claims.md](design/cognition/claims.md) | what a claim holds, what it is shown by, how it changes and how it ends; support and precedence, disputes and decay |
 | design | [design/cognition/context.md](design/cognition/context.md) | the four context layers and the presentation blocks for both loops |
 | design | [design/cognition/emergence.md](design/cognition/emergence.md) | closed form over open content: capabilities through the generic loops |
 | design | [design/cognition/execution.md](design/cognition/execution.md) | executors, tool calls and their wait window, waking, replay, time and settlement |
@@ -35,12 +35,8 @@
 | design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons and learned skills graded by consequences |
 | design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
-| design | [design/cognition/outside.md](design/cognition/outside.md) | what Nora cannot know by herself: her sources, what each can show, and when she goes to one unasked |
-| design | [design/cognition/promises.md](design/cognition/promises.md) | belief, promise and intention told apart: who gave their word to whom, how it stands and what ends it |
-| design | [design/cognition/purpose.md](design/cognition/purpose.md) | how Nora goes on when nobody speaks: purposes, what takes a person's place, and how she changes herself |
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
-| design | [design/cognition/self.md](design/cognition/self.md) | what Nora knows of herself: her own page in the graph, what may stand on it and what it is used for |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
 | design | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) | canonical intake emission and per-source wake policy for reflection passes |

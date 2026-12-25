@@ -33,8 +33,6 @@ a change. No model decides what is recorded.
 | Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
 | source health | collector polls and adapter transitions | [coverage evidence](#source-coverage) held by the source |
 
-What an answer from each of them proves is declared with its adapter ([outside](outside.md#what-each-can-show)).
-
 Every source enters through one **intake**: an adapter per source turns what
 the source pushes, or what its collector reads, into items with their planes
 and registry rows, and reports the source's health. A new source is a new
@@ -139,9 +137,6 @@ stay or trip cites them.
   aggregate folded from its items, carrying its source position, coverage and
   any target it cannot resolve. A partial snapshot replaces only what it
   covers.
-- A **series** is the readings of one source and one field: the latest, the range of each day and the
-  baseline, so a pattern that no single reading shows can be seen beside what people said. Whoever
-  sends readings declares their fields, and no field is known to code by name.
 - A **deed** is what one pass did, folded from that pass's items ([below](#deeds)).
 - **Presence** is a current head per person composed from spatial state (derived
   from spatial collector episodes) and operational digital activity state
@@ -188,8 +183,7 @@ ends, so the next pass already has it.
   page or event itself.
 - **Scope is its room's.** It inherits every limit of the items it folds, and a
   direct room's deed stays in that room. A reflection pass that worked for the
-  whole unit has no room, and neither has its deed: reflection reads it, and its account is
-  told to a member who [comes back](purpose.md#limits), where every row it rests on may be shown to them.
+  whole unit has no room, and neither has its deed: only reflection reads it.
 - **Its account is shown; the rest stays internal.** A deed is internal because
   it is Nora's record of her own work for the next pass and reflection, and it links
   items, such as a handoff note, that are delivered to nobody
@@ -198,7 +192,7 @@ ends, so the next pass already has it.
   to a signed-in person who may view the deed's room, where every limit it inherits
   passes, because code wrote it from forms and Nora keeps nothing from the members of
   her unit ([boundaries](boundaries.md#scope)). A direct room's deed is shown to its
-  holder alone, a deed with no room to nobody but in that account, and none to an
+  holder alone, a deed with no room to nobody, and none to an
   [MCP client](../api/callers.md#mcp). Its handoff note, the items it folds and
   anything a model wrote are never shown.
 
