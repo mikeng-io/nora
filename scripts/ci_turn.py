@@ -1,4 +1,4 @@
-"""Leave a master push's full test run to a newer push while another full run is at work.
+"""Of the full test runs of master's pushes, keep the oldest at work and the newest.
 
 Every merge starts one, of twelve machines. A few merges close together took every machine for
 most of an hour. A later push's run tests the same code and more.
@@ -32,17 +32,20 @@ def _reports(repo: Path) -> ci_ledger.GitHubReports:
     return ci_ledger.GitHubReports(repo, testmon_record._repo_name(repo))
 
 
-def _at_work(reports: ci_ledger.GitHubReports, current: int) -> int | None:
-    """Another push's full run, not ended, that has begun its tests or came before this one."""
+def _not_ended(reports: ci_ledger.GitHubReports) -> list[dict]:
     runs = reports._api(
         "actions/workflows/complete.yml/runs?branch=master&event=push&per_page=20",
     )["workflow_runs"]
     since = datetime.now(UTC) - _RECENT
-    return next((run["id"] for run in runs if (
-        run["id"] != current and run["status"] != "completed"
-        and datetime.fromisoformat(run["created_at"]) > since
+    return [run for run in runs if run["status"] != "completed"
+            and datetime.fromisoformat(run["created_at"]) > since]
+
+
+def _at_work(reports: ci_ledger.GitHubReports, current: int) -> int | None:
+    """Another push's full run, not ended, that has begun its tests or came before this one."""
+    return next((run["id"] for run in _not_ended(reports) if run["id"] != current and (
         # Merges within a minute see no tests begun. The oldest has none before it and stays.
-        and (run["id"] < current or reports.shards_requested(run["id"]))
+        run["id"] < current or reports.shards_requested(run["id"])
     )), None)
 
 
@@ -79,6 +82,32 @@ def leave(repo: Path, current: int) -> bool:
         print(f"could not leave: {type(error).__name__}")
         return False
     time.sleep(75)  # The cancel ends this job well before.
+    return True
+
+
+def make_room(repo: Path, after: str, current: int) -> None:
+    """Stop the full runs between the oldest at work and this one, which tests their code too.
+
+    The oldest goes on to its end, so merges in a row never keep every run from finishing.
+    """
+    try:
+        held = _git(repo, "rev-list", "--first-parent", "--max-count=50", after).split()
+        earlier = sorted(run["id"] for run in _not_ended(_reports(repo))
+                         if run["id"] < current and run["head_sha"] in held)
+        for run in earlier[1:]:
+            testmon_record._gh(repo, "run", "cancel", str(run))
+            print(f"stopped run {run}: this one tests its code and more")
+    except Exception as error:  # noqa: BLE001 - it only takes longer to get machines
+        print(f"earlier runs left alone: {type(error).__name__}")
+
+
+def take(
+    repo: Path, after: str, current: int, needs_full_run: Callable[[str, str], bool],
+) -> bool:
+    """Whether this push's run goes on to its tests. If it does, it makes room for them."""
+    if yields(repo, after, current, needs_full_run) and leave(repo, current):
+        return False
+    make_room(repo, after, current)
     return True
 
 

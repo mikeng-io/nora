@@ -118,6 +118,23 @@ def test_a_push_leaves_its_run_to_a_newer_one_only_while_another_works(
     assert ci_plan.main() == 0, "a run started again by hand always tests"
 
 
+def test_the_newest_run_stops_those_between_it_and_the_oldest_at_work(master, monkeypatch):
+    repo, shas = master
+    runs = {shas[0]: BUSY, shas[1]: BUSY, "f" * 40: BUSY, shas[2]: DONE, shas[3]: WAITING}
+    calls = _github(monkeypatch, runs)
+    own = 2 + list(runs).index(shas[3])
+    assert ci_turn.take(repo, shas[3], own, lambda *refs: ci_plan._needs_full_run(repo, *refs))
+    assert [call for call in calls if call[0] == "run"] == [("run", "cancel", "3")]
+
+
+def test_a_run_that_leaves_stops_no_other(master, monkeypatch):
+    repo, shas = master
+    calls = _github(monkeypatch, dict.fromkeys(shas[:2], BUSY) | {shas[3]: BUSY})
+    monkeypatch.setattr(ci_turn.time, "sleep", lambda seconds: None)
+    assert not ci_turn.take(repo, shas[1], 3, lambda *refs: ci_plan._needs_full_run(repo, *refs))
+    assert [call for call in calls if call[0] == "run"] == [("run", "cancel", "3")]
+
+
 def test_a_run_that_cannot_cancel_itself_tests_everything(master, monkeypatch):
     repo, _ = master
 
