@@ -18,6 +18,7 @@ from ..memory import (
     corpus_kept_from,
     corpus_kept_from_outside,
     internal_corpus,
+    internal_rows,
     portal_corpus,
 )
 from .markdown import strip_markdown
@@ -108,6 +109,7 @@ _REPLY_PATTERNS = (*_IDENTIFIER_PATTERNS, *(("coordinate", p) for p in _COORD_PA
 _DECIMAL = re.compile(r"[0-9]\.[0-9]")
 LOCATION_WITHHELD = "[location withheld]"
 _MIN_SPAN = 40
+_MARKDOWN = str.maketrans("", "", "*_~`#")
 _EDGE_MARKS = " .,:;!?'\"\u2018\u2019\u201c\u201d\u2026"
 
 #: Variation selectors (U+FE00..U+FE0F and U+E0100..U+E01EF): they change how a
@@ -170,6 +172,11 @@ def _normalize(text: str) -> str:
     return _WS.sub(" ", text).strip()
 
 
+def _unmarked(text: str) -> str:
+    """`text` without Markdown delimiters: a line is kept as it was read, a draft as written."""
+    return _normalize(text.translate(_MARKDOWN))
+
+
 def has_coordinates(text: str) -> bool:
     """Whether `mask_coordinates` would withhold something of `text`."""
     return any(p.search(form) for form in dict.fromkeys((text, _canonical(text)))
@@ -224,10 +231,17 @@ def text_fragments(value: object) -> Iterator[str]:
             yield from text_fragments(member)
 
 
-def internal_span(text: str, *, drawn: str | None = None) -> str | None:
+def internal_span(text: str, *, drawn: str | None = None, said: str = "") -> str | None:
     """Recognize a verbatim span of internal graph content from this pass. `drawn` is what a
-    reader sees of `text`, where that is more than its Markdown removed."""
-    return _exposed(text, internal_corpus(), drawn=drawn)
+    reader sees of `text`, where that is more than its Markdown removed. The words of `said`
+    the room has already read."""
+    return _exposed(text, internal_corpus(), drawn=drawn, own=said)
+
+
+def rows_behind(text: str, *, said: str = "") -> tuple[str, ...]:
+    """The ids of the rows whose words `internal_span` finds in `text`."""
+    return tuple(dict.fromkeys(row for words, row in internal_rows().items()
+                               if _exposed(text, frozenset((words,)), own=said)))
 
 
 def kept_from(text: str, *, location: bool, asked: str) -> str | None:
@@ -250,7 +264,7 @@ def _exposed(
         _normalize(_canonical(undash(form), split=True))
         for row in corpus for form in (row, strip_markdown(row))
     ), _MIN_SPAN)
-    theirs = _normalize(_canonical(undash(own), split=True))
+    theirs = _unmarked(_canonical(undash(own), split=True))
     for form in (text, strip_markdown(text) if drawn is None else drawn):
         if spans.first(_normalize(_canonical(undash(form), split=True)), but=theirs) is not None:
             return "internal_exposure"
@@ -337,7 +351,7 @@ class _Spans:
         for start in sorted(starts):
             span = candidate[start:start + self._min_span]
             if span not in refused:
-                if span.strip(_EDGE_MARKS) not in but and any(
+                if _unmarked(span).strip(_EDGE_MARKS) not in but and any(
                         span in haystack for haystack in self._haystacks):
                     return span
                 refused.add(span)

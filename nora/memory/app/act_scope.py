@@ -88,7 +88,8 @@ class ActPass:
     handles: dict[str, str] = field(default_factory=dict)
     created_intentions: set[str] = field(default_factory=set)
     wake_writes: WakeWrites | None = None
-    internal: set[str] = field(default_factory=set)
+    #: Words no room may hear, each with the id of the row that held them.
+    internal: dict[str, str] = field(default_factory=dict)
     #: What may be said in this pass's room and not in every other: true where only a room
     #: without location is closed to it.
     kept_here: dict[str, bool] = field(default_factory=dict)
@@ -128,10 +129,11 @@ def pass_started_by() -> str | None:
     return active.started_by if active is not None else None
 
 
-def remember_internal(text: str) -> None:
+def remember_internal(text: str, row: str) -> None:
+    """Note words no room may hear, which `row` held."""
     active = _active_pass.get()
     if active is not None and text:
-        active.internal.add(text)
+        active.internal.setdefault(text, row)
         active.saw_do_not_share = True
 
 
@@ -234,10 +236,16 @@ def internal_corpus() -> frozenset[str]:
     return frozenset(active.internal) if active is not None else frozenset()
 
 
+def internal_rows() -> Mapping[str, str]:
+    """The words of `internal_corpus`, each with the id of the row that held them."""
+    active = _active_pass.get()
+    return dict(active.internal) if active is not None else {}
+
+
 def corpus_kept_from_outside() -> frozenset[str]:
     """What this pass may hand to no outside service."""
     active = _active_pass.get()
-    return frozenset(active.internal | active.own_notes) if active is not None else frozenset()
+    return frozenset(active.own_notes.union(active.internal)) if active is not None else frozenset()
 
 
 def corpus_kept_from(*, location: bool) -> frozenset[str]:
@@ -266,7 +274,9 @@ def pass_answered() -> str | None:
 def portal_corpus() -> frozenset[str]:
     """Every word this portal pass was shown."""
     active = _active_pass.get()
-    return frozenset(active.portal_words | active.internal) if active is not None else frozenset()
+    if active is None:
+        return frozenset()
+    return frozenset(active.portal_words.union(active.internal))
 
 
 @contextmanager
