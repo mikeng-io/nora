@@ -5,6 +5,7 @@ package instameow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -79,9 +80,21 @@ func (w *blockWatch) MakeDocRequest(
 ) (*http.Response, []byte, error) {
 	resp, raw, err := w.DocIssuer.MakeDocRequest(ctx, endpoint, referer, friendlyName, docID, variables)
 	if resp != nil {
-		w.reason = docBlockReason(resp.StatusCode, raw)
+		w.reason = docBlockReason(resp.StatusCode, withoutData(raw))
 	}
 	return resp, raw, err
+}
+
+// withoutData is an answer without its `data`, which holds people's own words, and nothing of one
+// that is no JSON object.
+func withoutData(raw []byte) []byte {
+	var answer map[string]json.RawMessage
+	if json.Unmarshal(raw, &answer) != nil {
+		return nil
+	}
+	delete(answer, "data")
+	rest, _ := json.Marshal(answer) // of parts that have just been read
+	return rest
 }
 
 // storyBeforeLike looks at the frame before a like of it is sent, as the viewer does. When that

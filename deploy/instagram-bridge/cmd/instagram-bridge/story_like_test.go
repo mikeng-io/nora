@@ -29,6 +29,12 @@ func showing(a fakeig.RESTAnswer) *fakeig.Likes {
 	return likes
 }
 
+// captioned is the story with this caption, and with a frame no read can take.
+func captioned(words string) string {
+	return strings.Replace(fakeig.MeasuredStoryJSON,
+		`"caption": {"text": "synthetic story caption"}`, `"taken_at": "x", "caption": {"text": `+words+`}`, 1)
+}
+
 func storyLiked() string {
 	return strings.Replace(fakeig.MeasuredStoryJSON, `"has_liked": false`, `"has_liked": true`, 1)
 }
@@ -84,16 +90,20 @@ func TestNoLikeIsSentToAStoryThatCannotBeSeen(t *testing.T) {
 		stateCode    string
 		stillLatched bool
 	}{
-		"ended":         {fakeig.RESTAnswer{Body: fakeig.NoStoryJSON}, 404, "not_found", 404, "not_found", false},
-		"another frame": {fakeig.RESTAnswer{Body: strings.ReplaceAll(fakeig.MeasuredStoryJSON, `"1001"`, `"1003"`)}, 404, "not_found", 404, "not_found", false},
-		"close friends": {fakeig.RESTAnswer{Body: strings.Replace(fakeig.MeasuredStoryJSON, `"media_type": 1,`, `"media_type": 1, "audience": "besties",`, 1)}, 404, "not_found", 404, "not_found", false},
-		"another owner": {fakeig.RESTAnswer{Body: strings.ReplaceAll(fakeig.MeasuredStoryJSON, fakeig.StoryIGID, "5")}, 503, "unavailable", 502, "uncertain", false},
-		"lost":          {fakeig.RESTAnswer{Err: errors.New("connection reset")}, 503, "unavailable", 502, "uncertain", false},
-		"server error":  {fakeig.RESTAnswer{Status: 500, Body: `{}`}, 503, "unavailable", 502, "uncertain", false},
-		"old document":  {fakeig.RESTAnswer{Body: `{"errors":[{"message":"unknown doc_id"}]}`}, 501, "unsupported", 501, "unsupported", false},
-		"429":           {fakeig.RESTAnswer{Status: 429, Body: `{}`}, 429, "http_429", 429, "http_429", true},
-		"action block":  {fakeig.RESTAnswer{Status: 400, Body: `{"message":"feedback_required"}`}, 403, "writes_blocked", 403, "writes_blocked", true},
-		"checkpoint":    {fakeig.RESTAnswer{Status: 400, Body: `{"message":"checkpoint_required"}`}, 409, "needs_human", 409, "needs_human", true},
+		"ended":          {fakeig.RESTAnswer{Body: fakeig.NoStoryJSON}, 404, "not_found", 404, "not_found", false},
+		"another frame":  {fakeig.RESTAnswer{Body: strings.ReplaceAll(fakeig.MeasuredStoryJSON, `"1001"`, `"1003"`)}, 404, "not_found", 404, "not_found", false},
+		"close friends":  {fakeig.RESTAnswer{Body: strings.Replace(fakeig.MeasuredStoryJSON, `"media_type": 1,`, `"media_type": 1, "audience": "besties",`, 1)}, 404, "not_found", 404, "not_found", false},
+		"another owner":  {fakeig.RESTAnswer{Body: strings.ReplaceAll(fakeig.MeasuredStoryJSON, fakeig.StoryIGID, "5")}, 503, "unavailable", 502, "uncertain", false},
+		"lost":           {fakeig.RESTAnswer{Err: errors.New("connection reset")}, 503, "unavailable", 502, "uncertain", false},
+		"server error":   {fakeig.RESTAnswer{Status: 500, Body: `{}`}, 503, "unavailable", 502, "uncertain", false},
+		"old document":   {fakeig.RESTAnswer{Body: `{"errors":[{"message":"unknown doc_id"}]}`}, 501, "unsupported", 501, "unsupported", false},
+		"429":            {fakeig.RESTAnswer{Status: 429, Body: `{}`}, 429, "http_429", 429, "http_429", true},
+		"action block":   {fakeig.RESTAnswer{Status: 400, Body: `{"message":"feedback_required"}`}, 403, "writes_blocked", 403, "writes_blocked", true},
+		"checkpoint":     {fakeig.RESTAnswer{Status: 400, Body: `{"message":"checkpoint_required"}`}, 409, "needs_human", 409, "needs_human", true},
+		"block in error": {fakeig.RESTAnswer{Body: `{"errors":[{"message":"no","description":"feedback_required"}]}`}, 403, "writes_blocked", 403, "writes_blocked", true},
+		// Somebody's own words in a story that cannot be read, or one that breaks off.
+		"words in a caption":  {fakeig.RESTAnswer{Body: captioned(`"feedback_required sentry_block"`)}, 503, "unavailable", 502, "uncertain", false},
+		"words, then the end": {fakeig.RESTAnswer{Body: captioned(`"feedback_required sentry_block"`)[:900]}, 503, "unavailable", 502, "uncertain", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			likes := showing(tc.story)
