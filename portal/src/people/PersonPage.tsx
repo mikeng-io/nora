@@ -46,6 +46,8 @@ export function PersonPage({ id }: { id: string }) {
   const events = week.events.filter((c) => (c.event.by?.id === id || c.event.people.some((p) => p.person.id === id)) && (mine || !c.event.people.some((p) => p.person.id === id && p.answer === "no")));
   const places = week.read.places.filter((p) => [...p.people, p.saved_by].some((b) => b?.id === id));
   const shared = rooms.data?.payload?.items ?? [];
+  // Nora can be asked about somebody of the primary unit's rooms, and nothing is said against it before the rooms tell.
+  const reached = !rooms.data?.payload || shared.some((r) => r.unit_primary);
   /** On a phone their map stands above all the rest, so until it is known whether there is one only shapes stand under their name. */
   const asked = usePeople().isPending, [enough, setEnough] = useState(false), placing = asked && !enough;
   useEffect(() => { const timer = setTimeout(() => setEnough(true), MAP_WAIT); return () => clearTimeout(timer); }, []);
@@ -77,7 +79,7 @@ export function PersonPage({ id }: { id: string }) {
               <h1>{mine ? person.name ?? t("nav.you") : nameOf(person)}</h1>
               {track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />}
             </div>
-            {!mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
+            {!mine && reached && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>}

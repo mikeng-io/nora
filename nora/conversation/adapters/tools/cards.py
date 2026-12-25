@@ -39,8 +39,9 @@ class _Given:
 CARD_ARGUMENT = Annotated[
     _Given,
     "Optional card shown under the text, as one JSON object: options side by side, a plan, a "
-    "chart, pictures, or the way to a thread, person or document. Send {} once, without a text, "
-    "to read its blocks first; nothing is sent then. The text must read complete without it.",
+    "chart, pictures, who somebody is, or the way to a thread, person or document. First send {} "
+    "without a text to read its blocks; nothing is sent then. The text must read complete without "
+    "it.",
 ]
 
 _REPAIR = (
@@ -106,7 +107,10 @@ class CardDesk:
             return made, None
         if made.reasons and not self._refused:
             self._refused = True
-            return None, {"status": "refused", "note": _REPAIR, "card": list(made.reasons)}
+            # A card written before its blocks were read cannot be repaired without them.
+            guide = self.blocks({}) or {}
+            return None, {**guide, "status": "refused", "note": _REPAIR,
+                          "card": list(made.reasons)}
         return None, None
 
 

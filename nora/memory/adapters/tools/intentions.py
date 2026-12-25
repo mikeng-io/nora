@@ -13,6 +13,7 @@ from pydantic import PlainSerializer, WrapValidator
 from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
 from nora.memory.adapters.tools.operation_list import operation_list
+from nora.memory.adapters.tools.shared import what_is_left
 from nora.memory.app.act_scope import (
     active_act_authority,
     graph_handles,
@@ -70,6 +71,10 @@ _REFUSALS = {
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
     "invalid_field": "Fix the named field and submit that operation again.",
+    "series_over": "Nothing of that series is still to come. Drop it instead, or open a new one if "
+        "they want more.",
+    "no_day": "at is the last day of its month. Add day to recurrence: that day's number, or 31 "
+        "for the last day of every month. If they did not say which, ask them.",
     "no_weekday": "Write at with its weekday, such as Fri 2025-10-03T15:00+08:00.",
     "citation_not_shown": "Cite only rows shown in this pass, each by its handle and never in "
         "words. Read a read-only handle before citing it.",
@@ -220,10 +225,10 @@ def _make_graph_commit(deps):
         is for, delivery: choose_moment, trigger: {kind: time, at}}, with no condition.
         at is weekday, date, hour and offset. Never choose a time they did not give: ask
         them. For every week, day or so on, add to trigger recurrence: every, optional
-        interval, and until or count.
-        On a call or an offered floor, commit only what your reply promises.
+        interval, day of the month (31: its last), until or count.
+        On a call or offered floor, commit only what your reply promises.
         On your own initiative, with no intention to deliver, you can record intentions
-        for when the subject comes up and revise those you recorded this turn.
+        for when the subject comes up and revise those recorded this turn.
         A revise restates every field with base and takes no rooms.
         Condition, awaiting a person's answer (achieve, with a deadline):
         {form: identity_event, value: {identity_id, platform, room}}.
@@ -457,8 +462,8 @@ async def submit_operations(
                 and isinstance(raw, dict) and raw.get("op") == "open" and (day := _bare_day(raw))):
             result["note"] += f" Also: {day}"
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
-            result["note"] = _told(outcome) or _admitted_note(
-                entry, now() if now else datetime.now(UTC))
+            result["note"] = what_is_left(outcome) or _admitted_note(
+                entry, now() if now else datetime.now(UTC), outcome.trigger)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -491,41 +496,36 @@ async def submit_operations(
                      else "All operations were admitted.")}
 
 
-def _told(stored: Stored) -> str:
-    """What the writer of a revised claim has yet to say, or may have to take back."""
-    lacks = keeps = ""
-    if stored.unsaid:
-        lacks = (f"Stored without its {' and '.join(stored.unsaid)}. Revise it now with this ID as "
-                 "base, citing the same records, with its title and summary.")
-    if stored.kept is not None:
-        keeps = ("It still says {}: “{}”. If that no longer holds, revise it now with this ID as "
-                 "base and give the value that does, or an empty one.").format(*stored.kept)
-    return " ".join(filter(None, (lacks, keeps)))
-
-
-def _admitted_note(entry: Proposal, now: datetime) -> str:
-    """What an admitted intention will do, so that a wrong day shows before she tells anybody."""
+def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:
+    """What an admitted intention will do by the trigger `stored`, to show a wrong time at once."""
     note, data = _ENTRY_NOTES["admitted"], fields(entry)
     if not isinstance(data, CreateIntention):
         return note
     if data.delivery_mode == "when_it_comes_up":
         return f"{note} It waits until the subject comes up: nothing is sent at a set time."
-    if (trigger := decode_time_trigger(data.trigger)) is None:
+    if (trigger := decode_time_trigger(stored)) is None:
         return note
-    zone = ZoneInfo(trigger.zone)
+    zone, rule, due = ZoneInfo(trigger.zone), trigger.recurrence, trigger.elapsed(now)
 
     def day(at: datetime) -> str:
         return f"{at.astimezone(zone):%A %Y-%m-%d at %H:%M} ({trigger.zone})"
 
-    past, future = trigger.occurrences_around(now)
-    if (rule := trigger.recurrence) is None:
-        return (f"{note} It comes due once, on {day(future)}, and does not repeat." if future
-                else f"{note} It is due now.")
-    if future is None:
-        return f"{note} No time of it is still to come."
-    end = f"until {day(rule.until)}" if rule.until else f"{rule.count} times in all"
+    owed = f"It is due now{f', {due} times' if due > 1 else ''}"
+    if (future := trigger.occurrence(due)) is None:
+        return f"{note} {owed}{', for the last time' if rule else ''}."
+    if rule is None:
+        return f"{note} It comes due once, on {day(future)}, and does not repeat."
+    again = isinstance(entry, Revise)
+    start = f"{owed}, and next" if due else f"It comes due {'next' if again else 'first'}"
+    if trigger.occurrence(due + 1) is None:
+        return (f"{note} {start} on {day(future)}, for the last time." if due or again
+                else f"{note} It comes due once before its end, on {day(future)}.")
+    end = (f"until {day(rule.until)}" if rule.until
+           else f"{rule.count} {'more ' if again else ''}times in all")
     step = f"{rule.every.value}, every {rule.interval}," if rule.interval > 1 else rule.every.value
-    return f"{note} It comes due {'next' if past else 'first'} on {day(future)}, then {step} {end}."
+    if on := rule.day:
+        step += f" on day {on}{' or the last of a shorter month' if on > 28 else ''},"
+    return f"{note} {start} on {day(future)}, then {step} {end}."
 
 
 def _bare_day(raw: object) -> str | None:
@@ -578,14 +578,14 @@ def _still_missing(field: str, raw: dict) -> list[str]:
             notes[-1] += " If this is done when you send it, leave condition out instead."
     if delivery == "choose_moment" and "trigger" not in raw:
         notes.append("Add trigger, which choose_moment needs. For a time: "
-                     '{"kind": "time", "at": "2026-10-02T15:00:00+08:00"}.')
+                     '{"kind": "time", "at": "Fri 2025-10-03T15:00:00+08:00"}.')
     if (day := _wrong_weekday(timed.get("at"))) is not None:
         notes.append(day)
     return notes
 
 
 _SERIES_END = ("Say when the series ends: until, a time, or count, a whole number of times. Take a "
-               "year if they gave no end, and tell them.")
+               "year if they gave no end, ten for a yearly one, and tell them.")
 
 
 def _series_condition(raw: dict) -> str:
@@ -644,6 +644,8 @@ def _field_note(field: str, raw: dict) -> str:
                 "as Fri 2025-10-03T15:00:00+08:00.")
     if field == "trigger.recurrence.count":
         return _SERIES_END
+    if field == "trigger.recurrence.day":
+        return "Give day from 1 to 31 and start on that day, or on the last of a month without it."
     if field == "trigger.recurrence.until" and (early := _ends_early(trigger)):
         return early
     part, _, leaf = field.partition(".")

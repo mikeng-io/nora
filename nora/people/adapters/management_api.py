@@ -155,15 +155,16 @@ class AccountItem(BaseModel):
 
 
 class RoomItem(BaseModel):
-    """One group room the asking person may view: carries no conversation or guild id. `name` is
-    what its platform shows, as last seen, and `server` the name of the Discord server it is in.
-    `unit_name` is what people are shown its unit as."""
+    """One group room the asking person may view, without a conversation or guild id. `name` and
+    `server`, a Discord server's, are as last seen; `unit_name` is what people are shown. A message
+    can be about a thread, a row or a saved place of the primary unit alone (`unit_primary`)."""
 
     id: str
     name: str | None = None
     platform: str
     unit: str
     unit_name: str
+    unit_primary: bool
     server: str | None = None
 
     @model_serializer(mode="wrap")
@@ -259,6 +260,7 @@ def _project_room(room: ViewableRoom) -> RoomItem:
         platform=room.platform,
         unit=room.unit,
         unit_name=room.unit_name,
+        unit_primary=room.unit_primary,
         server=room.server,
     )
 

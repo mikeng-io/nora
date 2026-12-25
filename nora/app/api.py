@@ -444,7 +444,7 @@ def public_routes(
         recorded_health=recorded_health, installation=installation, sessions=sessions,
         recognition=recognition, social=social, setup=setup, features=features,
     )
-    routes += _music_and_places(music, places, room_label, primary_room)
+    routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
     routes += (media_area().attachments_route(attachments),) if attachments is not None else ()
     if notifications is not None:
@@ -495,11 +495,11 @@ def _draft_routes(
 def _music_and_places(
     music: DoorMusic | None, places: DoorPlaces | None,
     room_label: Callable[[str, str], str] | None,
-    primary_room: Callable[[str, str], str] | None,
+    primary_room: Callable[[str, str], str] | None, primary_unit: Callable[[], str | None] | None,
 ) -> list[CollectionRoute[Any]]:
     routes: list[CollectionRoute[Any]] = [*music_routes(music.reads)] if music else []
     if places is not None:
-        routes.append(places_route(places.reads, room_label, primary_room))
+        routes.append(places_route(places.reads, room_label, primary_room, primary_unit))
     return routes
 
 

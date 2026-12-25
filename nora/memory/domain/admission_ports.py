@@ -1,7 +1,7 @@
 """The admission use case's storage contract."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
@@ -32,6 +32,8 @@ class Stored:
     #: say again.
     unsaid: tuple[str, ...] = ()
     kept: tuple[str, str] | None = None
+    #: The trigger an intention now runs by, which may not be the one its writer gave.
+    trigger: object = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,4 +130,6 @@ class AdmissionStore(Protocol):
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,
         skill_rules: SkillRules | None = None,
-    ) -> None: ...
+    ) -> object:
+        """Write it, and return the trigger a revised series goes on with, if it is one."""
+        ...

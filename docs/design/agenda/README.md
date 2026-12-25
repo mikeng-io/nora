@@ -45,8 +45,12 @@ at most one scheduled delivery at a time.
 
 Due, claimed, started and completed are separate facts, recurrence is computed in its
 requested zone, and a restart reads overdue work under ordinary admission, as
-[execution](../cognition/execution.md#time) states. The agenda adds one rule: a
-claim is exclusive and at-most-once, so two processes never fire one delivery.
+[execution](../cognition/execution.md#time) states. The agenda adds two rules:
+
+- A claim is exclusive and at-most-once, so two processes never fire one delivery.
+- A recurrence by the month or the year says its day, which in a shorter month is that
+  month's last. A change keeps what it does not name, and the next date is the one
+  already planned unless the person names another.
 
 ## Delivery triggers
 

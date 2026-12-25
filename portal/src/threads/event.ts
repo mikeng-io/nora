@@ -9,7 +9,7 @@ export const ANSWERS = ["going", "maybe", "no"] as const;
 export type Answer = (typeof ANSWERS)[number];
 /** Only what Nora was told is there: a day may have no hour, and nothing may say who asked. Several places are a choice still open. */
 export type Event = {
-  thread: string; title: string | null;
+  thread: string; unit: string; title: string | null;
   /** The day it is on, as YYYY-MM-DD, and the time once one is known. */
   date: string | null; from: string | null; to: string | null; part: Schemas["ThreadEvent"]["part_of_day"];
   places: Schemas["ThreadPlace"][];
@@ -19,12 +19,12 @@ export type Event = {
   people: { person: Person; answer: Answer | null }[];
 };
 
-export function eventOf({ id, text, title, event, offer, people }: ThreadItem): Event | null {
+export function eventOf({ id, unit, text, title, event, offer, people }: ThreadItem): Event | null {
   if (!event) return null;
   const { since, until, date, part_of_day, places, created_by } = event, invitation = offer?.kind === "invitation" ? offer : null;
   const said = (person: Person) => ANSWERS.find((a) => invitation?.options.some((o) => o.id === a && o.people.some((p) => p.id === person.id))) ?? null;
   return {
-    thread: id, title: called({ title, text }), date: date ?? (since ? calendar.dateAt(Date.parse(since)) : null), from: since ?? null, to: until ?? null, part: part_of_day ?? null,
+    thread: id, unit, title: called({ title, text }), date: date ?? (since ? calendar.dateAt(Date.parse(since)) : null), from: since ?? null, to: until ?? null, part: part_of_day ?? null,
     places, by: created_by ?? null, invitation, people: (invitation?.people ?? people).map((person) => ({ person, answer: said(person) })),
   };
 }

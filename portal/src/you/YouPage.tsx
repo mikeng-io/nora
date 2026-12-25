@@ -14,7 +14,7 @@ import { useNow } from "../now";
 import { withProof } from "../shell/proof";
 import { beyond, called } from "../threads/called";
 import { useRoomName } from "../shell/rooms";
-import { useUnits } from "../threads/data";
+import { useAsks, useUnits } from "../threads/data";
 import { Evidence } from "../threads/Evidence";
 import { First } from "../shell/First";
 import { Waiting } from "../shell/states";
@@ -144,7 +144,7 @@ const sure = ({ part, reasoning, confidence }: Claim) => parts([
 
 /** One belief: what it says at a glance, and under it her whole note with what its person may do about it. `wrong` says that they called it so themselves; where somebody else did, Nora has yet to weigh it. */
 function Belief({ said: { claim, glance, when }, wrong, keep, children }: { said: Said; wrong: boolean; /** The parts of the same matter, each a belief of its own. */ children: ReactNode[]; /** Keeps it on the page as called wrong or not; null no longer. */ keep: (wrong: boolean | null, begins?: boolean) => void }) {
-  const roomName = useRoomName();
+  const roomName = useRoomName(), asks = useAsks();
   const [open, setOpen] = useState(false);
   const [forgetting, setForgetting] = useState<boolean | null>(null);
   const { act, busy, failure } = useActHere(), said = useId();
@@ -201,7 +201,7 @@ function Belief({ said: { claim, glance, when }, wrong, keep, children }: { said
           </div>}
           {forgetting && <p className="forgets small soft">{t("you.forgetNote")}</p>}
           <div className="r">
-            {claim.text && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: called(claim)! })}>
+            {claim.text && asks(claim) && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: called(claim)! })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("you.askWhy")}
             </button>}

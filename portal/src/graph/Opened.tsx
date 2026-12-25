@@ -5,6 +5,7 @@ import { askable } from "../api/messages";
 import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
 import { useNames } from "../shell/people";
+import { useAsks } from "../threads/data";
 import { Evidence, type Seen } from "../threads/Evidence";
 import { Note } from "../threads/Note";
 import { Sent } from "../threads/sent";
@@ -25,7 +26,7 @@ const BEYOND = 50;
 /** A row that is read: its words in the middle, what it rests on before it and what came of it after. The threads of the picture run between them. */
 export function Opened({ held, knot, known, stands, open, tell, close }: { held: Held; knot: Knot; /** Whether it was read by itself just now. */ known: boolean; /** Whether there is a picture yet: before that nobody can say what came of it. */ stands: boolean; open: (k: Knot) => void; /** Missing when there is no picture to tell it on. */ tell?: (k: Knot) => void; close: () => void }) {
   const r = knot.row;
-  const words = useRowWords(), names = useNames(), roomName = useRoomName();
+  const words = useRowWords(), names = useNames(), roomName = useRoomName(), asks = useAsks();
   const title = useRef<HTMLHeadingElement>(null);
   const page = useRef<HTMLElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), [knot]);
@@ -69,7 +70,7 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
             {r.of && <button className="b sm" onClick={() => void held.one(r.of!).then((k) => k && open(k), () => {})}>{t("graph.toMessage")}</button>}
             {knot.thread && <Link className="b pri sm" to="/threads/$id" params={{ id: knot.thread }} viewTransition>{t("graph.openThread")}<ArrowRight className="i" aria-hidden="true" /></Link>}
             {tell && storyOf(knot).length > 3 && <button className="b sm" onClick={() => tell(knot)}><Film className="i" aria-hidden="true" />{t("graph.tellThis")}</button>}
-            {askable.row(r) && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: wordsOf(knot) })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
+            {asks(knot) && askable.row(r) && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: wordsOf(knot) })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
           </div>
         </div>
         <Side key={`a${r.id}`} name="graph.cameOfIt" {...(r.state === "open" && stands && { none: "graph.notYet" as const })} rows={after} open={open} />

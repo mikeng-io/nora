@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.media import HANDLE_CHARS
@@ -199,8 +200,11 @@ async def outbound_edge_ids(
     at most `cap` a source, by id."""
     if not sources:
         return ()
-    keys = sa.values(sa.column("src", sa.Text), sa.column("after", sa.Text),
-                     name="holding_sources").data(list(sources))
+    # As two arrays, so that the statement is one and the same however many sources it has.
+    ids, after = (sa.cast(list(column), pg.ARRAY(sa.Text)) for column in zip(*sources, strict=True))
+    keys = sa.func.unnest(ids, after).table_valued(
+        sa.column("src", sa.Text), sa.column("after", sa.Text),
+    ).render_derived(name="holding_sources")
     e = EDGE.c
     leaving = sa.select(e.id).where(
         e.unit == unit, e.src_id == keys.c.src, e.type.in_(LINE_TYPES), e.state == "live",
