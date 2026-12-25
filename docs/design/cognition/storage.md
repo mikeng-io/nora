@@ -46,11 +46,11 @@ is in.
 
 ## Retention and forgetting
 
-- Each item source has a retention horizon, set in configuration. Past it the
-  item's content is deleted and its row becomes a **tombstone**: id, kind,
-  unit, time and a content hash. Edges keep pointing at the tombstone, so a
-  citation becomes a deleted-source citation and a closed-by edge still proves
-  the intention was closed.
+- **What was said is kept**, because every belief rests on it and its story is told from it. An
+  installation may set a horizon for an item source. Past it the item's content
+  is deleted and its row becomes a **tombstone**: id, kind, unit, time and a
+  content hash. Edges keep pointing at the tombstone, so a citation becomes a
+  deleted-source citation and a closed-by edge still proves the intention was closed.
 - An aggregate rebuilt across expired input records that span as **expired
   coverage**, never as observed absence; a condition over it evaluates
   unknown.

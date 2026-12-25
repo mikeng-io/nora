@@ -5,7 +5,7 @@ owns:
   - profile: "the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed"
   - situation: "a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part"
   - sort: "what a situation asks of people: a plan, a question, something ongoing, or only noticed"
-  - label: "what a claim is found and shown by: its title and summary, and for a fact or a trait its subject, attribute and value; made from the belief and never evidence of anything"
+  - label: "what a claim is found and shown by: its title and summary, for a fact or a trait its subject, attribute and value, and for a situation when, where, who, why, its result and what is open; made from the belief and never evidence of anything"
   - title: "what a claim is called, in a few words"
   - summary: "what a claim says holds now and what is still open, in one or two plain sentences"
   - attribute: "which one thing about its subject a fact or a trait states, a word of one vocabulary, with its value alone in a few words"
@@ -79,7 +79,8 @@ when it holds. Something ongoing is over like a question, once nothing was said 
 
 ### One matter, one situation
 
-What comes in about a matter that is open revises it. Reflection is shown the open matters, each by
+What was planned and what came of it are one situation: a dinner that took place gains its result
+and ends. What comes in about a matter that is open revises it. Reflection is shown the open matters, each by
 its name, its day, its sort and where it stands. A new one that may be the same as an open one of
 some of the same people is refused with the one to revise: a plan for the same day, or, where one of
 them has no day, one whose words are found in the other's note. Words that many open matters share
@@ -112,6 +113,10 @@ made from the one above it:
 | **belief** | the claim's content: one point about one subject in plain sentences, with the day, the condition and the doubt that belong to it | by a revision that keeps the version before |
 | **label** | what it is found and shown by | with the belief |
 
+- **The graph holds the structure, the transcript the story.** A belief keeps what somebody needs
+  to find the matter or to decide by. How the talk went, who said what and each small step stay in
+  what was said. Asked what happened, Nora follows the links, reads it there and tells it then; the
+  telling is no belief, and is evidence only that she told it.
 - **The belief alone is what Nora holds true.** The label restates it, is never evidence or
   graded, and is never the only thing a decision about a person rests on.
 - **Doubt stands in the belief, once and in plain words**, such as "may come", because a reader
@@ -132,6 +137,10 @@ made from the one above it:
 | **summary** | what holds now and then what is still open, in one or two plain sentences | the same |
 | **subject**, **attribute** and **value** | what it is about, which one thing about that, and that alone in a few words | facts and traits |
 | **sort** | what it asks of people | situations |
+| **when**, **where**, **who** | its day, its place and its people, each linked to what the graph knows of it | situations |
+| **why** | the reason for it, or for its last change | situations |
+| **result** | how it turned out | situations |
+| **open** | what is still to be settled | situations |
 
 - **The attributes are one vocabulary, held in one place.** Each word says what kind its value is
   of, which is words, a date, a measure, a link or another entity, and whether a subject has one
@@ -142,6 +151,8 @@ made from the one above it:
   nowhere is kept as the writer said it and offered to the next writer, so that a new field needs
   no code ([emergence](emergence.md)). The kind of its value is read from the value itself, and it
   counts as one that may have several.
+- **What a situation leaves unsaid stays empty** and is not guessed or listed as unknown. Whether it
+  is ahead, went ahead or was called off is read from its day, its end and its result.
 - **A trait has the same shape**: what somebody likes, dislikes, does as a habit or aims at, with
   that as its value.
 - **A value that is another entity is linked to it**: a partner, a favourite band, the client of a

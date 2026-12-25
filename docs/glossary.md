@@ -185,7 +185,7 @@
 | judge expectation | a semantic rubric plus case note judged against the trace projection |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | judge lock | the frozen record of a judge contract hash, model settings and calibration evidence |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | kept thing | a pet, vehicle, bag or other object that keeps appearing in a member's pictures, an entity of its unit |  | [design/media/recognition.md](design/media/recognition.md) |
-| label | what a claim is found and shown by: its title and summary, and for a fact or a trait its subject, attribute and value; made from the belief and never evidence of anything |  | [design/cognition/claims.md](design/cognition/claims.md) |
+| label | what a claim is found and shown by: its title and summary, for a fact or a trait its subject, attribute and value, and for a situation when, where, who, why, its result and what is open; made from the belief and never evidence of anything |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | learned skill | a skill Nora induced from her own repeated deeds in a unit, kept in the graph as that unit's row |  | [design/agent/skills.md](design/agent/skills.md) |
 | learning | revising claims, lessons and learned skills from graded outcomes; never model retraining and never permission to rewrite doctrine |  | [design/cognition/learning.md](design/cognition/learning.md) |
 | lease | exclusive hold on the resource being changed, not on a room |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
