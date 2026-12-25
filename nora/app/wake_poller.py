@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from time import monotonic
 from typing import Protocol, TypeVar
@@ -91,7 +91,7 @@ class WakePoller:
     def __init__(
         self, store: WakeClaimStore, runner: WakePass,
         metrics: Metrics, clock: Callable[[], datetime], *, config: CognitionConfig,
-        review: ScheduledReview | None = None, reviser: Upkeep | None = None,
+        review: ScheduledReview | None = None, upkeep: Sequence[Upkeep] = (),
         mono: Callable[[], float] = monotonic,
         startup_grace_seconds: float | None = None, holds: RoomHolds | None = None,
         nudges: LoopNudges | None = None,
@@ -105,7 +105,7 @@ class WakePoller:
         self._metrics = metrics
         self._clock = clock
         self._review = review
-        self._reviser = reviser
+        self._upkeep = tuple(upkeep)
         self._mono = mono
         self._tick_seconds = config.tick_seconds
         self._timeout = config.session_timeout_seconds
@@ -143,8 +143,8 @@ class WakePoller:
         """End the passes under way, which settles what they hold for a later one."""
         if self._review is not None:
             self._review.cancel()
-        if self._reviser is not None:
-            self._reviser.cancel()
+        for job in self._upkeep:
+            job.cancel()
         for task in self._running.values():
             task.cancel()
         await self.drain()
@@ -153,8 +153,8 @@ class WakePoller:
         await asyncio.gather(*self._running.values(), return_exceptions=True)
         if self._review is not None:
             await self._review.drain()
-        if self._reviser is not None:
-            await self._reviser.drain()
+        for job in self._upkeep:
+            await job.drain()
 
     async def recover(self) -> None:
         await self._recover_at(self._clock())
@@ -249,8 +249,9 @@ class WakePoller:
             self._record_claim(claim)
             self._passes[lane] = claim.pass_id
             self._running[lane] = asyncio.create_task(self._pass(claim, hold))
-        if self._reviser is not None and unit is None and not groups and not self._running:
-            self._reviser.poll()
+        if unit is None and not groups and not self._running:
+            for job in self._upkeep:
+                job.poll()
         self._last_poll = self._mono()
 
     async def _hold(self, lane: str) -> RoomHold | None:

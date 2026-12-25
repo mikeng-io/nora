@@ -36,6 +36,12 @@ def plugin_rail_lines(cfg: Config) -> tuple[Any, ...]:
                  for line in active.plugin.rail_lines())
 
 
+def plugin_place_search(cfg: Config) -> Any:
+    """What the first enabled plugin that knows its region's places finds one by, or None."""
+    return next((active.plugin.place_search(active.context(cfg, cfg.credentials))
+                 for active in cfg.active_plugins if active.plugin.place_search is not None), None)
+
+
 def plugin_geocoder(
     cfg: Config, environ: Mapping[str, str], cache_store: Any, area_screen: Callable[..., Any],
 ) -> Any:

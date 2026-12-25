@@ -9,7 +9,13 @@ from typing import Protocol
 
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission import Admitted, Refusal, fields
-from nora.memory.domain.admission_proposals import CreateIntention, IdentityAuthor, RowFacts
+from nora.memory.domain.admission_proposals import (
+    CreateClaim,
+    CreateIntention,
+    IdentityAuthor,
+    Revise,
+    RowFacts,
+)
 from nora.memory.domain.events import Event, EventPlace
 
 #: Location's answer to which saved place each name is, in a unit and among circles with every id
@@ -22,16 +28,16 @@ PlaceNames = Callable[
 class SavedPlaceNames(Protocol):
     async def named(
         self, unit: str, room: str | None, names: tuple[str, ...],
-    ) -> Mapping[str, tuple[str, str]]:
+    ) -> Mapping[str, tuple[str, str]] | None:
         """The circle, empty for one a person saved for the unit, and id of the one saved place each
-        name is, among those `room` may be told of. A name of none or of several is left out, and
-        so is one that cannot be told and where somebody lives."""
+        name is, as `room` may be told. Both empty: a saved place not to be told, as a home. A name
+        of none is left out. None when they cannot be read."""
         ...
 
 
 class IntentionEvents:
-    """What admission does with an intention's event. Without `places` nothing may set one, and
-    a revision still keeps what its base holds."""
+    """What admission does with an intention's event and with the places of a plan. Without `places`
+    nothing may set an event, and a revision still keeps what its base holds."""
 
     def __init__(
         self, identity: AdmissionIdentity, places: SavedPlaceNames | None = None,
@@ -50,6 +56,10 @@ class IntentionEvents:
     ) -> Admitted | Refusal:
         """The admitted intention with its event, or why the event cannot stand."""
         data = fields(choice.proposal)
+        if isinstance(data, CreateClaim) and data.places and self._places is not None:
+            claim = replace(data, places=await self._linked(data.places, choice.row, self._places))
+            return replace(choice, proposal=replace(choice.proposal, replacement=claim)
+                           if isinstance(choice.proposal, Revise) else claim)
         if not isinstance(data, CreateIntention):
             return choice
         held = choice.base.event if choice.base is not None else None
@@ -96,13 +106,22 @@ class IntentionEvents:
                 return True
         return False
 
+    async def _placed(self, event: Event, row: RowFacts, places: SavedPlaceNames) -> Event:
+        return replace(event, places=await self._linked(event.places, row, places))
+
     @staticmethod
-    async def _placed(event: Event, row: RowFacts, places: SavedPlaceNames) -> Event:
-        names = tuple(place.name for place in event.places)
+    async def _linked(
+        said: tuple[EventPlace, ...], row: RowFacts, places: SavedPlaceNames,
+    ) -> tuple[EventPlace, ...]:
+        names = tuple(place.name for place in said)
         found = await places.named(row.unit, row.origin_room, names) if names else {}
-        return replace(event, places=tuple([
-            EventPlace(place.name, circle or None, key or None) for place in event.places
-            for circle, key in (found.get(place.name, ("", "")),)]))
+        if found is None:  # the names stand alone, and one of them may be a home: ask no map
+            found, said = {}, tuple([
+                place if place.looked_up else replace(place, town=None) for place in said])
+        return tuple([
+            EventPlace(place.name) if found.get(place.name) == ("", "")
+            else replace(place, circle_id=circle or None, place_id=key or None)
+            for place in said for circle, key in (found.get(place.name, ("", "")),)])
 
 
 def _carrying(choice: Admitted, event: Event) -> Admitted:

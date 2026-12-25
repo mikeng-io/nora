@@ -31,7 +31,7 @@ def _revised(part: str, held: dict, **said: object) -> tuple[dict[str, object], 
                     parts=dict.fromkeys((*NAMES, *KEPT)) | held)
     read = with_what_it_keeps(revision, {"claim-1": base})
     parts = {name: getattr(read.replacement, name) for name in (*NAMES, *KEPT)}
-    return ({name: value for name, value in parts.items() if value is not None},
+    return ({name: value for name, value in parts.items() if value not in (None, ())},
             left_unsaid(read))
 
 

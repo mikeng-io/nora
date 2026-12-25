@@ -51,8 +51,9 @@ def told_place_ids(reads: PlaceReads) -> PlaceIds:
 
 
 def place_names(store: NamedPlaces) -> PlaceNames:
-    """The one saved place of a unit each name is. The provider's name wins over a person's; where
-    somebody lives is never answered, and nothing of the provider's while that is not known."""
+    """The one saved place of a unit each name is. The provider's name wins over a person's. A name
+    of several, or of where somebody lives, is answered as saved and with no place, and so is any
+    of the provider's while homes are not known."""
 
     async def _named(
         unit: str, circles: Mapping[str, Collection[str]], names: Collection[str],
@@ -71,7 +72,8 @@ def place_names(store: NamedPlaces) -> PlaceNames:
                 sorted({person for circle in among for person in circles[circle]}))
         except NoRollupBuildError:
             homes = frozenset(place for _, place in one.values())
-        return {name: (circle, place) for name, (circle, place) in one.items()
-                if not circle or place not in homes}
+        return dict.fromkeys(found, ("", "")) | {
+            name: (circle, place) for name, (circle, place) in one.items()
+            if not circle or place not in homes}
 
     return _named

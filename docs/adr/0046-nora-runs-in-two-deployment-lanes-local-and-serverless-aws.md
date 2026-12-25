@@ -13,7 +13,8 @@ owns: []
   tasks, the first version's extent, models from any provider, and CDK
   in place of Terraform; amended 2026-12-24: Nora keeps no limit on what an installation costs, and one queue
   takes every kind of wake; amended 2026-12-25: what answers a message begins from a snapshot; amended
-  2026-12-26: the public door too)
+  2026-12-26: the public door too, two modes, brought up and down by one command, and CloudFront in front
+  of the web app)
 - **Date:** 2026-12-21
 - **Extends:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md),
   [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)
@@ -86,6 +87,12 @@ scales on demand.
      HTTP API with a private link, which lets only calls signed by the right AWS role through. The
      tasks have no port open to the internet. Only the functions that need Kratos's admin or Keto's
      write routes may call them. The bridge task has a database role that sees only its own tables.
+   - **An installation is `live` or `test`, chosen when it is made** (operator, 2026-12-26). A test runs
+     the sign-in task on Fargate Spot, which AWS may take back, and taking it down leaves nothing
+     behind. All else is the same, because what is tested must be what is shipped. The mode never
+     changes: ECS cannot put a service that was made on Spot back on the plain launch type, and
+     taking down a `live` one must never delete her files or the key that opens them unasked.
+     One command brings either up or down, over the same one template.
 5. **Direct per-room intake, one SQS FIFO queue for every kind of work, and event-driven waking.**
    - Because each platform bridge in Fargate Task #1 already drains its per-room durable journal in
      order, it posts normalized events sequentially per room to **`intake`** on the private door
@@ -130,6 +137,13 @@ scales on demand.
      decide access per [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)). The
      private door that takes the bridges' events is a function of its own, which only the bridge's
      role may call; people's own `intake` operations stay on the public door.
+   - **CloudFront stands in front of the public door** (operator, 2026-12-26), because one page asks for
+     six files at once and woke six copies of the function. Pages and API stay on one address,
+     CloudFront's. Two folders of the web app's files may be kept there, as the file server's own settings
+     name them, and are asked for without anything of who asks; everything else is passed on and never kept.
+     The function learns that address from a parameter the stack writes, because the address leads to it.
+     Its own address stays open: CloudFront could sign for it only if each browser hashed what it sends.
+     So it is no boundary, and the door decides there as it does behind CloudFront.
    - **What answers a message begins from a snapshot of itself already started** (Lambda SnapStart).
      Nora is large, and AWS's processor for one function takes 8 to 10 seconds to start her. A start
      from the snapshot takes about one, also after a quiet time, and nothing is kept running for it.

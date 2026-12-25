@@ -471,6 +471,18 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
     assert script.count("gh pr merge") == 1
 
 
+def test_a_checkout_that_hangs_is_stopped_and_tried_once_more():
+    steps = release_workflow()["jobs"]["release-please"]["steps"]
+    first, second = (s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
+    between = steps[steps.index(first) + 1:steps.index(second)]
+    assert [(s["if"], s["run"]) for s in between] == [(second["if"], "pkill -9 '^git' || true")]
+    assert (first["uses"], first["with"]) == (second["uses"], second["with"])
+    assert (first["timeout-minutes"], first["continue-on-error"]) == (1, True)
+    assert second["if"] == f"steps.{first['id']}.outcome != 'success'"
+    assert second["timeout-minutes"] == 2
+    assert "continue-on-error" not in second, "without the code nothing may go on"
+
+
 def test_automatic_release_verdict_precedes_branch_creation_and_uses_the_job_token():
     job = release_workflow()["jobs"]["release-please"]
     prepare = next(step for step in job["steps"] if step.get("id") == "plan")
