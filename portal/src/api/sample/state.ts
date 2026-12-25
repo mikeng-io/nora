@@ -39,6 +39,8 @@ export const sampleState = {
   /** WhatsApp being linked again: how often the page looked, and how it ends. */
   relink: null as { id: string; key: string; looks: number; ends: string } | null,
   linkedAgain: false,
+  /** The pictures are switched on in the sample, so that they can be looked at. */
+  gallery: { on: true, by: "theo" as "theo" | "you", since: null as string | null },
   /** By picture: which of its faces the signed-in person said is theirs, or that they are not in it. */
   faces: new Map<string, number | "no">(),
   /** The pictures they took away from what their face was learned from. */

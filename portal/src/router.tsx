@@ -7,8 +7,9 @@ import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
-import { choosingOf, galleryOpen } from "./pictures/data";
+import { choosingOf, useGallery } from "./pictures/data";
 import { VIEWS, type View } from "./manage/views";
+import { t } from "./i18n";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
@@ -20,6 +21,7 @@ import { Broken, NoPage } from "./shell/Lost";
 import { Opened } from "./shell/opening";
 import { moved } from "./shell/moved";
 import { keepPlace, putBack } from "./shell/place";
+import { Waiting } from "./shell/states";
 import { useTab } from "./shell/tab";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
@@ -145,12 +147,12 @@ const pictures = createRoute({
   getParentRoute: () => frame,
   path: "/pictures",
   staticData: { called: "pictures.title" },
-  beforeLoad: () => { if (!galleryOpen) throw notFound(); },
-  notFoundComponent: NoPage,
   loader: () => PicturesPage.preload?.(),
   validateSearch: choosingOf,
   component: function Pictures() {
-    return <PicturesPage search={pictures.useSearch()} />;
+    const search = pictures.useSearch(), open = useGallery();
+    if (open === undefined) return <div className="in wide"><Waiting what={t("pictures.title")} like="wall" many={8} /></div>;
+    return open ? <PicturesPage search={search} /> : <NoPage />;
   },
 });
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, loader: toNora, component: NoraPage });
