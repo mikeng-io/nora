@@ -3,6 +3,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Skeleton from "react-loading-skeleton";
 import "react-loading-skeleton/dist/skeleton.css";
 import { t } from "../i18n";
+import { opening } from "./opening";
 
 /** Since when something on the page is still to come. What takes the place of another goes on in its beat, instead of beginning anew. */
 let began = 0, there = 0;
@@ -28,7 +29,8 @@ const SHAPES: Record<Like, (n: number) => ReactNode> = {
     The shape of a whole page is announced to those who cannot see it; a part of one says what it waits for only where it is come upon. */
 export function Waiting({ what, like = "list", many = like === "list" ? 2 : like === "map" ? 1 : 3 }: { what?: string; like?: Like; many?: number }) {
   const [since] = useState(() => {
-    if (!there) began = performance.now();
+    // The shape that stood before the app was here is taken over as it is.
+    if (!there) began = opening() ? 0 : performance.now();
     return Math.round(began - performance.now());
   });
   useEffect(() => { there++; return () => { there--; }; }, []);

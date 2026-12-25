@@ -83,3 +83,19 @@ test.each(["/", "/threads/thread-dinner", "/circle", "/you", "/rooms/room-hikers
   await sees(() => expect(early.filter((path) => path !== ME && !cache().getQueryData(readOf(path)))).toEqual([]));
   expect(early.filter((path) => all.includes(path))).toEqual([]);
 });
+
+test("the shape that stood before the app was here stays until the page is drawn, and goes where Nora cannot say who is here", async () => {
+  const of = document.documentElement.dataset, stands = () => "opening" in of;
+  of.opening = "list";
+  const { letGo } = await open("/v1/management/identities");
+  await act(async () => new Promise((go) => setTimeout(go, 50)));
+  expect([stands(), box.querySelector(".asking"), box.querySelector("[role=status]")?.textContent]).toEqual([true, null, "Checking who you are"]);
+  await letGo("/v1/management/identities");
+  await sees(() => expect([stands(), box.querySelector("main h1") !== null]).toEqual([false, true]));
+  await act(async () => root!.unmount());
+  vi.resetModules();
+  of.opening = "list";
+  await open();
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
+  await sees(() => expect(stands()).toBe(false));
+});

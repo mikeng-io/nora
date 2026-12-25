@@ -24,6 +24,7 @@ import { useUnits } from "../threads/data";
 import { group, pick } from "../threads/group";
 import { Jump, jump } from "./Jump";
 import { Again, Broken } from "./Lost";
+import { opening, Opened } from "./opening";
 import { doubt, endedItself, onOthers, present, recall, session, useManageNamed, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { Waiting } from "./states";
@@ -101,7 +102,7 @@ function ToSignIn({ ended, left }: { ended: boolean; left: boolean }) {
     const next = left ? undefined : wanted(router.state.location.href);
     void router.navigate({ to: "/sign-in", search: next ? { next } : {}, state: { ended }, replace: true });
   }, []);
-  return null;
+  return <Opened />;
 }
 
 /** One person's portal, with what Nora answers them and no one else. */
@@ -122,12 +123,15 @@ function Own({ said, ended, children }: { said: Parameters<typeof saidAlready>[1
 }
 
 function Asking({ away }: { away: boolean }) {
+  // The shape of the page stands already for whoever was last here, and stays until she has said that it is them.
+  if (opening() && !away) return <p className="sr" role="status">{t("who.asking")}</p>;
   return (
     <main className="gate asking">
       <div className="box">
         <div className="mark"><img src={emblem} alt="" /><span>NORA</span></div>
         <p className="soft" role="status">{t(away ? "who.away" : "who.asking")}</p>
         {away && <Again />}
+        <Opened />
       </div>
     </main>
   );
@@ -214,7 +218,7 @@ function Inside({ away }: { away: boolean }) {
           <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}>Nora<Wrote /></Button>
         )}
         <Undone />
-        {me ? <Suspense><Outlet /></Suspense> : <Away />}
+        {me ? <Suspense><Outlet /><Opened /></Suspense> : <><Away /><Opened /></>}
         {me && <FacesAsked />}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />

@@ -1,0 +1,37 @@
+// The shape of a page that stands before the app is here: for whom, on which pages, and until when.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Waiting } from "./states";
+
+const at = (name: string) => readFileSync(join(import.meta.dirname, "../..", name), "utf8");
+const of = document.documentElement.dataset;
+/** What stands on a page that is opened at an address, on a window of this width. */
+function opens(address: string, width = 390) {
+  delete of.opening; delete of.dock;
+  history.replaceState(null, "", address);
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: width >= Number(/min-width: (\d+)px/.exec(query)?.[1] ?? Infinity) }));
+  new Function(at("opening.js"))();
+  return [of.opening, "dock" in of];
+}
+beforeEach(() => localStorage.setItem("nora/last", "person-you"));
+afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
+
+test("the shape is shown to whoever was last here, on every page that needs signing in, and to nobody else", () => {
+  expect(["/", "/threads/a", "/you", "/circle", "/graph", "/sign-in", "/privacy"].map((to) => opens(to)[0])).toEqual(["list", "list", "list", "map", "map", undefined, undefined]);
+  localStorage.clear();
+  expect(opens("/")).toEqual([undefined, false]);
+});
+
+test("it leaves room for the conversation where that will stand beside the page", () => {
+  const left = (kept: string | null, width: number, to = "/") => { if (kept) localStorage.setItem("nora/person-you/talk", kept); else localStorage.removeItem("nora/person-you/talk"); return opens(to, width)[1]; };
+  expect([left(null, 1500), left(null, 1200), left("open", 1200), left("shut", 1500), left("open", 900), left("open", 1500, "/circle")]).toEqual([true, false, true, false, false, false]);
+});
+
+test("its rows are the ones that the app draws while it reads, so nothing changes when the app takes over", () => {
+  const rows = (page: string) => [...new DOMParser().parseFromString(page, "text/html").querySelectorAll("[data-like=rows] > div")].map((row) => row.innerHTML);
+  const apps = rows(renderToStaticMarkup(<Waiting like="rows" />));
+  expect(apps).toHaveLength(3);
+  expect(rows(at("index.html"))).toEqual(apps);
+});
