@@ -7,12 +7,17 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from aiohttp.test_utils import TestServer
 from pydantic import ValidationError
 
 from nora.app.bridge_endpoints import shared_by_bridges
+from nora.domain.models import ConversationTarget
+from nora.domain.ports import Mention
+from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.bridge.contract import Send
 from nora.platform.bridge.custody import Custody
 from nora.platform.bridge.serving import RECOGNISER_ENV, services_from_env
+from nora.subject.platform_bridge import StandInBridge
 from nora.web.v1.services import issue_service_credential
 
 
@@ -42,6 +47,23 @@ def test_a_mention_outside_the_text_or_over_another_is_no_send(
 def test_mentions_that_touch_and_end_the_text_are_counted_in_its_units() -> None:
     # The emoji is one character and two units.
     assert len(_send("🙂@ada@bo", (6, 3), (2, 4)).mentions) == 2
+
+
+async def test_a_mention_that_does_not_fit_costs_the_name_and_never_the_message() -> None:
+    bridge = StandInBridge("telegram")
+    async with TestServer(bridge.app()) as server:
+        nora = BridgeAdapter("telegram", BridgeEndpoint(
+            str(server.make_url("")).rstrip("/"), "synthetic"))
+        try:
+            sent = await nora.send(
+                target=ConversationTarget("telegram", "room", "group"), text="🙂@ada@bo",
+                mentions=tuple(Mention(start=start, length=length, recipient="7") for
+                               start, length in ((6, 3), (2, 4), (3, 2), (-1, 2), (0, 0), (8, 2))))
+        finally:
+            await nora.close()
+    assert sent.ok
+    [act] = bridge.actions
+    assert [(m["start"], m["length"]) for m in act["request"]["mentions"]] == [(2, 4), (6, 3)]
 
 
 def test_the_files_of_a_send_are_looked_at_before_one_is_read(
