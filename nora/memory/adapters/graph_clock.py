@@ -13,7 +13,14 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_STIMULUS, INTENTI
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.work_nudges import nudge_after_commit
-from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
+from nora.memory.adapters.delivery_arbitration import lock_deliveries
+from nora.memory.adapters.proactive_claims import published_occurrences
+from nora.memory.domain.time_trigger import (
+    Continuation,
+    aware_instant,
+    continue_series,
+    decode_time_trigger,
+)
 
 _I = INTENTION.c
 _C = CLAIM.c
@@ -55,6 +62,31 @@ def nudge_first_due(conn: AsyncConnection, row: RowData) -> None:
         ):
             times.add(trigger.at)
     _nudge_due(conn, row["unit"], times - {None})
+
+
+async def carry_on(
+    conn: AsyncConnection, row: RowData, held: object, now: datetime,
+) -> Continuation | None:
+    """What the revision `row` of the intention holding `held` still sends. Until it commits, no
+    day of that intention is published, taken or sent."""
+    await conn.execute(sa.select(_I.id).where(
+        _I.unit == row["unit"], _I.id == row["replaces"]).with_for_update())
+    await lock_deliveries(conn, row["unit"])
+    published = await published_occurrences(conn, row["unit"], row["replaces"])
+    return continue_series(row["trigger"], held, published, now)
+
+
+async def publish_carried(
+    conn: AsyncConnection, row: RowData, carried: Continuation | None,
+) -> None:
+    """Have the days that were already due come due for the revision, and the next one after."""
+    if carried is None:
+        return
+    for at in carried.due:
+        await _publish(conn, row, "intention_due", at)
+    trigger = decode_time_trigger(carried.trigger)
+    following = trigger.occurrence(len(carried.due)) if trigger else None
+    _nudge_due(conn, row["unit"], {following} if following else set())
 
 
 def _nudge_due(conn: AsyncConnection, unit: str, times: set[datetime]) -> None:

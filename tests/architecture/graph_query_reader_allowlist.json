@@ -4638,25 +4638,6 @@
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
-    "symbol": "_other_occurrence",
-    "fingerprint": "8320e61b0253aa66c8e6",
-    "count": 1,
-    "tables": "nora_act, graph_stimulus_claim",
-    "purpose": "Same occurrence vs another recurring send",
-    "guard": "excused",
-    "proof": "The delivery gate uses a same-unit claim lifecycle and exact occurrence comparison; the SQL result is a bit.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The delivery gate uses a same-unit claim lifecycle and exact occurrence comparison; the SQL result is a bit.",
-      "proof_kind": "structural-columns",
-      "owner": "bbaad9be6c3759ca8c9f"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.delivery_arbitration",
     "symbol": "_predecessors",
     "fingerprint": "082af67f0eb963b1ba19",
     "count": 1,
@@ -5447,6 +5428,61 @@
       "owner": "c8879f185c2a99623540"
     },
     "excuse": "operational-metadata"
+  },
+  {
+    "module": "nora.memory.adapters.delivery_arbitration",
+    "symbol": "_other_occurrence",
+    "fingerprint": "c50efb2460efe522e454",
+    "count": 1,
+    "owner": "c6f4f570d6408cf2090d",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Compares the exact claim of each prior send with one occurrence, for the revisions of one series in one unit; the SQL result is a bit."
+  },
+  {
+    "module": "nora.memory.adapters.delivery_arbitration",
+    "symbol": "series_replaced",
+    "fingerprint": "9ce12f7ca72ea43eb005",
+    "count": 1,
+    "owner": "c387737a19f3b447b975",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the exact repeating intention has a newer revision in its unit; returns one yes or no."
+  },
+  {
+    "module": "nora.memory.adapters.delivery_arbitration",
+    "symbol": "series_replaced",
+    "fingerprint": "4d0057b0033e7194b471",
+    "count": 1,
+    "owner": "c387737a19f3b447b975",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the exact repeating intention has a newer revision in its unit; returns one yes or no."
+  },
+  {
+    "module": "nora.memory.adapters.graph_clock",
+    "symbol": "carry_on",
+    "fingerprint": "c44bd36f1a28646e9ac7",
+    "count": 1,
+    "owner": "06c9121292aec94c5d12",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Locks the exact intention a revision replaces, before the unit's delivery lock; uses no value."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "published_occurrences",
+    "fingerprint": "c46bbb5fa6068343ba42",
+    "count": 1,
+    "owner": "c70b3f063f40e4208c22",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists when the exact intention came due and whether each time is settled, for the revision that replaces it; times and bits only."
   },
   {
     "module": "nora.memory.adapters.profile_snapshot",

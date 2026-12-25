@@ -450,6 +450,30 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
          "Reads the latest outcome verdict of that exact delivery; compared inside the test "
          "and never returned."),
     )
+} | {
+    # A changed series goes on from its next day, so its revision reads what the last one had.
+    Site(f"nora.memory.adapters.{module}", symbol, fingerprint): (owner, proof)
+    for module, symbol, fingerprint, owner, proof in (
+        ("delivery_arbitration", "_other_occurrence", "c50efb2460efe522e454",
+         "c6f4f570d6408cf2090d",
+         "Compares the exact claim of each prior send with one occurrence, for the revisions "
+         "of one series in one unit; the SQL result is a bit."),
+        ("delivery_arbitration", "series_replaced", "9ce12f7ca72ea43eb005",
+         "c387737a19f3b447b975",
+         "Tests whether the exact repeating intention has a newer revision in its unit; "
+         "returns one yes or no."),
+        ("delivery_arbitration", "series_replaced", "4d0057b0033e7194b471",
+         "c387737a19f3b447b975",
+         "Tests whether the exact repeating intention has a newer revision in its unit; "
+         "returns one yes or no."),
+        ("graph_clock", "carry_on", "c44bd36f1a28646e9ac7", "06c9121292aec94c5d12",
+         "Locks the exact intention a revision replaces, before the unit's delivery lock; "
+         "uses no value."),
+        ("proactive_claims", "published_occurrences", "c46bbb5fa6068343ba42",
+         "c70b3f063f40e4208c22",
+         "Lists when the exact intention came due and whether each time is settled, for the "
+         "revision that replaces it; times and bits only."),
+    )
 }
 #: The act check records the verdict
 #: and authority state already used by the act check. The wake and edit owners changed around

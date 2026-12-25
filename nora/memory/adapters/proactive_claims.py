@@ -1,6 +1,6 @@
 """Postgres claims and reply-outcome readback for due intentions."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
@@ -67,6 +67,20 @@ def _reply_recorded(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.Col
                                      A.act_kind == "delivery", A.fulfils.is_not(False),
                                      sa.func.coalesce(latest, "uncertain") != "failed")),
     )
+
+
+async def published_occurrences(
+    conn: AsyncConnection, unit: str, intention: str,
+) -> dict[datetime, bool]:
+    """Each time `intention` came due, and whether that is settled: closed or parked, or taken by
+    a pass that has recorded its reply."""
+    settled = sa.or_(C.state.in_(("closed", "parked")), sa.and_(
+        C.state == "claimed", _reply_recorded(C.unit, C.pass_id)))
+    rows = await conn.execute(sa.select(
+        S.eligible_at, sa.func.coalesce(settled, False),
+    ).select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH)).where(
+        S.unit == unit, S.graph_id == intention, S.kind == "intention_due"))
+    return {at.astimezone(UTC): done for at, done in rows}
 
 
 def _waiting() -> sa.Select:

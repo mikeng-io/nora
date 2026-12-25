@@ -1,9 +1,10 @@
 """The stored time trigger of a choose-moment intention."""
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from sys import maxsize
+from typing import cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from nora.domain.reminders import Recurrence, RecurrenceRule, occurrence_at
@@ -46,6 +47,11 @@ class TimeTrigger:
 
     def occurrences_around(self, now: datetime) -> tuple[datetime | None, datetime | None]:
         """Find the last elapsed and first future slots without walking a long series."""
+        elapsed = self.elapsed(now)
+        return self.occurrence(elapsed - 1) if elapsed else None, self.occurrence(elapsed)
+
+    def elapsed(self, now: datetime) -> int:
+        """How many slots are at or before `now`."""
         low, high = 0, 1
         while (at := self.occurrence(high)) is not None and at <= now:
             low, high = high + 1, high * 2
@@ -55,7 +61,7 @@ class TimeTrigger:
                 low = mid + 1
             else:
                 high = mid
-        return self.occurrence(low - 1) if low else None, self.occurrence(low)
+        return low
 
     def due_occurrences(self, tick: int, start: int) -> Iterator[datetime]:
         index = start
@@ -92,6 +98,11 @@ def decode_time_trigger(value: object) -> TimeTrigger | None:
         return None
 
 
+def repeats(value: object) -> bool:
+    trigger = decode_time_trigger(value)
+    return trigger is not None and trigger.recurrence is not None
+
+
 #: She reads the clock to the minute, and her call takes a moment to arrive.
 _JUST_NOW = timedelta(minutes=2)
 
@@ -113,6 +124,80 @@ def missed_field(value: object, now: datetime, held: object = None) -> str | Non
     if not starts_anew(value, held):
         return None
     return "trigger.at" if trigger.at < now - _JUST_NOW else None
+
+
+@dataclass(frozen=True, slots=True)
+class Continuation:
+    """What a revised series still sends: the days already `due`, then `trigger` from there on."""
+
+    trigger: Mapping[str, object]
+    due: tuple[datetime, ...] = ()
+
+
+def continue_series(
+    value: Mapping[str, object], held: object, published: Mapping[datetime, bool], now: datetime,
+) -> Continuation | None:
+    """Go on with the series `held` as `value` now writes it, or None where nothing is to come.
+
+    `published` holds the days of `held` that came due, each with whether it is settled.
+    """
+    trigger, base = decode_time_trigger(value), decode_time_trigger(held)
+    if trigger is None or base is None or base.recurrence is None:
+        return Continuation(value)
+    rule, same_start = trigger.recurrence, trigger.at == base.at
+    settled = {at for at, done in published.items() if done}
+    if rule is None:
+        return None if trigger.at in settled else Continuation(value)
+    if not published and not (same_start and base.elapsed(now)):
+        return Continuation(value)
+    counted = rule.count != maxsize
+    left = rule.count
+    if counted and (same_start or rule.count == base.recurrence.count):
+        left -= len(settled)
+    slots = replace(trigger, recurrence=replace(rule, count=maxsize))
+    if same_start and _step(rule) == _step(base.recurrence):  # a month's end keeps its day
+        slots = replace(slots, series_anchor=base.series_anchor, series_offset=base.series_offset)
+    due = _still_due(slots, base, published, now)[:max(left, 0)] if same_start else ()
+    index = _first_ahead(slots, base.recurrence, settled, slots.elapsed(now) if same_start else 0)
+    ahead = slots.occurrence(index) if left > len(due) else None
+    if not due and ahead is None:
+        return None
+    recurrence = {
+        **cast(Mapping[str, object], value["recurrence"]),
+        "anchor": (slots.series_anchor or slots.at).isoformat(),
+        "offset": slots.series_offset + index - len(due), **({"count": left} if counted else {}),
+    }
+    first = due[0] if due else cast(datetime, ahead)
+    return Continuation({**value, "at": first.isoformat(), "recurrence": recurrence}, due)
+
+
+def _step(rule: RecurrenceRule) -> tuple[Recurrence, int, str]:
+    return rule.every, rule.interval, rule.tz
+
+
+def _still_due(
+    slots: TimeTrigger, base: TimeTrigger, published: Mapping[datetime, bool], now: datetime,
+) -> tuple[datetime, ...]:
+    """The elapsed days of `base` that nothing has settled and that `slots` has too."""
+    waiting = [at for at, done in published.items() if not done]
+    waiting += [at for index in range(len(published), base.elapsed(now))
+                if (at := base.occurrence(index)) is not None]
+    return tuple(at for at in sorted(waiting)
+                 if (count := slots.elapsed(at)) and slots.occurrence(count - 1) == at)
+
+
+def _first_ahead(
+    slots: TimeTrigger, base: RecurrenceRule, settled: Collection[datetime], index: int,
+) -> int:
+    """The first slot from `index` on whose day `base` has not settled at another hour."""
+    rule = slots.recurrence
+    if rule is None or rule.period_seconds or base.period_seconds:
+        return index  # steps shorter than a day may share one
+    zone = ZoneInfo(slots.zone)
+    days = {at.astimezone(zone).date() for at in settled}
+    while (at := slots.occurrence(index)) is not None and at.astimezone(zone).date() in days:
+        index += 1
+    return index
 
 
 def time_trigger_field(value: Mapping[str, object]) -> str | None:

@@ -136,7 +136,8 @@ class SqlDeliveryHistory:
                 return DeliveryEvidence(False, origin, stopped=stopped)
             schedule = decode_time_trigger(raw["trigger"])
             if occurrence is not None and schedule is not None and schedule.recurrence is not None:
-                separate = _other_occurrence(unit, intention, occurrence)
+                own = await _predecessors(conn, unit, intention)
+                separate = _other_occurrence(unit, own, occurrence)
             else:
                 separate = sa.false()
             acts = await _acts(
@@ -163,6 +164,16 @@ def _delivered(act: _Prior, delivery: ResolvedDelivery) -> bool:
         act.verdict == "done" and act.asserted_at is not None
         and act.asserted_at > delivery.current_since
     )
+
+
+async def series_replaced(conn: AsyncConnection, unit: str, intention: str) -> bool:
+    """Whether a revision goes on with this repeating intention. Read it under the unit's delivery
+    lock, which that revision holds until it commits."""
+    row, newer = INTENTION.c, INTENTION.alias("newer").c
+    return bool(await conn.scalar(sa.select(sa.exists().where(
+        row.unit == unit, row.id == intention, row.trigger["recurrence"].as_string().is_not(None),
+        newer.unit == unit, newer.replaces == intention,
+    ))))
 
 
 async def _predecessors(conn: AsyncConnection, unit: str, base: str | None) -> set[str]:
@@ -212,10 +223,14 @@ async def _acts(
     return [_Prior(*row) for row in (await conn.execute(query))]
 
 
-def _other_occurrence(unit: str, intention: str, occurrence: str) -> sa.ColumnElement[bool]:
+def _other_occurrence(
+    unit: str, own: Collection[str], occurrence: str,
+) -> sa.ColumnElement[bool]:
+    """A delivery of another day of the same series, by this revision or an earlier one."""
     claim, act = GRAPH_STIMULUS_CLAIM.c, NORA_ACT.c
-    return sa.and_(act.authority_intention == intention, sa.exists().where(
-        claim.unit == unit, claim.graph_id == intention, claim.pass_id == act.trigger_id,
+    return sa.and_(act.authority_intention.in_(own), sa.exists().where(
+        claim.unit == unit, claim.graph_id == act.authority_intention,
+        claim.pass_id == act.trigger_id,
         claim.claimant == "proactive", claim.kind == "intention_due", claim.state == "closed",
         claim.occurrence != occurrence,
     ))

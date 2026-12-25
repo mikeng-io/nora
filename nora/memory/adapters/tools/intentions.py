@@ -70,6 +70,8 @@ _REFUSALS = {
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
     "invalid_field": "Fix the named field and submit that operation again.",
+    "series_over": "Nothing of that series is still to come. Drop it instead, or open a new one if "
+        "they want more.",
     "no_weekday": "Write at with its weekday, such as Fri 2026-10-02T15:00+08:00.",
     "citation_not_shown": "Cite only rows shown in this pass, each by its handle and never in "
         "words. Read a read-only handle before citing it.",
@@ -457,7 +459,8 @@ async def submit_operations(
                 and isinstance(raw, dict) and raw.get("op") == "open" and (day := _bare_day(raw))):
             result["note"] += f" Also: {day}"
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
-            result["note"] = _admitted_note(entry, now() if now else datetime.now(UTC))
+            result["note"] = _admitted_note(
+                entry, now() if now else datetime.now(UTC), outcome.trigger)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -487,7 +490,7 @@ async def submit_operations(
     return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
 
 
-def _admitted_note(entry: Proposal, now: datetime) -> str:
+def _admitted_note(entry: Proposal, now: datetime, goes_on: object = None) -> str:
     """What an admitted intention will do, so that a wrong day shows before she tells anybody."""
     note, data = _ENTRY_NOTES["admitted"], fields(entry)
     if not isinstance(data, CreateIntention):
@@ -501,7 +504,8 @@ def _admitted_note(entry: Proposal, now: datetime) -> str:
     def day(at: datetime) -> str:
         return f"{at.astimezone(zone):%A %Y-%m-%d at %H:%M} ({trigger.zone})"
 
-    past, future = trigger.occurrences_around(now)
+    past, _ = trigger.occurrences_around(now)
+    _, future = (decode_time_trigger(goes_on) or trigger).occurrences_around(now)
     if (rule := trigger.recurrence) is None:
         return (f"{note} It comes due once, on {day(future)}, and does not repeat." if future
                 else f"{note} It is due now.")
