@@ -22,10 +22,12 @@ WORDS = "The heron in the second one looks like it is judging everybody."
 _SILENT, _UNWRITTEN = PublicWords(missing="silent"), PublicWords(missing="unwritten")
 
 
-def _writer(world: World, runner: FakeAgentRunner) -> OwnComments:
+def _writer(
+    world: World, runner: FakeAgentRunner, handle: str = "NoraExample",
+) -> OwnComments:
     world.runner = runner
     return OwnComments(
-        client=world.client, handle="NoraExample", clock=lambda: NOW,
+        client=world.client, handle=handle, clock=lambda: NOW,
         turn=PublicTurn(
             persons=world.persons, doctrine_store=world.doctrine, registry=_registry(),
             runner=runner, metrics=world.metrics, canary="CANARY-7f3a",
@@ -86,11 +88,15 @@ async def test_her_silence_is_told_from_a_turn_that_failed(world: World) -> None
     assert await _write(world, WORDS, raises=RuntimeError("generated")) == _UNWRITTEN
 
 
-async def test_she_never_comments_beside_a_comment_of_her_own(world: World) -> None:
+@pytest.mark.parametrize("handle", ["NoraExample", "@NoraExample"])
+async def test_she_never_comments_beside_a_comment_of_her_own(
+    world: World, handle: str,
+) -> None:
     world.fake.comments = (200, {"items": [comment_item(
         "17900000000000020", "Generated words.", username="noraexample")],
         "next_cursor": None, "skipped_count": 0})
-    assert await _write(world, WORDS) == _SILENT
+    writer = _writer(world, FakeAgentRunner(_replies(WORDS)), handle)
+    assert await writer(SHORTCODE) == _SILENT
     assert world.runner.invocations == 0
 
 

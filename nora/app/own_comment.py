@@ -44,7 +44,7 @@ class OwnComments:
     ) -> None:
         self._client = client
         self._turn = turn
-        self._handle = handle.casefold()
+        self._handle = handle.strip().removeprefix("@").casefold()
         self._clock = clock
 
     async def __call__(self, shortcode: str) -> PublicWords:
