@@ -133,6 +133,9 @@ def _joined(where: str, schemas: Json, held: Json, new: Json) -> Json:
     for key in ("x-nora-operation-kinds", "x-nora-fresh-proof", "x-nora-collections"):
         if key in held or key in new:
             both[key] = _together(held.get(key, []), new.get(key, []))
+    if held["x-nora-kind"] == "query" and held.get("summary") != new.get("summary"):
+        both["summary"] = (f"List {' or '.join(sorted(both['x-nora-collections']))} "
+                           "by what the body names.")
     if held.get("x-nora-name") != new.get("x-nora-name"):
         name = f"{held['x-nora-contract']}_operations"
         verb = held["operationId"].split("_", 1)[0]

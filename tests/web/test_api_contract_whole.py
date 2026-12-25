@@ -11,13 +11,20 @@ from typing import Any
 
 import pytest
 
-from nora.web.v1 import HealthPart, build_contract_document, measured_health_route
+from nora.domain.api import ContractName, Read, ReadRequest
+from nora.web.v1 import (
+    CollectionRoute,
+    HealthPart,
+    build_contract_document,
+    measured_health_route,
+)
 from scripts.api_contract import (
     PARTS,
     DisagreementError,
     put_together,
     read_parts,
 )
+from tests.web.api_part_example import NORA, MemberItem, MembersQuery
 
 Document = dict[str, Any]
 REF = "#/components/schemas/"
@@ -133,6 +140,27 @@ def test_two_bridges_join_both_doors_in_any_order() -> None:
         assert sorted(str(form) for form in health["responses"]["200"]["content"][
             "application/json"]["schema"]["anyOf"]) == sorted(
                 str({"$ref": REF + name}) for name in ("health.list", "measured_health.list"))
+
+
+async def _nobody(_request: ReadRequest) -> Read[Any]:
+    raise AssertionError("a document reads nothing")
+
+
+def _asked_for(collection: str) -> Document:
+    """The document of a server that serves one collection of `platform`, by a query."""
+    return build_contract_document((CollectionRoute(
+        contract=ContractName.PLATFORM, collection=collection, stable_name=collection,
+        item_type=MemberItem, callers=NORA, query_body_type=MembersQuery, query_handler=_nobody,
+        summary="List them."),))
+
+
+def test_a_query_path_two_servers_share_says_what_each_of_them_lists() -> None:
+    parts = {name: _asked_for(name) for name in ("rooms", "members")}
+    for order in itertools.permutations(parts):
+        query = put_together({name: parts[name] for name in order})["paths"][
+            "/v1/platform/queries"]["post"]
+
+        assert query["summary"] == "List members or rooms by what the body names."
 
 
 def _another_shape(document: Document) -> None:
