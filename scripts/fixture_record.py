@@ -401,6 +401,7 @@ def _runner_source_io(frame: FrameType, *, unowned: bool) -> bool:
         ("warnings", "_formatwarnmsg_impl"),
         ("_pytest._code.source", "findsource"),
         ("_pytest._code.source", "__init__"),
+        ("coverage.debug", "short_stack"),  # Who started it: `scripts.testmon_monitor`, for one.
     }
 
 

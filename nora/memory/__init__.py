@@ -41,6 +41,7 @@ from nora.memory.app.condition_matcher import DeliveryAudiences as DeliveryAudie
 from nora.memory.app.delivery_arbitration import DeliveryArbitration as DeliveryArbitration
 from nora.memory.app.delivery_arbitration import DeliveryRecheck as DeliveryRecheck
 from nora.memory.app.effects import EffectRecorder as EffectRecorder
+from nora.memory.app.plan_places import PlansToPlace as PlansToPlace
 from nora.memory.app.reviser import Asked as AskedToRevise  # noqa: F401
 from nora.memory.app.reviser import ClaimsToRevise as ClaimsToRevise
 from nora.memory.app.reviser import ClaimToRevise as ClaimToRevise
@@ -72,6 +73,7 @@ from nora.memory.domain.clock_projection import (
     recording_clock_projection as recording_clock_projection,
 )
 from nora.memory.domain.delivery_arbitration import STOPPED as STOPPED
+from nora.memory.domain.events import places_from_json as places_from_json
 from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES as MAX_EXCHANGE_MESSAGES
 from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES as MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.exchanges import clip_exchange_text as clip_exchange_text

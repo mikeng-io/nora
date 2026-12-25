@@ -164,6 +164,12 @@ unit, without revealing that a guarded place exists.
 A saved place's coordinate may stand in for a route the person asked for, inside code.
 The model sees only the place's name.
 
+**The place of a plan** that nobody saved is looked up by itself, as upkeep after the pass that wrote
+it. What goes out is the place and its town as the writer gave them, never who goes, when, or whose
+plan it is, and nothing that names somebody the unit knows. One place that fits gives the plan a point,
+shown as found by Nora to whoever may see the plan. None, or several that fit, give none, and the name
+stands alone. A name is looked up again only when the plan says another.
+
 ## Sources compose
 
 Sources that answer different questions compose; they never fail over into a

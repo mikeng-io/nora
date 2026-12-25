@@ -115,6 +115,8 @@ jobs:
           pattern: backend-acceptance-shard-*
           path: complete-shards
       - id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: uv run python -m scripts.ci_plan complete merge complete-shards
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

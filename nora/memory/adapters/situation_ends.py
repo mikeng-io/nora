@@ -14,6 +14,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION, REGIST
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
 from nora.memory.domain.admission_proposals import CreateClaim, Link, Revise, Scope
+from nora.memory.domain.events import EventPlace, places_from_json
 from nora.memory.domain.matters import PLAN
 from nora.memory.domain.operator_changes import DATED_PART
 from nora.memory.domain.plan_days import HeldPlan
@@ -103,9 +104,20 @@ class SqlOpenSituations:
                              else _C.valid_from.is_not(None)),
             valid_from=valid_from, valid_to=valid_to, part_of_day=part_of_day)
 
+    async def placed(
+        self, unit: str, claim_id: str, valid_from: datetime | None, valid_to: datetime | None,
+        part_of_day: str | None, places: tuple[EventPlace, ...],
+    ) -> tuple[Revise, tuple[str, ...]] | None:
+        """The plan said again with these places at this time, or without a place, as `dated` does
+        with an end."""
+        return await self._said_again(
+            unit, claim_id, (_C.sort == PLAN, _C.places.is_(None) if places
+                             else _C.places.is_not(None)),
+            valid_from=valid_from, valid_to=valid_to, part_of_day=part_of_day, places=places)
+
     async def _said_again(
         self, unit: str, claim_id: str, as_looked_at: tuple[sa.ColumnElement[bool], ...],
-        **when: Any,
+        **said: Any,
     ) -> tuple[Revise, tuple[str, ...]] | None:
         e = EDGE.c
         async with self._engine.connect() as conn:
@@ -134,7 +146,8 @@ class SqlOpenSituations:
             part=DATED_PART, content=row["content"], title=row["title"], summary=row["summary"],
             sort=row["sort"], told_at=row["occurred_at"] or row["asserted_at"],
             **{"valid_from": row["valid_from"], "valid_to": row["valid_to"],
-               "part_of_day": row["part_of_day"], **when},
+               "part_of_day": row["part_of_day"], "places": places_from_json(row["places"]),
+               **said},
         )
         return (Revise(base=claim_id, replacement=replacement),
                 (claim_id, *dict.fromkeys(link.dst_id for link in links)))

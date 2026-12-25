@@ -652,6 +652,11 @@ export const en = {
   "event.invitedBy": "{name} invited you",
   "event.where": "Where",
   "event.whereOpen": "One of these",
+  "event.googleMaps": "Google Maps",
+  "event.googleMapsOf": "{place} in Google Maps",
+  "event.found": "Nora found this place by its name.",
+  "event.foundThem": "Nora found these places by their names.",
+  "event.placeData": "Place data: HKSAR Government, CSDI Portal",
   "event.who": "Who",
 
   "add.open": "Add",

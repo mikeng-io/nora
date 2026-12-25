@@ -11,7 +11,13 @@ from zoneinfo import ZoneInfo
 from nora.domain.time_text import ZONE
 from nora.memory.app.member_reads import Walk
 from nora.memory.app.thread_shape import Shape
-from nora.memory.domain.events import Event, PartOfDay, event_in_span, matter_event
+from nora.memory.domain.events import (
+    Event,
+    PartOfDay,
+    event_in_span,
+    matter_event,
+    places_from_json,
+)
 from nora.memory.domain.matters import PLAN
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.threads import is_open, is_past, said_at
@@ -28,6 +34,7 @@ def held_event(row: GraphRow, walk: Walk) -> Event | None:
         part = image.get("part_of_day")
         return event_in_span(
             begins, ends, cast("PartOfDay", part) if part in get_args(PartOfDay) else None, ZONE,
+            places_from_json(image.get("places")),
         ) if image.get("sort") == PLAN else None
     if row.kind != "intention":
         return None

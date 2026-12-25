@@ -484,3 +484,9 @@ async def test_while_events_are_off_every_stored_event_is_null(world, scenario):
     assert await _event(_threads(scenario), A, key) is None
     async with scenario.engine.connect() as conn:
         assert set(await conn.scalars(sa.select(INTENTION.c.event))) == {None}
+
+
+async def test_a_home_and_a_name_of_two_places_are_saved_and_never_told(scenario):
+    found = await saved_place_names(scenario.engine)(
+        UNIT, {CIRCLE: (A, B)}, ("Harbour Lane", "Twin", "Home", "Nowhere"))
+    assert found == {"Harbour Lane": (CIRCLE, "p1"), "Twin": ("", ""), "Home": ("", "")}
