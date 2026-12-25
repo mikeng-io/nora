@@ -117,15 +117,34 @@ or at the host bridge boundary.
 | occasion | Tier 1 (`social_engage`) | Tier 2 (`social_relation`) | Tier 3 (`social_publish`) |
 |---|---|---|---|
 | **reflection (wake)** | never | never | never |
-| **proactive (fire)** | off by default; when explicitly granted by operator policy, restricted strictly to the single **`like`** verb on listed unit members' recorded stream items, once per item whoever wanted the first, within a daily budget | never | never |
+| **proactive (fire)** | off by default; **`like`** alone | off by default; **`follow`** alone | off by default; **`comment`** alone, written by the public occasion |
 | **called (asked turn)** | permitted rooms and callers | permitted rooms and callers | permitted rooms and callers |
-| **public summons** | never | never | never (a summons keeps its one reply to a fixed target, sent through the same boundary) |
+| **public occasion** | never | never | one text to a target fixed before the model runs: the reply to a summons, or a comment of Nora's own |
 
 Reflection passes act only by committing an intention; they never hold a
-mutative social tool ([surface](../cognition/surface.md)). An act of Nora's own
-is chosen there: reflection reads the item and intends the act, the proactive
-pass is shown the item the intention cites, acts on it and ends in silence.
-Whether an item deserves one is her judgement, never a rule in code.
+mutative social tool ([surface](../cognition/surface.md)).
+
+**Acts of Nora's own** come out of her reflection, not out of a request: it
+reads the item and intends the act, and the proactive pass is shown the item the
+intention cites, acts on it and ends in silence. Whether an item deserves one is
+her judgement, never a rule in code. What she may reach is code:
+
+- **The audience** is one operator setting, the only place that says whose
+  account and items she may act on by herself. It holds the unit's listed
+  members with social reading on. Widening it changes that setting and no verb.
+- **Each verb is granted alone** and has a daily number of its own, counted from
+  the act record.
+- **Once.** She acts by herself at most once on the same target with the same
+  verb, whoever wanted the first and however it ended; so she never follows
+  again somebody who was unfollowed, and never likes again what was taken back.
+- **A follow** goes to an account the identity index binds to a person of the
+  audience, never to a handle she read somewhere.
+- **A comment** goes under a recorded post or reel, never a story, whose answer
+  would be a private message. The intention only names the post. The words are
+  written by the [public occasion](README.md#public-summons), without a
+  summoner: it reads the post and its thread and holds no memory, room, person
+  or intention text, so nothing known from the unit can reach a public place. It
+  may end without a comment, and it never answers under its own.
 
 ### 3. Explicit action authority and target provenance (A4 defence)
 
