@@ -347,13 +347,15 @@ async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypat
     assert deps.story_expiry._blobs is deps.ingest._blobs
 
 
-async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg):
+async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg, monkeypatch):
     """ONE ROSTER PER PLATFORM: Instagram's is built even for a DEGRADED adapter.
 
     Without one `member_list` is `unavailable`, `location_read` refuses and mentions stay plain
     text; a checkpoint clears without restart. The READ fails closed."""
     from nora.platform.bridge.client import BridgeRoster
 
+    monkeypatch.setenv("INSTAGRAM_BRIDGE_CREDENTIAL", "generated-credential")
+    monkeypatch.setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
     deps = await build_dependencies(override_config(cfg, {
         "platforms.instagram.enabled": True,
         "platforms.instagram.base_url": "http://127.0.0.1:1",
