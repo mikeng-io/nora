@@ -25,12 +25,23 @@ ISSUER = "https://oauth.telegram.org"
 #: What Telegram signs with unless its owner chose another in @BotFather; no other is taken.
 _ALGORITHM = "RS256"
 _CLAIMS = ("iss", "aud", "exp", "iat", "nonce")
+#: Which claim each complaint of the library is about, since its own words may hold what was said.
+_WRONG: dict[type[Exception], str] = {
+    jwt.InvalidIssuerError: "iss", jwt.InvalidAudienceError: "aud",
+    jwt.ExpiredSignatureError: "exp", jwt.InvalidIssuedAtError: "iat",
+    jwt.ImmatureSignatureError: "iat"}
 #: How far its clock and this one may be apart.
 _LEEWAY_SECONDS = 30
+#: A token or its keys take a few thousand bytes.
+_LONGEST_ANSWER = 256 * 1024
 
 
 class _AwayError(Exception):
     """Telegram gave no answer that can be judged; the message holds nothing it said."""
+
+
+class _UnfitError(Exception):
+    """An ID token that does not fit; the message names what does not, never what it said."""
 
 
 class TelegramSignIn:
@@ -72,25 +83,20 @@ class TelegramSignIn:
                         exc if isinstance(exc, _AwayError) else type(exc).__name__)
             return unavailable("telegram-away"), None
         try:
-            told = self._read(token, keys)
-        except (jwt.PyJWTError, ValueError, TypeError) as exc:
-            log.warning("an ID token from telegram is refused: %s", type(exc).__name__)
+            return complete(), Identifier(
+                "telegram", "user_id", str(self._account_in(token, keys, nonce)))
+        except _UnfitError as exc:
+            log.warning("an ID token from telegram is refused: %s", exc)
             return denied("refused"), None
-        said = told["nonce"]
-        if not isinstance(said, str) or not hmac.compare_digest(said.encode(), nonce.encode()):
-            log.warning("an ID token from telegram is refused: it answers another request")
-            return denied("refused"), None
-        account = told.get("id")
-        if type(account) is not int or account <= 0:
-            log.error("telegram's ID token does not say which account it is for: nobody can sign "
-                      "in there")
-            return denied("refused"), None
-        return complete(), Identifier("telegram", "user_id", str(account))
 
     async def _ask(self, method: str, path: str, **sent: Any) -> tuple[int, dict[str, Any]]:
         async with self._session.request(
                 method, f"{self.address}{path}", allow_redirects=False, **sent) as answer:
-            status, body = answer.status, await answer.read()
+            status, body = answer.status, b""
+            async for part in answer.content.iter_chunked(8192):
+                body += part
+                if len(body) > _LONGEST_ANSWER:
+                    raise _AwayError("its answer is too long")
         try:
             found = json.loads(body)
         except ValueError:
@@ -119,15 +125,32 @@ class TelegramSignIn:
             raise _AwayError(f"it shows no keys ({status})")
         return keys
 
-    def _read(self, token: str, keys: list[Any]) -> dict[str, Any]:
-        """What the token says once its signature, issuer, client and time are right."""
-        named = jwt.get_unverified_header(token).get("kid")
-        key = next((key for key in keys if isinstance(key, dict) and key.get("kid") == named
-                    and key.get("kty") == "RSA"), None)
-        if key is None:
-            raise ValueError("signed with no key of Telegram's")
-        said: dict[str, Any] = jwt.decode(
-            token, jwt.PyJWK(key, algorithm=_ALGORITHM), algorithms=[_ALGORITHM],
-            audience=self._client_id, issuer=ISSUER, leeway=_LEEWAY_SECONDS,
-            options={"require": list(_CLAIMS), "strict_aud": True})
-        return said
+    def _account_in(self, token: str, keys: list[Any], nonce: str) -> int:
+        """The account the token is for, once its signature and every claim are right."""
+        try:
+            named = jwt.get_unverified_header(token).get("kid")
+            key = next((key for key in keys if isinstance(key, dict) and key.get("kid") == named
+                        and key.get("kty") == "RSA"), None)
+            if key is None:
+                raise _UnfitError(f"signed with no {_ALGORITHM} key that telegram shows")
+            told: dict[str, Any] = jwt.decode(
+                token, jwt.PyJWK(key, algorithm=_ALGORITHM), algorithms=[_ALGORITHM],
+                audience=self._client_id, issuer=ISSUER, leeway=_LEEWAY_SECONDS,
+                options={"require": list(_CLAIMS), "strict_aud": True})
+        except jwt.MissingRequiredClaimError as exc:
+            # The signature is right by now, so all that is missing can be told at once.
+            told = jwt.decode(token, options={"verify_signature": False})
+            raise _UnfitError(", ".join(
+                name for name in (*_CLAIMS, "id") if not told.get(name))
+                + " missing") from exc
+        except (jwt.PyJWTError, ValueError, TypeError) as exc:
+            wrong = _WRONG.get(type(exc))
+            raise _UnfitError(f"{wrong} wrong" if wrong else type(exc).__name__) from exc
+        said, account = told["nonce"], told.get("id")
+        if not isinstance(said, str) or not hmac.compare_digest(said.encode(), nonce.encode()):
+            raise _UnfitError("nonce wrong")
+        if account is None:
+            raise _UnfitError("id missing")
+        if type(account) is not int or account <= 0:
+            raise _UnfitError("id wrong")
+        return account

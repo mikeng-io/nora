@@ -3,6 +3,7 @@ Ory stack. Telegram is a stand-in that signs real tokens. Generated placeholders
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import tomllib
 import uuid
@@ -21,6 +22,7 @@ from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.infra.ory import KratosClient
 from nora.infra.telegram_sign_in import TelegramSignIn
+from nora.people.adapters.kratos_sessions import KratosSessionOpener
 from tests.integration.door_beside_nora_world import (
     PORTAL_ORIGIN,
     Beside,
@@ -156,6 +158,24 @@ async def test_a_stranger_and_somebody_suspended_are_refused_in_the_same_words(
     assert await _sessions(door, person) == 0
 
 
+async def test_an_account_that_moves_while_the_session_opens_signs_nobody_in(
+    door: Door, telegram: TelegramOidc, ory: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before, after = await _admit(door, ory, ASH), await _admit(door, ory, STRANGER)
+    bindings: Any = door.process.parts.shared.managed.bindings
+    opens = KratosSessionOpener.open_session
+
+    async def opens_and_it_moves(self: Any, *, external_id: str) -> Any:
+        opened = await opens(self, external_id=external_id)
+        moved = await bindings.consolidate(survivor=after, former=before)
+        assert external_id == before and moved.status.value == "complete", moved
+        return opened
+
+    monkeypatch.setattr(KratosSessionOpener, "open_session", opens_and_it_moves)
+    assert await _sign_in(door, telegram, ASH) == REFUSED
+    assert (await _sessions(door, before), await _sessions(door, after)) == (0, 0)
+
+
 @pytest.mark.parametrize("wrong", [
     {"signs": "another key"}, {"signs": "none"}, {"signs": "HS256"},
     *({"changes": change} for change in (
@@ -215,6 +235,25 @@ async def test_while_telegram_or_its_keys_are_away_it_is_unavailable(
     assert await _sessions(door, person) == 0
     telegram.away = ""
     assert (await _sign_in(door, telegram, ASH))[0] == 200
+
+
+async def test_a_silent_telegram_takes_no_connection_of_orys(
+    world: Beside, telegram: TelegramOidc, ory: Any,
+) -> None:
+    async with world.door() as door:
+        orys: Any = door.process.parts.shared.ory
+        # So few that some that hang would take them all, and no idle one to use past the limit.
+        orys.connector._limit, orys.connector._force_close = 2, True
+        await _admit(door, ory, ASH)
+        _, _, token = await _sign_in(door, telegram, ASH)
+        telegram.away, telegram.asked = "silent", []
+        waiting = [asyncio.create_task(_sign_in(door, telegram, ASH)) for _ in range(4)]
+        async with asyncio.timeout(3):
+            while len(telegram.asked) < 2:  # noqa: ASYNC110 — what reached the stand-in is polled
+                await asyncio.sleep(0.01)
+            _, session = await door.process.parts.sessions.whoami(token)
+        assert session is not None and not any(task.done() for task in waiting)
+        assert await asyncio.gather(*waiting) == [UNAVAILABLE] * 4
 
 
 async def test_a_client_that_telegram_does_not_know_is_unavailable_and_said(

@@ -71,6 +71,9 @@ def tool_specs(deps):
 
 log = logging.getLogger("nora.app.composition")
 
+#: A sign-in asks Telegram twice, and one that finds none free waits within its own time limit.
+_TELEGRAM_CONNECTIONS = 8
+
 
 @dataclass(frozen=True)
 class UnitRoomsWiring:
@@ -445,10 +448,11 @@ async def provider_accounts(
 
 def provider_sign_in(
     services: ManagedServices, *, cfg: Any, session: OrySession, sessions: SessionAuthority,
-    opener: SessionOpener, admin_key: str | None,
+    opener: SessionOpener, admin_key: str | None, telegram: ClientSession | None = None,
 ) -> ProviderSignIn:
-    """Signing in at the platforms this configuration names, through its Kratos."""
-    from nora.infra.ory import KratosProviderClient, SignedSession
+    """Signing in at the platforms this configuration names, through its Kratos. Telegram is
+    asked over `telegram`, a session of its own, and nobody signs in there without one."""
+    from nora.infra.ory import KratosProviderClient
     from nora.infra.telegram_sign_in import TelegramSignIn
     from nora.people.app.account_sign_in import AccountSignIn
     from nora.people.app.authentication import AccountSessions
@@ -458,16 +462,11 @@ def provider_sign_in(
     ory, offered = cfg.identity.managed, offered_providers(cfg)
     accounts = AccountSessions(services.bindings, services.registry)
     asked: dict[str, AccountSignIn] = {}
-    if "telegram" not in offered and "telegram" in ory.sign_in_providers:
-        log.warning("nobody can sign in at telegram: %s or %s is unset",
-                    ory.telegram_client_id_env, ory.telegram_client_secret_env)
-    if "telegram" in offered:
+    if telegram is not None and "telegram" in offered:
         client_id, secret = _telegram_client(cfg)
         asked["telegram"] = AccountSignIn(
             provider=TelegramSignIn(
-                # Its own calls are Telegram's to judge, and carry no signature for Ory's gateway.
-                session.session if isinstance(session, SignedSession) else session,
-                client_id=client_id, client_secret=secret,
+                telegram, client_id=client_id, client_secret=secret,
                 redirect_url=cfg.api.public.portal_origin + CALLBACK_PATH,
                 timeout_seconds=ory.timeout_seconds),
             method="telegram_oidc", bindings=services.bindings, opener=opener,
@@ -482,6 +481,23 @@ def provider_sign_in(
             timeout_seconds=ory.timeout_seconds, api_key=admin_key),
         account_sessions=accounts,
         bindings=services.bindings, portal_origin=cfg.api.public.portal_origin)
+
+
+def telegram_session(cfg: Any) -> ClientSession | None:
+    """The few connections on which the door asks Telegram who signed in, so that a Telegram that
+    does not answer takes none of Ory's. None where nobody can sign in there; the caller closes it.
+    """
+    import aiohttp
+
+    ory = cfg.identity.managed
+    if "telegram" not in ory.sign_in_providers:
+        return None
+    if "telegram" not in offered_providers(cfg):
+        log.warning("nobody can sign in at telegram: %s or %s is unset",
+                    ory.telegram_client_id_env, ory.telegram_client_secret_env)
+        return None
+    return aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=_TELEGRAM_CONNECTIONS),
+                                 cookie_jar=aiohttp.DummyCookieJar())
 
 
 def _telegram_client(cfg: Any) -> tuple[str, str]:

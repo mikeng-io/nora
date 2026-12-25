@@ -451,6 +451,9 @@ def _parts(
         content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
         canary=cfg.doctrine.canary)
 
+    telegram = wires["people"].telegram_session(cfg)
+    if telegram is not None:
+        owned.append(telegram.close)
     names = RoomNames(policy, SqlRoomNames(engine))
     thread_graph = _graph_reads(cfg, memory, engine, access, lineage)
     return DoorParts(
@@ -485,7 +488,7 @@ def _parts(
             included=included_members(cfg, access), settings=cfg.media.recognition),
         providers=wires["people"].provider_sign_in(
             shared.managed, cfg=cfg, session=shared.ory, sessions=sessions, opener=opener,
-            admin_key=admin_key),
+            admin_key=admin_key, telegram=telegram),
         links=wires["people"].portal_links(
             shared.managed, sessions,
             code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),

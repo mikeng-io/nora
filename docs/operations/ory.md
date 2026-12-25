@@ -484,9 +484,22 @@ people see that bot's name and picture when they are asked.
 5. Add `"telegram"` to `[identity.managed] sign_in_providers` and restart the public door.
 
 The door asks `https://oauth.telegram.org` for `/token` and `/.well-known/jwks.json`, and nothing else
-of Telegram's. A client that Telegram does not know, a Telegram that does not answer and a token
-without the account's `id` are each logged without any of what they said. To switch it off, take
-`"telegram"` out again. A new secret ends the sign-ins under way, which begin again.
+of Telegram's. A client that Telegram does not know and a Telegram that does not answer are logged
+without any of what they said. A token that does not fit is logged with the name of the claim, such as
+`id missing` or `nonce wrong`, never with a value. A new secret ends the sign-ins under way, which
+begin again.
+
+The two credentials also switch on the older portal's own Telegram sign-in (`app`, where
+`[identity] backend` is `managed`), as Discord's are one pair for both:
+
+| to switch | do |
+|---|---|
+| this one off | take `"telegram"` out of `sign_in_providers`; the older portal's stays |
+| both off | take the two credentials out of `secret.toml` |
+| this one on alone | put them under other names, and name those in `[identity.managed] telegram_client_id_env` and `telegram_client_secret_env` |
+
+The older portal comes back to `/api/auth/callback/telegram` on its own address. Until that is under
+**Allowed URLs** too, its button leads nowhere.
 
 ## Keto
 
