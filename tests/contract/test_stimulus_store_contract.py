@@ -662,7 +662,10 @@ async def test_a_random_run_of_wakes_claims_every_stimulus_exactly_once(store, s
         await tick()
     for _ in range(60):                      # let everything become due and settle
         t += 3_000_000
-        await tick()
+        if not await tick():
+            break
+    else:
+        raise AssertionError("still waking after 60 quiet ticks")
     # A Rollup stimulus starts no wake (DEC-279): whatever is still pending now
     # is one riding along, and the next daily floor's wake takes it.
     left = await store.view(unit=UNIT, mode="live", now_ms=t, limit=1000)
@@ -729,13 +732,13 @@ async def test_tracked_wakes_that_fail_expire_or_carry_still_claim_every_stimulu
         assert sid is not None
         made.append(sid)
 
-    async def tick() -> None:
+    async def tick() -> bool:
         view = await store.view(unit=UNIT, mode="live", now_ms=t, limit=limit,
                                 stale_before_ms=t - 1)
         assert len(view.pending) <= limit                      # bounded, in both stores
         verdict = decide(view, policy, t)
         if verdict.reason is None:
-            return
+            return False
         assert verdict.claimed_ids <= {s.id for s in view.pending}
         wid = await store.record_wake(wake=NewWake(
             unit=UNIT, mode="live", reason=verdict.reason, from_stimulus_id=0,
@@ -751,11 +754,11 @@ async def test_tracked_wakes_that_fail_expire_or_carry_still_claim_every_stimulu
         assert wid is not None
         roll = rng.random()
         if roll < 0.10:
-            return                                              # expired: no outcome row
+            return True                                         # expired: no outcome row
         if roll < 0.40:
             await store.record_outcome(outcome=NewWakeOutcome(
                 wake_id=wid, unit=UNIT, outcome="failed", at_ms=t + 1), recorded_at_ms=t + 1)
-            return
+            return True
         carries = []
         for sid in sorted(verdict.claimed_ids):
             if rng.random() < 0.2:
@@ -769,6 +772,7 @@ async def test_tracked_wakes_that_fail_expire_or_carry_still_claim_every_stimulu
             wake_id=wid, unit=UNIT, outcome="closed", at_ms=t + 1), carries=carries,
             recorded_at_ms=t + 1)
         closed_claims.extend(sorted(verdict.claimed_ids))
+        return True
 
     for _ in range(40):
         for _ in range(rng.randint(0, 3)):
@@ -777,7 +781,10 @@ async def test_tracked_wakes_that_fail_expire_or_carry_still_claim_every_stimulu
         await tick()
     for _ in range(300):
         t += 3_000_000
-        await tick()
+        if not await tick():      # nothing is left that time alone could wake
+            break
+    else:
+        raise AssertionError("still waking after 300 quiet ticks")
     final = await store.view(unit=UNIT, mode="live", now_ms=t, limit=1000, stale_before_ms=t)
     lost = sorted(set(made) - set(closed_claims) - {s.id for s in final.pending})
     twice = sorted({x for x in closed_claims if closed_claims.count(x) > 1} - carried_ever)
