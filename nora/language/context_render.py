@@ -88,6 +88,8 @@ def render_rooms(
     language: str = "",
 ) -> ContextBlock:
     legend = "rm = room, k = kind, n = name, network = chat platform"
+    if language:
+        legend += ", language = the language of the people here, as a language tag"
     if activity:
         legend += ", activity = last message at"
     return ContextBlock(

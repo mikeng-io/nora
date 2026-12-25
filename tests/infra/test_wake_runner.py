@@ -435,6 +435,7 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
         assert {room.get("id") for room in prompt.findall(f"{block}/rm")} == rooms
     assert {room.get("id") for room in prompt.findall("rooms/rm")} == rooms
     assert prompt.find("rooms").get("language") == "yue-Hant-HK"
+    assert "language = " in prompt.find("rooms").get("legend")
     assert "reviewing the whole unit" in (prompt.findtext("presence") or "")
     assert [room.get("id") for room in prompt.findall("transcript/rm")] == sorted(rooms)
     assert all("room" not in line.attrib and "room_id" not in line.attrib for line in transcript)
