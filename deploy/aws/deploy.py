@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from getpass import getpass
@@ -26,6 +26,7 @@ ROOT = HERE.parents[1]
 FILES = ("config.toml", "identity.toml", "policy.toml", "secret.toml")
 #: On all that `up` makes, so that what stays when the stack is gone still says whose it is.
 STACK_TAG, MODE_TAG = "nora-stack", "nora-mode"
+NETWORK = "the network of her computer,"
 #: Stacks in these states hold nothing: AWS undid their first try, and they can only be deleted.
 FAILED_FIRST = ("ROLLBACK_COMPLETE", "ROLLBACK_FAILED", "CREATE_FAILED")
 KEPT_IMAGES = json.dumps({"rules": [{
@@ -126,7 +127,7 @@ class Installation:
         self.repository, self.secret = self.name.lower(), f"{self.name.lower()}-files"
         self.aws = {name: session.client(name) for name in (
             "sts", "cloudformation", "ecr", "ecs", "logs", "s3", "scheduler", "secretsmanager")}
-        self.buckets = session.resource("s3")
+        self.buckets, self.networks = session.resource("s3"), session.resource("ec2").vpcs
         self.stacks = self.aws["cloudformation"]
 
     # --- What is there.
@@ -183,7 +184,8 @@ class Installation:
         """What stays without the stack. A thing counts when it has the name AWS or `up` gives it,
         and no tag of another stack. Without a tag that says test it counts as live."""
         for what, name, tags, delete in (
-                *self.kept_buckets(), *self.kept_secret(), *self.kept_images(), *self.kept_logs()):
+                *self.kept_buckets(), *self.kept_secret(), *self.kept_images(), *self.kept_logs(),
+                *self.kept_networks()):
             if self.is_mine(tags):
                 yield Left(what, name, tags.get(MODE_TAG, "live"), delete)
 
@@ -256,6 +258,15 @@ class Installation:
                     yield "a log, in the group", name, tags, lambda name=name: (
                         logs.delete_log_group(logGroupName=name))
 
+    def kept_networks(self) -> Iterator[Found]:
+        """Her computer's, which holds nothing: `down` deletes it in live too."""
+        for network in self.networks.filter(
+                Filters=[{"Name": "tag:Name", "Values": [f"{self.name} computer"]}]):
+            tags = plain(network.tags)
+            if made_for(tags) == self.name:  # anybody may have given theirs this name
+                yield (NETWORK, network.id, tags | {MODE_TAG: "test"},
+                       lambda network=network: taken_down(network))
+
     # --- Up.
 
     def up(self) -> None:
@@ -309,6 +320,8 @@ class Installation:
         if stack and first:
             say("Stack: the first try failed, so it is deleted and made again.")
             self.delete(stack)
+        if first:  # an account may have few networks, and nothing uses these
+            self.delete_all(each for each in self.left() if each.what == NETWORK)
         self.deploy(template, first, tags, {
             "DatabaseAddress": self.address, "ImageUri": image, "NoraFiles": arn,
             "FilesVersion": version, "Mode": mode, "ComputerZone": zone})
@@ -554,6 +567,9 @@ class Installation:
         said = [line for name in logs if "-FunctionLog" in name for line in self.said(name, since)]
         return "\n".join([
             f"AWS could not finish. The first thing that failed:\n  {(failed or [status])[-1]}",
+            *(["An account has room for 5 networks (VPCs) in a Region unless AWS allows it more. "
+               "`make aws-status` names those of this stack that AWS still holds."]
+              if "number of VPCs" in str(failed) else []),
             *(["What Nora's functions said:"] if said else []), *(f"  {line}" for line in said),
             *(["More is in these log groups in CloudWatch:"] if logs else []),
             *(f"  {name}" for name in logs), "Then run the same command again."])
@@ -646,13 +662,9 @@ Left for you, once; deploy/aws/README.md says how:
         else:
             say("Stack: there is none.")
         self.delete_schedules()
-        kept = []
-        for each in self.left():
-            if each.mode == "test" or told:
-                say(f"Deleting {each.what} {each.name}.")
-                each.delete()
-            else:
-                kept.append(each)
+        left = list(self.left())
+        kept = [each for each in left if each.mode != "test" and not told]
+        self.delete_all(each for each in left if each not in kept)
         if kept:
             say("\nThese stay, and cost what they did:")
             for each in kept:
@@ -661,6 +673,19 @@ Left for you, once; deploy/aws/README.md says how:
                 f"DELETE_DATA={self.name}")
         say("\nYour PostgreSQL was not touched: what Nora remembers, the people and their rights "
             "are still in it.")
+
+    @staticmethod
+    def delete_all(those: Iterable[Left]) -> None:
+        """Deletes each, and names those that AWS does not let go yet."""
+        for each in those:
+            say(f"Deleting {each.what} {each.name}.")
+            try:
+                each.delete()
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] != "DependencyViolation":
+                    raise
+                say(f"AWS still holds {each.name}, for some hours after her computer was on. It is "
+                    "empty and costs nothing. `make aws-down` deletes it later.")
 
     def delete(self, stack: dict) -> None:
         self.stacks.delete_stack(StackName=stack["StackId"])
@@ -701,6 +726,15 @@ def emptied(bucket) -> None:
     """Deletes a bucket with all that is in it."""
     bucket.object_versions.delete()
     bucket.delete()
+
+
+def taken_down(network) -> None:
+    """Deletes a network with all that the template puts into it. Where AWS still has an address in
+    its subnet, that is refused first, and nothing is deleted."""
+    for part in (*network.subnets.all(), *(
+            group for group in network.security_groups.all() if group.group_name != "default")):
+        part.delete()
+    network.delete()
 
 
 def listed(tags: Mapping[str, str]) -> list[dict[str, str]]:

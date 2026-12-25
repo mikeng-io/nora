@@ -222,7 +222,7 @@ or when the first try failed.
 
 | you may add | |
 |---|---|
-| `MODE=test` | for a trial: the sign-in service runs on [Fargate Spot](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html), and `make aws-down` leaves nothing |
+| `MODE=test` | for a trial: the sign-in service runs on [Fargate Spot](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html), and `make aws-down` [leaves nothing of hers](#take-it-away) |
 | `STACK=NoraTest` | another name of at most 18 letters, digits and hyphens, for a second installation beside the first, with a PostgreSQL server of its own |
 | `NORA_IMAGE=…` `PORTAL_IMAGE=…` | ready images for ARM of Nora and of her web app, in place of building them here, which is slow |
 
@@ -485,7 +485,8 @@ make aws-down REGION=ap-southeast-1      # and STACK=… if you gave it a name
 It goes by the mode the stack was made in, whatever you type now.
 
 - **In `test`** it deletes the stack and all that AWS keeps without it: her files and their bucket, the images,
-  the secret with the four files, at once and for good, and the logs. `make aws-status` then finds nothing.
+  the secret with the four files, at once and for good, and the logs. `make aws-status` then finds
+  nothing, or only the network that is told of below.
   What a `live` stack of the same name has used stays, and is named.
 - **In `live`** it deletes the stack alone, and prints the name of each thing that stays and still costs what it
   did: her files, the secret with the key that opens them, the images, and the logs, which empty themselves
@@ -493,6 +494,10 @@ It goes by the mode the stack was made in, whatever you type now.
   `make aws-status` first: a registry or a secret that you made yourself under one of these names is on that list.
 - **In both** it deletes a bucket named `nora-template-` and 16 digits or letters from a to f after it, which `up`
   leaves only when it was cut off.
+- **In both** the network of [her computer](#her-computer) may stay for some hours, if she had one: AWS holds an
+  address in it for that long after the computer is gone. It is empty and costs nothing. `make aws-down` names it,
+  and deletes it when you type the same command again later. Until then it takes one of the 5 networks (VPCs)
+  that an account has in a Region, unless AWS allows it more; a stack takes one, and one more for her computer.
 
 The bucket's name starts with `nora-files`. A stack made again makes a new, empty bucket, and the web app has
 another address. Reminders that wait on AWS go with the stack in both modes: the work itself is in your database.

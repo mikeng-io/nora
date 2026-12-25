@@ -111,6 +111,57 @@ def test_her_computer_is_made_where_the_files_switch_it_on_and_goes_when_they_do
     assert all(re.fullmatch(asked, zone) for zone in ("", *deploy.COMPUTER_ZONES.values()))
 
 
+ON = f"{FILES['config.toml']}[computer]\nenabled = true\n"
+
+
+@pytest.mark.parametrize("mode", ["live", "test"])
+def test_her_computers_network_stays_until_aws_lets_go_of_it(desk, make, capsys, mode):
+    (desk.folder / "config.toml").write_text(ON)
+    make("up", MODE=mode)
+    [name] = desk.aws.networks
+    others = desk.aws.networks["vpc-0a"] = {
+        "tags": {"Name": "Nora computer"}, "subnets": [], "groups": ["sg-0a"], "held": False}
+    capsys.readouterr()
+    make("down")
+    said = capsys.readouterr().out
+    assert f"AWS still holds {name}," in said and "costs nothing" in said
+    assert desk.aws.stacks[-1]["StackStatus"] == "DELETE_COMPLETE"
+    assert desk.aws.networks[name]["subnets"] and bool(desk.aws.buckets) == (mode == "live")
+    make("status")
+    assert f"{name}: `make aws-down` deletes it" in capsys.readouterr().out
+    desk.aws.networks[name]["held"] = False
+    make("down")
+    assert "AWS still holds" not in capsys.readouterr().out
+    assert desk.aws.networks == {"vpc-0a": others}
+
+
+def test_a_new_stack_begins_beside_a_network_that_is_held_and_deletes_one_that_is_not(desk, make):
+    (desk.folder / "config.toml").write_text(ON)
+    desk.aws.fails = [("Schema", "no such database")]
+    with pytest.raises(SystemExit):
+        make("up")
+    [first] = desk.aws.networks
+    make("up")
+    assert desk.aws.stacks[-1]["StackStatus"] == "CREATE_COMPLETE"
+    [_, second] = desk.aws.networks
+    make("down")
+    desk.aws.networks[first]["held"] = False
+    make("up")
+    assert first not in desk.aws.networks and second in desk.aws.networks
+    # One that a stack uses is never touched, though AWS would let it go.
+    for each in desk.aws.networks.values():
+        each["held"] = False
+    desk.aws.changes.clear()
+    make("up")
+    assert desk.aws.changes == []
+
+
+def test_an_account_without_room_for_another_network_is_told_so(desk, make):
+    desk.aws.fails = [("Nowhere", "The maximum number of VPCs has been reached.")]
+    with pytest.raises(SystemExit, match="room for 5 networks"):
+        make("up")
+
+
 def test_the_template_passes_through_a_bucket_of_its_own_and_holds_no_secret(desk, make):
     make("up")
     make("up", DATABASE_ADDRESS=NEWER)

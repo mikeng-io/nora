@@ -15,6 +15,7 @@ from aws_cdk import (
     CfnCustomResource,
     CfnOutput,
     CfnParameter,
+    CfnTag,
     Duration,
     Fn,
     LegacyStackSynthesizer,
@@ -586,7 +587,10 @@ computer_zone = CfnParameter(
     description="The ID of a zone that has Code Interpreter, for her computer; empty for none.")
 wanted = CfnCondition(stack, "HasComputer", expression=Fn.condition_not(
     Fn.condition_equals(computer_zone, "")))
-nowhere = ec2.CfnVPC(stack, "Nowhere", cidr_block="10.1.0.0/24", enable_dns_support=False)
+nowhere = ec2.CfnVPC(
+    stack, "Nowhere", cidr_block="10.1.0.0/24", enable_dns_support=False,
+    # deploy.py finds it by this name.
+    tags=[CfnTag(key="Name", value=Fn.sub("${AWS::StackName} computer"))])
 walls = ec2.CfnSecurityGroup(
     stack, "Walls", group_description="Nothing in or out", vpc_id=nowhere.ref,
     # Without a rule AWS adds one that allows everything out.
@@ -606,6 +610,10 @@ use_computer = iam.ManagedPolicy(stack, "UseComputer", statements=[may(
     computer.attr_code_interpreter_arn)])
 for made in (nowhere, walls, room, computer, use_computer.node.default_child):
     made.cfn_options.condition = wanted
+# AWS holds a computer's address in its network for hours after the computer is gone, and a stack that
+# had to delete the network would fail on it. So it stays, empty, until deploy.py can delete it.
+for made in (nowhere, walls, room):
+    made.apply_removal_policy(RemovalPolicy.RETAIN)
 use_computer_if_any = iam.ManagedPolicy.from_managed_policy_arn(
     stack, "UseComputerIfAny", Fn.condition_if(
         wanted.logical_id, use_computer.managed_policy_arn, Aws.NO_VALUE).to_string())

@@ -469,6 +469,9 @@ def test_nothing_of_the_computer_is_made_until_a_zone_is_given_for_it(template):
     assert {re.sub("[0-9A-F]{8}$", "", name) for name in made} == {
         "Nowhere", "Walls", "Room", "Computer", "UseComputer"}
     assert {template["Resources"][name]["Condition"] for name in made} == {"HasComputer"}
+    # AWS holds an address in the network for hours, and a stack that had to delete it would fail.
+    assert {name for name in made if template["Resources"][name].get("DeletionPolicy") == "Retain"
+            } == {"Nowhere", "Walls", "Room"}
     room = template["Resources"]["Room"]["Properties"]
     assert room["AvailabilityZoneId"] == {"Ref": "ComputerZone"} and "AvailabilityZone" not in room
     # What is always there names them only where they are there.
