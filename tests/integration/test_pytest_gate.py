@@ -475,6 +475,9 @@ def test_the_longest_files_start_first_and_share_the_workers(tmp_path, monkeypat
     monkeypatch.delenv(ci_shards.LONGEST_ENV, raising=False)
     if listed:
         monkeypatch.setenv(ci_shards.LONGEST_ENV, "test_slow.py\ntest_gone.py")
+        with (root / "conftest.py").open("a") as conftest:
+            conftest.write("from scripts import pytest_order\n"
+                           "pytest_order.SPREAD = frozenset({'test_slow.py', 'test_gone.py'})\n")
     report = root / "result.xml"
     result = _pytest(root, "-n", "2", "--dist", "loadfile", "-o", "junit_family=xunit1",
                      f"--junitxml={report}", "test_many.py", "test_some.py", "test_slow.py")
@@ -489,6 +492,12 @@ def test_the_longest_files_start_first_and_share_the_workers(tmp_path, monkeypat
     slow = {node for node, _ in first if node.startswith("test_slow.py")}
     assert len({worker for _, worker in first}) == 2
     assert slow == ({"test_slow.py::test_it[0]", "test_slow.py::test_it[1]"} if listed else set())
+
+
+def test_every_file_shared_among_workers_exists():
+    from scripts.pytest_order import SPREAD
+
+    assert all((ROOT / file).is_file() for file in SPREAD)
 
 
 def test_gate_report_records_setup_skip_and_slow_setup_failure(tmp_path, monkeypatch, capfd):

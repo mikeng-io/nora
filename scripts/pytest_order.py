@@ -10,8 +10,19 @@ from xdist.scheduler import LoadFileScheduling
 
 from scripts.ci_shards import LONGEST_ENV
 
-#: These share their tests among the workers, because one alone can outlast the rest of a shard.
-SPREAD = 8
+#: Files of several minutes, each of which would hold one worker longer than a shard needs.
+#: Their tests run in any worker, so they may use nothing of a fixed name or address that two
+#: workers would share, such as a Docker network or a compose project.
+SPREAD = frozenset({
+    "tests/infra/test_graph_query_cost.py",
+    "tests/integration/subject/test_eval_journey_commitment_due.py",
+    "tests/integration/subject/test_eval_journey_runner.py",
+    "tests/integration/subject/test_eval_runner.py",
+    "tests/test_affected_tests.py",
+    "tests/unit/test_release_deployment.py",
+})
+#: A worker is given something small to wait behind one of this many longest files.
+LONG = 8
 
 
 class LongestFirst(LoadFileScheduling):
@@ -33,8 +44,8 @@ class LongestFirst(LoadFileScheduling):
             files: dict[str, list[str]] = {}
             for nodeid in next(iter(self.registered_collections.values())):
                 files.setdefault(super()._split_scope(nodeid), []).append(nodeid)
-            for file in list(self.ranks)[:SPREAD]:
-                nodes = files.get(file, [])
+            for file in SPREAD & files.keys():
+                nodes = files[file]
                 parts = min(self.numnodes, len(nodes))
                 for index, nodeid in enumerate(nodes):
                     self.parts[nodeid] = f"{file}#{index * parts // len(nodes)}"
@@ -44,7 +55,7 @@ class LongestFirst(LoadFileScheduling):
         # A worker is topped up while its last tests still run. Behind a long one the new unit
         # waits, so it gets the smallest left there and the longest left anywhere else.
         waiting = any(
-            self._rank(scope) < SPREAD and not all(tests.values())
+            self._rank(scope) < LONG and not all(tests.values())
             for scope, tests in self.assigned_work.get(node, {}).items()
         )
         scope = next(reversed(self.workqueue)) if waiting else min(self.workqueue, key=self._rank)

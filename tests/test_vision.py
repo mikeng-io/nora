@@ -633,17 +633,18 @@ async def test_each_modalitys_prompt_reaches_the_gateway(mimo):
     `describe` returns without calling the gateway and `requests[-1]` is still
     the PRIOR leg's request. Checked this way, that reads as a video
     preprocessing failure, not as a wrong prompt."""
-    result = await _client(mimo).describe(data=RED_PNG, media_type="image/png")
+    client = _client(mimo, timeout_seconds=60.0)  # The clock is not the subject here.
+    result = await client.describe(data=RED_PNG, media_type="image/png")
     assert result.available, result.reason
     assert len(mimo.requests) == 1
     assert mimo.requests[-1]["messages"][-1]["content"][0]["text"] == DESCRIBE_PROMPTS["image"]
 
-    result = await _client(mimo).describe(data=RED_PNG, media_type="audio/mpeg")
+    result = await client.describe(data=RED_PNG, media_type="audio/mpeg")
     assert result.available, result.reason
     assert len(mimo.requests) == 2
     assert mimo.requests[-1]["messages"][-1]["content"][0]["text"] == DESCRIBE_PROMPTS["audio"]
 
-    result = await _client(mimo).describe(data=RED_PNG, media_type="video/mp4")
+    result = await client.describe(data=RED_PNG, media_type="video/mp4")
     assert result.available, result.reason
     assert len(mimo.requests) == 3
     assert mimo.requests[-1]["messages"][-1]["content"][0]["text"] == DESCRIBE_PROMPTS["video"]

@@ -18,9 +18,9 @@ workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required
 | **CI** dispatch, `default` | manual, at any branch or ref | every backend test, plus browser and Ory journeys with longer timeouts | — |
 | **CI** dispatch, `named` | manual, with up to 50 failed test IDs | only the named failures, validated against hosted failures, optionally repeated | — |
 
-A shard starts its longest files first, by recorded time, and shares the tests of its eight
-longest among its workers (`scripts/pytest_order.py`). A test must therefore pass without the
-others of its file.
+A shard starts its longest files first, by recorded time. The few files listed in
+`scripts/pytest_order.py` also share their tests among its workers, so a test there must pass
+without the others of its file and use no fixed Docker name or address.
 
 The fast backend baseline runs unit and domain tests recorded under 0.1
 seconds of total JUnit time, setup included, on the newest qualifying master Complete run that
