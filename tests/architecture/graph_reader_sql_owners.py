@@ -39,6 +39,9 @@ ENGINE_SQL_OWNERS = (
     # When somebody last wrote on each platform, for whoever looks after the installation: the time
     # alone, and only of messages that reads may see.
     | {("nora.infra.sql.setup_reads", "SqlSetupReads.last_messages")}
+    # Which language a unit or a direct room writes in: its name alone leaves the read, never a
+    # message, and only messages that reads may see are counted.
+    | {("nora.infra.sql.written_language", "SqlWrittenLanguage.__call__")}
     # Whom the selected items show, opened again through the same audience.
     | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
        ("nora.memory.adapters.sighting_limits", "sighting_revoked"),
