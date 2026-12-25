@@ -8,12 +8,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import hmac
 import json
 import logging
 import time
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
-from os.path import realpath
 from pathlib import Path
 from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
@@ -23,43 +23,43 @@ from aiohttp import typedefs, web
 
 from nora.domain.models import ConversationTarget
 from nora.domain.observations import Operation
+from nora.domain.operation_records import OperationRecords
 from nora.domain.ports import (
     Mention,
     MusicToolOutcome,
-    OutboundAttachment,
     OutboundQuote,
 )
 from nora.infra.voice.http_controller import VoiceControllerError
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import instrument_aiohttp_app
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import UnknownAccessDrops, unread_list
+from nora.platform.bridge.custody import Custody, attached_file
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
     event_id,
 )
 from nora.platform.bridge.journal import Journal
+from nora.platform.bridge.operations import platform_effect
 from nora.platform.bridge.rehydrate import message_to_dict, observation_to_dict
 from nora.platform.bridge.service import (
     ActionReply,
     JournalPublisher,
-    _reply_from_row,
-    action_http_status,
-    action_response,
     commit_transition,
-    hand_over_health,
     resolve_clockless_transition,
 )
-from nora.platform.bridge.wire import attachment_key_ok
+from nora.platform.bridge.serving import bridge_part, health_parts
+from nora.web.v1 import HealthPart
+from nora.web.v1.services import Services
 
 from . import music_messages as m
 from .adapter import DiscordAdapter
-from .channels import ClientChannelDirectory, Placement, event_channel, placement_of
+from .bridge_reads import DiscordReads
+from .channels import ClientChannelDirectory, Placement, event_channel
 from .command_acts import DiscordCommandActs
 from .discord_presence import DiscordPresence
-from .listener import DiscordListener
+from .listener import DiscordListener, token_refused
 from .media import DEFAULT_ATTACHMENT_HOSTS
 from .music_commands import register as register_music_commands
 from .music_commands import resume_persisted_sessions
@@ -91,13 +91,18 @@ from .parser import (
 )
 from .poll_action import create_poll
 from .react import DiscordReactor
-from .roster import held_member_rows, held_roster, live_client
+from .roster import held_member_rows, live_client
 from .self_id import render_handle
 from .send import DEFAULT_API_BASE, DiscordSender
 from .voice_presence import DiscordVoicePresence
 
 log = logging.getLogger("discord-bridge")
 PLATFORM = "discord"
+OFFERS = frozenset({"send", "react", "edit", "show_typing", "poll"})
+#: Its own addresses, which the shared token opens and no contract holds.
+_BESIDE = ("/v1/music/", "/v1/voice/")
+#: The same as `OFFERS`, as the ledger's rows call them.
+ACTIONS = OFFERS - {"show_typing"} | {"typing"}
 
 # A spoken reply is a handful of seconds of PCM — the app's `_send_voice`
 # passes whatever the TTS returned, so this bound is a wire sanity check, not
@@ -258,14 +263,6 @@ class _VoiceEventSink(Protocol):
     async def consume(self, body: object) -> tuple[int, dict[str, Any]]: ...
 
 
-class ActionService(Protocol):
-    """Check authority and reserve in one transaction before executing effects."""
-
-    async def run(self, action: Mapping[str, Any]) -> ActionReply: ...
-
-    async def get(self, action_id: str) -> dict[str, Any] | None: ...
-
-
 class CaptureSink(Protocol):
     """Freeze receipt intent and append to the journal before waking publication."""
 
@@ -299,7 +296,8 @@ class DiscordBridge:
     def __init__(
         self,
         *,
-        api_token: str,
+        services: Services,
+        voice_token: str,
         account_key: str,
         client: Any = None,
         client_factory: Callable[[], Any] | None = None,
@@ -315,7 +313,7 @@ class DiscordBridge:
         resolve_music_channel: ResolveMusicChannel | None = None,
         voice_event_sink: _VoiceEventSink | None = None,
         max_speech_bytes: int = MAX_SPEECH_BYTES,
-        actions: ActionService | None = None,
+        records: OperationRecords | None = None,
         capture: CaptureSink | None = None,
         publisher: JournalPublisher | None = None,
         journal: Journal | None = None,
@@ -324,7 +322,8 @@ class DiscordBridge:
     ) -> None:
         if client is None and client_factory is None:
             raise ValueError("a client or a client_factory is required")
-        self._api_token = api_token
+        self._services = services
+        self._voice_token = voice_token
         self._metrics = metrics
         self._command_acts = command_acts or DiscordCommandActs()
         self._account_key = account_key
@@ -334,6 +333,8 @@ class DiscordBridge:
         self._correlation_key = correlation_key
         self._key_version = key_version
         self._custody_dir = custody_dir
+        self.custody = Custody(custody_dir, source=f"{PLATFORM}-bridge",
+                               max_bytes=MAX_ATTACHMENT_BYTES)
         self._projection = projection
         self._unknown_access = UnknownAccessDrops(PLATFORM, metrics)
         self._manager = manager
@@ -346,8 +347,7 @@ class DiscordBridge:
             else self._projection_music_channel)
         self._voice_event_sink = voice_event_sink
         self._max_speech_bytes = max_speech_bytes
-        # Fail closed without injected services instead of bypassing durable actions or capture.
-        self._actions = actions
+        self._records = records
         self._capture_sink = capture
         self._publisher = publisher
         # Without the journal, clockless reactions lack durable identity and must be retained as
@@ -366,7 +366,9 @@ class DiscordBridge:
         self._reactor = DiscordReactor(bot_token, base_url=api_base)
 
         self.self_id = ""
+        self._told: Any = None  # the client that is, or was, on the gateway under that id
         self.connected_at_ms = 0
+        self._token_refused = False
         self._listener: DiscordListener | None = None
         # Serialize across channels and custody awaits so callbacks cannot observe the same
         # transition state concurrently.
@@ -381,6 +383,9 @@ class DiscordBridge:
         shim = cast(DiscordAdapter, self._holder)
         self._voice_presence = DiscordVoicePresence(adapter=shim)
         self._presence = DiscordPresence(adapter=shim)
+        self.reads = DiscordReads(
+            client=self.current_client, account=self._own_account, member_rows=self._member_rows,
+            channels=self._channels, presence=self._presence, voice=self._voice_presence)
         self._tool: DiscordMusicToolBridge | None = (
             DiscordMusicToolBridge(
                 adapter=shim, manager=manager, hub=hub,
@@ -393,7 +398,7 @@ class DiscordBridge:
         )
 
     def attach(
-        self, *, actions: ActionService | None = None,
+        self, *, records: OperationRecords | None = None,
         capture: CaptureSink | None = None,
         publisher: JournalPublisher | None = None,
         journal: Journal | None = None,
@@ -401,8 +406,8 @@ class DiscordBridge:
         """Post-construction collaborator wiring — the action service's
         executor needs the BUILT bridge (its `current_client` getter,
         custody dir), so `entry.py` constructs first and attaches second."""
-        if actions is not None:
-            self._actions = actions
+        if records is not None:
+            self._records = records
         if capture is not None:
             self._capture_sink = capture
         if publisher is not None:
@@ -500,22 +505,13 @@ class DiscordBridge:
         if self._publisher is not None and (
                 self._publisher_task is None
                 or self._publisher_task.done()):
-            self._publisher_task = asyncio.ensure_future(
-                self._publisher.run())
+            self._publisher_task = asyncio.ensure_future(self._publisher.run())
             self._publisher_task.add_done_callback(self._publisher_died)
         client = self._client
-        if client is None:
+        if client is None or client.is_closed():  # discord.py's clients are single-use
             if self._client_factory is None:
-                raise RuntimeError("no client and no client_factory")
-            client = self._client_factory()
-            self._client = client
-        if client.is_closed():
-            # discord.py clients are single-use; a fresh attempt needs a
-            # fresh one (DiscordAdapter.listen's own reasoning).
-            if self._client_factory is None:
-                raise RuntimeError("client is closed and cannot be restarted")
-            client = self._client_factory()
-            self._client = client
+                raise RuntimeError("no client to start, and no client_factory")
+            client = self._client = self._client_factory()
         # Capture dispatch sequence before parsed callbacks discard it.
         async def on_socket_raw_receive(payload: Any) -> None:
             await self._record_wire_frame(payload)
@@ -524,17 +520,21 @@ class DiscordBridge:
         self._listener = DiscordListener(
             client, token or self._bot_token,
             on_ready_extra=self.on_gateway_ready)
-        await self._listener.listen(
-            self._capture_message, self._capture_edit, self._capture_touch,
-            self._capture_observation)
+        try:
+            await self._listener.listen(
+                self._capture_message, self._capture_edit, self._capture_touch,
+                self._capture_observation)
+        except Exception as exc:
+            self._token_refused = token_refused(exc)
+            raise
 
     async def on_gateway_ready(self) -> None:
         """Attach gateway-dependent services on ready so reconnects restore the graph."""
         client = self._client
         user = getattr(client, "user", None) if client is not None else None
         if user is not None:
-            self.self_id = str(user.id)
-        self.connected_at_ms = int(time.time() * 1000)
+            self.self_id, self._told = str(user.id), client
+        self.connected_at_ms, self._token_refused = int(time.time() * 1000), False
         self._frames.clear()
         log.info("discord gateway connected as %s", self.self_id)
         if self._manager is not None and client is not None:
@@ -1241,32 +1241,25 @@ class DiscordBridge:
     # ---- HTTP surface --------------------------------------------------------
 
     def routes(self) -> web.Application:
-        # A closure, not a bound method — `web.middleware` tags the function
-        # object (`__middleware_version__`), which a bound method can't hold.
-        @web.middleware
-        async def _auth(
-            request: web.Request, handler: typedefs.Handler,
-        ) -> web.StreamResponse:
-            if request.headers.get("Authorization") != f"Bearer {self._api_token}":
-                return web.json_response({"error": "unauthorized"}, status=401)
-            return await handler(request)
+        """Its part of Nora's API, and beside it the player and the voice at addresses of their
+        own, which know Nora and the audio controllers by the shared token."""
+        if self._records is None:
+            raise RuntimeError("no record of operations: an act could be done twice")
+        app = bridge_part(
+            PLATFORM, services=self._services, reads=self.reads, records=self._records,
+            effect=platform_effect(DiscordRestActionService(self).run), offers=OFFERS,
+            files=self.custody.files(), health=self.health, metrics=self._metrics,
+            beside=self._shares_token)
 
-        app = web.Application(middlewares=[_auth])
-        instrument_aiohttp_app(app, polled=True)
-        app.router.add_get("/metrics", self.get_metrics)
-        app.router.add_post("/v1/actions", self.post_action)
-        app.router.add_get("/v1/actions/{aid}", self.get_action)
-        app.router.add_get("/v1/self", self.get_self)
-        app.router.add_get("/v1/health", self.get_health)
-        app.router.add_get("/health", self.get_health)
-        app.router.add_get("/ready", self.get_ready)
-        app.router.add_get("/v1/groups", self.get_groups)
-        app.router.add_get("/v1/channels/{channel_id}", self.get_channel)
-        app.router.add_get("/v1/presence/{guild_id}/{user_id}", self.get_presence)
-        app.router.add_put("/v1/attachments/{key}", self.put_attachment)
-        app.router.add_get("/v1/attachments/{key}", self.get_attachment)
-        # The shared read surface (common bridge client contract).
-        app.router.add_post("/v1/reads", self.post_reads)
+        @web.middleware
+        async def _beside(request: web.Request, handler: typedefs.Handler) -> web.StreamResponse:
+            if not request.path.startswith(_BESIDE):
+                return await handler(request)
+            if not self._shares_token(request):
+                return web.json_response({"error": "unauthorized"}, status=401)
+            return await request.match_info.handler(request)
+
+        app.middlewares.insert(1, _beside)  # within the request's span
         # Deterministic control: the app's forwarded music tool calls. They and the slash
         # commands go through one `MusicPlayerManager` and so share its per-guild locks.
         app.router.add_post("/v1/music/{op}", self.post_music_op)
@@ -1276,24 +1269,14 @@ class DiscordBridge:
         app.router.add_post("/v1/voice/{guild_id}/leave", self.post_voice_leave)
         app.router.add_post("/v1/voice/{guild_id}/speech", self.post_voice_speech)
         app.router.add_get("/v1/voice/{guild_id}", self.get_voice_state)
-        # Controller → nora lifecycle events (was /app/v1/voice/event).
+        # Controller → nora lifecycle events.
         app.router.add_post("/v1/voice/event", self.post_voice_event)
         return app
 
-    async def get_metrics(self, request: web.Request) -> web.Response:
-        if self._metrics is None:
-            return web.Response(status=503, text="metrics unavailable")
-        return web.Response(text=self._metrics.render(),
-                            headers={"Content-Type": "text/plain; version=0.0.4"})
-
-    def _guild(self, guild_id: str) -> Any:
-        client = self.current_client()
-        if client is None:
-            return None
-        try:
-            return client.get_guild(int(guild_id))
-        except (TypeError, ValueError):
-            return None
+    def _shares_token(self, request: web.Request) -> bool:
+        told = request.headers.get("Authorization", "").encode(errors="surrogateescape")
+        return (request.path.startswith(_BESIDE) and bool(self._voice_token)
+                and hmac.compare_digest(told, f"Bearer {self._voice_token}".encode()))
 
     def _channel(self, channel_id: Any) -> Any:
         client = self.current_client()
@@ -1304,182 +1287,25 @@ class DiscordBridge:
         except (TypeError, ValueError):
             return None
 
-    # ---- durable actions (core worker's contract — unchanged semantics) ------
-
-    async def post_action(self, req: web.Request) -> web.Response:
-        """Return unavailable without the action service so no effect bypasses reservation."""
-        try:
-            body = await req.json()
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return web.json_response({"error": "body must be JSON"}, status=400)
-        aid = str(body.get("action_id") or "")
-        if self._actions is None:
-            reply = ActionReply(
-                "unavailable", kind="unavailable",
-                message="no action service")
-        else:
-            reply = await self._actions.run(body)
-        return web.json_response(
-            action_response(aid, reply), status=action_http_status(reply))
-
-    async def get_action(self, req: web.Request) -> web.Response:
-        """Persisted, scoped result — Signal parity: 404 only for a
-        definitely-absent (or foreign-platform/account) id; `started` is
-        a 200 with the row's truth; a dead ledger is a 503, not a 404."""
-        aid = req.match_info["aid"]
-        if self._actions is None:
-            return web.json_response({"error": "store unavailable"}, status=503)
-        try:
-            row = await self._actions.get(aid)
-        except Exception:  # noqa: BLE001 — ledger unreachable is a 503, not a 404
-            return web.json_response({"error": "store unavailable"}, status=503)
-        if row is None:
-            return web.json_response({"error": "unknown action"}, status=404)
-        return web.json_response(action_response(aid, _reply_from_row(row)))
-
     # ---- identity / health ----------------------------------------------------
 
-    async def get_self(self, req: web.Request) -> web.Response:
-        if not self.self_id:
-            return web.json_response({"error": "identity_unavailable"}, status=503)
-        user = getattr(self._client, "user", None) if self._client else None
-        return web.json_response({
-            "platform": PLATFORM, "primary": self.self_id,
-            "aliases": [self.self_id] if self.self_id else [],
-            "handle": render_handle(
-                getattr(user, "name", None),
-                getattr(user, "discriminator", None))})
+    def _own_account(self) -> tuple[str, str | None] | None:
+        """Nora's id and handle, None until the client that lives now, no earlier one, is told."""
+        if self._told is None or self._told is not self.current_client():
+            return None
+        user = self._told.user
+        return self.self_id, render_handle(user.name, getattr(user, "discriminator", None))
 
-    async def get_health(self, req: web.Request) -> web.Response:
+    async def health(self) -> tuple[HealthPart, ...]:
         client = self.current_client()
         ready = client is not None and client.is_ready()
-        return web.json_response(hand_over_health({
-            "ok": ready, "connected_at_ms": self.connected_at_ms,
-            "detail": None if ready else "gateway_down"}, self._publisher))
-
-    async def get_ready(self, req: web.Request) -> web.Response:
-        """Readiness — the gateway is up AND the HTTP surface is serving.
-        `/v1/health` is the same read for the app-side client."""
-        return await self.get_health(req)
-
-    # ---- reads (compat routes first, then the common /v1/reads op surface) ---
-
-    async def get_groups(self, req: web.Request) -> web.Response:
-        out = []
-        client = self.current_client()
-        for guild in (client.guilds if client else ()):
-            for ch in guild.text_channels:
-                out.append({"id": str(ch.id), "guild_id": str(guild.id),
-                            "name": ch.name,
-                            "members": [str(m.id) for m in ch.members]})
-        return web.json_response(out)
-
-    async def get_channel(self, req: web.Request) -> web.Response:
-        found = self._read_channel(req.match_info["channel_id"])
-        if found is None:
-            return web.json_response({"error": "unknown channel"}, status=404)
-        return web.json_response(found)
-
-    async def get_presence(self, req: web.Request) -> web.Response:
-        guild = self._guild(req.match_info["guild_id"])
-        member = guild.get_member(int(req.match_info["user_id"])) if guild else None
-        if member is None:
-            return web.json_response({"error": "unknown"}, status=404)
-        return web.json_response({
-            "user_id": str(member.id), "status": str(member.status),
-            "activities": [getattr(a, "name", "") for a in member.activities]})
-
-    async def post_reads(self, req: web.Request) -> web.Response:
-        """Return availability separately from the read value so failure cannot imply emptiness."""
-        try:
-            body = await req.json()
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return web.json_response({"error": "body must be JSON"}, status=400)
-        op = body.get("op")
-        params = body.get("params") or {}
-
-        def reply(available: bool, value: Any,
-                  reason: str | None = None) -> web.Response:
-            out: dict[str, Any] = {
-                "available": available, "value": value,
-                "observed_ms": int(time.time() * 1000)}
-            if reason is not None:
-                out["reason"] = reason
-            return web.json_response(out)
-
-        try:
-            if op == "roster":
-                roster = held_roster(
-                    self.current_client(), self._listener,
-                    str(params.get("conversation_id") or ""))
-                value: Any = None if not roster.available else {
-                    "members": [sorted(ids) for ids in roster.members],
-                    "member_names": dict(roster.member_names),
-                    "room_name": roster.room_name, "server_name": roster.server_name,
-                }
-                return reply(
-                    roster.available, value,
-                    None if roster.available else "cache_unavailable")
-            if op == "members":
-                # RAW member rows — `roster` unprojected — `bot`/`system` kept.
-                rows = self._member_rows(str(params.get("guild_id") or ""))
-                return reply(rows is not None,
-                             None if rows is None else {"members": rows},
-                             None if rows is not None else "cache_unavailable")
-            if op == "channels":
-                guild_id = str(params.get("guild_id") or "")
-                channels = self._channels.guild_channels(guild_id=guild_id)
-                if channels is None:
-                    return reply(False, None, "cache_unavailable")
-                return reply(True, {"channels": channels,
-                    "threads": self._channels.guild_threads(guild_id=guild_id),
-                    "categories": self._channels.guild_categories(guild_id=guild_id)})
-            if op == "channel":
-                # `available` is "the cache could be read"; `value` None is a
-                # real "not found". A dead client is not a missing channel.
-                if self.current_client() is None:
-                    return reply(False, None, "cache_unavailable")
-                return reply(
-                    True, self._read_channel(str(params.get("channel_id") or "")))
-            if op == "member_presence":
-                states = await self._presence.presence(member_ids=frozenset(
-                    str(m) for m in params.get("member_ids") or ()))
-                value = None if states is None else {
-                    mid: dataclasses.asdict(s) for mid, s in states.items()}
-                return reply(
-                    states is not None, value,
-                    None if states is not None else "cache_unavailable")
-            if op == "voice_presence":
-                members = await self._voice_presence.in_voice(member_ids=frozenset(
-                    str(m) for m in params.get("member_ids") or ()))
-                value = None if members is None else {
-                    mid: {"channel_id": ref.channel_id,
-                          "channel_name": ref.channel_name}
-                    for mid, ref in members.items()}
-                return reply(
-                    members is not None, value,
-                    None if members is not None else "cache_unavailable")
-        except Exception as exc:  # noqa: BLE001 — read boundary; logged by type
-            log.error("read op %s failed: %s", op, type(exc).__name__)
-            return reply(False, None, "read_failed")
-        return web.json_response({"error": "unknown op"}, status=400)
+        return health_parts(
+            session=None if ready else "gateway_down",
+            sign_in="token_refused" if self._token_refused else None,
+            hand_over=self._publisher.report() if self._publisher is not None else None)
 
     def _member_rows(self, guild_id: str) -> list[dict] | None:
         return held_member_rows(self.current_client(), self._listener, guild_id)
-
-    def _read_channel(self, channel_id: str) -> dict[str, Any] | None:
-        ch = self._channel(channel_id)
-        if ch is None or getattr(placement_of(ch), "refused", None) is not None:
-            return None   # a private thread is never read, not even its name
-        return {
-            "id": str(ch.id), "name": getattr(ch, "name", ""),
-            "guild_id": str((getattr(ch, "guild", None) and ch.guild.id) or ""),
-            "parent_id": (
-                str(ch.parent_id) if getattr(ch, "parent_id", None)
-                is not None else None),
-            "type": getattr(getattr(ch, "type", None), "name",
-                            str(getattr(ch, "type", ""))),
-        }
 
     # ---- forwarded deterministic music control -------------------------------
 
@@ -1604,43 +1430,6 @@ class DiscordBridge:
         status, payload = await self._voice_event_sink.consume(body)
         return web.json_response(payload, status=status)
 
-    # ---- attachment custody -----------------------------------------------------
-
-    def _custody_path(self, key: str) -> Path | None:
-        if self._custody_dir is None or not attachment_key_ok(key):
-            return None
-        root = realpath(self._custody_dir) + "/"
-        filename = realpath(root + key)
-        if not filename.startswith(root):
-            return None
-        return Path(filename)
-
-    async def put_attachment(self, req: web.Request) -> web.Response:
-        if self._custody_dir is None:
-            return web.json_response({"error": "custody disabled"}, status=404)
-        key = req.match_info["key"]
-        path = self._custody_path(key)
-        if path is None:
-            return web.json_response({"error": "bad key"}, status=400)
-        data = await req.clone(client_max_size=MAX_ATTACHMENT_BYTES + 1).read()
-        if len(data) > MAX_ATTACHMENT_BYTES:
-            return web.json_response({"error": "too large"}, status=413)
-        if path.is_file() and path.read_bytes() != data:
-            return web.json_response({"error": "key conflict"}, status=409)
-        path.write_bytes(data)
-        return web.json_response({"ok": True, "key": key})
-
-    async def get_attachment(self, req: web.Request) -> web.Response:
-        if self._custody_dir is None:
-            return web.json_response({"error": "custody disabled"}, status=404)
-        key = req.match_info["key"]
-        p = self._custody_path(key)
-        if p is None:
-            return web.json_response({"error": "bad key"}, status=400)
-        if not p.is_file():
-            return web.json_response({"error": "unknown"}, status=404)
-        return web.Response(body=p.read_bytes())
-
 
 class DiscordRestActionService:
     """Execute reserved outbound actions with the platform's REST sender and reactor."""
@@ -1659,6 +1448,10 @@ class DiscordRestActionService:
             return ActionReply("rejected", kind="thread_refused", message="thread not admitted")
         try:
             if op == "send":
+                asked = r.get("attachments") or ()
+                files = self._bridge.custody.files_of(asked)
+                if isinstance(files, str):  # never the words without the picture they promise
+                    return ActionReply("rejected", kind=files, message="nothing was sent")
                 result = await bridge._sender.send(
                     target, str(r.get("text") or ""),
                     mentions=tuple(
@@ -1668,11 +1461,7 @@ class DiscordRestActionService:
                             recipient=str(m.get("recipient") or ""),
                             handle=m.get("handle"))
                         for m in r.get("mentions") or ()),
-                    attachments=tuple(
-                        a for a in (
-                            self._attachment(att)
-                            for att in r.get("attachments") or ())
-                        if a is not None),
+                    attachments=tuple(map(attached_file, asked, files)),
                     quote=self._quote(r.get("quote")),
                     request_id=aid,
                 )
@@ -1684,6 +1473,8 @@ class DiscordRestActionService:
                                        or ((result.platform_message_id,)
                                            if result.platform_message_id
                                            else ())))
+                if result.uncertain:
+                    return ActionReply("uncertain", kind="transport", message="send")
                 return ActionReply(
                     "rejected",
                     kind="rate_limited" if result.retryable else "send_failed",
@@ -1745,16 +1536,3 @@ class DiscordRestActionService:
             ts=int(q.get("ts") or 0), author_id=str(q.get("author_id") or ""),
             platform_message_id=str(q["platform_message_id"]))
 
-    def _attachment(self, att: Any) -> OutboundAttachment | None:
-        """Read custody bytes so a stale reference cannot stand in for an attachment."""
-        custody_dir = self._bridge._custody_dir
-        if custody_dir is None or not isinstance(att, Mapping):
-            return None
-        key = str(att.get("key") or "")
-        path = custody_dir / key
-        if not key or not path.is_file():
-            return None
-        return OutboundAttachment(
-            content=path.read_bytes(),
-            media_type=str(att.get("media_type") or "application/octet-stream"),
-            filename=str(att.get("file_name") or "attachment"))

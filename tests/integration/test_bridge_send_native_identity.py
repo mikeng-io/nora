@@ -13,8 +13,9 @@ already existed.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
-from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 
 from nora.access import IdentityAccess
@@ -33,7 +34,9 @@ from nora.ingest.stages import touch as touch_stage
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from nora.platform.bridge.service import ActionReply
 from nora.policy import permissive_policy
+from nora.subject.platform_bridge import StandInBridge
 from nora.testing import FakeRecordStore
 
 ROOM = "synthetic-ig-thread"
@@ -65,28 +68,14 @@ def _persons() -> Persons:
     )
 
 
-async def _server(reply: dict) -> TestServer:
-    async def post(request: web.Request) -> web.Response:
-        body = await request.json()
-        action = body.get("request") or {}
-        target = action.get("target") or {}
-        owner = body.get("owner") or {}
-        if not (
-            request.headers.get("Authorization") == "Bearer synthetic"
-            and body.get("op") == "send"
-            and body.get("action_id")
-            and target.get("kind") == "group"
-            and target.get("id") == ROOM
-            and action.get("text") == "see you at eight"
-            and owner.get("kind") == "live_invocation"
-            and owner.get("id") == "1"
-        ):
-            return web.json_response({"state": "rejected"}, status=400)
-        return web.json_response(reply)
+async def _server(state: str, **said: Any) -> TestServer:
+    """The bridge of a platform that answers every send so."""
+    async def reply(action: Any) -> ActionReply:
+        assert (action["op"], action["request"]["target"]["id"], action["request"]["text"],
+                action["owner"]["id"]) == ("send", ROOM, "see you at eight", "1")
+        return ActionReply(state, **said)
 
-    app = web.Application()
-    app.router.add_post("/v1/actions", post)
-    server = TestServer(app)
+    server = TestServer(StandInBridge("instagram", reply=reply).app())
     await server.start_server()
     return server
 
@@ -101,37 +90,6 @@ async def _deliver_against(server: TestServer, store: FakeRecordStore) -> bool:
         await adapter.close()
 
 
-@pytest.mark.parametrize("wrong_field", ["op", "room", "text", "owner"])
-async def test_the_fake_bridge_rejects_wrong_action_requests(wrong_field: str):
-    server = await _server({"state": "confirmed", "platform_ref": REF})
-    body = {
-        "action_id": "synthetic-send",
-        "owner": {"kind": "live_invocation", "id": "1"},
-        "op": "send",
-        "request": {
-            "target": {"kind": "group", "id": ROOM},
-            "text": "see you at eight",
-        },
-    }
-    if wrong_field == "op":
-        body["op"] = "react"
-    elif wrong_field == "room":
-        body["request"]["target"]["id"] = "other-room"
-    elif wrong_field == "text":
-        body["request"]["text"] = "different message"
-    else:
-        body["owner"]["id"] = "9999"
-    try:
-        async with (
-            ClientSession(headers={"Authorization": "Bearer synthetic"}) as client,
-            client.post(server.make_url("/v1/actions"), json=body) as response,
-        ):
-            assert response.status == 400
-            assert (await response.json())["state"] == "rejected"
-    finally:
-        await server.close()
-
-
 def _reaction(target_id: str) -> tuple[NormalizedMessage, Touch]:
     touch = Touch(kind="reaction", emoji="\U0001f44d",
                   target=EditTarget(message_id=target_id))
@@ -144,9 +102,7 @@ def _reaction(target_id: str) -> tuple[NormalizedMessage, Touch]:
 
 async def test_a_confirmed_send_lands_its_native_id_for_a_later_reaction():
     """bridge send response → audited own row → same-room touch resolution."""
-    server = await _server({
-        "state": "confirmed", "platform_ref": REF,
-        "platform_ms": 1754300000000})
+    server = await _server("confirmed", platform_ref=REF, platform_ms=1754300000000)
     store = FakeRecordStore()
     try:
         assert await _deliver_against(server, store) is True
@@ -174,9 +130,9 @@ async def test_a_confirmed_send_lands_its_native_id_for_a_later_reaction():
 
 
 async def test_a_confirmed_send_without_a_ref_preserves_the_prior_behaviour():
-    """A bridge that answers confirmed without `platform_ref` stamps no
+    """A bridge that answers confirmed without an id stamps no
     handle: the row is SENT and nothing resolves by id, exactly as before."""
-    server = await _server({"state": "confirmed", "platform_ms": 1754300000000})
+    server = await _server("confirmed", platform_ms=1754300000000)
     store = FakeRecordStore()
     try:
         assert await _deliver_against(server, store) is True
@@ -191,15 +147,11 @@ async def test_a_confirmed_send_without_a_ref_preserves_the_prior_behaviour():
 
 
 async def test_a_multi_post_send_lands_every_native_id_for_a_later_reaction():
-    """One send that produced several confirmed posts (text + captionless
-    media, carousel, multi-part) carries `platform_refs` end to end: the
-    audited own row keeps EVERY handle, and a touch naming ANY of them
-    resolves to it — while `platform_message_id` stays the last (compat)
-    handle."""
+    """A send that became several posts keeps the id of each, and a touch of any of them finds it;
+    `platform_message_id` is the first."""
     refs = ["mid.$synthetic-1", "mid.$synthetic-2"]
-    server = await _server({
-        "state": "confirmed", "platform_ref": refs[-1],
-        "platform_refs": refs, "platform_ms": 1754300000000})
+    server = await _server(
+        "confirmed", platform_ref=refs[-1], platform_refs=tuple(refs), platform_ms=1754300000000)
     store = FakeRecordStore()
     try:
         assert await _deliver_against(server, store) is True
@@ -211,7 +163,7 @@ async def test_a_multi_post_send_lands_every_native_id_for_a_later_reaction():
         conversation_id=ROOM, target=EditTarget(message_id=refs[0]),
         sender_id="")
     assert row is not None and row.is_nora
-    assert row.platform_message_id == refs[-1]
+    assert row.platform_message_id == refs[0]
     second = await store.find_edited(
         conversation_id=ROOM, target=EditTarget(message_id=refs[1]),
         sender_id="")
@@ -221,9 +173,9 @@ async def test_a_multi_post_send_lands_every_native_id_for_a_later_reaction():
         conversation_id="other-room", target=EditTarget(message_id=refs[0]),
         sender_id="") is None
 
-    # A reaction naming the SECOND post's handle — not the compat one —
+    # A reaction naming the SECOND post's handle — not the row's one —
     # records against the row.
-    message, touch = _reaction(refs[0])
+    message, touch = _reaction(refs[1])
     result = await touch_stage.run(
         message=message, touch=touch, audit=store,
         access=IdentityAccess.for_files(_persons(), permissive_policy()), metrics=Metrics())
@@ -234,9 +186,7 @@ async def test_a_multi_post_send_lands_every_native_id_for_a_later_reaction():
 @pytest.mark.parametrize("state", ["rejected", "uncertain"])
 async def test_an_unconfirmed_reply_exposes_no_native_handles(state: str):
     """The real client enforces the send-result contract before delivery."""
-    server = await _server({
-        "state": state, "platform_ref": REF,
-        "platform_refs": [REF, "mid.$other"]})
+    server = await _server(state, platform_ref=REF, platform_refs=(REF, "mid.$other"))
     adapter = BridgeAdapter(
         "instagram",
         BridgeEndpoint(str(server.make_url("")).rstrip("/"), "synthetic"),
@@ -256,9 +206,7 @@ async def test_an_unconfirmed_reply_exposes_no_native_handles(state: str):
 async def test_an_unconfirmed_send_writes_no_handle_list(state: str):
     """A bridge that answers rejected/uncertain while still naming ids
     mints nothing: no single ref, no list — the send was not confirmed."""
-    server = await _server({
-        "state": state, "platform_ref": REF,
-        "platform_refs": [REF, "mid.$other"]})
+    server = await _server(state, platform_ref=REF, platform_refs=(REF, "mid.$other"))
     store = FakeRecordStore()
     try:
         assert await _deliver_against(server, store) is False
@@ -275,7 +223,7 @@ async def test_an_unconfirmed_send_writes_no_handle_list(state: str):
 async def test_an_unconfirmed_send_writes_no_handle_and_stays_honest(state: str):
     """A rejected or uncertain send never minted the id it would claim —
     no `platform_message_id` lands, and the status says what happened."""
-    server = await _server({"state": state})
+    server = await _server(state)
     store = FakeRecordStore()
     try:
         assert await _deliver_against(server, store) is False

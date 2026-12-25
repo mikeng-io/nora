@@ -23,6 +23,7 @@ from nora.subject.obtain import SubjectSpec, build_config, default_policy
 from nora.subject.recorded_services import RecordedServices
 from nora.subject.sandbox import eval_live_slot
 from scripts.memory_graph_spike import measured_run_budget
+from tests.integration.subject.test_case_world import OWN_ACCOUNTS, her_account
 
 NOW = 2_000_000_000_000
 IDENTITY = '[persons.miles_novak]\nname="Miles"\n[[persons.miles_novak.signal]]\nphone="+852111"\n'
@@ -82,8 +83,8 @@ def recording(cfg, path="/v1/chat/completions", *, model_responses=None):
     bindings.update({f"providers.{name}.base_url": "model" for name in cfg.providers})
     model = cfg.endpoint("lesson_check", cfg.judge.model)[2]
     data = {"version": 1, "bindings": bindings, "services": {
-        "bridge": [{"method": "GET", "path": "/v1/self", "response": {"status": 200,
-                     "json": {"primary": "generated-self", "aliases": []}}}],
+        "bridge": [{"method": "GET", "path": OWN_ACCOUNTS, "response": {"status": 200,
+                     "json": her_account("generated-self")}}],
         "model": [{
             "method": "POST", "path": path, "response": {"status": 200, "json": {
                 "id": "generated-completion", "model": model, "created": 1,

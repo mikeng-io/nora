@@ -566,6 +566,29 @@ def validate_social_write(service: dict, config: Path) -> None:
         'build_bridge(os.environ)', 'social-write-validation')
 
 
+def validate_bridge_credentials(model: dict, settings: dict) -> None:
+    """Each bridge in use has its two pairs, or their names are printed: without one it stays
+    unhealthy, and a release that has begun cannot be tried again. An older bridge knows none."""
+    def said(service: str, name: str) -> str:
+        return (model['services'].get(service, {}).get('environment') or {}).get(name) or ''
+
+    missing = []
+    for platform, config in (settings.get('platforms') or {}).items():
+        bridge = f'{platform}-bridge'
+        environment = model['services'].get(bridge, {}).get('environment') or {}
+        if ('NORA_BRIDGE_RECOGNISER' not in environment
+                or not config.get('enabled', platform == 'signal')):
+            continue
+        for kind, caller in (('', 'nora'), ('PROJECTION_', 'bridge-projection')):
+            name = f'{platform.upper()}_BRIDGE_{kind}'
+            missing += [] if said(caller, f'{name}CREDENTIAL') else [f'{name}CREDENTIAL']
+            missing += [] if said(bridge, f'NORA_BRIDGE_{kind}RECOGNISER') else [
+                f'{name}RECOGNISER']
+    if missing:
+        print(f'BRIDGES: not set, so nothing was replaced: {", ".join(missing)}', flush=True)
+        raise ValueError('a bridge in use lacks a credential')
+
+
 def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str) -> None:
     """Under the shared lock, allow preflight retries but never repeat a failed recreation."""
     with tempfile.TemporaryDirectory(prefix='nora-release-', dir=Path(__file__).parent) as private:
@@ -611,6 +634,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='compose-config', output=True))
     validate_final_compose(resolved, images, runtime, project)
+    validate_bridge_credentials(resolved, settings)
     request = Path(__file__).with_name('config-reload.json')
     reload = reload_services(resolved, images, request)
     nora = resolved['services']['nora']

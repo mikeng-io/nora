@@ -1,0 +1,146 @@
+"""A bridge's own part of Nora's API: who may ask it, what it tells of its health, and the
+`platform` contract over its reads, records and files (docs/design/api/contracts.md)."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+from aiohttp import web
+
+from nora.domain.api import ContractName, PartState, ServiceRegistration
+from nora.domain.operation_records import Effect, OperationRecords
+from nora.obs.metrics import Metrics, api_operation_recorder, api_read_recorder
+from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
+from nora.platform.bridge.contract import (
+    CAPTURE,
+    HAND_OVER,
+    KIND_NAMES,
+    SESSION,
+    SIGN_IN,
+    BridgeFiles,
+    BridgeReads,
+    platform_collections,
+    platform_files,
+    platform_operations,
+)
+from nora.web.v1 import HealthPart, build_part, measured_health_route
+from nora.web.v1.services import Services
+
+RECOGNISER_ENV = "NORA_BRIDGE_RECOGNISER"
+#: The bearer several services share, from before each caller had a credential of its own.
+SHARED_ENV = ("NORA_BRIDGE_API_TOKEN", "NORA_BRIDGE_TOKEN")
+PROJECTION_RECOGNISER_ENV = "NORA_BRIDGE_PROJECTION_RECOGNISER"
+OPERATOR_RECOGNISER_ENV = "NORA_BRIDGE_OPERATOR_RECOGNISER"
+
+_WORD = re.compile(r"[a-z][a-z0-9_]*")
+_NAMES = {"signal": "Signal", "discord": "Discord", "whatsapp": "WhatsApp",
+          "instagram": "Instagram messaging", "telegram": "Telegram"}
+#: Nora herself: all of the contract, and how the bridge is.
+NORA = ServiceRegistration(
+    name="nora", contracts=frozenset({ContractName.PLATFORM, ContractName.SYSTEM}),
+    kinds=frozenset(f"platform.{kind}" for kind in KIND_NAMES))
+#: Who publishes which rooms are allowed: Nora's own accounts and the rooms' names, no more.
+PROJECTION = ServiceRegistration(
+    name="bridge-projection", contracts=frozenset({ContractName.PLATFORM}),
+    collections=frozenset({"platform.own-accounts", "platform.rooms"}))
+
+
+def bridge_services(
+    nora: str = "", projection: str = "", operator: str = "",
+) -> Services:
+    """Whoever has a recogniser here; raises on a malformed or shared one, never on none."""
+    return Services(
+        [(who, recogniser) for who, recogniser in ((NORA, nora), (PROJECTION, projection))
+         if recogniser], operator=operator or None)
+
+
+def services_from_env(env: Mapping[str, str]) -> Services:
+    """`bridge_services` of a bridge in a container of its own. A recogniser it cannot read, or a
+    shared bearer that opens the contract too, stops its start: that is a setting to be put right,
+    and nothing was captured yet."""
+    try:
+        services = bridge_services(*(env.get(name, "").strip() for name in (
+            RECOGNISER_ENV, PROJECTION_RECOGNISER_ENV, OPERATOR_RECOGNISER_ENV)))
+    except ValueError as exc:
+        raise SystemExit(f"a bridge's recogniser is not one: {exc}") from exc
+    for name in SHARED_ENV:
+        if services.identify(f"Bearer {env.get(name, '').strip()}") is not None:
+            raise SystemExit(f"{name} is the credential of one caller too: each needs its own")
+    return services
+
+
+def health_parts(
+    *, session: str | None, sign_in: str | None = None, capture: str | None = None,
+    hand_over: Mapping[str, Any] | None = None,
+) -> tuple[HealthPart, ...]:
+    """The four parts of a bridge's health, each well (None) or with the one word that says why
+    not. While the session is away nothing arrives, which is no fault of the capture: Nora takes
+    an ill capture for what a person must mend. `hand_over` is what the way to Nora reports."""
+    def _part(name: str, reason: str | None, **more: Any) -> HealthPart:
+        state = PartState.OK if reason is None else (
+            PartState.DEGRADED if name == HAND_OVER else PartState.UNAVAILABLE)
+        return HealthPart(id=name, state=state, reason=reason, **more)
+
+    said = hand_over or {}
+    refused = said.get("intake_refused")
+    if refused is not None and not _WORD.fullmatch(refused):
+        refused = "refused"
+    return (
+        _part(SESSION, session), _part(SIGN_IN, sign_in),
+        _part(CAPTURE, None if session else capture),
+        _part(HAND_OVER, refused, set_aside=said.get("set_aside"),
+              set_aside_oldest_seconds=said.get("set_aside_oldest_seconds")))
+
+
+def about(platform: str) -> str:
+    """What a bridge's document says it is."""
+    return (f"The bridge that holds Nora's account on {_NAMES[platform]}, to Nora herself and to "
+            "whoever publishes which rooms are allowed.")
+
+
+def bridge_part(
+    platform: str, *, services: Services, reads: BridgeReads, records: OperationRecords,
+    effect: Effect, offers: frozenset[str], files: BridgeFiles,
+    health: Callable[[], Awaitable[Sequence[HealthPart]]], metrics: Metrics | None,
+    beside: Callable[[web.Request], bool] = lambda _request: False,
+) -> web.Application:
+    """What one bridge serves. A bridge that knows no caller is live, not ready, and answers
+    nobody. `beside` knows the callers of addresses that are not the contract's."""
+    source = f"{platform}-bridge"
+
+    async def _measure() -> tuple[datetime, Sequence[HealthPart]]:
+        parts = await health()
+        return datetime.now(UTC), parts
+
+    async def _live(_request: web.Request) -> web.Response:
+        return web.json_response({"live": True})
+
+    async def _ready(_request: web.Request) -> web.Response:
+        if any(name == NORA.name for name in services.names):
+            return web.json_response({"ready": True})
+        return web.json_response(
+            {"ready": False, "reason": f"{RECOGNISER_ENV} is not set, so Nora cannot be told "
+                                       "from anybody else"}, status=503)
+
+    async def _metrics(_request: web.Request) -> web.Response:
+        if metrics is None:
+            return web.Response(status=503, text="metrics unavailable")
+        return web.Response(text=metrics.render(),
+                            headers={"Content-Type": "text/plain; version=0.0.4"})
+
+    app = build_part(
+        services=services, about=about(platform),
+        health=measured_health_route(_measure, source=source),
+        routes=platform_collections(reads, source=source),
+        operations=(platform_operations(records, effect, offers=offers),),
+        blobs=(platform_files(files),),
+        record=api_read_recorder(metrics) if metrics is not None else lambda *_: None,
+        record_operation=None if metrics is None else api_operation_recorder(metrics),
+        trace_id=current_trace_id,
+        root={"/live": _live, "/ready": _ready, "/metrics": _metrics})
+    instrument_aiohttp_app(app, known=lambda request: beside(request) or services.identify(
+        request.headers.get("Authorization")) is not None)
+    return app

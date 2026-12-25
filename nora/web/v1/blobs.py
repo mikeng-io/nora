@@ -70,9 +70,9 @@ class BlobRef(BaseModel):
     media_type: str
     size: int
     width: int | None = Field(
-        None, description="In pixels; null when it is no picture, or unknown.")
+        default=None, description="In pixels; null when it is no picture, or unknown.")
     height: int | None = Field(
-        None, description="In pixels; null when it is no picture, or unknown.")
+        default=None, description="In pixels; null when it is no picture, or unknown.")
 
 
 @dataclass(frozen=True)

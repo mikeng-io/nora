@@ -20,15 +20,21 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import aiohttp
 from aiohttp import web
+
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint
+from nora.web.v1.services import issue_service_credential
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = REPO_ROOT / "deploy" / "signal-bridge" / "wrapper.py"
 DISCORD_ENTRY = REPO_ROOT / "deploy" / "discord-bridge" / "entry.py"
 CORRELATION_KEY = "ab" * 32
 GUILD_ID = "999999999999999999"
+
+CREDENTIAL, RECOGNISER = issue_service_credential()
 
 # Every `:?` var docker-compose.yml interpolates — placeholder-but-valid
 # shapes: the redis entrypoint refuses passwords outside [A-Za-z0-9_-],
@@ -52,6 +58,8 @@ _DOTENV = {
     "RUSTFS_ROOT_PASSWORD": "rustfs-pw",
     "RUSTFS_ROOT_USER": "rustfs",
     "SIGNAL_ACCOUNT": "+85290000102",
+    "SIGNAL_BRIDGE_RECOGNISER": RECOGNISER,
+    "DISCORD_BRIDGE_RECOGNISER": RECOGNISER,
     "SIGNAL_BRIDGE_ACCOUNT_KEY": "sig-1",
     "WHATSAPP_BRIDGE_ACCOUNT_KEY": "wa-1",
 }
@@ -132,7 +140,7 @@ def _compose_run(
     rendered = svc.get("environment") or {}
     for required in (
             "DATABASE_URL", "NORA_BRIDGE_ATTACH_DIR", "NORA_BRIDGE_JOURNAL",
-            "NORA_REDIS_URL", "NORA_BRIDGE_API_TOKEN",
+            "NORA_REDIS_URL", "NORA_BRIDGE_RECOGNISER",
             "NORA_BRIDGE_ACCOUNT_KEY", "NORA_BRIDGE_CORRELATION_KEY"):
         assert required in rendered, (
             f"rendered {service} lost {required} — the entry reads it")
@@ -220,12 +228,8 @@ def test_discord_entry_refuses_without_account_key(
 
 def test_discord_entry_serves_v1_before_connecting(
         clean_pg_url, _redis_container, tmp_path, example_config_path):
-    """Rendered env + generated config + fake token: the /v1 site binds and
-    answers (401 to an unauthenticated probe — auth middleware is live)
-    BEFORE `bridge.start()` finishes its Discord connect attempt. A real
-    `discord.Client` login with a fake token fails on the platform's auth;
-    the supervisor then retries with the site up — the poll wins because the
-    site serves first."""
+    """Its part of the API answers before `bridge.start()` has finished its attempt to connect: a
+    real `discord.Client` is refused with a made-up token and tries again with the site up."""
     _write_config(example_config_path, tmp_path / "config.toml")
     env, argv = _compose_run(
         clean_pg_url, _redis_url(_redis_container), tmp_path,
@@ -241,10 +245,10 @@ def test_discord_entry_serves_v1_before_connecting(
             try:
                 conn = http.client.HTTPConnection(
                     "127.0.0.1", port, timeout=2)
-                conn.request("GET", "/v1/health")
+                conn.request("GET", "/ready")
                 status = conn.getresponse().status
                 conn.close()
-                assert status == 401  # serving AND authing — never open
+                assert status == 200  # the rendered settings told it who Nora is
                 served = True
                 break
             except OSError:
@@ -252,17 +256,15 @@ def test_discord_entry_serves_v1_before_connecting(
         assert served, (
             "entry never served /v1 — config or import failed first: "
             f"rc={proc.poll()}")
-        assert env["NORA_BRIDGE_API_TOKEN"] != _DOTENV["NORA_BRIDGE_TOKEN"]
-        for bearer, expected in ((env["NORA_BRIDGE_API_TOKEN"], 200),
-                                 (_DOTENV["NORA_BRIDGE_TOKEN"], 401)):
+        # Nora's credential opens the contract and not the player; the shared bearer the reverse.
+        shared = env["NORA_BRIDGE_API_TOKEN"]
+        for path, credential, expected in (
+                ("/v1/system/health", CREDENTIAL, 200), ("/v1/system/health", shared, 401),
+                ("/v1/voice/1", shared, 200), ("/v1/voice/1", CREDENTIAL, 401),
+                ("/v1/platform/own-accounts", CREDENTIAL, 503), ("/metrics", "", 200)):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
-            conn.request("GET", "/metrics", headers={
-                "Authorization": f"Bearer {bearer}"})
-            response = conn.getresponse()
-            body = response.read()
-            assert response.status == expected
-            if expected == 200:
-                assert b"# HELP" in body
+            conn.request("GET", path, headers={"Authorization": f"Bearer {credential}"})
+            assert conn.getresponse().status == expected, path
             conn.close()
     finally:
         if proc.poll() is None:
@@ -342,13 +344,13 @@ async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
                     "entry died before serving /v1")
                 try:
                     async with http.get(
-                            f"{base}/v1/health", headers=headers) as r:
+                            f"{base}/live") as r:
                         if r.status == 200:
                             break
                 except aiohttp.ClientError:
                     pass
                 assert time.monotonic() < deadline, (
-                    "entry never served an authenticated /v1/health")
+                    "entry never served")
                 await asyncio.sleep(0.2)
 
             # join → the controller's /voice/join, on the config's allow-list.
@@ -397,18 +399,11 @@ async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
             # Attachment custody — the compose env names the dir and the
             # entry created it: a PUT/GET roundtrip lands bytes durably on
             # the (host-mapped) volume path.
-            blob = b"\x01\x02\x03" * 16
-            async with http.put(
-                    f"{base}/v1/attachments/att-1", data=blob,
-                    headers=headers) as r:
-                assert r.status == 200, await r.text()
-            assert (
-                Path(env["NORA_BRIDGE_ATTACH_DIR"]) / "att-1"
-            ).read_bytes() == blob
-            async with http.get(
-                    f"{base}/v1/attachments/att-1", headers=headers) as r:
-                assert r.status == 200
-                assert await r.read() == blob
+            key, blob = str(uuid4()), b"\x01\x02\x03" * 16
+            async with BridgeCalls(BridgeEndpoint(base, CREDENTIAL)) as calls:
+                await calls.put_file(key, blob)
+                assert (Path(env["NORA_BRIDGE_ATTACH_DIR"]) / key).read_bytes() == blob
+                assert await calls.get_file(key) == blob
     finally:
         if proc.returncode is None:
             proc.terminate()

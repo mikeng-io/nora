@@ -415,6 +415,9 @@ class _Clock:
         self.now += max(seconds, 0.0)
 
 
+BRIDGES = ("signal", "discord", "whatsapp", "instagram")
+
+
 def _bridge_cfg(base_url: str, *, enabled: bool = True, **extra):
     from types import SimpleNamespace
 
@@ -424,13 +427,11 @@ def _bridge_cfg(base_url: str, *, enabled: bool = True, **extra):
 
 
 async def _bridges_server(aiohttp_server, answers: dict[str, int]):
-    """A fake bridge per platform: `/<platform>/v1/self` answers and counts."""
+    """A bridge per platform, each at `/<platform>`, that tells her account or its status."""
     calls: dict[str, int] = dict.fromkeys(answers, 0)
     identities = {
-        "signal": {"primary": "+852999", "aliases": ["+852999", "aci-nora"]},
-        "discord": {"primary": "111111111111111111"},
-        "whatsapp": {"primary": "+85299900000", "aliases": ["60000000000001"]},
-        "instagram": {"primary": "18247361241432477"},
+        "signal": ["+852999", "aci-nora"], "discord": ["111111111111111111"],
+        "whatsapp": ["+85299900000", "60000000000001"], "instagram": ["18247361241432477"],
     }
 
     def _handler(platform: str):
@@ -438,23 +439,25 @@ async def _bridges_server(aiohttp_server, answers: dict[str, int]):
             calls[platform] += 1
             status = answers[platform]
             if status != 200:
-                return web.json_response({"error": "unavailable"}, status=status)
-            return web.json_response(identities[platform])
+                return web.json_response({"outcome": "unavailable", "payload": None},
+                                         status=status)
+            forms = identities[platform]
+            return web.json_response({"outcome": "ok", "when": "2026-01-01T00:00:00Z", "payload": {
+                "items": [{"id": forms[0], "name": None, "accounts": forms}],
+                "next_cursor": None, "complete": True}})
         return handler
 
     app = web.Application()
     for platform in answers:
-        app.router.add_get(f"/{platform}/v1/self", _handler(platform))
+        app.router.add_get(f"/{platform}/v1/platform/own-accounts", _handler(platform))
     server = await aiohttp_server(app)
     return server, calls
 
 
 async def test_an_identity_failure_degrades_that_platform_and_the_rest_start_live(
         aiohttp_server):
-    """The WhatsApp-logout incident, replayed: the WhatsApp bridge's
-    `/v1/self` stays unavailable through the whole bounded wait. The registry
-    RETURNS — Signal and Discord live with their identities, WhatsApp degraded:
-    built, latched, absent from `identities` and from the self-alias set."""
+    """A bridge that never learns her account leaves its platform degraded: built, latched, and in
+    neither `identities` nor her aliases. The others start live."""
     from types import SimpleNamespace
 
     server, _ = await _bridges_server(
@@ -467,7 +470,7 @@ async def test_an_identity_failure_degrades_that_platform_and_the_rest_start_liv
     clock = _Clock()
 
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=Metrics(), bridge_token="t",  # noqa: S106 — test value
+        cfg, metrics=Metrics(), bridge_credentials=dict.fromkeys(BRIDGES, "t"),
         sleep=clock.sleep, clock=clock)
 
     assert registry.state_of("signal") == "live"
@@ -496,7 +499,7 @@ async def _refused_bridge(aiohttp_server, status):
     clock = _Clock()
     try:
         await AdapterRegistry.from_config(
-            cfg, metrics=Metrics(), bridge_token="t",  # noqa: S106 — test value
+            cfg, metrics=Metrics(), bridge_credentials=dict.fromkeys(BRIDGES, "t"),
             sleep=clock.sleep, clock=clock)
     finally:
         # Refused on the FIRST answer: never waited on, never retried.

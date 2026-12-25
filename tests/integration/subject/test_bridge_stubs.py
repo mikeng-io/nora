@@ -13,15 +13,19 @@ from evals.case import World
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundAttachment
+from nora.domain.self_presence import transport_state
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
-from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
+from nora.platform.bridge.client import BridgeAdapter, file_key
 from nora.platform.instagram.self_id import derive_identity, read_username
 from nora.subject.bridge_stubs import BridgeStubs
 from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.eval_evidence import read_events
 from tests.integration.subject.eval_runner_support import evidence_run
+
+QUERIES = "/v1/platform/queries"
 
 
 async def _get(url: str, path: str) -> tuple[int, dict | None]:
@@ -35,20 +39,24 @@ def _app(stubs: BridgeStubs, platform: str, *, direct: bool = False) -> web.Appl
     return app
 
 
-@pytest.mark.parametrize(("state", "body"), [
-    ("up", {"ok": True, "degraded": False}),
-    ("reconnecting", {"ok": False, "degraded": False}),
-    ("needs_a_person", {"ok": False, "degraded": True}),
+@pytest.mark.parametrize(("state", "well"), [
+    ("up", (True, False)), ("reconnecting", (False, False)), ("needs_a_person", (False, True)),
 ])
-async def test_health_and_identity_answer_from_the_declared_transport(clean_pg_url, state, body):
+async def test_health_and_identity_answer_from_the_declared_transport(clean_pg_url, state, well):
     stubs = BridgeStubs({"signal": state}, {"signal": "generated-self"})
     async with IsolatedServices(
         database_url=clean_pg_url,
         applications={"platforms.signal.base_url": _app(stubs, "signal")},
     ) as env:
-        url = env.urls["platforms.signal.base_url"]
-        assert await _get(url, "/v1/health") == (200, body)
-        assert await _get(url, "/v1/self") == (200, {"primary": "generated-self", "aliases": []})
+        adapter = BridgeAdapter("signal", BridgeEndpoint(
+            env.urls["platforms.signal.base_url"], "t"))
+        try:
+            health = await adapter.health()
+            assert (health.connected, health.signed_out) == well
+            assert transport_state(health) == state
+            assert (await adapter.resolve_identity()).primary == "generated-self"
+        finally:
+            await adapter.close()
 
 
 async def test_instagram_direct_mode_serves_the_health_body_production_derives_identity_from(
@@ -91,14 +99,14 @@ async def test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call(clean_
     with evidence_run(tmp_path) as evidence:
         with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
             async with env:
-                status, _ = await _get(env.urls["platforms.signal.base_url"], "/v1/reads")
+                status, _ = await _get(env.urls["platforms.signal.base_url"], QUERIES)
                 statuses.append(status)
         events = read_events(evidence.path)
     assert statuses == [404]
     assert [(row["cause"], row.get("path")) for row in env.denied] == [
-        ("external_response_not_recorded", "/v1/reads")]
+        ("external_response_not_recorded", QUERIES)]
     mismatch = [event for event in events if event["kind"] == "external_service_mismatch"]
-    assert [row.get("path") for row in mismatch] == ["/v1/reads"]
+    assert [row.get("path") for row in mismatch] == [QUERIES]
 
 
 @pytest.mark.parametrize(("platform", "status"), [("whatsapp", 404), ("discord", 400)])
@@ -111,8 +119,8 @@ async def test_a_bridge_roster_read_is_an_undeclared_world_call(clean_pg_url, pl
     stubs.environment = env
     with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
         async with env, aiohttp.ClientSession() as session, session.post(
-            env.urls[service] + "/v1/reads",
-            json={"op": "roster", "params": {"conversation_id": "100/200"}},
+            env.urls[service] + QUERIES,
+            json={"collection": "members", "room": "100/200"},
         ) as r:
             assert r.status == status
     assert [(row["operation"], row["method"]) for row in env.denied] == [
@@ -171,8 +179,8 @@ async def test_bridge_action_ledger_honors_case_transport_and_outcome(
             assert row["completed_at"] is not None
             if transport == "reconnecting":
                 assert row["error"]["kind"] == "transport"
-            status, body = await _get(url, f"/v1/actions/{row['action_id']}")
-            assert status == 200 and body["state"] == state
+            status, body = await _get(url, f"/v1/platform/operations/{row['action_id']}")
+            assert (status, body["payload"]["outcome"]) == (200, state)
     finally:
         await engine.dispose()
 
@@ -216,17 +224,13 @@ async def test_signal_attachment_custody_round_trips_the_production_upload(clean
                     BRIDGE_ACTION.c.message_id == pending_id,
                 ))).mappings().all()
             (attachment,) = row["request"]["attachments"]
-            assert attachment["key"] == f"out-{pending_id}:send:0-0"
+            assert attachment["key"] == file_key(f"signal:out-{pending_id}:send:0-0")
             assert attachment["media_type"] == "image/gif"
-            async with aiohttp.ClientSession() as session:
-                custody_url = f"{url}/v1/attachments/{attachment['key']}"
-                async with session.get(custody_url) as response:
-                    assert response.status == 200
-                    assert await response.read() == gif
-                async with session.put(custody_url, data=gif) as response:
-                    assert response.status == 201
-                async with session.put(custody_url, data=b"different bytes") as response:
-                    assert response.status == 409
+            async with BridgeCalls(BridgeEndpoint(url, "test")) as calls:
+                assert await calls.get_file(attachment["key"]) == gif
+                await calls.put_file(attachment["key"], gif)
+                with pytest.raises(BridgeUnavailableError):
+                    await calls.put_file(attachment["key"], b"different bytes")
         assert env.denied == []
     finally:
         await engine.dispose()
@@ -246,11 +250,13 @@ async def test_a_malformed_action_is_an_undeclared_call_and_a_missing_ledger_is_
         async with env:
             url = env.urls["platforms.signal.base_url"]
             async with aiohttp.ClientSession() as session:
-                for payload in ({"data": "not json"}, {"json": {"op": "send"}}):
-                    async with session.post(url + "/v1/actions", **payload) as response:
+                for payload in ({"data": "not json"}, {"json": {
+                        "id": "a-1", "kind": "send", "subject": "g1", "direct": False,
+                        "text": "x", "authority": {"kind": "live_invocation", "id": "1"}}}):
+                    async with session.post(url + "/v1/platform/operations", **payload) as response:
                         statuses.append(response.status)
-    # 400: refused and recorded as undeclared; 500: the route exists but no ledger is wired.
-    assert statuses == [400, 500]
+    # 400: refused and recorded as undeclared; 503: the route exists but no ledger is wired.
+    assert statuses == [400, 503]
 
 
 def test_a_transport_that_is_not_running_serves_no_route():
@@ -275,7 +281,6 @@ def test_a_declaration_outside_the_known_transports_is_refused():
 async def test_discord_channel_reads_answer_from_the_private_snapshot(
     clean_pg_url, monkeypatch, tmp_path,
 ):
-    from nora.platform.bridge.client import BridgeEndpoint
     from nora.platform.discord.bridge_control import BridgeChannelDirectory, BridgeControlClient
     from nora.subject.bridge_stubs import DISCORD_CHANNELS_ENV, discord_channels
 
@@ -309,10 +314,10 @@ async def test_without_a_snapshot_discord_channels_read_unavailable(clean_pg_url
         applications={"platforms.discord.base_url": _app(stubs, "discord")},
         promote_denials=True)
     async with env, aiohttp.ClientSession() as session, session.post(
-            env.urls["platforms.discord.base_url"] + "/v1/reads",
-            json={"op": "channels", "params": {"guild_id": "100"}}) as response:
+            env.urls["platforms.discord.base_url"] + QUERIES,
+            json={"collection": "rooms", "within": "100"}) as response:
         body = await response.json()
-    assert body == {"available": False, "value": None, "reason": "cache_unavailable"}
+    assert (response.status, body["outcome"], body["payload"]) == (503, "unavailable", None)
 
 
 @pytest.mark.parametrize("op", ["status", "play"])
@@ -339,8 +344,8 @@ async def test_any_other_discord_read_is_an_undeclared_world_call(clean_pg_url):
     stubs.environment = env
     with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
         async with env, aiohttp.ClientSession() as session, session.post(
-                env.urls["platforms.discord.base_url"] + "/v1/reads",
-                json={"op": "unknown", "params": {"guild_id": "100"}}) as response:
+                env.urls["platforms.discord.base_url"] + QUERIES,
+                json={"collection": "unknown", "within": "100"}) as response:
             assert response.status == 400
 
 
@@ -355,18 +360,17 @@ def test_a_snapshot_that_is_not_a_channel_map_is_refused(monkeypatch, tmp_path):
 
 
 async def test_a_recorded_discord_read_wins_over_the_snapshot(clean_pg_url):
-    from nora.platform.bridge.client import BridgeEndpoint
     from nora.platform.discord.bridge_control import BridgeChannelDirectory, BridgeControlClient
     from nora.subject.case_world import CaseWorld
 
     playback = CaseWorld({
         "bindings": {"platforms.discord.base_url": "discord"},
         "endpoints": {"discord": [{
-            "method": "POST", "path": "/v1/reads",
-            "match": {"op": "channels", "params": {"guild_id": "100"}},
+            "method": "POST", "path": QUERIES,
+            "match": {"collection": "rooms", "within": "100"},
             "response": {"status": 200, "json": {
-                "available": True,
-                "value": {"channels": {"300": "recorded-room"}, "threads": {}}}},
+                "outcome": "ok", "payload": {"complete": True, "next_cursor": None, "items": [
+                    {"id": "100/300", "name": "recorded-room"}]}}},
         }]},
     }).playback()
     stubs = BridgeStubs({"discord": "up"}, {}, {"100": {"200": "snapshot-room"}})

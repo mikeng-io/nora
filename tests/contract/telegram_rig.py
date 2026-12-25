@@ -22,12 +22,14 @@ from nora.domain.models import ConversationTarget
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import MESSAGES
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from nora.platform.bridge.serving import bridge_services
 from nora.platform.telegram.bot_api import BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.testing.telegram_bot_api import FakeBotApi
+from nora.web.v1.services import issue_service_credential
 
 TOKEN = "7000000001:GENERATEDfakeTokenValue_0123456789abc"  # noqa: S105 — generated
-BEARER = "generated-bridge-bearer"
+BEARER, RECOGNISER = issue_service_credential()
 GROUP_ID = -1009000000001
 TELEGRAM_GROUP = ConversationTarget("telegram", str(GROUP_ID), "group")
 
@@ -56,7 +58,8 @@ async def telegram_adapter(
     engine = create_async_engine(database_url)
     bridge = TelegramBridge(
         TelegramBridgeConfig(
-            account_key="tg-contract", api_token=BEARER, bot_token=TOKEN, api_base=api_url,
+            account_key="tg-contract", services=bridge_services(RECOGNISER), bot_token=TOKEN,
+            api_base=api_url,
             port=0, redis_url="redis://127.0.0.1:1", database_url=database_url,
             journal_path=tmp_path / "telegram.jsonl", projection_dir=tmp_path,
             correlation_key=b"generated-correlation-key", key_version=1),

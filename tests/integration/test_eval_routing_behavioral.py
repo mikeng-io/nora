@@ -12,7 +12,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
-from aiohttp import web
 from opentelemetry import trace
 
 from evals import backbone
@@ -26,9 +25,11 @@ from nora.domain.models import NormalizedMessage
 from nora.domain.run_budget import RunBudget, active_run_budget
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.platform.bridge.service import ActionReply
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence
 from nora.subject.obtain import default_policy
+from nora.subject.platform_bridge import signal_bridge
 from nora.subject.recorded_services import Playback
 from nora.subject.sandbox import eval_live_slot
 
@@ -146,39 +147,20 @@ def routing_upstream():
         upstream.close()
 
 
+async def _confirmed(_action):
+    return ActionReply("confirmed", platform_ref="generated-reply", platform_ms=NOW + 1)
+
+
 @pytest.fixture
 def local_non_model_services(monkeypatch):
     """Generated Signal-bridge behavior ahead of the empty positional recording."""
-    actions = []
     original = Playback.applications
-
-    async def action(request):
-        body = await request.json()
-        actions.append(body)
-        return web.json_response({
-            "action_id": body["action_id"], "state": "confirmed",
-            "platform_ref": "generated-reply", "platform_ms": NOW + 1,
-        })
-
-    async def read(request):
-        return web.json_response({
-            "/v1/self": {"primary": "generated-self", "aliases": []},
-            "/v1/health": {"ok": True},
-        }[request.path])
-
-    async def reads(request):
-        body = await request.json()
-        assert body.get("op") == "roster"
-        return web.json_response({"available": True,
-                                  "members": [{"number": "+852111"}],
-                                  "observed_ms": NOW - 1000})
+    actions = []
 
     def configure(service, app):
-        if service == "bridge":
-            for route in ("/v1/self", "/v1/health"):
-                app.router.add_get(route, read)
-            app.router.add_post("/v1/actions", action)
-            app.router.add_post("/v1/reads", reads)
+        if service == "bridge":  # one of its own for each draw, which begins with no act done
+            signal_bridge(lambda: [{"id": ROOM, "members": [{"number": "+852111"}]}],
+                          reply=_confirmed, actions=actions).serve_on(app)
 
     monkeypatch.setattr(
         Playback, "applications", lambda self: original(self, before=configure))

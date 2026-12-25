@@ -302,11 +302,12 @@ class IsolatedServices:
             self._patches.enter_context(_environment_patch({
                 cfg.bridges.redis_url_env: self.redis_url,
                 cfg.computer.scoped.redis_url_env: self.redis_url,
-                # Bridge mode refuses to start without the shared bearer
+                # Bridge mode refuses to start without what its bridges know Nora by
                 # (docs/design/platform/README.md «Startup»);
-                # the case-owned bridges are local, so a generated one serves.
-                cfg.bridges.token_env: cfg.credentials.get(cfg.bridges.token_env)
-                or uuid.uuid4().hex,
+                # the case-owned bridges are local, so generated ones serve.
+                **{name: cfg.credentials.get(name) or uuid.uuid4().hex for name in (
+                    cfg.bridges.token_env,
+                    *(platform.credential_env for _, platform in cfg.platforms))},
             }))
         return cfg
 

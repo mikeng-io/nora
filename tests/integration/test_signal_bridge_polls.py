@@ -11,6 +11,7 @@ from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
+from nora.platform.bridge.calls import moment_ms
 from nora.platform.bridge.rehydrate import observation_from_dict
 from nora.platform.signal.parser import parse_observations
 from nora.testing import FakeRecordStore
@@ -18,10 +19,10 @@ from nora.testing.observations import FakeObservationStore
 from tests.fakes import SinkSender
 from tests.integration.test_signal_bridge_routes import (
     ACCT,
-    AUTH,
     OWN,
     ROOM,
     SENDER,
+    _act,
     _work_owner,
     bridge_app,  # noqa: F401 — the fixture these tests run on
     daemon,  # noqa: F401 — the fake daemon `bridge_app` needs
@@ -30,15 +31,14 @@ from tests.integration.test_signal_bridge_routes import (
 
 
 def _poll(aid: str, owner: dict, *, multiple: bool = False) -> dict:
-    return {"action_id": aid, "op": "poll", "owner": owner,
-            "request": {"target": {"id": ROOM, "kind": "group"}, "question": "Saturday hike?",
-                        "options": ["Sai Kung", "Lantau"], "multiple": multiple}}
+    return {"id": aid, "kind": "poll", "authority": owner, "subject": ROOM, "direct": False,
+            "question": "Saturday hike?", "options": ["Sai Kung", "Lantau"], "multiple": multiple}
 
 
-def _vote(aid: str, owner: dict, options: list[str]) -> dict:
-    return {"action_id": aid, "op": "vote", "owner": owner,
-            "request": {"target": {"id": ROOM, "kind": "group"},
-                        "poll": "poll:+00000000002:1700000000000", "options": options}}
+def _vote(aid: str, owner: dict, options: list[str],
+          poll: str = "poll:+00000000002:1700000000000") -> dict:
+    return {"id": aid, "kind": "vote", "authority": owner, "room": ROOM, "direct": False,
+            "subject": poll, "options": options}
 
 
 def _own_observations(bridge) -> list[dict]:
@@ -50,15 +50,14 @@ def _own_observations(bridge) -> list[dict]:
 async def test_a_replayed_poll_action_posts_one_poll_and_records_her_definition(bridge_app):  # noqa: F811 — the imported fixture
     bridge, client, signal_cli = bridge_app
     owner = await _work_owner(bridge)
-    first = await (await client.post("/v1/actions", json=_poll("p-1", owner), headers=AUTH)).json()
-    again = await (await client.post("/v1/actions", json=_poll("p-1", owner), headers=AUTH)).json()
-
-    assert first["state"] == again["state"] == "confirmed"
+    outcome, first = await _act(client, _poll("p-1", owner))
+    assert (outcome, first) == await _act(client, _poll("p-1", owner))
+    assert outcome == "complete"
     assert [c["method"] for c in signal_cli.polls] == ["sendPollCreate"]
     assert signal_cli.polls[0]["params"] == {
         "groupId": ROOM, "question": "Saturday hike?", "option": ["Sai Kung", "Lantau"],
         "noMulti": True}
-    ts = first["platform_ms"]
+    ts = moment_ms(first["sent_at"])
     [obs] = _own_observations(bridge)
     assert obs["object_ref"] == f"poll:{OWN}:{ts}"
     assert obs["operation"] == "create"
@@ -70,8 +69,7 @@ async def test_each_vote_on_a_poll_counts_up_and_records_her_selection(bridge_ap
     bridge, client, signal_cli = bridge_app
     owner = await _work_owner(bridge)
     for aid, options in (("v-1", ["0"]), ("v-2", ["1"])):
-        r = await client.post("/v1/actions", json=_vote(aid, owner, options), headers=AUTH)
-        assert (await r.json())["state"] == "confirmed"
+        assert (await _act(client, _vote(aid, owner, options)))[0] == "complete"
 
     assert [(c["params"]["voteCount"], c["params"]["option"]) for c in signal_cli.polls] == [
         (1, [0]), (2, [1])]
@@ -87,10 +85,8 @@ async def test_a_lost_poll_answer_stays_uncertain_and_records_nothing(bridge_app
     bridge, client, signal_cli = bridge_app
     owner = await _work_owner(bridge)
     signal_cli.drop_next_rpc = 1
-    r = await client.post("/v1/actions", json=_poll("p-lost", owner), headers=AUTH)
-    assert (await r.json())["state"] == "uncertain"
-    r = await client.post("/v1/actions", json=_poll("p-lost", owner), headers=AUTH)
-    assert (await r.json())["state"] == "uncertain"
+    for _ in range(2):
+        assert (await _act(client, _poll("p-lost", owner)))[0] == "uncertain"
     assert len(signal_cli.polls) == 1  # applied once, never resent
     assert _own_observations(bridge) == []
 
@@ -103,14 +99,10 @@ def _group_event(source: str, ts: int, data: dict) -> dict:
 async def test_her_poll_reads_back_with_a_members_vote_and_her_own(bridge_app):  # noqa: F811 — the imported fixture
     bridge, client, _daemon = bridge_app
     owner = await _work_owner(bridge)
-    created = await (await client.post(
-        "/v1/actions", json=_poll("p-read", owner), headers=AUTH)).json()
-    poll_ref = f"poll:{OWN}:{created['platform_ms']}"
-    voted = _vote("v-read", owner, ["1"])
-    voted["request"]["poll"] = poll_ref
-    assert (await (await client.post("/v1/actions", json=voted, headers=AUTH)).json())[
-        "state"] == "confirmed"
-    ts = created["platform_ms"]
+    _, created = await _act(client, _poll("p-read", owner))
+    ts = moment_ms(created["sent_at"])
+    voted = _vote("v-read", owner, ["1"], poll=f"poll:{OWN}:{ts}")
+    assert (await _act(client, voted))[0] == "complete"
     member = parse_observations(_group_event(SENDER, ts + 10, {"pollVote": {
         "authorNumber": OWN, "targetSentTimestamp": ts, "optionIndexes": [0]}}),
         own_account=OWN, account_key=ACCT)

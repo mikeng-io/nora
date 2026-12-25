@@ -4,7 +4,7 @@ import pytest
 from aiohttp import web
 
 from nora.domain.models import ConversationTarget
-from nora.domain.ports import Mention
+from nora.domain.ports import Mention, OutboundQuote
 from nora.domain.utf16 import utf16_len
 from nora.platform.discord.send import DiscordSender
 from nora.platform.discord.snowflake import timestamp_ms
@@ -69,6 +69,17 @@ async def test_send_returns_the_platforms_message_id(rest_server):
     result = await sender.send(TARGET, "hello")
 
     assert result.platform_message_id == "999999999999999999"
+
+
+@pytest.mark.parametrize(("thread", "posted_in"), [("", "2"), ("17", "17")])
+async def test_a_quote_names_only_a_message_of_the_room_it_goes_to(rest_server, thread, posted_in):
+    sender = DiscordSender("tok", base_url=str(rest_server.make_url("")).rstrip("/"))
+
+    await sender.send(dataclasses.replace(TARGET, thread=thread), "hello", quote=OutboundQuote(
+        ts=1, author_id="5", platform_message_id="41"))
+
+    assert rest_server.calls[0]["message_reference"] == {
+        "message_id": "41", "channel_id": posted_in, "fail_if_not_exists": False}
 
 
 async def test_send_refuses_a_non_group_conversation_type(rest_server):

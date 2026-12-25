@@ -57,7 +57,7 @@ async def instagram_bridge(aiohttp_server: Any) -> str:
 
     async def attachment(request: web.Request) -> web.Response:
         if request.match_info["key"] != _CUSTODY_KEY:
-            raise web.HTTPNotFound()
+            return web.json_response({"error": "not_found"}, status=404)
         return web.Response(body=b"a direct message's picture")
 
     async def health(_: web.Request) -> web.Response:
@@ -68,7 +68,7 @@ async def instagram_bridge(aiohttp_server: Any) -> str:
     app.router.add_get("/accounts/{igid}", answer("account_ok.json"))
     app.router.add_get("/accounts/{igid}/story", answer("story_found.json"))
     app.router.add_get("/accounts/{igid}/items", answer("items_last_page.json"))
-    app.router.add_get("/v1/attachments/{key}", attachment)
+    app.router.add_get("/v1/platform/blobs/{key}", attachment)
     return str((await aiohttp_server(app)).make_url("")).rstrip("/")
 
 

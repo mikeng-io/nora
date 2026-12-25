@@ -6,8 +6,9 @@ import json
 
 from aiohttp import web
 
+from nora.subject.platform_bridge import signal_bridge
 from nora.testing.causal_protocol import completion
-from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
+from nora.testing.signal_daemon import FakeSignalDaemon
 
 MODELS = ["generated-a", "generated-b"]
 
@@ -42,7 +43,7 @@ def services(cfg, requests, daemon=None):
     model.router.add_post("/v1/chat/completions", respond)
     daemon = daemon or FakeSignalDaemon()
     daemon.groups = [{"id": "g1", "members": [{"number": "+852111"}]}]
-    bridge = signal_bridge_reads(lambda: daemon.groups)
+    bridge = signal_bridge(lambda: daemon.groups).app()
     apps = {"llm.base_url": model, "platforms.signal.base_url": bridge}
     apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
     return apps

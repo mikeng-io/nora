@@ -1,7 +1,6 @@
 {
  "deploy/bridge-projection/entry.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 4
+  "comment_blocks": 1
  },
  "deploy/computer/computerd.py": {
   "comment_blocks": 14,
@@ -29,8 +28,8 @@
   "internal_docstrings": 2
  },
  "deploy/signal-bridge/wrapper.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 8
+  "comment_blocks": 2,
+  "internal_docstrings": 6
  },
  "deploy/stt/server.py": {
   "comment_blocks": 2,
@@ -94,7 +93,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 220
+   "Deliverer.deliver": 219
   }
  },
  "nora/agent/registry.py": {
@@ -130,9 +129,9 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1060,
+  "file_lines": 1058,
   "functions": {
-   "_compose_dependencies": 743
+   "_compose_dependencies": 735
   }
  },
  "nora/app/computer_queue.py": {
@@ -140,7 +139,7 @@
  },
  "nora/app/documents_service.py": {
   "functions": {
-   "DocumentService.publish": 137
+   "DocumentService.publish": 132
   }
  },
  "nora/app/fire.py": {
@@ -154,7 +153,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2216
+  "file_lines": 2186
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -169,7 +168,7 @@
   "comment_blocks": 1
  },
  "nora/domain/observations.py": {
-  "file_lines": 2216,
+  "file_lines": 2202,
   "functions": {
    "fold_target_reactions": 186,
    "head_detail": 196
@@ -186,7 +185,7 @@
   }
  },
  "nora/domain/rollup.py": {
-  "file_lines": 1056
+  "file_lines": 1034
  },
  "nora/engagement/computer_context.py": {
   "functions": {
@@ -236,7 +235,7 @@
   }
  },
  "nora/infra/sql/schema.py": {
-  "file_lines": 4536
+  "file_lines": 4506
  },
  "nora/infra/sql/stimuli.py": {
   "functions": {
@@ -247,7 +246,7 @@
   "file_lines": 1507
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1760,
+  "file_lines": 1538,
   "functions": {
    "DiscordBridge._observation_events": 200
   }
@@ -271,7 +270,7 @@
   }
  },
  "nora/testing/fakes.py": {
-  "file_lines": 2151
+  "file_lines": 2128
  },
  "nora/web/api.py": {
   "functions": {
@@ -580,8 +579,8 @@
   "internal_docstrings": 1
  },
  "tests/fixtures/mobility_scenarios.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 3
+  "comment_blocks": 1,
+  "internal_docstrings": 1
  },
  "tests/infra/computer/test_computerd.py": {
   "internal_docstrings": 1
@@ -670,19 +669,16 @@
   "internal_docstrings": 1
  },
  "tests/integration/test_bridge_projection_publisher.py": {
-  "internal_docstrings": 3
+  "internal_docstrings": 2
  },
  "tests/integration/test_bridge_queue_telemetry.py": {
   "comment_blocks": 1
  },
- "tests/integration/test_composition_bridge.py": {
-  "internal_docstrings": 1
- },
  "tests/integration/test_discord_bridge_control.py": {
   "comment_blocks": 2,
-  "file_lines": 1019,
+  "file_lines": 921,
   "functions": {
-   "test_the_bridge_owns_the_whole_graph_while_the_app_proxies": 160
+   "test_the_bridge_owns_the_whole_graph_while_the_app_proxies": 132
   },
   "internal_docstrings": 3
  },
@@ -722,7 +718,7 @@
  },
  "tests/integration/test_public_download.py": {
   "functions": {
-   "test_real_downloader_boundary": 159
+   "test_real_downloader_boundary": 146
   }
  },
  "tests/integration/test_redis_acl_roles.py": {
@@ -747,7 +743,7 @@
   "comment_blocks": 2
  },
  "tests/integration/test_signal_bridge_routes.py": {
-  "file_lines": 1467,
+  "file_lines": 1210,
   "internal_docstrings": 2
  },
  "tests/integration/test_snapshot_holds_what_was_held.py": {
@@ -810,12 +806,12 @@
   "internal_docstrings": 3
  },
  "tests/test_composition.py": {
-  "comment_blocks": 4,
+  "comment_blocks": 3,
   "internal_docstrings": 2
  },
  "tests/test_config.py": {
   "comment_blocks": 6,
-  "file_lines": 1670,
+  "file_lines": 1666,
   "internal_docstrings": 5
  },
  "tests/test_discord_adapter.py": {
@@ -892,7 +888,7 @@
   "comment_blocks": 1
  },
  "tests/test_main.py": {
-  "comment_blocks": 2,
+  "comment_blocks": 1,
   "internal_docstrings": 1
  },
  "tests/test_media_describers.py": {
@@ -986,7 +982,7 @@
  },
  "tests/test_vision.py": {
   "comment_blocks": 8,
-  "file_lines": 1023,
+  "file_lines": 1018,
   "internal_docstrings": 2
  },
  "tests/test_web_fetch_tool.py": {
@@ -1019,19 +1015,18 @@
   "comment_blocks": 3
  },
  "tests/unit/test_analytics_rollup_synthetic.py": {
-  "comment_blocks": 2
+  "comment_blocks": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
   "file_lines": 970,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_identity_startup_wait.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "tests/unit/test_bridge_projection.py": {
-  "file_lines": 990,
-  "internal_docstrings": 2
+  "file_lines": 989,
+  "internal_docstrings": 1
  },
  "tests/unit/test_cognition_agent_runner.py": {
   "internal_docstrings": 1
@@ -1052,9 +1047,6 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_computerd_processes.py": {
-  "internal_docstrings": 1
- },
- "tests/unit/test_discord_bridge_control.py": {
   "internal_docstrings": 1
  },
  "tests/unit/test_discord_guild_entry.py": {
@@ -1113,7 +1105,7 @@
  },
  "tests/unit/test_fire_path.py": {
   "comment_blocks": 4,
-  "file_lines": 1537,
+  "file_lines": 1534,
   "internal_docstrings": 2
  },
  "tests/unit/test_image_create_description.py": {
@@ -1259,8 +1251,8 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_release_deployment.py": {
-  "comment_blocks": 2,
-  "file_lines": 1347
+  "comment_blocks": 1,
+  "file_lines": 1377
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,

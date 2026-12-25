@@ -101,7 +101,11 @@ services:
       - XDG_DATA_HOME=/data
       - SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:?set SIGNAL_ACCOUNT in .env}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
-      - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
+      # What recognises Nora, the projection publisher and, if wanted, the operator. Without the
+      # first the bridge captures as ever and is not ready, and answers nobody.
+      - NORA_BRIDGE_RECOGNISER=${SIGNAL_BRIDGE_RECOGNISER:-}
+      - NORA_BRIDGE_PROJECTION_RECOGNISER=${SIGNAL_BRIDGE_PROJECTION_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${SIGNAL_BRIDGE_OPERATOR_RECOGNISER:-}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       # Opaque stream leg — must equal [platforms.signal] account_key in
@@ -125,8 +129,8 @@ services:
       - NORA_TRACING_HEADERS_ENV=${NORA_TRACING_HEADERS_ENV:-}
       - LANGFUSE_OTLP_HEADERS=${LANGFUSE_OTLP_HEADERS:-}
     healthcheck:
-      # /v1/health reports gateway-side readiness; the app's depends_on waits on it.
-      test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18090/v1/health || exit 1"]
+      # 503 while nobody could tell Nora from anybody else; the app's depends_on waits on it.
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18090/ready"]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -159,7 +163,12 @@ services:
     environment:
       - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:?set in .env}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
+      # The shared bearer, here for the player and the voice alone.
       - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
+      # Who may ask the rest, as for the Signal bridge.
+      - NORA_BRIDGE_RECOGNISER=${DISCORD_BRIDGE_RECOGNISER:-}
+      - NORA_BRIDGE_PROJECTION_RECOGNISER=${DISCORD_BRIDGE_PROJECTION_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${DISCORD_BRIDGE_OPERATOR_RECOGNISER:-}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       - NORA_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:?set DISCORD_BRIDGE_ACCOUNT_KEY in .env}
@@ -171,7 +180,7 @@ services:
       - NORA_BRIDGE_PORT=18093
     command: ["--config", "/app/config.toml"]
     healthcheck:
-      test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18093/v1/health || exit 1"]
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18093/ready"]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -348,8 +357,8 @@ services:
   # into the shared named volume every bridge above mounts READ-ONLY. It
   # reads config/policy/identity through the same loaders the app composes
   # — never a second authorization parser — and keeps publishing while the
-  # `nora` container is stopped: files in, bridge `/v1/self` + `/v1/reads`
-  # opportunistically, no app anywhere in the loop. The same /app mount
+  # `nora` container is stopped: files in, the bridges' `own-accounts` and
+  # `rooms` opportunistically, no app anywhere in the loop. The same /app mount
   # targets nora carries so komodo's scoped config-reload reader detection
   # already sees it.
   bridge-projection:
@@ -370,7 +379,12 @@ services:
       - "--health-port"
       - "8091"
     environment:
-      - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
+      # Its own credential at each bridge, good for Nora's accounts and the rooms alone. Without
+      # one that bridge is not asked, and what only it could tell is reported stale.
+      - SIGNAL_BRIDGE_PROJECTION_CREDENTIAL=${SIGNAL_BRIDGE_PROJECTION_CREDENTIAL:-}
+      - DISCORD_BRIDGE_PROJECTION_CREDENTIAL=${DISCORD_BRIDGE_PROJECTION_CREDENTIAL:-}
+      - WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL=${WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL:-}
+      - INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL=${INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}
       # Per-platform opaque legs — each must equal [platforms.<p>]
       # account_key in config.toml or that platform alone denies itself
       # (key_mismatch → enabled:false file + stale health); the fleet keeps
@@ -470,16 +484,24 @@ services:
         # act is to call the bridge's action API, so she must wait for the
         # daemon to be SERVING, not merely spawned.
         condition: service_healthy
+      # So that a release starts Nora after the bridges that understand her. One that stays
+      # unhealthy, or is left out, does not hold her back.
+      discord-bridge: {condition: service_healthy, required: false}
+      whatsapp-bridge: {condition: service_healthy, required: false}
+      instagram-bridge: {condition: service_healthy, required: false}
       db:
         condition: service_healthy
     environment:
       # Legacy endpoint key; config.load validates the selected credential.
       - OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY:-}
-      # Shared bearer for the WhatsApp and Instagram bridges. Required, and the
-      # same value in all three services: the bridges refuse to start without
-      # it, so an upgrade that forgets it fails loudly rather than serving
-      # account routes unauthenticated.
+      # Shared bearer for the player and the voice. Required, and the same value in every service
+      # that takes it: they refuse to start without it, never serve unauthenticated.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
+      # What each bridge knows Nora by ([platforms.<name>] credential_env).
+      - SIGNAL_BRIDGE_CREDENTIAL=${SIGNAL_BRIDGE_CREDENTIAL:-}
+      - DISCORD_BRIDGE_CREDENTIAL=${DISCORD_BRIDGE_CREDENTIAL:-}
+      - WHATSAPP_BRIDGE_CREDENTIAL=${WHATSAPP_BRIDGE_CREDENTIAL:-}
+      - INSTAGRAM_BRIDGE_CREDENTIAL=${INSTAGRAM_BRIDGE_CREDENTIAL:-}
       # Operator bearer for Nora's private API door on 127.0.0.1:9110 (nora service only).
       # Optional: empty leaves the door closed. Distinct from NORA_BRIDGE_TOKEN.
       - NORA_OPERATOR_TOKEN=${NORA_OPERATOR_TOKEN:-}

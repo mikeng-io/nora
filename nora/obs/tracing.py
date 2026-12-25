@@ -237,11 +237,12 @@ def _opened_span(name: str, *, links: Sequence[Link],
 
 
 def instrument_aiohttp_app(
-    app: object, *, traces: ChoosesTraces | None = None, polled: bool = False,
+    app: object, *, traces: ChoosesTraces | None = None,
+    known: Callable[[Any], bool] | None = None,
 ) -> None:
-    """Give each request of `app` one server span around its other middlewares, a refused one and a
-    stream included; `traces` chooses which go together where strangers call. `polled` leaves out a
-    request that no trace asked for. Missing tracing must not prevent startup."""
+    """Give each request of `app` one server span around its other middlewares, refused or a stream.
+    `traces` chooses which go together where strangers call. With `known`, only a request of a
+    caller it knows that names its trace has one. Missing tracing must not prevent startup."""
     # Filtered per app because contrib exclusions are global.
     excluded_paths = frozenset({"/health", "/metrics"})
     try:
@@ -268,7 +269,8 @@ def instrument_aiohttp_app(
             request: web.Request,
             handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
         ):
-            if request.path in excluded_paths or (polled and "traceparent" not in request.headers):
+            if request.path in excluded_paths or (known is not None and not (
+                    "traceparent" in request.headers and known(request))):
                 return await handler(request)
             try:
                 told = request_as_told(request)

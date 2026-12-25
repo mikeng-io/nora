@@ -36,7 +36,7 @@ def _cases():
 
 async def _adapter_for(name: str, mode: str):
     ctx = BuildContext(metrics=Metrics(), discord_token="tok",  # noqa: S106 — test value
-                       bridge_token="t")  # noqa: S106 — test value
+                       bridge_credentials={name: "t"})
     entry = next(e for e in PLATFORMS if e.name == name)
     return (await entry.build(_section(mode), ctx)).adapter
 

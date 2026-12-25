@@ -31,10 +31,12 @@ from nora.config import load as load_config
 from nora.domain.media import MediaRef
 from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.platform.bridge.client import BridgeAdapter
+from nora.platform.bridge.contract import OwnAccountItem
 from nora.platform.bridge.inspection import QueueInspector
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import BridgeDiscordAdapter
 from nora.platform.signal.adapter import SignalAdapter
+from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -51,23 +53,23 @@ async def test_all_bridge_media_sources_fetch_every_attachment_type(
         assert request.headers.get("Authorization") == f"Bearer {TOKEN}"
         received.append((request.match_info["platform"], request.match_info["key"]))
         if request.match_info["key"] == "missing":
-            raise web.HTTPNotFound()
+            return web.json_response({"error": "not_found"}, status=404)
         return web.Response(body=payload)
 
     app = web.Application()
-    app.router.add_get("/{platform}/v1/attachments/{key}", attachment)
+    app.router.add_get("/{platform}/v1/platform/blobs/{key}", attachment)
     server = await aiohttp_server(app)
     data = tomllib.loads(example_config_path.read_text())
     data["media"].update(enabled=True, encryption_key_env="NORA_TEST_MEDIA_KEY")
     data["store"]["data_dir"] = str(tmp_path / "data")
-    data.setdefault("bridges", {})["token_env"] = "NORA_TEST_BRIDGE_TOKEN"  # noqa: S105 — env name
     for name in ("signal", "discord", "whatsapp", "instagram"):
         data["platforms"][name].update(
-            mode="bridge", base_url=str(server.make_url(f"/{name}")))
+            mode="bridge", base_url=str(server.make_url(f"/{name}")),
+            credential_env="NORA_TEST_BRIDGE_CREDENTIAL")
     path = tmp_path / "config.toml"
     path.write_text(tomli_w.dumps(data))
     monkeypatch.setenv("NORA_TEST_MEDIA_KEY", base64.b64encode(bytes(range(32))).decode())
-    monkeypatch.setenv("NORA_TEST_BRIDGE_TOKEN", TOKEN)
+    monkeypatch.setenv("NORA_TEST_BRIDGE_CREDENTIAL", TOKEN)
     sources, blobs = await _build_media_custody(load_config(path, require_secrets=False))
     assert sources is not None and blobs is not None
     source = sources.for_platform(platform)
@@ -89,21 +91,10 @@ async def test_all_bridge_media_sources_fetch_every_attachment_type(
     assert not absent.available and absent.reason == "absent"
 
 
-def _fake_bridge(routes: dict[str, dict]) -> web.Application:
-    """The bridge's wire surface in miniature — enough of it for the
-    registry's `resolve_identity` and a runtime `health()` to cross a real
-    socket."""
-    app = web.Application()
-
-    async def _self(request: web.Request) -> web.Response:
-        return web.json_response(routes["self"])
-
-    async def _health(request: web.Request) -> web.Response:
-        return web.json_response(routes.get("health", {"ok": True}))
-
-    app.router.add_get("/v1/self", _self)
-    app.router.add_get("/v1/health", _health)
-    return app
+def _bridge(platform: str, account: str) -> web.Application:
+    """A bridge that knows who she is there and is well."""
+    return StandInBridge(platform, SaidByPlatform(
+        OwnAccountItem(id=account, name=None, accounts=[account]))).app()
 
 
 @pytest.fixture
@@ -118,11 +109,11 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url,
         f"{_redis_container.get_exposed_port(6379)}")
     monkeypatch.setenv("NORA_REDIS_URL", redis_url)
     monkeypatch.setenv("NORA_BRIDGE_TOKEN", TOKEN)
+    for platform in ("signal", "discord"):
+        monkeypatch.setenv(f"{platform.upper()}_BRIDGE_CREDENTIAL", f"{platform}-{TOKEN}")
 
-    signal_bridge = await aiohttp_server(_fake_bridge(
-        {"self": {"primary": "+00000000100", "aliases": []}}))
-    discord_bridge = await aiohttp_server(_fake_bridge(
-        {"self": {"primary": "999999999", "aliases": []}}))
+    signal_bridge = await aiohttp_server(_bridge("signal", "+00000000100"))
+    discord_bridge = await aiohttp_server(_bridge("discord", "999999999"))
 
     with example_config_path.open("rb") as f:
         cfg = tomllib.load(f)

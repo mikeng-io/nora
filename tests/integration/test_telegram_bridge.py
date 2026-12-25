@@ -29,23 +29,26 @@ from nora.domain.ports import OutboundQuote
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_ACTION, BRIDGE_EVENT, MESSAGES
 from nora.obs.metrics import Metrics
-from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeRoster
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
+from nora.platform.bridge.client import BridgeAdapter, BridgeRoster
 from nora.platform.bridge.envelope import Envelope
 from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
 from nora.platform.bridge.rehydrate import message_from_dict
+from nora.platform.bridge.serving import bridge_services
 from nora.platform.registry import AdapterRegistry, AdapterRegistryError
 from nora.platform.telegram.bot_api import BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.platform.telegram.parser import BotSelf, Captured, parse_update
 from nora.platform.telegram.roster import TelegramRoster
 from nora.testing.telegram_bot_api import FakeBotApi
+from nora.web.v1.services import issue_service_credential
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 pytestmark = pytest.mark.integration
 
 TOKEN = "7000000001:GENERATEDfakeTokenValue_0123456789abc"  # noqa: S105 — generated
 SECRET = TOKEN.split(":", 1)[1]
-BEARER = "generated-bridge-bearer"
+CREDENTIAL, RECOGNISER = issue_service_credential()
 ACCT = "tg-acct-1"
 BOT_ID = 7000000001
 GROUP, FORUM, DENIED = -1009000000001, -1009000000005, -1009000000009
@@ -75,6 +78,15 @@ def _closed_port() -> int:
 
 async def _fast(_seconds: float) -> None:
     await asyncio.sleep(0.01)
+
+
+def _endpoint(client: TestClient) -> BridgeEndpoint:
+    return BridgeEndpoint(str(client.make_url("")).rstrip("/"), CREDENTIAL)
+
+
+async def _health(client: TestClient) -> dict[str, dict[str, Any]]:
+    async with BridgeCalls(_endpoint(client)) as calls:
+        return await calls.health()
 
 
 async def _until(predicate, deadline_s: float = 8.0) -> None:
@@ -109,7 +121,8 @@ class World:
 
     def cfg(self, journal: str = "journal") -> TelegramBridgeConfig:
         return TelegramBridgeConfig(
-            account_key=ACCT, api_token=BEARER, bot_token=TOKEN, api_base=self.api_url,
+            account_key=ACCT, services=bridge_services(RECOGNISER), bot_token=TOKEN,
+            api_base=self.api_url,
             port=0, redis_url=self.redis_url, database_url=self.database_url,
             journal_path=self.tmp / journal / "telegram.jsonl",
             projection_dir=self.tmp / "proj", correlation_key=b"generated-correlation-key",
@@ -225,8 +238,7 @@ async def _adapter(world: World, conversation_id: str) -> BridgeAdapter:
     bridge = world.bridge()
     client = await world.client(bridge)
     rid = await _pending_row(world, conversation_id)
-    root = BridgeAdapter("telegram", BridgeEndpoint(str(client.make_url("")).rstrip("/"),
-                                                    BEARER))
+    root = BridgeAdapter("telegram", _endpoint(client))
     return root.bind_owner(ActionOwner(kind="live_invocation", id=str(rid)))
 
 
@@ -261,12 +273,12 @@ async def test_a_reaction_is_unsupported_before_any_telegram_call(world):
     client = await world.client(bridge)
     rid = await _pending_row(world, str(GROUP))
     calls_before = list(world.fake.calls)
-    resp = await client.post("/v1/actions", headers={"Authorization": f"Bearer {BEARER}"},
-                             json={"action_id": "react-1", "op": "react",
-                                   "owner": {"kind": "live_invocation", "id": str(rid)},
-                                   "request": {"target": {"id": str(GROUP), "kind": "group"},
-                                               "emoji": "👍", "to_message_id": "41"}})
-    assert (await resp.json())["outcome"] == "unsupported"
+    async with BridgeCalls(_endpoint(client)) as calls:
+        outcome, _ = await calls.submit({
+            "id": "react-1", "kind": "react", "room": str(GROUP), "direct": False,
+            "authority": {"kind": "live_invocation", "id": str(rid)}, "emoji": "👍",
+            "subject": "41", "account": str(SENDER)})
+    assert outcome == "unsupported"
     assert world.fake.calls == calls_before
 
 
@@ -348,9 +360,8 @@ async def test_a_journal_that_cannot_append_stops_reading_and_confirms_nothing(w
     assert uid in world.fake.pending_ids, "the update was never confirmed"
     assert all(o is None or o <= uid for o in world.fake.offsets)
     client = await world.client(bridge)
-    health = await (await client.get("/v1/health",
-                                     headers={"Authorization": f"Bearer {BEARER}"})).json()
-    assert (health["ok"], health["journal"]) == (False, "failed")
+    capture = (await _health(client))["capture"]
+    assert (capture["state"], capture["reason"]) == ("unavailable", "journal_failed")
     # Positive control: a writable journal takes the same update and confirms it.
     await bridge.close()  # the operator recreates the bridge
     world.cfg().journal_path.chmod(0o644)
@@ -377,6 +388,23 @@ async def test_a_crash_between_append_and_confirm_redelivers_and_the_key_recogni
     # probe, message, probe, the same message again: every record was published or skipped
     await _until(lambda: second._publisher.offset >= 4)
     assert [e.message["body"] for e in await world.stream()] == ["said once"]
+
+
+async def test_what_waited_in_two_chats_is_queued_once_and_in_order_past_a_crash(world):
+    waiting = [world.fake.push(message=message) for message in (
+        _message(GROUP, "1"), _message(SENDER, "2"), _message(GROUP, "3"), _message(SENDER, "4"))]
+    first = world.bridge()
+    assert await first.identify()
+    first.journal.probe()
+    for update in list(world.fake._pending)[:2]:
+        await first.handle(update)  # two journaled, none confirmed when it dies
+    second = world.bridge()
+    world.run(second.capture())
+    world.run(second.publish())
+    await _confirmed_past(world, waiting[-1])
+    # probe, 1, 2, probe, then all four again
+    await _until(lambda: second._publisher.offset >= 8)
+    assert [e.message["body"] for e in await world.stream()] == ["1", "2", "3", "4"]
 
 
 @pytest.mark.parametrize("damage", ["missing", "unreadable", "withheld"])
@@ -460,8 +488,7 @@ async def test_admitted_messages_survive_a_bridge_restart_and_an_app_restart(wor
 
 async def test_a_groups_title_is_read_and_its_members_never_are(world):
     client = await world.client(world.bridge())
-    roster = TelegramRoster(BridgeRoster("telegram", BridgeEndpoint(
-        str(client.make_url("")).rstrip("/"), BEARER)))
+    roster = TelegramRoster(BridgeRoster("telegram", _endpoint(client)))
     told = await roster.roster(conversation_id=str(GROUP))
     assert (told.available, told.members, told.room_name) == (False, (), "Sample room")
     unknown = await roster.roster(conversation_id="-1009000000404")
@@ -471,34 +498,47 @@ async def test_a_groups_title_is_read_and_its_members_never_are(world):
 # ---- 10 · token, reachability, second readers ------------------------------------------
 
 
-async def _self(world: World, bridge: TelegramBridge):
-    client = await world.client(bridge)
-    return await client.get("/v1/self", headers={"Authorization": f"Bearer {BEARER}"})
-
-
 async def test_a_refused_token_is_misconfiguration_the_app_refuses_to_start_with(world):
     bridge = world.bridge(token="7000000001:GENERATEDwrongTokenValue_000000000000")  # noqa: S106
     await bridge.capture()
     assert bridge.state == "token_refused"
     assert "getUpdates" not in world.fake.calls
     client = await world.client(bridge)
-    url = str(client.make_url("")).rstrip("/")
-    platforms = SimpleNamespace(telegram=SimpleNamespace(enabled=True, mode="bridge",
-                                                         base_url=url))
     with pytest.raises(AdapterRegistryError, match="refused"):
-        await AdapterRegistry.from_config(platforms, metrics=Metrics(), bridge_token=BEARER)
+        await _registry(client)
+
+
+async def test_a_bot_whose_token_is_taken_back_has_no_account_any_more(world):
+    bridge = world.bridge()
+    client = await world.client(bridge)
+    world.fake.refuse_next.append((401, "Unauthorized", None))
+    await bridge.capture()  # it learns who it is, and is refused at its first reading
+    assert (bridge.state, bridge.me is None) == ("token_refused", False)
+    async with BridgeCalls(_endpoint(client)) as calls:
+        with pytest.raises(BridgeUnavailableError, match="own-accounts -> 503"):
+            await calls.own_accounts()
+
+
+async def _registry(client: TestClient) -> AdapterRegistry:
+    """Nora at her start, whose wait for this bridge is over at once."""
+    ticks = iter(range(0, 10_000, 30))
+    return await AdapterRegistry.from_config(
+        SimpleNamespace(telegram=SimpleNamespace(
+            enabled=True, mode="bridge", base_url=str(client.make_url("")).rstrip("/"))),
+        metrics=Metrics(), bridge_credentials={"telegram": CREDENTIAL}, sleep=_fast,
+        clock=lambda: float(next(ticks)))
 
 
 async def test_an_unreachable_telegram_degrades_this_platform_only(world):
     bridge = world.bridge(base=f"http://127.0.0.1:{_closed_port()}")
     world.run(bridge.capture())
     await _until(lambda: bridge.state == "unreachable")
-    assert (await _self(world, bridge)).status == 503
-    url = str(world.clients[-1].make_url("")).rstrip("/")
-    ticks = iter(range(0, 10_000, 30))
-    registry = await AdapterRegistry.from_config(
-        SimpleNamespace(telegram=SimpleNamespace(enabled=True, mode="bridge", base_url=url)),
-        metrics=Metrics(), bridge_token=BEARER, sleep=_fast, clock=lambda: float(next(ticks)))
+    client = await world.client(bridge)
+    async with BridgeCalls(_endpoint(client)) as calls:
+        with pytest.raises(BridgeUnavailableError) as unknown:
+            await calls.own_accounts()
+    assert unknown.value.status == 503
+    registry = await _registry(client)
     assert registry.state_of("telegram") == "degraded"
     await registry.adapters["telegram"].close()
 
@@ -520,9 +560,8 @@ async def test_a_webhook_or_a_second_reader_stops_capture_and_is_reported(world,
         await other.close()
     assert (bridge.state, bridge.conflict) == ("conflict", holder)
     client = await world.client(bridge)
-    health = await (await client.get("/v1/health",
-                                     headers={"Authorization": f"Bearer {BEARER}"})).json()
-    assert (health["ok"], health["reading"], health["conflict"]) == (False, "conflict", holder)
+    capture = (await _health(client))["capture"]
+    assert (capture["state"], capture["reason"]) == ("unavailable", holder)
     assert not {"deleteWebhook", "setWebhook", "logOut", "close"} & set(world.fake.calls)
 
 
@@ -573,8 +612,8 @@ async def test_the_bot_token_reaches_no_log_span_metric_or_answer(world, caplog,
     answers = []
     for bridge in (broken, working):
         client = await world.client(bridge)
-        for path in ("/v1/health", "/v1/self", "/metrics"):
-            resp = await client.get(path, headers={"Authorization": f"Bearer {BEARER}"})
+        for path in ("/v1/system/health", "/v1/platform/own-accounts", "/metrics"):
+            resp = await client.get(path, headers={"Authorization": f"Bearer {CREDENTIAL}"})
             answers.append(await resp.text())
     spans = exported_spans.get_finished_spans()
     assert spans, "positive control: the capture and the send were traced"
@@ -585,17 +624,3 @@ async def test_the_bot_token_reaches_no_log_span_metric_or_answer(world, caplog,
           if not r.name.startswith(("aiohttp.access", "aiohttp.server")))])
     assert SECRET not in surfaces
     await adapter.close()
-
-
-@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer generated-wrong"}],
-                         ids=["none", "wrong"])
-async def test_every_route_refuses_a_caller_without_the_bearer(world, headers):
-    bridge = world.bridge()
-    client = await world.client(bridge)
-    routes = [(r.method, r.resource.canonical.replace("{aid}", "x"))
-              for r in client.server.app.router.routes() if r.method != "HEAD"]
-    assert len(routes) == 6
-    for method, path in routes:
-        assert (await client.request(method, path, headers=headers)).status == 401, path
-    allowed = await client.get("/v1/health", headers={"Authorization": f"Bearer {BEARER}"})
-    assert allowed.status == 200  # positive control

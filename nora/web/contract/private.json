@@ -71,6 +71,20 @@
       "default": null,
       "title": "Last Event Age Seconds"
      },
+     "reason": {
+      "anyOf": [
+       {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why it is not well, in one word of the part's own.",
+      "title": "Reason"
+     },
      "set_aside": {
       "anyOf": [
        {
@@ -1075,7 +1089,8 @@
       "name": "id",
       "required": true,
       "schema": {
-       "format": "uuid",
+       "maxLength": 128,
+       "minLength": 1,
        "type": "string"
       }
      }

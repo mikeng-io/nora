@@ -213,15 +213,14 @@ NORA_SERVICE = "nora"
 NORA_HEALTH_URL = "http://127.0.0.1:9100/health"
 
 
-def platform_warnings(rows: list[dict]) -> list[str]:
-    """WARNING lines for every platform Nora's `/health` reports degraded.
+def _degraded(entry: dict) -> bool:
+    return entry.get("state") == "degraded" or bool(entry.get("degraded"))
 
-    Read AFTER the container checks passed, and never a failure: a platform
-    that could not resolve its identity (a logged-out bridge) is degraded
-    alone while Nora serves the rest
-    (docs/design/platform/README.md «Visibility»), and the
-    release did not cause it. An unreadable body is a warning too — the
-    container's own healthcheck already decided pass or fail."""
+
+def platform_warnings(rows: list[dict]) -> list[str]:
+    """WARNING lines for every platform Nora's `/health` tells as away. Never a failure: she serves
+    the others, and the release did not cause it (docs/design/platform/liveness.md «Gaps and
+    visibility»). The container's own healthcheck decided already, so an unread body warns too."""
     nora = [r for r in rows if r.get("service") == NORA_SERVICE]
     if not nora:
         return []
@@ -242,11 +241,13 @@ def platform_warnings(rows: list[dict]) -> list[str]:
         " — Nora is healthy; every scope reads as unavailable until it is fixed"
     ]
     return warnings + [
-        f"WARNING: platform {name} is degraded ({entry.get('detail') or 'no reason given'})"
+        f"WARNING: platform {name} is "
+        f"{'degraded' if _degraded(entry) else 'not connected'}"
+        f" ({entry.get('detail') or 'no reason given'})"
         " — Nora is healthy and serving the other platforms; it rejoins by itself"
         for name, entry in sorted(platforms.items())
         if isinstance(entry, dict)
-        and (entry.get("state") == "degraded" or entry.get("degraded"))
+        and (_degraded(entry) or entry.get("connected") is False)
     ]
 
 

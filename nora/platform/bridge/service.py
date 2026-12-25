@@ -82,43 +82,6 @@ class _Executor(Protocol):
     async def __call__(self, action: Mapping[str, Any]) -> ActionReply: ...
 
 
-def action_http_status(reply: ActionReply) -> int:
-    """Return 503 for ledger failure before execution. Once attempted, return 200 even on a failed
-    terminal write so the client sees an uncertain effect instead of a transport failure."""
-    if reply.state == "unavailable":
-        return 503
-    if reply.state == "conflict":
-        return 409
-    if reply.kind == "bad_request":
-        return 400
-    if reply.kind == "owner":
-        return 403
-    return 200
-
-
-def action_response(action_id: str, reply: ActionReply) -> dict[str, Any]:
-    """Return one wire shape so both platforms share the same action parser."""
-    if reply.state in ("confirmed", "uncertain"):
-        outcome: str | None = reply.state
-    elif reply.state == "rejected":
-        outcome = ("unsupported" if reply.kind == "unsupported"
-                   else "rejected")
-    elif reply.state in ("conflict", "unavailable"):
-        outcome = reply.state
-    else:
-        outcome = None
-    return {
-        "action_id": action_id, "state": reply.state, "outcome": outcome,
-        "platform_ref": reply.platform_ref,
-        "platform_refs": list(reply.platform_refs) or None,
-        "platform_ms": reply.platform_ms,
-        "message_id": reply.message_id,
-        "error": (
-            {"kind": reply.kind, "message": reply.message}
-            if reply.kind else None),
-    }
-
-
 def _reply_from_row(row: Mapping[str, Any]) -> ActionReply:
     error = row.get("error") or {}
     return ActionReply(
@@ -326,22 +289,6 @@ class JournalPublisher:
                     self._dirty.wait(), timeout=REPLAY_RETRY_SECONDS * 15)
 
 
-def hand_over_health(
-    health: dict[str, Any], publisher: JournalPublisher | None,
-) -> dict[str, Any]:
-    """A bridge's health with what its hand-over reports: degraded while Nora refuses the
-    installation, since the journal is held until that is put right."""
-    report = publisher.report() if publisher is not None else {}
-    if not report:
-        return health
-    refused = report.get("intake_refused")
-    out = {**health, **report}
-    if refused:
-        out["degraded"] = True
-        out["detail"] = out.get("detail") or f"intake_{refused}"
-    return out
-
-
 class JournalCaptureSink:
     """Freeze intent before journal append and wake the publisher afterward. Never derive intent
     from current flags on replay because that could grant a new reaction to an old event."""
@@ -408,9 +355,12 @@ class DurableActionService:
         self._effects = effects
         self._room_unit = room_unit
 
-    async def _invoke_action(self, action: Mapping[str, Any]) -> ActionReply:
+    async def _invoke_action(
+        self, action: Mapping[str, Any], execute: _Executor | None = None,
+    ) -> ActionReply:
+        do = execute or self._execute
         if self._effects is None:
-            return await self._execute(action)
+            return await do(action)
         room = str((action["request"].get("target") or {}).get("id") or "")
         try:
             unit = self._room_unit(room) if self._room_unit is not None else None
@@ -419,7 +369,7 @@ class DurableActionService:
         executor = "bridge.typing" if action["op"] == "typing" else "bridge.delivery"
         return await self._effects.invoke(
             executor, f"{self._platform}:{room}", str(action["action_id"]),
-            ActAuthority(unit, room=room_ref(self._platform, room)), lambda: self._execute(action),
+            ActAuthority(unit, room=room_ref(self._platform, room)), lambda: do(action),
             judge=lambda result: Outcome(
                 "done" if result.state == "confirmed"
                 else "failed" if result.state == "rejected" else "uncertain"
@@ -428,8 +378,11 @@ class DurableActionService:
 
     # ---- HTTP path ---------------------------------------------------------
 
-    async def run(self, action: Mapping[str, Any]) -> ActionReply:
-        """Do one action once. Its span stands under the request that asked for it."""
+    async def run(
+        self, action: Mapping[str, Any], *, execute: _Executor | None = None,
+    ) -> ActionReply:
+        """Do one action once, by `execute` when it is given. Its span stands under the request
+        that asked for it."""
         aid = str(action.get("action_id") or "")
         op = str(action.get("op") or "")
         r = action.get("request")
@@ -457,9 +410,13 @@ class DurableActionService:
                     target_id=target_id,
                     receipt_intents=self._receipt_intents())
                 if not verdict_owner.ok:
-                    return ActionReply(
-                        "rejected", kind="owner",
-                        message=verdict_owner.reason)
+                    # What was done under it stands, also after the work that asked for it ended.
+                    prior = await self._store.settled_action(
+                        conn, action_id=aid, platform=self._platform,
+                        account_key=self._account_key, owner_kind=owner.kind,
+                        owner_id=owner.id, request=stored_request(owner, r))
+                    return _reply_from_row(prior) if prior is not None else ActionReply(
+                        "rejected", kind="owner", message=verdict_owner.reason)
                 verdict, prior = await self._store.reserve_action(
                     conn, action_id=aid, platform=self._platform,
                     account_key=self._account_key,
@@ -481,7 +438,7 @@ class DurableActionService:
         with bt.operation_span("deliver", platform=self._platform, action_id=aid) as sp:
             bt.lifecycle(self._metrics, "delivery_started",
                          platform=self._platform, action_id=aid, trace=bt.span_ref(sp))
-            reply = await self._invoke_action(action)
+            reply = await self._invoke_action(action, execute)
             final = await self._terminal(
                 aid, reply.state, platform_ref=reply.platform_ref,
                 platform_refs=reply.platform_refs,
@@ -500,10 +457,8 @@ class DurableActionService:
             platform_ref=reply.platform_ref, platform_ms=reply.platform_ms,
             platform_refs=reply.platform_refs)
 
-    async def get(self, action_id: str) -> dict[str, Any] | None:
-        """`GET /v1/actions/{id}` — the persisted truth, scoped: another
-        platform's or account's action answers `None`, same as absent —
-        a scoped 404, never a cross-tenant read."""
+    async def row(self, action_id: str) -> dict[str, Any] | None:
+        """The ledger's row of an action of this platform account, None for anybody else's."""
         row = await self._store.action(action_id)
         if (row is None or row["platform"] != self._platform
                 or row["account_key"] != self._account_key):
@@ -611,10 +566,7 @@ __all__ = [
     "DurableActionService",
     "JournalCaptureSink",
     "JournalPublisher",
-    "action_http_status",
-    "action_response",
     "admitted",
-    "hand_over_health",
     "receipt_intent_ids",
     "receipt_via",
 ]

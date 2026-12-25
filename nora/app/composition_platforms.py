@@ -11,6 +11,7 @@ from typing import Any
 import nora.memory as memory
 from nora.agent.room import Room
 from nora.agent.whereis import Circle, check_disclosure_invariant
+from nora.app.bridge_endpoints import bridge_endpoint, shared_by_bridges, unknown_to_bridges
 from nora.app.composition_helpers import _presence_reader
 from nora.app.startup import StartupError
 from nora.domain.live import LiveSet
@@ -25,13 +26,12 @@ from nora.ingest.policy import (
 )
 from nora.obs.metrics import Metrics
 from nora.persons import DIRECT_PLATFORMS, Persons
-from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeRoster
+from nora.platform.bridge.client import BridgeAdapter, BridgeRoster
 from nora.platform.bridged import bridge_platforms
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import (
     BridgeChannelDirectory,
     BridgeControlClient,
-    BridgeDiscordRoster,
 )
 from nora.platform.discord.channels import ClientChannelDirectory
 from nora.platform.discord.command_acts import DiscordCommandActs
@@ -149,9 +149,8 @@ def channels(cfg: Any, reload_files: Any)-> ChannelsWiring:
     )
     discord_control: BridgeControlClient | None = (
         BridgeControlClient(
-            BridgeEndpoint(
-                cfg.platforms.discord.base_url, cfg.credentials.get(cfg.bridges.token_env, "")
-            )
+            bridge_endpoint(cfg, "discord"),
+            voice_token=cfg.credentials.get(cfg.bridges.token_env, ""),
         )
         if _discord_bridge
         else None
@@ -227,12 +226,17 @@ async def adapters(
     # where an identity failure only degrades one platform (platform-liveness.md).
     bridged = bridge_platforms(cfg.platforms)
     if bridged:
-        if not cfg.credentials.get(cfg.bridges.token_env, ""):
+        missing = unknown_to_bridges(cfg, bridged)
+        if "discord" in bridged and not cfg.credentials.get(cfg.bridges.token_env, ""):
+            missing.append(cfg.bridges.token_env)
+        if missing:
             raise StartupError(
-                f"bridge mode is enabled for {bridged} but "
-                f"${cfg.bridges.token_env} (bridges.token_env) is not set — "
-                "refusing to start with bridges that cannot authenticate"
+                f"bridge mode is enabled for {bridged} but {', '.join(missing)} is not set — "
+                "refusing to start with bridges that cannot tell who is asking"
             )
+        if shared := shared_by_bridges(cfg):
+            raise StartupError(f"{', '.join(shared)} hold one credential: each bridge needs its "
+                               "own, as `nora auth service` prints one")
         if loops and not cfg.credentials.get(cfg.bridges.redis_url_env, ""):
             raise StartupError(
                 f"bridge mode is enabled for {bridged} but "
@@ -258,6 +262,8 @@ async def adapters(
             discord_control_effects=memory.EffectRecorder(memory.wire.act_envelope(engine)),
             instagram_summons=summons_inbox,
             bridge_token=cfg.credentials.get(cfg.bridges.token_env, ""),
+            bridge_credentials={
+                name: bridge_endpoint(cfg, name).token for name in bridged},
             owner=owner,
             # A 1:1 message goes only to somebody the identity backend knows;
             # the senders refuse the rest. `dm_gates` is the managed backend's
@@ -342,25 +348,18 @@ def policies(
     rosters: dict[str, RosterSource] = {}
     if "signal" in registry:
         rosters["signal"] = (
-            BridgeRoster(
-                "signal",
-                BridgeEndpoint(
-                    cfg.platforms.signal.base_url, cfg.credentials.get(cfg.bridges.token_env, "")
-                ),
-            )
+            BridgeRoster("signal", bridge_endpoint(cfg, "signal"))
             if cfg.platforms.signal.mode == "bridge"
             else SignalRoster(
                 base_url=cfg.platforms.signal.base_url, account=cfg.platforms.signal.account
             )
         )
     if "whatsapp" in registry:
-        rosters["whatsapp"] = BridgeRoster("whatsapp", BridgeEndpoint(
-            cfg.platforms.whatsapp.base_url, cfg.credentials.get(cfg.bridges.token_env, "")))
+        rosters["whatsapp"] = BridgeRoster("whatsapp", bridge_endpoint(cfg, "whatsapp"))
     if "discord" in registry:
         if discord_control is not None:
-            # Bridge mode: the roster read crosses the bridge's `/v1/reads`
-            # surface — the app holds no Discord client for a live answer.
-            rosters["discord"] = BridgeDiscordRoster(control=discord_control)
+            # The app holds no Discord client for a live answer.
+            rosters["discord"] = BridgeRoster("discord", bridge_endpoint(cfg, "discord"))
         else:
             from nora.platform.discord.roster import DiscordRoster
 
@@ -370,13 +369,16 @@ def policies(
         # restart.
         from nora.platform.instagram.roster import InstagramRoster
 
-        rosters["instagram"] = InstagramRoster(cfg.platforms.instagram.base_url)
+        rosters["instagram"] = (
+            BridgeRoster("instagram", bridge_endpoint(cfg, "instagram"))
+            if cfg.platforms.instagram.mode == "bridge"
+            else InstagramRoster(cfg.platforms.instagram.base_url))
     if "telegram" in registry:
         # A bot cannot list a group's members: a group's roster is unavailable, never smaller.
         from nora.platform.telegram.roster import TelegramRoster
 
-        rosters["telegram"] = TelegramRoster(BridgeRoster("telegram", BridgeEndpoint(
-            cfg.platforms.telegram.base_url, cfg.credentials.get(cfg.bridges.token_env, ""))))
+        rosters["telegram"] = TelegramRoster(
+            BridgeRoster("telegram", bridge_endpoint(cfg, "telegram")))
     if as_of is not None:
         from nora.app.audience import RecordedRosterAt
 

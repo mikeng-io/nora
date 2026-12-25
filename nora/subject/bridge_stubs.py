@@ -1,8 +1,7 @@
-"""Case bridges serve `/v1/self`, `/v1/health`, attachment custody and ledger-backed `/v1/actions`.
-Discord serves cache reads and the private channel snapshot; Instagram serves
-direct-mode `/health` identity. Room members are read from the recorded
-roster, never a bridge. Undeclared requests fail the trial.
-"""
+"""Case bridges serve the `platform` contract over the case's ledger, and the health its world
+declares. Discord tells the private channel snapshot; Instagram serves its direct mode's `/health`.
+Room members are read from the recorded roster, never a bridge. Undeclared requests fail the
+trial."""
 
 from __future__ import annotations
 
@@ -15,26 +14,31 @@ from typing import Any
 
 from aiohttp import web
 
-from nora.platform.bridge.service import (
-    ActionReply,
-    DurableActionService,
-    _reply_from_row,
-    action_http_status,
-    action_response,
+from nora.platform.bridge.contract import (
+    NoSuchThingError,
+    OwnAccountItem,
+    PlatformActivityQuery,
+    PlatformMembersQuery,
+    PlatformRoomItem,
+    PlatformRoomsQuery,
+    PlatformServer,
 )
-from nora.platform.bridge.wire import attachment_key_ok
+from nora.platform.bridge.operations import BridgeActionRecords
+from nora.platform.bridge.service import ActionReply, DurableActionService
+from nora.platform.bridge.serving import health_parts
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError
+from nora.subject.platform_bridge import LateRecords, SaidByPlatform, StandInBridge
 
-#: A transport state -> the `/v1/health` body (`ok`, `degraded`) the client reads.
-_HEALTH = {"up": (True, False), "reconnecting": (False, False), "needs_a_person": (False, True)}
+#: A transport state -> what the bridge's health says of its session and its sign-in.
+_HEALTH: dict[str, dict[str, Any]] = {
+    "up": {"session": None}, "reconnecting": {"session": "reconnecting"},
+    "needs_a_person": {"session": "signed_out", "sign_in": "signed_out"}}
+_QUERIES = "/v1/platform/queries"
 _PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram", "telegram"})
 ACTION_OPS = frozenset({"send", "react"})
 ACTION_OUTCOME_PLATFORMS = frozenset({"signal", "whatsapp", "instagram"})
 DISCORD_CHANNELS_ENV = "NORA_EVAL_DISCORD_CHANNELS"
-#: Signal custody's production bound; the eval GIFs are far below it, and the
-#: same refusal shape keeps oversized test payloads honest.
-MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024
 GuildChannels = Mapping[str, Mapping[str, str]]
 #: Image providers and their OAuth issuers; a subject never reaches the deployment's.
 IMAGE_ENDPOINTS = (
@@ -61,6 +65,30 @@ def discord_channels() -> GuildChannels | None:
     return snapshot
 
 
+class _Snapshot(SaidByPlatform):
+    """The rooms of the private snapshot; a server it does not hold is unavailable, never empty."""
+
+    def __init__(self, account: OwnAccountItem | None, channels: GuildChannels) -> None:
+        super().__init__(account)
+        self._channels = channels
+
+    async def rooms(self, query: PlatformRoomsQuery) -> list[PlatformRoomItem] | None:
+        guild = query.within or (query.room or "").partition("/")[0]
+        channels = self._channels.get(guild)
+        return None if channels is None else [
+            PlatformRoomItem(id=f"{guild}/{channel}", name=name,
+                             server=PlatformServer(id=guild, name=None))
+            for channel, name in channels.items()
+            if query.room in (None, f"{guild}/{channel}")]
+
+    async def members(self, _query: PlatformMembersQuery) -> None:
+        """No case declares one here: her members come from the recorded roster."""
+        raise NoSuchThingError
+
+    async def activity(self, _query: PlatformActivityQuery) -> None:
+        raise NoSuchThingError
+
+
 class BridgeStubs:
     """Serve one case's declared bridge state and settle actions in its ledger."""
 
@@ -74,8 +102,9 @@ class BridgeStubs:
         self.handles = dict(handles)
         self._channels = channels
         self.environment: IsolatedServices | None = None
-        self._actions: dict[str, DurableActionService] = {}
-        self._attachments: dict[str, dict[str, bytes]] = {}
+        self._actions: dict[str, BridgeActionRecords] = {}
+        self._outcomes: Mapping[str, Mapping[str, str]] = {}
+        self._clock_ms: Callable[[], int] = lambda: 0
 
     def overrides(self) -> dict[str, Any]:
         """A `not_running` adapter is absent from the composed registry."""
@@ -86,50 +115,24 @@ class BridgeStubs:
         self, runtime: Any, clock_ms: Callable[[], int], outcomes: Mapping[str, Mapping[str, str]],
     ) -> None:
         """Bind case-owned bridge sends and reactions to the production action ledger."""
+        self._clock_ms, self._outcomes = clock_ms, outcomes
         for reader in runtime.readers:
             if reader._platform in _PLATFORMS:
-                self._actions[reader._platform] = DurableActionService(
+                self._actions[reader._platform] = BridgeActionRecords(DurableActionService(
                     store=runtime.store, platform=reader._platform, account_key=reader._account_key,
-                    execute=partial(self._execute, reader._platform, clock_ms, outcomes),
-                    receipt_intents=frozenset, ops=ACTION_OPS,
-                )
+                    execute=partial(self._execute, reader._platform), receipt_intents=frozenset,
+                    ops=ACTION_OPS), source=f"{reader._platform}-bridge")
 
-    async def _execute(
-        self, platform: str, clock_ms: Callable[[], int],
-        outcomes: Mapping[str, Mapping[str, str]], action: Mapping[str, Any],
-    ) -> ActionReply:
+    async def _execute(self, platform: str, action: Mapping[str, Any]) -> ActionReply:
         if self.transports.get(platform, "up") != "up":
             return ActionReply("rejected", kind="transport", message="Bridge transport is not up")
-        if outcome := outcomes.get(platform, {}).get(action["op"]):
+        if outcome := self._outcomes.get(platform, {}).get(action["op"]):
             return ActionReply(outcome)
-        return ActionReply("confirmed", platform_ms=clock_ms())
-
-    async def _discord_reads(self, request: web.Request) -> web.Response:
-        try:
-            body = await request.json()
-        except ValueError:
-            return self._undeclared(request)
-        if not isinstance(body, dict) or not isinstance(params := body.get("params"), dict):
-            return self._undeclared(request)
-        op = body.get("op")
-        if op in ("member_presence", "voice_presence", "members", "channel"):
-            return self._cache_unavailable()
-        if op != "channels" or not isinstance(params.get("guild_id"), str):
-            return self._undeclared(request)
-        channels = (self._channels or {}).get(params["guild_id"])
-        if channels is None:
-            return self._cache_unavailable()
-        return web.json_response(
-            {"available": True, "value": {"channels": dict(channels), "threads": {}}})
+        return ActionReply("confirmed", platform_ms=self._clock_ms())
 
     @staticmethod
     async def _music_unavailable(_request: web.Request) -> web.Response:
         return web.Response(status=503, text="music session unavailable")
-
-    @staticmethod
-    def _cache_unavailable() -> web.Response:
-        return web.json_response(
-            {"available": False, "value": None, "reason": "cache_unavailable"})
 
     def _undeclared(self, request: web.Request) -> web.Response:
         if self.environment is None:
@@ -137,54 +140,23 @@ class BridgeStubs:
         self.environment.unrecorded_response("bridge", request)
         return web.Response(status=400)
 
-    async def _put_attachment(self, platform: str, request: web.Request) -> web.Response:
-        """The bridge's immutable outbound custody write, in memory for one case."""
-        key = request.match_info["key"]
-        if not attachment_key_ok(key):
-            return web.json_response({"error": "bad key"}, status=400)
-        body = await request.clone(client_max_size=MAX_ATTACHMENT_BYTES + 1).read()
-        if len(body) > MAX_ATTACHMENT_BYTES:
-            return web.json_response({"error": "too large"}, status=413)
-        custody = self._attachments.setdefault(platform, {})
-        if key in custody and custody[key] != body:
-            return web.json_response({"error": "key conflict"}, status=409)
-        custody[key] = body
-        return web.Response(status=201)
-
-    async def _get_attachment(self, platform: str, request: web.Request) -> web.Response:
-        key = request.match_info["key"]
-        if not attachment_key_ok(key):
-            return web.json_response({"error": "bad key"}, status=400)
-        try:
-            body = self._attachments.get(platform, {})[key]
-        except KeyError:
-            return web.json_response({"error": "unknown"}, status=404)
-        return web.Response(body=body)
-
-    async def _action(self, platform: str, request: web.Request) -> web.Response:
-        try:
-            body = await request.json()
-        except ValueError:
-            body = None
-        if not isinstance(body, dict):
-            return self._undeclared(request)
-        if platform in {"whatsapp", "instagram"}:
-            op = body.get("op")
-            if not isinstance(op, str) or op not in ACTION_OPS:
-                return self._undeclared(request)
-        actions = self._actions.get(platform)
-        if actions is None:
+    def _ledger(self, platform: str) -> BridgeActionRecords:
+        records = self._actions.get(platform)
+        if records is None:
             raise EvidenceError("bridge stub has no action ledger")
-        reply = await actions.run(body)
-        wire = action_response(str(body.get("action_id", "")), reply)
-        return web.json_response(wire, status=action_http_status(reply))
+        return records
 
-    async def _action_status(self, platform: str, request: web.Request) -> web.Response:
-        action_id = request.match_info["action_id"]
-        row = await self._actions[platform].get(action_id)
-        if row is None:
-            return web.json_response({"error": "unknown action"}, status=404)
-        return web.json_response(action_response(action_id, _reply_from_row(row)))
+    def _answered(
+        self, platform: str, request: web.Request, answer: web.StreamResponse,
+    ) -> web.StreamResponse:
+        """The answer, unless no case declared what was asked for."""
+        said = json.loads(answer.text or "{}") if isinstance(answer, web.Response) and (
+            answer.content_type == "application/json") else {}
+        undeclared = said.get("outcome") == "unsupported" and platform in {"whatsapp", "instagram"}
+        if answer.status == 400 or undeclared or (
+                request.path == _QUERIES and said.get("outcome") == "nothing_found"):
+            return self._undeclared(request)
+        return answer
 
     def add_routes(
         self, platform: str, app: web.Application, *,
@@ -202,27 +174,19 @@ class BridgeStubs:
             if handle is not None:
                 app.router.add_get("/health", self._instagram_health(state, handle))
             return
-        ok, degraded = _HEALTH[state]
-
-        async def health(request: web.Request) -> web.Response:
-            return web.json_response({"ok": ok, "degraded": degraded})
-
-        app.router.add_get("/v1/health", health)
-        if handle is not None:
-            async def identity(request: web.Request) -> web.Response:
-                return web.json_response({"primary": handle, "aliases": []})
-
-            app.router.add_get("/v1/self", identity)
+        account = None if handle is None else OwnAccountItem(
+            id=handle, name=None, accounts=[handle])
+        StandInBridge(
+            platform, _Snapshot(account, self._channels or {}) if platform == "discord"
+            else SaidByPlatform(account), offers=ACTION_OPS, health=health_parts(**_HEALTH[state]),
+            records=LateRecords(partial(self._ledger, platform)),
+            reply=partial(self._execute, platform),
+        ).serve_on(app, answered=partial(self._answered, platform),
+                   without=frozenset({_QUERIES}) if platform != "discord" or recorded
+                   else frozenset())
         if platform == "discord" and not recorded:
-            app.router.add_post("/v1/reads", self._discord_reads)
             # No voice session exists in a replayed world, so its state is unknown.
             app.router.add_post("/v1/music/{op}", self._music_unavailable)
-        if platform == "signal" or not direct:
-            app.router.add_post("/v1/actions", partial(self._action, platform))
-            app.router.add_get("/v1/actions/{action_id}", partial(self._action_status, platform))
-        if not direct:
-            app.router.add_put("/v1/attachments/{key}", partial(self._put_attachment, platform))
-            app.router.add_get("/v1/attachments/{key}", partial(self._get_attachment, platform))
 
     @staticmethod
     def _instagram_health(state: str, handle: str) -> Callable[[web.Request], Any]:

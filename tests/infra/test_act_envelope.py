@@ -36,6 +36,7 @@ from nora.platform.discord.command_acts import DiscordCommandActs
 from nora.platform.discord.music_commands import register
 from nora.policy import Policy
 from nora.testing import FakeStreamRedis
+from nora.web.v1.services import Services
 from tests.contract.test_computer_event_store_contract import _event
 from tests.fakes import FakeDiscordCommands
 
@@ -183,7 +184,7 @@ async def test_unscoped_discord_writes_still_go_out_through_the_envelope(acts, k
     commands = DiscordCommandActs(envelope)
     if kind == "denial":
         bridge = DiscordBridge(
-            api_token=str(1000000001), account_key="fixture", client=object(),
+            services=Services(), voice_token="", account_key="fixture", client=object(),
             command_acts=commands,
         )
         wire = AsyncMock()

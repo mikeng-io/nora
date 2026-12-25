@@ -31,6 +31,12 @@ EXCEPTIONS: dict[str, str] = {
     "subject intake/message": "what is said is new: its line gets its id from this operation",
     "subject intake/save_place": "the place is new: it gets its id from this operation",
     "subject intake/event": "the event is new to Nora, and its envelope says what it is about",
+    "subject platform/relink": "the account it links is signed out, so nothing names it",
+    "filter platform/activity people": "one question for everybody it is asked about",
+    "length platform/edit.subject": "a message's id is the platform's own, and may be longer",
+    "length platform/react.subject": "a message's id is the platform's own, and may be longer",
+    "length platform/withdraw.subject": "a message's id is the platform's own, and may be longer",
+    "id QuotedMessage.id": "a message's id is the platform's own, and may be longer",
     "subject management/profile": "it is always about the caller",
     "subject management/add_notified_device": "the browser that asks: its device gets its id here",
     "subject management/turn_off_recognition": "it is always about the caller",
@@ -67,8 +73,6 @@ NOT_BUILT: frozenset[str] = frozenset({
     "collection computer/files", "collection computer/terminals",
     "collection graph/lessons", "collection graph/rooms", "collection graph/situations",
     "collection intake/unplaced-events",
-    "collection platform/activity", "collection platform/members",
-    "collection platform/own-accounts", "collection platform/rooms",
     "collection presence/activity",
     "collection sources/comments", "collection sources/follow-requests",
     "collection sources/memberships", "collection sources/mentions", "collection sources/places",
@@ -80,9 +84,6 @@ NOT_BUILT: frozenset[str] = frozenset({
     "kind intake/woken_utterance",
     "kind management/register", "kind management/register_room", "kind management/remove_room",
     "kind management/rename_room", "kind management/suspend",
-    "kind platform/edit", "kind platform/operate", "kind platform/poll", "kind platform/react",
-    "kind platform/relink", "kind platform/send", "kind platform/show_typing", "kind platform/vote",
-    "kind platform/withdraw",
     "kind sources/engage", "kind sources/publish", "kind sources/refresh", "kind sources/relate",
     "kind system/clear_halt", "kind system/maintain", "kind system/pause", "kind system/reload",
     "kind system/resume",
@@ -296,9 +297,9 @@ class _Reading:
                 # A bridge and a reader are asked by the platform's own word for a thing instead.
                 if "words" not in body["properties"] and contract not in _PLATFORM_WORDS:
                     self._fault(where, "the text a query looks for is `words`")
-                self._filters(where, contract, operation, filters)
-                self._known(contract, "collection", body["properties"]["collection"]["const"],
-                            where)
+                asked = body["properties"]["collection"]["const"]
+                self._filters(where, contract, operation, filters, asked)
+                self._known(contract, "collection", asked, where)
         elif kind == "operation":
             for body in self._bodies(operation):
                 self._submitted(where, contract, body)
@@ -315,11 +316,11 @@ class _Reading:
         return [content["application/json"]["schema"]] if "application/json" in content else []
 
     def _filters(self, where: str, contract: str, operation: Mapping[str, Any],
-                 parameters: Mapping[str, Schema]) -> None:
+                 parameters: Mapping[str, Schema], asked: str = "") -> None:
         answer = operation["responses"]["200"]["content"]["application/json"]["schema"]
         fields = {name for form in self._forms(answer)
                   for name in self._fields_of(form["properties"]["payload"])}
-        collection = operation.get("x-nora-collection", "")
+        collection = asked or operation.get("x-nora-collection", "")
         for name, schema in parameters.items():
             if name in _OTHER_WORDS:
                 self._fault(where, f"call the filter `{name}` `{_OTHER_WORDS[name]}`")

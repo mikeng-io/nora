@@ -832,7 +832,11 @@ picker; neither setting enables or chooses the agent's reaction.
 | POSTGRES_PASSWORD | credentials | db native POSTGRES_PASSWORD | native DB readiness and read-only query |
 | RUSTFS_ROOT_USER/PASSWORD | credentials | RustFS native env; Nora custody refs | generated synthetic blob write/read/remove under operator scope |
 | DISCORD_CLIENT_ID/SECRET, AUTH_SECRET | credentials | portal AUTH_DISCORD_ID/SECRET, AUTH_SECRET | portal authentication using authorized operator session |
-| NORA_BRIDGE_TOKEN / NORA_BRIDGE_API_TOKEN | credentials | transport, alert, social and voice bridges; the platform bridges' /v1 bearer (API_TOKEN is the canonical name, TOKEN is the fallback) | authenticated non-send bridge read |
+| NORA_BRIDGE_TOKEN / NORA_BRIDGE_API_TOKEN | credentials | the Discord bridge's player and voice, the alert, social and voice services, and the WhatsApp and Instagram bridges' own addresses (API_TOKEN is read first, TOKEN is the fallback) | `/v1/music/status` answers with it |
+| `<PLATFORM>_BRIDGE_CREDENTIAL` / `[platforms.<name>] credential_env` | credentials, printed by `nora auth service` | Nora only: what that bridge knows her by. One credential for two bridges stops her start | Nora starts, and the platform is live in `nora get health` |
+| `<PLATFORM>_BRIDGE_RECOGNISER` | credentials: the recogniser printed beside it | that bridge only, as `NORA_BRIDGE_RECOGNISER`; without it the bridge captures but `/ready` is 503, and with a malformed one it does not start | `/ready` answers 200 |
+| `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL`, `<PLATFORM>_BRIDGE_PROJECTION_RECOGNISER` | credentials: a second such pair | the projection publisher, and that bridge as `NORA_BRIDGE_PROJECTION_RECOGNISER`; it opens Nora's own accounts and the rooms, nothing else | the publisher's `/health` is not stale |
+| `<PLATFORM>_BRIDGE_OPERATOR_RECOGNISER` | credentials, optional, of a pair of its own for each bridge | that bridge, as `NORA_BRIDGE_OPERATOR_RECOGNISER`: recognises an operator who reads its health by hand | `system/health` answers that credential |
 | NORA_SOCIAL_WRITE_TOKEN, NORA_SOCIAL_ACTION_SECRET | credentials | Nora and the social write bridge ([runbook](runbook.md#the-social-write-bridge)) | an act reaches the bridge |
 | NORA_SOCIAL_RECOVERY_TOKEN, NORA_INSTAGRAM_WRITE_TOKEN | credentials | the social write bridge alone, and instagram-bridge the second; never Nora | the halt can be read; instagram-bridge logs `social writes` enabled |
 | NORA_OPERATOR_TOKEN | credentials | Nora only (private API door on 127.0.0.1:9110, which stays closed while this is empty and no service is registered); a value in a service credential's form stops the start | `nora get health` inside the container |
@@ -840,7 +844,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | NORA_NOTIFICATIONS_KEY / `[api.notifications] private_key_env` | credentials: the private key `nora auth notifications` prints | Nora only (signs the notices to devices); the deployment's check refuses a missing or foreign one while notifications are on, and Nora runs without notices | a notice reaches a test browser |
 | NORA_REDIS_{PRODUCER,CONSUMER,INSPECTOR}_PASSWORD | credentials | the platform-bridge Redis ACL roles — producer enqueue/dedupe, consumer claim/ack/inspect, inspector read-only telemetry | scoped redis-cli probes per role |
 | TELEGRAM_WEBHOOK_SECRET | credentials | `nora work-door` with `[platforms.telegram] webhook`, and Telegram, which sends it with each call | a call without it is answered 401 |
-| TELEGRAM_BOT_TOKEN | credentials | telegram-bridge, or `nora work-door` with `[platforms.telegram] webhook`: the bot's whole Telegram credential, carried in every Bot API request path | `/v1/health` reports `token: accepted` |
+| TELEGRAM_BOT_TOKEN | credentials | telegram-bridge, or `nora work-door` with `[platforms.telegram] webhook`: the bot's whole Telegram credential, carried in every Bot API request path | its `system/health` part `sign-in` is ok |
 | *_BRIDGE_ACCOUNT_KEY | deployment env (opaque id, not a credential) | per-platform stream legs shared by each bridge's NORA_BRIDGE_ACCOUNT_KEY and the projection publisher's <PLATFORM>_BRIDGE_ACCOUNT_KEY | artifact account_key equals the configured leg |
 | LIFE360_* and maps refs | credentials | presence and configured Nora geocoding; scoped aliases | collector authenticated refresh/readback |
 | GOOGLE_OAUTH_*, Tavily/Exa, Steam, Giphy, MiniMax | credentials | Nora integration constructors / explicit native env | enabled integration's read-only functional operation |
@@ -851,6 +855,9 @@ picker; neither setting enables or chooses the agent's reaction.
 | XAI_OAUTH_REFRESH_TOKEN, OPENAI_CODEX_REFRESH_TOKEN | credentials bootstrap only | Nora; existing state/*.json current chain | OAuth contract and keeper tests; state file retained |
 | NORA_COMPUTER_TOKEN | credentials | host lifecycle resolves only this key; forwards only COMPUTERD_TOKEN | authenticated computer lifecycle status, then existing command canary |
 | operational script credential reads | common resolver | host-local Python process | synthetic/offline input tests; never print resolved mappings |
+
+Each process compares only the credentials it holds itself, so one that is used for two callers in
+different processes is noticed by nobody: print a new pair for each row.
 
 Existing Compose owns native image mappings; `scripts/secret_delivery.py` adds
 configured aliases to Nora, presence and analytics, plus the app backend, selected
@@ -895,9 +902,8 @@ credential: it lives in `.env`, never in `secret.toml`.
 `secret.toml` — and writing `{platform}.json` into the named
 `bridge-projection` volume every bridge mounts read-only. It has no
 `depends_on` on the app: it keeps publishing while Nora is stopped.
-Per-platform bridge endpoints resolve from `<PLATFORM>_BRIDGE_{SELF,READS,
-BASE}_URL`, then the shared `NORA_BRIDGE_*` envs, then the configured
-`base_url`. Redis runs with scoped ACLs (default user off), AOF everysec and
+It finds a platform's bridge at `<PLATFORM>_BRIDGE_BASE_URL`, then
+`NORA_BRIDGE_BASE_URL`, then the configured `base_url`. Redis runs with scoped ACLs (default user off), AOF everysec and
 `noeviction` on the named `redis-data` volume; the three role passwords are
 credentials delivered through `secret.toml`/`.env`.
 

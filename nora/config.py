@@ -89,6 +89,7 @@ class SignalPlatformConfig(BaseModel):
     # registered number — it must equal signal-bridge's NORA_BRIDGE_ACCOUNT_KEY
     # or the reader and producer name different streams.
     account_key: str = "default"
+    credential_env: str = "SIGNAL_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
     # Resolve Nora's ID per platform: no single configured ID identifies her across networks.
     enabled: bool
 
@@ -105,6 +106,7 @@ class DiscordPlatformConfig(BaseModel):
     mode: Literal["direct", "bridge"] = "direct"
     base_url: str = "http://discord-bridge:18093"
     account_key: str = "default"
+    credential_env: str = "DISCORD_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
 
 
 class WhatsAppPlatformConfig(BaseModel):
@@ -119,6 +121,7 @@ class WhatsAppPlatformConfig(BaseModel):
     # inbound over Redis Streams (the durable handoff), sends via the shared action API.
     mode: Literal["direct", "bridge"] = "direct"
     account_key: str = "default"
+    credential_env: str = "WHATSAPP_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
 
 
 class InstagramPlatformConfig(BaseModel):
@@ -131,6 +134,7 @@ class InstagramPlatformConfig(BaseModel):
     base_url: str = "http://instagram-bridge:18082"
     mode: Literal["direct", "bridge"] = "direct"
     account_key: str = "default"
+    credential_env: str = "INSTAGRAM_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
 
 
 class BridgesConfig(BaseModel):
@@ -140,7 +144,8 @@ class BridgesConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     redis_url_env: str = "NORA_REDIS_URL"
-    token_env: str = "NORA_BRIDGE_TOKEN"   # noqa: S105 — bearer for every /v1 call
+    # The bearer of the player's and the voice's addresses on the Discord bridge.
+    token_env: str = "NORA_BRIDGE_TOKEN"   # noqa: S105 — names a variable
     lease_seconds: int = 300
 
 

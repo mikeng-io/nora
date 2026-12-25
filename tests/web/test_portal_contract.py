@@ -1,10 +1,8 @@
-"""The committed contract documents of Nora's two doors; the portal's types are generated from the
-public one, and the whole is put together from both (`scripts/api_contract.py`).
+"""The committed contract documents of Nora's two doors and of the bridges, from which the
+portal's types and the whole description are made (`scripts/api_contract.py`).
 
-A door builds its document from declared routes alone, so stand-ins for the stores suffice:
-no route is called. The change stream is declared as the public door serves it. With
-NORA_WRITE_PORTAL_CONTRACT=1 the tests rewrite the copies first.
-"""
+A door builds its document from declared routes alone, so stand-ins for the stores suffice: no
+route is called. With NORA_WRITE_PORTAL_CONTRACT=1 the tests rewrite the copies first."""
 
 from __future__ import annotations
 
@@ -25,7 +23,8 @@ from nora.domain.api import SESSION_COOKIE_NAME
 from nora.people import app_sign_in_steps, proof_steps
 from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps
 from nora.people.adapters.sign_in_api import sign_in_steps
-from nora.web.v1 import ChangesRoute, build_contract_document
+from nora.platform.bridge import contract as platform
+from nora.web.v1 import ChangesRoute, build_contract_document, measured_health_route
 from scripts.api_contract import PARTS, rendered
 
 
@@ -68,6 +67,16 @@ def _private_contract() -> str:
     return rendered(build_contract_document(private_routes(s), operations=private_operations(s)))
 
 
+def _platform_contract() -> str:
+    """As a bridge that offers everything would serve it."""
+    s = _StandIn()
+    return rendered(build_contract_document(
+        (measured_health_route(s, source="bridge"),
+         *platform.platform_collections(s, source="bridge")),
+        operations=(platform.platform_operations(s, s, offers=platform.KIND_NAMES),),
+        blobs=(platform.platform_files(platform.BridgeFiles(s, s)),)))
+
+
 def _assert_committed(server: str, current: str) -> None:
     copy = PARTS[server]
     if os.environ.get("NORA_WRITE_PORTAL_CONTRACT") == "1":
@@ -81,3 +90,7 @@ def test_portal_contract_copy_matches_the_public_door() -> None:
 
 def test_the_private_doors_committed_document_is_what_it_serves() -> None:
     _assert_committed("private-door", _private_contract())
+
+
+def test_the_bridges_committed_document_is_what_the_shared_types_make() -> None:
+    _assert_committed("signal-bridge", _platform_contract())

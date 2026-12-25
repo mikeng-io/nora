@@ -19,9 +19,10 @@ from nora.web.v1 import (
     measured_health_route,
 )
 from scripts.api_contract import (
-    PARTS,
+    BRIDGES,
     DisagreementError,
     put_together,
+    read_part,
     read_parts,
 )
 from tests.web.api_part_example import NORA, MemberItem, MembersQuery
@@ -81,11 +82,19 @@ def test_one_contract_served_by_both_doors_holds_the_kinds_of_each() -> None:
     whole = put_together(read_parts())
     submit = whole["paths"]["/v1/intake/operations"]["post"]
 
-    assert submit["x-nora-servers"] == list(PARTS)
+    assert submit["x-nora-servers"] == ["public-door", "private-door"]
     assert {"message", "event"} <= set(submit["x-nora-operation-kinds"])
     body = submit["requestBody"]["content"]["application/json"]["schema"]
     assert set(body["discriminator"]["mapping"]) == set(submit["x-nora-operation-kinds"])
     assert len(body["oneOf"]) == len(submit["x-nora-operation-kinds"])
+
+
+def test_the_bridges_are_one_entry_that_says_what_each_lacks() -> None:
+    submit = put_together(read_parts())["paths"]["/v1/platform/operations"]["post"]
+
+    assert submit["x-nora-servers"] == list(BRIDGES)
+    assert submit["x-nora-unsupported"] == {
+        server: own["unsupported"] for server, own in BRIDGES.items()}
 
 
 def test_two_servers_of_one_part_are_one_entry_that_says_what_each_lacks() -> None:
@@ -127,7 +136,8 @@ async def _measure() -> tuple[datetime, tuple[HealthPart, ...]]:
 
 
 def test_two_bridges_join_both_doors_in_any_order() -> None:
-    parts = {**read_parts(), "first": _with_health(_bridge()),
+    doors = {server: read_part(server) for server in ("public-door", "private-door")}
+    parts = {**doors, "first": _with_health(_bridge()),
              "second": _with_health(_bridge(unsupported=("vote",)))}
     for order in itertools.permutations(parts):
         whole = put_together({server: parts[server] for server in order})

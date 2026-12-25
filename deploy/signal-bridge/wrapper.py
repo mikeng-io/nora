@@ -28,7 +28,6 @@ from nora.domain.models import ConversationTarget
 from nora.domain.ports import (
     LinkPreview,
     Mention,
-    OutboundAttachment,
     OutboundQuote,
     Style,
     TextStyle,
@@ -39,9 +38,10 @@ from nora.infra.sql.migrations_runner import database_use_from_env, start_databa
 from nora.obs.bootstrap import start_tracing_from_environment
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import instrument_aiohttp_app
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import AdmissionList, UnknownAccessDrops
+from nora.platform.bridge.contract import MAX_FILE_BYTES, RATE_LIMITED
+from nora.platform.bridge.custody import Custody, attached_file
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
@@ -49,6 +49,7 @@ from nora.platform.bridge.envelope import (
 )
 from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal, JournalError
+from nora.platform.bridge.operations import WAIT, BridgeActionRecords, platform_effect
 from nora.platform.bridge.projection import projected_room_unit
 from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.rehydrate import (
@@ -61,23 +62,23 @@ from nora.platform.bridge.service import (
     DurableActionService,
     JournalCaptureSink,
     JournalPublisher,
-    _reply_from_row,
-    action_http_status,
-    action_response,
     admitted,
-    hand_over_health,
     receipt_intent_ids,
     receipt_via,
 )
-from nora.platform.bridge.wire import attachment_key_ok
+from nora.platform.bridge.serving import bridge_part, health_parts, services_from_env
+from nora.platform.signal.bridge_reads import SignalReads
 from nora.platform.signal.media import SignalMediaSource
 from nora.platform.signal.parser import parse_event, parse_observations
 from nora.platform.signal.poll import SignalPolls
 from nora.platform.signal.react import SignalReactor
 from nora.platform.signal.send import SignalSender
+from nora.web.v1 import HealthPart
+from nora.web.v1.services import Services
 
 log = logging.getLogger("signal-bridge")
 PLATFORM = "signal"
+OFFERS = frozenset({"send", "react", "poll", "vote"})
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,7 @@ class BridgeConfig:
     """Everything the bridge reads — one place, importable for tests."""
 
     account_key: str
-    token: str
+    services: Services
     signal_http: str
     signal_account: str
     port: int
@@ -109,13 +110,9 @@ class BridgeConfig:
                 or not account_key.replace("-", "").replace("_", "").isalnum()):
             raise SystemExit(
                 "NORA_BRIDGE_ACCOUNT_KEY must be a set, opaque [a-z0-9_-] value")
-        token = (os.environ.get("NORA_BRIDGE_API_TOKEN")
-                 or os.environ.get("NORA_BRIDGE_TOKEN") or "")
-        if not token:
-            raise SystemExit("NORA_BRIDGE_API_TOKEN is required")
         return cls(
             account_key=account_key,
-            token=token,
+            services=services_from_env(os.environ),
             signal_http=os.environ.get("SIGNAL_CLI_HTTP", "http://127.0.0.1:18080"),
             signal_account=os.environ["SIGNAL_ACCOUNT"],
             port=int(os.environ.get("NORA_BRIDGE_PORT", "18090")),
@@ -143,10 +140,10 @@ class _SignalExecutor:
     `retryable` refusal is `uncertain`: a dropped answer may still have landed."""
 
     def __init__(self, sender: SignalSender, reactor: SignalReactor,
-                 attach_dir: Path | None = None, polls: SignalPolls | None = None) -> None:
+                 custody: Custody | None = None, polls: SignalPolls | None = None) -> None:
         self._sender = sender
         self._reactor = reactor
-        self._attach_dir = attach_dir
+        self._custody = custody
         self._polls = polls
 
     async def __call__(self, action: dict[str, Any]) -> ActionReply:
@@ -158,18 +155,14 @@ class _SignalExecutor:
             str((r.get("target") or {}).get("kind") or ""))
         try:
             if op == "send":
-                # Custody bytes are resolved HERE, at effect time — the same
-                # rehydration `DiscordRestActionService` runs. An attachment
-                # whose key never landed is a REJECTED send, not a text-only
-                # delivery of a message that promised an image.
-                attachments: list[OutboundAttachment] = []
-                for att in r.get("attachments") or ():
-                    resolved = self._attachment(att)
-                    if resolved is None:
-                        return ActionReply(
-                            "rejected", kind="attachment_missing",
-                            message="custody key absent")
-                    attachments.append(resolved)
+                # A file that is not held refuses the send: never the words without the picture
+                # they promise.
+                asked = r.get("attachments") or ()
+                files: list[Path] | str = [] if not asked else "attachment_missing"
+                if asked and self._custody is not None:
+                    files = self._custody.files_of(asked)
+                if isinstance(files, str):
+                    return ActionReply("rejected", kind=files, message="nothing was sent")
                 res = await self._sender.send(
                     target, str(r.get("text") or ""),
                     mentions=tuple(
@@ -187,16 +180,16 @@ class _SignalExecutor:
                         for s in r.get("styles") or ()
                         if str(s.get("style") or "") in _STYLE_VALUES),
                     preview=self._preview(r.get("preview")),
-                    attachments=tuple(attachments),
+                    attachments=tuple(map(attached_file, asked, files)),
                     quote=self._quote(r.get("quote")),
                     request_id=aid)
-                # `retryable` marks a definitive upstream refusal (429);
-                # every other ok=False includes the dropped-answer/timeout
-                # case the sender itself says may still have landed.
-                state = ("confirmed" if res.ok
-                         else "rejected" if getattr(res, "retryable", False)
-                         else "uncertain")
-                return ActionReply(state, platform_ms=res.timestamp)
+                if res.ok:
+                    return ActionReply("confirmed", platform_ms=res.timestamp)
+                if res.uncertain:  # the sender says of each failure whether it may have landed
+                    return ActionReply("uncertain", kind="transport", message="send")
+                return ActionReply(
+                    "rejected", kind=RATE_LIMITED if res.retryable else "send_failed",
+                    message=f"{WAIT}{res.retry_after:g}" if res.retry_after else "send refused")
             if op == "react":
                 res = await self._reactor.react(
                     target, str(r.get("emoji") or ""),
@@ -211,20 +204,6 @@ class _SignalExecutor:
             log.error("effect error: %s", type(exc).__name__)
             return ActionReply(
                 "uncertain", kind="transport", message=type(exc).__name__)
-
-    def _attachment(self, att: Any) -> OutboundAttachment | None:
-        """Real custody bytes, or None: a missing attachment rejects the whole send."""
-        if self._attach_dir is None or not isinstance(att, dict):
-            return None
-        key = str(att.get("key") or "")
-        path = self._attach_dir / key
-        if not attachment_key_ok(key) or not path.is_file():
-            return None
-        return OutboundAttachment(
-            content=path.read_bytes(),
-            media_type=str(att.get("media_type")
-                           or "application/octet-stream"),
-            filename=str(att.get("file_name") or "attachment"))
 
     @staticmethod
     def _quote(q: Any) -> OutboundQuote | None:
@@ -255,10 +234,6 @@ class _SignalExecutor:
 #: style, never the send (the same refusal `Style(...)` would cost the
 #: whole action inside the executor's try).
 _STYLE_VALUES = frozenset(s.value for s in Style)
-
-#: Outbound custody PUT bound — the "bounded bytes" clause of the wire
-#: contract, at the whatsapp bridge's figure (discord/instagram run 32 MiB).
-MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024
 
 
 class Bridge:
@@ -298,14 +273,16 @@ class Bridge:
         self.reactor = reactor or SignalReactor(cfg.signal_http)
         self._rpc = rpc_client or self._rpc_http
         self._media_source = SignalMediaSource(
-            base_url=cfg.signal_http, max_bytes=MAX_ATTACHMENT_BYTES)
+            base_url=cfg.signal_http, max_bytes=MAX_FILE_BYTES)
         self._received: asyncio.Event = asyncio.Event()
         # canonical_id → env whose receipt reserve failed while enqueued;
         # retried by the publisher loop without a restart.
         self._pending_receipts: dict[str, Envelope] = {}
-        # The action service serves both HTTP actions and receipts.
+        self._custody_files = Custody(cfg.attach_dir, source=f"{PLATFORM}-bridge")
+        self.reads = SignalReads(self._rpc, account=cfg.signal_account)
+        # One ledger for what Nora asks and for receipts.
         self._executor = _SignalExecutor(
-            self.sender, self.reactor, attach_dir=cfg.attach_dir, polls=SignalPolls(
+            self.sender, self.reactor, custody=self._custody_files, polls=SignalPolls(
                 cfg.signal_http, account=cfg.signal_account, capture=self._handle_own,
                 ledger=self.store, account_key=cfg.account_key))
         self._publisher = JournalPublisher(
@@ -321,7 +298,7 @@ class Bridge:
             store=self.store, platform=PLATFORM,
             account_key=self.cfg.account_key, execute=self._executor,
             receipt_intents=self._receipt_intent_ids,
-            ops=frozenset({"send", "react", "poll", "vote"}), metrics=metrics,
+            ops=OFFERS, metrics=metrics,
             effects=effects, room_unit=self._projected_unit,
         )
         self._dirty = self._publisher._dirty
@@ -494,17 +471,9 @@ class Bridge:
         return {"emoji": str(proj["receipt_emoji"])}
 
     async def _custody(self, msg: Any) -> tuple[Any, list[dict[str, Any]]]:
-        """Download each attachment into custody AND rebind the serialized
-        `MediaRef.platform_id` to the custody key — the app's
-        `BridgeMediaSource` fetches `GET /v1/attachments/{platform_id}`, so
-        the rehydrated reference must name the key bytes answer to, never
-        the upstream handle that no byte answers to (same binding the
-        WhatsApp bridge makes: `ref.platform_id = key`).
-
-        Index-stable: `refs[i]` is the custody-bound twin of `msg.media[i]`,
-        so a failed one keeps its upstream handle (custody absent — the
-        app's fetch is an honest `unavailable`, not a key that never
-        existed) and a custody-free ref passes through untouched."""
+        """The message with each file it could take into custody named by its key there."""
+        # Whoever fetches it asks the bridge by that key. One that failed keeps the word it had, so
+        # its fetch is honestly unavailable.
         out: list[dict[str, Any]] = []
         refs = []
         for ref in msg.media:
@@ -589,119 +558,26 @@ class Bridge:
     def stop_replay(self) -> None:
         self._publisher.stop()
 
-    # ---- /v1 API ------------------------------------------------------------
+    # ---- its part of Nora's API ---------------------------------------------
 
     def routes(self) -> web.Application:
-        app = web.Application(middlewares=[self._auth])
-        instrument_aiohttp_app(app, polled=True)
-        app.router.add_get("/metrics", self.get_metrics)
-        app.router.add_post("/v1/actions", self.post_action)
-        app.router.add_get("/v1/actions/{aid}", self.get_action)
-        app.router.add_get("/v1/self", self.get_self)
-        app.router.add_get("/v1/health", self.get_health)
-        app.router.add_post("/v1/reads", self.post_read)
-        app.router.add_put("/v1/attachments/{key}", self.put_attachment)
-        app.router.add_get("/v1/attachments/{key}", self.get_attachment)
-        return app
+        return bridge_part(
+            PLATFORM, services=self.cfg.services, reads=self.reads,
+            records=BridgeActionRecords(self._actions, source=f"{PLATFORM}-bridge"),
+            effect=platform_effect(self._executor), offers=OFFERS,
+            files=self._custody_files.files(), health=self.health, metrics=self._metrics)
 
-    async def get_metrics(self, req: web.Request) -> web.Response:
-        if self._metrics is None:
-            return web.Response(status=503, text="metrics unavailable")
-        return web.Response(text=self._metrics.render(),
-                            headers={"Content-Type": "text/plain; version=0.0.4"})
-
-    @web.middleware
-    async def _auth(self, req: web.Request, handler: Any) -> web.Response:
-        if req.headers.get("Authorization") != f"Bearer {self.cfg.token}":
-            return web.json_response({"error": "unauthorized"}, status=401)
-        return await handler(req)
+    async def health(self) -> tuple[HealthPart, ...]:
+        """Broken capture ends the process, so while it answers, only the daemon can be away."""
+        return health_parts(
+            session=None if await self.reads.reached() else "daemon_unreachable",
+            hand_over=self._publisher.report())
 
     def _receipt_intent_ids(self) -> frozenset[str]:
         """The durable evidence an `event_receipt` owner must name — the
         shared journal read (`receipt_intent_ids`): canonical event alias
         AND rotation-stable source digest of every frozen intent."""
         return receipt_intent_ids(self.journal)
-
-    async def post_action(self, req: web.Request) -> web.Response:
-        try:
-            body = await req.json()
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return web.json_response({"error": "body must be JSON"}, status=400)
-        reply = await self._actions.run(body)
-        return web.json_response(
-            action_response(str(body.get("action_id") or ""), reply),
-            status=action_http_status(reply))
-
-    async def get_action(self, req: web.Request) -> web.Response:
-        """Persisted, scoped result — 404 only for a definitely-absent id;
-        `started` (in progress or uncertain) is a 200 with the row's truth.
-        The shared service does the tenant scoping; the shared renderer the
-        honest outcome shape (`message_id` rides for client reconcile)."""
-        aid = req.match_info["aid"]
-        try:
-            row = await self._actions.get(aid)
-        except Exception:  # noqa: BLE001 — ledger unreachable is a 503, not a 404
-            return web.json_response({"error": "store unavailable"}, status=503)
-        if row is None:
-            return web.json_response({"error": "unknown action"}, status=404)
-        return web.json_response(action_response(aid, _reply_from_row(row)))
-
-    async def get_self(self, req: web.Request) -> web.Response:
-        try:
-            await self._rpc("getUserStatus", {})
-            return web.json_response({"platform": PLATFORM,
-                                      "primary": self.cfg.signal_account,
-                                      "aliases": [self.cfg.signal_account]})
-        except Exception as exc:  # noqa: BLE001 — status facade
-            return web.json_response({"error": type(exc).__name__}, status=502)
-
-    async def get_health(self, req: web.Request) -> web.Response:
-        try:
-            await self._rpc("getUserStatus", {})
-            body: dict[str, Any] = {"ok": True, "detail": None}
-        except Exception as exc:  # noqa: BLE001 — health is the probe
-            body = {"ok": False, "detail": type(exc).__name__}
-        return web.json_response(hand_over_health(body, self._publisher))
-
-    async def post_read(self, req: web.Request) -> web.Response:
-        body = await req.json()
-        if body["op"] == "roster":
-            groups = await self._rpc("listGroups", {})
-            # Stamp the completed daemon read, never the caller's receipt time.
-            observed_ms = int(time.time() * 1000)
-            gid = (body.get("params") or {}).get("conversation_id")
-            group = next((g for g in groups or []
-                          if g.get("id") == gid or g.get("groupId") == gid), None)
-            found = group or {}
-            return web.json_response({
-                "available": group is not None, "members": found.get("members") or [],
-                "name": found.get("name") or "", "observed_ms": observed_ms})
-        return web.json_response({"error": "unknown read"}, status=404)
-
-    async def put_attachment(self, req: web.Request) -> web.Response:
-        key = req.match_info["key"]
-        if not attachment_key_ok(key):
-            return web.json_response({"error": "bad key"}, status=400)
-        body = await req.clone(client_max_size=MAX_ATTACHMENT_BYTES + 1).read()
-        if len(body) > MAX_ATTACHMENT_BYTES:
-            return web.json_response({"error": "too large"}, status=413)
-        path = self.cfg.attach_dir / key
-        if path.is_file() and path.read_bytes() != body:
-            # Immutable custody: a key names ONE payload; a different body
-            # under the same key is a conflict, never a silent overwrite.
-            return web.json_response({"error": "key conflict"}, status=409)
-        self.cfg.attach_dir.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(body)
-        return web.Response(status=201)
-
-    async def get_attachment(self, req: web.Request) -> web.Response:
-        key = req.match_info["key"]
-        if not attachment_key_ok(key):
-            return web.json_response({"error": "bad key"}, status=400)
-        path = self.cfg.attach_dir / key
-        if not path.is_file():
-            return web.json_response({"error": "unknown"}, status=404)
-        return web.Response(body=path.read_bytes())
 
 
 def _admitted(proj: dict[str, Any], conversation_id: str, sender_id: str,
@@ -722,13 +598,13 @@ def _receipt_eligible(proj: dict[str, Any], msg: Any, own_account: str) -> bool:
 
 
 def _bootstrap_secrets() -> list[str]:
-    """What the log redactor must catch: the collector's credential, the token and the key."""
+    """What the log redactor must catch: the collector's credential and the key."""
     collector = os.environ.get(os.environ.get("NORA_TRACING_HEADERS_ENV", ""), "")
     try:
         cfg = BridgeConfig.from_env()
     except (Exception, SystemExit):  # noqa: BLE001 — logging still comes up on a bad env
         return [collector] if collector else []
-    return [s for s in (cfg.token, cfg.correlation_key.hex(), collector) if s]
+    return [s for s in (cfg.correlation_key.hex(), collector) if s]
 
 
 async def supervise() -> None:
