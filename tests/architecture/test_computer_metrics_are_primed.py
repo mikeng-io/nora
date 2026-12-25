@@ -28,7 +28,7 @@ def _sites() -> list[tuple[str, int, dict[str, str]]]:
     the string-literal keyword values it passes (a variable `tool=tool` is not a
     literal and is checked by the tools' own tests)."""
     found = []
-    for rel, tree in trees(NAME):
+    for rel, tree in trees("inc"):
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr == "inc" and node.args

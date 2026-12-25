@@ -10,11 +10,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def trees(*names: str, root: Path = ROOT) -> Iterator[tuple[str, ast.Module]]:
-    """Each module under `nora/` whose text holds one of `names`, by its path, parsed.
+    """Each module under `nora/` whose text holds one of the identifiers `names`, parsed.
 
-    A name in a tree is in the text too, so no other module can match, and parsing is the cost.
-    Nothing is kept between calls: a read belongs to the test that made it.
-    """
+    Not a string's value: that can be written in parts, and its text then does not hold it."""
+    # Nothing is kept between calls: a read belongs to the test that made it.
     for path in sorted((root / "nora").rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         if any(name in source for name in names):
