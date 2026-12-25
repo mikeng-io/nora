@@ -138,8 +138,11 @@ class SignalSender:
 
     async def _dm_refusal(self, address: str) -> str | None:
         """The refusal log line for a denied DM, `None` when admitted."""
-        if self._dm_gate is not None and not await self._dm_gate(address):
-            return "refusing a direct message to an address the identity backend does not know"
+        try:
+            if self._dm_gate is not None and not await self._dm_gate(address):
+                return "refusing a direct message to an address the identity backend does not know"
+        except Exception as error:  # noqa: BLE001 — raising would read as a send in doubt
+            return f"recipient check failed; not sent: error={type(error).__name__}"
         if (self._dm_gate is None and self._dm_recipients is not None
                 and address not in self._dm_recipients):
             return "refusing a direct message to an address not in identity.toml"

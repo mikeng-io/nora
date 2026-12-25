@@ -6,8 +6,8 @@ import pytest
 
 from nora.app import fire as fire_module
 from nora.domain.ports import SendResult
-from nora.testing import FakeAgentRunner
-from tests.unit.test_fire_path import _fire_path, _FireAdapter, _job_occasion, _send_turns
+from nora.testing import FakeAgentRunner, ScriptedTurn
+from tests.unit.test_fire_path import _fire_path, _FireAdapter, _job_occasion
 from tests.unit.test_fire_path import metrics as metrics
 from tests.unit.test_fire_path import persons as persons
 
@@ -36,7 +36,9 @@ async def test_a_send_in_doubt_is_not_recovered_from_the_turns_prose(
     adapter = _InDoubtOnce(ending)
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, runner=FakeAgentRunner(_send_turns("The job is ready")),
+        adapter=adapter, runner=FakeAgentRunner([ScriptedTurn(
+            tool_calls=[("message_send", {"text": "The job is ready", "more": True})],
+            final_text="The job is ready")]),
     )
     assert await path.speak(_job_occasion()) != fire_module.SENT
     assert adapter.texts == ["The job is ready"]

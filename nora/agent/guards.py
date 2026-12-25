@@ -11,7 +11,7 @@ from typing import Any, Protocol
 
 from ..doctrine.loader import Doctrine
 from ..documents.drawn import as_drawn
-from ..domain.actions import ActionOwner
+from ..domain.actions import ActionOwner, NeverSentError
 from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
 from ..domain.cards import card_lines, card_texts
 from ..domain.lineage import PORTAL
@@ -535,7 +535,8 @@ class Deliverer(PollActs):
             result = SendResult(ok=False)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("send raised", error)
-            result = SendResult(ok=False, uncertain=handed_over)  # how it ended, nobody saw
+            in_doubt = handed_over and not isinstance(error, NeverSentError)
+            result = SendResult(ok=False, uncertain=in_doubt)
 
         try:
             if line is None:
@@ -573,10 +574,8 @@ class Deliverer(PollActs):
                               platform=self._target.platform, audience=self._audience)
         elif act_refusal != STOPPED:  # what a person stopped is withheld, not a failed send
             self._metrics.inc("nora_replies_total", status="failed", platform=self._target.platform)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="send_failed",
-                platform=self._target.platform, audience=self._audience,
-            )
+            self._metrics.inc("nora_silent_failures_total", reason="send_failed",
+                              platform=self._target.platform, audience=self._audience)
         if result.ok:
             # Consume sent document links so later messages do not repeat them.
             self._links.mark_sent(text)

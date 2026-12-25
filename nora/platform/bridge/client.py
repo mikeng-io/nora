@@ -250,7 +250,12 @@ class BridgeAdapter(DegradeLatch):
                               attachments: tuple[OutboundAttachment, ...] = (),
                               quote: OutboundQuote | None = None) -> SendResult:
         """Keep target and text positional for wrappers delegating platform sends."""
-        if not await self._recipient_allowed(target):
+        try:
+            allowed = await self._recipient_allowed(target)
+        except Exception as error:  # noqa: BLE001 — raising would read as a send in doubt
+            log.error("recipient check failed; not sent: error=%s", type(error).__name__)
+            allowed = False
+        if not allowed:
             return SendResult(ok=False)
         # Upload custody keys before minting the action ID because each key consumes a send ordinal.
         # Retries must reproduce that order and reject changed bytes.

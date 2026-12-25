@@ -120,7 +120,12 @@ class WhatsAppSender:
         if target.conversation_type == "dm":
             where = "dm"
             if self._dm_gate is not None:
-                if not await self._dm_gate(target.conversation_id):
+                try:
+                    allowed = await self._dm_gate(target.conversation_id)
+                except Exception as error:  # noqa: BLE001 — raising would read as a send in doubt
+                    log.error("recipient check failed; not sent: error=%s", type(error).__name__)
+                    return SendResult(ok=False)
+                if not allowed:
                     log.error("refusing a direct message to a JID "
                               "the identity backend does not know")
                     return SendResult(ok=False)
