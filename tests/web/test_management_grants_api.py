@@ -37,6 +37,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.people import ManagedChangeAudience, named_viewable_rooms
+from nora.people.app import grant_operations
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.management_reach import scope_of
 from nora.people.app.session_operations import journal_id
@@ -411,6 +412,19 @@ async def test_who_signs_in_with_the_lent_one_while_it_is_removed_is_signed_out_
     monkeypatch.setattr(desk.world.proofs, "remove", meanwhile)
     assert said(await _makes_carol(desk, "key-carol")) == ("complete", None)
     assert not sessions.by_token["borrower"].active
+
+
+async def test_a_change_of_the_persons_own_that_does_not_end_keeps_nobody_waiting_for_long(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    proved(desk.world, "carol")
+    _lent(desk)
+    monkeypatch.setattr(grant_operations, "_FIRST_SECONDS", 0.05)
+    async with desk.world.bindings.person_lock("carol"):
+        answered = await asyncio.wait_for(_makes_carol(desk, "key-carol"), timeout=5)
+    assert said(answered) == ("unavailable", None)
+    assert _keys(desk) == ["key-carol", "key-lent"]
+    assert not desk.stands("carol", Action.MANAGE_MEMBERS, FAMILY)
 
 
 async def test_only_a_first_management_action_removes_anything(desk: Desk) -> None:

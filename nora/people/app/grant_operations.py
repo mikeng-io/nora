@@ -346,7 +346,7 @@ class GrantOperations:
         if others:
             written = await self._bindings.record_operation(OperationRecord(
                 journal_id(person, uuid4()), _REMOVED, OperationJournalState.COMPLETE,
-                MappingProxyType({}), outcome=OperationOutcome.COMPLETE.value, actor=person,
+                MappingProxyType({}), detail="asked", actor=person,
                 snapshot=MappingProxyType({
                     "subject": subject, "proofs": [proof.id for proof in others]})))
             if written.status is not OutcomeStatus.COMPLETE:
@@ -431,11 +431,12 @@ class GrantOperations:
                 _rejected("subject_proofs_unconfirmed"), proofs=proof.held))
         # Nobody adds a proof to the subject until the action is in force, which from then on
         # takes one of theirs. This is the one change that asks the sign-in service at the gate.
-        async with self._bindings.person_lock(asked.subject_id):
-            async with asyncio.timeout(_FIRST_SECONDS):
-                refused = await self._leave_only_theirs(person, asked)
+        async with (asyncio.timeout(_FIRST_SECONDS) as limit,
+                    self._bindings.person_lock(asked.subject_id)):
+            refused = await self._leave_only_theirs(person, asked)
             if refused is not None:
                 return _ended(asked, refused)
+            limit.reschedule(None)  # what is begun from here on is not cut short
             return await self._apply(person, asked, key, place, scope, change)
 
     async def _apply(
