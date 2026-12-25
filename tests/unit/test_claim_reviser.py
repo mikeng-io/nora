@@ -43,13 +43,17 @@ class _Model:
                                output_tokens=None)
 
 
+async def _spoken(_unit: str, _room: str | None) -> str:
+    return "en"
+
+
 class _Reviser:
     """One over so many claims, with a clock the test moves."""
 
     def __init__(self, count: int) -> None:
         self.now, self.claims, self.model, self.metrics = 0.0, _Claims(count), _Model(), Metrics()
         self.job = ClaimReviser(self.claims, self.model, lambda _: None, self.metrics,
-                                language="en", pause_seconds=PAUSE, mono=lambda: self.now)
+                                language=_spoken, pause_seconds=PAUSE, mono=lambda: self.now)
 
     async def after(self, seconds: float) -> int:
         self.now += seconds

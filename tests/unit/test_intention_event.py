@@ -158,8 +158,7 @@ def _wake(*, on: bool) -> Any:
     surface = WakeToolSurface(
         _admission(on=on), None, lambda platform, id_: Room(  # type: ignore[arg-type]
             platform=platform, conversation_id=id_, roster_source=None),
-        Metrics(), content_checks=False, offered=WAKE_VERB_NAMES, allowed_operations=(),
-        language="")
+        Metrics(), content_checks=False, offered=WAKE_VERB_NAMES, allowed_operations=())
     [tool] = [tool for tool in surface.bind(
         PassScope(ReadingRoom("signal", "fixture"), "unit"), datetime(2027, 3, 1, tzinfo=UTC),
         lambda: None) if tool.tool_name == "graph_commit"]
