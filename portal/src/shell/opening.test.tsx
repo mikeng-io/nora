@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: /min-width/.test(query), addEventListener() {}, removeEventListener() {} }));
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   localStorage.clear();
-  at = "/";
+  at = "/"; failing = {};
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
@@ -29,6 +29,8 @@ afterEach(async () => {
 const THREADS = "/v1/graph/threads", ROOMS = "/v1/management/rooms", WHERE = "/v1/presence/positions", ME = "/v1/management/identities?limit=1";
 
 let at = "/";
+/** What is answered with this status in place of the sample. */
+let failing: Record<string, number> = {};
 /** The portal at an address, where each answer of `held` waits until it is let go. */
 async function open(...held: string[]) {
   history.pushState(null, "", at);
@@ -38,7 +40,7 @@ async function open(...held: string[]) {
     const { pathname, search } = new URL(request.url);
     asked.push(pathname + search);
     await gates.get(pathname)?.gone;
-    return sampleFetch(request);
+    return failing[pathname] ? new Response("{}", { status: failing[pathname], headers: { "Content-Type": "application/json" } }) : sampleFetch(request);
   });
   // Whoever is signed in has a cache of their own, which begins after the first.
   const begun = vi.spyOn(QueryClient.prototype, "mount");
@@ -82,6 +84,26 @@ test.each(["/", "/threads/thread-dinner", "/circle", "/you", "/rooms/room-hikers
   // Each is known by the read that took it, so that this one can be read again where it is too old.
   await sees(() => expect(early.filter((path) => path !== ME && !cache().getQueryData(readOf(path)))).toEqual([]));
   expect(early.filter((path) => all.includes(path))).toEqual([]);
+});
+
+test.each([
+  ["somebody new", undefined, "is somebody she knows", 0, "/", "main h1"],
+  ["somebody new", undefined, "is nobody", 401, "/sign-in", ".gate.split"],
+  ["somebody new", undefined, "cannot be told", 503, "/", ".asking .b"],
+  ["who was last here", "list", "is somebody she knows", 0, "/", "main h1"],
+  ["who was last here", "map", "is nobody", 401, "/sign-in", ".gate.split"],
+  ["who was last here", "list", "cannot be told", 503, "/", ".asking .b"],
+])("%s (%s) is told that she may be waking up until she says that it %s", async (_who, shape, _end, status, leads, drawn) => {
+  if (shape) document.documentElement.dataset.opening = shape;
+  if (status) failing[ME.split("?")[0]!] = status;
+  const { letGo } = await open(ME.split("?")[0]!), waking = "she may need a few seconds to wake up, seldom more than ten";
+  const lines = () => [...box.querySelectorAll("[role=status]")].filter((line) => line.textContent?.includes(waking));
+  expect(lines()).toHaveLength(0);
+  await vi.waitFor(async () => { await act(async () => {}); expect(lines()).toHaveLength(1); }, { timeout: 1_500 });
+  // Over the shape of a page only what is laid over it can be seen.
+  expect([lines()[0]!.className, "opening" in document.documentElement.dataset]).toEqual(shape ? ["waking small", true] : ["small soft", false]);
+  await letGo(ME.split("?")[0]!);
+  await sees(() => expect([lines().length, location.pathname, box.querySelector(drawn) !== null]).toEqual([0, leads, true]));
 });
 
 test("the shape that stood before the app was here stays until the page is drawn, and goes where Nora cannot say who is here", async () => {

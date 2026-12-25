@@ -449,16 +449,18 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "and the room is not location-trusted).",
         ("reason",),
     ),
-    # A recovered completed reply can reveal a provider ignoring required tool choice.
     _CounterSpec(
         "nora_recovered_replies_total",
-        "Replies the model wrote as prose instead of calling message_send, "
-        "recovered and delivered (DEC-93). Non-zero means the route is not "
-        "honouring tool_choice=required.",
+        "Finished replies delivered outside message_send (DEC-93), where that call did not send.",
         ("platform",),
     ),
-    # Separate partial prose at the token ceiling from recovery of a complete unsent
-    # reply.
+    _CounterSpec(
+        "nora_finished_answers_total",
+        "Answers the model wrote without calling message_send, so code made the call: the route "
+        "ignores tool_choice=required. `outcome`: sent, not_sent, or in_doubt (never repeated).",
+        ("platform", "outcome"),
+    ),
+    # Partial prose at the token ceiling, apart from a complete unsent reply.
     _CounterSpec(
         "nora_salvaged_replies_total",
         "Partial replies cut off at max_tokens, salvaged and delivered "
@@ -471,9 +473,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_engagement_outcomes_total",
         "Every admitted tag, by how the turn ended (see TagTrace.VALID_OUTCOMES "
-        "plus \"unattributed\"), and by audience. recovered vs message_send is "
-        "DEC-93's tell: a rising recovered share means the route is not "
-        "honouring tool_choice=required.",
+        "plus \"unattributed\"), and by audience.",
         ("outcome", "audience"),
     ),
     # Track explicit location trust overrides independently of disclosure denials. The boot

@@ -55,6 +55,7 @@ export const en = {
   "act.noSpeaking": "You can't speak in that room now. Nothing was done.",
 
   "who.asking": "Checking who you are",
+  "who.waking": "Nora hasn't answered yet. If it has been quiet, she may need a few seconds to wake up, seldom more than ten.",
   "who.away": "Nora can't be reached, so the portal can't tell who you are. It keeps trying.",
   "away.title": "Nora can't be reached",
   "away.line": "Nothing of hers is kept on this device, so there is nothing to show yet. You can still write to her: it waits here and is sent once she answers.",
