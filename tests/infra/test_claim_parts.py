@@ -43,7 +43,7 @@ async def _read(scenario) -> dict[str, dict]:
     return {row["id"]: row for row in rows}
 
 
-async def test_a_name_is_stored_with_its_claim_and_its_correction_has_only_its_own(scenario):
+async def test_a_correction_has_only_a_name_and_value_of_its_own_and_is_asked_for_them(scenario):
     await scenario.item("observed-source")
     with wake_scope("observed-source"):
         first = await propose(scenario, [claim_payload(**PARTS)])
@@ -52,8 +52,15 @@ async def test_a_name_is_stored_with_its_claim_and_its_correction_has_only_its_o
             "live", "Bakery job", "Bakes on weekdays.", "work", "A bakery")
         second = await propose(scenario, [
             {**claim_payload(content="Left the bakery"), "op": "revise", "base": stored["id"]}])
-    [revised] = second["operations"]
-    assert (await _parts(scenario))[revised["id"]] == ("live", None, None, None, None)
+        [revised] = second["operations"]
+        third = await propose(scenario, [{
+            **claim_payload(content="Left the bakery", **PARTS), "op": "revise",
+            "base": revised["id"], "value": ""}])
+    assert (await _parts(scenario))[revised["id"]] == ("superseded", *[None] * 4)
+    assert "without its title, summary, value" in revised["note"], revised
+    assert "repair" in second["note"] and "repair" not in third["note"]
+    assert (await _parts(scenario))[third["operations"][0]["id"]] == (
+        "live", "Bakery job", "Bakes on weekdays.", None, None)
 
 
 async def test_a_release_is_a_subject_with_parts_like_a_person(scenario):

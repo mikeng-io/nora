@@ -48,6 +48,7 @@ from nora.memory.domain.intention_operations import (
 from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
 
+REPAIR_WHAT_IS_LEFT = "Use the operation results to repair what is left."
 _ENTRY_NOTES = {
     "admitted": "The operation was admitted.",
     "inactive": "The operation could not be submitted.",
@@ -457,7 +458,8 @@ async def submit_operations(
                 and isinstance(raw, dict) and raw.get("op") == "open" and (day := _bare_day(raw))):
             result["note"] += f" Also: {day}"
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
-            result["note"] = _admitted_note(entry, now() if now else datetime.now(UTC))
+            result["note"] = _admitted_note(
+                entry, outcome.unsaid, now() if now else datetime.now(UTC))
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -484,11 +486,17 @@ async def submit_operations(
             "note": "Use the operation results to repair individual refusals.",
         }
     _record(metrics, name, "ok")
-    return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
+    asks = any(isinstance(outcome, Stored) and outcome.unsaid for outcome in admission_outcomes)
+    return {"status": "ok", "operations": outcomes,
+            "note": REPAIR_WHAT_IS_LEFT if asks else "All operations were admitted."}
 
 
-def _admitted_note(entry: Proposal, now: datetime) -> str:
+def _admitted_note(entry: Proposal, unsaid: tuple[str, ...], now: datetime) -> str:
     """What an admitted intention will do, so that a wrong day shows before she tells anybody."""
+    if unsaid:
+        return (f"Stored without its {', '.join(unsaid)}. Revise it now with this ID as base, "
+                "citing the same records, and say what holds now. An empty value says that none "
+                "does.")
     note, data = _ENTRY_NOTES["admitted"], fields(entry)
     if not isinstance(data, CreateIntention):
         return note

@@ -15,7 +15,7 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     Scope,
 )
-from nora.memory.domain.claim_parts import claim_parts
+from nora.memory.domain.claim_parts import claim_parts, stated_parts
 from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.graph import Confidence, Grade, Reasoning
 from nora.memory.domain.operation_fields import (
@@ -26,6 +26,7 @@ from nora.memory.domain.operation_fields import (
     _string,
     about_links,
 )
+from nora.memory.domain.revisions import unnamed_parts, without_emptied
 from nora.memory.domain.row_header import without_row_header
 from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, stored_skill
 
@@ -207,7 +208,10 @@ def parse_graph_operation(
             )
         body = without_row_header(_string(raw, "content"))
         content: object = _skill_content(raw["skill"], body) if part == SKILL_PART else body
-        said = claim_parts(raw, part)
+        unnamed = unnamed_parts(raw) if op == "revise" else frozenset()
+        if op == "revise":
+            raw = without_emptied(raw)
+        said = stated_parts(raw, part) if op == "revise" else claim_parts(raw, part)
         claim = CreateClaim(
             **shared, id=graph_id, part=part, content=content,
             prediction=_string(raw, "prediction") if "prediction" in raw else None,
@@ -216,7 +220,7 @@ def parse_graph_operation(
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
             title=said.title, summary=said.summary, attribute=said.attribute,
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,
-            apart="apart" in raw and bool(_string(raw, "apart")),
+            apart="apart" in raw and bool(_string(raw, "apart")), unnamed=unnamed,
         )
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim
     except InvalidFieldError as exc:
