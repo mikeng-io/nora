@@ -146,14 +146,42 @@ def test_a_new_stack_begins_beside_a_network_that_is_held_and_deletes_one_that_i
     [_, second] = desk.aws.networks
     make("down")
     desk.aws.networks[first]["held"] = False
-    make("up")
-    assert first not in desk.aws.networks and second in desk.aws.networks
-    # One that a stack uses is never touched, though AWS would let it go.
-    for each in desk.aws.networks.values():
-        each["held"] = False
     desk.aws.changes.clear()
     make("up")
-    assert desk.aws.changes == []
+    assert first not in desk.aws.networks and second in desk.aws.networks
+    changes = [name for name, _ in desk.aws.changes]  # an account may have room for no other
+    assert changes.index("delete_vpc") < changes.index("create_stack")
+
+
+def test_up_deletes_the_networks_that_its_stack_uses_no_more(desk, make, capsys):
+    config = desk.folder / "config.toml"
+    config.write_text(ON)
+    make("up")
+    [first] = desk.aws.networks
+    config.write_text(FILES["config.toml"])
+    capsys.readouterr()
+    make("up")
+    assert f"AWS still holds {first}," in capsys.readouterr().out
+    config.write_text(ON)
+    desk.aws.fails = [("Computer", "no such thing")]
+    with pytest.raises(SystemExit, match="no such thing"):
+        make("up")  # AWS undoes it, but for the network
+    capsys.readouterr()
+    make("up")
+    said = capsys.readouterr().out
+    [_, second, third] = desk.aws.networks
+    assert said.count(f"AWS still holds {first},") == said.count(f"holds {second},") == 1
+    assert third not in said
+    desk.aws.networks["vpc-0a"] = {
+        "tags": {"Name": "Nora computer", "nora-stack": "NoraTest"}, "subnets": [],
+        "groups": ["sg-0a"], "held": False}
+    for each in desk.aws.networks.values():  # the one in use, too: AWS would let it go
+        each["held"] = False
+    make("status")
+    said = capsys.readouterr().out
+    assert f"{third}: in use," in said and said.count("in use") == 1
+    make("up")
+    assert list(desk.aws.networks) == [third, "vpc-0a"]
 
 
 def test_an_account_without_room_for_another_network_is_told_so(desk, make):

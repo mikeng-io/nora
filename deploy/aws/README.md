@@ -370,8 +370,8 @@ A file goes in or out up to 16 MB.
 else, has no way out. So a program that came in with somebody's text can read what lies on
 that one machine, and can send it nowhere but into the answer she reads. Two things of AWS's own answer inside
 it, as measured on 2026-12-26: a clock, and a name service that gives every name, real or made up, no address.
-It does so in about 1 ms for names on other continents too, so it asks nobody outside, and a name cannot carry
-anything out. She installs nothing there and
+It passes no question on: of six new names asked in there, none reached the name server of their zone, which
+logged the same kind of question from outside within seconds. So a name cannot carry anything out. She installs nothing there and
 downloads nothing: for the web she has her other tools. Only the function that does her work may use it.
 
 **What it costs:** [$0.0895 for an hour of a processor and $0.00945 for an hour of a GB](https://aws.amazon.com/bedrock/agentcore/pricing/),
@@ -497,7 +497,9 @@ It goes by the mode the stack was made in, whatever you type now.
   leaves only when it was cut off.
 - **In both** the network of [her computer](#her-computer) may stay for some hours, if she had one: AWS holds an
   address in it for that long after the computer is gone. It is empty and costs nothing. `make aws-down` names it,
-  and deletes it when you type the same command again later. Until then it takes one of the 5 networks (VPCs)
+  and deletes it when you type the same command again later. The same goes for one that is left when you switch
+  the computer off or an update fails: `make aws-up` deletes it, and `make aws-status` says which one is in use.
+  Until then each takes one of the 5 networks (VPCs)
   that an account has in a Region, unless AWS allows it more; a stack takes one, and one more for her computer.
 
 The bucket's name starts with `nora-files`. A stack made again makes a new, empty bucket, and the web app has

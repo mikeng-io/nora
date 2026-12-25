@@ -36,6 +36,11 @@ def _pages(all_: list, token: str | None, says: str, name: str) -> dict:
     return {name: all_[start:start + 2], **more}
 
 
+def _computer(given: list[dict]) -> bool:
+    """Whether the values given to a stack ask for a computer."""
+    return any(each["ParameterKey"] == "ComputerZone" and each["ParameterValue"] for each in given)
+
+
 def _tags(given: list[dict]) -> dict[str, str]:
     return {tag["Key"]: tag["Value"] for tag in given}
 
@@ -60,6 +65,7 @@ class Account:
         #: The computers' networks: tags, subnets and groups, and whether AWS has an address there,
         #: which it holds for hours after the computer is gone.
         self.networks: dict[str, dict] = {}
+        self.made_networks = 0
         self.schedules: dict[str, str] = {}  # with the role of each
         self.hours = 0  # that have gone by: every change takes one
         self.tasks: list[datetime] = []  # when each running task of the sign-in service was made
@@ -185,15 +191,21 @@ class Account:
                 stack["_written"] = self.now()
             had = stack["Parameters"]
             stack |= {"_template": template, "Parameters": Parameters, "Tags": Tags}
-            if had != Parameters:
+            if _computer(had) != _computer(Parameters):
                 self._network(stack)
+        elif _computer(Parameters) and not _computer(stack["Parameters"]):
+            self._network({**stack, "Parameters": Parameters, "_parts": {}})  # AWS undid the rest
         return self._end(stack, "UPDATE", "UPDATE_ROLLBACK_COMPLETE")
 
     def _network(self, stack: dict) -> None:
-        if not any(each["ParameterKey"] == "ComputerZone" and each["ParameterValue"]
-                   for each in stack["Parameters"]):
+        kind, made = "AWS::EC2::VPC", stack["_parts"]
+        if not _computer(stack["Parameters"]):
+            if "Nowhere" in made:
+                made["Nowhere"] = (made["Nowhere"][0], f"{kind} DELETE_SKIPPED")
             return
-        number = f"{len(self.networks) + 1:017x}"
+        self.made_networks += 1
+        number = f"{self.made_networks:017x}"
+        made["Nowhere"] = (f"vpc-{number}", kind)
         self.networks[f"vpc-{number}"] = {
             "tags": _tags(stack["Tags"]) | {
                 "Name": f"{stack['StackName']} computer",
@@ -229,8 +241,9 @@ class Account:
     def list_stack_resources(self, StackName, NextToken=None):
         return _pages([
             {"LogicalResourceId": logical, "PhysicalResourceId": name, "ResourceType": kind,
-             "LastUpdatedTimestamp": NOW, "ResourceStatus": "CREATE_COMPLETE"}
-            for logical, (name, kind) in self._stack(StackName)["_parts"].items()],
+             "LastUpdatedTimestamp": NOW, "ResourceStatus": status or "CREATE_COMPLETE"}
+            for logical, (name, whole) in self._stack(StackName)["_parts"].items()
+            for kind, _, status in [whole.partition(" ")]],
             NextToken, "NextToken", "StackResourceSummaries")
 
     def describe_stack_events(self, StackName, NextToken=None):
