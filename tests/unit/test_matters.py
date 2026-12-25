@@ -18,9 +18,9 @@ from nora.memory.app.matters import (
 )
 from nora.memory.domain.matters import (
     is_matter,
-    is_over,
     last_day,
     named,
+    on_list,
     same_company,
     sounds_alike,
     stated_sort,
@@ -50,31 +50,17 @@ def test_a_situation_is_a_matter_by_its_sort_and_without_one_by_what_is_ahead(
     assert is_matter(sort, begins, ends, NOW, held=held) is matter
 
 
-@pytest.mark.parametrize(("sort", "ends", "silent", "held", "over"), [
-    ("plan", PAST, 1, True, True), ("plan", AHEAD, 90, False, False),
-    ("ongoing", PAST, 1, False, True), ("question", None, 31, False, True),
-    ("plan", None, 31, False, True), ("question", None, 29, False, False),
-    ("question", None, 31, True, False), ("ongoing", None, 400, False, False),
-    (None, None, 400, False, False),
-])
-def test_a_matter_is_over_when_its_time_passed_or_when_nothing_was_said_of_it_for_a_month(
-    sort, ends, silent, held, over,
+@pytest.mark.parametrize(("begins", "ends", "silent", "held", "shown"), [
+    (None, PAST, 1, True, False), (None, AHEAD, 90, False, True),
+    (None, None, 29, False, True), (None, None, 31, False, False),
+    (None, None, 31, True, True), (NOW - timedelta(days=29), None, 90, False, True),
+    (NOW - timedelta(days=31), None, 90, False, False), (AHEAD, None, 90, False, True),
+], ids=["ended", "not ended yet", "spoken of within a month", "not for a month", "a step is open",
+        "its day within a month", "its day longer ago", "its day ahead"])
+def test_a_matter_is_listed_until_its_end_or_a_month_after_its_day_and_the_last_word(
+    begins, ends, silent, held, shown,
 ):
-    assert is_over(sort, None, ends, NOW - timedelta(days=silent), NOW, held=held) is over
-
-
-@pytest.mark.parametrize(("sort", "begins", "said", "held", "over"), [
-    ("plan", "2026-12-19T20:00+08:00", "2026-12-18T12:00+08:00", False, True),
-    ("plan", "2026-12-20T09:00+08:00", "2026-12-18T12:00+08:00", False, False),
-    ("plan", "2026-12-19T20:00+08:00", "2026-12-20T09:00+08:00", False, False),
-    ("plan", "2026-12-19T20:00+08:00", "2026-12-18T12:00+08:00", True, False),
-    ("ongoing", "2026-12-19T20:00+08:00", "2026-12-18T12:00+08:00", False, False),
-], ids=["its day has passed", "its day goes on", "spoken of since", "a step is open", "a move"])
-def test_a_plan_that_says_no_end_is_over_after_its_day_unless_it_was_spoken_of_since(
-    sort, begins, said, held, over,
-):
-    begins, said = datetime.fromisoformat(begins), datetime.fromisoformat(said)
-    assert is_over(sort, begins, None, said, NOW, held=held) is over
+    assert on_list(begins, ends, NOW - timedelta(days=silent), NOW, held=held) is shown
 
 
 @pytest.mark.parametrize(("one", "other", "alike"), [

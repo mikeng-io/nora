@@ -61,13 +61,14 @@ async def _live(scenario) -> list[str]:
 
 
 async def test_a_pass_is_shown_the_open_matters_and_a_new_word_about_one_revises_it(scenario):
-    await _held(scenario, sort="plan", valid_to=DINNER)
+    await _held(scenario, sort="plan", valid_from=DINNER, valid_to=DINNER)
     model = await _pass(scenario, _note(
         "聖誕聚會", "五個人去，Theo 都得。", op="revise", base="dinner",
         valid_to=DINNER.isoformat()))
     [shown] = _prompt_blocks(model).findall("open_matters/matter")
     assert (shown.get("id"), shown.get("sort")) == ("dinner", "plan")
-    assert shown.get("until", "").startswith(f"{DINNER.astimezone(HKT):%Y-%m-%d}")
+    for day in ("begins", "until"):
+        assert shown.get(day, "").startswith(f"{DINNER.astimezone(HKT):%Y-%m-%d}")
     assert "聖誕聚會安排未定" in shown.text and "日子同地點未定" in shown.text
     assert "revise it" in model.system and "<open_matters>" in model.system
     assert await _live(scenario) == ["聖誕聚會"]

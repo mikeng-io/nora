@@ -17,8 +17,8 @@ from nora.domain.time_text import ZONE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.query_engine_ranges import (
+    listed,
     matter_at,
-    not_over,
     recorded_room_kinds,
     ties,
 )
@@ -59,6 +59,15 @@ def _hangs(at: datetime) -> sa.ColumnElement[bool]:
              sa.or_(main.valid_to.is_(None), main.valid_to > at)))
 
 
+def _goes_on(unit: str, at: datetime, tied: sa.CTE) -> sa.CTE:
+    # A link stays with the version it was made to, so each is told by the id of every version.
+    older = CLAIM.alias("older")
+    first = sa.select(_C.id, _C.replaces).where(
+        *_open(unit, at, tied), listed(_C, at, tied)).cte("goes_on", recursive=True)
+    return first.union(sa.select(older.c.id, older.c.replaces).select_from(older.join(
+        first, sa.and_(older.c.unit == unit, older.c.id == first.c.replaces))))
+
+
 async def _parts(conn: AsyncConnection, unit: str) -> Mapping[str, int]:
     """How many open matters hang under each, whichever version of it they were hung under."""
     e, part, later = EDGE.c, CLAIM.alias("part"), CLAIM.alias("later")
@@ -83,24 +92,28 @@ class OpenMatter:
     text: str
     valid_to: datetime | None
     origin_room: str | None
+    valid_from: datetime | None = None
 
 
 async def open_matters(
     conn: AsyncConnection, unit: str, at: datetime, limit: int,
 ) -> Sequence[OpenMatter]:
-    """Those that go on and hang under no other: the ones that end first, and then those without
-    an end, the newest first."""
-    tied = ties(unit, at)
+    """Those that go on and hang under no other that does: the ones that end first, and then
+    those without an end, the newest first."""
+    tied, e = ties(unit, at), EDGE.c
+    goes_on = _goes_on(unit, at, tied)
+    inside = sa.exists().where(e.unit == unit, e.src_id == _C.id, e.type == HANGS_BY,
+                               e.state == "live", e.dst_id == goes_on.c.id)
     # A part the reviser gave later than `at` is not told of in a read of that moment.
     known = sa.or_(_C.parts_checked_at.is_(None), _C.parts_checked_at <= at)
     rows = await conn.execute(sa.select(
         _C.id, _C.sort, sa.case((known, _C.title)).label("title"),
         sa.case((known, _C.summary)).label("summary"), _C.content, _C.valid_to,
-        _C.origin_room,
-    ).where(*_open(unit, at, tied), not_over(_C, at, tied), ~_hangs(at)).order_by(
+        _C.origin_room, _C.valid_from,
+    ).where(*_open(unit, at, tied), listed(_C, at, tied), ~inside).order_by(
         _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id).limit(limit))
     return tuple(OpenMatter(row.id, row.sort, row.title, row.summary, _content_text(row.content),
-                            row.valid_to, row.origin_room) for row in rows)
+                            row.valid_to, row.origin_room, row.valid_from) for row in rows)
 
 
 async def matters_like(

@@ -91,10 +91,11 @@ async def test_the_list_and_what_is_coming_tell_a_plans_day_until_it_is_over(wor
                 valid_from=_start(NEXT) + timedelta(hours=10), valid_to=_end(NEXT))
     await _plan(world, "claim:past", "Lunch", valid_from=_start(TODAY - timedelta(days=1)),
                 valid_to=_end(TODAY - timedelta(days=1)))
-    # Without an end it is past once its day is, unless it was spoken of since.
-    await _plan(world, "claim:begun", "Quiz", valid_from=_start(TODAY - timedelta(days=1)),
+    # Without an end it goes on after the day it begins, until it is quiet.
+    await _plan(world, "claim:begun", "Quiz", valid_from=_start(TODAY - timedelta(days=40)),
+                asserted_at=datetime.now(UTC) - timedelta(days=41))
+    await _plan(world, "claim:goes-on", "Repair", valid_from=_start(TODAY - timedelta(days=1)),
                 asserted_at=datetime.now(UTC) - timedelta(days=3))
-    await _plan(world, "claim:goes-on", "Repair", valid_from=_start(TODAY - timedelta(days=1)))
     await _plan(world, "claim:someday", "Hike")
     await _plan(world, "claim:move", "The move", sort="ongoing", valid_from=_start(DAY))
     told = {thread.title: thread.event for thread in await _threads(world)}
@@ -298,8 +299,10 @@ async def test_an_old_question_that_was_given_an_end_and_got_it_taken_back_is_as
         "valid_to": (told + timedelta(days=1)).isoformat()} for key in (question, going)]}))
     for back in (False, True):
         assert await end_situations_cli.apply(clean_pg_url, scenario.policy, plan, back=back) == 0
-    [thread] = await _threads(world)
-    assert (thread.title, thread.asserted_at, thread.changed_at) == ("The move", told, told)
+        open_now = {row["title"] for row in (await _claims(scenario)).values()
+                    if row["state"] == "live" and row["valid_to"] is None}
+        assert open_now == ({"Which soup", "The move"} if back else set())
+    assert await _threads(world) == [], "written to today, and quiet all the same"
     claims = await wire.subject_claims(scenario.engine, access=IdentityAccess(
         file_persons=scenario.persons, file_policy=scenario.policy)).read(
         unit=UNIT, viewer=A, viewer_rooms=frozenset({("signal", ROOM)}))
