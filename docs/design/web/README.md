@@ -296,5 +296,5 @@ requests belong together; she alone decides which trace that is, so no page can 
 | [manage](manage.md) | what was given to whom in a unit, how statements are drawn, changed and asked first, what it never shows |
 | [status](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
 | [music](music.md) | the group's music: the device that plays, the remotes, whose song comes next, how it is drawn |
-| [sign-in](sign-in.md) | ways in, the session, fresh proof, what happens when sign-in is down |
+| [sign-in](sign-in.md), [strong proofs at the host](host-proofs.md) | ways in, the session, fresh proof, what happens when sign-in is down, and what only the host can do |
 | [world](world.md), [venue](venue.md) | the shared 3D place and its first building |

@@ -33,6 +33,7 @@ from nora.domain.media import (
     resolve_room_media,
     room_sightings,
 )
+from nora.domain.story_reads import story_look
 from nora.infra.vision.client import DESCRIBE_PROMPTS
 from nora.infra.vision.comprehend import describe_coverage, read_video_windows
 from nora.infra.vision.preprocess import (
@@ -644,15 +645,16 @@ async def _media_fetch__gather_data(c):
     async def _ask(payload: bytes, windows: int):
         """Call the describer configured for this modality."""
         try:
-            return await c.vision_source.describe(
-                data=payload,
-                media_type=c.media_type,
-                model=c.describe_model,
-                provider=c.describe_provider,
-                max_bytes=c.describe_ceiling,
-                prompt=c.prompt,
-                windows=windows,
-            )
+            with story_look(c.is_instagram_story):
+                return await c.vision_source.describe(
+                    data=payload,
+                    media_type=c.media_type,
+                    model=c.describe_model,
+                    provider=c.describe_provider,
+                    max_bytes=c.describe_ceiling,
+                    prompt=c.prompt,
+                    windows=windows,
+                )
         except Exception:
             log.exception("media_fetch vision call raised")
             return None

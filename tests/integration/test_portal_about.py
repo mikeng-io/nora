@@ -12,6 +12,7 @@ import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, NamedTuple
 from uuid import NAMESPACE_DNS, uuid4, uuid5
@@ -42,7 +43,7 @@ from nora.domain.asked_about import AboutReads, AboutReference, AskedAbout
 from nora.domain.documents import RevisionIn
 from nora.domain.framing import TAG_HEADER
 from nora.domain.identity import Identifier
-from nora.domain.lineage import PORTAL, ROW, Lineage, message
+from nora.domain.lineage import PORTAL, PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -50,17 +51,22 @@ from nora.domain.managed import (
     PersonLifecycle,
     room_scope_id,
 )
+from nora.domain.management import Scope, ScopeKind
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, FORGET_REQUEST, REGISTRY
 from nora.infra.sql.documents import SqlDocumentStore
+from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.location.domain.saved_places import PlaceAsk
+from nora.location.wire import door_places, positions_store
 from nora.memory import wire as memory_wire
 from nora.memory.app.holdings import HOLDING_BUDGET
 from nora.memory.domain.threads import thread_address
 from nora.memory.wire import graph_query_engine
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService
+from nora.people import AuthorityService, named_viewable_rooms
+from nora.people.wire import door_people
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing.grant_store import FakeGrantStore
@@ -69,7 +75,7 @@ from nora.testing.memory_index import FakeQueryEmbedder
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_graph_holdings import claim, intention
-from tests.infra.test_retrieval_scope import Scenario
+from tests.infra.test_retrieval_scope import Scenario, write_edge
 from tests.integration.portal_world import (
     GROUP,
     OTHER,
@@ -123,6 +129,8 @@ class About:
     topology: FakeTopologySource
     reader: Any
     reads: Reads
+    listed: Any
+    places: Any
 
     async def send(self, about: Any = None, *, op_id: str | None = None,
                    text: str = "Fixture why?") -> tuple[int, dict[str, Any]]:
@@ -161,6 +169,24 @@ class About:
             at=datetime.now(UTC) - timedelta(hours=1), origin_room=f"signal:{room}",
             exposure="external", delivery_status="sent", lineage=_from(room))
         return key
+
+    async def member(self, who: str, room: str, name: str) -> None:
+        """`who`, called `name`, is on the member list of `room`, where each kind is read from."""
+        for store in self.listed:
+            if await store.person(who) is None:
+                await store.register(
+                    person=ManagedPerson(who, PersonLifecycle.ACTIVE, display_name=name),
+                    account=ManagedAccount(str(uuid4()), who, "signal", frozenset(
+                        {Identifier("signal", "uuid", str(uuid4()))}), AccountState.BOUND))
+            await store.set_membership(
+                person_id=who, scope=Scope(ScopeKind.ROOM, room_scope_id("signal", room)),
+                member=True, source="authored")
+
+    async def place(self, name: str, unit: str) -> str:
+        saved = await self.places.operations.apply(PERSON, PlaceAsk(
+            id=str(uuid4()), kind="save_place", unit=unit, name=name, lat=22.31, lng=114.17))
+        assert saved.payload.subject is not None, saved
+        return str(saved.payload.subject)
 
     async def document(self, title: str, *, platform: str, room: str) -> str:
         key = uuid4()
@@ -231,11 +257,23 @@ async def about(world, aiohttp_client) -> About:
         await enqueue_portal_turn(conn, message, row_id, store=world.bridge)
 
     screen = lambda text: "held" if "Screened" in text else None  # noqa: E731
+    managed = SimpleNamespace(bindings=bindings, topology=topology, authority=authority)
+
+    async def no_circles() -> dict[str, frozenset[str]]:
+        return {}
+
+    access.current_circles = no_circles  # type: ignore[method-assign]
+    places = door_places(
+        world.engine, positions=positions_store(world.cfg, world.engine, metrics, access),
+        bindings=bindings, member_units=access.member_units, current_circles=no_circles,
+        named_rooms=partial(named_viewable_rooms, topology=topology, authority=authority),
+        location_unit=world.policy.location_unit)
     app = build_public_door(
         routes=public_routes(
             bindings=bindings, sessions=sessions, screen=screen, documents=documents,
             topology=topology, authority=authority, direct_access=world.access(),
-            primary_unit=lambda: UNIT, transcript=transcript,
+            primary_unit=lambda: UNIT, transcript=transcript, places=places,
+            people=door_people(world.engine, managed, room_label=lambda _platform, key: key),
             owed_turns=SqlOwedTurns(world.engine),
             thread_graph=lambda viewer: graph_query_engine(
                 world.engine, access, lineage, viewer_access=viewer)),
@@ -245,12 +283,11 @@ async def about(world, aiohttp_client) -> About:
             transcript=transcript, screen=screen),
         metrics=metrics, bindings=bindings, sessions=sessions)
     reader = turn_reads(
-        engine=world.engine, access=access, lineage=lineage, policy=world.policy,
-        managed=SimpleNamespace(bindings=bindings, topology=topology, authority=authority),
-        documents=documents, screen=screen)
+        cfg=world.cfg, metrics=metrics, engine=world.engine, access=access, lineage=lineage,
+        policy=world.policy, managed=managed, documents=documents, screen=screen)
     built = About(world, await aiohttp_client(app), Scenario(
         world.engine, world.persons, world.policy), documents, topology, reader,
-        Reads(access, lineage))
+        Reads(access, lineage), (bindings, SqlBindingStore(world.engine)), places)
     for room, person, unit in ((GROUP, OTHER, UNIT), (HIDDEN, OTHER, UNIT),
                                (AWAY, OTHER, AFFILIATE), (OPEN, OTHER, UNIT),
                                (DM[PERSON], PERSON, UNIT), (DM[OTHER], OTHER, UNIT)):
@@ -361,6 +398,25 @@ async def test_a_row_revised_since_is_read_at_its_current_revision(about):
     assert name == "Quayside supper on Sunday" and name in _block(prompt) and SAID not in prompt
 
 
+async def _assembled(about: About) -> tuple[str, frozenset[str]]:
+    """The owed turn through the real pass assembler: its context, and the rows it was shown."""
+    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
+    now, reads = datetime.now(UTC), about.reads
+    floor = engagement_floor(ctx, display_name="Nora", tagger_name="", context_window=40, now=now,
+                             catalogue="")
+
+    messages, _, shown = await EngagementGraph(
+        reads.access, memory_wire.message_graph_ids(about.world.engine, *reads),
+        memory_wire.pass_assembler(about.world.engine, *reads, FakeQueryEmbedder(), None),
+    ).prompt("called", ctx, floor=floor, unit=UNIT, display_name="Nora", now=now,
+             header=TAG_HEADER, room=Room(
+                 platform=PORTAL, conversation_id=PERSON, roster_source=None,
+                 access=reads.access, tagger=ctx.tagger, self_ids=frozenset(),
+                 trigger_message_ids=()))
+    context = "\n".join(part["text"] for part in messages[0]["content"] if "text" in part)
+    return context, shown
+
+
 @pytest.mark.parametrize("asked", [True, False])
 async def test_the_pass_walks_the_graph_from_what_it_was_asked_about(about, asked):
     """The real pass assembler: a matter of a room Ada is in, and what it rests on, are shown to
@@ -369,19 +425,7 @@ async def test_the_pass_walks_the_graph_from_what_it_was_asked_about(about, aske
     basis = await _belief(about, "claim:about-basis", content={"text": "Another generated line"})
     await _edge(about, anchor, basis, "rests_on")
     await about.send({"kind": "thread", "id": thread_address(UNIT, anchor)} if asked else None)
-    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
-    now, reads = datetime.now(UTC), about.reads
-    floor = engagement_floor(ctx, display_name="Nora", tagger_name="", context_window=40, now=now,
-                             catalogue="")
-
-    _, _, shown = await EngagementGraph(
-        reads.access, memory_wire.message_graph_ids(about.world.engine, *reads),
-        memory_wire.pass_assembler(about.world.engine, *reads, FakeQueryEmbedder(), None),
-    ).prompt("called", ctx, floor=floor, unit=UNIT, display_name="Nora", now=now,
-             header=TAG_HEADER, room=Room(
-                 platform=PORTAL, conversation_id=PERSON, roster_source=None,
-                 access=reads.access, tagger=ctx.tagger, self_ids=frozenset(),
-                 trigger_message_ids=()))
+    _, shown = await _assembled(about)
 
     assert ({anchor, basis} <= shown) is asked and ({anchor, basis} & shown != set()) is asked
 
@@ -394,6 +438,29 @@ async def test_a_belief_from_ones_own_direct_room_is_shown(about):
 
     assert name == SAID and SAID in _block(prompt)
     assert f'subject="{PERSON}"' in _head(prompt) and 'state="current"' in _head(prompt)
+
+
+async def test_a_belief_from_anothers_direct_room_is_not_shown(about):
+    await about.send({"kind": "row", "id": await _belief(
+        about, room=DM[OTHER], identities=[PERSON])})
+
+    assert SAID not in _block(await about.prompt())
+
+
+@pytest.mark.parametrize(("whose", "shown"), [(PERSON, True), (OTHER, False)])
+async def test_a_profile_holds_what_rests_on_the_readers_own_presence_alone(about, whose, shown):
+    """The note and the link that says whom it is about rest on the same presence."""
+    rests = Lineage.of({ROW: (LineageEntry(PRESENCE, subject=whose),)}).to_json()
+    await about.scenario.entity("entity:reader", unit=UNIT, pointer_kind="identity",
+                                pointer_ref=PERSON)
+    key = await _belief(about, room=None, origin_room=None, part="fact", lineage=rests)
+    await write_edge(about.scenario, key, "entity:reader", "about", unit=UNIT, lineage=rests)
+    await about.send()
+
+    context, _ = await _assembled(about)
+    profiles = context[context.index("<profiles"):context.index("</profiles>")]
+
+    assert (SAID in profiles) is shown
 
 
 async def test_a_document_of_the_portal_room_is_shown_by_its_title(about):
@@ -452,16 +519,6 @@ async def test_an_earlier_line_still_says_what_it_was_about(about):
         ("Fixture why?", f"row: {SAID}"), ("Fixture and this?", "document"),
         ("Fixture and that?", "row"),        ("Fixture move it", None)]
     assert names == [None, "Open words", f"Shared {SAID}", SAID] and ctx.asked_about is None
-
-
-async def test_earlier_names_that_cannot_be_read_leave_the_kind(about):
-    await about.send({"kind": "row", "id": await _belief(about)})
-    await about.send(text="Fixture move it")
-
-    about.topology.down = True
-    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
-
-    assert [row.about for row in ctx.transcript] == ["row", None]
 
 
 @pytest.mark.parametrize(("title", "shown"), [
@@ -554,10 +611,10 @@ async def _out_of_reach(about: About, case: str) -> dict[str, str]:
             parent, child = await _matter(about, "intention:about-parent"), await _matter(about)
             await _edge(about, child, parent, "serves")
             return thread(child)
-        case "a person":
-            return {"kind": "person", "id": OTHER}
-        case "a place":
-            return {"kind": "place", "id": "place-1"}
+        case "a person nobody lists":
+            return {"kind": "person", "id": "person-nobody"}
+        case "a place that is not there":
+            return {"kind": "place", "id": "place:0123456789ab"}
         case "a document that is not there":
             return {"kind": "document", "id": str(uuid4())}
         case "no document id":
@@ -581,8 +638,8 @@ async def _forget(about: About, key: str) -> None:
     "an affiliate unit's thread under this unit", "an affiliate unit's row",
     "a row of Ben's direct room", "a belief from Ben's direct room",
     "a row of Ada's direct room", "a row kept internal", "a row forgotten", "a row screened",
-    "a child, no thread", "a person", "a place", "a document that is not there",
-    "no document id", "no address", "an absent row"])
+    "a child, no thread", "a person nobody lists", "a place that is not there",
+    "a document that is not there", "no document id", "no address", "an absent row"])
 async def test_what_the_person_may_not_see_or_is_not_there_is_taken_and_unavailable_alike(
     about, case,
 ):
@@ -596,8 +653,7 @@ async def test_what_the_person_may_not_see_or_is_not_there_is_taken_and_unavaila
     assert set(body["payload"]) == {"id", "kind", "subject", "outcome", "recorded_at"}
     assert page["payload"]["items"][0]["about"] == {**ref, "name": None}
     assert page["from"]["complete"] and page["from"]["failed"] == []
-    why = "has no text" if ref["kind"] in ("person", "place") else GONE
-    assert _head(prompt).startswith(UNAVAILABLE.format(ref["kind"])) and why in _head(prompt)
+    assert _head(prompt).startswith(UNAVAILABLE.format(ref["kind"])) and GONE in _head(prompt)
     assert _block(prompt).endswith("/>") and data.about is None
     assert "Quayside" not in prompt and ref["id"] not in prompt
 

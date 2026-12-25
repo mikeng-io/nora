@@ -4,13 +4,11 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from types import MappingProxyType
 from typing import Any, Literal
 from uuid import UUID
 
@@ -25,9 +23,6 @@ from nora.domain.api import (
 from nora.domain.authentication import HeldProof, OpenedSession, ProofCeremony, ProofKind
 from nora.domain.changes import Change, management_notice
 from nora.domain.managed import (
-    OperationConflictError,
-    OperationJournalState,
-    OperationRecord,
     Outcome,
     OutcomeStatus,
     Verdict,
@@ -42,6 +37,8 @@ from nora.people.app.host_proofs import use_host_code, waiting_code
 from nora.people.app.own_operations import Applied, submit_own
 from nora.people.app.proof_records import (
     account_counts,
+    claim_first,
+    claim_id,
     held_by,
     holds_management,
     record_passkey_session,
@@ -167,7 +164,8 @@ class OwnProofs:
     ) -> Outcome:
         # Kratos takes one answer several times at once, and its flow id in several spellings:
         # the first one here wins.
-        if not await self._claim(_claim_id("ceremony", uuid.UUID(ceremony).hex)):
+        if not await claim_first(
+                self._bindings, claim_id("ceremony", uuid.UUID(ceremony).hex)):
             return denied("refused")
         holder = opened.session.external_id
         if not holder:
@@ -266,7 +264,7 @@ class OwnProofs:
                 free = await self._free_try(owner, "host-try", waiting)
                 if free is None:
                     return denied("refused")
-                await self._claim(free)
+                await claim_first(self._bindings, free)
                 used = await use_host_code(self._bindings, owner, code, waiting=waiting)
                 return complete() if used else denied("refused")
 
@@ -286,14 +284,15 @@ class OwnProofs:
             return denied("refused")
         answered = await self._proofs.prove_second_factor(app.holder, code)
         if answered.status in (OutcomeStatus.COMPLETE, OutcomeStatus.DENIED):
-            await self._claim(free)
+            await claim_first(self._bindings, free)
         if answered.status is OutcomeStatus.COMPLETE:
-            await self._claim(_code_id(owner, code, now // _CODE_SECONDS))
+            await claim_first(
+                self._bindings, _code_id(owner, code, now // _CODE_SECONDS))
         return answered
 
     async def _free_try(self, person_id: str, *of: str) -> str | None:
         for number in range(_TRIES):
-            claim = _claim_id(person_id, *of, str(number))
+            claim = claim_id(person_id, *of, str(number))
             if await self._bindings.operation(claim) is None:
                 return claim
         return None
@@ -303,18 +302,6 @@ class OwnProofs:
             if await self._bindings.operation(_code_id(person_id, code, stretch)) is not None:
                 return True
         return False
-
-    async def _claim(self, claim_id: str) -> bool:
-        """Whether this call is the first to record `claim_id`: only one ever is."""
-        try:
-            written = await self._bindings.record_operation(OperationRecord(
-                claim_id, "proof-claim", OperationJournalState.COMPLETE,
-                MappingProxyType({}), snapshot=MappingProxyType({"by": uuid.uuid4().hex})))
-        except OperationConflictError:
-            return False
-        if written.status is not OutcomeStatus.COMPLETE:
-            raise RuntimeError("a claim could not be recorded")
-        return True
 
     # ------------------------------------------------------------------ holding them
 
@@ -389,7 +376,8 @@ class OwnProofs:
                 return OperationOutcome.UNAVAILABLE, None
             if isinstance(answer, str):  # it set the app up, and is no proof on top of that
                 now = int(self._clock().timestamp())
-                await self._claim(_code_id(person_id, answer, now // _CODE_SECONDS))
+                await claim_first(
+                    self._bindings, _code_id(person_id, answer, now // _CODE_SECONDS))
             _, after = await self._proofs.held(person_id)
             new = {p.id for p in after or ()} - {p.id for p in before}
             if not new:
@@ -481,10 +469,5 @@ def _person(caller: Caller) -> str | None:
     return caller.person_id if caller.kind is CallerKind.PERSON else None
 
 
-def _claim_id(*parts: str) -> str:
-    raw = "\x1f".join(parts)
-    return "proof-claim:" + hashlib.sha256(raw.encode()).hexdigest()
-
-
 def _code_id(person_id: str, code: str, stretch: int) -> str:
-    return _claim_id(person_id, "code", code, str(stretch))
+    return claim_id(person_id, "code", code, str(stretch))

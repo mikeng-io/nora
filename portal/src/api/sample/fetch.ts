@@ -261,7 +261,7 @@ export const routes: [string, RegExp, Handler][] = [
     sampleState.signedInAgain = true;
     return json({ expires_at: new Date(Date.now() + 14 * 86_400_000).toISOString() });
   }],
-  ["POST", /^\/v1\/sign-in\/ways$/, () => json({ code_platforms: ["signal", "whatsapp"], codes_unavailable: false, passkey: true, providers: ["discord"] } satisfies S["sign_in.ways.response"])],
+  ["POST", /^\/v1\/sign-in\/ways$/, () => json({ code_platforms: ["signal", "whatsapp"], codes_unavailable: false, passkey: true, providers: ["discord", "telegram"] } satisfies S["sign_in.ways.response"])],
   ["POST", /^\/v1\/sign-in\/passkey$/, () => json({ ceremony: "ceremony-sample", options: asks() })],
   // It comes back at once, without going to the platform.
   ["POST", /^\/v1\/sign-in\/provider$/, () => json({ ceremony: "ceremony-provider", url: `${location.origin}/self-service/methods/oidc/callback?code=sample&state=sample` })],

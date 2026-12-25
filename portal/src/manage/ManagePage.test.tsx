@@ -1123,7 +1123,7 @@ test("the key is explained only where a row has one", async () => {
 
 /** What Nora tells of what changed, from the newest back. */
 const changed = (all: Partial<Change>[], next_cursor: string | null = null) => new Response(JSON.stringify({ outcome: "ok", when: "2026-12-01T00:00:00Z", from: { source: "management.changes", complete: true }, scope: null, trace: null, payload: {
-  items: all.map((c) => ({ kind: "given", resource: "room-flat", subject: { id: "person-jonas", name: "Jonas" }, action: "speak", effect: "allow", source: { kind: "authored", resource: null }, changed_at: "2026-11-01T09:00:00Z", changed_by: null, ...c })), order: "changed_at desc", complete: true, next_cursor,
+  items: all.map((c) => ({ kind: "given", resource: "room-flat", subject: { id: "person-jonas", name: "Jonas" }, action: "speak", effect: "allow", source: { kind: "authored", resource: null }, changed_at: "2026-11-01T09:00:00Z", changed_by: null, act: null, ...c })), order: "changed_at desc", complete: true, next_cursor,
 } }), { headers: { "Content-Type": "application/json" } });
 const lines = () => [...box.querySelectorAll(".changes li")].map((li) => li.textContent);
 
@@ -1138,6 +1138,17 @@ test("what was taken back at once is one change though its times are a little ap
   expect(lines()[0]).toMatch(/^Taken back: TalkFlat 12, (2 Nov|Nov 2)$/);
   expect(lines()[1]).toContain("Given: TalkFlat 12, by Theo");
   expect(lines()[3]).toContain("No longer given: TalkFlat 12, from the member list");
+});
+
+test("what Nora says was one act is one change however far apart, and two acts of one moment are two, each with who did it", async () => {
+  const theo = { id: "person-theo", name: "Theo" }, mei = { id: "person-mei", name: "Mei" };
+  await real({}, (url) => (url.pathname.endsWith("/changes") ? changed([
+    { kind: "taken_back", act: "b", changed_by: mei, changed_at: "2026-11-02T09:00:09Z" }, { kind: "taken_back", action: "direct", act: "b", changed_by: mei, changed_at: "2026-11-02T09:00:01Z" },
+    { act: "a", changed_by: theo }, { action: "direct", act: "c", changed_by: theo },
+  ]) : null));
+  await press(row("Jonas").querySelector("button"));
+  await sees(() => expect(lines()).toHaveLength(3));
+  expect(lines().map((line) => /^[^:]+/.exec(line!)![0] + / by \w+/.exec(line!)![0])).toEqual(["Taken back by Mei", "Given by Theo", "Given by Theo"]);
 });
 
 test("the changes beyond the first page are read when they are asked for, and one that goes on there is not told by half", async () => {

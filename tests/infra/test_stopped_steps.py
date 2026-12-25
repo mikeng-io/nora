@@ -26,7 +26,7 @@ from nora.memory.adapters.watch_results import SqlWatchResults
 from tests.infra.test_graph_threads import DM_A, A, B, scenario, world  # noqa: F401
 from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_proactive_claims import DUE, publish_due
-from tests.infra.test_retrieval_scope import ROOM, UNIT
+from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
 from tests.infra.test_thread_stops import ONCE, _Delivery, _scheduled, _Stops
 
 COMPLETE = OperationOutcome.COMPLETE
@@ -47,7 +47,7 @@ async def _tree(world: Any) -> tuple[str, str, str]:
     """A matter owed to A, B's step of it, and a step of that step."""
     matter = await world.intention(ROOM, content="The matter", owed_to=A)
     step = await world.intention(ROOM, content="A step", owed_to=B, serves=[matter],
-                                 delivery="choose_moment", trigger=ONCE)
+                                 clock=AT, delivery="choose_moment", trigger=ONCE)
     await publish_due(world.scenario, step)
     return matter, step, await _scheduled(world, content="A step of the step", serves=[step])
 

@@ -131,6 +131,9 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
     assert "alert-bridge" not in services
     assert "CUSTOM_LIFE360" not in services["nora"]["environment"]
     assert services["presence"]["environment"]["CUSTOM_LIFE360"] == synthetic["CUSTOM_LIFE360"]
+    holders = {name for name, service in services.items()
+               if any(key.startswith("LIFE360") for key in service.get("environment") or {})}
+    assert holders == {"presence"}  # only the collector signs in to the position provider
     assert "CUSTOM_MAPS" not in services["presence"]["environment"]
     assert services["nora"]["environment"]["CUSTOM_MAPS"] == synthetic["CUSTOM_MAPS"]
     assert "CUSTOM_ENDPOINT_KEY" not in services["app"]["environment"]

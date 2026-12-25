@@ -11,6 +11,7 @@ from nora.domain.media import (
     resolve_media_type,
     sniff_media_type,
 )
+from nora.domain.story_reads import story_look
 from nora.infra.social.readings import MAX_READ_VIDEO_SECONDS, TurnLook
 from nora.infra.vision.preprocess import (
     download_media,
@@ -47,6 +48,7 @@ def media_look(
     *,
     caller: str,
     persist: bool,
+    story: bool = False,
     max_video_seconds: float = MAX_READ_VIDEO_SECONDS,
     slots: asyncio.Semaphore | None = None,
     frame_code: Callable[[str], str] | None = None,
@@ -58,7 +60,8 @@ def media_look(
     async def look(*, url: str) -> Any:
         token = _MEDIA_READ.set((caller, persist))
         try:
-            return await fetch(url=url)
+            with story_look(story):
+                return await fetch(url=url)
         finally:
             _MEDIA_READ.reset(token)
 
