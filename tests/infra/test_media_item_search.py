@@ -12,6 +12,7 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
+from nora.infra.blobs.cipher import InvalidTag
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
@@ -240,6 +241,77 @@ async def test_a_custody_miss_backs_off_without_a_vector_then_retries(engine, ll
         ))).mappings().one()
     assert row["embedding"] is not None
     assert row["embed_error"] is None
+
+
+class _Failing(_Blobs):
+    """A store that raises `error` until it is None."""
+
+    error: Exception | None = None
+    #: The one key it fails for, or every key.
+    only: str | None = None
+
+    async def get(self, *, key: str) -> bytes | None:
+        if self.error is not None and self.only in (None, key):
+            raise self.error
+        return await super().get(key=key)
+
+
+async def _tried_too_often(engine, url, blobs):
+    """A media row after more tries than a picture has, and a worker for the next one."""
+    clock = Clock()
+    worker = _worker(engine, url, blobs, clock)
+    for _ in range(EMBED_MAX_ATTEMPTS + 2):
+        await worker.run_once()
+        clock.now += 7 * 3600
+    return (await _media_index_rows(engine))[0], worker
+
+
+async def test_a_picture_outlasts_a_store_that_is_away_for_longer_than_its_tries(engine, llama):
+    _fake, url = llama
+    data = png_bytes()
+    sha256 = hashlib.sha256(data).hexdigest()
+    await _append_visual(engine, _registration(), sha256=sha256)
+    blobs = _Failing({sha256: data})
+    blobs.error = ConnectionError("private address")
+
+    row, worker = await _tried_too_often(engine, url, blobs)
+    assert row["embedding"] is None and row["embed_attempts"] < EMBED_MAX_ATTEMPTS
+    assert row["embed_error"] == "unavailable:media store (ConnectionError)"
+    async with engine.connect() as conn:
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.table_name != "media_item", GRAPH_SEARCH.c.embedding.is_not(None),
+        )), "the text beside it was embedded all the same"
+
+    blobs.error = None
+    await worker.run_once()
+    [row] = await _media_index_rows(engine)
+    assert row["embedding"] is not None and row["embed_error"] is None
+
+
+@pytest.mark.parametrize("newest", [True, False])
+async def test_a_picture_that_can_never_be_read_keeps_no_other_out(engine, llama, newest):
+    _fake, url = llama
+    registration = _registration(multiple=True)
+    data = png_bytes()
+    healthy, broken = hashlib.sha256(data).hexdigest(), "ab" * 32
+    for sha256, room in zip((healthy, broken) if newest else (broken, healthy),
+                            (_ROOM, "test-room-2"), strict=True):
+        await _append_visual(engine, registration, sha256=sha256, room=room)
+    blobs = _Failing({healthy: data})
+    blobs.error, blobs.only = OSError("unreadable"), broken
+
+    await _tried_too_often(engine, url, blobs)
+    assert sorted(row["embedding"] is not None for row in await _media_index_rows(engine)) == [
+        False, True]
+
+
+async def test_a_picture_whose_stored_bytes_are_damaged_is_given_up(engine, llama):
+    _fake, url = llama
+    await _append_visual(engine, _registration(), sha256="ab" * 32)
+    blobs = _Failing({})
+    blobs.error = InvalidTag()
+    row, _ = await _tried_too_often(engine, url, blobs)
+    assert row["embed_attempts"] == EMBED_MAX_ATTEMPTS
 
 
 async def _media_index_rows(engine):

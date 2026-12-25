@@ -3,7 +3,11 @@
 import ast
 from collections import Counter, defaultdict
 
-from tests.architecture.graph_sql_literal_bindings import _import_references, dotted_name
+from tests.architecture.graph_sql_literal_bindings import (
+    _import_references,
+    dotted_name,
+    parents_of,
+)
 
 _Row = tuple[str, ...]
 _Catalog = _Row | dict[str, _Row | None]
@@ -116,7 +120,7 @@ def _declarations(tree: ast.Module, references: dict[str, tuple[str, str]], exte
 def _private_iteration_names(tree: ast.Module, external: set[str]) -> set[str]:
     if "*" in external:
         return set()
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    parents = parents_of(tree)
     eligible, escaped = set(), set(external)
     for node, parent in parents.items():
         if not (isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)

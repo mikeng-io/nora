@@ -1430,7 +1430,7 @@ test('metrics accumulate low-cardinality counters and render text', () => {
 // -- action trace parent ------------------------------------------------------------
 
 test('POST /v1/actions runs under the caller traceparent; an invalid one makes a root', async () => {
-  const { InMemorySpanExporter } = await import('@opentelemetry/sdk-trace-node');
+  const { InMemorySpanExporter } = await import('@opentelemetry/sdk-trace');
   const { initTracing } = await import('./tracing.js');
   const exporter = new InMemorySpanExporter();
   const tracer = initTracing({ exporter, serviceName: 'wa-test' });

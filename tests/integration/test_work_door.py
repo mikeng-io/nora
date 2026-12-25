@@ -139,7 +139,7 @@ async def test_a_home_start_still_starts_every_task_it_did(make, monkeypatch, re
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
     for name in ("NORA_OTP_SECRET", "NORA_OTP_API_TOKEN", "NORA_BRIDGE_TOKEN",
                  "SIGNAL_BRIDGE_CREDENTIAL", "DISCORD_BRIDGE_CREDENTIAL"):
-        monkeypatch.setenv(name, "generated" * 5)
+        monkeypatch.setenv(name, name * 2)
     path = make(heartbeat={"enabled": True}, compute={"enabled": True}, otp={"enabled": True},
                 subagent={"enabled": True}).config
     cfg = tomllib.loads(path.read_text())

@@ -30,6 +30,7 @@ from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 from nora.web.v1 import RoomRef
 from nora.web.v1.services import issue_service_credential
 from tests.fakes import FakeClock
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 TOKEN = "nora-herself"  # noqa: S105 — a synthetic one
 GUILD = "100000000000000001"

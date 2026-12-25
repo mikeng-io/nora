@@ -12,7 +12,8 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.graph_registration import InputScope, aggregate_minimum_exposure, stay_identity
-from nora.domain.lineage import ROW, Lineage, room_ref, split_room
+from nora.domain.lineage import Lineage, room_ref
+from nora.domain.rollup_sources import RollupSources
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms, item_graph_id
@@ -158,83 +159,49 @@ class AggregateWrites:
         return {"recorded_at": recorded_at, **values} if "recorded_at" in table.c else values
 
     async def rollup_inputs(
-        self,
-        conn: AsyncConnection,
-        table: sa.Table,
-        row: RowData,
-        build: int,
-    ) -> list[RowData]:
-        unit = row["unit"]
-        entries = Lineage.from_json(row["build_lineage"]).section(ROW)
-        low, high = row["valid_from_ms"], row["valid_to_ms"]
-        sources: list[Any] = []
-        if subjects := {entry.subject for entry in entries if entry.kind == "presence"}:
-            stays = PRESENCE_STAYS.c
-            sources.append(
-                sa.select(PRESENCE_STAYS).where(
-                    stays.unit == unit,
-                    stays.state == "live",
-                    stays.build_id == build,
-                    stays.subject_id.in_(subjects),
-                    stays.started_ts <= high,
-                    stays.ended_ts >= low,
-                    graph_visible(PRESENCE_STAYS, unit=unit),
-                )
-            )
-            places = PRESENCE_DERIVED_PLACES.c
-            sources.append(
-                sa.select(PRESENCE_DERIVED_PLACES).where(
-                    places.unit == unit,
-                    places.state == "live",
-                    places.build_id == build,
-                    places.subject_id.in_(subjects),
-                    places.source_kind == "home",
-                    graph_visible(PRESENCE_DERIVED_PLACES, unit=unit),
-                )
-            )
-        if rooms := {split_room(e.origin) for e in entries if e.kind == "message" and e.origin}:
-            room_filter = sa.or_(
-                *(
-                    sa.and_(MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == room)
-                    for platform, room in rooms
-                )
-            )
-            sources.append(
-                sa.select(MESSAGES).where(
-                    MESSAGES.c.unit == unit,
-                    MESSAGES.c.state == "live",
-                    MESSAGES.c.ts.between(low, high),
-                    room_filter,
-                    graph_visible(MESSAGES, unit=unit),
-                )
-            )
-        elif table is ROLLUP_RESPONSE:
-            sources.append(sa.select(MESSAGES).where(
-                MESSAGES.c.id == row["message_id"], graph_visible(MESSAGES, unit=unit),
-            ))
-        if table is ROLLUP_RESPONSE and row["reactions"]:
-            reactions = MESSAGE_REACTION.c
-            sources.append(sa.select(MESSAGE_REACTION).where(
-                reactions.unit == unit, reactions.state == "live",
-                reactions.removed == 0, reactions.message_id == row["message_id"],
-                reactions.ts.between(low, high),
+        self, conn: AsyncConnection, *, unit: str, build: int,
+    ) -> RollupSources:
+        """Read what the unit's rows rest on, once for all of them."""
+        stays, places = PRESENCE_STAYS.c, PRESENCE_DERIVED_PLACES.c
+        messages, reactions, items = MESSAGES.c, MESSAGE_REACTION.c, SOCIAL_ITEM.c
+        found = RollupSources()
+        found.add("stay", (tuple(r) for r in await conn.execute(sa.select(
+            stays.subject_id, stays.started_ts, stays.ended_ts, stays.exposure,
+            sa.cast(stays.lineage, sa.Text),
+        ).where(
+            stays.unit == unit, stays.state == "live", stays.build_id == build,
+            graph_visible(PRESENCE_STAYS, unit=unit),
+        ))))
+        found.add("home", ((r[0], None, None, r[1], r[2]) for r in await conn.execute(sa.select(
+            places.subject_id, places.exposure, sa.cast(places.lineage, sa.Text),
+        ).where(
+            places.unit == unit, places.state == "live", places.build_id == build,
+            places.source_kind == "home", graph_visible(PRESENCE_DERIVED_PLACES, unit=unit),
+        ))))
+        found.add("message", (((r[0], r[1]), r[2], r[2], r[3], r[4]) for r in await conn.execute(
+            sa.select(
+                messages.platform, messages.conversation_id, messages.ts, messages.exposure,
+                sa.cast(messages.lineage, sa.Text),
+            ).where(
+                messages.unit == unit, messages.state == "live",
+                graph_visible(MESSAGES, unit=unit),
+            ))))
+        found.add("reaction", ((r[0], r[1], r[1], r[2], r[3]) for r in await conn.execute(
+            sa.select(
+                reactions.message_id, reactions.ts, reactions.exposure,
+                sa.cast(reactions.lineage, sa.Text),
+            ).where(
+                reactions.unit == unit, reactions.state == "live", reactions.removed == 0,
                 graph_visible(MESSAGE_REACTION, unit=unit),
-            ))
-        if people := {e.subject for e in entries if e.kind == "social"}:
-            s = SOCIAL_ITEM.c
-            sources.append(
-                sa.select(SOCIAL_ITEM).where(
-                    s.unit == unit,
-                    s.state == "live",
-                    s.person.in_(people),
-                    s.taken_at.between(epoch_ms(low), epoch_ms(high)),
-                    graph_visible(SOCIAL_ITEM, unit=unit),
-                )
-            )
-        rows: list[RowData] = []
-        for source in sources:
-            rows.extend((await conn.execute(source)).mappings().all())
-        return rows
+            ))))
+        found.add("social", ((r[0], r[1], r[1], r[2], r[3]) for r in await conn.execute(sa.select(
+            # Milliseconds like the others, and exact: a day's end is its last whole one.
+            items.person, sa.extract("epoch", items.taken_at) * 1000, items.exposure,
+            sa.cast(items.lineage, sa.Text),
+        ).where(
+            items.unit == unit, items.state == "live", graph_visible(SOCIAL_ITEM, unit=unit),
+        ))))
+        return found
 
     async def retire(
         self,

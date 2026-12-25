@@ -11,7 +11,7 @@ from typing import Any
 import nora.memory as memory
 from nora.agent.room import Room
 from nora.agent.whereis import Circle, check_disclosure_invariant
-from nora.app.bridge_endpoints import bridge_endpoint, unknown_to_bridges
+from nora.app.bridge_endpoints import bridge_endpoint, shared_by_bridges, unknown_to_bridges
 from nora.app.composition_helpers import _presence_reader
 from nora.app.startup import StartupError
 from nora.domain.live import LiveSet
@@ -229,6 +229,9 @@ async def adapters(
                 f"bridge mode is enabled for {bridged} but {', '.join(missing)} is not set — "
                 "refusing to start with bridges that cannot tell who is asking"
             )
+        if shared := shared_by_bridges(cfg):
+            raise StartupError(f"{', '.join(shared)} hold one credential: each bridge needs its "
+                               "own, as `nora auth service` prints one")
         if loops and not cfg.credentials.get(cfg.bridges.redis_url_env, ""):
             raise StartupError(
                 f"bridge mode is enabled for {bridged} but "

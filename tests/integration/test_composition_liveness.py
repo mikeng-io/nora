@@ -101,6 +101,26 @@ async def test_bridge_mode_without_a_credential_for_the_bridge_refuses_to_start(
     assert calls == []
 
 
+@pytest.mark.parametrize("other", ["telegram", "controller"])
+async def test_one_credential_for_two_bridges_refuses_to_start(
+        cfg, monkeypatch, aiohttp_server, other):
+    """What one bridge was shown would open the other, or the audio controller. The settings are
+    named, never the value."""
+    second = (cfg.platforms.telegram.credential_env if other == "telegram"
+              else cfg.speech.tts.controller_credential_env)
+    url, calls = await _self_counter(aiohttp_server)
+    monkeypatch.setenv(cfg.bridges.redis_url_env, "redis://127.0.0.1:1/0")
+    for name in (cfg.platforms.signal.credential_env, second):
+        monkeypatch.setenv(name, "the-same-made-up-one")
+    with pytest.raises(StartupError) as refused:
+        await build_dependencies(override_config(cfg, {
+            "platforms.signal.mode": "bridge", "platforms.signal.base_url": url}))
+    said = str(refused.value)
+    assert cfg.platforms.signal.credential_env in said
+    assert second in said and "made-up" not in said
+    assert calls == []
+
+
 async def test_bridge_mode_without_a_redis_url_refuses_to_start(
         cfg, monkeypatch, aiohttp_server):
     url, calls = await _self_counter(aiohttp_server)

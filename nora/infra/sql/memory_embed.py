@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.memory_index import EmbedOutcome, nothing_to_embed
+from nora.infra.blobs.cipher import InvalidTag
 from nora.infra.embedder import (
     EmbedderRejectedError,
     EmbedderUnavailableError,
@@ -32,6 +33,10 @@ __all__ = ["INPUT_UNUSABLE", "MemoryEmbedWorker"]
 INPUT_UNUSABLE = "unusable"
 
 log = logging.getLogger("nora.infra.sql.memory_embed")
+
+
+class _StoreAwayError(Exception):
+    """The store of the pictures did not answer; the message is the error's class."""
 
 
 class MemoryEmbedWorker:
@@ -139,6 +144,11 @@ class MemoryEmbedWorker:
             kind = INPUT_UNUSABLE if isinstance(exc, EmbedInputRejectedError) else "rejected"
             await self._failed(item, f"{kind}:{exc}")
             return "rejected"
+        except _StoreAwayError as exc:
+            # It says nothing of this picture, so it never counts.
+            log.warning("memory embed: the media store is away (%s)", exc)
+            await self._failed(item, f"unavailable:media store ({exc})", counts=False)
+            return "error"
         except Exception as exc:  # noqa: BLE001 — recorded on that row, never re-raised
             log.warning("memory embed: error (%s)", type(exc).__name__)
             await self._failed(item, f"error:{type(exc).__name__}")
@@ -153,7 +163,12 @@ class MemoryEmbedWorker:
         if found is None:
             raise EmbedderUnavailableError("media item unavailable")
         sha256, media_type = found
-        data = await self._blobs.get(key=sha256)
+        try:
+            data = await self._blobs.get(key=sha256)
+        except (InvalidTag, ValueError, EmbedderUnavailableError):
+            raise  # Damaged bytes, which no later try changes, or a store that names its outage.
+        except Exception as exc:
+            raise _StoreAwayError(type(exc).__name__) from exc
         if data is None:
             raise EmbedderUnavailableError("media bytes unavailable")
         return data, media_type

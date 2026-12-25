@@ -462,6 +462,32 @@ class FakeDiscordGuild:
         return member
 
 
+class FakeDiscordCommands:
+    """`discord.Client.http` for the app's global commands. Like Discord, it refuses a list that
+    leaves out the Entry Point command it made itself."""
+
+    def __init__(self, commands: list[dict[str, Any]] | None = None) -> None:
+        self.commands = commands or []
+        self.down = False
+
+    async def get_global_commands(self, application_id: int) -> list[dict[str, Any]]:
+        return self.commands
+
+    async def bulk_upsert_global_commands(
+        self, application_id: int, payload: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        kept = {c.get("id") for c in payload}
+        if self.down or any(c["type"] == 4 and c["id"] not in kept for c in self.commands):
+            raise discord.HTTPException(
+                SimpleNamespace(status=400, reason="Bad Request"),  # type: ignore[arg-type]
+                {"code": 50240, "message": "You cannot remove this app's Entry Point command"})
+        self.commands = [
+            {"id": str(n), "application_id": str(application_id), "version": "1", **c}
+            for n, c in enumerate(payload, 1)
+        ]
+        return self.commands
+
+
 class FakeDiscordClient:
     """`discord.Client`'s surface for `DiscordListener`, `CommandTree` and
     the cache reads — `event`/`start`/`is_closed`/`is_ready`/`close`, the
@@ -472,8 +498,9 @@ class FakeDiscordClient:
         self.user = SimpleNamespace(id=999999999, name="nora-it")
         self._handlers: dict = {}
         self._closed = False
-        self._connection = SimpleNamespace(_command_tree=None)
-        self.http = None
+        self._connection = SimpleNamespace(_command_tree=None, _translator=None)
+        self.http = FakeDiscordCommands()
+        self.application_id = 999999999
         self.started_with: str | None = None
 
     def event(self, fn):

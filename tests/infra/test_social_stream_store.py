@@ -13,13 +13,14 @@ import sqlalchemy as sa
 
 from nora.domain.lineage import RoomFacts
 from nora.domain.media import MediaObject
-from nora.domain.social_stream import Counts, MediaItem, SocialItem
+from nora.domain.social_stream import PARTLY_READ, Counts, MediaItem, SocialItem
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM, SOCIAL_ITEM_STATE, SOCIAL_PERCEPTION
+from nora.infra.sql.social_choice_store import SqlSocialChoiceStore
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.memory import wire
 from nora.memory.adapters.graph_row_render import render_graph_row
@@ -372,6 +373,47 @@ async def test_a_reading_raises_only_the_copy_that_has_not_been_forgotten(stores
     for unit, expected in ((_UNIT, ["", "media_reading"]), (_SECOND, [""])):
         assert [s.occurrence for s in await stimuli.read(unit)
                 if s.graph_id == copies[unit]] == expected
+
+
+async def test_a_post_read_in_part_is_raised_once_and_not_again_when_the_rest_lands(stores) -> None:
+    _, engine = stores
+    store = SqlSocialStreamStore(engine, registration=_registration())
+    for key in ("partly", "never"):
+        assert await store.insert_item(item(key), person=_PERSON, origin="poll", seen_at=T0,
+                                       media_ref="a1" * 32)
+    attempt = {"network": "instagram", "person": _PERSON, "units": (_UNIT,), "origin": "poll",
+               "calls": 1, "at": T0 + timedelta(minutes=40)}
+    ids = {key: (await rows(engine, key))[0].graph_id for key in ("partly", "never")}
+
+    async def raised(key):
+        return [row.occurrence for row in await SqlGraphStimuli(engine).read(_UNIT)
+                if row.graph_id == ids[key]].count("media_reading")
+
+    await store.record_perception(**attempt, item_id="partly", outcome="unavailable",
+                                  reason=f"{PARTLY_READ}vision")
+    await store.record_perception(**attempt, item_id="never", outcome="failed", reason="vision")
+    assert (await raised("partly"), await raised("never")) == (1, 0)
+    await store.record_perception(**attempt, item_id="partly", outcome="ok")
+    assert await raised("partly") == 1
+
+
+async def test_a_part_read_post_of_somebody_who_said_no_meanwhile_is_not_raised(stores) -> None:
+    _, engine = stores
+    off = frozenset()
+
+    async def social_off(among):
+        return off & frozenset(among)
+
+    store = SqlSocialChoiceStore(engine, social_off=social_off, registration=_registration())
+    assert await store.insert_item(item("post"), person=_PERSON, origin="poll", seen_at=T0,
+                                   media_ref="a1" * 32)
+    off = frozenset({_PERSON})
+    await store.record_perception(
+        network="instagram", item_id="post", person=_PERSON, units=(_UNIT,), origin="poll",
+        outcome="unavailable", reason=f"{PARTLY_READ}vision", calls=1, at=T0)
+    [post] = await rows(engine, "post")
+    assert [row.occurrence for row in await SqlGraphStimuli(engine).read(_UNIT)
+            if row.graph_id == post.graph_id] == [""]
 
 
 async def test_a_reading_that_lands_later_is_a_change(stores) -> None:

@@ -17,6 +17,7 @@ import { toCircle, toDocument, toDocuments, toFile, toManage, toMusic, toNora, t
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
+import { Opened } from "./shell/opening";
 import { moved } from "./shell/moved";
 import { keepPlace, putBack } from "./shell/place";
 import { useTab } from "./shell/tab";
@@ -50,7 +51,7 @@ const signIn = createRoute({
   staticData: { called: "signin.go" },
   validateSearch: (s: Record<string, unknown>): { next?: string | undefined } => ({ next: wanted(s.next) }),
   component: function Door() {
-    return <SignIn next={signIn.useSearch().next} />;
+    return <><Opened /><SignIn next={signIn.useSearch().next} /></>;
   },
 });
 /** Where the issuer sends the browser on somebody's way into an app: `login` and `consent` hand on what it asks, and any other step says that it came to nothing. */
@@ -60,13 +61,13 @@ const handOn = createRoute({
   staticData: { called: "signin.go" },
   component: function Step() {
     const { step } = handOn.useParams(), search = handOn.useSearch() as Record<string, unknown>;
-    return <HandOn key={step} step={step} search={search} />;
+    return <><Opened /><HandOn key={step} step={step} search={search} /></>;
   },
 });
 /** What it asks for is invented, so outside the sample there is no such page. */
-const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: Approve });
-const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <Legal page="privacy" /> });
-const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <Legal page="terms" /> });
+const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: () => <><Opened /><Approve /></> });
+const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <><Opened /><Legal page="privacy" /></> });
+const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <><Opened /><Legal page="terms" /></> });
 
 /* Signed in: every place inside the frame. */
 const frame = createRoute({

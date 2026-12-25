@@ -1,0 +1,95 @@
+"""An act that takes longer than Nora waits for its first answer: she asks its record on, and no act
+that has not ended is ever told as one that did not go out."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import pytest
+
+from nora.agent.guards import Deliverer
+from nora.domain.actions import ActionOwner
+from nora.domain.models import ConversationTarget, DeliveryStatus
+from nora.infra.sql.audit import SqlRecordStore
+from nora.obs.metrics import Metrics
+from nora.platform.bridge import calls, client
+from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from tests.bridge_worlds import GOOD, ROOMS, WORLDS, World
+from tests.unit.test_engagement_deliver import _doctrine
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(calls, "_SUBMIT_SECONDS", 0.3)
+    monkeypatch.setattr(client, "_ASK_AGAIN_SECONDS", 0.05, raising=False)
+
+
+def _nora(world: World, address: str) -> tuple[BridgeAdapter, Deliverer]:
+    adapter = BridgeAdapter(world.platform, BridgeEndpoint(address, GOOD))
+    return adapter, Deliverer(
+        store=SqlRecordStore(world.engine), adapter=adapter,
+        target=ConversationTarget(world.platform, ROOMS[world.platform], "group"),
+        doctrine=_doctrine(), canary="CANARY", tag_id="tag-1", nora_sender_id="nora",
+        message_cap=5, audience="tag", metrics=Metrics())
+
+
+@pytest.mark.parametrize("platform", sorted(WORLDS))
+async def test_a_slow_send_is_told_as_sent_when_its_answer_comes(
+    platform: str, clean_pg_url: str, tmp_path: Path,
+) -> None:
+    async with WORLDS[platform](clean_pg_url, tmp_path) as world:
+        adapter, nora = _nora(world, await world.start())
+        world.outside.loses_next = True
+        send = asyncio.create_task(nora.deliver("hello"))
+        await asyncio.sleep(0.8)
+        still = not send.done()
+        world.outside.ended.set()  # the platform answers at last
+        sent = await send
+        await adapter.close()
+        assert (still, sent, nora.last_outcome) == (True, True, "sent")
+        assert world.outside.effects == 1
+
+
+@pytest.mark.parametrize("platform", sorted(WORLDS))
+async def test_a_send_that_does_not_end_may_have_arrived(
+    platform: str, clean_pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(client, "_ACT_SECONDS", 0.6, raising=False)
+    async with WORLDS[platform](clean_pg_url, tmp_path) as world:
+        adapter, nora = _nora(world, await world.start())
+        world.outside.loses_next = True
+        assert not await nora.deliver("hello")
+        await adapter.close()
+        assert (nora.last_outcome, world.outside.effects) == ("send_uncertain", 1)
+        async with world.engine.begin() as conn:
+            told = (await conn.exec_driver_sql(
+                "SELECT delivery_status FROM messages WHERE body = 'hello'")).scalars().all()
+        assert told == [DeliveryStatus.UNCERTAIN.value]
+
+
+async def test_a_slow_reaction_is_asked_on_as_well(clean_pg_url: str, tmp_path: Path) -> None:
+    async with WORLDS["discord"](clean_pg_url, tmp_path) as world:
+        adapter, _deliverer = _nora(world, await world.start())
+        world.outside.loses_next = True
+        react = asyncio.create_task(adapter.bind_owner(
+            ActionOwner(kind="live_invocation", id=world.line)).react(
+                target=ConversationTarget("discord", ROOMS["discord"], "group"), emoji="👍",
+                to_author="1", to_timestamp=1, to_message_id="777000111"))
+        await asyncio.sleep(0.8)
+        still = not react.done()
+        world.outside.ended.set()
+        assert (still, (await react).ok, world.outside.effects) == (True, True, 1)
+        await adapter.close()
+
+
+async def test_an_act_the_bridge_denies_did_not_go_out(clean_pg_url: str, tmp_path: Path) -> None:
+    """It is refused before it is written down, so only the first answer can say so."""
+    async with WORLDS["discord"](clean_pg_url, tmp_path) as world:
+        adapter, _deliverer = _nora(world, await world.start())
+        told = await adapter.bind_owner(ActionOwner(kind="live_invocation", id="999999")).send(
+            target=ConversationTarget("discord", ROOMS["discord"], "group"), text="hello")
+        await adapter.close()
+        assert (told.ok, told.uncertain, world.outside.effects) == (False, False, 0)

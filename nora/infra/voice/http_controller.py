@@ -78,8 +78,9 @@ def _whole(value: object) -> int | None:
 
 
 def _milliseconds(value: object) -> int | None:
-    known = isinstance(value, int | float) and not isinstance(value, bool)
-    return round(1000 * value) if known else None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return round(1000 * value)
 
 
 def _text(value: object) -> str | None:

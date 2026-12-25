@@ -2,7 +2,7 @@
 class: operations
 subject: how the platform bridges' queue, telemetry, rename and cutover are run
 owns:
-  - bridge operations: the queue's persistence and retention settings, the bridge metrics and lifecycle logs, and the cutover and backout order
+  - bridge operations: the queue's persistence and retention settings, the bridge metrics and lifecycle logs, the order in which bridges and Nora are replaced, and the cutover and backout order
 links:
   - {to: docs/design/platform/README.md, rel: derives}
 ---
@@ -65,6 +65,29 @@ fields. Verify a message's trace from its capture to the reply in SigNoz. Collec
 inspection during outage is unavailable, never “zero traces proves none ran.”
 Use the observability design's durable log path once installed; container log
 capture alone does not prove retention after recreation.
+
+## Replacing the bridges together with Nora
+
+A release that changes what Nora and her bridges say to each other is applied in this order, and
+its way back in the same order with the images of the release before:
+
+1. **Stop Nora.** What people write waits in the bridges' journals and in the queue.
+2. **Replace the bridges** and wait until each answers `/ready`. Signal and Telegram hold what
+   arrives meanwhile. Discord does not: what people write between the end of the old bridge and
+   the login of the new one is a gap, as at every release that replaces it, so pull its image
+   before you stop it.
+3. **Replace `bridge-projection`** and wait for its `/ready`. It asks the bridges for the rooms
+   of the servers that are allowed as a whole, so it comes after them.
+4. **Start Nora.** She answers what waited.
+
+The other orders are not safe. A Nora who runs while the bridges are replaced can send into one
+that no longer understands her, and the act then ends in doubt or not at all.
+
+The release wrapper recreates every changed service at once. So set the new credentials first,
+turn `nora-release-poll` off, and do steps 1 to 3 with the release's own Compose file under the
+deploy lock; then run `DeployStack`, which finds the bridges and the publisher as the release
+describes them and starts the rest. Turn the poll on again after the checks of
+[every deploy](runbook.md#3b-after-every-komodo-deploy).
 
 ## Rename and lifecycle cutover
 

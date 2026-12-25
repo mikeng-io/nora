@@ -110,6 +110,13 @@ async def test_an_answer_lost_after_the_post_is_uncertain_and_never_resent(fake,
     assert len(fake.sent) == 1, "the post landed once and was not resent"
 
 
+@pytest.mark.parametrize("code", [500, 502, 408])
+async def test_a_fault_of_telegrams_own_is_uncertain(fake, executor, code):
+    fake.refuse_next.append((code, "Internal Server Error", None))
+    reply = await executor(_send("hello"))
+    assert (reply.state, reply.platform_refs) == ("uncertain", ())
+
+
 async def test_a_later_post_refused_after_one_landed_is_uncertain(fake, executor):
     text = "y " * 3000
 

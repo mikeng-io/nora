@@ -105,7 +105,7 @@ services:
       # first the bridge captures as ever and is not ready, and answers nobody.
       - NORA_BRIDGE_RECOGNISER=${SIGNAL_BRIDGE_RECOGNISER:-}
       - NORA_BRIDGE_PROJECTION_RECOGNISER=${SIGNAL_BRIDGE_PROJECTION_RECOGNISER:-}
-      - NORA_BRIDGE_OPERATOR_RECOGNISER=${NORA_BRIDGE_OPERATOR_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${SIGNAL_BRIDGE_OPERATOR_RECOGNISER:-}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       # Opaque stream leg — must equal [platforms.signal] account_key in
@@ -167,7 +167,7 @@ services:
       # tells what became of what it played.
       - NORA_BRIDGE_RECOGNISER=${DISCORD_BRIDGE_RECOGNISER:-}
       - NORA_BRIDGE_PROJECTION_RECOGNISER=${DISCORD_BRIDGE_PROJECTION_RECOGNISER:-}
-      - NORA_BRIDGE_OPERATOR_RECOGNISER=${NORA_BRIDGE_OPERATOR_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${DISCORD_BRIDGE_OPERATOR_RECOGNISER:-}
       - NORA_BRIDGE_CONTROLLER_RECOGNISER=${VOICE_OWNER_RECOGNISER:-}
       # What this process shows the voice controller.
       - VOICE_CONTROLLER_CREDENTIAL=${VOICE_CONTROLLER_CREDENTIAL:-}
@@ -1263,7 +1263,7 @@ services:
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
       # Who may ask here: the process that owns the connections, and an operator.
       - VOICE_CONTROLLER_RECOGNISER=${VOICE_CONTROLLER_RECOGNISER:-}
-      - VOICE_CONTROLLER_OPERATOR_RECOGNISER=${NORA_BRIDGE_OPERATOR_RECOGNISER:-}
+      - VOICE_CONTROLLER_OPERATOR_RECOGNISER=${VOICE_CONTROLLER_OPERATOR_RECOGNISER:-}
       # Guild admission uses Nora's existing [speech.tts].sidecars list in
       # the shared config mount below, plus Discord bot membership.
       # The wake-gate seam (deploy/voice-sidecar/TRANSPORT.md). Stage 3 made

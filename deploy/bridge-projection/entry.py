@@ -22,6 +22,7 @@ from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.people import ManagedSenders, ory_session
+from nora.platform.bridge.calls import held_twice
 from nora.platform.bridge.grants import ReadSenders
 from nora.platform.bridge.projection import (
     DEFAULT_PROJECTION_DIR,
@@ -223,6 +224,11 @@ def _all(args: argparse.Namespace) -> int:
 def main() -> int:
     args = build_parser().parse_args()
     setup_logging(service="bridge-projection", level="INFO", format="json", secrets=[])
+    if shared := held_twice({
+            f"{p.upper()}_BRIDGE_PROJECTION_CREDENTIAL": _platform_env(p, "PROJECTION_CREDENTIAL")
+            or "" for p in PLATFORMS}):
+        log.error("%s hold one credential: each bridge needs its own", ", ".join(shared))
+        return 2
     if args.all:
         return _all(args)
     return _single(args)
