@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -173,6 +174,7 @@ async def test_a_link_the_caller_sent_before_counts_and_nobody_elses_does() -> N
     turn = world.turn("like it", surface={"transcript": (
         row(_LINK, "casey"), row(_OTHER_LINK, "bob"), row(_OTHER_LINK, "casey", is_nora=True),
         row(f"[Instagram post {_OTHER_LINK} — like {_OTHER_LINK}]", "casey"),
+        row(f"look [forwarded message] {_OTHER_LINK} like it", "casey"),
     )})
     other = await turn.engage("like", link=_OTHER_LINK)
     assert (other["status"], other["reason"]) == ("refused", "untrusted_target")
@@ -710,6 +712,14 @@ def test_social_actions_config_is_disabled_by_default_and_fail_closed() -> None:
         SocialActionsConfig(tier1_enabled=True)
     with pytest.raises(ValidationError):
         SocialActionsConfig(enabled=True, proactive_like_enabled=True)
+
+
+def test_many_polite_words_cost_no_time() -> None:
+    target = ResolvedTarget("account:1001", "user_explicit", handle="alice.ig")
+    began = time.perf_counter()
+    assert not commands("follow @alice.ig" + " thx" * 200 + " x", WriteCap.FOLLOW, target)
+    assert commands("follow @alice.ig, please, thx", WriteCap.FOLLOW, target)
+    assert time.perf_counter() - began < 1
 
 
 async def test_a_question_mark_behind_a_link_is_no_command_to_follow() -> None:

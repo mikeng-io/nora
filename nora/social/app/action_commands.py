@@ -21,7 +21,7 @@ _ASK = re.compile(r"(?:can|could)\s+you\s+please\s+", re.IGNORECASE)
 _POLITE = re.compile(
     r"(?:(?:please|pls)\s+|(?:唔該|麻煩你?|麻烦你?|請|请|幫我|帮我|幫手)\s*)+", re.IGNORECASE)
 _TAIL = re.compile(
-    r"(?:\s*[,\uff0c]?\s*(?:(?<=\s)(?:please|pls|thanks|thank\s+you|thx|for\s+me)"
+    r"(?:\s*(?:[,\uff0c]\s*)?(?:(?<=\s)(?:please|pls|thanks|thank\s+you|thx|for\s+me)"
     r"|唔該|多謝|谢谢|啦|呀|吖))+$", re.IGNORECASE)
 
 _VERBS: MappingProxyType[WriteCap, re.Pattern[str]] = MappingProxyType({

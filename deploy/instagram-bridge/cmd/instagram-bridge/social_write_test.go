@@ -204,6 +204,17 @@ func TestOnlyAnAnswerThatProvesItSaysTheLikeDidNotHappen(t *testing.T) {
 	}
 }
 
+func TestTheAnswersOwnWordOnThePostOutweighsItsComplaints(t *testing.T) {
+	complaint := `"errors":[{"message":"some document field failed"}]`
+	said := func(liked string) *fakeig.Likes {
+		return likesAnswering(fakeig.RESTAnswer{Body: `{"data":{"xig_media_like":{"media":{"has_liked":` + liked + `}}},` + complaint + `}`})
+	}
+	if rec := likeOf(newTestBridge(t, &fakeIG{}, withLikes(said("true")))); rec.Code != http.StatusOK {
+		t.Errorf("a like that was taken answered %d: %s", rec.Code, rec.Body.String())
+	}
+	wantFailure(t, likeOf(newTestBridge(t, &fakeIG{}, withLikes(said("false")))), http.StatusBadGateway, "uncertain")
+}
+
 func TestTheStateReadNeverGuesses(t *testing.T) {
 	for name, tc := range map[string]struct{ body, want string }{
 		"liked":        {likedJSON(fakeig.CarouselMediaID, "true"), `{"liked":true}`},
