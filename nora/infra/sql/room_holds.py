@@ -74,6 +74,17 @@ class SqlRoomHolds:
         async with self._engine.begin() as conn:
             await conn.execute(sa.delete(table).where(self._key == room, table.c.holder == holder))
 
+    async def last_holder(self, room: str) -> str | None:
+        """Who took it last and never gave it back, whether or not that hold still runs."""
+        async with self._engine.connect() as conn:
+            if self._table is ROOM_HOLD:
+                last = await conn.scalar(
+                    sa.select(ROOM_HOLD.c.holder).where(ROOM_HOLD.c.room == room))
+            else:
+                last = await conn.scalar(
+                    sa.select(WORK_HOLD.c.holder).where(WORK_HOLD.c.work == room))
+            return None if last is None else str(last)
+
     async def held(self, room: str) -> bool:
         async with self._engine.connect() as conn:
             if self._table is ROOM_HOLD:

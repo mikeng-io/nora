@@ -1,7 +1,9 @@
-"""Two Nora processes on one Postgres share each unit's reflection and each operation identity.
+"""Two Nora processes on one Postgres share each unit's reflection, each operation identity and each
+rented computer.
 
-Each `WakePoller` or door over its own engine stands for one process. A hold running out is time
-passing on Postgres's clock: `_age` moves its expiry into the past instead of sleeping for it.
+Each `WakePoller`, door or computer over its own engine stands for one process. A hold running out
+is time passing on Postgres's clock: `_age` moves its expiry into the past instead of sleeping for
+it.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import sqlalchemy as sa
 from nora.app.wake_pass import wake_lane
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
+from nora.domain.computer import SandboxStatus, computer_unit_scope
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.room_holds import SqlRoomHolds
@@ -24,6 +27,8 @@ from nora.memory import WakeClaim, WakeClosed, WakeFailed, WakeGroup
 from nora.obs.metrics import Metrics
 from nora.web.v1 import build_door
 from nora.web.v1.operations import IdentityLocks, _UnansweredError
+from tests.unit.bedrock_wire import made_up_sign_in
+from tests.unit.code_interpreter_wire import CodeInterpreterWire
 from tests.web.test_operations_several_owners_v1 import _CALLERS, PATH, owners, submit
 
 UNIT = "home"
@@ -373,3 +378,22 @@ async def test_a_route_with_one_owner_and_a_read_back_take_no_hold(
     assert holds.statements == 2
     assert notes.applied == [op_id]
 
+
+async def test_a_run_that_broke_off_leaves_its_machine_to_be_ended_by_the_next(
+        monkeypatch, tmp_path, clean_pg_url, engines):
+    made_up_sign_in(monkeypatch, tmp_path)
+    aws, scope = CodeInterpreterWire(tmp_path), computer_unit_scope(UNIT)
+    broken, following = (aws.runtime(SqlRoomHolds(engines(), work=True)) for _ in range(2))
+    assert (await broken.run(scope=scope, command="true", timeout_s=5)).status is SandboxStatus.OK
+    [left] = aws.live
+    broken._open[scope].result().keeper.cancel()  # its process is gone: nothing renews or ends it
+    assert await _rows(clean_pg_url) == [(f"computer:{scope}", f"machine:{left}")]
+
+    async with following.one_piece_of_work():
+        busy = await following.run(scope=scope, command="true", timeout_s=5)
+        assert busy.status is SandboxStatus.UNAVAILABLE and "busy" in busy.reason
+        assert aws.stopped == []
+        await _age(clean_pg_url)
+        found = await following.files(scope=scope)
+        assert (found.status, aws.stopped) == (SandboxStatus.NOTHING_FOUND, [left])
+    assert (aws.live, await _rows(clean_pg_url)) == ({}, [])

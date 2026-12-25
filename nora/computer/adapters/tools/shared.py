@@ -4,9 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from nora.domain.computer import (
-    SandboxStatus,
-)
+from nora.domain.computer import ComputerToolSettings, SandboxStatus
 
 _COMPUTER_UNRECORDED: Mapping[str, object] = MappingProxyType(
     {
@@ -59,6 +57,11 @@ def _computer_status(status: SandboxStatus, *, found: bool) -> str:
         SandboxStatus.DENIED: "refused",
     }
     return mapped.get(status, "unavailable")
+
+
+def _about(bounds: ComputerToolSettings) -> str:
+    """What a note goes on with about this computer, where something is different about it."""
+    return f" {bounds.about}" if bounds.about else ""
 
 
 def _clip(text: str, limit: int) -> tuple[str, bool]:

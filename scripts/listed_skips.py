@@ -21,6 +21,13 @@ LISTED = (
     "row decoding is a property of the SQL store only",
     "no fake record_query",
     "PostgreSQL transaction-start clock property",
+    # One contract, three computers: the fake runs nothing, and the one rented on AWS lacks some
+    # parts, which a test of its own holds it to.
+    "it has no terminal that lasts, and says so in a test of its own",
+    "the fake runs nothing",
+    "it runs no command that could make a link",
+    # Needs a computer rented on a real AWS account, which costs money and a sign-in.
+    "NORA_TEST_CODE_INTERPRETER is unset",
 )
 
 

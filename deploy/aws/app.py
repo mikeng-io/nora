@@ -10,10 +10,12 @@ from aws_cdk import (
     Acknowledgment,
     App,
     ArnFormat,
+    Aws,
     CfnCondition,
     CfnCustomResource,
     CfnOutput,
     CfnParameter,
+    CfnTag,
     Duration,
     Fn,
     LegacyStackSynthesizer,
@@ -25,6 +27,7 @@ from aws_cdk import (
 from aws_cdk import aws_apigatewayv2 as gateway
 from aws_cdk import aws_apigatewayv2_authorizers as authorizers
 from aws_cdk import aws_apigatewayv2_integrations as integrations
+from aws_cdk import aws_bedrockagentcore as agentcore
 from aws_cdk import aws_cloudfront as cloudfront
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_ec2 as ec2
@@ -576,14 +579,54 @@ model = iam.ManagedPolicy(stack, "Model", statements=[
                                 resource="foundation-model", resource_name=name)
                for name in MODELS for region in (stack.region, "")),
         StringEquals={"bedrock:InferenceProfileArn": profiles})])
+# The computer her commands and files run on, for minutes at a time. It has no role, and a network of
+# its own with no way out: a program there, whoever wrote it, reaches nothing of anybody's. Not every
+# Region has it, so nothing of it is made until somebody wants one.
+computer_zone = CfnParameter(
+    stack, "ComputerZone", default="", allowed_pattern=r"([a-z]+\d-az\d)?",
+    description="The ID of a zone that has Code Interpreter, for her computer; empty for none.")
+wanted = CfnCondition(stack, "HasComputer", expression=Fn.condition_not(
+    Fn.condition_equals(computer_zone, "")))
+nowhere = ec2.CfnVPC(
+    stack, "Nowhere", cidr_block="10.1.0.0/24", enable_dns_support=False,
+    # deploy.py finds it by this name.
+    tags=[CfnTag(key="Name", value=Fn.sub("${AWS::StackName} computer"))])
+walls = ec2.CfnSecurityGroup(
+    stack, "Walls", group_description="Nothing in or out", vpc_id=nowhere.ref,
+    # Without a rule AWS adds one that allows everything out.
+    security_group_egress=[ec2.CfnSecurityGroup.EgressProperty(
+        ip_protocol="icmp", cidr_ip="255.255.255.255/32", from_port=252, to_port=86)])
+room = ec2.CfnSubnet(stack, "Room", vpc_id=nowhere.ref, cidr_block="10.1.0.0/24",
+                     availability_zone_id=computer_zone.value_as_string)
+# Its `Ref` is its ID, though AWS's documentation says the ARN.
+computer = agentcore.CfnCodeInterpreterCustom(
+    # A name is taken once in an account and may have no hyphen, unlike the stack's.
+    stack, "Computer", name=Fn.join("_", Fn.split("-", Fn.ref("AWS::StackName"))),
+    network_configuration={"networkMode": "VPC", "vpcConfig": {
+        "securityGroups": [walls.ref], "subnets": [room.ref]}})
+use_computer = iam.ManagedPolicy(stack, "UseComputer", statements=[may(
+    [f"bedrock-agentcore:{call}" for call in (
+        "StartCodeInterpreterSession", "InvokeCodeInterpreter", "StopCodeInterpreterSession")],
+    computer.attr_code_interpreter_arn)])
+for made in (nowhere, walls, room, computer, use_computer.node.default_child):
+    made.cfn_options.condition = wanted
+# AWS holds a computer's address in its network for hours after the computer is gone, and a stack that
+# had to delete the network would fail on it. So it stays, empty, until deploy.py can delete it.
+for made in (nowhere, walls, room):
+    made.apply_removal_policy(RemovalPolicy.RETAIN)
+use_computer_if_any = iam.ManagedPolicy.from_managed_policy_arn(
+    stack, "UseComputerIfAny", Fn.condition_if(
+        wanted.logical_id, use_computer.managed_policy_arn, Aws.NO_VALUE).to_string())
 take_work = iam.ManagedPolicy(stack, "TakeWork", statements=[may(
     ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], queue.queue_arn)])
 work, work_version = started(
     "Work", "nora", "work-door", "--port", "8080", seconds=LONGEST,
-    rights=(write, sign_in_admin, start_work, take_work, model),
+    rights=(write, sign_in_admin, start_work, take_work, model, use_computer_if_any),
     # Her 503 uses the message up all the same. Kept, it would hold back its room's next messages
     # for half an hour.
-    environment={"PORTAL": portal, "AWS_LWA_PASS_THROUGH_PATH": "/work"})
+    environment={"PORTAL": portal, "AWS_LWA_PASS_THROUGH_PATH": "/work",
+                 "COMPUTER": Fn.condition_if(
+                     wanted.logical_id, computer.attr_code_interpreter_arn, Aws.NO_VALUE).to_string()})
 # To publish it is to start her, and she refuses to start while her sign-in service does not answer.
 work_version.node.add_dependency(sign_in, api, task_doors)
 Validations.of(work).acknowledge(Acknowledgment(

@@ -112,6 +112,15 @@ class _Agent:
         self.tool_registry = _AgentRegistry()
 
 
+def test_a_computer_that_keeps_nothing_offers_no_list_of_old_tasks_and_no_browser(persons):
+    registry = ToolRegistry(
+        unit_for=lambda platform, cid: UNIT, blobs=FakeBlobStore(), computer=FakeSandboxRuntime(),
+        computer_events=FakeComputerEventStore(), computer_settings=ComputerToolSettings())
+    assert COMPUTER_TOOLS - registry.withheld_tools() == {
+        "computer_run", "computer_read", "computer_write", "computer_edit", "computer_export",
+        "computer_import"}
+
+
 def test_scoped_surface_defers_and_loads_the_computer_verbs(persons):
     """Everything on the shelf, nothing resident, and `tool_load` delivers
     the named schemas — an invented name is `nothing_found`, not a load."""
