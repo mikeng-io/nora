@@ -484,10 +484,14 @@ async def register(
             hub=hub, voice_guild_ids=voice_guild_ids, manager=manager, command_acts=command_acts,
         )
     )
-    await (command_acts or DiscordCommandActs()).sync(
-        tree, getattr(getattr(client, "ws", None), "session_id", None) or "",
-        str(getattr(client, "application_id", "") or ""),
-    )
+    try:
+        await (command_acts or DiscordCommandActs()).sync(
+            tree, getattr(getattr(client, "ws", None), "session_id", None) or "",
+            str(getattr(client, "application_id", "") or ""),
+        )
+    except discord.HTTPException as exc:
+        # The commands Discord already has go on working; music and voice still have to come back.
+        log.error("discord command sync refused: status=%s code=%s", exc.status, exc.code)
 
 
 async def resume_persisted_sessions(
