@@ -270,7 +270,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Twelve changes independent of Ory are allowed only forward, from a base that predates them.
+    # Thirteen changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -337,6 +337,14 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         if name not in old_nora["depends_on"]:
             assert new_nora["depends_on"].pop(name) == {
                 "condition": "service_healthy", "required": False}
+    before, after = (model["services"]["instagram-bridge"] for model in (old_model, new_model))
+    if "NORA_BRIDGE_RECOGNISER" not in before["environment"]:
+        # Instagram's own credentials too; the shared bearer stays, for its social addresses.
+        for caller in ("", "PROJECTION_", "OPERATOR_"):
+            assert after["environment"].pop(f"NORA_BRIDGE_{caller}RECOGNISER") == ""
+        assert after["healthcheck"]["test"] == [
+            "CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18082/ready"]
+        before["healthcheck"]["test"] = after["healthcheck"]["test"]
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "
