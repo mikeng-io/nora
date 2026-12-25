@@ -67,7 +67,7 @@ def test_the_command_refuses_naming_the_setting_and_opens_no_port(
 
     with held:
         code = main()
-    said = capsys.readouterr().err
+    said = capsys.readouterr().out
 
     # Had it tried to listen before refusing, the held port would have refused it instead.
     assert code == 1
@@ -97,7 +97,7 @@ def test_the_door_has_a_command_of_its_own_that_refuses_the_same_way(
          "--config", str(example_config_path)],
         capture_output=True, text=True, timeout=60)
     assert ran.returncode == 1
-    assert "public door not started: [api.public] enabled" in ran.stderr
+    assert "public door not started: [api.public] enabled" in ran.stdout
 
 
 def test_in_a_container_it_listens_where_the_command_says_and_not_the_file(
@@ -123,4 +123,4 @@ def test_in_a_container_it_listens_where_the_command_says_and_not_the_file(
                 "DATABASE_URL": "postgresql+asyncpg://door:generated@127.0.0.1:9/none"})
     # The port the command names is taken; the file's own is free.
     assert ran.returncode == 1
-    assert "[api.public] host and port: cannot listen" in ran.stderr
+    assert "[api.public] host and port: cannot listen" in ran.stdout

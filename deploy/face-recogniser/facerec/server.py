@@ -104,8 +104,8 @@ def app(recogniser: Recogniser) -> web.Application:
         else:
             status, body = (await recogniser.answer(data) if data
                             else (422, {"status": "undecodable", "reason": "empty"}))
-        log.info("faces %s %s %dms", body["status"], body.get("reason", "-"),
-                 (time.monotonic() - started) * 1000)
+        log.log(logging.DEBUG if status == 200 else logging.WARNING, "faces %s %s %dms", body["status"], body.get("reason", "-"),
+                (time.monotonic() - started) * 1000)
         return web.json_response(body, status=status)
 
     async def health(_: web.Request) -> web.Response:

@@ -458,8 +458,7 @@ func (b *Bridge) ensureSession(ctx context.Context, libLog zerolog.Logger) error
 	b.clearReindex()
 	b.setState(domain.StateAuthenticated, "")
 	b.flushCookies()
-	self := b.selfSnapshot()
-	slog.InfoContext(ctx, "authenticated", "username", self.Username, "fbid", self.FBID, "igid", self.IGID)
+	slog.InfoContext(ctx, "authenticated")
 	return nil
 }
 

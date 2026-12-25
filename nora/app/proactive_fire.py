@@ -53,7 +53,7 @@ from nora.memory import (
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, root_span
+from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, failed, root_span
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -256,6 +256,8 @@ class ProactiveFire:
                     )
                     held = unfinished == "held" and settled == "released"
                     annotate(**{"nora.outcome": "held" if held else settled or "unavailable"})
+                    if not held and settled != "closed":
+                        failed(settled or "unavailable")
                     if settled == "parked":
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
         finally:

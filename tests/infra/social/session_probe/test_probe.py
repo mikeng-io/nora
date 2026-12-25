@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import stat
@@ -9,6 +10,7 @@ import subprocess
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -17,6 +19,7 @@ from nora.infra.social.session_probe.alerts import AlertMessage, LogSink
 from nora.infra.social.session_probe.cookies import ChromeCookie, CookieError, fingerprint
 from nora.infra.social.session_probe.probe import Probe, ProbeConfig
 from nora.infra.social.session_probe.runner import RunResult
+from nora.obs.logging import setup_logging
 
 NOW = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
 FAR = NOW + timedelta(days=300)
@@ -744,10 +747,14 @@ def test_a_corrupt_last_state_line_is_skipped_not_fatal(world, bridge_dir, tmp_p
 
 # ---- alert sink --------------------------------------------------------------
 
-def test_log_sink_reports_the_alert_line_and_never_raises():
-    # The retired alert-bridge sink posted to a container; the durable channel
-    # is now the warning line the SigNoz log pipeline collects.
+def test_the_alert_line_carries_the_key_the_alert_rule_selects_on():
+    written = io.StringIO()
+    with patch("sys.stdout", written):
+        setup_logging(service="nora-session-probe", level="INFO", format="json", secrets=[])
     assert LogSink().send(AlertMessage("x", "chrome_session_missing", "log in"))
+    line = json.loads(written.getvalue())
+    assert (line["alert"], line["network"], line["message"]) == (
+        "chrome_session_missing", "x", "log in")
 
 
 def test_failed_delivery_is_not_marked_sent_so_it_retries(world, bridge_dir, tmp_path):

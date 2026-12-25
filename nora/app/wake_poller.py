@@ -27,7 +27,7 @@ from nora.memory import (
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, root_span
+from nora.obs.tracing import TRACE_KIND, annotate, failed, root_span
 
 log = logging.getLogger(__name__)
 
@@ -326,6 +326,8 @@ class WakePoller:
         finally:
             label = outcome.cause if outcome.state == "failed" else "closed"
             annotate(**{"nora.outcome": label})
+            if outcome.state == "failed":
+                failed(label)
             self._metrics.inc("nora_cognition_wake_outcomes_total", outcome=label)
             self._metrics.observe("nora_cognition_wake_seconds", monotonic() - started)
             parked = await self._store.settle(claim, outcome, self._clock())

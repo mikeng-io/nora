@@ -63,4 +63,4 @@ EXPOSE 18080
 # Signal, so not one message is delivered. The host daemon ran that way for 61
 # days with /health green and nora_messages_total at 0.0.
 ENTRYPOINT ["signal-cli"]
-CMD ["--account", "+85290000100", "daemon", "--http", "127.0.0.1:18080", "--receive-mode", "on-start"]
+CMD ["--scrub-log", "--account", "+85290000100", "daemon", "--http", "127.0.0.1:18080", "--receive-mode", "on-start", "--no-receive-stdout"]

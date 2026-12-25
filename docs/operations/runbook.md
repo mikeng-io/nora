@@ -194,9 +194,8 @@ To tell "quiet" from "broken":
      the audit DB will show no trace of it at all. Run `nora groups` to see the group's
      name beside the id you need to add.
 
-     **Do not go looking in Langfuse for any of this.** An ingest contains no model
-     call, so its trace is plumbing and is never exported (R-76). Every ambient
-     message reports its ending on `nora_ingest_outcomes_total`, labelled by platform,
+     The trace of one message ends in the span `ingest`, which says how it ended. For
+     all of them, every ambient message reports its ending on `nora_ingest_outcomes_total`, labelled by platform,
      conversation type and outcome — that counter is where «what happened to the
      messages» is answered, and it is the one that distinguishes an ordinary recorded
      message from a tag, a refusal, or a dropped audit write:
@@ -681,8 +680,8 @@ container by `docker-compose.yml`.
   `${VAR}` interpolation in this config system.
 - Compose passes `LANGFUSE_OTLP_HEADERS` with `:-` (optional), not `:?` (required),
   because **tracing is never load-bearing**: an unset credential must degrade to
-  no-auth, not refuse to boot. `test_otlp_http_setup_does_not_crash_on_an_unreachable_endpoint`
-  pins the same property for a dead collector.
+  no-auth, not refuse to boot. `test_a_wrong_setting_costs_the_traces_and_never_the_process`
+  pins the same property for a wrong setting.
 - `trace_attributes` emits **provenance only, never message content** — there is a
   dedicated test. `doctrine_sha256` on every span is DEC-5's trace-to-prompt linkage.
 

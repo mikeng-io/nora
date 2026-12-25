@@ -263,9 +263,8 @@ class SocialBridge:
         argv += ["-f", "json"]
         returncode, stdout, stderr = await self._runner(argv, self._timeout_seconds)
         if stderr:
-            # stderr can carry session detail: logged for the operator, NEVER
-            # echoed into the response a model reads.
-            log.warning("opencli %s %s stderr: %s", site, command, stderr.strip()[:500])
+            # stderr can carry session detail and whose page it was, so only that it spoke is said.
+            log.warning("opencli %s %s wrote %d characters to stderr", site, command, len(stderr))
         if returncode == 66:  # EX_NOINPUT — the read ran and found nothing
             return web.json_response({"status": "nothing_found"})
         if returncode != 0:  # 69, 77 and timeouts mean unavailable

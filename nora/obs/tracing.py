@@ -113,10 +113,10 @@ class TraceIdentityProcessor(SpanProcessor):
 
 
 
-# A retention hint the collector reads once the outcome is known. generation: a model call may run
-# under the root, always kept. plumbing: no model call, dropped unless it errored. queue: a bounded
-# bridge operation linked to its producer, kept.
-TraceKind = Literal["generation", "plumbing", "queue"]
+# What a root holds, for the collector. generation: a pass that calls a model. queue: one message's
+# way from its bridge to the reply. poll: one round of a loop that calls no model. All are kept; a
+# collector short of space thins the polls that ended well.
+TraceKind = Literal["generation", "queue", "poll"]
 
 #: The attribute name itself, `nora.` prefixed like every other attribute this
 #: module's callers set.
@@ -188,6 +188,16 @@ def root_span(name: str, *, links: Sequence[Link] = (),
 
 
 @contextmanager
+def poll_span(name: str, **attributes: object) -> Iterator[None]:
+    """One round of a loop as a trace of its own, because a call that no root made leaves no span.
+    A loop that looks every few seconds opens one only when it found work, and one whose round
+    asks a model says `generation` as its kind, so that it is kept as long as those are."""
+    with _opened_span(name, links=(), parent=Context(),
+                      attributes={TRACE_KIND: "poll", **attributes}):
+        yield
+
+
+@contextmanager
 def _opened_span(name: str, *, links: Sequence[Link],
                  parent: Context | None,
                  attributes: dict[str, object]) -> Iterator[None]:
@@ -224,10 +234,12 @@ def _opened_span(name: str, *, links: Sequence[Link],
             log.debug("span %s did not close cleanly", name, exc_info=True)
 
 
-def instrument_aiohttp_app(app: object, *, traces: ChoosesTraces | None = None) -> None:
-    """Give each request of `app` one server span, around its other middlewares, so a refused
-    request has one as well; `traces` chooses which go together where strangers call. A stream's
-    ends when the stream does. Missing tracing must not prevent startup."""
+def instrument_aiohttp_app(
+    app: object, *, traces: ChoosesTraces | None = None, polled: bool = False,
+) -> None:
+    """Give each request of `app` one server span around its other middlewares, a refused one and a
+    stream included; `traces` chooses which go together where strangers call. `polled` leaves out a
+    request that no trace asked for. Missing tracing must not prevent startup."""
     # Filtered per app because contrib exclusions are global.
     excluded_paths = frozenset({"/health", "/metrics"})
     try:
@@ -254,7 +266,7 @@ def instrument_aiohttp_app(app: object, *, traces: ChoosesTraces | None = None) 
             request: web.Request,
             handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
         ):
-            if request.path in excluded_paths:
+            if request.path in excluded_paths or (polled and "traceparent" not in request.headers):
                 return await handler(request)
             try:
                 told = request_as_told(request)
@@ -298,6 +310,18 @@ def annotate(**attributes: object) -> None:
             sp.set_attribute(key, safe)
     except Exception:  # a broken tracer must not break a turn
         log.debug("span annotation not recorded", exc_info=True)
+
+
+def failed(reason: str, **attributes: object) -> None:
+    """Mark the current span as failed where the failure was handled and so raises nothing.
+    `reason` is a word of the code, never the text of an error or of a message."""
+    try:
+        sp = trace.get_current_span()
+        sp.set_status(Status(StatusCode.ERROR, reason))
+        sp.set_attribute("error.type", reason)
+    except Exception:  # a broken tracer must not break a turn
+        log.debug("span failure not recorded", exc_info=True)
+    annotate(**attributes)
 
 
 def current_span_ids() -> tuple[str, str]:

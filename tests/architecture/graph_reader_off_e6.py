@@ -172,7 +172,7 @@ def _assess_cli_only(load: Callable[[str], str | None]) -> bool:
             ("nora.app.cli", "cmd_assess_run_nightly", "c4a3fc4ea3d5c5ae8e68"),
             ("nora.app.cli", "add_subcommands", "43a25789fa9cc1202f90"),
             ("nora.__main__", "build_parser", "4304d2c9fb135d7e46b9"),
-            ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
+            ("nora.__main__", "main", "8edddca0230425a60f5b"),
         )
     )
 
@@ -214,10 +214,10 @@ def _analytics_cli_only(load: Callable[[str], str | None]) -> bool:
     if references != Counter(dict.fromkeys(links, 1)):
         return False
     return all(node_fingerprint(_ANALYTICS, name, load) == digest for name, digest in (
-        ("_tick", "42d3db975ab00683faba"),
-        ("_run_built", "b032be5c944ba2b47ccf"),
-        ("_run", "79238d73adaa8b731e89"),
-        ("main", "3aa746f9ce007951e3ef"),
+        ("_tick", "d2d0a798715606b298a7"),
+        ("_run_built", "cd4c398f7419b7b92746"),
+        ("_run", "103ed855b4bfd74e6d78"),
+        ("main", "3f38bb1b4f5be36a76b9"),
     ))
 
 
@@ -235,7 +235,7 @@ def _snapshot_cli_only(load: Callable[[str], str | None]) -> bool:
         ("nora.app.cli", "cmd_snapshot", "319e52a559599e2fde2e"),
         ("nora.app.cli", "add_subcommands", "43a25789fa9cc1202f90"),
         ("nora.__main__", "build_parser", "4304d2c9fb135d7e46b9"),
-        ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
+        ("nora.__main__", "main", "8edddca0230425a60f5b"),
     ))
 
 

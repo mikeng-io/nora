@@ -1,6 +1,7 @@
-"""Trace each bounded queue operation as a fresh root linked by validated W3C context so no span
-stays open across a wait. Persist attempt links for reclamation. Allow only closed lifecycle fields
-to exclude raw identities, message bodies and secrets. Instrumentation failure cannot stop work."""
+"""Keep one message in one trace, from the bridge that took it to the reply: each step is a short
+span under the span that captured it, by the W3C context its envelope carries, and none stays open
+across a wait. Allow only closed lifecycle fields to exclude raw identities, message bodies and
+secrets. Instrumentation failure cannot stop work."""
 
 from __future__ import annotations
 
@@ -13,7 +14,15 @@ from typing import Any, Literal, get_args
 import sqlalchemy as sa
 from opentelemetry import trace
 from opentelemetry.context import Context
-from opentelemetry.trace import Link, Span, SpanContext, SpanKind, Status, StatusCode
+from opentelemetry.trace import (
+    Link,
+    NonRecordingSpan,
+    Span,
+    SpanContext,
+    SpanKind,
+    Status,
+    StatusCode,
+)
 from opentelemetry.trace.span import TraceState
 
 from nora.obs.tracing import TRACE_KIND
@@ -27,7 +36,7 @@ _TRACER = "nora.bridge"
 #: (docs/design/platform/README.md). The same vocabulary is
 #: the `event` label of `nora_bridge_queue_events_total`.
 LifecycleEvent = Literal[
-    "captured", "enqueued", "duplicate_suppressed", "claimed", "reclaimed",
+    "captured", "enqueued", "replayed", "duplicate_suppressed", "claimed", "reclaimed",
     "attempt_started", "deferred", "attempt_failed", "delivery_started",
     "delivery_confirmed", "delivery_uncertain", "completed",
     "intentional_silence", "failed_retained", "acked", "ack_failed",
@@ -65,7 +74,7 @@ QUEUE_STAGES: frozenset[str] = frozenset(get_args(QueueStage))
 
 #: The bounded operation-span names (`queue.claim`, `queue.deliver`,
 #: `queue.ack`, `queue.custody` — the custody-transfer boundary).
-#: `queue.enqueue` and `queue.attempt` have their own helpers.
+#: `queue.capture`, `queue.enqueue` and `queue.attempt` have their own helpers.
 QueueOp = Literal["claim", "deliver", "ack", "custody"]
 QUEUE_OPS: frozenset[str] = frozenset(get_args(QueueOp))
 
@@ -156,24 +165,29 @@ def _links(*ctxs: SpanContext | None) -> list[Link]:
     return [Link(c) for c in ctxs if c is not None]
 
 
-def carrier_links(carrier: Mapping[str, str] | None) -> list[Link]:
-    """Link bounded operations to valid producer context from the envelope."""
+def carried(carrier: Mapping[str, Any] | None) -> SpanContext | None:
+    """The span a carrier names: an envelope's capture, or the caller of a request."""
     if not carrier:
-        return []
-    return _links(remote_context(
-        carrier.get("traceparent"), carrier.get("tracestate")))
+        return None
+    return remote_context(carrier.get("traceparent"), carrier.get("tracestate"))
 
 
 # ---------------------------------------------------------------------------
 # Spans
 # ---------------------------------------------------------------------------
 
-def _start(name: str, *, kind: SpanKind, links: list[Link],
-           attributes: dict[str, object]) -> Span | None:
+def _under(parent: SpanContext | None) -> Context:
+    """Where a span under `parent` starts; without one it is a root, never under what runs now."""
+    return (trace.set_span_in_context(NonRecordingSpan(parent), Context())
+            if parent is not None else Context())
+
+
+def _start(name: str, *, kind: SpanKind, attributes: dict[str, object],
+           context: Context | None, links: list[Link] | None = None) -> Span | None:
     """Set queue kind at span start for sampling. None lets work continue untraced."""
     try:
         return trace.get_tracer(_TRACER).start_span(
-            name, context=Context(), links=links, kind=kind,
+            name, context=context, links=links, kind=kind,
             attributes=_coerce_attrs({TRACE_KIND: "queue", **attributes}))
     except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
         log.debug("queue span %s could not start; running untraced (%s)",
@@ -215,25 +229,33 @@ def record_safe_error(span: Span | None, exc: BaseException) -> None:
 
 
 @contextmanager
-def producer_span(platform: str, *, name: str = "queue.enqueue",
-                  links: list[Link] | None = None,
-                  **fields: object) -> Iterator[dict[str, str]]:
-    """Provide the capture span's W3C carrier for downstream queue operations."""
-    span = _start(name, kind=SpanKind.PRODUCER, links=list(links or []),
-                  attributes={"nora.bridge.platform": platform,
-                              **_bridge_attrs(fields)})
+def _held(span: Span | None) -> Iterator[Span | None]:
+    """Make the span current, so that the calls of its work stand under it, and end it."""
+    if span is None:
+        yield None
+        return
     try:
-        yield span_ref(span)
+        with trace.use_span(span, record_exception=False, set_status_on_exception=False):
+            yield span
     except BaseException as exc:
         record_safe_error(span, exc)
         raise
     finally:
-        if span is not None:
-            try:
-                span.end()
-            except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
-                log.debug("queue span did not close cleanly (%s)",
-                          type(exc).__name__)
+        try:
+            span.end()
+        except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
+            log.debug("queue span did not close cleanly (%s)", type(exc).__name__)
+
+
+@contextmanager
+def producer_span(platform: str, *, name: str = "queue.capture",
+                  parent: SpanContext | None = None,
+                  **fields: object) -> Iterator[dict[str, str]]:
+    """Give what this span makes its W3C carrier. Without `parent` it is the root of a new trace."""
+    with _held(_start(name, kind=SpanKind.PRODUCER, context=_under(parent),
+                      attributes={"nora.bridge.platform": platform,
+                                  **_bridge_attrs(fields)})) as span:
+        yield span_ref(span)
 
 
 @contextmanager
@@ -244,60 +266,36 @@ def attempt_span(*, platform: str, work_kind: str, event_id: str,
                  stream_id: str | None = None,
                  queue_wait_ms: int | None = None,
                  tag_id: str | None = None) -> Iterator[Span | None]:
-    """Link each fresh attempt root to both producer and previous attempt."""
-    links = _links(producer, previous_attempt)
-    span = _start("queue.attempt", kind=SpanKind.CONSUMER, links=links,
-                  attributes={
-                      "nora.bridge.platform": platform,
-                      "nora.bridge.work_kind": work_kind,
-                      "nora.bridge.event_id": event_id,
-                      "nora.bridge.attempt_id": attempt_id,
-                      "nora.bridge.generation": generation,
-                      "nora.bridge.stream_id": stream_id,
-                      "nora.bridge.queue_wait_ms": queue_wait_ms,
-                      "nora.bridge.tag_id": tag_id,
-                      "nora.bridge.linked_producer": producer is not None,
-                      "nora.bridge.linked_prev_attempt":
-                          previous_attempt is not None,
-                  })
-    try:
+    """One attempt at the work of a message, under its capture and linked to the attempt before."""
+    with _held(_start("queue.attempt", kind=SpanKind.CONSUMER, context=_under(producer),
+                      links=_links(previous_attempt),
+                      attributes={
+                          "nora.bridge.platform": platform,
+                          "nora.bridge.work_kind": work_kind,
+                          "nora.bridge.event_id": event_id,
+                          "nora.bridge.attempt_id": attempt_id,
+                          "nora.bridge.generation": generation,
+                          "nora.bridge.stream_id": stream_id,
+                          "nora.bridge.queue_wait_ms": queue_wait_ms,
+                          "nora.bridge.tag_id": tag_id,
+                          "nora.bridge.linked_prev_attempt":
+                              previous_attempt is not None,
+                      })) as span:
         yield span
-    except BaseException as exc:
-        record_safe_error(span, exc)
-        raise
-    finally:
-        if span is not None:
-            try:
-                span.end()
-            except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
-                log.debug("queue span did not close cleanly (%s)",
-                          type(exc).__name__)
 
 
 @contextmanager
 def operation_span(op: QueueOp, *, platform: str,
-                   links: list[Link] | None = None,
+                   parent: SpanContext | None = None,
                    **fields: object) -> Iterator[Span | None]:
-    """Link a short queue operation root to the corresponding event or action. Never made current,
-    so nothing nests under it by accident."""
+    """A short queue operation, under `parent` or else under the span that runs now."""
     if op not in QUEUE_OPS:
         raise ValueError(f"unknown queue op {op!r}")
-    span = _start(f"queue.{op}", kind=SpanKind.CONSUMER,
-                  links=list(links or []),
-                  attributes={"nora.bridge.platform": platform,
-                              **_bridge_attrs(fields)})
-    try:
+    with _held(_start(f"queue.{op}", kind=SpanKind.CONSUMER,
+                      context=_under(parent) if parent is not None else None,
+                      attributes={"nora.bridge.platform": platform,
+                                  **_bridge_attrs(fields)})) as span:
         yield span
-    except BaseException as exc:
-        record_safe_error(span, exc)
-        raise
-    finally:
-        if span is not None:
-            try:
-                span.end()
-            except Exception as exc:  # noqa: BLE001 — telemetry is never load-bearing; type name logged, message withheld
-                log.debug("queue span did not close cleanly (%s)",
-                          type(exc).__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -448,20 +446,3 @@ def attempt_link(record: Mapping[str, Any] | None) -> SpanContext | None:
     if not record:
         return None
     return remote_context(record.get("traceparent") or None)
-
-
-def generation_link_fields(*, attempt: Mapping[str, Any] | None,
-                           event_id: str, attempt_id: str,
-                           queue_wait_ms: int | None = None) -> dict[str, Any]:
-    """Link the separate generation root back to the queue attempt that initiated it."""
-    ctx = attempt_link(attempt)
-    attrs: dict[str, object] = {
-        "nora.bridge.event_id": event_id,
-        "nora.bridge.attempt_id": attempt_id,
-    }
-    if queue_wait_ms is not None:
-        attrs["nora.bridge.queue_wait_ms"] = queue_wait_ms
-    if attempt is not None:
-        attrs["nora.bridge.attempt_trace_id"] = attempt.get("trace_id", "")
-        attrs["nora.bridge.attempt_span_id"] = attempt.get("span_id", "")
-    return {"links": _links(ctx), "attributes": attrs}

@@ -11,12 +11,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import redis.asyncio as aioredis
-from opentelemetry.trace import Link
+from opentelemetry.trace import SpanContext
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.app.bridge_outage import Outage
-from nora.app.bridge_payloads import _link, _now_ms
+from nora.app.bridge_payloads import _now_ms
 from nora.infra.sql.bridge_store import EventSourceConflictError, SqlBridgeStore, refused_data
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import KINDS, Envelope, canonical_digest
@@ -174,15 +174,13 @@ class StreamReader:
         raw: Any = fields.get(b"e") or fields.get("e")
         try:
             envelope = Envelope.from_fields(json.loads(raw))
-            producer_ctx = bt.remote_context(
-                envelope.trace.get("traceparent"),
-                envelope.trace.get("tracestate"))
+            captured = bt.carried(envelope.trace)
         except (ArithmeticError, AttributeError, LookupError, RecursionError, TypeError,
                 ValueError) as exc:
             await self._set_aside(sid, fields, _why_broken(raw), type(exc).__name__)
             return
         try:
-            await self._record(sid, envelope, _link(producer_ctx), reclaimed=reclaimed)
+            await self._record(sid, envelope, captured, reclaimed=reclaimed)
         except UnicodeEncodeError as exc:
             await self._set_aside(sid, fields, "broken", type(exc).__name__)
         except DBAPIError as exc:
@@ -203,10 +201,10 @@ class StreamReader:
         bt.lifecycle(self._metrics, "set_aside", platform=self._platform, stream_id=sid,
                      stream=self.stream, reason=reason, outcome=error)
 
-    async def _record(self, sid: str, envelope: Envelope, links: list[Link],
+    async def _record(self, sid: str, envelope: Envelope, captured: SpanContext | None,
                       *, reclaimed: bool) -> None:
         with bt.operation_span(
-                "claim", platform=self._platform, links=links,
+                "claim", platform=self._platform, parent=captured,
                 event_id=envelope.event_id, stream_id=sid,
                 stream=self.stream, consumer=self._consumer) as claim:
             async with self._store._engine.begin() as conn:
@@ -216,7 +214,7 @@ class StreamReader:
                     recorded.event_id, recorded.is_new, recorded.open_work)
                 if not open_work:
                     with bt.operation_span(
-                            "ack", platform=self._platform, links=links,
+                            "ack", platform=self._platform,
                             event_id=event_id, stream_id=sid) as ack:
                         await self._redis.xack(
                             self.stream, CONSUMER_GROUP, sid)

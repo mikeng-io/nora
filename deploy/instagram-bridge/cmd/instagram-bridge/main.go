@@ -58,8 +58,6 @@ import (
 	"instagram-bridge/internal/session"
 	"instagram-bridge/internal/stream"
 	httptransport "instagram-bridge/internal/transport/http"
-
-	"github.com/rs/zerolog"
 )
 
 func main() {
@@ -140,15 +138,7 @@ func main() {
 		Docs:   docs,
 	}, stream.NewHub(), time.Now(), commentPolicy, d)
 
-	// instameow's own log output, as JSON on the same stream and with slog's
-	// field names, so an operator reads one format.
-	zerolog.MessageFieldName = "msg"
-	zerolog.TimeFieldFormat = time.RFC3339Nano
-	libLog := zerolog.New(os.Stdout).
-		Level(zerolog.ErrorLevel).With().Timestamp().Str("logger", "instameow").Logger()
-	if *verbose {
-		libLog = libLog.Level(zerolog.DebugLevel)
-	}
+	libLog := observability.LibraryLog(os.Stdout, *verbose)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

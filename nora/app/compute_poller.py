@@ -37,6 +37,7 @@ from nora.domain.work_nudges import WorkKind, send_nudge
 from nora.engagement.slots import ConversationSlots, Key
 from nora.language.checkpoint_render import render_checkpoint
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import TRACE_KIND, failed, poll_span
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -323,7 +324,12 @@ class ComputeJobPoller:
         claimed: list[tuple[ComputeJob, JobResult, Event]] = []
         outcome: str | None = None
         try:
-            outcome = await hold.run(self._speak_held(first, finished, taken, claimed))
+            with poll_span("compute.deliver", **{
+                TRACE_KIND: "generation", "nora.jobs": len(finished),
+            }):
+                outcome = await hold.run(self._speak_held(first, finished, taken, claimed))
+                if outcome not in (SENT, None):
+                    failed(outcome)
         except HoldLost:
             log.warning("compute jobs %s: the room's hold was lost mid-delivery",
                         [str(job.id) for job in taken])
@@ -360,6 +366,7 @@ class ComputeJobPoller:
         )
         if not verdict.allowed:
             # Close revoked jobs before fetching, claiming or speaking.
+            failed(FAILED_POLICY)
             log.warning(
                 "compute jobs not delivered: %s is no longer allowed in %s",
                 first.requester_person_id, first.conversation_id,

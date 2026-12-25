@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import random
 import time
 import uuid
@@ -42,9 +41,11 @@ from nora.domain.social_stream import (
     cursor_is_bad,
     decide,
     frame_item,
+    relist_max_pages,
 )
 from nora.infra.sql.social_stream import Backfill, Relist, SqlSocialStreamStore
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import failed, poll_span
 
 log = logging.getLogger("nora.app.social_poller")
 
@@ -60,20 +61,6 @@ _LASTING = frozenset({FailureKind.NOT_FOUND, FailureKind.UNSUPPORTED})
 #: the igid and the username before they leave, so on a back-fill page it is
 #: the cursor.
 _REFUSED_REQUEST = "invalid_id"
-
-#: A list page's items, as the web client asks for them (the bridge's
-#: `timelinePageSize`).
-LIST_PAGE_ITEMS = 12
-#: The re-walk's pages per member beyond what the back-fill can have recorded
-#: (`relist_max_pages`): one page of news recorded on top of it.
-RELIST_EXTRA_PAGES = 1
-
-
-def relist_max_pages(backfill_max_items: int) -> int:
-    """The re-walk's last page per member: the pages the back-fill's items
-    fill, and `RELIST_EXTRA_PAGES` more. No walk is longer, whatever an old
-    pinned post makes their oldest recorded item."""
-    return math.ceil(backfill_max_items / LIST_PAGE_ITEMS) + RELIST_EXTRA_PAGES
 
 #: The members to poll on the source's network, or None when they could not be
 #: read (`nora.infra.social.subjects.instagram_roster` for Instagram).
@@ -158,7 +145,8 @@ class SocialPoller:
         while True:
             await self._sleep(self._settings.tick_seconds)
             try:
-                await self.tick()
+                with poll_span("social.poll"):
+                    await self.tick()
             except Exception:
                 log.exception("social poller tick failed")
                 self._metrics.inc("nora_errors_total", stage="social_poller")
@@ -194,7 +182,7 @@ class SocialPoller:
                 stop = await self._poll(member)
             except Exception:
                 log.exception("social poll of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -260,7 +248,7 @@ class SocialPoller:
                 ranked.append((max(expected, 0.01) * elapsed, member))
         except Exception:
             log.exception("social polling rhythm unavailable; keeping the ceiling cadence")
-            self._metrics.inc("nora_errors_total", stage="social_poller")
+            self._went_wrong("rhythm_unavailable")
             return None
         for _, member in sorted(ranked, key=lambda row: (-row[0], row[1].person)):
             if not self._afford(adaptive_cost + reserve):
@@ -269,7 +257,7 @@ class SocialPoller:
                 stop = await self._poll(member)
             except Exception:
                 log.exception("adaptive social poll of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -623,7 +611,7 @@ class SocialPoller:
                 stop = await self._backfill_page(member, standing[member.person])
             except Exception:
                 log.exception("social back-fill of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -759,7 +747,7 @@ class SocialPoller:
                 stop = await self._relist_page(member, walks[member.person])
             except Exception:
                 log.exception("social re-walk of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -822,7 +810,7 @@ class SocialPoller:
                 stop = await self._recount_page(member)
             except Exception:
                 log.exception("social recount of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -877,6 +865,7 @@ class SocialPoller:
                 await self._transition(kind, "stale_query", failure.detail)
             self._stale[kind] = self._clock()
             return None
+        failed("read_failed")
         await self._record(member, stage, "error", ms, latest_reel_media=latest_reel_media)
         return None
 
@@ -964,8 +953,14 @@ class SocialPoller:
         if not written:
             self._metrics.inc("nora_errors_total", stage="source_health")
 
+    def _went_wrong(self, reason: str) -> None:
+        self._metrics.inc("nora_errors_total", stage="social_poller")
+        failed(reason)
+
     def _skip(self, reason: SkipReason) -> None:
         self._metrics.inc("nora_social_poll_skipped_total", network=self._network, reason=reason)
+        if reason in ("roster_unavailable", "bridge_unavailable"):
+            failed(reason)
 
     def _backfill_item(self, origin: str, outcome: BackfillItemOutcome) -> None:
         if origin == "backfill":

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,6 +12,7 @@ from nora.infra.social.__main__ import parse_bind_hosts
 from nora.infra.social.write_backend import InstagramSessionWriteBackend
 from nora.infra.social.write_bridge import SocialWriteBridge
 from nora.infra.social.write_state import DurableHaltStore, NonceLedger
+from nora.obs.logging import setup_logging
 
 #: All required: the bridge refuses to start without any one of them.
 REQUIRED_ENV = (
@@ -48,7 +48,7 @@ def build_bridge(env: Mapping[str, str]) -> SocialWriteBridge:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    setup_logging(service="social-write-bridge", level="INFO", format="json", secrets=[])
     bridge = build_bridge(os.environ)
     web.run_app(
         bridge.app(),

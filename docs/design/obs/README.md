@@ -34,9 +34,14 @@ How the pieces are deployed, queried and recovered is in
 ## Roots and stages
 
 Every entry point has exactly one **root span**: a pass of either loop
-([execution](../cognition/execution.md)), an ingest job, a reading, a deferred
-delivery. Its stages and actions are its children, so a trace has one shape
-whatever started it.
+([execution](../cognition/execution.md)), a message a bridge captured, a round of a
+poll, a deferred delivery. Its stages and actions are its children, so a trace has one
+shape whatever started it.
+
+**One message is one trace**, from the bridge that captured it through the queue, the
+reading and the engagement to the reply that left. Each part is a child of the one that
+handed it over, however much later it runs; only a second attempt also links to the first.
+What arrives again after a restart and is already known is counted, not traced.
 
 Spawned work does not inherit its caller's context. A task that outlives its
 caller, or whose duration would hold the caller's trace open, **attaches the
@@ -44,12 +49,16 @@ context it intends**: to the root it belongs under, or to its own root. A
 detached job that makes model calls opens its own root and declares it holds
 one; it is not dropped for being detached.
 
-A root declares what it holds. A root with a model call under it is kept as a
-trace; a root with none is counted, not kept. A job mislabelled as the second
-disappears from the evidence while its counters say it ran.
+A root declares what it holds: a model call, a message on its way, or a round of a poll.
+The declaration says which traces a full store may thin first. None is a reason to leave
+a trace out, because a job whose trace is missing is not evidence, whatever its counters say.
 
-A call out is never a root. One that no work made, such as an idle poll, leaves no
-span, so a poll that must be seen is counted or belongs to a root of its own.
+A call out is never a root. One that no work made, such as an idle poll, leaves no span,
+so each loop that does work opens a root for its round. A loop that looks every few
+seconds opens one only when it found something to do.
+
+A failure is an error on its span with a reason, also where the code went on. A reason is
+one of a closed list of words and names no one.
 
 Every call to a database, a queue or another service is a child span that the
 library's own instrumentation opens. Nora opens a span by hand only for what no
@@ -94,6 +103,29 @@ its trace is not evidence.
 - Withholding content is a decision about fields: transcript, tool results and
   the doctrine are different disclosures, and a switch that cannot tell them
   apart removes the evidence along with the exposure.
+
+## What a log line is
+
+One line of standard output is one JSON object, the same in every process of ours and in
+every language. The names are those of the OpenTelemetry log data model where a store or an
+alert does not already read another.
+
+| field | the model's name | holds |
+|---|---|---|
+| `timestamp` | Timestamp | RFC 3339, in UTC, with milliseconds: `2026-12-25T04:05:06.789Z` |
+| `level` | SeverityText | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` |
+| `severity_number` | SeverityNumber | 5, 9, 13, 17 or 21, which can be compared |
+| `message` | Body | what happened, in our words |
+| `service.name` | Resource | the process, by the name its spans carry |
+| `logger` | InstrumentationScope | the part of it that speaks |
+| `trace_id`, `span_id` | TraceId, SpanId | inside a span only |
+| `exception.type`, `exception.message`, `exception.stacktrace` | the same | on a caught error |
+| any other | Attributes | ids, counts and closed words |
+
+A line tells of an event: a decision, a refusal, a failure, a change. How often something
+ordinary happened is a counter. A line holds no text of a message, no name of a person or a
+room and no number of a phone. A product that is not ours writes its own format, set to JSON
+where it can and to warnings where its ordinary lines name a request.
 
 ## What an error report carries
 

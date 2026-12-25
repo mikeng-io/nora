@@ -19,6 +19,7 @@ from nora.domain.lineage import room_key
 from nora.domain.models import ConversationTarget, PersonRef
 from nora.engagement.stages import deliver
 from nora.memory import ActAuthority, act_event
+from nora.obs.tracing import poll_span
 
 log = logging.getLogger("nora.app.draft_send")
 
@@ -96,7 +97,8 @@ class DraftSender:
     async def _send_in_turn(self, drafts: list[Draft]) -> None:
         for draft in drafts:
             try:
-                await self._send(draft)
+                with poll_span("draft.send"):
+                    await self._send(draft)
             except Exception as error:  # noqa: BLE001 — never log the asker or the words
                 self._trouble(error)
 

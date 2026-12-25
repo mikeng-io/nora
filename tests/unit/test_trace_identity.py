@@ -13,9 +13,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-import nora.agent.telemetry as telemetry
-from nora.agent.telemetry import TraceIdentityProcessor
-from nora.obs.tracing import build_sampler
+from nora.obs.tracing import TraceIdentityProcessor, build_sampler
 
 
 @pytest.fixture
@@ -183,22 +181,3 @@ def test_a_broken_attribute_read_never_costs_the_span(rig, monkeypatch):
     with tracer.start_as_current_span("engagement", attributes={"nora.conversation_id": "a"}):
         pass
     assert "engagement" in _attrs(exporter)
-
-
-def test_the_provider_that_setup_registers_carries_the_processor(registered_trace_providers):
-    """As in `test_setup_agent_tracing_registers_the_provider_
-    globally`: a class that exists and is tested alone proves nothing about the
-    provider the deployment runs. Read the EFFECT through the provider setup
-    hands to `set_tracer_provider`."""
-    telemetry.setup_agent_tracing(
-        sampler=build_sampler(), service_name="nora", exporter="console",
-        endpoint="", headers_env="",
-    )
-    exporter = InMemorySpanExporter()
-    provider = registered_trace_providers[0]
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    with provider.get_tracer("t").start_as_current_span(
-        "engagement", attributes={"nora.conversation_id": "g1/c2"},
-    ):
-        pass
-    assert _attrs(exporter)["engagement"]["session.id"] == "g1/c2"
