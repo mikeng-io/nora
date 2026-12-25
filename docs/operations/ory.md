@@ -257,6 +257,41 @@ so whoever came back meanwhile signs in to the app once more.
 | take the app away | delete the client and the entry; an app that asks is refused from then on, for everybody |
 | see why somebody is refused | they need a current membership of some unit, or of a room in one; if everybody is refused, `hydra get oauth2-client <id> --format json-pretty` in the same container, against the options above |
 
+### An app inside Discord
+
+Discord can show an app as an Activity. No page of the portal opens in the frame it stands in, so there
+[the app's server asks Nora](../design/web/sign-in.md#inside-discord) in place of the browser. The app is
+registered and named as above; this comes on top:
+
+1. **In Discord's developer portal**, turn on proxy authentication for the application. Discord then signs who
+   sent each request that it passes to the app.
+2. **In `config.toml`**, add that application's id and public key as
+   [`[api.apps.<id>.discord]`](configuration.md#apps), and restart Nora and the public door.
+
+The app's server then sends this to `POST /v1/sign-in/app` at the portal's address (`url`), never to the issuer's
+own. All fields are text and all are needed:
+
+| field | is |
+|---|---|
+| `client_id`, `redirect_uri` | exactly those of the entry |
+| `scope`, `code_challenge_method` | `openid` and `S256` |
+| `nonce` | as in any sign-in, 8 to 256 characters |
+| `code_challenge` | of a verifier that the app's server keeps |
+| `payload`, `signature`, `timestamp` | the headers `X-Discord-Proxy-Payload`, `X-Signature-Ed25519` and `X-Signature-Timestamp` of the person's request, as they came |
+
+| answer | means |
+|---|---|
+| 200, `{"code": "…"}` | exchange it at the issuer with the verifier and the same `redirect_uri`, as after a sign-in in a browser. The number and the name are the same |
+| 403, `{"error": "refused"}` | this person does not come in, or the request, the note or the settings do not fit; it never says which |
+| 503, `{"error": "unavailable"}` | it could not be told: try again. Where it stays so, the door's log says whether the client at the issuer and the entry differ |
+| 400 | a field is missing, or not of its form |
+| 403, `{"error": "forbidden"}` | the request names an `Origin`, as a page's does: call it from the server |
+
+- **A note is good for as long as `stay_seconds`**, counted from when Discord made it, and never past the 12 hours
+  Discord gives it. One that is too old is refused, and only a newer one from Discord helps.
+- **The door reaches the issuer at its public address**, as the app's server does. So the door's machine must
+  be able to open the issuer's address; if it cannot, nobody comes in and the answer is 503.
+
 ## On AWS
 
 The [AWS stack](../../deploy/aws/README.md) runs the same Kratos and Keto, with the settings of

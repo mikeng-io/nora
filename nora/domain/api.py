@@ -130,6 +130,7 @@ class SignInStepName(StrEnum):
     PASSKEY_SESSION = "passkey-session"
     PROOF = "proof"
     NEW_PROOF = "new-proof"
+    APP = "app"
 
 
 class FreshProofStep(StrEnum):

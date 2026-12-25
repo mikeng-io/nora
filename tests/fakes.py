@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import copy
 import heapq
+import json
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -13,6 +15,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import discord
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from nora.app.otp import OtpService
 from nora.domain.managed import (
@@ -43,6 +46,19 @@ def answering(answer: Callable[..., Any]) -> Callable[..., Awaitable[Any]]:
         return answer(*question)
 
     return asked
+
+
+def signed_discord_note(
+    key: Ed25519PrivateKey, *, application_id: str, user_id: str, created_at: int, **said: Any,
+) -> dict[str, str]:
+    """What Discord puts on a request it passes to an app, signed with a key a test made."""
+    payload = json.dumps({
+        "application_id": application_id, "user_id": user_id, "channel_id": "1",
+        "is_developer": False, "created_at": created_at, "expires_at": created_at + 43200,
+        **said}).encode()
+    return {"payload": base64.b64encode(payload).decode(),
+            "signature": base64.b64encode(key.sign(payload)).decode(),
+            "timestamp": str(created_at)}
 
 
 class SinkSender:

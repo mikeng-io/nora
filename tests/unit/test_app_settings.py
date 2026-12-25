@@ -101,6 +101,38 @@ def test_the_issuer_may_be_with_the_portal_or_on_a_host_of_its_own(public: dict[
     assert _settings({"example-game": GAME}, public).named_apps()
 
 
+DISCORD = {"application_id": "100000000000000001", "public_key": "0A" * 32}
+
+
+def test_an_app_may_name_the_discord_application_that_shows_it() -> None:
+    assert _settings({"example-game": GAME}).named_apps()[0].discord is None
+    [app] = _settings({"example-game": {**GAME, "discord": DISCORD}}).named_apps()
+    assert app.discord is not None
+    assert (app.discord.application_id, app.discord.public_key) == (
+        "100000000000000001", b"\n" * 32)
+
+
+@pytest.mark.parametrize("change", [
+    {"application_id": ""}, {"application_id": "example"}, {"application_id": None},
+    {"application_id": 100000000000000001}, {"public_key": ""}, {"public_key": "0a" * 31},
+    {"public_key": "0g" * 32}, {"public_key": None}, {"secret": "generated"}])
+def test_a_discord_application_that_no_note_could_be_checked_by_is_refused(
+    change: dict[str, Any],
+) -> None:
+    given = {name: value for name, value in {**DISCORD, **change}.items() if value is not None}
+    with pytest.raises(ValidationError):
+        _settings({"example-game": {**GAME, "discord": given}})
+
+
+def test_two_apps_shown_by_one_discord_application_would_share_its_notes_so_they_are_refused(
+) -> None:
+    twin = {**GAME, "redirect_url": "https://twin.example/back", "discord": DISCORD}
+    with pytest.raises(ValidationError, match="application_id of its own"):
+        _settings({"example-game": {**GAME, "discord": DISCORD}, "example-twin": twin})
+    assert _settings({"example-game": {**GAME, "discord": DISCORD}, "example-twin": {
+        **twin, "discord": {**DISCORD, "application_id": "100000000000000002"}}})
+
+
 async def test_the_nora_that_ends_what_apps_were_told_knows_each_app(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
