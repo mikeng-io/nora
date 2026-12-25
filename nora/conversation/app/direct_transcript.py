@@ -32,6 +32,7 @@ from nora.conversation.domain.portal_message import (
     read_envelope,
     said_with_files,
 )
+from nora.documents.drawn import as_drawn
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -175,13 +176,14 @@ def shown_card(hit: RecordHit, screen: TextScreen) -> Card | None:
     card = read_card(hit.row.raw_json)
     if card is None:
         return None
-    for text in dict.fromkeys(card_texts(card.spec)):
+    said, lines = card_texts(card.spec), card_lines(card.spec)
+    for text in dict.fromkeys((said, as_drawn(said))):
         kind = screen(text)
         if kind == "coordinate":  # numbers of two lines beside each other; positions follow below
             kind = screen(mask_coordinates(text))
         if kind:
             return None
-    return None if has_position(card_lines(card.spec)) else card
+    return None if has_position((lines, as_drawn(lines))) else card
 
 
 def shown_cards(hits: Iterable[RecordHit], screen: TextScreen) -> dict[int, Card]:

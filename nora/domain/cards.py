@@ -8,7 +8,6 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from nora.documents.drawn import as_drawn
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 
 RecordKind = Literal["thread", "person", "place", "document", "offer", "draft"]
@@ -94,11 +93,9 @@ def _numbers(spec: Mapping[str, Any]) -> Iterator[str]:
                     yield f"{one['label']} {number}"
 
 
-def card_texts(spec: Mapping[str, Any]) -> tuple[str, str]:
-    """All a card says, its drawn numbers included, for a screen to read: as it was written, and
-    as its reader sees it."""
-    said = "\n".join((*card_words(spec), *_numbers(spec)))
-    return said, as_drawn(said)
+def card_texts(spec: Mapping[str, Any]) -> str:
+    """All a card says as it was written, its drawn numbers included, for a screen to read."""
+    return "\n".join((*card_words(spec), *_numbers(spec)))
 
 
 #: Between two lines of a card and between two cells of one row: no text of a position spans one.
@@ -106,10 +103,9 @@ LINE_END, CELL_END = "\n¶\n", "\n§\n"
 _LABEL_END = 16
 
 
-def card_lines(spec: Mapping[str, Any]) -> tuple[str, str]:
+def card_lines(spec: Mapping[str, Any]) -> str:
     """What a card says, line by line, to look for positions in: every text on its own, a value
-    after its label or the end of its column's name, and the cells of a row beside each other. As
-    written and as drawn."""
+    after its label or the end of its column's name, and the cells of a row beside each other."""
     lines = [*card_words(spec), *_numbers(spec)]
     for kind, props, _ in _blocks(spec):
         if kind in ("Facts", "Compare"):
@@ -121,8 +117,7 @@ def card_lines(spec: Mapping[str, Any]) -> tuple[str, str]:
             for row in (*props["rows"], props.get("footer", ())):
                 lines.append(CELL_END.join(row))
                 lines += [f"{name} {cell}" for name, cell in zip(names, row, strict=False) if name]
-    said = LINE_END.join(lines)
-    return said, as_drawn(said)
+    return LINE_END.join(lines)
 
 
 def card_record(card: Card) -> dict[str, Any]:
