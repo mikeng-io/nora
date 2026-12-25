@@ -139,13 +139,24 @@ Validate the copy **with the new release's image**. From step 2 to the end nothi
 3. `docker stop voice-sidecar`, then `docker stop nora voice-wake discord-bridge`. Nora's own time
    to stop applies, so an answer she is sending still goes out.
 4. Put the validated copy of `config.toml` in place.
-5. Run `DeployStack` with the release. The wrapper checks everything, then replaces it with one
+5. Where Telegram is used, replace its bridge by hand, because the wrapper's releases do not contain
+   it. Take the release's `deploy/telegram-bridge/compose.yaml` first: Nora and the publisher get
+   their credentials for it from that file. Then `up -d --no-deps --wait telegram-bridge`.
+6. Run `DeployStack` with the release. The wrapper checks everything, then replaces it with one
    `up`. Compose starts Nora only when Signal and every other bridge of the release is healthy,
    which is its `/ready`, or when one of the others stays unhealthy.
-6. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
+7. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
+
+Nora is silent from step 3 until she has started, for a little over a minute. About half of it is
+the wrapper's checking, which comes before it replaces anything. What people write meanwhile is
+answered afterwards, except on Discord: its bridge is stopped at step 3, so the gap there lasts
+until the new one has logged in, three quarters of a minute in the rehearsal. In a voice room, the
+sentence she is saying at step 3 is cut off, and what somebody says while the wake gate starts is
+not heard.
 
 If the wrapper refuses the release before it replaces anything, put the old `config.toml` back and
-`docker start` the four that were stopped, `voice-sidecar` first.
+`docker start` the four that were stopped, `voice-sidecar` first. Telegram's bridge goes back the
+way it came, with its old file and image, before that.
 
 With `[identity] backend = "managed"`, a server that is allowed as a whole has no rooms on the list
 from the start of the new publisher until the Discord bridge has answered it, because managed grants
@@ -175,6 +186,12 @@ container, `curl -s http://127.0.0.1:4600/metrics` tells
 starts a bridge that somebody stopped on purpose.
 
 ### The way back
+
+Only to a release that knows the database. Nora and Telegram's bridge stop at a schema that is newer
+than they are (`Can't locate revision`). So before the switch, compare the newest file under
+`nora/infra/sql/migrations/versions/` in both releases. If they differ, there is no way back but the
+restore of a backup ([runbook](runbook.md), section 9). A release with only the migrations, before
+this one, keeps the way open.
 
 The same order, with the images of the release before. At step 2 the settings go back, for that
 release stops at them: take out `private_host`, all of `[api.services.voice-wake]` and any
