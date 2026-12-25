@@ -191,6 +191,26 @@ async def test_a_piece_of_work_uses_its_connection_again_and_the_last_one_to_end
         await observer.dispose()
 
 
+async def test_a_connection_in_use_while_a_piece_ends_is_not_left_open_by_the_next_one(
+    clean_pg_url,
+):
+    observer = create_sql_engine(clean_pg_url)
+    engine = create_sql_engine(clean_pg_url, keep_connections=False,
+                               session_settings={"application_name": "closed_d"})
+    replaced = engine.pool  # held, so that no garbage collection closes for it what it kept
+    try:
+        async with engine.connect() as outside:
+            async with one_piece_of_work(engine):
+                await outside.execute(sa.text("SELECT 1"))
+            async with one_piece_of_work(engine):
+                await outside.close()
+        assert replaced is not engine.pool
+        assert await _open_connections(observer, "closed_d") == 0
+    finally:
+        await engine.dispose()
+        await observer.dispose()
+
+
 async def test_a_connection_the_server_ended_does_not_fail_the_next_use(clean_pg_url):
     """The kept engine is the control: it hands the ended connection out once, then recovers."""
     observer = create_sql_engine(clean_pg_url, autocommit=True)

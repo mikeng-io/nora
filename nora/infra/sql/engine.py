@@ -34,6 +34,7 @@ _SYSTEM_AUTHORITIES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs
 
 #: Engines made without `keep_connections`, each with how many pieces of work are under way.
 _PIECES: weakref.WeakKeyDictionary[sa.Engine, int] = weakref.WeakKeyDictionary()
+_POOL = "taken_from_pool"
 
 
 class DatabaseRefusedError(ValueError):
@@ -133,8 +134,9 @@ def create_sql_engine(
     engine = _async_engine(url, session_settings or {}, **options)
     if not keep_connections:
         _PIECES[engine.sync_engine] = 0
-        sa.event.listen(engine.sync_engine, "checkin", functools.partial(
-            _close_after_use, weakref.ref(engine.sync_engine)))
+        of = weakref.ref(engine.sync_engine)
+        sa.event.listen(engine.sync_engine, "checkout", functools.partial(_note_pool, of))
+        sa.event.listen(engine.sync_engine, "checkin", functools.partial(_close_after_use, of))
     return engine
 
 
@@ -162,12 +164,20 @@ def reading(engine: AsyncEngine) -> AsyncEngine:
     return engine.execution_options(isolation_level="AUTOCOMMIT", clock_of=engine.sync_engine)
 
 
+def _note_pool(
+    of: weakref.ref[sa.Engine], _connection: Any, entry: sa.pool.ConnectionPoolEntry, _proxy: Any,
+) -> None:
+    engine = of()
+    entry.info[_POOL] = engine and engine.pool
+
+
 def _close_after_use(
     of: weakref.ref[sa.Engine], _connection: Any, entry: sa.pool.ConnectionPoolEntry,
 ) -> None:
     """Close a returned connection unless work is under way; its pool entry opens a new one."""
     engine = of()
-    if engine is None or not _PIECES[engine]:
+    # One taken before the last piece ended goes back to a pool that nothing uses or closes again.
+    if engine is None or not _PIECES[engine] or entry.info.get(_POOL) is not engine.pool:
         entry.invalidate()
 
 

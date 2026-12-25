@@ -34,6 +34,7 @@ from tests.integration.work_door_world import (
     Bridge,
     World,
     message,
+    open_connections,
     states,
     write_config,
 )
@@ -202,14 +203,15 @@ async def test_what_a_bridge_hands_over_is_answered_once_and_a_second_ask_finds_
 
 async def test_a_turn_opens_few_connections_and_leaves_none(make):
     """A function may be frozen once it has answered, and each connection costs it 26 ms."""
-    async with make(store={"keep_connections": False}).door(Echo()) as door:
+    world = make(store={"keep_connections": False})
+    async with world.door(Echo()) as door:
         engine, opened = door.deps.bridge_runtime.store._engine, []
         await record_intake_event(door.deps.bridge_runtime.store, message(41, "nora hello"))
         sa.event.listen(engine.sync_engine, "connect", lambda conn, _: opened.append(conn))
         assert await door.work("room", KEY) == {"state": "done"}
         # A pool holds 15 at most; without the piece of work this turn opens one for each use.
         assert 0 < len(opened) <= 15
-        assert engine.pool.checkedin() == engine.pool.checkedout() == 0
+        assert await open_connections(world) == 0
 
 
 @pytest.mark.parametrize("kept", [True, False], ids=["pool", "no kept connection"])
