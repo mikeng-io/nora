@@ -101,7 +101,8 @@ def run(command: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix="nora-egress-") as directory:
         proxy_path = str(Path(directory) / "proxy.sock")
         with ProxyServer(proxy_path, FixedRelay) as server:
-            threading.Thread(target=server.serve_forever, daemon=True).start()
+            # Its end waits for the next poll, half a second away by default.
+            threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
             child = subprocess.Popen(  # noqa: S603 -- namespace wrapper and argument array
                 [
                     "/usr/bin/setpriv",
