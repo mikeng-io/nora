@@ -284,7 +284,10 @@ def test_the_services_are_the_ones_deploy_ory_pins_and_sets(containers):
                      "keto": ("location", "namespaces.ts")}[service]
         held = file[service](made).pop(key)
         text = b64decode(held.removeprefix("base64://")).decode()
-        whole = re.sub(r"(?m)^//.*", "", (ORY / service / name).read_text())
+        whole = (ORY / service / name).read_text()
+        if service == "keto":
+            assert "//" not in text  # a rule behind it would be off
+            whole = re.sub(r"//.*", "", whole)
         if service == "kratos":
             assert json.loads(text) == json.loads(whole)
         for part in (r"\w+|[^\w\s]", r'"[^"]*"'):  # no two words run together, no text changed
@@ -459,10 +462,13 @@ def test_a_version_is_made_again_when_the_template_changes_what_it_is_made_of(tm
     work, events = described("import hashlib", "import hashlib  # nothing else")
     assert [work, events] == [template["Resources"][f"{name}Version"]["Properties"]["Description"]
                               for name in ("Work", "Events")]
-    for old, new in (("memory=512", "memory=1024"), ('"AWS_LWA_PORT": "9113"', '"OTHER": "9113"'),
-                     ('stack, f"{name}Role"', 'stack, f"{name}Self"')):
+    for old, new, of_both in (
+            ("memory=512", "memory=1024", False), ("seconds=60, memory", "seconds=59, memory", False),
+            ('"AWS_LWA_PORT": "9113"', '"OTHER": "9113"', False),
+            ('stack, f"{name}Role"', 'stack, f"{name}Self"', True),
+            ("log_group=function_log.", "log_group=spans.", True)):
         now = described(old, new)
-        assert now[1] != events and (now[0] != work) == ("Role" in old), old
+        assert now[1] != events and (now[0] != work) == of_both, old
 
 
 def test_what_answers_a_message_starts_from_a_snapshot_that_a_change_replaces(template):

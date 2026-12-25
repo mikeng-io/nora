@@ -112,7 +112,8 @@ def inline(path: str) -> str:
     if path.endswith(".json"):
         text = json.dumps(json.loads(text), separators=(",", ":"))
     else:
-        code = "\n".join(line.strip() for line in text.splitlines() if not line.startswith("//"))
+        # Every comment goes first: one that stayed would take in the line that is joined to it.
+        code = "\n".join(line.strip() for line in re.sub(r"//.*", "", text).splitlines())
         text = re.sub(r"\s*([:=>&{},()])\s*", r"\1", code)
     return "base64://" + b64encode(text.encode()).decode()
 
