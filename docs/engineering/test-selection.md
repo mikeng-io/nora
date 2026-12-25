@@ -86,7 +86,9 @@ are not in the diff and select nothing. A test newer than the record goes by its
 imports. A test that is red on master is not rerun for an unrelated change.
 
 A miss is possible: a name built at run time is not followed, nor is a changed class handed to a
-test that names neither it nor a function that makes it. Complete runs every test after the merge and catches it. A red Complete run
+test that names neither it nor a function that makes it. A method or property added to a class
+selects only the tests that import that class: one that forbids it on an object a store made is
+not selected. Complete runs every test after the merge and catches it. A red Complete run
 of a push reports each failed test as selected or `ESCAPED`: whether the merged change, with
 the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
 random, can show as `ESCAPED`: check the runs before it counts against the selection.
