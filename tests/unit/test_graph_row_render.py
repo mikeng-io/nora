@@ -6,9 +6,10 @@ from xml.etree import ElementTree
 
 import pytest
 
+from nora.agent.egress import scan_outside
 from nora.domain.graph_registration import InputScope, inherited_scope, may_disclose
 from nora.domain.identity import room_handle
-from nora.domain.lineage import Lineage, RoomFacts
+from nora.domain.lineage import PORTAL, Lineage, RoomFacts
 from nora.memory import ActAuthority
 from nora.memory.adapters.graph_row_render import (
     _claim,
@@ -16,7 +17,7 @@ from nora.memory.adapters.graph_row_render import (
     render_graph_rows,
     render_related_rows,
 )
-from nora.memory.app.act_scope import act_event, internal_corpus
+from nora.memory.app.act_scope import act_event, corpus_kept_from, internal_corpus
 from nora.memory.domain.retrieval import (
     EvidenceHandle,
     RetrievedEdge,
@@ -126,6 +127,41 @@ def test_stay_backed_claim_is_internal_only_where_location_is_off() -> None:
             assert claim.content in line
             assert ("Do not share" in line) is not allowed
             assert (claim.content in internal_corpus()) is not allowed
+
+
+PERSON = "fixture-person"
+OWN_CHAT = RoomFacts(PORTAL, frozenset({PERSON}), "unit", frozenset({PERSON}))
+
+
+@pytest.mark.parametrize("exposure", ["location", "internal"])
+def test_a_persons_own_note_is_theirs_to_hear_in_their_web_chat_and_no_other_rooms(exposure):
+    note = replace(CLAIM, part="fact", origin_room=None, room_id=None, exposure=exposure,
+                   content="Lives beside the generated pier, in the house with the green door")
+    with act_event("generated-portal", ActAuthority(OWN_CHAT.unit)):
+        line = render_graph_row(note, now=NOW, reading_room=OWN_CHAT, dm_rooms=DM_ROOMS)
+        assert note.content in line and "Do not share" not in line
+        assert note.content not in internal_corpus()
+        assert note.content in corpus_kept_from(location=True)
+        assert scan_outside(note.content) == "internal_exposure"
+
+
+@pytest.mark.parametrize(("change", "room"), [
+    ({}, GROUP),
+    ({}, replace(OWN_CHAT, platform="signal")),
+    ({}, replace(OWN_CHAT, persons=frozenset({"somebody-else"}))),
+    ({}, replace(OWN_CHAT, persons=frozenset())),
+    ({"identities": ()}, replace(OWN_CHAT, persons=frozenset())),
+    ({"identities": (*CLAIM.identities, RetrievedIdentity("somebody-else", "subject"))}, OWN_CHAT),
+    ({"part": "situation"}, OWN_CHAT),
+    ({"exposure": "operator"}, OWN_CHAT),
+    ({"origin_room": "signal:dm"}, OWN_CHAT),
+], ids=["group", "other-platform", "anothers-chat", "nobody-known", "about-nobody",
+        "about-two", "situation", "operator", "another-direct-room"])
+def test_any_other_restricted_note_keeps_its_mark(change, room):
+    note = replace(CLAIM, **({"part": "fact", "origin_room": None, "room_id": None} | change))
+    with act_event("generated-kept", ActAuthority(room.unit)):
+        line = render_graph_row(note, now=NOW, reading_room=room, dm_rooms=DM_ROOMS)
+        assert "Do not share" in line and note.content in internal_corpus()
 
 
 def test_content_and_id_cannot_close_a_tag_or_forge_a_line() -> None:

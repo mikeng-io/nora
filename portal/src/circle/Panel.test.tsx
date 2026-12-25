@@ -252,6 +252,15 @@ test("a row that turns the map brings it back into sight", async () => {
   expect([page.moment.view.get().live, scrolled.mock.calls.length]).toEqual([false, 1]);
 });
 
+test("a place that Nora cannot be asked about is told all the same, and offers no question", async () => {
+  const page = await load();
+  await show(page, { place: "place-peak" });
+  await vi.waitFor(() => onceDone(() => expect(button("Ask Nora about this")).toBeTruthy()), 5_000);
+  await act(async () => void client.setQueryData(["map", "places"], (was: { payload: { items: { id: string }[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.map((p) => ({ ...p, unit_primary: p.id !== "place-peak" })) } })));
+  await vi.waitFor(() => onceDone(() => expect(button("Ask Nora about this")).toBeUndefined()), 5_000);
+  await says("Nobody is here now");
+});
+
 test("a place says who was there at the moment shown, and who is there only now", async () => {
   const page = await load();
   await show(page, { place: "place-peak" });
