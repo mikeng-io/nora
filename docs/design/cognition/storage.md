@@ -56,8 +56,8 @@ is in.
   unknown.
 - A forget request from a person hides at once what it names from rendering and
   retrieval, in every later read, a restore or replay of an earlier moment
-  included; physical deletion follows the source's horizon or the request's
-  own terms.
+  included; physical deletion follows the request's own terms, or the source's
+  horizon where one is set.
   What a forget names includes every revision of a named claim.
 - Aggregates rebuild from what remains, at their watermark.
   A summary built before a forget that could have fed it is unavailable until

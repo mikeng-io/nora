@@ -10,7 +10,7 @@ owns:
   - summary: "what a claim says holds now and what is still open, in one or two plain sentences"
   - attribute: "which one thing about its subject a fact or a trait states, a word of one vocabulary, with its value alone in a few words"
   - due: "the day something has to be done by, kept apart from the day it takes place"
-  - quiet: "what is said of a matter that is still open and has left the list, because a month passed since anything about it was said or due"
+  - quiet: "what is said of a matter that is still open and has left the list, because a month passed since its day, the day it was due and the last word about it"
   - reviser: "the upkeep that gives a stored claim the parts of its label its writer left out, and changes nothing else"
   - culture: "a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members"
 area: cognition
@@ -73,7 +73,7 @@ holds for the same matter goes before it, because it also says where. Another si
 says when it holds.
 
 **What has to be done by a day says that day as due**, and not as its span: a payment, a slip, an
-answer. Once the day has passed it reads as overdue. What is to be done on a day, and not by it, has
+answer. While it is open and the day has passed it reads as overdue. What is to be done on a day, and not by it, has
 that day as its span like any plan.
 
 **Who owes it to whom** is said where somebody gave their word or has to do it for somebody. Nobody
@@ -81,7 +81,9 @@ owes what they were only asked.
 
 ### How a claim ends
 
-This table is the one place that says it. Whoever else speaks of an end links here.
+This table is the one place that says it. Whoever else speaks of an end links here. What an old
+situation gets that nobody gave an end is the [upkeep](#one-matter-one-situation)'s, and looked at
+by the operator first.
 
 | claim | ends | does not end by |
 |---|---|---|
@@ -101,31 +103,31 @@ intention rests on it: off the list, still open, and found by whatever comes in 
 
 ### One matter, one situation
 
-What comes in about a matter that is open revises it. Reflection is shown the open matters, each by
-its name, its day, its sort and where it stands. A new one that may be the same as an open one of
-some of the same people is refused with the one to revise: a plan for the same day, or, where one of
-them has no day, one whose words are found in the other's note. Words that many open matters share
-count for nothing. Its writer may answer what sets it apart, for likeness only asks. Something
-that has a life of its own inside a matter, such as who is coming or a question about the bill, may
-be a situation that **hangs under** it: it [draws on](graph.md#rows-edges-and-two-axes) the matter,
-which is its premise, so it is weighed again when the matter changes. It keeps hanging there when it
-is revised. Old ones that turn out to be one matter are hung together as upkeep, after the operator
-looked at which; nothing is merged or deleted. A question about a matter is a part of it, however
-small, and a matter that has parts never becomes one.
+Reflection is shown the open matters, each by its name, its day, its sort and where it stands. A new
+one is **like** a held one of some of the same people that is open or ended within a month when both
+are plans for the same day, or, where one of them has no day, when the words of one are found in the
+other's note. Words that many matters share count for nothing. What happens then is said
+[below](#when-something-new-comes-in). Something that has a life of its own inside a matter, such as
+who is coming or a question about the bill, may be a situation that **hangs under** it: it [draws
+on](graph.md#rows-edges-and-two-axes) the matter, which is its premise, so it is weighed again when
+the matter changes. It keeps hanging there when it is revised. Old ones that turn out to be one
+matter are hung together as upkeep, after the operator looked at which; nothing is merged or
+deleted. A question about a matter is a part of it, however small, and a matter that has parts never
+becomes one.
 
 **What can change on its own is a claim of its own**: of a list of things, tasks or candidates, each
 that has a state of its own. Where one claim holds the whole list, the piece there is news of becomes a
 claim that hangs under it, and the others stay in the list.
 
-**One written without an end** is given it later only where that is certain: the note
-names the event's own last day, never a day it is due by, and that day has clearly passed, or it was
-a single exchange that left nothing open and is over a month old. One an open intention hangs on is
-left alone. The operator sees which would end before any is written. Each is a revision by the
-operator with everything else as it was, also when it was told, so it can be taken back. It says
-nothing new, so it wakes no pass and what was drawn from the situation is not weighed again; only
-an end that is still ahead wakes one when it comes. **An open plan
-written without its day** is given it the same way, only where its own words name the day. A day
-that is past, or that could be read as two, is left alone.
+**One written without an end** is given it later only where that is certain: the note names the
+event's own last day, never a day it is due by, and that day has clearly passed, or it was a single
+exchange that left nothing open and is over a month old. Its end says only that it is over, and how
+it came out is not known. One an open intention hangs on is left alone. The operator sees which
+would end before any is written. Each is a revision by the operator with everything else as it was,
+also when it was told, so it can be taken back. It says nothing new, so it wakes no pass and what
+was drawn from the situation is not weighed again; only an end that is still ahead wakes one when it
+comes. **An open plan written without its day** is given it the same way, only where its own words
+name the day. A day that is past, or that could be read as two, is left alone.
 
 ## Three layers
 
@@ -172,8 +174,7 @@ the one before it:
 - **It is in the language the operator set for the unit**, with its script, and else in the one most of
   the unit's messages are in. Names stay as they are written.
 - **The attributes are one vocabulary, held in one place**, with words that suit a person, a group, a
-  project, a course and a thing alike. A word it lacks is kept as the writer said it, and offered to
-  the next writer in that unit. What connects two subjects is an edge's to say and never an attribute.
+  project, a course and a thing alike. A word it lacks is kept as the writer said it. What connects two subjects is an edge's to say and never an attribute.
 - **What kind a value is of is read from the value**: words, a day, a measure, a link, another entity.
   So a page can draw one it never saw.
 - **What comes back is one fact, whoever's word it is.** Code reads the next time from it. A time that
@@ -187,19 +188,19 @@ the one before it:
 
 Reflection reads what it wrote before, so what is lost in one pass is lost to all that follow. Before a
 claim is stored, code looks for one it may belong to: a fact or a trait of the same subject and
-attribute, whatever its value, or a [matter](#one-matter-one-situation) like it that is open or ended
-within a month. It hands that one
+attribute, whatever its value, or a [matter like it](#one-matter-one-situation). It hands that one
 to the writer, who says whether the new thing belongs to it or what sets it apart. Likeness only asks.
 
 - **What belongs to it and says the same** adds its evidence and changes nothing else.
 - **What belongs to it and says more, or otherwise, is a revision.** The writer gives the belief whole
-  and its summary, and names what else has changed. Of the version before they say that it still is so,
-  was so until a day, which may lie ahead, or never was. **Code keeps everything the writer does not
+  with its title and summary, and names what else has changed. Of the version before they say that it
+  still is so, was so until a day, or never was. **Code keeps everything the writer does not
   name**: the rest of the label, the links, the days and the evidence.
-- **Two things code does not keep**: the summary, and a value that is no longer so, whose evidence stays
-  with the version that said it. Where a new one is missing the claim goes back, and after that it stays
-  empty. The versions before stay readable with their days, and a read takes the one that holds on its
-  day.
+- **What code does not keep** is the old title and summary, and a value that is no longer so, whose
+  evidence stays with the version that said it. Where a new one is missing the claim goes back, and
+  after that it stays empty. The versions before stay readable with their days.
+- **What will only be so from a later day is a plan for that day.** The held claim says what is so now,
+  and is revised when the day has come.
 - **What comes from where the held claim may not show is never put into it**, a direct room above all.
   It is a claim of its own, made from its own evidence alone, and says nothing of the held one.
 - **What does not fit goes back to the writer once**, with their own words. If it does not return, it is

@@ -4,7 +4,7 @@ subject: "basis and scope, the planes, the five kinds, intentions, edges and pre
 owns:
   - basis: "the first axis of every row and edge, how it is proven (authored, observed, computed, inferred or committed), which decides who may write it and how it is checked"
   - scope: "the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, lineage and exposure"
-  - entity: "an anchor row for a person, room, unit, Nora, game, place, topic or kept thing, computed when code resolves it and inferred when its identity is judged"
+  - entity: "an anchor row for a person, room, unit or Nora, or for a thing people deal with, such as a place, project, course, game, topic or kept thing, computed when code resolves it and inferred when its identity is judged"
   - item: "an observed row of something that happened, appended once and never edited"
   - aggregate: "a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited"
   - claim: "an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites"
