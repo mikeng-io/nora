@@ -139,10 +139,12 @@ test('moved, what she hears goes to the wake gate as heard in the new room', asy
 });
 
 test('it is ready only with every setting it needs, and with nothing to do it needs none', () => {
-  const whole = { guilds: 1, callers: 1, owner: { credential: 'c' }, token: 't' };
+  const whole = { guilds: 1, callers: [{ name: 'nora', service: true }], owner: { credential: 'c' }, token: 't' };
   assert.equal(notReady(whole), null);
-  assert.equal(notReady({ guilds: 0, callers: 0, owner: { credential: '' }, token: '' }), null);
-  assert.match(notReady({ ...whole, callers: 0 }), /VOICE_CONTROLLER_RECOGNISER/);
+  assert.equal(notReady({ guilds: 0, callers: [], owner: { credential: '' }, token: '' }), null);
+  for (const callers of [[], [{ name: 'operator', service: false }]]) {
+    assert.match(notReady({ ...whole, callers }), /VOICE_CONTROLLER_RECOGNISER/);
+  }
   assert.match(notReady({ ...whole, owner: { credential: '' } }), /VOICE_OWNER_CREDENTIAL/);
   assert.match(notReady({ ...whole, token: '' }), /DISCORD_BOT_TOKEN/);
 });

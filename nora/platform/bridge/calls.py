@@ -6,7 +6,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -82,11 +82,12 @@ def moment_ms(value: object) -> int | None:
     return milliseconds(at) if at.tzinfo is not None else None
 
 
-def held_twice(credentials: Mapping[str, str]) -> list[str]:
+def held_twice(credentials: Iterable[tuple[str, str]]) -> list[str]:
     """The settings, by name, whose credential another of them has too: what one bridge was shown
-    would open the other."""
-    values = [value for value in credentials.values() if value]
-    return sorted(name for name, value in credentials.items() if value and values.count(value) > 1)
+    would open the other. One name that two of them give is such a case as well."""
+    given = [(name, value) for name, value in credentials if value]
+    values = [value for _, value in given]
+    return sorted({name for name, value in given if values.count(value) > 1})
 
 
 class BridgeCalls:

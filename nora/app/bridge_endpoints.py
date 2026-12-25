@@ -24,4 +24,4 @@ def shared_by_bridges(cfg: Any) -> list[str]:
     """The settings that name one credential for more than one bridge or audio controller."""
     names = [section.credential_env for _, section in cfg.platforms]
     names.append(cfg.speech.tts.controller_credential_env)
-    return held_twice({name: cfg.credentials.get(name, "") for name in names})
+    return held_twice((name, cfg.credentials.get(name, "")) for name in names)

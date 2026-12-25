@@ -97,3 +97,5 @@ def test_nora_does_not_start_with_a_bridges_credential_as_the_audio_controllers(
     assert shared_by_bridges(cfg) == ["D", "SHARED"]
     cfg.credentials["SHARED"] = "three"
     assert shared_by_bridges(cfg) == []
+    cfg.platforms[0][1].credential_env = "D"  # one name for two bridges is one credential
+    assert shared_by_bridges(cfg) == ["D"]
