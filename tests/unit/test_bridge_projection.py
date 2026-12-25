@@ -760,6 +760,8 @@ async def test_without_a_credential_of_its_own_the_bridge_is_not_asked(example_c
         await pub.tick()
         assert (_read(pub)["rooms"], pub.status()["directory"]["stale"]) == ([], True)
         assert _read(pub)["self_aliases"] == [] and pub.status()["self_stale"] is True
+        assert _read(pub)["access_unknown"] == "server_unread"
+        assert not pub.ready and str(pub.unready).startswith("DISCORD_BRIDGE_PROJECTION_CREDENTIAL")
     finally:
         await pub.close()
         await runner.cleanup()
@@ -842,11 +844,11 @@ async def test_guild_scope_expands_through_live_directory(
         await runner.cleanup()
 
 
-async def test_guild_policy_denies_scope_when_directory_never_available(
+async def test_a_whole_server_that_was_never_read_is_unknown_not_empty(
     example_config_path: Path,
 ):
-    """First-boot with no reachable directory: the guild expands to nothing —
-    unknown scope denied, honest stale, file still carries the deny posture."""
+    """First boot with no reachable bridge: nothing is granted, and the list says that nobody
+    knows, so the bridge counts what it drops."""
     _sources(example_config_path.parent, policy=_POLICY_GUILD)
     _enable_discord(example_config_path)
     pub = _publisher(
@@ -857,7 +859,9 @@ async def test_guild_policy_denies_scope_when_directory_never_available(
     proj = _read(pub)
     assert proj["rooms"] == []
     assert proj["room_receipt_senders"] == {}
+    assert proj["access_unknown"] == "server_unread"
     assert pub.status()["directory"]["stale"] is True
+    assert pub.ready  # an unreachable bridge makes it stale, never unready
     await pub.close()
 
 

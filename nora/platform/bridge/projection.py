@@ -1,8 +1,8 @@
 """Publish bridge grants using the app's validated policy and live directory. Use wildcard receipt
-grants only for explicit wildcard rooms. Settings that cannot be loaded leave the last good list in
-place for a bounded time; then it is withheld, and says so. A denied room is absent, so the bridge
-drops its content before journaling. A failed self lookup empties fetched aliases; self-reply
-receipts fail closed."""
+grants only for explicit wildcard rooms. Settings that cannot be loaded, or a server never read,
+leave the last good list in place for a bounded time; then it is withheld, and says so. A denied
+room is absent, so the bridge drops its content before journaling. A failed self lookup empties
+fetched aliases; self-reply receipts fail closed."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import os
 import stat
 import tempfile
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
 from pathlib import Path
 from typing import Any, Literal
 
@@ -215,6 +215,19 @@ def _withheld(account_key: str, reason: UnknownReason) -> dict[str, Any]:
     }
 
 
+def _beside(said: Mapping[str, Any], servers: Set[str]) -> dict[str, Any]:
+    """What a list says of everything but these servers and who Nora is."""
+    def elsewhere(room: str) -> bool:
+        return room.partition("/")[0] not in servers
+
+    return {
+        **{k: said[k] for k in _CONTRACT_KEYS - {"revision", "generated_ms", "self_aliases"}},
+        "rooms": [room for room in said["rooms"] if elsewhere(room)],
+        **{k: {room: v for room, v in said[k].items() if elsewhere(room)}
+           for k in ("room_receipt_senders", "music_channels")},
+    }
+
+
 def _write_atomic(path: Path, data: bytes) -> None:
     """Fsync before rename and sync the directory so polling bridges never see torn data."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
@@ -258,15 +271,17 @@ class _LastGood:
     def forget(self) -> None:
         self._path.unlink(missing_ok=True)
 
-    def stands(self, account_key: str) -> bool:
+    def standing(self, account_key: str) -> dict[str, Any] | None:
+        """The list as it stands on disk, None when it is not confirmed or no longer."""
         try:
             held = json.loads(self._target.read_bytes())
         except (OSError, ValueError):
-            return False
+            return None
         revision, age = self._confirmed()
-        return (isinstance(held, dict) and set(held) == _CONTRACT_KEYS
+        good = (isinstance(held, dict) and set(held) == _CONTRACT_KEYS
                 and held["account_key"] == account_key and held["revision"] == revision
                 and abs(age) < KEEP_LAST_GOOD_SECONDS)
+        return held if good else None
 
 
 class BridgeChannelDirectory:
@@ -285,6 +300,7 @@ class BridgeChannelDirectory:
         self._threads: dict[str, str] = {}
         self._needed: set[str] = set()
         self._failed: set[str] = set()
+        self._told: set[str] = set()
 
     def _live(self) -> bool:
         return self._fetched_at > 0 and self._clock() - self._fetched_at < self._ttl
@@ -309,6 +325,12 @@ class BridgeChannelDirectory:
     @property
     def needed(self) -> set[str]:
         return set(self._needed)
+
+    @property
+    def unread(self) -> set[str]:
+        """The needed servers the bridge has told nothing of since this process began. What it told
+        once, the policy keeps through an outage."""
+        return self._needed - self._told
 
     @property
     def stale(self) -> bool:
@@ -339,6 +361,8 @@ class BridgeChannelDirectory:
                     told = await self.calls.all_of("rooms", within=guild_id)
             except TimeoutError:
                 told = None
+            if told is not None:
+                self._told.add(guild_id)
             if told is None or not told.found:
                 failed.add(guild_id)
                 log.warning("channel directory read failed for a guild")
@@ -389,6 +413,7 @@ class ProjectionPublisher:
         self._write_stale = False
         self._last_good = _LastGood(self.target)
         self._settings: Literal["unread", "loaded", "kept", "withheld"] = "unread"
+        self._unread_told: Literal["", "kept", "withheld"] = ""
         self.last_write_ms: int | None = None
 
     @property
@@ -397,10 +422,23 @@ class ProjectionPublisher:
 
     @property
     def ready(self) -> bool:
-        """Its settings are loaded and the managed grants have answered. An unreachable bridge makes
-        it stale, never unready."""
-        asks_nobody = not self._managed or self._disabled or self._key_mismatch
-        return self._reloads is not None and (asks_nobody or self._grants.answered)
+        return self.unready is None
+
+    @property
+    def unready(self) -> str | None:
+        """What a person has to put right before this publisher can do its work, None when nothing.
+        An unreachable bridge makes it stale, never unready."""
+        if self._reloads is None:
+            return f"{self.platform}: the settings are not loaded"
+        if self._disabled or self._key_mismatch:
+            return None
+        if self._directory.needed and self._directory.calls is None:
+            missing = "BASE_URL" if self._credential else "PROJECTION_CREDENTIAL"
+            return (f"{self.platform.upper()}_BRIDGE_{missing} is not set, and the rooms of a "
+                    "server that is admitted whole are asked of the bridge")
+        if self._managed and not self._grants.answered:
+            return f"{self.platform}: the managed grants have not answered"
+        return None
 
     # ---- sources -----------------------------------------------------------
 
@@ -491,14 +529,48 @@ class ProjectionPublisher:
             return True
         return existing["revision"] != rev or any(existing[k] != v for k, v in semantic.items())
 
-    def _publish(self, semantic: dict[str, Any]) -> int:
-        """Publish both artifacts and mark stale whenever current truth fails to land."""
+    def _units(self, semantic: Mapping[str, Any]) -> dict[str, str]:
         rooms = set(semantic["rooms"]) if semantic["enabled"] else set()
-        units = {
+        return {
             room: entry.unit for entry in self._reloads.policy.rooms()
             if entry.platform == self.platform and entry.unit
             for room in entry.ids if room in rooms
         } if rooms else {}
+
+    def _still_says(self, semantic: Mapping[str, Any], unread: Set[str]) -> bool:
+        """Whether the confirmed list says of all but these servers what the settings say now."""
+        held = None if self._managed else self._last_good.standing(self.account_key)
+        if held is None or _beside(held, unread) != _beside(
+                {**semantic, "revision": 0, "generated_ms": 0}, unread):
+            return False
+        try:
+            units = json.loads(_unit_artifact(self.target).read_bytes())
+        except (OSError, ValueError):
+            return False
+        now = self._units(semantic)
+        whole = {c.guild: c.unit for c in self._reloads.policy.conversations
+                 if c.platform == self.platform and c.guild in unread}
+        return all(unit == now.get(room, whole.get(room.partition("/")[0]))
+                   for room, unit in units.items())
+
+    def _of_unread(self, semantic: dict[str, Any]) -> dict[str, Any] | None:
+        """What to publish beside a server never read; None leaves the list on disk as it is."""
+        unread = self._directory.unread
+        if self._disabled or not unread or ACCESS_UNKNOWN in semantic:
+            self._unread_told = ""
+            return semantic
+        said: Literal["kept", "withheld"] = (
+            "kept" if self._still_says(semantic, unread) else "withheld")
+        if said != self._unread_told:
+            log.error("%s: the bridge has not told the rooms of a server that is admitted whole; "
+                      "%s", self.platform, "the last good access list stays" if said == "kept"
+                      else "no access list can be vouched for, so none is published")
+        self._unread_told = said
+        return None if said == "kept" else _withheld(self.account_key, "server_unread")
+
+    def _publish(self, semantic: dict[str, Any]) -> int:
+        """Publish both artifacts and mark stale whenever current truth fails to land."""
+        units = self._units(semantic)
         revision = _placement_revision(semantic, units)
         try:
             if not self._needs_write(semantic, units, revision):
@@ -573,10 +645,12 @@ class ProjectionPublisher:
             )
             self._disabled = not platform_cfg.enabled
             semantic = (_withheld(self.account_key, "account_mismatch") if self._key_mismatch
-                        else await self._admitted())
+                        else self._of_unread(await self._admitted()))
+            if semantic is None:
+                return
         else:
             self._key_mismatch = False
-            if not self._managed and self._last_good.stands(self.account_key):
+            if not self._managed and self._last_good.standing(self.account_key) is not None:
                 self._settings_are("kept")
                 return
             self._settings_are("withheld")
@@ -688,8 +762,10 @@ def _ready_route(pubs: list[ProjectionPublisher]) -> Callable[[Any], Awaitable[A
     from aiohttp import web
 
     async def ready(_request: Any) -> Any:
-        ok = all(p.ready for p in pubs)
-        return web.json_response({"ready": ok}, status=200 if ok else 503)
+        wrong = [reason for p in pubs if (reason := p.unready) is not None]
+        return web.json_response(
+            {"ready": not wrong, **({"reason": "; ".join(wrong)} if wrong else {})},
+            status=503 if wrong else 200)
 
     return ready
 

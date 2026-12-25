@@ -136,3 +136,11 @@ async def test_what_people_do_is_answered_only_while_the_gateway_is_connected(wo
     assert await told() == ("ok", {"observed"})
     world["bridge"]._listener.connected = False  # never ready, as before the first one
     assert await told() == ("unavailable", {"unavailable"})
+
+
+async def test_a_server_she_is_not_in_is_no_such_server_and_one_not_shown_yet_is_unread(world):
+    """The first has no rooms to wait for; the second may have, so nobody can say."""
+    elsewhere = await world["calls"].all_of("rooms", within="100000000000000099")
+    assert elsewhere is not None and not elsewhere.found
+    world["guild"].unavailable = True
+    assert await world["calls"].all_of("rooms", within=GUILD) is None
