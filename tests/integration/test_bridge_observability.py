@@ -1120,7 +1120,7 @@ class TestRealCaptureBoundary:
         sink = JournalCaptureSink(
             journal=journal, publisher=publisher, metrics=metrics)
         bridge = DiscordBridge(
-            services=Services(), voice_token="", account_key="obs-acct", client=_obs_client(),
+            services=Services(), account_key="obs-acct", client=_obs_client(),
             correlation_key=b"\x55" * 32, key_version=1,
             projection=lambda: {"revision": 1, "enabled": True,
                                 "rooms": [CONV_ROOM]},

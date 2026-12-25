@@ -25,7 +25,7 @@ from nora.domain.api import (
     ServiceRegistration,
 )
 from nora.domain.operation_records import Effect, OperationRecords
-from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute
+from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute, RoomRef
 
 SERVICES = frozenset({CallerKind.SERVICE})
 #: The most of one spoken reply, decoded: about three minutes.
@@ -52,7 +52,7 @@ class SoundingItem(BaseModel):
     playback: str = Field(description="Names this playing of it, in what is told of it later.")
     state: Literal["starting", "playing", "paused", "suspended", "resuming"] = Field(
         description="`suspended` while Nora speaks.")
-    position_ms: int
+    position_seconds: float = Field(description="How far into the sound it is.")
     unheard: bool = Field(description="It plays, and nothing takes its sound to the room.")
     takers: int | None = Field(
         description="How many connections take its sound, null when it cannot be told.")
@@ -65,7 +65,7 @@ class VoiceConnectionItem(BaseModel):
     run: str = Field(description="Which connection it is, or which time without one: a new one "
                                  "with each join and each end. An operation is made for one run.")
     state: Literal["idle", "connecting", "connected"]
-    room: str | None = Field(description="The voice room it is in, by the platform's own word.")
+    room: RoomRef | None = Field(description="The voice room it is in, by the platform's own word.")
     sounding: SoundingItem | None
     speaking: int = Field(description="How many spoken replies are heard or wait their turn.")
     events: int = Field(description="How many `playback_event`s there were for this server.")
@@ -84,7 +84,7 @@ class PlayerListItem(BaseModel):
 
     id: str = Field(description="The server, by the platform's own word.")
     run: str | None = Field(description="The run of the voice connection, null without one.")
-    room: str | None = Field(description="The voice room it is in, by the platform's own word.")
+    room: RoomRef | None = Field(description="The voice room it is in, by the platform's own word.")
     state: Literal["idle", "playing", "paused"]
     now: SongItem | None
     next: list[SongItem]
@@ -123,7 +123,7 @@ class Say(_OnRun):
     """Say one reply aloud, before any music. Complete once it is in the line to be heard."""
 
     kind: Literal["say"]
-    media_type: Literal["audio/mpeg", "audio/wav"]
+    media_type: Annotated[str, StringConstraints(pattern=r"^audio/(mpeg|wav)$")]
     audio: Annotated[str, StringConstraints(min_length=1, max_length=_MAX_SOUND_CHARS)] = Field(
         description="The sound in base64.")
 

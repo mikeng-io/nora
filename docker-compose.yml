@@ -491,14 +491,16 @@ services:
     environment:
       # Legacy endpoint key; config.load validates the selected credential.
       - OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY:-}
-      # Shared bearer for the player and the voice. Required, and the same value in every service
-      # that takes it: they refuse to start without it, never serve unauthenticated.
+      # Shared bearer for alerts and the services beside her. Required, and the same value in every
+      # service that takes it: they refuse to start without it, never serve unauthenticated.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
       # What each bridge knows Nora by ([platforms.<name>] credential_env).
       - SIGNAL_BRIDGE_CREDENTIAL=${SIGNAL_BRIDGE_CREDENTIAL:-}
       - DISCORD_BRIDGE_CREDENTIAL=${DISCORD_BRIDGE_CREDENTIAL:-}
       - WHATSAPP_BRIDGE_CREDENTIAL=${WHATSAPP_BRIDGE_CREDENTIAL:-}
       - INSTAGRAM_BRIDGE_CREDENTIAL=${INSTAGRAM_BRIDGE_CREDENTIAL:-}
+      # What an audio controller knows its owner by, for a Nora that hears Discord herself.
+      - VOICE_CONTROLLER_CREDENTIAL=${VOICE_CONTROLLER_CREDENTIAL:-}
       # Operator bearer for Nora's private API door on 127.0.0.1:9110 (nora service only).
       # Optional: empty leaves the door closed. Distinct from NORA_BRIDGE_TOKEN.
       - NORA_OPERATOR_TOKEN=${NORA_OPERATOR_TOKEN:-}

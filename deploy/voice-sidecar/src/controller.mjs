@@ -57,11 +57,11 @@ export function createCore({
       id: guildId,
       run: lifecycle.run(),
       state: voice === 'connected' || voice === 'connecting' ? voice : 'idle',
-      room: lifecycle.channelId(),
+      room: lifecycle.channelId() === null ? null : { id: lifecycle.channelId(), name: null },
       sounding: sound.playback_id === null ? null : {
         playback: sound.playback_id,
         state: sound.player.status === 'idle' ? 'starting' : sound.player.status,
-        position_ms: sound.player.position_ms,
+        position_seconds: sound.player.position_ms / 1000,
         // `playing` alone is no proof of sound: the player plays whether or not anything takes it.
         unheard: sound.autopaused,
         takers: sound.subscribers,

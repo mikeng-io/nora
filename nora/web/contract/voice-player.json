@@ -83,14 +83,13 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
       ],
-      "description": "The voice room it is in, by the platform's own word.",
-      "title": "Room"
+      "description": "The voice room it is in, by the platform's own word."
      },
      "run": {
       "anyOf": [
@@ -159,6 +158,32 @@
      "complete"
     ],
     "title": "ReadSourcePayload",
+    "type": "object"
+   },
+   "RoomRef": {
+    "description": "A shared room the reader may view, under the id `management` `rooms` gives it; the name is\nnull when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "RoomRef",
     "type": "object"
    },
    "ScopeKind": {
@@ -893,10 +918,7 @@
       "type": "string"
      },
      "media_type": {
-      "enum": [
-       "audio/mpeg",
-       "audio/wav"
-      ],
+      "pattern": "^audio/(mpeg|wav)$",
       "title": "Media Type",
       "type": "string"
      },
@@ -1436,5 +1458,11 @@
     ]
    }
   }
- }
+ },
+ "tags": [
+  {
+   "description": "A voice connection, what it plays and what it reports; the player on it; a venue session.",
+   "name": "voice"
+  }
+ ]
 }

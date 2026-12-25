@@ -495,7 +495,7 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
 
     # Read only by `nora work-door`, which holds Telegram's bridge itself. Compose never runs it.
     work_door_only = {f"platforms.telegram.{name}_env" for name in (
-        "bot_token", "webhook_secret", "correlation_key")}
+        "bot_token", "credential", "webhook_secret", "correlation_key")}
     assert work_door_only <= set(found)
 
     missing = [

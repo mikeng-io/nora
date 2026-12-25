@@ -8,6 +8,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,11 +21,15 @@ from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_WORK
+from nora.infra.voice.http_controller import VoiceControllerClient
+from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.registry import AdapterRegistry
 from nora.testing import FakeRecordStore
+from nora.voice import wire
+from nora.voice.adapters.player import controller_events
 from nora.web.v1.services import Services, issue_service_credential
 from scripts.api_contract import PARTS
 from tests.web.api_conformance import Narrow, Sample, Server, examine, said
@@ -32,13 +37,15 @@ from tests.web.api_conformance import Narrow, Sample, Server, examine, said
 pytestmark = pytest.mark.integration
 
 PLATFORM, ACCOUNT, ROOM = "discord", "example-account", "100/200"
+SERVER = "100"
 CREDENTIAL, RECOGNISER = issue_service_credential()
 OTHER_CREDENTIAL, OTHER_RECOGNISER = issue_service_credential()
 NARROW_CREDENTIAL, NARROW_RECOGNISER = issue_service_credential()
 OPERATOR = "generated-operator-token"
 BRIDGE = ServiceRegistration(
-    name="example-bridge", contracts=frozenset({ContractName.INTAKE}),
-    kinds=frozenset({"intake.event"}), sources=frozenset({PLATFORM}),
+    name="example-bridge", contracts=frozenset({ContractName.INTAKE, ContractName.VOICE}),
+    kinds=frozenset({"intake.event", "intake.woken_utterance", "voice.playback_event"}),
+    sources=frozenset({PLATFORM}),
     platform_account=f"{PLATFORM}:{ACCOUNT}")
 OTHER = replace(BRIDGE, name="other-bridge", platform_account=f"{PLATFORM}:other-account")
 #: Registered for the contract, and for none of its kinds.
@@ -67,6 +74,18 @@ def _another_event(sent: dict[str, Any]) -> dict[str, Any]:
     return {**other, "id": sent["id"], "envelope": {**other["envelope"], "event_id": sent["id"]}}
 
 
+def _utterance() -> dict[str, Any]:
+    return {"id": f"heard-{next(_ordinal)}", "kind": "woken_utterance", "subject": SERVER,
+            "platform": PLATFORM, "voice_room": "500", "account": "300", "words": "hello",
+            "heard_at": "2030-01-02T03:04:05Z"}
+
+
+def _played() -> dict[str, Any]:
+    at = next(_ordinal)
+    return {"id": f"played-{at}", "kind": "playback_event", "subject": SERVER, "number": at,
+            "event": "speech_finished", "generation": "run-1"}
+
+
 @asynccontextmanager
 async def _kept(url: str) -> AsyncIterator[SqlBridgeStore]:
     store = SqlBridgeStore(create_async_engine(url))
@@ -77,17 +96,29 @@ async def _kept(url: str) -> AsyncIterator[SqlBridgeStore]:
 
 
 async def test_the_private_door_keeps_every_rule_of_the_api(
-    clean_pg_url: str, aiohttp_server: Any,
+    clean_pg_url: str, aiohttp_server: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    noted: list[int] = []
+    monkeypatch.setattr(
+        VoiceControllerHub, "note_event", lambda _hub, _server, number: noted.append(number))
     async with _kept(clean_pg_url) as store:
         async def _start() -> str:
             async def _not_inspected() -> None:
                 return None
 
+            async def _handed_on(_message: NormalizedMessage) -> None:
+                raise AssertionError("over a bridge it is work, and nothing is handed on here")
+
             async def _none_set_aside() -> dict[str, Any]:
                 return {}
 
+            cfg = SimpleNamespace(platforms=SimpleNamespace(discord=SimpleNamespace(
+                enabled=True, mode="bridge", account_key=ACCOUNT)))
             deps = SimpleNamespace(
+                woken_utterances=wire.woken(cfg, store, _handed_on, {SERVER: ROOM}.get),
+                voice_events=controller_events(
+                    None, VoiceControllerHub({SERVER: VoiceControllerClient("http://unused")}),
+                    records=tmp_path / "voice-events.sqlite", source="nora"),
                 registry=AdapterRegistry(adapters={}, identities={}), audit=FakeRecordStore(),
                 doctrine_store=None, bridge_runtime=SimpleNamespace(
                     store=store, set_aside=_none_set_aside, inspect_queues=_not_inspected))
@@ -101,7 +132,7 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
         async def _effects() -> int:
             async with store._engine.connect() as conn:
                 return int((await conn.execute(
-                    sa.select(sa.func.count()).select_from(BRIDGE_WORK))).scalar_one())
+                    sa.select(sa.func.count()).select_from(BRIDGE_WORK))).scalar_one()) + len(noted)
 
         report = await examine(Server(
             address=await _start(), document=json.loads(PARTS["private-door"].read_text()),
@@ -109,18 +140,25 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
             foreign=issue_service_credential()[0],
             operations={"intake.event": Sample(
                 _event, _another_event,
-                not_chosen="a bridge derives it from its own account's event")},
+                not_chosen="a bridge derives it from its own account's event"),
+                "intake.woken_utterance": Sample(
+                    _utterance, lambda sent: {**sent, "words": "something else"}),
+                "voice.playback_event": Sample(
+                    _played, lambda sent: {**sent, "generation": "run-2"})},
             narrow=Narrow(NARROW_CREDENTIAL),
             effects=_effects, restart=_start))
 
     assert said(report) == []
-    sent = "POST /v1/intake/operations event"
-    assert sorted(report.unchecked) == [
+    # An event and its record are one transaction, with nothing outside and nothing between; an
+    # utterance is the same, and what a controller reported moves nothing without a player.
+    by_nature = [f"{sent}: {left}" for sent in (
+        "POST /v1/intake/operations event", "POST /v1/intake/operations woken_utterance",
+        "POST /v1/voice/operations playback_event") for left in (
+            "the suite cannot break the connection to the outside after the effect, so whether "
+            "that is `uncertain` is not seen",
+            "the suite cannot stop it during the effect, so whether the identity was written down "
+            "first is not seen")]
+    assert sorted(report.unchecked) == sorted([
         "GET /v1/system/queues/{id}: the list is empty, so nothing is read by its id",
-        f"{sent}: one identity from two callers: a bridge derives it from its own account's event",
-        # The event and its record are one transaction, with nothing outside and nothing between.
-        f"{sent}: the suite cannot break the connection to the outside after the effect, so "
-        "whether that is `uncertain` is not seen",
-        f"{sent}: the suite cannot stop it during the effect, so whether the identity was written "
-        "down first is not seen",
-    ]
+        "POST /v1/intake/operations event: one identity from two callers: a bridge derives it "
+        "from its own account's event", *by_nature])

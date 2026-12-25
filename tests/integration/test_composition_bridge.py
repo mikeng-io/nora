@@ -176,7 +176,8 @@ async def test_bridge_mode_builds_the_runtime_and_only_proxies(env):
         assert not isinstance(
             deps.registry.adapters["discord"], DiscordAdapter)
         assert deps.voice_hub is None
-        assert deps.voice_event_consumer is None
+        assert deps.voice_events is None
+        assert deps.woken_utterances is not None
         # The reader-facing health read crosses the real redis socket.
         assert (await rt.health())["ok"] is True
     finally:

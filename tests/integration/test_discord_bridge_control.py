@@ -8,9 +8,9 @@ side is the real `bridge_control`, recreated mid-test without touching the bridg
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -19,9 +19,9 @@ import discord
 import pytest
 import sqlalchemy as sa
 from aiohttp import web
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp.test_utils import TestServer
 
-from nora.app.voice_events import VoiceEventConsumer
+from nora.domain.api import ContractName
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import ResolvedTrack, SpeakResult
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -31,7 +31,7 @@ from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
-from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.platform.bridge.client import BridgeAdapter
 from nora.platform.bridge.envelope import Envelope
 from nora.platform.bridge.journal import Journal
@@ -42,7 +42,7 @@ from nora.platform.bridge.service import (
     JournalPublisher,
     receipt_intent_ids,
 )
-from nora.platform.bridge.serving import bridge_services
+from nora.platform.bridge.serving import NORA, Beside
 from nora.platform.discord.bridge_app import (
     ACTIONS,
     DiscordBridge,
@@ -52,19 +52,25 @@ from nora.platform.discord.bridge_control import (
     BridgeControlClient,
     BridgeDiscordAdapter,
     BridgeMusicTool,
+    Voiced,
 )
 from nora.platform.discord.music_manager import MusicPlayerManager
-from nora.web.v1.services import issue_service_credential
+from nora.voice import CONTROLLER, PLAYER_CALLS, VoicePlayer, player_part
+from nora.web.v1.services import Services, issue_service_credential
 from tests.fakes import (
     FakeDiscordChannel,
     FakeDiscordClient,
     FakeDiscordGuild,
     FakeDiscordMember,
 )
+from tests.voice_worlds import OWNER_CREDENTIAL, FakeVoiceController
 
-TOKEN = "it-bearer"  # noqa: S105 — a synthetic one, of the player and the voice alone
-AUTH = {"Authorization": f"Bearer {TOKEN}"}
 CREDENTIAL, RECOGNISER = issue_service_credential()
+CONTROLLER_CREDENTIAL, CONTROLLER_RECOGNISER = issue_service_credential()
+SERVICES = Services([
+    (replace(NORA, contracts=NORA.contracts | {ContractName.VOICE},
+             kinds=NORA.kinds | PLAYER_CALLS), RECOGNISER),
+    (CONTROLLER, CONTROLLER_RECOGNISER)])
 ACCOUNT = "it-account"
 GUILD = "100000000000000001"
 TEXT_CHANNEL = "100000000000000002"
@@ -73,7 +79,6 @@ MEMBER = "100000000000000004"
 ANNOUNCE = "100000000000000006"
 ANNOUNCE_2 = "100000000000000007"
 CONV = f"{GUILD}/{TEXT_CHANNEL}"
-GEN = "gen-1"
 
 TRACK = ResolvedTrack(
     title="Track A", stream_url="https://cdn.example/a.opus",
@@ -83,87 +88,6 @@ TRACK_B = ResolvedTrack(
     title="Track B", stream_url="https://cdn.example/b.opus",
     duration_seconds=120, source="youtube", source_id="b",
     locator="yt:b")
-
-
-# ---- the fake audio-controller: the real /voice, /music, /stream protocol ---
-
-
-def _controller_app(state: dict) -> web.Application:
-    """The endpoints `VoiceControllerClient` actually calls, with the real
-    server's wrong-call shapes: a join onto a different live channel is a
-    409 `connected_elsewhere`, a verb on a dead generation is a 409
-    `generation_conflict`, a status for an unconnected guild is a 404
-    `unknown_guild`."""
-
-    def snap() -> dict:
-        return {
-            "voice": "connected" if state["connected"] else "disconnected",
-            "channel_id": state["channel_id"],
-            "generation": state["generation"],
-            "playback_id": state["playback_id"],
-            "player": {"status": state["player"], "position_ms": 0},
-            "autopaused": False,
-            "subscribers": 1 if state["connected"] else 0,
-            "streaming": state["streaming"],
-            "last_event_seq": state["last_event_seq"],
-            "last_error": None,
-        }
-
-    async def join(req: web.Request) -> web.Response:
-        body = await req.json()
-        state["join_calls"].append(body)
-        if state["connected"] and body.get("channel_id") != state["channel_id"]:
-            return web.json_response({"error": "connected_elsewhere"}, status=409)
-        if not state["connected"]:
-            state["connected"] = True
-            state["channel_id"] = body["channel_id"]
-            state["generation"] = state["generation"] or GEN
-        return web.json_response({"state": snap()})
-
-    async def exit_(req: web.Request) -> web.Response:
-        body = await req.json()
-        state["exit_calls"].append(body)
-        if body.get("generation") != state["generation"]:
-            return web.json_response({"error": "generation_conflict"}, status=409)
-        state["connected"] = False
-        state["channel_id"] = None
-        return web.json_response({"state": snap()})
-
-    async def status(req: web.Request) -> web.Response:
-        guild_id = req.query.get("guild_id")
-        state["status_calls"].append(guild_id)
-        if guild_id != GUILD or not state["connected"]:
-            return web.json_response({"error": "unknown_guild"}, status=404)
-        return web.json_response(snap())
-
-    async def music(req: web.Request) -> web.Response:
-        body = await req.json()
-        state["music_calls"].append((req.path, body))
-        if body.get("generation") != state["generation"]:
-            return web.json_response({"error": "generation_conflict"}, status=409)
-        if req.path == "/music/play":
-            state["playback_id"] = f"pb-{len(state['music_calls'])}"
-            state["player"] = "playing"
-        if req.path == "/music/stop":
-            state["player"] = "idle"
-            state["playback_id"] = None
-        return web.json_response({"state": snap()})
-
-    async def stream(req: web.Request) -> web.Response:
-        body = await req.json()
-        state["stream_calls"].append(body)
-        if body.get("generation") != state["generation"]:
-            return web.json_response({"error": "generation_conflict"}, status=409)
-        return web.json_response({"state": snap()})
-
-    app = web.Application()
-    app.router.add_post("/voice/join", join)
-    app.router.add_post("/voice/exit", exit_)
-    app.router.add_get("/voice/status", status)
-    for op in ("play", "stop", "pause", "resume", "volume"):
-        app.router.add_post(f"/music/{op}", music)
-    app.router.add_post("/stream", stream)
-    return app
 
 
 def _discord_rest_app(state: dict) -> web.Application:
@@ -255,13 +179,6 @@ def world(tmp_path, monkeypatch):
 
     monkeypatch.setattr(discord.app_commands.CommandTree, "sync", _sync)
 
-    controller_state = {
-        "connected": False, "channel_id": None, "generation": None,
-        "playback_id": None, "player": "idle", "streaming": False,
-        "last_event_seq": 0,
-        "join_calls": [], "exit_calls": [], "status_calls": [],
-        "music_calls": [], "stream_calls": [],
-    }
     rest_state = {"member_reads": [], "posts": [], "reacts": []}
 
     guild = FakeDiscordGuild(int(GUILD))
@@ -276,7 +193,7 @@ def world(tmp_path, monkeypatch):
     client = FakeDiscordClient([guild])
 
     return {
-        "controller_state": controller_state, "rest_state": rest_state,
+        "controller": FakeVoiceController(GUILD), "rest_state": rest_state,
         "guild": guild, "text": text, "voice": voice,
         "announce": announce, "announce_2": announce_2,
         "member": member, "client": client, "syncs": syncs, "tmp": tmp_path,
@@ -289,14 +206,14 @@ async def bridge(world, clean_pg_url):
     hub/manager/consumer, the real read/send implementations — served by a
     real aiohttp TestServer so every app-side call crosses a socket."""
     engine = create_sql_engine(clean_pg_url)
-    controller = TestServer(_controller_app(world["controller_state"]))
+    controller = TestServer(world["controller"].app())
     await controller.start_server()
     rest = TestServer(_discord_rest_app(world["rest_state"]))
     await rest.start_server()
     ctrl_url = str(controller.make_url("")).rstrip("/")
     rest_url = str(rest.make_url("")).rstrip("/")
 
-    hub = VoiceControllerHub({GUILD: VoiceControllerClient(ctrl_url)})
+    hub = VoiceControllerHub({GUILD: VoiceControllerClient(ctrl_url, OWNER_CREDENTIAL)})
     manager = MusicPlayerManager(
         queue_store=SqlMusicQueueStore(engine),
         session_store=SqlMusicSessionStore(engine),
@@ -310,7 +227,6 @@ async def bridge(world, clean_pg_url):
         drop_voice_session=hub.drop,
         exit_voice_session=hub.exit,
     )
-    consumer = VoiceEventConsumer(manager, hub)
     journal = Journal(world["tmp"] / "journal.jsonl")
     # The projection is a MUTABLE dict read through `lambda: projection`
     # — the bridge resolves it fresh per call, so tests flip it mid-run
@@ -324,7 +240,7 @@ async def bridge(world, clean_pg_url):
     producer = _StubProducer()
     publisher = JournalPublisher(journal=journal, producer=producer)
     bridge = DiscordBridge(
-        services=bridge_services(RECOGNISER), voice_token=TOKEN, account_key=ACCOUNT,
+        services=SERVICES, account_key=ACCOUNT,
         client=world["client"],
         bot_token="it-bot-token",  # noqa: S106 — a synthetic fixture token
         api_base=rest_url,
@@ -336,9 +252,10 @@ async def bridge(world, clean_pg_url):
         journal=journal,
         manager=manager, hub=hub,
         voice_guild_ids=frozenset({GUILD}),
-        voice_event_sink=consumer,
-        max_speech_bytes=64,
     )
+    player = VoicePlayer(
+        tool=bridge.tool, manager=manager, hub=hub, rooms=bridge.admitted_rooms,
+        admits=bridge.admit_requester)
     # `entry.py`'s attach: the shared durable action service wrapping the
     # REAL REST executor — the same collaborator seats entry wires.
     bridge.attach(records=BridgeActionRecords(DurableActionService(
@@ -346,23 +263,21 @@ async def bridge(world, clean_pg_url):
         account_key=ACCOUNT,
         execute=DiscordRestActionService(bridge).run,
         receipt_intents=lambda: receipt_intent_ids(journal),
-        ops=ACTIONS), source="discord-bridge"))
+        ops=ACTIONS), source="discord-bridge"), beside=Beside(*player_part(
+            player, records=world["tmp"] / "voice-operations.sqlite", source="discord-bridge")))
     (world["tmp"] / "custody").mkdir()
     server = TestServer(bridge.routes())
     await server.start_server()
     world["endpoint"] = BridgeEndpoint(
         base_url=str(server.make_url("")).rstrip("/"), token=CREDENTIAL)
-    http = TestClient(server)
-    await http.start_server()
     world.update(bridge=bridge, manager=manager, hub=hub,
-                 consumer=consumer, journal=journal, engine=engine,
+                 journal=journal, engine=engine,
                  controller_server=controller, rest_server=rest,
-                 projection=projection, http=http, producer=producer)
+                 projection=projection, producer=producer)
     yield world
     await bridge.close()
     if manager._liveness_task is not None:
         manager._liveness_task.cancel()
-    await http.close()
     await engine.dispose()
     await controller.close()
     await rest.close()
@@ -373,16 +288,47 @@ def _app_side(world) -> tuple[BridgeControlClient, BridgeDiscordAdapter]:
     """One 'app' — the real forwarding layer. Constructed, stopped and
     constructed again mid-test: recreation must leave the bridge's graph
     untouched."""
-    control = BridgeControlClient(world["endpoint"], voice_token=TOKEN)
+    control = BridgeControlClient(world["endpoint"], voice_seconds=5.0)
     adapter = BridgeDiscordAdapter(
         delegate=BridgeAdapter("discord", world["endpoint"]),
         control=control, speaker=_StubSpeaker())
     return control, adapter
 
 
-async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):
+class _App:
+    """Nora's side of it: the player's tools, and what a controller sends beside them."""
+
+    def __init__(self, world) -> None:
+        self.control, self.adapter = _app_side(world)
+        self.tool = BridgeMusicTool(control=self.control)
+        self._world = world
+
+    async def play(self, wanted: str, *, room: str = CONV, senders=(MEMBER,)) -> str:
+        told = await self.tool.play(
+            conversation_id=room, sender_ids=frozenset(senders), query_or_url=wanted)
+        self.last = told
+        return told.status
+
+    async def report(self, event: str, **said) -> dict:
+        async with BridgeCalls(BridgeEndpoint(
+                self._world["endpoint"].base_url, CONTROLLER_CREDENTIAL)) as calls:
+            outcome, item = await calls.submit(
+                {"kind": "playback_event", "subject": GUILD, "event": event, "number": 1, **said},
+                contract="voice")
+        return {"outcome": outcome, **item}
+
+
+@pytest.fixture
+async def app(bridge):
+    one = _App(bridge)
+    yield one
+    await one.control.close()
+    await one.adapter.close()
+
+
+async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge, app):
     world = bridge
-    controller = world["controller_state"]
+    controller = world["controller"]
     client = world["client"]
 
     # --- the gateway connects; the whole ready-path runs on THIS client ---
@@ -398,9 +344,7 @@ async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):
     # Boot adoption asked the controller; it reported disconnected, so the
     # bridge holds NO session and never invented one.
     assert world["hub"].session_for(GUILD) is None
-    assert controller["join_calls"] == []
-
-    http = world["http"]
+    assert controller.asked == []
 
     # --- shared reads, from the bridge, over the live cache --------------
     calls = BridgeCalls(world["endpoint"])
@@ -420,47 +364,31 @@ async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):
     assert [MEMBER] in [item["accounts"] for item in told.items]
     assert world["rest_state"]["member_reads"] == []
 
-    # --- the app's forwarded music call, app process "absent" by fiat ----
-    # The bridge alone executes it: requester-in-voice check against the
-    # live cache, allow-list admission, join, resolve, play — the same
-    # `DiscordMusicToolBridge` the slash command drives.
-    resp = await http.post("/v1/music/play", json={
-        "conversation_id": CONV, "sender_ids": [MEMBER],
-        "query_or_url": "song-a"},
-        headers=AUTH)
-    outcome = (await resp.json())["outcome"]
-    assert outcome["status"] == "ok" and outcome["title"] == "Track A"
-    assert len(controller["join_calls"]) == 1
-    path, play_body = controller["music_calls"][-1]
-    assert path == "/music/play"
-    assert play_body["generation"] == GEN
-    assert play_body["stream_url"] == TRACK.stream_url
+    # --- a song asked for: the bridge alone looks who is in the voice room,
+    # joins it, finds the song and plays it --------------------------------
+    assert await app.play("song-a") == "ok"
+    assert app.last.title == "Track A"
+    assert [one.room for one in controller.did("join")] == [VOICE_CHANNEL]
+    (played,) = controller.did("play")
+    assert (played.run, played.address) == (controller.run, TRACK.stream_url)
+    told = await app.control.player(GUILD)
+    assert (told["run"], told["room"], told["state"]) == (
+        controller.run, {"id": VOICE_CHANNEL, "name": None}, "playing")
 
-    # ONE session, ONE generation — the state route says what the app sees.
-    resp = await http.get(f"/v1/voice/{GUILD}",
-                          headers=AUTH)
-    state = await resp.json()
-    assert state == {"connected": True, "session": True,
-                     "generation": GEN, "channel_id": VOICE_CHANNEL}
+    # A second one waits behind the first, on the same connection.
+    assert await app.play("song-b") == "ok"
+    assert app.last.queued is True
+    assert len(controller.did("join")) == 1
 
-    # A second track queues behind the first, through the same session.
-    resp = await http.post("/v1/music/play", json={
-        "conversation_id": CONV, "sender_ids": [MEMBER],
-        "query_or_url": "song-b"},
-        headers=AUTH)
-    assert (await resp.json())["outcome"]["queued"] is True
-    assert len(controller["join_calls"]) == 1  # still ONE join, ONE generation
-
-    # --- the REAL consumer: track-finished advances the persisted queue --
-    resp = await http.post("/v1/voice/event", json={
-        "type": "track-finished", "event_id": "ev-1", "event_seq": 1,
-        "guild_id": GUILD, "generation": GEN,
-        "playback_id": controller["playback_id"]},
-        headers=AUTH)
-    assert resp.status == 200
-    plays = [b for p, b in controller["music_calls"] if p == "/music/play"]
-    assert plays[-1]["stream_url"] == TRACK_B.stream_url  # advanced
-    assert plays[-1]["generation"] == GEN                 # same generation
+    # --- a song that ended moves the persisted queue on, once however often
+    # it is told ------------------------------------------------------------
+    first = controller.playback
+    for _ in range(2):
+        told = await app.report("track_finished", id="ev-1", generation=controller.run,
+                                playback=first)
+        assert told["outcome"] == "complete"
+    assert [one.address for one in controller.did("play")] == [
+        TRACK.stream_url, TRACK_B.stream_url]
 
     # --- "the app returns": a NEW forwarding layer over the same bridge --
     control, adapter = _app_side(world)
@@ -475,9 +403,8 @@ async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):
         conversation_type="group", voice=True)
     result = await adapter.send(target=target, text="spoken reply")
     assert result.ok is True
-    streamed = controller["stream_calls"][-1]
-    assert streamed["generation"] == GEN
-    assert base64.b64decode(streamed["audio_b64"]) == b"pcm-bytes"
+    (said,) = controller.did("say")
+    assert (said.run, said.audio) == (controller.run, "cGNtLWJ5dGVz")
 
     # --- inbound capture: journal-first, projection-gated ----------------
     raw = SimpleNamespace(
@@ -506,56 +433,30 @@ async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):
     assert await calls.all_of("activity", kind="in_voice", people=[MEMBER]) is None
     assert await calls.all_of("rooms", within=GUILD) is None
     await calls.close()
-    resp = await http.post("/v1/music/play", json={
-        "conversation_id": CONV, "sender_ids": [MEMBER],
-        "query_or_url": "song-a"},
-        headers=AUTH)
-    assert (await resp.json())["outcome"]["status"] == "unavailable"
+    assert await app.play("song-a") == "unavailable"
     await control.close()
 
 
-async def test_voice_death_reconciles_then_a_new_generation_serves(bridge):
-    world = bridge
-    controller = world["controller_state"]
-    http = world["http"]
-
+async def test_a_lost_connection_is_given_up_and_the_next_one_is_spoken_on(bridge, app):
+    world, controller = bridge, bridge["controller"]
     await world["bridge"].start()
-    await http.post("/v1/music/play", json={
-        "conversation_id": CONV, "sender_ids": [MEMBER],
-        "query_or_url": "song-a"}, headers=AUTH)
-    assert world["hub"].generation_for(GUILD) == GEN
+    await app.play("song-a")
+    first = controller.run
+    controller.restart(connected=False)
 
-    # The controller's own death event reconciles the session — the REAL
-    # VoiceEventConsumer path: event-id dedupe, generation check, teardown.
-    resp = await http.post("/v1/voice/event", json={
-        "type": "voice-death", "event_id": "ev-death", "event_seq": 1,
-        "guild_id": GUILD, "generation": GEN}, headers=AUTH)
-    assert resp.status == 200
+    for _ in range(2):
+        told = await app.report("connection_lost", id="ev-lost", generation=first)
+        assert told["outcome"] == "complete"
     assert world["hub"].session_for(GUILD) is None
-    # A replayed delivery is a duplicate, not a second teardown.
-    resp = await http.post("/v1/voice/event", json={
-        "type": "voice-death", "event_id": "ev-death", "event_seq": 1,
-        "guild_id": GUILD, "generation": GEN}, headers=AUTH)
-    assert (await resp.json())["status"] == "duplicate"
+    # Nothing is said without a connection, and she is told so for certain.
+    told = await app.control.speech(GUILD, first, b"pcm", "audio/wav")
+    assert (told.ended, told.reason) == (Voiced.REFUSED, "earlier_run")
 
-    # Speech with no session is refused — 409, never a silent drop.
-    resp = await http.post(
-        f"/v1/voice/{GUILD}/speech", data=b"pcm", headers=AUTH)
-    assert resp.status == 409
-
-    # A fresh join mints a NEW generation; speech lands on it, not gen-1.
-    controller["generation"] = "gen-2"
-    controller["connected"] = False
-    resp = await http.post(f"/v1/voice/{GUILD}/join", json={
-        "channel_id": VOICE_CHANNEL}, headers=AUTH)
-    assert resp.status == 200
-    assert world["hub"].generation_for(GUILD) == "gen-2"
-    resp = await http.post(
-        f"/v1/voice/{GUILD}/speech", data=b"pcm-2", headers=AUTH)
-    assert resp.status == 204
-    assert controller["stream_calls"][-1]["generation"] == "gen-2"
-    assert base64.b64decode(
-        controller["stream_calls"][-1]["audio_b64"]) == b"pcm-2"
+    assert await app.play("song-b") == "ok"
+    told = await app.control.speech(GUILD, controller.run, b"pcm", "audio/wav")
+    assert told.ended is Voiced.DONE
+    assert [one.run for one in controller.did("say")] == [controller.run]
+    assert controller.run != first
 
 
 @pytest.mark.parametrize("mime,filename", [
@@ -566,22 +467,9 @@ async def test_voice_death_reconciles_then_a_new_generation_serves(bridge):
     ("application/pdf", "generated.pdf"),
     ("application/octet-stream", "generated.bin"),
 ])
-async def test_speech_is_bounded_and_actions_use_the_real_sender(bridge, mime, filename):
+async def test_a_file_is_sent_by_the_real_sender_into_a_thread(bridge, mime, filename):
     world = bridge
-    controller = world["controller_state"]
-    http = world["http"]
-
     await world["bridge"].start()
-    await http.post("/v1/music/play", json={
-        "conversation_id": CONV, "sender_ids": [MEMBER],
-        "query_or_url": "song-a"}, headers=AUTH)
-
-    # Over the bound → 413, and nothing reached the controller.
-    too_big = world["bridge"]._max_speech_bytes + 1
-    resp = await http.post(
-        f"/v1/voice/{GUILD}/speech", data=b"x" * too_big, headers=AUTH)
-    assert resp.status == 413
-    assert controller["stream_calls"] == []
 
     # A real send through custody, the action route and the REAL DiscordSender into an open thread
     # of the room; the owner gate is the REAL `validate_owner` over a pending outbound audit row.
@@ -614,11 +502,21 @@ async def test_speech_is_bounded_and_actions_use_the_real_sender(bridge, mime, f
         "media_type": mime, "content": payload,
     }
 
-    # Neither credential opens the other's addresses.
-    for path, token in (("/v1/music/status", CREDENTIAL), ("/v1/platform/operations", TOKEN),
-                        ("/v1/music/status", ""), ("/v1/voice/event", "wrong")):
-        resp = await http.post(path, json={}, headers={"Authorization": f"Bearer {token}"})
-        assert resp.status == 401, path
+
+async def test_each_caller_reaches_its_own_kinds_and_nothing_else(bridge, app):
+    await bridge["bridge"].start()
+    body = {"id": "x", "subject": GUILD}
+    event = {**body, "kind": "playback_event", "event": "connection_lost", "number": 1,
+             "generation": "g"}
+    clear = {**body, "kind": "clear", "room": CONV}
+    for credential, said, status in (
+            (CREDENTIAL, event, 404), (CONTROLLER_CREDENTIAL, clear, 404),
+            (issue_service_credential()[0], clear, 401)):
+        async with BridgeCalls(BridgeEndpoint(
+                bridge["endpoint"].base_url, credential)) as calls:
+            with pytest.raises(BridgeUnavailableError) as refused:
+                await calls.submit(said, contract="voice")
+        assert refused.value.status == status
 
 
 def _interaction(
@@ -639,69 +537,41 @@ def _interaction(
         _sent=sent)
 
 
-async def test_forwarded_music_ops_are_deny_closed(bridge):
-    """`/v1/music/{op}` refuses BEFORE any effect: disabled projection,
-    missing conversation_id, an unadmitted room, and a requester without
-    the room's sender grant are all 403s — and the controller never sees
-    a join. `dm_allowed_senders` is a DM grant, never the group allowlist."""
-    world = bridge
-    http = world["http"]
+async def test_music_is_asked_for_only_where_and_by_whom_the_projection_admits(bridge, app):
+    """A grant to write to her alone, `dm_allowed_senders`, admits nobody in a room."""
+    world, elsewhere = bridge, f"{GUILD}/100000000000000099"
     await world["bridge"].start()
+    projection = world["projection"]
 
-    async def play(conv: str = CONV, senders=(MEMBER,)) -> web.Response:
-        return await http.post("/v1/music/play", json={
-            "conversation_id": conv, "sender_ids": list(senders),
-            "query_or_url": "song-a"}, headers=AUTH)
+    async def refused(**said) -> str:
+        assert await app.play("song-a", **said) == "unavailable"
+        assert app.last.uncertain is False
+        async with BridgeCalls(world["endpoint"]) as calls:
+            return (await calls.operation(world["controller_asks"][-1], contract="voice"))["reason"]
 
-    # Disabled projection — denied before ANY effect.
-    world["projection"]["enabled"] = False
-    resp = await play()
-    assert resp.status == 403
-    assert (await resp.json())["error"] == "room_not_admitted"
-    world["projection"]["enabled"] = True
+    submit, world["controller_asks"] = app.control.calls.submit, []
 
-    # Missing conversation_id — denied.
-    resp = await http.post("/v1/music/play", json={
-        "sender_ids": [MEMBER], "query_or_url": "song-a"}, headers=AUTH)
-    assert resp.status == 403
+    async def _noted(operation, **said):
+        world["controller_asks"].append(operation["id"])
+        return await submit(operation, **said)
 
-    # A room the projection does not name — denied.
-    resp = await play(conv=f"{GUILD}/100000000000000099")
-    assert resp.status == 403
+    app.control.calls.submit = _noted
 
-    # Room admitted, sender NOT in `room_receipt_senders` — denied.
-    world["projection"]["room_receipt_senders"][CONV] = ["100000000000000005"]
-    resp = await play()
-    assert resp.status == 403
-    assert (await resp.json())["error"] == "sender_not_admitted"
+    projection["enabled"] = False
+    assert await refused() == "room_not_admitted"
+    projection["enabled"] = True
+    assert await refused(room=elsewhere) == "room_not_admitted"
+    projection["room_receipt_senders"][CONV] = ["100000000000000005"]
+    assert await refused() == "asker_not_admitted"
+    projection["dm_allowed_senders"] = [MEMBER]
+    assert await refused() == "asker_not_admitted"
+    projection["dm_allowed_senders"] = []
+    assert (await app.tool.stop(conversation_id=elsewhere)).status == "unavailable"
+    assert world["controller"].asked == []
 
-    # A DM grant alone does not authorize the group mutation.
-    world["projection"]["dm_allowed_senders"] = [MEMBER]
-    resp = await play()
-    assert resp.status == 403
-    world["projection"]["dm_allowed_senders"] = []
-
-    # So far ZERO controller joins — nothing reached playout.
-    assert world["controller_state"]["join_calls"] == []
-
-    # Wildcard grant admits any sender; an allowed room member needs NO
-    # DM grant.
-    world["projection"]["room_receipt_senders"][CONV] = ["*"]
-    resp = await play()
-    assert (await resp.json())["outcome"]["status"] == "ok"
-    world["projection"]["room_receipt_senders"][CONV] = [MEMBER]
-    resp = await play()
-    assert (await resp.json())["outcome"]["status"] == "ok"
-
-    # The same gate binds skip/stop/volume (the mutations that carry no
-    # requester on the wire): unknown room → refused before any effect.
-    resp = await http.post("/v1/music/stop", json={
-        "conversation_id": f"{GUILD}/100000000000000099"}, headers=AUTH)
-    assert resp.status == 403
-    resp = await http.post("/v1/music/set_volume", json={
-        "conversation_id": CONV, "percent": 50}, headers=AUTH)
-    # Gate passed → a real outcome, whatever the session's state.
-    assert resp.status == 200 and "outcome" in await resp.json()
+    for granted in (["*"], [MEMBER]):
+        projection["room_receipt_senders"][CONV] = granted
+        assert await app.play("song-a") == "ok"
 
 
 async def test_slash_commands_answer_to_the_projection_not_the_allowlist(bridge):
@@ -750,28 +620,25 @@ async def test_slash_commands_answer_to_the_projection_not_the_allowlist(bridge)
     assert dm._sent[0][0][0].endswith("not a DM.")
 
 
-async def test_music_channel_routing_follows_the_current_projection(bridge):
+async def test_music_channel_routing_follows_the_current_projection(bridge, app):
     """`music_channels[guild]` out of the CURRENT projection drives the
     announcement destination — before AND after an app-side proxy
     recreation and a policy change; an absent map falls back to where
     the session started."""
     world = bridge
-    http = world["http"]
     await world["bridge"].start()
 
     async def play(query: str) -> None:
-        resp = await http.post("/v1/music/play", json={
-            "conversation_id": CONV, "sender_ids": [MEMBER],
-            "query_or_url": query}, headers=AUTH)
-        assert (await resp.json())["outcome"]["status"] in ("ok",)
+        assert await app.play(query) == "ok"
+
+    async def skip() -> None:
+        assert (await app.tool.skip(conversation_id=CONV)).status == "ok"
 
     # Queue A + B; the skip's "now playing" announcement routes to the
     # PROJECTION's channel, not the room it was summoned from.
     await play("song-a")
     await play("song-b")
-    resp = await http.post("/v1/music/skip", json={
-        "conversation_id": CONV}, headers=AUTH)
-    assert (await resp.json())["outcome"]["status"] == "ok"
+    await skip()
     world["announce"].send.assert_called()
     assert "Track B" in world["announce"].send.call_args.args[0]
     world["text"].send.assert_not_called()
@@ -782,8 +649,7 @@ async def test_music_channel_routing_follows_the_current_projection(bridge):
     world["projection"]["music_channels"][GUILD] = ANNOUNCE_2
     world["announce"].send.reset_mock()
     await play("song-a")
-    resp = await http.post("/v1/music/skip", json={
-        "conversation_id": CONV}, headers=AUTH)
+    await skip()
     world["announce_2"].send.assert_called()
     assert "Track A" in world["announce_2"].send.call_args.args[0]
     world["announce"].send.assert_not_called()
@@ -794,8 +660,7 @@ async def test_music_channel_routing_follows_the_current_projection(bridge):
     world["text"].send.reset_mock()
     world["announce_2"].send.reset_mock()
     await play("song-b")
-    resp = await http.post("/v1/music/skip", json={
-        "conversation_id": CONV}, headers=AUTH)
+    await skip()
     world["text"].send.assert_called()
     assert "Track B" in world["text"].send.call_args.args[0]
     world["announce_2"].send.assert_not_called()
@@ -816,8 +681,7 @@ async def test_nothing_is_captured_half_when_there_is_nowhere_to_keep_it(bridge)
 
 
 async def test_a_bridge_without_a_ledger_does_not_serve(world):
-    bridge = DiscordBridge(services=bridge_services(RECOGNISER), voice_token=TOKEN,
-                           account_key=ACCOUNT, client=world["client"])
+    bridge = DiscordBridge(services=SERVICES, account_key=ACCOUNT, client=world["client"])
     with pytest.raises(RuntimeError):
         bridge.routes()
 

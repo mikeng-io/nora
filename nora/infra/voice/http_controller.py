@@ -77,6 +77,11 @@ def _whole(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _milliseconds(value: object) -> int | None:
+    known = isinstance(value, int | float) and not isinstance(value, bool)
+    return round(1000 * value) if known else None
+
+
 def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
@@ -87,13 +92,14 @@ def _connection(item: dict[str, Any]) -> VoiceConnection:
         raise VoiceControllerUnavailable("a connection was told without its run or its state")
     sound = item.get("sounding")
     said: dict[str, Any] = sound if isinstance(sound, dict) else {"state": "idle"}
-    unheard = said.get("unheard")
+    unheard, room = said.get("unheard"), item.get("room")
     return VoiceConnection(
-        run=run, state=state, room=_text(item.get("room")), events=_whole(item.get("events")) or 0,
+        run=run, state=state, events=_whole(item.get("events")) or 0,
+        room=_text(room.get("id")) if isinstance(room, dict) else None,
         speaking=_whole(item.get("speaking")) or 0,
         playback=PlaybackReading(
             reachable=True, status=_text(said.get("state")),
-            position_ms=_whole(said.get("position_ms")),
+            position_ms=_milliseconds(said.get("position_seconds")),
             # None, never False, when it was not told: that is not the same as «it is heard».
             autopaused=unheard if isinstance(unheard, bool) else None,
             subscribers=_whole(said.get("takers")), playback_id=_text(said.get("playback"))))

@@ -97,7 +97,8 @@ def _player_contract() -> str:
     of_voice = {path: entry for path, entry in document["paths"].items()
                 if path.startswith("/v1/voice/")}
     return rendered({"components": {"schemas": document["components"]["schemas"]},
-                     "paths": of_voice})
+                     "paths": of_voice,
+                     "tags": [tag for tag in document["tags"] if tag["name"] == "voice"]})
 
 
 def _platform_contract() -> str:

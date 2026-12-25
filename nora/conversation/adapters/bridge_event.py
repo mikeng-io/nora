@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from nora.domain.api import (
     CallerKind,
@@ -26,9 +26,9 @@ from nora.domain.api import (
 )
 from nora.domain.models import NormalizedMessage
 from nora.domain.observations import Observation
+from nora.platform.bridge.contract import OperationId
 from nora.platform.bridge.envelope import (
     KINDS,
-    MAX_EVENT_ID_CHARS,
     V1_KINDS,
     Envelope,
     wire_ok,
@@ -68,7 +68,7 @@ class BridgeEventOperation(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    id: str = Field(min_length=1, max_length=MAX_EVENT_ID_CHARS)
+    id: OperationId
     kind: Literal["event"]
     envelope: dict[str, Any]
 

@@ -11,12 +11,8 @@ import { randomUUID } from 'node:crypto';
 import { httpError } from './errors.mjs';
 import { realClock } from './outbox.mjs';
 
-// Boot decision (docs/design/voice/README.md «Connection lifecycle»): join ONLY if the file says connected, OR the file
-// is absent AND env CHANNEL_ID is set (first boot). `idle` wins over env.
-// The persisted channel is honored only while it IS the configured one: if
-// the operator changed CHANNEL_ID, boot-joining the OLD channel would park
-// the controller in a channel /voice/join then refuses (2026-09-16 audit
-// C-2) — a mismatch logs an ERROR and the persisted state reads as absent.
+// Joins at the start only what the file says was connected, or `envChannelId` when there is no file: `idle` stays idle.
+// A kept channel that is not the configured one is logged and read as absent, since every join would refuse it.
 export function bootChannel(desired, envChannelId, log = () => {}) {
   if (desired?.desired === 'connected') {
     if (envChannelId && desired.channel_id && desired.channel_id !== envChannelId) {

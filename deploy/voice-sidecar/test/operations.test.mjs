@@ -15,7 +15,7 @@ test('a server is told before anybody joins it, with a run a join is made for', 
   assert.equal(res.outcome, 'complete');
   assert.notEqual(run, idle.run);
   const now = await h.connection();
-  assert.deepEqual([now.state, now.run, now.room], ['connected', run, CHANNEL]);
+  assert.deepEqual([now.state, now.run, now.room], ['connected', run, { id: CHANNEL, name: null }]);
   await h.close();
 });
 

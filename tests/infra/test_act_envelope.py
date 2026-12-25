@@ -183,7 +183,7 @@ async def test_unscoped_discord_writes_still_go_out_through_the_envelope(acts, k
     commands = DiscordCommandActs(envelope)
     if kind == "denial":
         bridge = DiscordBridge(
-            services=Services(), voice_token="", account_key="fixture", client=object(),
+            services=Services(), account_key="fixture", client=object(),
             command_acts=commands,
         )
         wire = AsyncMock()

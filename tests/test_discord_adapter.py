@@ -10,6 +10,7 @@ from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.listener import DiscordListener
+from tests.voice_worlds import OWNER_CREDENTIAL, FakeVoiceController
 
 
 @dataclass
@@ -319,47 +320,19 @@ class _FakeSpeaker:
 
 
 async def test_voice_channel_send_goes_through_speaker_not_rest(aiohttp_server):
-    """A SPOKEN turn must never hit the REST text path — it is answered aloud
-    through the audio-controller's `/stream` endpoint. Routed on
-    `ConversationTarget.voice`: the conversation is the guild's ordinary text
-    room, so the room cannot say which way to answer."""
+    """A spoken turn is said by the audio controller and never written. `ConversationTarget.voice`
+    says which: the room is the server's ordinary text room either way."""
 
-    seen: list[str] = []
-
-    async def join_handler(request: web.Request) -> web.Response:
-        seen.append(request.method + request.path)
-        return web.json_response(
-            {"ok": True, "request_id": "r",
-             "state": {"voice": "connected", "generation": "gen-1", "channel_id": "222",
-                       "playback_id": None, "speech_queue": 0}},
-        )
-
-    async def stream_handler(request: web.Request) -> web.Response:
-        seen.append(request.method + request.path)
-        body = await request.json()
-        seen.append(body.get("media_type", ""))
-        return web.json_response(
-            {"ok": True, "request_id": "r",
-             "state": {"voice": "connected", "generation": "gen-1", "channel_id": "222",
-                       "playback_id": None, "speech_queue": 1}},
-            status=202,
-        )
-
-    app = web.Application()
-    app.router.add_post("/voice/join", join_handler)
-    app.router.add_post("/stream", stream_handler)
-    server = await aiohttp_server(app)
-
-    hub = VoiceControllerHub(
-        {"111": VoiceControllerClient(str(server.make_url("")).rstrip("/"))}
-    )
+    controller = FakeVoiceController("111")
+    server = await aiohttp_server(controller.app())
+    url = str(server.make_url("")).rstrip("/")
+    hub = VoiceControllerHub({"111": VoiceControllerClient(url, OWNER_CREDENTIAL)})
     await hub.join("111", "222")
     speaker = _FakeSpeaker(
         SpeakResult(available=True, audio=b"\x00\x01fake-mp3", media_type="audio/mpeg")
     )
     adapter = DiscordAdapter(
-        "tok", base_url=str(server.make_url("")).rstrip("/"),
-        speaker=speaker, voice_hub=hub,
+        "tok", base_url=url, speaker=speaker, voice_hub=hub,
         voice_guild_ids=frozenset({"111"}),
     )
     result = await adapter.send(
@@ -369,9 +342,26 @@ async def test_voice_channel_send_goes_through_speaker_not_rest(aiohttp_server):
 
     assert result.ok is True
     assert speaker.calls == ["喂 Nora，收到。"]
-    assert seen == ["POST/voice/join", "POST/stream", "audio/mpeg"], (
-        "must route to the controller /stream, never REST"
-    )
+    (said,) = controller.did("say")
+    assert (said.media_type, said.run) == ("audio/mpeg", controller.run)
+
+
+async def test_a_reply_that_may_have_been_said_is_not_posted_too(aiohttp_server):
+    controller = FakeVoiceController("111")
+    url = str((await aiohttp_server(controller.app())).make_url("")).rstrip("/")
+    hub = VoiceControllerHub({"111": VoiceControllerClient(
+        url, OWNER_CREDENTIAL, attempt_seconds=0.2, request_seconds=0.4)})
+    await hub.join("111", "222")
+    controller.loses = 1000
+    adapter = DiscordAdapter(
+        "tok", base_url=url, voice_hub=hub, voice_guild_ids=frozenset({"111"}),
+        speaker=_FakeSpeaker(SpeakResult(available=True, audio=b"mp3", media_type="audio/mpeg")))
+
+    result = await adapter.send(
+        target=ConversationTarget("discord", "111/999", "group", voice=True), text="收到。")
+
+    assert (result.ok, result.uncertain) == (False, True)
+    assert len(controller.did("say")) == 1
 
 
 async def test_voice_channel_send_without_a_voice_session_falls_back_to_text(aiohttp_server):

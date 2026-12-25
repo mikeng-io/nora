@@ -263,6 +263,8 @@ def read_part(server: str) -> Json:
             beside = json.loads((_CONTRACTS / own["beside"]).read_text())
             document["paths"] |= beside["paths"]
             document["components"]["schemas"] |= beside["components"]["schemas"]
+            *tags, door = document["tags"]
+            document["tags"] = [*tags, *beside["tags"], door]
     return document
 
 

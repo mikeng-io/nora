@@ -208,6 +208,32 @@
     "title": "ReadSourcePayload",
     "type": "object"
    },
+   "RoomRef": {
+    "description": "A shared room the reader may view, under the id `management` `rooms` gives it; the name is\nnull when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "RoomRef",
+    "type": "object"
+   },
    "ScopeKind": {
     "description": "Boundary within which an API read was evaluated.",
     "enum": [
@@ -257,9 +283,10 @@
       "title": "Playback",
       "type": "string"
      },
-     "position_ms": {
-      "title": "Position Ms",
-      "type": "integer"
+     "position_seconds": {
+      "description": "How far into the sound it is.",
+      "title": "Position Seconds",
+      "type": "number"
      },
      "state": {
       "description": "`suspended` while Nora speaks.",
@@ -294,7 +321,7 @@
     "required": [
      "playback",
      "state",
-     "position_ms",
+     "position_seconds",
      "unheard",
      "takers"
     ],
@@ -317,14 +344,13 @@
      "room": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RoomRef"
        },
        {
         "type": "null"
        }
       ],
-      "description": "The voice room it is in, by the platform's own word.",
-      "title": "Room"
+      "description": "The voice room it is in, by the platform's own word."
      },
      "run": {
       "description": "Which connection it is, or which time without one: a new one with each join and each end. An operation is made for one run.",
@@ -980,10 +1006,7 @@
       "type": "string"
      },
      "media_type": {
-      "enum": [
-       "audio/mpeg",
-       "audio/wav"
-      ],
+      "pattern": "^audio/(mpeg|wav)$",
       "title": "Media Type",
       "type": "string"
      },

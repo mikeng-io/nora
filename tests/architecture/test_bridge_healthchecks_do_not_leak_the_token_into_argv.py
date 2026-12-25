@@ -33,9 +33,7 @@ def _healthcheck_commands() -> list[tuple[str, str]]:
 
 def test_every_healthcheck_that_carries_the_bearer_keeps_it_out_of_curls_actual_argv(tmp_path):
     commands = _healthcheck_commands()
-    assert {label for label, _ in commands} == {
-        "docker-compose.yml:instagram-bridge", "docker-compose.yml:voice-sidecar",
-    }, commands
+    assert {label for label, _ in commands} == {"docker-compose.yml:instagram-bridge"}, commands
 
     stub = tmp_path / "bin"
     stub.mkdir()

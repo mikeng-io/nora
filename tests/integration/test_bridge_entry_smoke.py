@@ -10,7 +10,6 @@ config or import error, never later pretending the platform connected.
 from __future__ import annotations
 
 import asyncio
-import base64
 import http.client
 import json
 import os
@@ -23,7 +22,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import aiohttp
-from aiohttp import web
 
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint
 from nora.web.v1.services import issue_service_credential
@@ -35,6 +33,7 @@ CORRELATION_KEY = "ab" * 32
 GUILD_ID = "999999999999999999"
 
 CREDENTIAL, RECOGNISER = issue_service_credential()
+CONTROLLER_CREDENTIAL, CONTROLLER_RECOGNISER = issue_service_credential()
 
 # Every `:?` var docker-compose.yml interpolates — placeholder-but-valid
 # shapes: the redis entrypoint refuses passwords outside [A-Za-z0-9_-],
@@ -50,7 +49,6 @@ _DOTENV = {
     "LEGAL_CONTACT": "operator@example.invalid",
     "NORA_BRIDGE_CORRELATION_KEY": CORRELATION_KEY,
     "NORA_BRIDGE_TOKEN": "test-bridge-token",
-    "NORA_BRIDGE_API_TOKEN": "test-api-override",
     "NORA_REDIS_CONSUMER_PASSWORD": "consumer-pw",
     "NORA_REDIS_INSPECTOR_PASSWORD": "inspector-pw",
     "NORA_REDIS_PRODUCER_PASSWORD": "producer-pw",
@@ -61,6 +59,8 @@ _DOTENV = {
     "SIGNAL_BRIDGE_RECOGNISER": RECOGNISER,
     "DISCORD_BRIDGE_RECOGNISER": RECOGNISER,
     "SIGNAL_BRIDGE_ACCOUNT_KEY": "sig-1",
+    "VOICE_CONTROLLER_CREDENTIAL": CREDENTIAL,
+    "VOICE_OWNER_RECOGNISER": CONTROLLER_RECOGNISER,
     "WHATSAPP_BRIDGE_ACCOUNT_KEY": "wa-1",
 }
 
@@ -256,11 +256,11 @@ def test_discord_entry_serves_v1_before_connecting(
         assert served, (
             "entry never served /v1 — config or import failed first: "
             f"rc={proc.poll()}")
-        # Nora's credential opens the contract and not the player; the shared bearer the reverse.
-        shared = env["NORA_BRIDGE_API_TOKEN"]
+        # Each caller has a credential of its own, and it opens no more than that caller needs.
         for path, credential, expected in (
-                ("/v1/system/health", CREDENTIAL, 200), ("/v1/system/health", shared, 401),
-                ("/v1/voice/1", shared, 200), ("/v1/voice/1", CREDENTIAL, 401),
+                ("/v1/system/health", CREDENTIAL, 200), ("/v1/system/health", "made-up", 401),
+                ("/v1/voice/lists", CREDENTIAL, 200), ("/v1/voice/lists", "made-up", 401),
+                ("/v1/voice/lists", CONTROLLER_CREDENTIAL, 404),
                 ("/v1/platform/own-accounts", CREDENTIAL, 503), ("/metrics", "", 200)):
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
             conn.request("GET", path, headers={"Authorization": f"Bearer {credential}"})
@@ -277,62 +277,18 @@ def test_discord_entry_serves_v1_before_connecting(
     assert "ModuleNotFoundError" not in err
 
 
-def _controller_app(record: list) -> web.Application:
-    """A fake audio-controller — the real `/voice/*` control contract: join
-    and stream answer the `state` snapshot, status answers the flat
-    snapshot. Behaves like the real server, wrong-call shapes included."""
-    app = web.Application()
-
-    def _state() -> dict:
-        return {
-            "voice": "connected", "generation": "gen-1",
-            "channel_id": "cortez-1", "playback_id": "pb-1",
-            "player": {"status": "idle", "position_ms": 0, "current": None},
-            "speech_queue": 0, "crossfade_seconds": 0,
-        }
-
-    async def join(request: web.Request) -> web.Response:
-        record.append(("join", await request.json()))
-        return web.json_response(
-            {"ok": True, "request_id": "r", "state": _state()})
-
-    async def status(request: web.Request) -> web.Response:
-        record.append(("status", dict(request.query)))
-        return web.json_response(_state())
-
-    async def stream(request: web.Request) -> web.Response:
-        record.append(("stream", await request.json()))
-        return web.json_response(
-            {"ok": True, "request_id": "r", "state": _state()})
-
-    app.router.add_post("/voice/join", join)
-    app.router.add_get("/voice/status", status)
-    app.router.add_post("/stream", stream)
-    return app
-
-
 async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
-        clean_pg_url, _redis_container, tmp_path, aiohttp_client,
-        example_config_path):
-    """Rendered compose env + generated config (discord bridge mode, music
-    enabled, a `[speech.tts] sidecars` entry pointing at the fake
-    controller): the BOOTED bridge owns the whole voice path the app
-    relinquished — `/v1/voice/{g}/join` reaches the controller's
-    `/voice/join`, `/v1/voice/{g}/speech` reaches `/stream` on the same
-    adopted generation, `/v1/voice/event` dedupes and its sidecar allow-list
-    IS the config's — all with no nora process running."""
-    record: list = []
-    controller = await aiohttp_client(_controller_app(record))
+        clean_pg_url, _redis_container, tmp_path, example_config_path):
+    """The rendered compose environment and a generated config with one audio controller: the
+    process has the player of that server, takes its controller's events once, refuses those of a
+    server that is not configured, and has made its folder for attachments."""
     _write_config(
         example_config_path, tmp_path / "config.toml",
-        sidecar_endpoint=str(controller.make_url("")).rstrip("/"),
-        music_enabled=True)
+        sidecar_endpoint="http://127.0.0.1:1", music_enabled=True)
     env, argv = _compose_run(
         clean_pg_url, _redis_url(_redis_container), tmp_path,
         service="discord-bridge", entry=DISCORD_ENTRY, needs_config_mount=True)
-    port = int(env["NORA_BRIDGE_PORT"])
-    base = f"http://127.0.0.1:{port}"
-    headers = {"Authorization": f"Bearer {env['NORA_BRIDGE_API_TOKEN']}"}
+    base = f"http://127.0.0.1:{env['NORA_BRIDGE_PORT']}"
     proc = await asyncio.create_subprocess_exec(
         *argv, cwd=REPO_ROOT, env=env,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -340,65 +296,34 @@ async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
         deadline = time.monotonic() + 30
         async with aiohttp.ClientSession() as http:
             while True:
-                assert proc.returncode is None, (
-                    "entry died before serving /v1")
+                assert proc.returncode is None, "entry died before serving /v1"
                 try:
-                    async with http.get(
-                            f"{base}/live") as r:
+                    async with http.get(f"{base}/live") as r:
                         if r.status == 200:
                             break
                 except aiohttp.ClientError:
                     pass
-                assert time.monotonic() < deadline, (
-                    "entry never served")
+                assert time.monotonic() < deadline, "entry never served"
                 await asyncio.sleep(0.2)
 
-            # join → the controller's /voice/join, on the config's allow-list.
-            async with http.post(
-                    f"{base}/v1/voice/{GUILD_ID}/join",
-                    json={"channel_id": "cortez-1"}, headers=headers) as r:
-                assert r.status == 200, await r.text()
-            joins = [p for kind, p in record if kind == "join"]
-            assert joins and joins[0]["channel_id"] == "cortez-1"
+            async with http.get(f"{base}/v1/voice/lists", headers=_as(CREDENTIAL)) as r:
+                (listed,) = (await r.json())["payload"]["items"]
+            assert (listed["id"], listed["state"], listed["run"]) == (GUILD_ID, "idle", None)
 
-            async with http.get(
-                    f"{base}/v1/voice/{GUILD_ID}", headers=headers) as r:
-                state = await r.json()
-            assert state["connected"] and state["generation"] == "gen-1"
+            async def report(**changed) -> tuple[str, str | None]:
+                event = {
+                    "id": "evt-1", "kind": "playback_event", "subject": GUILD_ID, "number": 1,
+                    "event": "speech_finished", "generation": "run-1", **changed}
+                async with http.post(f"{base}/v1/voice/operations", json=event,
+                                     headers=_as(CONTROLLER_CREDENTIAL)) as r:
+                    told = await r.json()
+                    return told["outcome"], (told.get("payload") or {}).get("recorded_at")
 
-            # speech → the SAME session's generation on the controller.
-            speech = b"\x00" * 64
-            async with http.post(
-                    f"{base}/v1/voice/{GUILD_ID}/speech",
-                    data=speech, headers=headers) as r:
-                assert r.status == 204, await r.text()
-            streams = [p for kind, p in record if kind == "stream"]
-            assert streams and streams[0]["generation"] == "gen-1"
-            assert base64.b64decode(streams[0]["audio_b64"]) == speech
+            first = await report()
+            assert first[0] == "complete"
+            assert await report() == first
+            assert (await report(id="evt-2", subject="not-configured"))[0] == "rejected"
 
-            # The consumer route — dedupe by event_id, sidecars as allow-list.
-            event = {
-                "type": "speech-finished", "event_id": "evt-1",
-                "guild_id": GUILD_ID, "event_seq": 1}
-            async with http.post(
-                    f"{base}/v1/voice/event", json=event,
-                    headers=headers) as r:
-                assert r.status == 200
-                assert (await r.json())["status"] == "ok"
-            async with http.post(
-                    f"{base}/v1/voice/event", json=event,
-                    headers=headers) as r:
-                assert (await r.json())["status"] == "duplicate"
-            async with http.post(
-                    f"{base}/v1/voice/event",
-                    json={**event, "event_id": "evt-2",
-                          "guild_id": "not-configured"},
-                    headers=headers) as r:
-                assert r.status == 400  # no controller configured → refused
-
-            # Attachment custody — the compose env names the dir and the
-            # entry created it: a PUT/GET roundtrip lands bytes durably on
-            # the (host-mapped) volume path.
             key, blob = str(uuid4()), b"\x01\x02\x03" * 16
             async with BridgeCalls(BridgeEndpoint(base, CREDENTIAL)) as calls:
                 await calls.put_file(key, blob)
@@ -411,3 +336,7 @@ async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
                 await asyncio.wait_for(proc.wait(), timeout=10)
             except TimeoutError:
                 proc.kill()
+
+
+def _as(credential: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {credential}"}

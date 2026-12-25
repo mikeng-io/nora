@@ -58,9 +58,14 @@ function known(schema) {
   }
 }
 for (const ref of Object.values(BODIES)) known({ $ref: ref });
+const ID = DOCUMENT.paths['/v1/voice/operations/{id}'].get.parameters.find((one) => one.name === 'id').schema;
+known(ID);
 
 /** Whether a body is an operation the document describes. */
 export function isOperation(body) {
   return TYPES.object(body) && typeof body.kind === 'string' && Object.hasOwn(BODIES, body.kind)
     && fits(body, { $ref: BODIES[body.kind] });
 }
+
+/** Whether a path names an operation in the form an identity has. */
+export const isOperationId = (id) => fits(id, ID);

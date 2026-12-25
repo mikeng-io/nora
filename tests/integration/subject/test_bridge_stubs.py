@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import aiohttp
@@ -18,6 +19,7 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.platform.bridge.client import BridgeAdapter, file_key
+from nora.platform.discord.bridge_control import BridgeControlClient, BridgeMusicTool
 from nora.platform.instagram.self_id import derive_identity, read_username
 from nora.subject.bridge_stubs import BridgeStubs
 from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
@@ -318,18 +320,24 @@ async def test_without_a_snapshot_discord_channels_read_unavailable(clean_pg_url
     assert (response.status, body["outcome"], body["payload"]) == (503, "unavailable", None)
 
 
-@pytest.mark.parametrize("op", ["status", "play"])
-async def test_discord_music_answers_unavailable_not_an_undeclared_call(clean_pg_url, op):
+async def test_discord_music_answers_unavailable_not_an_undeclared_call(clean_pg_url):
     stubs = BridgeStubs({"discord": "up"}, {}, {"100": {}})
     env = IsolatedServices(
         database_url=clean_pg_url,
         applications={"platforms.discord.base_url": _app(stubs, "discord")},
         promote_denials=True)
     stubs.environment = env
-    async with env, aiohttp.ClientSession() as session, session.post(
-            env.urls["platforms.discord.base_url"] + f"/v1/music/{op}",
-            json={"room": "discord:100"}) as response:
-        assert response.status == 503
+    async with env:
+        control = BridgeControlClient(
+            BridgeEndpoint(env.urls["platforms.discord.base_url"], "t"))
+        tool = BridgeMusicTool(control=control)
+        try:
+            async with asyncio.timeout(5):  # an answer that is final, not one to wait for
+                told = (await tool.status(conversation_id="100/200"),
+                        await tool.skip(conversation_id="100/200"))
+        finally:
+            await control.close()
+    assert [(one.status, one.uncertain) for one in told] == [("unavailable", False)] * 2
     assert env.denied == []
 
 

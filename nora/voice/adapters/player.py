@@ -40,7 +40,7 @@ from nora.voice.adapters.contract import (
     lists_route,
     player_operations,
 )
-from nora.web.v1 import CollectionRoute, OperationRoute
+from nora.web.v1 import CollectionRoute, OperationRoute, RoomRef
 
 log = logging.getLogger("nora.voice.player")
 
@@ -139,8 +139,10 @@ class VoicePlayer:
     async def _list(self, guild: str) -> PlayerListItem:
         status = None if self._manager is None else await self._manager.status(guild)
         now = None if status is None else _song(status.now_playing)
+        room = self._hub.channel_for(guild)
         return PlayerListItem(
-            id=guild, run=self._hub.generation_for(guild), room=self._hub.channel_for(guild),
+            id=guild, run=self._hub.generation_for(guild),
+            room=None if room is None else RoomRef(id=room, name=None),
             state="idle" if status is None or now is None else (
                 "paused" if status.paused else "playing"),
             now=now, next=[] if status is None else [

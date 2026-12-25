@@ -2,7 +2,7 @@
 // first, then the route, then the body, each bounded. What a route answers is given to it.
 
 import http from 'node:http';
-import { DOCUMENT, isOperation } from './contract.mjs';
+import { DOCUMENT, isOperation, isOperationId } from './contract.mjs';
 
 const SOURCE = 'voice-controller';
 // One spoken reply in base64 and what is around it, as nora/voice/adapters/contract.py says it.
@@ -117,7 +117,9 @@ export function createDoor({
     }
     if (!path.startsWith('/v1/voice/') || !caller.service) return undefined;
     if (name === 'connections' && id === undefined && reads(caller, 'voice.connections')) return () => list(res, connections());
-    if (name === 'operations' && id !== undefined) return () => found(res, recorded(caller.name, id));
+    if (name === 'operations' && id !== undefined) {
+      return () => (isOperationId(id) ? found(res, recorded(caller.name, id)) : send(res, 400, { error: 'bad_request' }));
+    }
     return undefined;
   }
 

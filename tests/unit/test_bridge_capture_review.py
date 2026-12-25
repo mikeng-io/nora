@@ -141,7 +141,7 @@ def _bridge(tmp_path, *, with_journal: bool = True,
         is_closed=lambda: False,
         ws=SimpleNamespace(session_id=session_id or "sess-1"))
     bridge = DiscordBridge(
-        services=Services(), voice_token="", account_key=ACCT, client=client,
+        services=Services(), account_key=ACCT, client=client,
         correlation_key=b"\x22" * 32, key_version=1,
         projection=lambda: PROJ,
         capture=sink, publisher=publisher,
@@ -175,7 +175,7 @@ class TestTransitionIdentity:
         monkeypatch.setattr(client, "start", start_without_network)
         auth_value = "generated"
         bridge = DiscordBridge(
-            services=Services(), voice_token=auth_value, account_key=ACCT, client=client,
+            services=Services(), account_key=ACCT, client=client,
             correlation_key=b"generated", projection=lambda: PROJ)
         try:
             await bridge.start(auth_value)
@@ -213,7 +213,7 @@ class TestTransitionIdentity:
         publisher = JournalPublisher(journal=journal, producer=producer)
         sink = JournalCaptureSink(journal=journal, publisher=publisher)
         bridge = DiscordBridge(
-            services=Services(), voice_token="", account_key=ACCT, client=client,
+            services=Services(), account_key=ACCT, client=client,
             correlation_key=b"\x22" * 32, key_version=1,
             projection=lambda: PROJ, capture=sink, publisher=publisher, journal=journal)
 
@@ -874,7 +874,6 @@ class TestBootstrap:
             env_over={
                 "NORA_BRIDGE_CORRELATION_KEY": "aa" * 32,
                 "NORA_BRIDGE_ACCOUNT_KEY": "it-acct",
-                "NORA_BRIDGE_API_TOKEN": "it-bearer",
                 "DISCORD_BOT_TOKEN": "it-bot",
                 "DATABASE_URL": "postgresql+asyncpg://unused:5432/x",
                 "NORA_REDIS_URL": "redis://unused:6379/0",
