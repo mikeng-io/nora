@@ -270,7 +270,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Eleven changes independent of Ory are allowed only forward, from a base that predates them.
+    # Twelve changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -332,6 +332,11 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
             if name in ("signal-bridge", "discord-bridge"):
                 assert after["healthcheck"]["test"][-1].endswith("/ready")
                 before["healthcheck"]["test"] = after["healthcheck"]["test"]
+    # Nora starts after the bridges that are replaced with her; one that stays ill never holds her.
+    for name in ("discord-bridge", "whatsapp-bridge", "instagram-bridge"):
+        if name not in old_nora["depends_on"]:
+            assert new_nora["depends_on"].pop(name) == {
+                "condition": "service_healthy", "required": False}
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "
