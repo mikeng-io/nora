@@ -773,6 +773,8 @@ enabled = false
 dir = "nora/doctrine"
 reload = "mtime"                      # mtime | startup
 strict = true
+# The language of her replies. Her notes are in the one a group mostly writes, and in this one only
+# while a group has written too little.
 language_hint = "yue-Hant-HK"         # BCP 47 (RFC 5646): Cantonese, Traditional Han, Hong Kong
 canary = "CHANGE-ME-PER-DEPLOYMENT"   # fixed string; R-6 leak sentinel
 # The public name is authored in doctrine/core/identity.md; rename on restart.

@@ -348,6 +348,10 @@ def test_records_never_leave_as_data_and_location_follows_the_tools():
     assert "even to the subject" in body
     assert "Only location tools may authorise" in body
     assert "If they refuse, never disclose it another way" in body
+    assert (
+        "One exception: alone with one person in the web app, when they ask, "
+        "you may tell them where they themselves live and work"
+    ) in body
     for audience in ("tag", "proactive", "heartbeat", "summons"):
         text = " ".join(_shipped().get(applies_to=audience).text.split())
         assert "Nothing you hold about people leaves you as data." in text, audience

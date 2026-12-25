@@ -10,6 +10,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from tests.architecture.source_scan import trees
+
 ROOT = Path(__file__).resolve().parents[2]
 
 #: The chain every speaker label ends in. `"unknown"` rather than
@@ -29,12 +31,7 @@ def _speaker_chains() -> dict[tuple[str, str], str]:
     backstop.
     """
     found: dict[tuple[str, str], str] = {}
-    for path in sorted((ROOT / "nora").rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:                                # pragma: no cover
-            continue
+    for rel, tree in trees("person_name"):
         found.update(_chains_in(tree, rel))
     return found
 
@@ -146,13 +143,8 @@ def test_no_renderer_names_a_speaker_outside_the_discovered_set():
     # or not a correct chain exists nearby. So that is what this looks for, and
     # the only exits are the declared blind spots.
     offenders = {}
-    for path in sorted((ROOT / "nora").rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
+    for rel, tree in trees("sender_name"):
         if rel in _NAMES_A_SPEAKER_ANOTHER_WAY:
-            continue
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:                                # pragma: no cover
             continue
         for fn in (n for n in ast.walk(tree)
                    if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)):
@@ -183,13 +175,8 @@ def test_every_declared_blind_spot_still_exists():
 def _helper_call_sites() -> set[tuple[str, str]]:
     """Find the shared helpers for speaker names and opaque sender references."""
     found: set[tuple[str, str]] = set()
-    for path in sorted((ROOT / "nora").rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
+    for rel, tree in trees("speaker_name", "sender_handle"):
         if rel == "nora/domain/blocks.py":                 # the helper itself
-            continue
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:                                # pragma: no cover
             continue
         for fn in ast.walk(tree):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):

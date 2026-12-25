@@ -234,9 +234,9 @@ def selection_lines(chosen: dict) -> list[str]:
     if chosen["selection"] == affected_tests.ALL:
         lines.append(f"Selection: ALL ({chosen['cause']})")
     lines.append(f"Test files selected: {selected} of {chosen['suite_files']}")
-    if chosen["night"]:
+    if night := chosen.get("night"):  # A plan written before this rule has none.
         lines.append(f"Tests of tools this change leaves alone, run in the night: "
-                     f"{len(chosen['night'])} files")
+                     f"{len(night)} files")
     if chosen["suite_seconds"]:
         share = 100 * chosen["selected_seconds"] / chosen["suite_seconds"]
         lines.append(f"Recorded seconds selected: {chosen['selected_seconds']:.0f} of "

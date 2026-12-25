@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.architecture.source_scan import trees
+
 ROOT = Path(__file__).resolve().parents[2]
 
 _OPEN = re.compile(r"<([a-z_][a-z0-9_]*)[\s>]")
@@ -307,16 +309,13 @@ def test_a_module_that_writes_a_tag_by_hand_is_caught():
 def _converted_modules() -> tuple[str, ...]:
     """Discover the modules that use the canonical block constructor."""
     found = []
-    for path in sorted((ROOT / "nora").rglob("*.py")):
-        tree = ast.parse(path.read_text())
-        if any(
+    for rel, tree in trees("ContextBlock"):
+        if rel not in _OWN_INJECTOR and any(
             isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
             and n.func.id == "ContextBlock"
             for n in ast.walk(tree)
         ):
-            rel = path.relative_to(ROOT).as_posix()
-            if rel not in _OWN_INJECTOR:
-                found.append(rel)
+            found.append(rel)
     return tuple(found)
 
 
@@ -350,17 +349,12 @@ def test_the_converted_list_is_not_quietly_shrinking():
     dropping a module's line here would silently stop guarding it."""
     builds = set(CONVERTED) | set(_OWN_INJECTOR)
     uses_injector = set()
-    for path in sorted((ROOT / "nora").rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
+    for rel, tree in trees("ContextBlock"):
         # AST, not a substring. `"ContextBlock(" in source` also matches PROSE
         # (a docstring quoting a `ContextBlock(...)` call-site count), and the
         # substring check would read that as a module building blocks. Same
         # defect as a gate satisfied by its own documentation, arriving from the
         # false-POSITIVE side.
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:                                # pragma: no cover
-            continue
         if any(
             isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
             and n.func.id == "ContextBlock"

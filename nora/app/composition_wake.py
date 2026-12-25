@@ -36,6 +36,7 @@ from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.infra.sql.work_nudges import nudges_of
+from nora.infra.sql.written_language import SqlWrittenLanguage
 from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
 from nora.obs.metrics import Metrics
@@ -66,9 +67,10 @@ def build_wake(
         )
 
     zone = ZoneInfo(cfg.cognition.timezone)
+    written = SqlWrittenLanguage(engine, cfg.doctrine.language_hint)
     floor = WakeRoomFloor(
         policy, access, room_for, SqlTranscriptHistory(engine), audit, presence, documents, screen,
-        display_name=cfg.doctrine.display_name, language=cfg.doctrine.language_hint,
+        display_name=cfg.doctrine.display_name, language=written,
         record_chars=cfg.cognition.record_chars,
         prompt_window=cfg.store.effective_prompt_window, media_join=media_join,
         positions=positions,
@@ -78,7 +80,6 @@ def build_wake(
     surface = memory.wire.WakeToolSurface(
         admission, graph, room_for, metrics, content_checks=content_checks,
         offered=memory.wire.WAKE_TOOLS, allowed_operations=memory.wire.WAKE_OPERATIONS, clock=clock,
-        language=cfg.doctrine.language_hint,
     )
     _, _, model = cfg.endpoint("dreamer", cfg.dreamer_model())
     runner = build_wake_runner(
@@ -96,7 +97,7 @@ def build_wake(
         review_surface = memory.wire.WakeToolSurface(
             admission, graph, room_for, metrics, content_checks=content_checks,
             offered=memory.wire.REVIEW_TOOLS, allowed_operations=("create_claim",),
-            allowed_parts=memory.wire.REVIEW_PARTS, clock=clock, language="",
+            allowed_parts=memory.wire.REVIEW_PARTS, clock=clock,
         )
         review_pass = ReviewPass(
             targets=memory.wire.SqlReviewTargets(engine), rooms=floor, assembler=assembler,
@@ -110,7 +111,8 @@ def build_wake(
     # A replay's clock is not the wall's, and its rows are to come from its passes alone.
     upkeep = None if reviser is None or replaying else ClaimReviser(
         memory.wire.SqlClaimsToRevise(engine), reviser, screen, metrics,
-        language=cfg.doctrine.language_hint, pause_seconds=cfg.cognition.reviser.pause_seconds)
+        language=lambda unit, room: written(unit, room, now=clock()),
+        pause_seconds=cfg.cognition.reviser.pause_seconds)
     return WakePoller(
         claims, runner, metrics, clock, config=cfg.cognition, review=review_pass, reviser=upkeep,
         holds=SqlRoomHolds(engine, work=True), nudges=nudges_of(engine),
