@@ -75,9 +75,6 @@ class _World:
             (_UNIT, "graph-bob"): ResolvedSocialItem("instagram", "post:BOB2", "bob"),
             (_UNIT, "graph-dana"): ResolvedSocialItem("instagram", "post:DANA3", "dana"),
             ("unit-2", "graph-far"): ResolvedSocialItem("instagram", "post:FAR4", "alice"),
-            **{(_UNIT, f"graph-{who}-story"): ResolvedSocialItem(
-                "instagram", f"story:64_{igid}", who, expires_at=_NOW + timedelta(hours=1))
-               for who, igid in (("alice", "1001"), ("dana", "4004"))},
         })
         self.passes = 0
         self.executor = SocialActionExecutor(**{
@@ -444,8 +441,7 @@ def test_a_reflection_or_worker_holds_neither_tool(surface: dict[str, str]) -> N
 # ---- Proactive likes ----
 
 
-_SHOWN = frozenset({"graph-alice", "graph-bob", "graph-dana", "graph-far", "graph-alice-story",
-                    "graph-dana-story"})
+_SHOWN = frozenset({"graph-alice", "graph-bob", "graph-dana", "graph-far"})
 
 
 def test_the_proactive_grant_offers_engage_only_when_configured() -> None:
@@ -478,30 +474,6 @@ async def test_a_proactive_like_takes_only_a_members_recorded_item() -> None:
 
     assert (await engage(item_handle="graph-alice"))["status"] == "ok"
     assert [call[1] for call in world.adapter.calls] == ["post:ALICE1"]
-
-
-@pytest.mark.parametrize("proactive", [True, False], ids=["by herself", "asked"])
-async def test_a_story_is_liked_until_it_ends_and_its_account_id_is_not_shown(
-    proactive: bool,
-) -> None:
-    world = _World(proactive_like_enabled=True)
-
-    async def engage(action: str = "like", handle: str = "graph-alice-story") -> Any:
-        turn = world.turn("" if proactive else "like her story", proactive=proactive)
-        return await turn("social_engage", action=action, item_handle=handle, shown=_SHOWN)
-
-    assert (await engage("save"))["reason"] in ("unsupported", "proactive_not_permitted")
-    assert (await engage(handle="graph-dana-story"))["status"] == "refused"
-    world.now += timedelta(minutes=59)
-    assert (await engage())["status"] == "ok"
-    assert [call[1] for call in world.adapter.calls] == ["story:64_1001"]
-    [[outcome]] = world.acts.outcomes.values()
-    assert outcome.result == {"network": "instagram", "verb": "like", "target": "story:BA"}
-
-    world.now += timedelta(minutes=1)
-    ended = await engage("like" if proactive else "unlike")
-    assert (ended["status"], ended["reason"]) == ("refused", "story_ended")
-    assert len(world.adapter.calls) == 1
 
 
 class _SlowAdapter(FakeSocialActionAdapter):

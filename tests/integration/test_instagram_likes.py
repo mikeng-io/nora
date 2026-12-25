@@ -36,6 +36,9 @@ _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge
 _ROOM, _UNIT = "17000000000000001", "unit-1"
 _LINK, _OTHER = "https://www.instagram.com/p/ABC123/", "https://www.instagram.com/p/OTHER1/"
 _STORY = "story:64_10000"
+#: Target, author and hours left; `dana` is listed in no room of the unit.
+_STORIES = {"story": (_STORY, "alice", 1), "ended": ("story:65_10000", "alice", -1),
+            "foreign": ("story:66_10002", "dana", 1)}
 _PEOPLE = {name: PersonRef(name, name.title()) for name in ("alice", "casey", "dana")}
 
 
@@ -106,8 +109,9 @@ class _Nora:
                 "instagram", frozenset({_ROOM}), frozenset({"alice", "casey"}), unit=_UNIT),)),
             cfg, self.people, act_envelope=self.envelope, metrics=Metrics(),
             recorded_items=FakeRecordedSocialItems({
-                (_UNIT, "graph-story"): ResolvedSocialItem(
-                    "instagram", _STORY, "alice", expires_at=datetime.now(UTC) + timedelta(days=1)),
+                **{(_UNIT, f"graph-{name}"): ResolvedSocialItem(
+                    "instagram", story, who, expires_at=datetime.now(UTC) + timedelta(hours=left))
+                   for name, (story, who, left) in _STORIES.items()},
                 **{(_UNIT, f"graph-{who}"): ResolvedSocialItem(
                     "instagram", f"post:{who.upper()}", who) for who in _PEOPLE}}),
         ).social_actions
@@ -131,7 +135,7 @@ class _Nora:
             "identity", "policy"))
 
         async def engage(action: str = "like", **target: str) -> dict[str, Any]:
-            shown = frozenset(f"graph-{what}" for what in (*_PEOPLE, "story"))
+            shown = frozenset(f"graph-{what}" for what in (*_PEOPLE, *_STORIES))
             with act_pass(authority, self.envelope, shown=shown):
                 return await tools["social_engage"](action=action, **target)
 
@@ -252,8 +256,14 @@ async def test_a_story_is_liked_and_unliked_by_the_handle_of_its_record(
             answer = await nora.turn(_said(f"{verb} that story"))(verb, item_handle="graph-story")
             assert answer["status"] == "ok"
             assert instagram.liked == ({_STORY} if verb == "like" else set())
-        saved = await nora.turn(_said("save that story"))("save", item_handle="graph-story")
-        assert saved["reason"] == "unsupported"
+        # Her graph shows what an act was, so its author's account id stays out of it.
+        assert "10000" not in str(nora.acts.outcomes) and "story:BA" in str(nora.acts.outcomes)
+        for verb, handle, reason in (("save", "story", "unsupported"),
+                                     ("like", "ended", "story_ended"),
+                                     ("like", "foreign", "untrusted_target")):
+            said = _said(f"{verb} that story")
+            answer = await nora.turn(said)(verb, item_handle=f"graph-{handle}")
+            assert answer["reason"] == reason
         instagram.says["act"] = "social_story_gone_404"
         gone = await nora.turn(_said("like that story"))(item_handle="graph-story")
         assert gone["status"] == "nothing_found"
