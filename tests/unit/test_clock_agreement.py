@@ -44,7 +44,7 @@ def test_the_clock_read_states_exactly_the_clock_lines_facts(monkeypatch):
     answer = asyncio.run(_clock_read().call())
 
     assert line == f"{answer}\n"
-    assert answer == "2026-09-23T23:07+08:00 (Asia/Hong_Kong)"
+    assert answer == "Wed 2026-09-23T23:07+08:00 (Asia/Hong_Kong)"
 
 
 def test_the_clock_read_reads_the_injected_clock_not_the_wall(monkeypatch):
@@ -58,6 +58,6 @@ def test_the_clock_read_reads_the_injected_clock_not_the_wall(monkeypatch):
     answer = asyncio.run(_clock_read(clock=lambda: frozen).call())
 
     assert answer == clock.state_time(frozen.astimezone())
-    # The date only: the hour depends on the process zone, which `setenv`
+    # The day only: the hour depends on the process zone, which `setenv`
     # alone does not change.
-    assert answer.startswith("2026-10-11")
+    assert answer.startswith("Sun 2026-10-11")

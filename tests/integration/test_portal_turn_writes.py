@@ -444,13 +444,13 @@ async def test_a_groups_matter_dropped_in_the_web_app_ends_there_for_everybody(w
 
 
 async def test_a_groups_reminder_is_moved_from_the_web_app_and_stays_the_groups(web):
-    def at(hour: int) -> dict[str, Any]:
-        return {"kind": "time", "at": SOON.replace(hour=hour).isoformat(), "zone": "UTC"}
+    def at(hour: int, day: str = "") -> dict[str, Any]:
+        return {"kind": "time", "at": day + SOON.replace(hour=hour).isoformat(), "zone": "UTC"}
 
     key = await _matter(web, GROUP, delivery_mode="choose_moment", trigger=at(10))
 
     _, answers = await web.say("Fixture move it an hour", Acts(_read(key), _commit(
-        "revise", base=key, delivery="choose_moment", trigger=at(11))))
+        "revise", base=key, delivery="choose_moment", trigger=at(11, f"{SOON:%a} "))))
 
     assert answers[-1]["status"] == "ok", answers
     row = (await web.matters())[answers[-1]["operations"][0]["id"]]

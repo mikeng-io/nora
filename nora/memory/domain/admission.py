@@ -67,7 +67,7 @@ WriteRefusal = Literal[
     "unresolved_match", "unrecorded_match", "not_open", "closing_evidence_not_met",
     "untyped_condition", "duplicate_delivery", "already_delivered", "uncertain_prior",
     "not_this_delivery", "passive_commit_only", "citation_outside_pass", "no_later_delivery",
-    "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here",
+    "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here", "no_weekday",
     LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded", "private_words",
     skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal, MatterRefusal,
 ]
@@ -520,6 +520,8 @@ class _Admission:
         if data.form not in get_args(graph.IntentionForm):
             raise _RefusalError("invalid_field", "form")
         forms = graph.DoneWhenForm if data.form == "achieve" else graph.ConditionForm
+        if data.condition is None:
+            raise _RefusalError("invalid_field", "condition")
         if data.condition.form not in get_args(forms) or (
                 data.condition.form == "identity_event" and data.form != "achieve"):
             raise _RefusalError("invalid_field", "condition.form")
@@ -605,10 +607,7 @@ class _Admission:
         for source in sources:
             lineage = lineage.union(row_lineage(source, unit_pass=unit_pass))
         restrictions = inherited_scope(
-            (
-                InputScope(cast(Exposure, r.exposure), r.lineage)
-                for r in inputs
-            ),
+            (InputScope(cast(Exposure, r.exposure), r.lineage) for r in inputs),
             build_lineage=lineage,
             minimum="external",
         )
@@ -624,7 +623,8 @@ class _Admission:
             self.context.unit,
             room,
             dm,
-            tuple(dict.fromkeys(identities)) if isinstance(data, CreateIntention) else identities,
+            tuple(ref for ref in dict.fromkeys(identities) if ref != "nora")
+            if isinstance(data, CreateIntention) else identities,
             exposure,
             lineage,
             form=data.form if isinstance(data, CreateIntention) else None,

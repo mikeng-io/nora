@@ -1532,6 +1532,8 @@ export const en = {
   "manage.sure.manage_members": "{name} will be able to add people to {unit}.",
   "manage.sure.manage_grants": "{name} will decide who may talk, look and write privately, in all of {unit}.",
   "manage.sure.delegate": "{name} will choose who looks after {unit}, and can take it away from you.",
+  "manage.sure.theirs": "Ask {name} which of these they set up themselves. They see the same times under You. Every other one is removed first, and {name} is signed out everywhere. If none is theirs, they first add one of their own.",
+  "manage.theirs.passkey": "Passkey",
   "manage.sure.own": "This is your own, for {unit}. Once it is gone, somebody else has to give it back.",
   "manage.sure.own.last": "This is the last thing you look after in {unit}. Afterwards you can change nothing there, and only somebody else can give it back.",
   "manage.sure.you": "This is about you.",

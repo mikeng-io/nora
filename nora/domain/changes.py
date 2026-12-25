@@ -61,7 +61,7 @@ MusicCollection = Literal["lists", "songs"]
 PlacesCollection = Literal["places"]
 ManagementCollection = Literal[
     "identities", "rooms", "accounts", "links", "proofs", "notified-devices", "client-sign-ins",
-    "resources", "statements", "subjects", "people",
+    "resources", "statements", "subjects", "people", "changes",
 ]
 
 #: The most audience keys one holdings change names: a NOTIFY payload holds fewer.
@@ -108,6 +108,7 @@ MANAGEMENT_TOLD: Mapping[ManagementCollection, Told] = MappingProxyType({
     "statements": Told.MANAGERS,
     "subjects": Told.MANAGERS,
     "people": Told.MANAGERS,
+    "changes": Told.MANAGERS,
 })
 
 
