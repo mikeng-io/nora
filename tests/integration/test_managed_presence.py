@@ -13,6 +13,7 @@ from aiohttp.test_utils import TestServer
 from nora.config import PresenceConfig
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+from nora.domain.presence_circles import CircleObservation
 from nora.infra.life360 import Life360Client, ReadStatus
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK, SqlBindingStore
@@ -137,6 +138,38 @@ async def test_fresh_sql_store_records_the_canonical_survivor_without_rewriting_
     case.body = {"members": [_row(ts=NOW + 1000)]}
     await collector.collect_once(CircleSpec(CIRCLE, {}), now_ms=NOW + 1000)
     assert {r["person_id"] for r in await _fixes(case)} == {PERSON, survivor}
+
+
+async def test_who_shares_a_circle_is_read_together_however_many_do(case):
+    async def ask(members):
+        async def read():
+            return (CircleObservation(CIRCLE, NOW, members),)
+
+        asked = []
+
+        def count(*args):
+            asked.append(args[2])
+
+        accounts = ManagedPresenceAccounts(
+            case.bindings, case.registry, SimpleNamespace(read=read))
+        sa.event.listen(case.engine.sync_engine, "before_cursor_execute", count)
+        found = await accounts.current_memberships()
+        sa.event.remove(case.engine.sync_engine, "before_cursor_execute", count)
+        return [(row.person_id, row.member_id) for row in found], len(asked)
+
+    others = [f"generated-sharer-{n}" for n in range(4)]
+    for person in others:
+        await case.bindings.register(person=ManagedPerson(person, PersonLifecycle.ACTIVE),
+            account=ManagedAccount(str(uuid4()), person, "life360",
+                frozenset({Identifier("life360", "member_id", f"{person}-phone")}),
+                AccountState.BOUND))
+        await case.registry.ensure_identity(external_id=person, traits={})
+    phones = [f"{person}-phone" for person in others]
+    alone, for_one = await ask((MEMBER,))
+    together, for_all = await ask((MEMBER, *phones, "generated-unknown-member"))
+    assert alone == [(PERSON, MEMBER)]
+    assert together == [(PERSON, MEMBER), *zip(others, phones, strict=True)]
+    assert for_all == for_one
 
 
 @pytest.mark.parametrize("body", [{"members": [None]}, {"members": [{"id": ""}]},

@@ -71,13 +71,10 @@ class ManagedPresenceAccounts:
     async def _memberships(
         self, observations: tuple[CircleObservation, ...],
     ) -> tuple[Life360Membership, ...]:
-        rows = []
-        for circle in observations:
-            for member in circle.member_ids:
-                person = await self._owner(member)
-                if person is not None:
-                    rows.append(Life360Membership(person, member, circle.circle_id))
-        return tuple(rows)
+        owners = await self._owners({m for circle in observations for m in circle.member_ids})
+        return tuple(Life360Membership(owners[member], member, circle.circle_id)
+                     for circle in observations for member in circle.member_ids
+                     if member in owners)
 
     async def _observe(self) -> tuple[CircleObservation, ...]:
         if self._observations is None:
