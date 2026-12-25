@@ -19,9 +19,15 @@ from nora.domain.asked_about import (
 T = TypeVar("T")
 
 
-def about_names(owners: Mapping[AboutKind, AboutNames]) -> AboutNames:
+#: How long one owner's names may take: less than the page gives all of them.
+NAMES_SECONDS = 2.0
+
+
+def about_names(
+    owners: Mapping[AboutKind, AboutNames], *, seconds: float = NAMES_SECONDS,
+) -> AboutNames:
     """The names of whatever a page's lines were asked about, each owner asked once. One that fails
-    costs only its own."""
+    or takes too long costs only its own."""
 
     async def _names(
         viewer: str, about: frozenset[AboutReference], room: str | None = None,
@@ -30,7 +36,8 @@ def about_names(owners: Mapping[AboutKind, AboutNames]) -> AboutNames:
         for ref in about:
             asked.setdefault(_owner(owners, ref.kind), set()).add(ref)
         answers = await asyncio.gather(
-            *(owner(viewer, frozenset(refs), room) for owner, refs in asked.items()),
+            *(asyncio.wait_for(owner(viewer, frozenset(refs), room), seconds)
+              for owner, refs in asked.items()),
             return_exceptions=True)
         found: dict[AboutReference, str] = {}
         failed: list[BaseException] = []

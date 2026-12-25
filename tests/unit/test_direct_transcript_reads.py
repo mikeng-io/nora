@@ -473,14 +473,17 @@ async def test_a_page_about_nothing_asks_for_no_name():
     assert read.complete and about == {1: None}
 
 
-async def test_one_kind_that_cannot_be_read_costs_only_its_own_names():
+@pytest.mark.parametrize("hangs", [False, True])
+async def test_one_kind_that_cannot_be_read_costs_only_its_own_names(hangs):
     async def rows(_viewer, about, _room=None):
         return dict.fromkeys(about, "Tea")
 
     async def places(*_):
+        if hangs:
+            await asyncio.Event().wait()
         raise ConnectionError("away")
 
-    names = about_names({"row": rows, "place": places})
+    names = about_names({"row": rows, "place": places}, seconds=0.05)
     read, about = await _abouts(
         names, about_hit(1, "row", "claim:1"), about_hit(2, "place", "place:1"))
 
