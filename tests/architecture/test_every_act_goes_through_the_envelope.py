@@ -227,6 +227,7 @@ ORY_OWN_RECORDS = {
         "HydraClient.consent_request request": 1, "HydraClient.client_sign_ins request": 1,
         "HydraClient._end request": 1,
     },
+    "infra/ory/hydra_walk.py": {"HydraWalk._said request": 1},
     "infra/ory/keto.py": {
         "KetoClient.batch_check request": 1,
         "KetoClient.patch_tuples request": 1, "KetoClient.all_tuples request": 1,
