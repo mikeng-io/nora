@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "@portal/ui/button";
 import type { Place, Somebody } from "../api/managed";
 import { t } from "../i18n";
 import { Avatar, useNames } from "../shell/people";
@@ -30,7 +31,7 @@ export function RoomPeople({ room, unit, places }: { room: Place; unit: Place; p
       </section>}
       {absent.length > 0 && <section className="soft"><h4>{t("manage.notThere")}</h4><Names all={absent.map((p) => p.who)} /></section>}
       {unsure.length > 0 && <section className="soft"><h4>{t("manage.unsure")}</h4><Names all={unsure.map((p) => p.who)} /></section>}
-      {!whole && !error && <button type="button" className="b sm q" disabled={reading} onClick={next}>{t("manage.others")}</button>}
+      {!whole && !error && <Button variant="ghost" size="sm" disabled={reading} onClick={next}>{t("manage.others")}</Button>}
     </div>
   );
 }
@@ -40,7 +41,7 @@ function Names({ all }: { all: Somebody[] }) {
   return (
     <>
       <ul className="names">{(more ? all : all.slice(0, MANY)).map((p) => <li key={p.id}><Avatar person={p} />{names([p])}</li>)}</ul>
-      {!more && all.length > MANY && <button type="button" className="b sm q" onClick={() => setMore(true)}>{t("room.showAll", { n: all.length })}</button>}
+      {!more && all.length > MANY && <Button variant="ghost" size="sm" onClick={() => setMore(true)}>{t("room.showAll", { n: all.length })}</Button>}
     </>
   );
 }
