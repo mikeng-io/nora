@@ -24,6 +24,7 @@ from nora.app.telegram_inside import TelegramInside
 from nora.app.work_door import WorkDoorProcess
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK
 from nora.platform.bridge.contract import OwnAccountItem
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
@@ -198,6 +199,24 @@ async def record(store: SqlBridgeStore, *envelopes: Envelope) -> None:
     """Record messages as `intake` does when a bridge hands them over."""
     for envelope in envelopes:
         assert (await record_intake_event(store, envelope)).is_new
+
+
+async def open_connections(world: World) -> int:
+    """What the server holds open for the world's database, asked again while one is leaving."""
+    observer = create_sql_engine(world.database_url)
+    try:
+        async with observer.connect() as conn:
+            for _ in range(100):
+                found = await conn.scalar(sa.text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                    " AND pid <> pg_backend_pid() AND backend_type = 'client backend'"))
+                if not found:
+                    return 0
+                await conn.rollback()  # the view is one snapshot for each transaction
+                await asyncio.sleep(0.05)  # what the server still closes is polled state
+            return int(found)
+    finally:
+        await observer.dispose()
 
 
 async def states(store: SqlBridgeStore) -> list[tuple[str, str]]:

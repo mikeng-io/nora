@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import functools
+from contextlib import AbstractAsyncContextManager, nullcontext
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from aiohttp import web
+from aiohttp.typedefs import Handler
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import nora.memory as memory
@@ -17,7 +19,7 @@ from nora.app.bridge_reader import record_intake_event
 from nora.app.startup import StartupError
 from nora.engagement.stages.indicate import ACK
 from nora.infra.sql.bridge_store import SqlBridgeStore
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.engine import create_sql_engine, one_piece_of_work
 from nora.obs.health import serve
 from nora.people import ManagedSenders, ory_session
 from nora.platform.bridge.intake import IntakeSettings
@@ -48,6 +50,9 @@ class TelegramInside:
     @property
     def port(self) -> int:
         return int(self._runners[-1].addresses[0][1])
+
+    def one_piece_of_work(self) -> AbstractAsyncContextManager[None]:
+        return nullcontext() if self._engine is None else one_piece_of_work(self._engine)
 
     async def open(self, cfg: Any) -> None:
         settings = cfg.platforms.telegram
@@ -99,9 +104,17 @@ class TelegramInside:
     async def listen(self, store: SqlBridgeStore) -> None:
         if self._bridge is None or self._projection is None:
             return
-        self._runners.append(await serve(TelegramWebhook(
+        routes = TelegramWebhook(
             self._bridge, secret=self._secret, admit=self._projection.tick,
-            record=functools.partial(record_intake_event, store)).routes(), self._port, host=HOST))
+            record=functools.partial(record_intake_event, store)).routes()
+
+        @web.middleware
+        async def whole(request: web.Request, handler: Handler) -> web.StreamResponse:
+            async with one_piece_of_work(store._engine), self.one_piece_of_work():
+                return await handler(request)
+
+        routes.middlewares.append(whole)
+        self._runners.append(await serve(routes, self._port, host=HOST))
 
     async def close(self) -> None:
         for runner in reversed(self._runners):

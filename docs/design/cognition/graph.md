@@ -4,7 +4,7 @@ subject: "basis and scope, the planes, the five kinds, intentions, edges and pre
 owns:
   - basis: "the first axis of every row and edge, how it is proven (authored, observed, computed, inferred or committed), which decides who may write it and how it is checked"
   - scope: "the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, lineage and exposure"
-  - entity: "an anchor row for a person, room, unit, Nora, game, place, topic or kept thing, computed when code resolves it and inferred when its identity is judged"
+  - entity: "an anchor row for a person, room, unit or Nora, or for a thing people deal with, such as a place, project, course, game, topic or kept thing, computed when code resolves it and inferred when its identity is judged"
   - item: "an observed row of something that happened, appended once and never edited"
   - aggregate: "a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited"
   - claim: "an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites"
@@ -95,8 +95,8 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
 ## Scope
 
 - **unit** — the read boundary. A row is read only inside its unit. Each Nora
-  has one **primary** unit, her home circle; other units are **affiliates**,
-  helper or ad hoc circles, each still its own boundary. A person's DM with
+  has one **primary** unit, the people she mainly serves; other units are **affiliates**,
+  each still its own boundary. A person's DM with
   Nora happens in their sealed [direct room](../identity/direct-messages.md) of her
   primary unit.
 - **origin room** — where the row was established, which governs where it may render and where
@@ -139,7 +139,7 @@ row inspectable.
 
 | kind | basis | is | lifecycle |
 |---|---|---|---|
-| **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit, Nora, a game, a place, a topic, a [kept thing](../media/recognition.md#in-the-graph) | admitted, merged, retired |
+| **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit or Nora, or a thing people deal with, such as a place, a project, a client, a course, a game, a topic or a [kept thing](../media/recognition.md#in-the-graph) | admitted, merged, retired |
 | **item** | observed | something that happened: a message, link, reaction, online-status change, presence event (a stay or trip began or ended), fetched page, watch result, tool outcome, Nora's own send | append-only |
 | **aggregate** | computed | a derivation over items: computed episodes (exchanges, deeds, stays, trips, co-locations, outings), rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |

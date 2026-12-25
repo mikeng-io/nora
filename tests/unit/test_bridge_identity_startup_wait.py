@@ -240,12 +240,12 @@ async def test_a_refused_connection_is_waited_out_to_the_same_bound():
 
 
 async def test_a_bridge_that_stays_not_ready_when_answers_take_time():
-    """Requests consume the bound too — the fake clock advances inside
-    each request, not only inside sleep. With 1.2 s answers the last
-    sleep is CAPPED to what remains and the wait stops exactly at the
-    bound; an uncapped wait would be found sleeping at t=59 and asking
-    again at t=61."""
-    state = _state(not_ready=10**9, request_seconds=1.2)
+    """Requests consume the bound too: with answers of over a second the last sleep is CAPPED to
+    what remains and the wait stops exactly at the bound; an uncapped one would ask after it."""
+    # The 41st answer lands half an interval before the bound.
+    interval = reg._BRIDGE_IDENTITY_INTERVAL_SECONDS
+    request = (reg._BRIDGE_IDENTITY_WAIT_SECONDS - 40.5 * interval) / 41
+    state = _state(not_ready=10**9, request_seconds=request)
     clock = _FakeTime()
     state["clock"] = clock
     async with _serve(state) as base_url:
@@ -272,18 +272,16 @@ async def test_a_not_ready_answer_after_the_bound_stops_without_sleeping():
             bridge_credentials=CREDENTIALS, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
-    # Call 9 starts at t=56 and answers at t=61 — already over the bound,
+    # Call 12 starts at t=57.75 and answers at t=62.75 — already over the bound,
     # so the wait must not schedule another sleep on top of it.
-    assert state["calls"] == 9
-    assert clock.sleeps == [reg._BRIDGE_IDENTITY_INTERVAL_SECONDS] * 8
+    assert state["calls"] == 12
+    assert clock.sleeps == [reg._BRIDGE_IDENTITY_INTERVAL_SECONDS] * 11
 
 
 async def test_an_identity_that_resolves_after_the_bound_is_refused():
-    """The bound is total, not per-attempt: each 503 takes 10 s, so the
-    success waiting behind call 6 would land at t=70. No attempt may
-    start at or after the deadline — the wait fails at the bound, exactly
-    like a bridge that never readied."""
-    state = _state(not_ready=5, request_seconds=10.0)
+    """The bound is total, not per-attempt: each 503 takes 11.85 s, so the success waiting behind
+    call 6 would land after t=72, and no attempt may start at or after the deadline."""
+    state = _state(not_ready=5, request_seconds=11.85)
     clock = _FakeTime()
     state["clock"] = clock
     async with _serve(state) as base_url:
@@ -298,10 +296,11 @@ async def test_an_identity_that_resolves_after_the_bound_is_refused():
 
 async def test_a_request_in_flight_at_the_bound_is_not_accepted():
     """A request that started inside the budget but answers after the
-    deadline is refused: call 30 starts at t=58 and its 200 lands at
-    t=68 — too late to be the registry's identity."""
-    state = _state(not_ready=29,
-                   request_seconds=[0.0] * 29 + [10.0])
+    deadline is refused: the last call starts one interval before the bound
+    and its 200 lands about 10 s after it — too late to be the registry's identity."""
+    early = int(reg._BRIDGE_IDENTITY_WAIT_SECONDS // reg._BRIDGE_IDENTITY_INTERVAL_SECONDS) - 1
+    state = _state(not_ready=early,
+                   request_seconds=[0.0] * early + [10.0])
     clock = _FakeTime()
     state["clock"] = clock
     async with _serve(state) as base_url:
@@ -315,7 +314,7 @@ async def test_a_request_in_flight_at_the_bound_is_not_accepted():
     # 10 s because the injected seam cannot cancel it mid-flight; in real
     # time `asyncio.wait_for` ends the attempt at the bound — the next
     # test measures that.
-    assert state["calls"] == 30
+    assert state["calls"] == early + 1
 
 
 async def test_the_bound_is_wall_time(monkeypatch: pytest.MonkeyPatch):
