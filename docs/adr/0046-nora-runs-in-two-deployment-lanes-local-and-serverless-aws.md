@@ -176,10 +176,13 @@ scales on demand.
      the scope ends the machine it names. A time limit of 15 minutes ends what nobody else did.
      Nothing in it is synchronised: a file that must last goes out through Nora into her own bucket.
    - **It has no IAM role, holds no credential of Nora's and reaches no network.** It is attached to
-     a private network of its own, with no gateway, endpoint or name service, and not to the one the
-     two tasks are in. AWS's `SANDBOX` mode is less to set up, but leaves Amazon S3 within
-     reach, where a stranger's program could put what it read into a bucket of its own. Only the
-     function that does her work may open, use and end a machine, and only on this interpreter.
+     a private network of its own, with no gateway, route or endpoint, and not to the one the two
+     tasks are in. One name service of AWS's answers there: it gives every name an empty answer, and
+     passes no question on (measured 2026-12-26: of six names asked inside, none reached the name
+     server of their zone, which logs every question). AWS's `SANDBOX` mode is less to set up, but
+     leaves Amazon S3 within reach, where a stranger's program could put what it read into a bucket
+     of its own. Only the function that does her work may open, use and end a machine, and only on
+     this interpreter.
    - **Lambda MicroVMs remain the later way to a whole computer,** with a browser and a workspace
      that lasts. They would need deny-by-default egress over their public-internet default and
      storage outside their 8-hour life, and would never share an image, an IAM role or a network

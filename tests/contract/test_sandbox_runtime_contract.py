@@ -458,7 +458,7 @@ def seconds(name):
         took.append(time.monotonic() - began)
     return min(took)
 
-# What it would have to ask outside takes the way there and back, or is not answered.
+# What it asked outside would take the way there and back, or not be answered.
 near = seconds("localhost")
 for far in ("gov.br", "co.nz", "cl"):
     if (took := seconds(far)) > near + 0.02:
@@ -469,8 +469,9 @@ print(*(f"has {name}" for name in os.environ if name.startswith("AWS_") and "KEY
 
 @pytest.mark.skipif(not ON_AWS, reason="NORA_TEST_CODE_INTERPRETER is unset")
 async def test_the_machine_on_aws_reaches_nothing_and_has_no_sign_in():
-    """The stand-in cannot show this: it is the network and the role of the real one. Its host gives
-    the time, and answers each name with no address and without asking anybody."""
+    """Only the real network and role can show this. Its host gives the time, and each name an
+    empty, quick answer. That is all this proves of the name service; that it passes no question on
+    was read in the log of a zone's own name server."""
     rented = _on_aws()
     async with rented.one_piece_of_work():
         await rented.write_text(scope=SCOPE, path="reach.py", content=REACHES)
