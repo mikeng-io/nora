@@ -13,7 +13,7 @@ from ..doctrine.loader import Doctrine
 from ..documents.drawn import as_drawn
 from ..domain.actions import ActionOwner, NeverSentError
 from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
-from ..domain.cards import card_lines, card_texts
+from ..domain.cards import card_lines, card_texts, read_card
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -62,6 +62,8 @@ log = logging.getLogger("nora.guards")
 
 #: How far back in the room her own lines are read, only once a draft was found to repeat a row.
 _SAID_LINES = 500
+#: Between two of them, so that the end of one and the start of the next are never one sentence.
+_LINE_BREAK = "\n\0\n"
 
 
 def _answers(text: str, metadata: Mapping[str, Any] | None) -> bool:
@@ -259,17 +261,19 @@ class Deliverer(PollActs):
         except Exception as error:  # noqa: BLE001 - logged by _log_failure
             self._log_failure("own lines unreadable; the draft is judged without them", error)
             return ""
-        return "\n".join(line.body for line in lines if line.is_nora and line.body
-                         and line.delivery_status == DeliveryStatus.SENT)
+        sent = [line for line in lines
+                if line.is_nora and line.delivery_status == DeliveryStatus.SENT]
+        cards = [card_texts(card.spec) for line in sent if (card := read_card(line.raw_json))]
+        bodies = [line.body or "" for line in sent]
+        return _LINE_BREAK.join((*bodies, *cards, *map(as_drawn, cards)))
 
-    def _repeats_internal(self, *forms: str, said: str) -> str | None:
-        """`internal_span` of the first of `forms` that has one, naming the rows in the log."""
-        for form in forms:
-            if kind := internal_span(form, said=said):
-                log.warning("draft repeats what may not be shared (tag=%s, rows=%s)",
-                            self._tag_id, ", ".join(rows_behind(form, said=said)))
-                return kind
-        return None
+    def _repeats_internal(self, form: str, *, said: str, drawn: str | None = None) -> str | None:
+        """`internal_span`, naming in the log the rows whose words it finds."""
+        kind = internal_span(form, drawn=drawn, said=said)
+        if kind:
+            log.warning("draft repeats what may not be shared (tag=%s, rows=%s)", self._tag_id,
+                        ", ".join(rows_behind(form, drawn=drawn, said=said)))
+        return kind
 
     async def _admit(self, texts: tuple[str, ...]) -> bool:
         """The cap, content guards and hold a reply passes, for each text and all of them joined."""
@@ -306,7 +310,7 @@ class Deliverer(PollActs):
         def fault(written: str, drawn: str) -> str:
             if self._leak.check(written) or self._leak.check(drawn):
                 return "doctrine_leak"
-            return internal_span(written, drawn=drawn, said=heard) or next(
+            return self._repeats_internal(written, drawn=drawn, said=heard) or next(
                 (k for f in (written, drawn)
                  if (k := scan_identifiers(f, content_checks=self._content_checks))), "")
 
@@ -478,9 +482,10 @@ class Deliverer(PollActs):
             return False
 
         # Markdown can uncover a span or destroy an identifier boundary.
+        said = await self._said_here(styled.text, drafted)
         kind = (
-            self._repeats_internal(
-                styled.text, drafted, said=await self._said_here(styled.text, drafted))
+            self._repeats_internal(styled.text, said=said)
+            or self._repeats_internal(drafted, said=said)
             or scan_reply(styled.text, content_checks=self._content_checks)
             or scan_reply(drafted, content_checks=self._content_checks)
         )

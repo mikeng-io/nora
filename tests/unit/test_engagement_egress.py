@@ -15,6 +15,7 @@ from nora.agent.guards import Deliverer
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
 from nora.doctrine.loader import Doctrine
+from nora.domain.cards import Card, card_record
 from nora.domain.models import ConversationTarget, DeliveryStatus, NormalizedMessage
 from nora.memory import ActAuthority, ActEnvelope, ActRefused, PassContext, act_event, declare_act
 from nora.memory.app.acts import ActStore
@@ -24,6 +25,7 @@ from nora.persons import Persons
 from nora.testing import FakeRecordStore
 from tests.fakes import SinkSender
 from tests.test_relay import _policy, _relay, _send
+from tests.unit.test_card_checker import block, card
 from tests.unit.test_document_tools import _doc, _service, _tools
 from tests.unit.test_graph_row_render import ITEM, RENDER, render_graph_row
 
@@ -202,6 +204,57 @@ async def test_only_a_line_the_room_can_read_counts_as_said(said, caplog):
         assert not await delivery.deliver(ANSWER)
     assert sink.sent == []
     assert f"rows={ITEM.graph_id}" in caplog.text and "lighthouse" not in caplog.text
+
+
+async def test_her_own_lines_are_read_only_once_a_draft_repeats_a_row():
+    delivery, _, _ = _delivery()
+    delivery._store.recent = AsyncMock(return_value=[])
+    with act_event("pass-2", _authority("called")):
+        _own_record()
+        assert await delivery.deliver(PUBLIC)
+        delivery._store.recent.assert_not_awaited()
+        assert not await delivery.deliver(ANSWER)
+        delivery._store.recent.assert_awaited_once()
+
+
+async def test_the_end_of_one_line_and_the_start_of_the_next_were_never_said():
+    delivery, sink, _ = _delivery()
+    with act_event("pass-1", _authority("called")):
+        for half in (PRIVATE[:PRIVATE.index("the blue")], PRIVATE[PRIVATE.index("the blue"):]):
+            assert await delivery.deliver(half.strip())
+    again = Deliverer(
+        store=delivery._store, adapter=sink, target=TARGET,
+        doctrine=Doctrine((), "", "", "", "", 0), canary="", tag_id="pass-2",
+        nora_sender_id="nora", message_cap=2, audience="tag", metrics=Metrics(),
+        content_checks=False)
+    with act_event("pass-2", _authority("called")):
+        _show()
+        assert not await again.deliver(PRIVATE)
+    assert len(sink.sent) == 2
+
+
+async def test_a_reply_of_several_texts_may_repeat_what_was_said():
+    delivery, _, _ = _delivery()
+    with act_event("pass-1", _authority("called")):
+        assert await delivery.deliver(ANSWER)
+    with act_event("pass-2", _authority("called")):
+        _own_record(), _show()
+        assert await delivery._admit((ANSWER, "Yes", "No"))
+        assert not await delivery._admit((PRIVATE, "Yes", "No"))
+
+
+async def test_a_card_may_repeat_a_card_the_room_has_read(caplog):
+    delivery, _, _ = _delivery()
+    shown = card(block("Note", title=ANSWER))
+    with act_event("pass-1", _authority("called")):
+        assert await delivery.deliver("Here it is.", record_metadata=card_record(Card(shown)))
+    with act_event("pass-2", _authority("called")):
+        _own_record(), _show()
+        assert await delivery.card_fault("Here it is.", shown) == ""
+        assert await delivery.card_fault(ANSWER, card(block("Note", title="fine"))) == ""
+        assert not caplog.records
+        assert await delivery.card_fault("Hm", card(block("Note", title=PRIVATE)))
+    assert f"rows={ITEM.graph_id}" in caplog.text
 
 
 async def test_words_beside_what_was_said_are_still_held_back():

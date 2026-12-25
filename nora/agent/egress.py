@@ -238,10 +238,10 @@ def internal_span(text: str, *, drawn: str | None = None, said: str = "") -> str
     return _exposed(text, internal_corpus(), drawn=drawn, own=said)
 
 
-def rows_behind(text: str, *, said: str = "") -> tuple[str, ...]:
+def rows_behind(text: str, *, drawn: str | None = None, said: str = "") -> tuple[str, ...]:
     """The ids of the rows whose words `internal_span` finds in `text`."""
     return tuple(dict.fromkeys(row for words, row in internal_rows().items()
-                               if _exposed(text, frozenset((words,)), own=said)))
+                               if _exposed(text, frozenset((words,)), drawn=drawn, own=said)))
 
 
 def kept_from(text: str, *, location: bool, asked: str) -> str | None:
