@@ -26,9 +26,8 @@ Ory Hydra, the [issuer](../api/callers.md#client-sign-in), holds the client sign
 
 ## Only people Nora already knows
 
-Nobody registers. An identity exists because it was admitted, and sign-in proves
-that a visitor is one. A provider account that no identity holds is refused, with
-the same answer whoever it belongs to.
+Nobody registers. An identity exists because it was admitted, and sign-in proves that a visitor is one. A
+provider account that no identity holds is refused, with the same answer whoever it belongs to.
 
 | way in | proves control of |
 |---|---|
@@ -51,30 +50,29 @@ The browser goes to the platform's page and comes back to the portal. At Discord
 asks which account it was; at [Telegram](#telegram) the door is. The browser never talks to Kratos: the door
 hands it what the browser brought back.
 
-- **It comes back to the portal's own origin only.** Where Kratos would have it sent anywhere
-  else, the way in is unavailable.
-- **An answer counts once, in the browser that asked.** That browser keeps the one ceremony the
-  answer fits, signed by the door, so another person's answer slipped into it opens nothing. The
-  proof key ties the platform's code to that ceremony, so a code taken from somebody else opens
-  nothing either; where a platform is asked without one, the way in is unavailable.
+- **It comes back to the portal's own origin only.** Where Kratos would have it sent anywhere else, the way
+  in is unavailable.
+- **An answer counts once, in the browser that asked.** That browser keeps the one ceremony the answer fits,
+  signed by the door, so another person's answer slipped into it opens nothing. The proof key ties the
+  platform's code to that ceremony, so a code taken from somebody else opens nothing either; where a
+  platform is asked without one, the way in is unavailable.
 - **At Discord Kratos matches the account; Nora decides.** She keeps the session only if her binding store
   still gives every account it could have been to that person, unchanged since the sign-in.
-- **There Kratos names the platform, not the account.** For a person with several accounts,
-  Nora cannot tell which one it was, so she records none and the session proves no exact one.
+- **There Kratos names the platform, not the account.** For a person with several accounts, Nora cannot tell
+  which one it was, so she records none and the session proves no exact one.
 - **The way back leaves nothing.** What fits the answer stays in the one tab that went, and is taken out
   once, by the next page that the tab loads. The app reads the answer out of the address before it draws or
-  asks for anything, and lets no address go with a request until then. It keeps the answer nowhere, and
-  the app's worker never touches that page. Whoever did not go on, came
-  back to a tab that began nothing, or loads the page again is told so and finds the ways in again.
-- An unknown account, somebody suspended and an old, used or foreign answer are refused in the
-  same words. A platform or a Kratos that does not answer is unavailable.
-- **It is a first way in, as a sign-in code is.** Signing in with it again is
-  [fresh proof](#fresh-proof) for a person without a second factor or a passkey, and never for
-  one who has either.
+  asks for anything, and lets no address go with a request until then. It keeps the answer nowhere, and the
+  app's worker never touches that page. Whoever did not go on, came back to a tab that began nothing, or
+  loads the page again is told so and finds the ways in again.
+- An unknown account, somebody suspended and an old, used or foreign answer are refused in the same words. A
+  platform or a Kratos that does not answer is unavailable.
+- **It is a first way in, as a sign-in code is.** Signing in with it again is [fresh proof](#fresh-proof)
+  for a person without a second factor or a passkey, and never for one who has either.
 - A sign-in that is refused or cut off leaves no session anybody holds.
 
-A platform can be a way in only if its sign-in names an account by its
-[permanent identifier](../identity/identity.md#identifiers).
+A platform can be a way in only if its sign-in names an account by its [permanent
+identifier](../identity/identity.md#identifiers).
 
 ### Telegram
 
@@ -92,62 +90,61 @@ finds the person in her binding store, and has Kratos open the session, as after
 
 ## A sign-in code
 
-The door records that a code was asked for. The Nora that holds the account makes the code
-and sends it, so the code exists nowhere but in that send; a request nobody sends in time
-lapses. Nora checks the code, and only then has Kratos open a session for that person.
+The door records that a code was asked for. The Nora that holds the account makes the code and sends it, so
+the code exists nowhere but in that send; a request nobody sends in time lapses. Nora checks the code, and
+only then has Kratos open a session for that person.
 
-- A request answers the same, at the same pace, whether or not the account is known, so
-  the roster cannot be probed. The answer never waits for the sending.
-- **A platform is a way in only while it works.** The door offers a code on the platforms whose
-  newest [recorded reading](status.md#what-a-part-can-be) is good and not too old, which it reads
-  from the record both processes share, and it takes a request for no other. A platform that is
-  down, slow or not to be checked is none, and neither is any of them when the record cannot be
-  read. That is decided before the account is looked at, so it says nothing of whether it is known.
-- A code is short-lived, used once, limited in attempts and sent only to an account
-  already bound, at its [permanent identifier](../identity/identity.md#identifiers). Sending one is a deterministic notification, and it never appears in a
-  transcript a pass reads.
-- The account is checked again when the code comes back. A binding or a person that changed
-  meanwhile opens nothing.
-- Every wrong, old, used or invented code is refused in the same words. A check that could
-  not be made is unavailable.
+- A request answers the same, at the same pace, whether or not the account is known, so the roster cannot be
+  probed. The answer never waits for the sending.
+- **A platform is a way in only while it works.** The door offers a code on the platforms whose newest
+  [recorded reading](status.md#what-a-part-can-be) is good and not too old, which it reads from the record
+  both processes share, and it takes a request for no other. A platform that is down, slow or not to be
+  checked is none, and neither is any of them when the record cannot be read. That is decided before the
+  account is looked at, so it says nothing of whether it is known.
+- A code is short-lived, used once, limited in attempts and sent only to an account already bound, at its
+  [permanent identifier](../identity/identity.md#identifiers). Sending one is a deterministic notification,
+  and it never appears in a transcript a pass reads.
+- The account is checked again when the code comes back. A binding or a person that changed meanwhile opens
+  nothing.
+- Every wrong, old, used or invented code is refused in the same words. A check that could not be made is
+  unavailable.
 
-Nora does this and not Kratos because Kratos tells an account it knows from one it does not,
-and writes only to a phone number, which not every chat account has.
+Nora does this and not Kratos because Kratos tells an account it knows from one it does not, and writes only
+to a phone number, which not every chat account has.
 
 ## Passkeys and the second factor
 
-Kratos holds a person's **strong proofs** and checks what their device answers. The browser
-never talks to Kratos: Nora hands it the ceremony and hands Kratos the answer.
+Kratos holds a person's **strong proofs** and checks what their device answers. The browser never talks to
+Kratos: Nora hands it the ceremony and hands Kratos the answer.
 
-- **A passkey signs in alone; a second factor never does.** The second factor is the code an
-  authenticator app shows, and serves as [fresh proof](#fresh-proof) only.
-- **A ceremony to sign in names nobody.** It is the same for everybody, and an unknown
-  passkey, a wrong answer, one already used, one given at another site and one of somebody
-  suspended are refused in the same words.
-- **The device checks its owner**, by a face, a finger or a PIN. A passkey that answers to a
-  touch alone is refused, because that proves only that somebody is there.
-- **An answer counts at the portal's own origin only**, and once. Kratos checks both, against
-  the one origin it is configured with.
-- **Only the person it was opened for can finish a ceremony that adds a proof.** Kratos
-  changes a credential only within a session of its holder. The door never passes the
-  browser's session on, so Nora opens one for that change and ends it with it.
-- **Proving again renews the session in use** and opens no other. Kratos, or Nora for a code,
-  checks what was shown, and Nora records the time beside that one session: another browser of
-  the same person has proved nothing.
-- **A proof belongs to the account whose session added it**, and what a passkey let in belongs
-  to that passkey's account. When the account ends, the proofs added through it go with the
-  sessions it opened, so that whoever held the phone keeps no way in. Of somebody who holds a
-  management action the [last one stays](#fresh-proof), and the answer names it, so that they
-  add another and remove it.
+- **A passkey signs in alone; a second factor never does.** The second factor is the code an authenticator
+  app shows, and serves as [fresh proof](#fresh-proof) only.
+- **A ceremony to sign in names nobody.** It is the same for everybody, and an unknown passkey, a wrong
+  answer, one already used, one given at another site and one of somebody suspended are refused in the same
+  words.
+- **The device checks its owner**, by a face, a finger or a PIN. A passkey that answers to a touch alone is
+  refused, because that proves only that somebody is there.
+- **An answer counts at the portal's own origin only**, and once. Kratos checks both, against the one origin
+  it is configured with.
+- **Only the person it was opened for can finish a ceremony that adds a proof.** Kratos changes a credential
+  only within a session of its holder. The door never passes the browser's session on, so Nora opens one for
+  that change and ends it with it.
+- **Proving again renews the session in use** and opens no other. Kratos, or Nora for a code, checks what
+  was shown, and Nora records the time beside that one session: another browser of the same person has
+  proved nothing.
+- **A proof belongs to the account whose session added it**, and what a passkey let in belongs to that
+  passkey's account. When the account ends, the proofs added through it go with the sessions it opened, so
+  that whoever held the phone keeps no way in. Of somebody who holds a management action the [last one
+  stays](#fresh-proof), and the answer names it, so that they add another and remove it.
 - **Removing a proof ends the person's other sessions**, because it may have opened them.
-- **A proof of an identity that was linked into another counts for nothing**: it opens
-  nothing, is not shown, and does not stand in the way of a code.
-- **A second factor's codes count once, and tries end.** Six digits can be guessed, so after
-  a few wrong ones none is checked for a while, and the right one is refused like a wrong one.
-  The code that set the app up has counted. One Kratos could not check has not.
-- A person sees their own proofs: what kind, their own word for it, or what holds it where they
-  gave none, when it was added, and whether it can be removed. Nobody else reads them. Kratos
-  keeps the word beside the proof, and it goes when the proof does.
+- **A proof of an identity that was linked into another counts for nothing**: it opens nothing, is not
+  shown, and does not stand in the way of a code.
+- **A second factor's codes count once, and tries end.** Six digits can be guessed, so after a few wrong
+  ones none is checked for a while, and the right one is refused like a wrong one. The code that set the app
+  up has counted. One Kratos could not check has not.
+- A person sees their own proofs: what kind, their own word for it, or what holds it where they gave none,
+  when it was added, and whether it can be removed. Nobody else reads them. Kratos keeps the word beside the
+  proof, and it goes when the proof does.
 
 ## What people can reach of it
 
@@ -236,71 +233,65 @@ the number.
 
 ## The session
 
-- It is checked on every request, with the identity's state. Suspending someone,
-  or ending a session from You, takes effect on the next request.
+- It is checked on every request, with the identity's state. Suspending someone, or ending a session from
+  You, takes effect on the next request.
 - **One browser holds one session.** Signing in ends the one it held until then, whoever that belonged to,
   and the device that was told of Nora's messages goes with it. Other browsers keep theirs. Where the old
-  one cannot be ended, the new sign-in stands and it is tried again for about an hour, while the
-  door stays up.
-- It belongs to the browser and is never readable by the page. Another client of Nora's
-  API, such as the [command line](../api/callers.md#the-command-line), holds a
-  [client sign-in](../api/callers.md#client-sign-in) instead, approved in the browser and
-  ended from You. An [app](../api/callers.md#apps) keeps a session of its own, which Nora neither sees
-  nor ends.
-- A session says who a person is. It grants nothing: what they may see or do is
-  asked of [access](../identity/access.md) each time.
+  one cannot be ended, the new sign-in stands and it is tried again for about an hour, while the door stays
+  up.
+- It belongs to the browser and is never readable by the page. Another client of Nora's API, such as the
+  [command line](../api/callers.md#the-command-line), holds a [client
+  sign-in](../api/callers.md#client-sign-in) instead, approved in the browser and ended from You. An
+  [app](../api/callers.md#apps) keeps a session of its own, which Nora neither sees nor ends.
+- A session says who a person is. It grants nothing: what they may see or do is asked of
+  [access](../identity/access.md) each time.
 
 ## Fresh proof
 
-Some acts must not be possible on a phone left on a table. Every management operation a
-person makes needs fresh proof, except ending their own session or client sign-in,
-turning their own [recognition](../media/recognition.md#boundaries) or
-[social reading](../identity/identity.md#social-consent) off, choosing how they are
-drawn, and removing a [notified device](chat.md#notifications) or storing the new address its own
-browser was given.
-Approving a client sign-in, forgetting, unlinking, and adding or removing a strong proof also
-need it. A management operation asked for in a chat is proved by its own message instead, and
-is limited to [what a chat may change](../identity/administration.md#what-it-may-change).
-Fresh proof is a proof made moments ago. A person who has set up a second factor or a
-passkey proves themselves again with it; for one who has not, a
-[sign-in code](#a-sign-in-code) does. A missing or old proof asks for one and names every step
-that would do for this person at this door; it is never waived because the check could not be made. What was
-asked is not recorded until then, so the same request is sent again after the proof. Whoever wants
-to change somebody's access and has neither a passkey nor a second factor is told so before any
-proof is asked for.
+Some acts must not be possible on a phone left on a table. Every management operation a person makes needs
+fresh proof, except ending their own session or client sign-in, turning their own
+[recognition](../media/recognition.md#boundaries) or [social
+reading](../identity/identity.md#social-consent) off, choosing how they are drawn, and removing a [notified
+device](chat.md#notifications) or storing the new address its own browser was given. Approving a client
+sign-in, forgetting, unlinking, and adding or removing a strong proof also need it. A management operation
+asked for in a chat is proved by its own message instead, and is limited to [what a chat may
+change](../identity/administration.md#what-it-may-change). Fresh proof is a proof made moments ago. A person
+who has set up a second factor or a passkey proves themselves again with it; for one who has not, a [sign-in
+code](#a-sign-in-code) does. A missing or old proof asks for one and names every step that would do for this
+person at this door; it is never waived because the check could not be made. What was asked is not recorded
+until then, so the same request is sent again after the proof. Whoever wants to change somebody's access and
+has neither a passkey nor a second factor is told so before any proof is asked for.
 
-The page asks over what the person was doing, offers each step that was named and no other, and then
-goes on by itself. Proving it again opens no session, so the page stays theirs. What goes on names the
-person it is for: where somebody else is signed in on that browser by then, it is refused and the page is
-nobody's. A browser's own passkey window that is closed changes nothing, and is no fault. Where the step is
-a sign-in, a platform's own does as well, and only that leaves the page: the person comes back to it, and
-nothing goes on until they ask for it again.
+The page asks over what the person was doing, offers each step that was named and no other, and then goes on
+by itself. Proving it again opens no session, so the page stays theirs. What goes on names the person it is
+for: where somebody else is signed in on that browser by then, it is refused and the page is nobody's. A
+browser's own passkey window that is closed changes nothing, and is no fault. Where the step is a sign-in, a
+platform's own does as well, and only that leaves the page: the person comes back to it, and nothing goes on
+until they ask for it again.
 
-**An administrator's proof is never a code sent to a chat account**, because whoever holds
-the phone receives it.
+**An administrator's proof is never a code sent to a chat account**, because whoever holds the phone
+receives it.
 
-- An identity is given a [management action](../identity/access.md#the-access-model) only
-  once it has a passkey or a second factor, and it keeps at least one while it holds any.
-  Whoever gives the first one confirms with the person which of them are theirs; any
-  other is removed before anything is given, because it may have been added from a borrowed
-  phone, and every sign-in of the person ends. They are shown only what each is and when it
-  was added, which the person sees as well. Somebody who manages already is not asked again.
-- Removing the last one is refused while any management action is allowed to them, even one
-  denied elsewhere, and when that cannot be read.
+- An identity is given a [management action](../identity/access.md#the-access-model) only once it has a
+  passkey or a second factor, and it keeps at least one while it holds any. Whoever gives the first one
+  confirms with the person which of them are theirs; any other is removed before anything is given, because
+  it may have been added from a borrowed phone, and every sign-in of the person ends. They are shown only
+  what each is and when it was added, which the person sees as well. Somebody who manages already is not
+  asked again.
+- Removing the last one is refused while any management action is allowed to them, even one denied
+  elsewhere, and when that cannot be read.
 - From then on its fresh proof is one of those, and so is the proof for adding another.
-- The first administrator's is set up with the operator at the host, and so is a
-  replacement when every one is lost. Without one, every act that needs fresh proof is
-  refused, adding a proof too, and the refusal says that it is set up at the host. So it is
-  for whoever manages and has one only from an identity that was linked into theirs. When
-  what somebody may do cannot be read, the act is unavailable.
+- The first administrator's is set up with the operator at the host, and so is a replacement when every one
+  is lost. Without one, every act that needs fresh proof is refused, adding a proof too, and the refusal
+  says that it is set up at the host. So it is for whoever manages and has one only from an identity that
+  was linked into theirs. When what somebody may do cannot be read, the act is unavailable.
 
-Ending one's own session or client sign-in, signing out included, needs none: it only takes
-access away, so a borrowed device gains nothing by it. Turning recognition or social reading
-off is the same: it only takes something from Nora, and turning it on again needs the proof. How
-somebody is drawn takes nothing and gives nothing, and their next choice undoes it.
+Ending one's own session or client sign-in, signing out included, needs none: it only takes access away, so
+a borrowed device gains nothing by it. Turning recognition or social reading off is the same: it only takes
+something from Nora, and turning it on again needs the proof. How somebody is drawn takes nothing and gives
+nothing, and their next choice undoes it.
 
 ## When it is down
 
-An identity service that cannot answer is **unavailable**, not signed out. The
-portal says it cannot check who you are and keeps what you typed. It never falls
-back to an older answer or another list of people.
+An identity service that cannot answer is **unavailable**, not signed out. The portal says it cannot check
+who you are and keeps what you typed. It never falls back to an older answer or another list of people.
