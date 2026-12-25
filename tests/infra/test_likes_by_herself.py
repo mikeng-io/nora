@@ -167,7 +167,7 @@ async def test_a_members_post_leads_to_one_like_and_no_message(world: _World) ->
 
     answer, sent = await world.come_due()
     assert (answer["status"], sent) == ("ok", [])
-    assert "no message" in answer["note"]
+    assert "without a message" in answer["note"]
     assert world.liked() == [(WriteCap.LIKE, "post:BA")]
 
     # The next reflection meets the deed beside the intention, and settles it.

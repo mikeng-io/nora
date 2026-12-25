@@ -590,12 +590,20 @@ async def test_a_rebuilt_pass_tells_its_acts_apart_in_any_order() -> None:
         assert act.identity.trigger_id == act.authority.pass_context.pass_id == "pass-1"
 
 
+@pytest.mark.parametrize("ended", [None, ActionFailureKind.TIMEOUT, ActionFailureKind.UNAVAILABLE],
+                         ids=["done", "uncertain", "failed"])
 @pytest.mark.parametrize("first", ["asked", "her_own"])
-async def test_by_herself_she_likes_no_post_a_second_time(first: str) -> None:
+async def test_by_herself_she_likes_no_post_a_second_time(
+    first: str, ended: ActionFailureKind | None,
+) -> None:
     world = _World(proactive_like_enabled=True)
+    if ended is not None:
+        world.adapter.scripted_outcomes[(WriteCap.LIKE, "post:ALICE1")] = ActionOutcome(
+            ok=False, failure=ended, detail="generated")
     args = {"action": "like", "item_handle": "graph-alice", "shown": _SHOWN}
     turn = world.turn("like this") if first == "asked" else world.turn(proactive=True)
-    assert (await turn("social_engage", **args))["status"] == "ok"
+    earlier = await turn("social_engage", **args)
+    assert (earlier["status"] == "ok") is (ended is None)
     world.now += timedelta(days=2)
     again = await world.turn(proactive=True)("social_engage", **args)
     assert (again["status"], again["reason"]) == ("refused", "proactive_done_before")
@@ -603,6 +611,27 @@ async def test_by_herself_she_likes_no_post_a_second_time(first: str) -> None:
         "social_engage", **{**args, "item_handle": "graph-bob"})
     assert other["status"] == "ok"
     assert [call[1] for call in world.adapter.calls] == ["post:ALICE1", "post:BOB2"]
+
+
+async def test_a_pass_of_her_own_tells_only_a_member_who_asked() -> None:
+    """A like a member asked for earlier runs in such a pass too, and its failure is theirs."""
+    world = _World(proactive_like_enabled=True)
+    turn = world.turn(proactive=True)
+    args = {"action": "like", "shown": _SHOWN}
+    answers = {
+        "done": await turn("social_engage", item_handle="graph-alice", **args),
+        "again": await turn("social_engage", item_handle="graph-alice", **args),
+        "outsider": await turn("social_engage", item_handle="graph-dana", **args),
+        "private": await turn(
+            "social_engage", link="https://www.instagram.com/p/+85291234567/", **args),
+    }
+    assert {name: answer["status"] for name, answer in answers.items()} == {
+        "done": "ok", "again": "refused", "outsider": "refused", "private": "refused"}
+    assert answers["private"]["reason"] == "egress"
+    for answer in answers.values():
+        assert "Unless a member asked you" in answer["note"] and "Say so" not in answer["note"]
+    not_done = {name for name, answer in answers.items() if "not done" in answer["note"]}
+    assert not_done == {"outsider", "private"}
 
 
 async def test_without_a_pass_the_triggering_message_is_the_identity() -> None:
