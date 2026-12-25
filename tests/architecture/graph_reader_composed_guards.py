@@ -42,11 +42,14 @@ SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 _JOURNEY = "evals.journey_graph"
 _WINDOW = "evals.window_stimulus"
-JOURNEY_ROWS = Site(_JOURNEY, "_rows", "3e85d233f6e8209f1a72")
+JOURNEY_ROWS = Site(_JOURNEY, "_rows", "e765741aa7d881625538")
 #: The old memory's tables a reader let go of; what is planned for a day comes from the graph.
 DROPPED_TABLES = {Site(
     "nora.infra.sql.social_stream", "SqlSocialStreamStore.social_activity", "2b9d886aec32cdd1f735",
-): {"events"}}
+): {"events"},
+    # `IS DISTINCT FROM intention.trigger`, a column, was read as a table.
+    Site(_JOURNEY, "JourneyGraph._intention", "3df6f122369d2230a2b9"): {"trigger"},
+    JOURNEY_ROWS: {"trigger"}}
 CHECKPOINT_COMMENT = Site("evals.checkpoint", "save_checkpoint", "0f702bddc444ce6e51db")
 CHECKPOINT_COMMENT_PREDECESSOR = "db157d71c27aa98eef55"
 _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
