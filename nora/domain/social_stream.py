@@ -417,6 +417,8 @@ MAX_PERCEPTION_ATTEMPTS = 3
 _TERMINAL = frozenset({
     "unsupported_format", "too_large", "unsupported_payload", "blob", "no_index", "ffmpeg",
 })
+#: Begins the reason of an attempt that failed for some of an item's media and read another.
+PARTLY_READ = "partly_read:"
 #: Reasons a read ended on before any model was called.
 _NO_CALL = _TERMINAL | {"store", "in_flight", "unreadable", "already_read"}
 
@@ -425,6 +427,11 @@ def is_terminal(reason: str) -> bool:
     """A failed read no later day can change (a describer not configured for
     the type counts: that is the deployment, not a hiccup)."""
     return reason in _TERMINAL or (reason.startswith("no_") and reason.endswith("_describer"))
+
+
+def has_read(outcome: str, reason: str | None) -> bool:
+    """Whether an attempt read an item, or some of its media though it failed for another."""
+    return outcome == "ok" or (reason or "").startswith(PARTLY_READ)
 
 
 def made_no_call(reason: str) -> bool:
