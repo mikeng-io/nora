@@ -100,6 +100,20 @@ async def test_every_act_of_her_own_needs_a_member_with_social_reading_on() -> N
         assert _untouched(world) and writer.asked == []
 
 
+async def test_social_reading_switched_off_while_the_words_were_written_sends_nothing() -> None:
+    subjects = FakeSocialSubjectIndex(_IGIDS, units={_UNIT: frozenset({"alice"})})
+    world, writer = _nora(subjects=subjects)
+
+    async def switched_off_meanwhile(*told: Any) -> PublicWords:
+        subjects.social_off = frozenset({"alice"})
+        return await writer(*told)
+
+    world.executor._public_writer = lambda: switched_off_meanwhile
+    said = await _comment(world)
+    assert (said["status"], said["reason"]) == ("refused", "proactive_member_only")
+    assert len(writer.asked) == 1 and _untouched(world)
+
+
 async def test_each_verb_has_a_daily_number_of_its_own() -> None:
     world, _ = _nora(proactive={WriteCap.LIKE: 1, WriteCap.FOLLOW: 1, WriteCap.COMMENT: 1})
 

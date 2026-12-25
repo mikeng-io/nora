@@ -517,7 +517,8 @@ class SocialActionExecutor:
             words = written
         return self._finish(
             await self._execute_act(
-                self._envelope, adapter=adapter, authority=authority, ctx=ctx, words=words),
+                self._envelope, adapter=adapter, authority=authority, ctx=ctx, words=words,
+                author=target.author_person_id if target else None),
             ctx,
         )
 
@@ -595,6 +596,7 @@ class SocialActionExecutor:
     async def _execute_act(
         self, envelope: ActEnvelope, *, adapter: SocialActionAdapter,
         authority: ActionAuthority, ctx: TurnActionContext, words: str = "",
+        author: str | None = None,
     ) -> SocialActionResult:
         verb = authority.verb
         guarantee = adapter.guarantees.get(verb, "unknown")
@@ -640,7 +642,8 @@ class SocialActionExecutor:
 
         try:
             if authority.occasion == "proactive":
-                invocation = await self._invoke_within_budget(envelope, act, authority, _run)
+                invocation = await self._invoke_within_budget(
+                    envelope, act, authority, _run, author=author, unit=ctx.unit_id)
             else:
                 invocation = await envelope.invoke(act, _run)
             if invocation is None:
@@ -661,7 +664,7 @@ class SocialActionExecutor:
 
     async def _invoke_within_budget(
         self, envelope: ActEnvelope, act: Act, authority: ActionAuthority,
-        run: Callable[[str | None], Any],
+        run: Callable[[str | None], Any], *, author: str | None, unit: str | None,
     ) -> ActInvocation[ActionOutcome] | None:
         """Reserve this act within today's allowance, once per target, under one lock."""
         # The act record is the ledger, so a restart does not refill the day.
@@ -680,6 +683,9 @@ class SocialActionExecutor:
             return await run(key)
 
         try:
+            # Asked again here: writing the words takes minutes, and a member may leave meanwhile.
+            if not (author and unit and await self._in_audience(author, unit)):
+                raise _Withheld("proactive_member_only")
             if withheld := await self._withheld(envelope, authority, act.identity.id):
                 raise _Withheld(withheld)
             return await envelope.invoke(act, reserved)
