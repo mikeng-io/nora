@@ -163,7 +163,8 @@ engine owns that rule. A thread adds these:
 - **An event is shown with its thread**, to the same people. A place in it is told by the
   name it was given; which saved place it is, only to a viewer who may see that place
   now ([map](map.md#who-sees-whom)), and never of a place shown to them as a home. The answer does not say that there was more.
-  A place that Nora [looked up](../location/README.md#place-resolution) has a small map there, which says that she found it.
+  A place that Nora [looked up](../location/README.md#place-resolution) has a small map there, which says that she found it
+  and whose data that is. One that a map would know has a way to it on a map elsewhere, which is told its name only when pressed.
 - Someone else's facts, traits and guesses, which the member authority refuses,
   are read under You by the people they are about.
 - **An ended intention shows its account.** Its close keeps the stricter exposure

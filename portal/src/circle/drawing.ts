@@ -7,7 +7,7 @@ import type { Route } from "../map/routes";
 import { isDark } from "../shell/dark";
 import { hue } from "../shell/people";
 import { session } from "../shell/session";
-import { placesOf } from "../threads/event";
+import type { Event } from "../threads/event";
 import { bunches, bunchesAt } from "./bunch";
 import { arrange, meet, mostOf, sideBySide, type Box, type Card } from "./cards";
 import type { Week } from "./data";
@@ -57,7 +57,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     pins: all("person", (el) => ({ el, id: el.dataset.person!, head: el.querySelector<HTMLElement>(".hd")!, name: el.querySelector<HTMLElement>("b")!, width: 0, height: 0, said: "" })),
     bonds: all("bond", (el) => ({ el, ids: el.dataset.bond!.split(","), name: el.querySelector<HTMLElement>("b")!, width: 0, height: 0, said: "" })),
     places: all("place", (el) => ({ el, name: el.querySelector<HTMLElement>("span")!, place: week().placeOf(el.dataset.place!)!, width: 0, height: 0, said: "" })),
-    flags: all("event", (el) => ({ el, body: el.querySelector<HTMLElement>("span")!, stem: el.querySelector<HTMLElement>("u")!, at: week().placeOf(el.dataset.event!)!.at, width: 0 })),
+    flags: all("event", (el) => ({ el, body: el.querySelector<HTMLElement>("span")!, stem: el.querySelector<HTMLElement>("u")!, at: JSON.parse(el.dataset.at!) as LngLat, width: 0 })),
     drop: root.querySelector<HTMLElement>(".drop"),
   });
   /** What a mark says may change by the minute, and is only measured then. */
@@ -81,6 +81,8 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
   const spotOf = (tr: Track): LngLat | null => (view.get().live ? whereNow(tr, instant())?.at ?? null : whereAt(tr, instant()));
   const whole = (tr: Track, until: number): LngLat[] => tr.legs.filter((l) => l.from <= until).flatMap((l) => (l.kind === "stay" ? (l.at ? [l.at] : []) : l.ways.flatMap((w) => w.line)));
   const spots = (ids: string[]): LngLat[] => ids.map((id) => week().placeOf(id)?.at).filter((p): p is LngLat => !!p);
+
+  const planned = (event: Pick<Event, "places">) => week().spotsOf(event).map((s) => s.at);
 
   const placesKept = () => (view.get().hidden.includes("places") ? [] : week().read.places.map((p) => p.at));
   /**
@@ -115,12 +117,12 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     missing = !all.length;
     if (v.look) city.frame(v.look, { closest: 16.2 });
     else if (v.place && w.placeOf(v.place)) city.frame(spots([v.place]), { closest: 16.4, pitch: 60 });
-    else if (event) city.frame(spots(placesOf(event)).length ? spots(placesOf(event)) : all, { closest: 16, pitch: 58 });
+    else if (event) city.frame(planned(event).length ? planned(event) : all, { closest: 16, pitch: 58 });
     else if (there && (v.live || v.playing)) city.follow(there, v.live ? 15.7 : 15.2);
     else if (route.length) city.frame(route, { closest: 16 });
     else if (v.day > 0) {
-      const planned = spots(w.events.filter((c) => c.day === v.day).flatMap((c) => placesOf(c.event)));
-      city.frame(planned.length ? planned : all, { closest: 16 });
+      const theDay = w.events.filter((c) => c.day === v.day).flatMap((c) => planned(c.event));
+      city.frame(theDay.length ? theDay : all, { closest: 16 });
     } else city.frame(all, { closest: v.live ? OVERVIEW : 16 });
     shownAny ||= all.length > 0;
     if (jump) city.tick(16, true);

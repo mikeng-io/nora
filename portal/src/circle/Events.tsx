@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { MessageCircle } from "lucide-react";
+import { ExternalLink, MessageCircle } from "lucide-react";
 import { OfferChips, useAsked } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
 import { inLanguage, t } from "../i18n";
@@ -85,6 +85,19 @@ export function EventPeople({ event }: { event: Event }) {
   );
 }
 
+/** The way to a place that nobody saved, on a map elsewhere. Nothing is told to it before somebody goes there. */
+export const Elsewhere = ({ search, name }: { search?: string | null; name: string | null }) => search && (
+  <a className="b sm" href={`https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: search })}`} target="_blank" rel="noreferrer noopener" aria-label={t("event.googleMapsOf", { place: name ?? search })}>
+    {t("event.googleMaps")}<ExternalLink className="i" aria-hidden="true" />
+  </a>
+);
+
+/** Says of places that nobody saved that Nora found them, and whose data tells where they are. */
+export function Found({ week, event }: { week: Week; event: Pick<Event, "places"> }) {
+  const found = week.spotsOf(event).filter((s) => !s.saved).length;
+  return found > 0 && <p className="small soft">{t(found > 1 ? "event.foundThem" : "event.found")} {t("event.placeData")}</p>;
+}
+
 /** One event: when, where, who is coming, and the viewer's own answer. */
 export function EventView({ week, coming }: { week: Week; coming: Coming }) {
   const { event } = coming, { invitation } = event, by = useAskedBy()(event), asks = useAsks();
@@ -102,7 +115,7 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
       {event.places.length > 0 && <Block title={t(event.places.length > 1 ? "event.whereOpen" : "event.where")}>
         <ReadNotice error={week.failed.find((f) => f.what === "places")?.error} what={t("read.places")} />
         <ul className="list">
-          {event.places.map(({ id, name }, i) => {
+          {event.places.map(({ id, name, search }, i) => {
             const place = id ? week.placeOf(id) : undefined;
             return (
               <li key={id ?? i}>
@@ -111,11 +124,12 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
                     <PlaceMark place={place} />
                     <div><b>{place.name}</b></div>
                   </button>
-                ) : <div className="li"><div><b>{name ?? t("event.unnamedPlace")}</b></div></div>}
+                ) : <div className="li"><div><b>{name ?? t("event.unnamedPlace")}</b></div><Elsewhere search={search} name={name} /></div>}
               </li>
             );
           })}
         </ul>
+        <Found week={week} event={event} />
       </Block>}
       {event.people.length > 0 && <Block title={t("event.who")}>
         <EventPeople event={event} />

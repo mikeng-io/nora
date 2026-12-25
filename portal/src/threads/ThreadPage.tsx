@@ -7,10 +7,10 @@ import type { Schemas, ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from 
 import { submit } from "../api/submit";
 import { CityPicture } from "../circle/CityPicture";
 import { dated, notOver, useWeek } from "../circle/data";
-import { EventPeople, eventTime, useAskedBy, where } from "../circle/Events";
+import { Elsewhere, EventPeople, eventTime, Found, useAskedBy, where } from "../circle/Events";
 import { OfferChips, optionName, useOffer, type Offer } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
-import { parts, t, tn, type MessageKey } from "../i18n";
+import { listed, parts, t, tn, type MessageKey } from "../i18n";
 import { useNow } from "../now";
 import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
@@ -20,7 +20,7 @@ import { age, clock } from "../time";
 import { beyond, called, threadName } from "./called";
 import { allThreads, inTime, listedThread, stepsOf, threadQuery, titleName, useAsks } from "./data";
 import { Course } from "./Course";
-import { eventOf, type Event } from "./event";
+import { eventOf, type Event, type Spot } from "./event";
 import { Evidence, type Seen } from "./Evidence";
 import { aged, Lit, useFewNames, Where } from "./Facts";
 import { Note } from "./Note";
@@ -113,10 +113,7 @@ export function ThreadPage({ id }: { id: string }) {
             {event && (
               <div className="side">
                 {places.length > 0 ? (
-                  <Link className="scene" to="/circle" search={onMap} viewTransition>
-                    <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} closest={16} margin={32} foot={places.length === 1 ? 32 : 60} />
-                    <span><MapPin className="i" aria-hidden="true" />{places.length === 1 ? places[0]!.name : t("frame.openMap")}</span>
-                  </Link>
+                  <Scene places={places} onMap={onMap} />
                 ) : toCome > 0 && <div className="scene"><Waiting what={t("read.map")} like="map" /></div>}
                 <TakesPlace event={event} asked={asking?.kind === "invitation" ? asking : null} pictured={(places.length || toCome) === 1 && event.places.length === 1} />
               </div>
@@ -137,6 +134,15 @@ function Beside({ thread }: { thread: ThreadDetail }) {
   return others.length > 0 && <section className="blk beside"><h2>{t("thread.alsoIn", { room: roomName(room!) })}</h2><ThreadLinks threads={others} /></section>;
 }
 
+/** Where it is, as a small map that leads to the large one where that shows it too. */
+function Scene({ places, onMap }: { places: Spot[]; onMap: ReturnType<typeof useOnMap> }) {
+  const one = places.length === 1;
+  const drawn = <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.key, at: p.at }))} tilt={one} closest={16} margin={32} foot={one ? 32 : 60} />;
+  const said = one ? places[0]!.name : onMap ? t("frame.openMap") : listed(places.map((p) => p.name));
+  const inside = <>{drawn}<span><MapPin className="i" aria-hidden="true" />{said}</span></>;
+  return onMap ? <Link className="scene" to="/circle" search={onMap} viewTransition>{inside}</Link> : <div className="scene">{inside}</div>;
+}
+
 /** When and where it takes place, who asked for it and who comes. `pictured`: the place stands above it on the map, by its name. */
 function TakesPlace({ event, asked, pictured }: { event: Event; asked: Offer | null; pictured: boolean }) {
   const week = useWeek(), day = dated(event), at = where(week, event), by = useAskedBy()(event);
@@ -144,6 +150,8 @@ function TakesPlace({ event, asked, pictured }: { event: Event; asked: Offer | n
     <section className="blk takes">
       <h2>{day ? eventTime(day) : t("event.where")}</h2>
       {at && !pictured && <p>{at}</p>}
+      {event.places.some((p) => p.search) && <ul className="go-there">{event.places.map(({ name, search }, i) => search && <li key={i}>{event.places.length > 1 && <span>{name}</span>}<Elsewhere search={search} name={name} /></li>)}</ul>}
+      <Found week={week} event={event} />
       {by && <p className="small soft">{by}</p>}
       {asked && (asked.can_pick || asked.mine) && <OfferChips id={asked.id} given={asked} />}
       {/* Without an answer to tell, they stand under the title already. */}
