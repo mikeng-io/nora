@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from nora.domain.api import (
     CallerKind,
@@ -64,6 +64,7 @@ class VoiceConnectionItem(BaseModel):
     id: str = Field(description="The server, by the platform's own word.")
     run: str = Field(description="Which connection it is, or which time without one: a new one "
                                  "with each join and each end. An operation is made for one run.")
+    since: AwareDatetime = Field(description="When this run began.")
     state: Literal["idle", "connecting", "connected"]
     room: RoomRef | None = Field(description="The voice room it is in, by the platform's own word.")
     sounding: SoundingItem | None

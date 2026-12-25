@@ -3,6 +3,7 @@ report, because all of them speak of the one connection a server has."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable, Mapping
 from enum import StrEnum
@@ -21,6 +22,9 @@ from nora.infra.voice.http_controller import (
 
 log = logging.getLogger("nora.infra.voice")
 
+#: A controller that is asked in passing answers at once or is as good as away.
+_FIND_SECONDS = 2.0
+
 
 class Spoken(StrEnum):
     """What became of a spoken reply: only one that was surely not said may be told otherwise."""
@@ -37,6 +41,9 @@ class VoiceControllerHub:
         self._sessions: dict[str, HttpVoiceSession] = {}
         # Each server's events are counted by its own controller, from one.
         self._last_event: dict[str, int] = {}
+        #: Whether the connections there were at the start have been taken up, so that what a
+        #: controller reports can be held against them.
+        self.adopted = not self._clients
 
     @property
     def guild_ids(self) -> frozenset[str]:
@@ -75,16 +82,40 @@ class VoiceControllerHub:
             raise VoiceControllerUnavailable("the controller did not join")
         if connection.room != channel_id:
             raise VoiceControllerRefused("connected_elsewhere")
+        return self._take(guild_id, connection)
+
+    def _take(self, guild_id: str, connection: VoiceConnection) -> HttpVoiceSession:
+        """The session on this connection."""
         self._note_missed_events(guild_id, connection)
-        session = HttpVoiceSession(client, guild_id=guild_id, connection=connection)
+        # In the same room it comes back as itself: a player may hold it still, and goes on with it.
+        session = self._sessions.get(guild_id)
+        if session is not None and session.room == connection.room:
+            if session.run != connection.run or session.ended:
+                session.adopt(connection)
+            return session
+        session = HttpVoiceSession(
+            self._client_for(guild_id), guild_id=guild_id, connection=connection)
         self._sessions[guild_id] = session
         return session
+
+    async def found(self, guild_id: str) -> HttpVoiceSession | None:
+        """The session there is, or one on the connection the controller holds: it may have come
+        after this process, or have been away when a reply was to be said."""
+        session = self.session_for(guild_id)
+        if session is not None:
+            return session
+        try:
+            async with asyncio.timeout(_FIND_SECONDS):
+                connection = await self._client_for(guild_id).connection(guild_id)
+        except (VoiceControllerError, TimeoutError):
+            return self.session_for(guild_id)
+        return self._take(guild_id, connection) if connection.connected else None
 
     async def checked(self, guild_id: str) -> HttpVoiceSession | None:
         """The session, after asking its controller whether the connection is still there: a
         controller that started anew has none, or has another. One that does not answer proves
         nothing, and the session stands."""
-        session = self._sessions.get(guild_id)
+        session = self.session_for(guild_id)
         if session is None:
             return None
         try:
@@ -93,12 +124,9 @@ class VoiceControllerHub:
             return session
         if not connection.connected:
             log.info("voice session for guild %s forgotten: its connection is gone", guild_id)
-            if self._sessions.get(guild_id) is session:
-                self.drop(guild_id)
+            session.ended = True
             return None
-        if connection.run != session.run:
-            session.adopt(connection)
-        return session
+        return session if connection.run == session.run else self._take(guild_id, connection)
 
     def _note_missed_events(self, guild_id: str, connection: VoiceConnection) -> None:
         """Say when the controller reported more than was heard: only its own repeats close that."""
@@ -110,7 +138,8 @@ class VoiceControllerHub:
     async def exit(self, guild_id: str) -> bool:
         """Leave the connection. False without a session, or when leaving failed; the session is
         forgotten either way, because a dead one must not be used again."""
-        session = self._sessions.pop(guild_id, None)
+        session = await self.found(guild_id)
+        self._sessions.pop(guild_id, None)
         if session is None:
             return False
         try:
@@ -122,11 +151,12 @@ class VoiceControllerHub:
 
     def channel_for(self, guild_id: str) -> str | None:
         """The channel this guild's session is connected to, None without one."""
-        session = self._sessions.get(guild_id)
+        session = self.session_for(guild_id)
         return session.room if session is not None else None
 
     def session_for(self, guild_id: str) -> HttpVoiceSession | None:
-        return self._sessions.get(guild_id)
+        session = self._sessions.get(guild_id)
+        return None if session is None or session.ended else session
 
     def drop(self, guild_id: str) -> None:
         """Drop the local session without sending exit when the controller already lost the
@@ -137,7 +167,7 @@ class VoiceControllerHub:
     async def stream_speech(self, guild_id: str, audio: bytes, media_type: str) -> Spoken:
         """Say a reply on the connection there is. One that ended meanwhile is replaced here by the
         controller's, for the next reply; this one is not said on it."""
-        session = self._sessions.get(guild_id)
+        session = self.session_for(guild_id)
         if session is None:
             log.info("speech for guild %s dropped: no voice session", guild_id)
             return Spoken.NOT_SAID
@@ -145,8 +175,7 @@ class VoiceControllerHub:
             await session.say(audio, media_type)
         except RunEnded as exc:
             log.warning("speech for guild %s not said: its connection had ended", guild_id)
-            if not await session.renew() and self._sessions.get(guild_id) is session:
-                self.drop(guild_id)
+            session.ended = not await session.renew(room=session.room)
             return Spoken.NOT_SAID if exc.asked_once else Spoken.UNKNOWN
         except VoiceControllerUncertain as exc:
             log.warning("speech for guild %s may have been said: %s", guild_id, exc)
@@ -166,13 +195,13 @@ class VoiceControllerHub:
         return await session.read_playback()
 
     def expected_playback_id(self, guild_id: str) -> str | None:
-        session = self._sessions.get(guild_id)
+        session = self.session_for(guild_id)
         return session.playback_id if session is not None else None
 
     def generation_for(self, guild_id: str) -> str | None:
         """The run of the session. Read under the guild lock before teardown, so a late event
         cannot remove a replacement."""
-        session = self._sessions.get(guild_id)
+        session = self.session_for(guild_id)
         return session.run if session is not None else None
 
     def note_event(self, guild_id: str, number: int) -> None:
@@ -199,3 +228,4 @@ class VoiceControllerHub:
                     "boot voice adoption for guild %s failed: %s — will retry "
                     "on the next join/send", guild_id, exc,
                 )
+        self.adopted = True

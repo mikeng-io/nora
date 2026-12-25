@@ -453,14 +453,20 @@ class BridgeDiscordAdapter(DegradeLatch):
         # Verify this guild has a live controller before paying for synthesis.
         guild_id, _, _ = target.conversation_id.partition("/")
         player = await self._control.player(guild_id)
-        run = None if player is None else player.get("run")
+        player = player or {}
+        run = player.get("run")
         if not isinstance(run, str):
             log.info(
                 "voice reply for %s not synthesized: no live voice session "
                 "for guild %s (bridge %s)",
                 target.conversation_id, guild_id,
-                "unreachable" if player is None else "has none",
+                "has none" if player else "unreachable",
             )
+            return SendResult(ok=False)
+        # Said in the room it answers, and nowhere else: she may have been moved meanwhile.
+        if not target.voice_room or (player.get("room") or {}).get("id") != target.voice_room:
+            log.info("voice reply for %s not said: she is not in the voice room it was heard in",
+                     target.conversation_id)
             return SendResult(ok=False)
         result = await self._speaker.speak(text=text)
         if not result.available or not result.audio:

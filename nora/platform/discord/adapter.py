@@ -36,6 +36,7 @@ from ...infra.voice.hub import Spoken, VoiceControllerHub
 from .channels import ClientChannelDirectory
 from .command_acts import DiscordCommandActs
 from .listener import DiscordListener
+from .music_commands import people_in_voice
 from .music_commands import register as register_music_commands
 from .music_commands import resume_persisted_sessions as resume_persisted_music_sessions
 from .music_manager import MusicPlayerManager
@@ -169,7 +170,8 @@ class DiscordAdapter(DegradeLatch):
                 )
                 # Check audio progress on every ready event because a wedged controller may never
                 # report a stop.
-                self._music_manager.start_liveness_watch()
+                self._music_manager.start_liveness_watch(
+                    people_in_voice(self.current_client))
             # Adopt boot sessions even without persisted music because wake-only speech still needs
             # the controller connection.
             if self._voice_hub is not None:
@@ -335,12 +337,17 @@ class DiscordAdapter(DegradeLatch):
         # Check this guild's controller before paid synthesis because recording permission does not
         # guarantee playback wiring.
         guild_id, _, _ = target.conversation_id.partition("/")
-        run = self._voice_hub.generation_for(guild_id)
-        if run is None:
+        session = await self._voice_hub.found(guild_id)
+        if session is None:
             log.info(
                 "voice reply for %s not synthesized: no live voice session for "
                 "guild %s", target.conversation_id, guild_id,
             )
+            return SendResult(ok=False)
+        run = session.run
+        if not target.voice_room or session.room != target.voice_room:
+            log.info("voice reply for %s not said: she is not in the voice room it was heard in",
+                     target.conversation_id)
             return SendResult(ok=False)
         result = await self._speaker.speak(text=text)
         if not result.available or not result.audio:

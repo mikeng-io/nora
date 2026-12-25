@@ -9,7 +9,7 @@ test('a server is told before anybody joins it, with a run a join is made for', 
   const h = await makeHarness();
   const idle = await h.connection();
   assert.deepEqual({ ...idle, run: typeof idle.run }, {
-    id: GUILD, run: 'string', state: 'idle', room: null, sounding: null, speaking: 0, events: 0,
+    id: GUILD, run: 'string', since: new Date(h.clock.now()).toISOString(), state: 'idle', room: null, sounding: null, speaking: 0, events: 0,
   });
   const { res, run } = await h.join();
   assert.equal(res.outcome, 'complete');

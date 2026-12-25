@@ -15,13 +15,14 @@ from nora.infra.voice.http_controller import (
     VoiceControllerError,
     VoiceControllerRefused,
     VoiceControllerUnavailable,
+    VoiceControllerUncertain,
 )
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.platform.discord import music_messages as m
 from nora.platform.discord.channels import is_voice_channel
 from nora.platform.discord.command_acts import DiscordCommandActs, command_event
 from nora.platform.discord.discord_commands import DiscordCommands
-from nora.platform.discord.music_manager import Connect, MusicPlayerManager
+from nora.platform.discord.music_manager import Connect, MusicPlayerManager, PeopleIn
 from nora.platform.discord.music_notify import (
     ClientGetter,
     ResolveMusicChannel,
@@ -245,6 +246,12 @@ class MusicCommands(app_commands.Group):
                 voice_channel_id=voice_channel_id,
                 notify_channel_id=notify_channel_id,
             )
+        except VoiceControllerUncertain:
+            log.warning("music play for guild %s has no known end", guild_id)
+            await self._command_acts.respond(interaction, "followup",
+                m.controller_unavailable_line(), ephemeral=True, silent=True,
+            )
+            return
         except Exception:
             # Resolve deferred interactions even when controller connection raises.
             log.exception("music play failed for guild %s", guild_id)
@@ -494,6 +501,20 @@ async def register(
         log.error("discord command sync refused: %s", exc)
 
 
+def _anybody_in(channel: Any) -> bool:
+    return any(not member.bot for member in channel.members)
+
+
+def people_in_voice(client_getter: ClientGetter) -> PeopleIn:
+    """Whether a voice channel has anybody but bots in it, None when that cannot be told."""
+    def _people_in(channel_id: str) -> bool | None:
+        client = client_getter()
+        channel = None if client is None else client.get_channel(int(channel_id))
+        return _anybody_in(channel) if is_voice_channel(channel) else None
+
+    return _people_in
+
+
 async def resume_persisted_sessions(
     client: discord.Client,
     manager: MusicPlayerManager,
@@ -512,9 +533,7 @@ async def resume_persisted_sessions(
                 channel = await client.fetch_channel(int(session.voice_channel_id))
             except discord.HTTPException:
                 channel = None
-        if not is_voice_channel(channel) or not any(
-            not member.bot for member in channel.members
-        ):
+        if not is_voice_channel(channel) or not _anybody_in(channel):
             log.info(
                 "not resuming music session for guild %s (channel gone or empty)",
                 session.guild_id,

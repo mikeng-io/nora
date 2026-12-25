@@ -25,12 +25,14 @@ from nora.domain.playback_liveness import (
 )
 from nora.domain.ports import TrackSource
 from nora.domain.prompt import one_line
+from nora.infra.voice.http_controller import VoiceControllerRefused, VoiceControllerUncertain
 from nora.platform.discord import music_messages as m
 from nora.platform.discord.music_notify import notice_event
 from nora.platform.discord.music_player import (
     MusicPlayer,
     PlayerStatus,
     PlayOutcome,
+    Started,
     VoiceSession,
     _PendingPlay,
 )
@@ -58,6 +60,8 @@ ExitVoiceSession = Callable[[str], Awaitable[bool]]
 #: Reads one guild's live playback state off the audio-controller. `None`
 #: when no session is wired (tests, or a deployment with no voice).
 ReadPlayback = Callable[[str], Awaitable[PlaybackReading]]
+#: Whether anybody is in a voice channel, None while nobody can tell.
+PeopleIn = Callable[[str], bool | None]
 
 # Poll twice within the controller's 60 s start deadline so missing audio is detected within a
 # minute.
@@ -112,6 +116,7 @@ class MusicPlayerManager:
         # duplicate must not advance twice.
         self._finish_consumed: dict[str, str] = {}
         self._liveness_task: asyncio.Task[None] | None = None
+        self._people_in: PeopleIn = lambda _channel_id: None
         self._notify: dict[str, Notify] = {}
         # The stale-stream retry budget: guild -> (locator, attempts spent).
         # One entry per guild, replaced whenever a different track fails, so
@@ -153,7 +158,9 @@ class MusicPlayerManager:
             queued, pending, was_idle = await player.play_prepare(
                 query_or_url=query_or_url, requested_by=requested_by, added_at=added_at,
             )
-        await self._commit_and_finish(guild_id, player, pending)
+        _, uncertain = await self._commit_and_finish(guild_id, player, pending)
+        if uncertain is not None:
+            raise uncertain
         return player.play_outcome(queued=queued, was_idle=was_idle)
 
     async def skip(self, guild_id: str) -> QueuedTrack | None:
@@ -168,14 +175,24 @@ class MusicPlayerManager:
             # Without a replacement, stop the skipped audio explicitly outside the lock. The
             # controller serializes racing requests in arrival order.
             await player.stop_audio()
-        status = await self._commit_and_finish(guild_id, player, pending)
+        status, uncertain = await self._commit_and_finish(guild_id, player, pending)
+        if uncertain is not None:
+            raise uncertain
         # Skip's own reply already names what was skipped
         # (`music_commands.py`) -- this announces what's now playing next,
         # the same notification a natural track-end gets.
         await self._notify_now_playing(guild_id, status)
         return skipped
 
-    async def on_track_finished(self, guild_id: str, *, playback_id: str | None = None) -> bool:
+    @staticmethod
+    def _holds(player: MusicPlayer | None, started: Started | None) -> bool:
+        """Whether what the watch saw of a track is still so: it is the current one, unpaused."""
+        return started is None or (
+            player is not None and player.started is started and not player.paused)
+
+    async def on_track_finished(
+        self, guild_id: str, *, playback_id: str | None = None, started: Started | None = None,
+    ) -> bool:
         """Check playback under the guild lock because a concurrent skip can invalidate a match made
         before locking and advance twice. Skip the check only when the probe is absent."""
         # Serialize natural endings with voice teardown so both cannot advance concurrently.
@@ -199,8 +216,10 @@ class MusicPlayerManager:
                 )
                 return False
             player = self._players.get(guild_id)
-            if player is None:
+            if player is None or not self._holds(player, started):
                 return False
+            if started is not None:
+                playback_id = started.playback
             if playback_id is not None:
                 self._finish_consumed[guild_id] = playback_id
             # A track that ended on its own clears whatever retry budget it
@@ -212,7 +231,7 @@ class MusicPlayerManager:
                 self._release_finish(guild_id, playback_id)
                 raise
         try:
-            status = await self._commit_and_finish(guild_id, player, pending)
+            status, uncertain = await self._commit_and_finish(guild_id, player, pending)
         except BaseException:
             # A transition that RAISES is left unconsumed so the outbox
             # retry gets a genuine second attempt; the consumed mark must not
@@ -222,7 +241,8 @@ class MusicPlayerManager:
         # This is the ONE transition with no slash-command reply of its own
         # — a track ending naturally and the next one auto-starting is
         # otherwise silent in Discord.
-        await self._notify_now_playing(guild_id, status)
+        if uncertain is None:
+            await self._notify_now_playing(guild_id, status)
         return True
 
     def _release_finish(self, guild_id: str, playback_id: str | None) -> None:
@@ -242,6 +262,7 @@ class MusicPlayerManager:
 
     async def on_stream_failed(
         self, guild_id: str, *, playback_id: str | None = None, reason: str | None = None,
+        started: Started | None = None,
     ) -> bool:
         """Check playback under the guild lock so a superseded failure cannot advance twice. Refresh
         before advancing until the locator budget runs out. Avoid duplicate announcements during
@@ -260,7 +281,11 @@ class MusicPlayerManager:
                 )
                 return False
             player = self._players.get(guild_id)
-            if player is None:
+            if player is None or not self._holds(player, started):
+                return False
+            if player.paused:
+                # It is begun again when somebody resumes it, and never by itself.
+                log.info("stream-failed for guild %s: its track is paused and stays so", guild_id)
                 return False
             if self._metrics is not None:
                 try:
@@ -288,40 +313,35 @@ class MusicPlayerManager:
                 )
                 self._stream_retries.pop(guild_id, None)
                 pending = await player.prepare_advance()
-        status = await self._commit_and_finish(guild_id, player, pending)
-        if not retrying:
+        status, uncertain = await self._commit_and_finish(guild_id, player, pending)
+        if not retrying and uncertain is None:
             await self._notify_now_playing(guild_id, status)
         return True
 
     async def _commit_and_finish(
         self, guild_id: str, player: MusicPlayer, pending: _PendingPlay | None,
-    ) -> PlayerStatus:
+    ) -> tuple[PlayerStatus, VoiceControllerUncertain | None]:
         """Unlock for HTTP so controls stay responsive. Relock to check for skips before saving."""
-        ok = True
-        playback_id: str | None = None
-        teardown_count: int | None = None
-        if pending is not None:
-            ok, playback_id, teardown_count = await player.commit_pending(pending)
+        # `uncertain` is why nobody knows whether the track plays, when that is so.
+        committed = None if pending is None else await player.commit_pending(pending)
+        uncertain = None if committed is None else committed.uncertain
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         to_leave: MusicPlayer | None = None
         async with lock:
-            if pending is not None:
+            if pending is not None and committed is not None:
                 # Runs even when the player was popped mid-flight (a stop
                 # landed while the POST was out): the zombie-audio guard
                 # inside must still fire.
-                await player.finish_pending(
-                    pending, ok=ok, playback_id=playback_id,
-                    teardown_count_before=teardown_count,
-                )
+                await player.finish_pending(pending, committed)
             if self._players.get(guild_id) is player:
                 status, to_leave = await self._after_transition(guild_id, player)
             else:
                 # Torn down while the POST was in flight — nothing left to
                 # schedule or evict.
-                return await player.status()
+                return await player.status(), uncertain
         if to_leave is not None:
             await to_leave.leave()
-        return status
+        return status, uncertain
 
     async def pause(self, guild_id: str) -> bool:
         # Serialize pause with stop so a late response cannot recreate a deleted session.
@@ -335,7 +355,18 @@ class MusicPlayerManager:
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             player = self._players.get(guild_id)
-            return False if player is None else await player.resume()
+            if player is None:
+                return False
+            try:
+                return await player.resume()
+            except VoiceControllerRefused as refused:
+                if refused.reason != "nothing_playing":
+                    raise
+            pending = await player.begin_again()
+        _, uncertain = await self._commit_and_finish(guild_id, player, pending)
+        if uncertain is not None:
+            raise uncertain
+        return True
 
     async def top(self, guild_id: str, position: int) -> QueuedTrack | None:
         """Return None for both missing players and out-of-range positions."""
@@ -489,12 +520,14 @@ class MusicPlayerManager:
             self._players[session.guild_id] = player
             self._notify[session.guild_id] = notify
             live_playback = getattr(voice, "playback_id", None)
-            adopted_live = isinstance(live_playback, str) and bool(live_playback)
+            # A paused track waits for whoever resumes it, whether the controller still has it.
+            adopted_live = bool(live_playback) or (
+                session.paused and session.now_playing_locator is not None)
             if adopted_live:
                 log.info(
                     "boot resume for guild %s: the controller is already playing "
-                    "(playback %s) — adopting the persisted track without replaying",
-                    session.guild_id, live_playback,
+                    "(playback %s), or it was paused — adopting the persisted track without "
+                    "replaying", session.guild_id, live_playback,
                 )
                 if (
                     session.now_playing_source is not None
@@ -504,17 +537,20 @@ class MusicPlayerManager:
                         source=session.now_playing_source,
                         locator=session.now_playing_locator,
                         title=session.now_playing_title or "",
+                        paused=session.paused, volume=session.volume,
                     )
             else:
                 resumed = False
+                begun = getattr(voice, "since", None)
+                # A connection older than the song, with no sound on it: the song has ended there.
+                ended = begun is not None and begun <= session.updated_at
                 if (
-                    session.now_playing_source is not None
+                    not ended and session.now_playing_source is not None
                     and session.now_playing_locator is not None
                 ):
                     resumed = await player.resume_from_persisted(
                         source=session.now_playing_source, locator=session.now_playing_locator,
-                        title=session.now_playing_title or "", paused=session.paused,
-                        volume=session.volume,
+                        title=session.now_playing_title or "", volume=session.volume,
                     )
                 if not resumed:
                     # Restore the last track before advancing so autoplay can restart on an empty
@@ -618,9 +654,10 @@ class MusicPlayerManager:
 
     # --- liveness ----------------------------------------------------------
 
-    def start_liveness_watch(self) -> None:
+    def start_liveness_watch(self, people_in: PeopleIn) -> None:
         """Poll controller progress because boot and conflict reads cannot detect a later playback
-        stall."""
+        stall. `people_in` says whether there is anybody to play for."""
+        self._people_in = people_in
         if self._read_playback is None or self._liveness_task is not None:
             return
         self._liveness_task = self._spawn(self._liveness_loop())
@@ -667,6 +704,9 @@ class MusicPlayerManager:
                 self._metrics.gauge("nora_music_controller_playing", 0.0, guild_id=guild_id)
             return PlaybackVerdict.OK
 
+        started = player.started
+        if started is None:
+            return PlaybackVerdict.OK  # it is on its way, and nobody has claimed yet that it plays
         current = await read_playback(guild_id)
         previous = self._last_reading.get(guild_id)
         verdict = judge_playback(
@@ -674,13 +714,17 @@ class MusicPlayerManager:
             current=current,
             believed_playing=True,
             believed_paused=bool(status.paused),
+            started_on=started.run,
         )
         # UNKNOWN keeps the previous reading: a single unreachable poll must
         # not reset the delta and hand the next poll a free pass.
-        if verdict is not PlaybackVerdict.UNKNOWN:
+        if verdict is not PlaybackVerdict.UNKNOWN or not current.connected:
             self._last_reading[guild_id] = current
         self._record_liveness(guild_id, verdict)
-        await self._act_on_verdict(guild_id, verdict, current, previous)
+        if (started.playback is None and current.playback_id is not None
+                and current.run == started.run and player.started is started):
+            player.learn_playback(current.playback_id)
+        await self._act_on_verdict(guild_id, verdict, current, previous, player, started)
         return verdict
 
     def _record_liveness(self, guild_id: str, verdict: PlaybackVerdict) -> None:
@@ -704,6 +748,8 @@ class MusicPlayerManager:
         verdict: PlaybackVerdict,
         current: PlaybackReading,
         previous: PlaybackReading | None,
+        player: MusicPlayer,
+        started: Started,
     ) -> None:
         if verdict in (PlaybackVerdict.OK, PlaybackVerdict.PAUSED):
             return
@@ -712,8 +758,8 @@ class MusicPlayerManager:
             # and acting on it would tear down live audio over a blip.
             log.warning(
                 "music liveness for guild %s: UNKNOWN — the controller could not be "
-                "read (reachable=%s status=%s); belief left untouched",
-                guild_id, current.reachable, current.status,
+                "read (reachable=%s connected=%s status=%s); belief left untouched",
+                guild_id, current.reachable, current.connected, current.status,
             )
             return
         log.warning(
@@ -723,11 +769,21 @@ class MusicPlayerManager:
             previous.position_ms if previous is not None else None,
             current.autopaused, current.subscribers,
         )
-        # Use the stream-failure handler for both missed endings and wedged playback.
+        if verdict is PlaybackVerdict.ENDED:
+            await self.on_track_finished(guild_id, started=started)
+            return
+        if verdict is PlaybackVerdict.GONE:
+            await self.on_voice_death(guild_id, generation=started.run)
+            return
+        if verdict is PlaybackVerdict.CUT and not self._people_in(player.voice_channel_id):
+            # Nothing starts in an empty room. Somebody may come back before the controller
+            # leaves it, so the next look asks again.
+            log.info("music of guild %s was cut off and nobody is there to hear it", guild_id)
+            return
         await self.on_stream_failed(
             guild_id,
             playback_id=current.playback_id,
-            reason=f"liveness-{verdict.value}",
+            reason=f"liveness-{verdict.value}", started=started,
         )
 
     async def _idle_disconnect_after_timeout(self, guild_id: str) -> None:

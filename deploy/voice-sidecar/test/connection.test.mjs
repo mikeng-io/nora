@@ -13,7 +13,7 @@ test('voice-death: destroyed connection tears down to idle and pushes the event'
   const status = await h.connection();
   assert.equal(status.state, 'idle');
   assert.notEqual(status.run, run, 'the time without a connection is a run of its own');
-  for (let i = 0; i < 50 && h.leaves() === 0; i += 1) await tick(); // teardown persists idle BEFORE leave()
+  await until(() => h.leaves() > 0); // teardown persists idle BEFORE leave()
   assert.equal(h.leaves(), 1);
 
   const deaths = h.delivered.filter((e) => e.event === 'connection_lost');
@@ -43,11 +43,6 @@ test('voice-death after a failed disconnect recovery window', async () => {
 // event (plus the controller's own teardown) only happens if nobody returns
 // before the timer fires. h.clock is the fake clock threaded into
 // createLifecycle; advance() synchronously fires due timers.
-async function waitFor(cond, tries = 50) {
-  for (let i = 0; i < tries && !cond(); i += 1) await tick();
-  return cond();
-}
-
 test('channel-emptied fires 60s after the human count drops to zero', async () => {
   const h = await makeHarness();
   const { run } = await h.join();
@@ -71,7 +66,7 @@ test('channel-emptied fires 60s after the human count drops to zero', async () =
   assert.equal(midway.state, 'connected');
 
   h.clock.advance(60_000);
-  await waitFor(() => h.delivered.some((e) => e.event === 'room_emptied'));
+  await until(() => h.delivered.some((e) => e.event === 'room_emptied'));
   const emptied = h.delivered.filter((e) => e.event === 'room_emptied');
   assert.equal(emptied.length, 1);
   assert.equal(emptied[0].generation, run);
@@ -79,7 +74,7 @@ test('channel-emptied fires 60s after the human count drops to zero', async () =
   // The timer firing tears the connection down itself (docs/design/voice/README.md «Connection lifecycle»: "the
   // controller tears the connection down AND writes desired=idle").
   assert.ok(await until(() => h.core.lifecycle.voice() === 'idle'));
-  assert.ok(await waitFor(() => h.leaves() > 0));
+  assert.ok(await until(() => h.leaves() > 0));
   const after = await h.connection();
   assert.equal(after.state, 'idle');
   await h.close();
@@ -106,7 +101,7 @@ test('channel-emptied fires 60s after the FIRST update after join is the last hu
   assert.equal(h.delivered.filter((e) => e.event === 'room_emptied').length, 0); // armed, not fired
 
   h.clock.advance(60_000);
-  await waitFor(() => h.delivered.some((e) => e.event === 'room_emptied'));
+  await until(() => h.delivered.some((e) => e.event === 'room_emptied'));
   const emptied = h.delivered.filter((e) => e.event === 'room_emptied');
   assert.equal(emptied.length, 1);
   assert.equal(emptied[0].generation, run);
@@ -134,14 +129,14 @@ test('channel-emptied arms on join into an already-empty channel and fires after
   assert.equal(h.delivered.filter((e) => e.event === 'room_emptied').length, 0);
 
   h.clock.advance(1_000); // crosses the 60s mark
-  await waitFor(() => h.delivered.some((e) => e.event === 'room_emptied'));
+  await until(() => h.delivered.some((e) => e.event === 'room_emptied'));
   const emptied = h.delivered.filter((e) => e.event === 'room_emptied');
   assert.equal(emptied.length, 1);
   assert.equal(emptied[0].generation, run);
   assert.equal(emptied[0].room, CHANNEL);
   // Delivery precedes teardown's real fs write; fake time/ticks do not finish it.
   assert.ok(await until(() => h.core.lifecycle.voice() === 'idle'));
-  assert.ok(await waitFor(() => h.leaves() > 0));
+  assert.ok(await until(() => h.leaves() > 0));
   await h.close();
 });
 
@@ -204,7 +199,7 @@ test('a manual Discord-UI disconnect during the empty-channel grace period cance
 
   const status = await h.connection();
   assert.equal(status.state, 'idle');
-  assert.ok(await waitFor(() => h.leaves() > 0));
+  assert.ok(await until(() => h.leaves() > 0));
   assert.equal(h.leaves(), 1);
 
   const deaths = h.delivered.filter((e) => e.event === 'connection_lost');

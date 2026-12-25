@@ -59,8 +59,8 @@ from .command_acts import DiscordCommandActs
 from .discord_presence import DiscordPresence
 from .listener import DiscordListener
 from .media import DEFAULT_ATTACHMENT_HOSTS
+from .music_commands import people_in_voice, resume_persisted_sessions
 from .music_commands import register as register_music_commands
-from .music_commands import resume_persisted_sessions
 from .music_manager import MusicPlayerManager
 from .music_notify import ResolveMusicChannel
 from .music_tool_bridge import DiscordMusicToolBridge
@@ -540,7 +540,7 @@ class DiscordBridge:
                 client_getter=self.current_client,
                 command_acts=self._command_acts,
             )
-            self._manager.start_liveness_watch()
+            self._manager.start_liveness_watch(people_in_voice(self.current_client))
         if self._hub is not None:
             await self._hub.adopt_boot_voice_sessions(self._voice_guild_ids)
 

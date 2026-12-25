@@ -102,12 +102,14 @@ def _message(door: _Door, work: list) -> dict:
         one = door.handed_on[0]
         return {"conversation_id": one.conversation_id, "sender_id": one.sender_id,
                 "sender_name": one.sender_name, "body": one.body, "voice": one.voice,
+                "voice_room": one.voice_room,
                 "timestamp": one.timestamp, "raw": one.raw}
     message = json.loads(work[0]["payload"]["envelope"]["message"]) if isinstance(
         work[0]["payload"]["envelope"]["message"], str) else (
             work[0]["payload"]["envelope"]["message"])
     return {name: message[name] for name in (
-        "conversation_id", "sender_id", "sender_name", "body", "voice", "timestamp", "raw")}
+        "conversation_id", "sender_id", "sender_name", "body", "voice", "voice_room",
+        "timestamp", "raw")}
 
 
 async def test_an_utterance_sent_twice_is_the_speakers_one_message_in_the_voice_room(door):
@@ -119,7 +121,8 @@ async def test_an_utterance_sent_twice_is_the_speakers_one_message_in_the_voice_
     assert len(work) + len(door.handed_on) == 1
     assert _message(door, work) == {
         "conversation_id": f"{GUILD}/{ROOM}", "sender_id": SPEAKER, "sender_name": None,
-        "body": WORDS, "voice": True, "timestamp": int(HEARD_AT.timestamp() * 1000),
+        "body": WORDS, "voice": True, "voice_room": VOICE_ROOM,
+        "timestamp": int(HEARD_AT.timestamp() * 1000),
         "raw": {"voice": True, "user_id": SPEAKER, "guild_id": GUILD,
                 "voice_channel_id": VOICE_ROOM}}
 

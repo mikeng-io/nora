@@ -400,7 +400,7 @@ async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge, app
     # Bounded speech rides the SAME controller generation the play used.
     target = ConversationTarget(
         platform="discord", conversation_id=CONV,
-        conversation_type="group", voice=True)
+        conversation_type="group", voice=True, voice_room=controller.room)
     result = await adapter.send(target=target, text="spoken reply")
     assert result.ok is True
     (said,) = controller.did("say")

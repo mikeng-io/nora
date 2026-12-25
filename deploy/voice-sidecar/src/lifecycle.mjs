@@ -48,6 +48,11 @@ export function createLifecycle({
   // Names the connection, or the time without one: what an operation is made for. `generation` is
   // the same word while connected and null otherwise, which is what the arbiter checks sound by.
   let run = randomUUID();
+  let since = clock.now();
+  const beginRun = () => {
+    run = randomUUID();
+    since = clock.now();
+  };
   let channelId = null;
   let session = null;
   let joinPromise = null;
@@ -114,7 +119,7 @@ export function createLifecycle({
       try {
         const s = await joinVoice(targetChannelId);
         session = s;
-        run = randomUUID();
+        beginRun();
         generation = run;
         channelId = targetChannelId;
         voice = 'connected';
@@ -161,7 +166,7 @@ export function createLifecycle({
     // and the death watcher reads as stale for the destroy we are about to
     // perform (no voice-death for an intentional exit).
     generation = null;
-    run = randomUUID();
+    beginRun();
     destroyPromise = (async () => {
       try {
         // Persist exit intent BEFORE the socket dies: a crash anywhere below
@@ -306,6 +311,7 @@ export function createLifecycle({
     voice: () => voice,
     generation: () => generation,
     run: () => run,
+    since: () => since,
     channelId: () => channelId,
     session: () => session,
     guildId: () => guildId,

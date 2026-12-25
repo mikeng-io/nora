@@ -10,6 +10,7 @@ import base64
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
@@ -67,6 +68,7 @@ class VoiceConnection:
     events: int
     speaking: int
     playback: PlaybackReading
+    since: datetime | None = None
 
     @property
     def connected(self) -> bool:
@@ -87,6 +89,14 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _moment(value: object) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return moment if moment is not None and moment.tzinfo is not None else None
+
+
 def _connection(item: dict[str, Any]) -> VoiceConnection:
     run, state = _text(item.get("run")), _text(item.get("state"))
     if run is None or state is None:
@@ -96,10 +106,12 @@ def _connection(item: dict[str, Any]) -> VoiceConnection:
     unheard, room = said.get("unheard"), item.get("room")
     return VoiceConnection(
         run=run, state=state, events=_whole(item.get("events")) or 0,
+        since=_moment(item.get("since")),
         room=_text(room.get("id")) if isinstance(room, dict) else None,
         speaking=_whole(item.get("speaking")) or 0,
         playback=PlaybackReading(
-            reachable=True, status=_text(said.get("state")),
+            reachable=True, run=run, connected=state == "connected",
+            status=_text(said.get("state")),
             position_ms=_milliseconds(said.get("position_seconds")),
             # None, never False, when it was not told: that is not the same as «it is heard».
             autopaused=unheard if isinstance(unheard, bool) else None,
@@ -222,7 +234,9 @@ class HttpVoiceSession:
 
     def adopt(self, connection: VoiceConnection) -> None:
         """Go on with the connection there is now."""
-        self._run, self.room = connection.run, connection.room
+        self._run, self.room, self.since = connection.run, connection.room, connection.since
+        #: Its connection was seen to be gone, and none is known in its place.
+        self.ended = False
         self.playback_id: str | None = connection.playback.playback_id
 
     @property
@@ -237,16 +251,19 @@ class HttpVoiceSession:
             connection = await self._client.connection(self._guild_id)
         except VoiceControllerError:
             return PlaybackReading.unreachable()
+        if connection.state == "connecting":
+            return PlaybackReading.unreachable()  # what it will hold is not known yet
         return connection.playback
 
-    async def renew(self) -> bool:
-        """Adopt the connection that took the place of an ended one. False without one: to go on
-        then could bring a sound back that was stopped."""
+    async def renew(self, *, room: str | None = None) -> bool:
+        """Adopt the connection that took the place of an ended one, in `room` alone if one is
+        named. False without one: to go on then could bring a sound back that was stopped."""
         try:
             connection = await self._client.connection(self._guild_id)
         except VoiceControllerError:
             return False
-        if not connection.connected:
+        self.ended = not connection.connected
+        if self.ended or room not in (None, connection.room):
             return False
         log.info("voice session for guild %s: its connection was replaced, going on with the "
                  "new one", self._guild_id)
@@ -260,7 +277,8 @@ class HttpVoiceSession:
         try:
             return await ask()
         except RunEnded:
-            if not await self.renew():
+            # Music is never carried into another room.
+            if not await self.renew(room=self.room):
                 raise
             return await ask()
 
@@ -270,6 +288,8 @@ class HttpVoiceSession:
     ) -> None:
         if not stream_url.startswith("https://"):
             raise VoiceControllerRefused("not_an_address")
+        # Until it is told, no playback is the expected one: the earlier one has been replaced.
+        self.playback_id = None
         done = await self._on_this_run(lambda: self._client.submit(
             "play", self._guild_id, self._run, address=stream_url, seekable=resumable))
         self.playback_id = _text(done.get("playback"))

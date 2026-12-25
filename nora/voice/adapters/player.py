@@ -9,13 +9,19 @@ import base64
 import binascii
 import logging
 from collections.abc import Callable, Collection, Sequence
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from nora.domain.api import OperationOutcome, OperationRequest
+from nora.domain.api import (
+    OperationAnswer,
+    OperationOutcome,
+    OperationRequest,
+    Scope,
+    ScopeKind,
+)
 from nora.domain.music import QueuedTrack
-from nora.domain.operation_records import Ended
+from nora.domain.operation_records import Effect, Ended, OperationRecords
 from nora.domain.ports import MusicToolBridge, MusicToolOutcome
 from nora.infra.operation_records import FileOperationRecords
 from nora.infra.voice.http_controller import EARLIER_RUN, VoiceControllerRefused
@@ -132,12 +138,17 @@ class VoicePlayer:
         self._rooms, self._admits = rooms, admits
         self._events = VoiceEvents(manager, self._hub)
 
+    @property
+    def hub(self) -> VoiceControllerHub:
+        return self._hub
+
     async def lists(self) -> list[PlayerListItem]:
         """What every player plays, those without a connection too."""
-        return [await self._list(guild) for guild in sorted(self._hub.guild_ids)]
+        return await asyncio.gather(*map(self._list, sorted(self._hub.guild_ids)))
 
     async def _list(self, guild: str) -> PlayerListItem:
         status = None if self._manager is None else await self._manager.status(guild)
+        await self._hub.found(guild)
         now = None if status is None else _song(status.now_playing)
         room = self._hub.channel_for(guild)
         return PlayerListItem(
@@ -212,11 +223,28 @@ class VoicePlayer:
         return Ended(OperationOutcome.COMPLETE) if done else _NOTHING_PLAYING
 
 
+class _OnceAdopted:
+    """The records of these operations, with no event taken before the connections of the start
+    are: the controller tells it again, and it is then held against what there is."""
+
+    def __init__(self, records: OperationRecords, hub: VoiceControllerHub, source: str) -> None:
+        self._hub, self._source = hub, source
+        self._submit, self.get = records.submit, records.get
+
+    async def submit(self, request: OperationRequest, *, effect: Effect) -> OperationAnswer[Any]:
+        if isinstance(request.payload, PlaybackEvent) and not self._hub.adopted:
+            return OperationAnswer(
+                outcome=OperationOutcome.UNAVAILABLE, payload=None, complete=False,
+                observed_at=datetime.now(UTC), source=self._source,
+                scope=Scope(kind=ScopeKind.INSTALLATION), failed_sources=(self._source,))
+        return await self._submit(request, effect=effect)
+
+
 def player_part(
     player: VoicePlayer, *, records: Path, source: str,
 ) -> tuple[Sequence[CollectionRoute[Any]], Sequence[OperationRoute]]:
     """What the process with the player serves of `voice`, its records in the file `records`."""
-    kept = FileOperationRecords(records, source=source, keep=KEEP)
+    kept = _OnceAdopted(FileOperationRecords(records, source=source, keep=KEEP), player.hub, source)
     return (lists_route(player.lists, source=source),), (
         player_operations(kept, player.effect),)
 
@@ -225,6 +253,6 @@ def controller_events(
     manager: MusicPlayerManager | None, hub: VoiceControllerHub, *, records: Path, source: str,
 ) -> OperationRoute:
     """The one route a Nora that holds the connection herself serves to its controller."""
-    return event_operations(FileOperationRecords(records, source=source, keep=KEEP),
-                            VoiceEvents(manager, hub).effect)
+    kept = _OnceAdopted(FileOperationRecords(records, source=source, keep=KEEP), hub, source)
+    return event_operations(kept, VoiceEvents(manager, hub).effect)
 

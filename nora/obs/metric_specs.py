@@ -110,12 +110,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("lane",),
     ),
     # Music liveness. `verdict` is the decided answer, not a raw state: ok |
-    # wedged | ended | paused | unknown. `unknown` is its own value and must never be
+    # wedged | ended | cut | gone | paused | unknown. `unknown` is its own value and must never be
     # read as healthy: it means nora could not reach the controller at all.
     _CounterSpec(
         "nora_music_liveness_total",
         "Music liveness polls, by decided verdict "
-        "(ok|wedged|ended|paused|unknown). A wedged verdict means nora "
+        "(ok|wedged|ended|cut|gone|paused|unknown). A wedged verdict means nora "
         "believes a track is playing and the controller is provably "
         "producing no sound; unknown means she could not read it.",
         ("guild_id", "verdict"),

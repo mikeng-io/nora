@@ -78,6 +78,8 @@ boundary like any other.
   a reply that cannot be spoken safely falls back to text.
 - The authored text stays her recorded message. Audio markup never becomes it, and the
   typed fallback is always the original chat text.
+- A spoken reply is said in the voice room it answers. Is she in another one by then, or
+  in none, the reply is written.
 - An unavailable speaker, session or controller, or playback the current connection
   cannot accept, falls back to text where the platform allows. Unavailable synthesis
   is never reported as heard.
@@ -93,7 +95,9 @@ boundary like any other.
   naming a stale generation cannot act on its successor.
 - Whether a restart rejoins is durable desired state, and an explicit exit makes it
   idle. After a restart Nora adopts the controller's live connection rather than
-  restoring a competing one.
+  restoring a competing one. A song that was playing may then go on, from its start and
+  only where somebody is there to hear it. One that was paused, stopped or has ended never
+  starts by itself.
 - Joining follows an admitted member who is currently in a voice channel in an admitted
   guild. Nora does not pick a channel or keep a list of voice-channel rooms.
 - **Speech outranks music.** It suspends the current music, plays without overlap,

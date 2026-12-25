@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from dataclasses import replace
 
 import pytest
 
@@ -30,7 +31,8 @@ from tests.voice_worlds import (
 )
 
 _TARGET = ConversationTarget(
-    platform="discord", conversation_id=TEXT_ROOM, conversation_type="group", voice=True)
+    platform="discord", conversation_id=TEXT_ROOM, conversation_type="group", voice=True,
+    voice_room=ROOM)
 
 
 @pytest.fixture
@@ -183,6 +185,18 @@ async def test_a_reply_for_a_connection_that_has_ended_is_written_and_said_nowhe
     told = await _say(control, seen["run"])
 
     assert (told.ended, told.reason) == (Voiced.REFUSED, "earlier_run")
+    assert controller.did("say") == []
+
+
+async def test_a_reply_to_what_was_heard_in_another_voice_room_is_written(world, control):
+    controller, player = world
+    await player.hub.join(GUILD, ROOM)
+    speaker = _Speaker()
+
+    sent = await _adapter(world, control, speaker).send(
+        target=replace(_TARGET, voice_room="999999999999999999"), text="hello")
+
+    assert (sent.ok, speaker.paid, len(player.bridge.actions)) == (True, 0, 1)
     assert controller.did("say") == []
 
 

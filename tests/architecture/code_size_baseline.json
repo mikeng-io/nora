@@ -255,6 +255,9 @@
    "DiscordListener.listen": 150
   }
  },
+ "nora/platform/discord/music_manager.py": {
+  "file_lines": 841
+ },
  "nora/platform/discord/parser.py": {
   "file_lines": 954
  },
@@ -1179,7 +1182,7 @@
  },
  "tests/unit/test_music_player.py": {
   "comment_blocks": 2,
-  "file_lines": 1099
+  "file_lines": 1087
  },
  "tests/unit/test_music_player_manager.py": {
   "comment_blocks": 5,

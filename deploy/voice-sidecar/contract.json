@@ -357,6 +357,12 @@
       "title": "Run",
       "type": "string"
      },
+     "since": {
+      "description": "When this run began.",
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
      "sounding": {
       "anyOf": [
        {
@@ -385,6 +391,7 @@
     "required": [
      "id",
      "run",
+     "since",
      "state",
      "room",
      "sounding",

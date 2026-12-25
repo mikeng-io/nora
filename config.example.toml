@@ -924,7 +924,8 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # Empty sources accept no event.
 
 # The wake gate, which tells Nora what somebody said after her name. It is in a container of its own,
-# so the private door has to listen on that network. The port is never published.
+# so the private door has to listen beyond itself, on every network of hers. The port is never
+# published. A release before the voice contract refuses both entries.
 
 # [api]
 # private_host = "0.0.0.0"         # "127.0.0.1" by default

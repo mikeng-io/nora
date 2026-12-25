@@ -85,6 +85,8 @@ async def test_an_idle_connection_has_a_run_and_each_join_and_leave_begins_anoth
     session = await under.joined()
     joined = await under.client.connection(under.server)
     assert (joined.connected, joined.room) == (True, under.room)
+    assert idle.since is not None and joined.since is not None
+    assert idle.since < joined.since
     await session.disconnect()
 
     assert len({idle.run, joined.run, await under.run()}) == 3

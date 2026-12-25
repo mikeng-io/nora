@@ -56,6 +56,7 @@ export function createCore({
     return {
       id: guildId,
       run: lifecycle.run(),
+      since: new Date(lifecycle.since()).toISOString(),
       state: voice === 'connected' || voice === 'connecting' ? voice : 'idle',
       room: lifecycle.channelId() === null ? null : { id: lifecycle.channelId(), name: null },
       sounding: sound.playback_id === null ? null : {

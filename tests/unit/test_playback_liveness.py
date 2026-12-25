@@ -90,6 +90,37 @@ def test_a_paused_track_is_PAUSED_and_nothing_advances_for_it() -> None:
     ) is PlaybackVerdict.PAUSED
 
 
+def test_a_paused_track_is_PAUSED_even_when_the_controller_has_nothing_any_more() -> None:
+    """What was paused is nobody's to start again, so its silence accuses nothing."""
+    assert judge_playback(
+        previous=None, current=_reading(status="idle", run="later"), believed_playing=True,
+        believed_paused=True, started_on="earlier",
+    ) is PlaybackVerdict.PAUSED
+
+
+@pytest.mark.parametrize(("started_on", "run", "verdict"), [
+    ("one", "one", PlaybackVerdict.ENDED), ("one", "two", PlaybackVerdict.CUT),
+    (None, "two", PlaybackVerdict.ENDED), ("one", None, PlaybackVerdict.ENDED)])
+def test_silence_on_another_connection_was_CUT_and_on_its_own_it_ENDED(
+    started_on, run, verdict,
+) -> None:
+    """Only a proven other connection says cut: a track that ended is never begun again."""
+    assert judge_playback(
+        previous=None, current=_reading(status="idle", run=run), believed_playing=True,
+        started_on=started_on,
+    ) is verdict
+
+
+def test_a_missing_connection_is_GONE_only_when_it_is_missing_twice() -> None:
+    """A controller that has just started is about to join its room again."""
+    away = _reading(status="idle", connected=False)
+
+    assert judge_playback(
+        previous=None, current=away, believed_playing=True) is PlaybackVerdict.UNKNOWN
+    assert judge_playback(
+        previous=away, current=away, believed_playing=True) is PlaybackVerdict.GONE
+
+
 def test_the_first_poll_cannot_call_a_track_wedged_on_a_frozen_position() -> None:
     """With one sample there is no delta, so a track that just began is
     indistinguishable from one that stopped. Guessing here would kill

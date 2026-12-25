@@ -152,8 +152,11 @@ class DiscordMusicToolBridge:
                 status="unavailable", note=m.join_failed_note())
         if outcome is None:
             return _UNAVAILABLE_NOT_IN_VOICE
-        if outcome.status == "nothing_found" or outcome.track is None:
+        if outcome.status == "nothing_found":
             return MusicToolOutcome(status="nothing_found", note=m.nothing_found_line())
+        if outcome.track is None:
+            # It was found, and the connection to play it on was lost with the session.
+            return MusicToolOutcome(status="unavailable", note=m.join_failed_note())
         return MusicToolOutcome(
             status="ok", title=outcome.track.title, url=outcome.track.url,
             queued=outcome.status == "queued",

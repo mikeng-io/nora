@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
+import pytest
 from aiohttp import web
 
 from nora.domain.identity import Identifier
@@ -306,6 +307,10 @@ async def test_own_handle_drops_the_tag_for_a_migrated_discriminator(aiohttp_ser
     assert await adapter.own_handle() == "@nora"
 
 
+#: Heard in the voice room 222, whose words belong to the text room 999.
+_SPOKEN = ConversationTarget("discord", "111/999", "group", voice=True, voice_room="222")
+
+
 class _FakeSpeaker:
     """The minimal shape `DiscordAdapter._send_voice` reads — same seam the
     production wiring uses (`nora.infra.tts.MiniMaxTtsSpeaker`)."""
@@ -336,7 +341,7 @@ async def test_voice_channel_send_goes_through_speaker_not_rest(aiohttp_server):
         voice_guild_ids=frozenset({"111"}),
     )
     result = await adapter.send(
-        target=ConversationTarget("discord", "111/999", "group", voice=True),
+        target=_SPOKEN,
         text="喂 Nora，收到。",
     )
 
@@ -358,10 +363,52 @@ async def test_a_reply_that_may_have_been_said_is_not_posted_too(aiohttp_server)
         speaker=_FakeSpeaker(SpeakResult(available=True, audio=b"mp3", media_type="audio/mpeg")))
 
     result = await adapter.send(
-        target=ConversationTarget("discord", "111/999", "group", voice=True), text="收到。")
+        target=_SPOKEN, text="收到。")
 
     assert (result.ok, result.uncertain) == (False, True)
     assert len(controller.did("say")) == 1
+
+
+@pytest.mark.parametrize("moved", ["before", "meanwhile", "other_connection"])
+async def test_a_reply_is_said_in_the_room_it_was_heard_in_or_written(aiohttp_server, moved):
+    """She was asked in one voice room and is in another, before the sound is made or by then; or
+    her connection has ended and another began in the same room."""
+    posted: list[str] = []
+
+    async def _posted(request: web.Request) -> web.Response:
+        posted.append(request.path)
+        return web.json_response({"id": "1"})
+
+    controller = FakeVoiceController("111")
+    voice = str((await aiohttp_server(controller.app())).make_url("")).rstrip("/")
+    app = web.Application()
+    app.router.add_post("/channels/{cid}/messages", _posted)
+    hub = VoiceControllerHub({"111": VoiceControllerClient(voice, OWNER_CREDENTIAL)})
+    await hub.join("111", "222")
+
+    async def _move() -> None:
+        controller.room = "222" if moved == "other_connection" else "333"
+        controller.restart()
+        await hub.checked("111")
+
+    class _WhileItIsMade(_FakeSpeaker):
+        async def speak(self, *, text: str, voice: str = "") -> SpeakResult:
+            if moved != "before":
+                await _move()
+            return await super().speak(text=text)
+
+    speaker = _WhileItIsMade(SpeakResult(available=True, audio=b"mp3", media_type="audio/mpeg"))
+    if moved == "before":
+        await _move()
+
+    result = await DiscordAdapter(
+        "tok", base_url=str((await aiohttp_server(app)).make_url("")).rstrip("/"),
+        speaker=speaker, voice_hub=hub, voice_guild_ids=frozenset({"111"}),
+    ).send(target=_SPOKEN, text="hello")
+
+    assert (result.ok, posted) == (True, ["/channels/999/messages"])
+    assert controller.did("say") == []
+    assert len(speaker.calls) == (0 if moved == "before" else 1)
 
 
 async def test_voice_channel_send_without_a_voice_session_falls_back_to_text(aiohttp_server):
@@ -392,7 +439,7 @@ async def test_voice_channel_send_without_a_voice_session_falls_back_to_text(aio
         voice_guild_ids=frozenset({"111"}),
     )
     result = await adapter.send(
-        target=ConversationTarget("discord", "111/999", "group", voice=True),
+        target=_SPOKEN,
         text="喂 Nora，收到。",
     )
 
@@ -416,7 +463,7 @@ async def test_a_voice_target_with_no_speaker_wired_falls_back_to_text(aiohttp_s
 
     adapter = DiscordAdapter("tok", base_url=str(server.make_url("")).rstrip("/"))
     result = await adapter.send(
-        target=ConversationTarget("discord", "111/999", "group", voice=True),
+        target=_SPOKEN,
         text="喂 Nora。",
     )
 
@@ -449,7 +496,7 @@ async def test_non_speakable_text_is_not_spoken_but_is_posted(aiohttp_server):
         voice_guild_ids=frozenset({"111"}),
     )
     result = await adapter.send(
-        target=ConversationTarget("discord", "111/999", "group", voice=True),
+        target=_SPOKEN,
         text="個 hash 係 a3f2c1d4e5b60718293a4b5c",
     )
 

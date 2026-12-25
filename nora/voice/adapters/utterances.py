@@ -105,6 +105,7 @@ def _message(said: WokenUtterance, room: str) -> NormalizedMessage:
         platform=_PLATFORM, conversation_id=room, conversation_type="group",
         sender_id=said.account, sender_name=None,  # nobody told it, so it is not guessed
         timestamp=milliseconds(said.heard_at), body=said.words, voice=True,
+        voice_room=said.voice_room,
         # Where it was spoken, for whoever reads the trace: `room` alone says where it belongs.
         raw={"voice": True, "user_id": said.account, "guild_id": said.subject,
              "voice_channel_id": said.voice_room})

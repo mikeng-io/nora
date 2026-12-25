@@ -178,10 +178,9 @@ export function createFakeResource(stream) {
 export const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 // Poll a condition across ticks (loopback HTTP + real fs need more than one).
-export async function until(cond, tries = 200) {
-  for (let i = 0; i < tries; i += 1) {
+export async function until(cond, seconds = 5) {
+  for (const last = performance.now() + 1000 * seconds; performance.now() < last; await tick()) {
     if (cond()) return true;
-    await tick();
   }
   return cond();
 }

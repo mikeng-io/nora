@@ -31,7 +31,7 @@ async function start({ join }) {
   return `http://127.0.0.1:${h.port}`;
 }
 
-const does = {
+const does = new Map(Object.entries({
   '/effects': async () => ({ effects: state.effects }),
   '/restart': async () => {
     const was = h.core.lifecycle.voice() === 'connected';
@@ -42,11 +42,13 @@ const does = {
   '/break': async () => { state.next = 'break'; },
   '/hold-speech': async () => { state.holdSpeech = true; },
   '/finish-speech': async () => { state.holdSpeech = false; h.player.finish(); },
-};
+}));
 
 const control = http.createServer(async (req, res) => {
-  const said = does[req.url] ? await does[req.url]() : null;
-  res.writeHead(does[req.url] ? 200 : 404, { 'content-type': 'application/json' });
+  const effect = does.get(req.url);
+  const known = typeof effect === 'function';
+  const said = known ? await effect() : null;
+  res.writeHead(known ? 200 : 404, { 'content-type': 'application/json' });
   res.end(JSON.stringify(said ?? {}));
 });
 control.listen(0, '127.0.0.1', async () => {

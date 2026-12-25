@@ -16,18 +16,21 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import create_autospec
 
 import aiohttp
+import discord
 import pytest
 from aiohttp import web
 
 from nora.domain.api import ContractName, OperationOutcome, OperationRequest, ServiceRegistration
 from nora.domain.operation_records import Ended
-from nora.domain.ports import MusicToolOutcome, ResolvedTrack
+from nora.domain.ports import ResolvedTrack
 from nora.infra.operation_records import FileOperationRecords
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.platform.bridge.serving import NORA, Beside
+from nora.platform.discord.music_commands import people_in_voice, resume_persisted_sessions
 from nora.platform.discord.music_manager import MusicPlayerManager
 from nora.platform.discord.music_tool_bridge import DiscordMusicToolBridge
 from nora.subject.platform_bridge import StandInBridge
@@ -75,6 +78,8 @@ class FakeVoiceController:
         self.paused = False
         self.speaking = self.events = 0
         self.volume: int | None = None
+        #: How far its sound is: it moves on whenever somebody looks.
+        self._position = 0.0
         #: While it is set and not open, an operation waits before it is done.
         self.gate: asyncio.Event | None = None
         #: How many answers to operations are lost after the operation was done.
@@ -89,8 +94,8 @@ class FakeVoiceController:
             Path(self._kept.name) / "operations", source="fake", keep=timedelta(hours=1))
         self.run, self.playback, self.paused, self.speaking = self._new_run(), None, False, 0
 
-    @staticmethod
-    def _new_run() -> str:
+    def _new_run(self) -> str:
+        self.since = datetime.now(UTC)
         return f"run-{next(_numbers)}"
 
     def restart(self, *, connected: bool | None = None) -> None:
@@ -154,11 +159,12 @@ class FakeVoiceController:
         return Ended(OperationOutcome.COMPLETE, said={"run": self.run})
 
     async def _connections(self) -> list[VoiceConnectionItem]:
+        self._position += 0 if self.paused else 1
         sounding = None if self.playback is None else SoundingItem(
-            playback=self.playback, position_seconds=0.0, unheard=False, takers=1,
+            playback=self.playback, position_seconds=self._position, unheard=False, takers=1,
             state="suspended" if self.speaking else "paused" if self.paused else "playing")
         return [VoiceConnectionItem(
-            id=self.guild_id, run=self.run, sounding=sounding,
+            id=self.guild_id, run=self.run, since=self.since, sounding=sounding,
             state="idle" if self.room is None else "connected",
             room=None if self.room is None else RoomRef(id=self.room, name=None),
             speaking=self.speaking, events=self.events)]
@@ -262,10 +268,13 @@ class PlayerWorld:
         self.admitted = {ASKER}
         self.source = _StubSource(dict(SONGS))
         self.stores = FakeMusicQueueStore(), FakeMusicSessionStore()
+        #: Who sits in the voice room; `gateway` is whether Discord's own connection is there.
+        self.people, self.gateway = [SimpleNamespace(bot=False)], True
         self._kept, self._controller = kept, controller_url
         self.address, self._stop = "", contextlib.AsyncExitStack()
 
-    async def start(self) -> None:
+    async def start(self, *, ready: bool = True) -> None:
+        """Start it, up to where Discord is there and it has taken up what there was."""
         await self.stop()
         self.hub = VoiceControllerHub({GUILD: VoiceControllerClient(
             self._controller, OWNER_CREDENTIAL, attempt_seconds=0.5, request_seconds=1.5)})
@@ -274,10 +283,11 @@ class PlayerWorld:
             queue_store=queue, session_store=sessions, track_source=self.source,
             idle_timeout_seconds=300.0, spawn=asyncio.ensure_future, clock_sleep=_never,
             playback_probe=self.hub.expected_playback_id, generation_probe=self.hub.generation_for,
-            drop_voice_session=self.hub.drop, exit_voice_session=self.hub.exit)
+            drop_voice_session=self.hub.drop, exit_voice_session=self.hub.exit,
+            read_playback=self.hub.read_playback)
         tool = _InTheVoiceRoom(
-            adapter=SimpleNamespace(current_client=lambda: None), manager=self.manager,
-            hub=self.hub)
+            adapter=SimpleNamespace(current_client=self._client), manager=self.manager,
+            hub=self.hub, voice_guild_ids=frozenset({GUILD}))
         player = VoicePlayer(
             tool=tool, manager=self.manager, hub=self.hub, rooms=lambda: self.rooms,
             admits=lambda _room, accounts: bool(self.admitted & set(accounts)))
@@ -288,6 +298,22 @@ class PlayerWorld:
             (replace(NORA, contracts=NORA.contracts | {ContractName.VOICE},
                      kinds=NORA.kinds | PLAYER_CALLS), _NORA_RECOGNISER),
             (CONTROLLER, _CONTROLLER_RECOGNISER)]))))
+        if ready:
+            await self.ready()
+
+    async def ready(self) -> None:
+        """What the bridge does when Discord is there (`DiscordBridgeApp.on_gateway_ready`)."""
+        await resume_persisted_sessions(self._client(), self.manager, hub=self.hub)
+        self.manager.start_liveness_watch(people_in_voice(self._client))
+        await self.hub.adopt_boot_voice_sessions([GUILD])
+
+    def _client(self) -> Any:
+        if not self.gateway:
+            return None
+        room = create_autospec(discord.VoiceChannel, instance=True, id=int(ROOM))
+        room.members = self.people
+        return SimpleNamespace(
+            get_channel=lambda channel_id: room if channel_id == int(ROOM) else None)
 
     async def stop(self) -> None:
         await self._stop.aclose()
@@ -318,25 +344,8 @@ async def _never(_seconds: float) -> None:
 class _InTheVoiceRoom(DiscordMusicToolBridge):
     """The player's own tool, with whoever asks sitting in the voice room."""
 
-    async def play(
-        self, *, conversation_id: str, sender_ids: frozenset[str], query_or_url: str,
-    ) -> MusicToolOutcome:
-        try:
-            played = await self._manager.play(
-                guild_id=GUILD, query_or_url=query_or_url, requested_by=ASKER,
-                added_at=datetime.now(UTC), connect=self._joined, voice_channel_id=ROOM,
-                notify_channel_id=TEXT_ROOM.partition("/")[2])
-        except Exception:  # noqa: BLE001 — as the real one tells it
-            return MusicToolOutcome(status="unavailable", uncertain=True)
-        if played is None or played.track is None:
-            return MusicToolOutcome(status="nothing_found", note="Couldn't find that.")
-        return MusicToolOutcome(status="ok", title=played.track.title, url=played.track.url,
-                                queued=played.status == "queued")
-
-    async def _joined(self) -> Any:
-        if self._hub is None:
-            raise RuntimeError("there is no hub")
-        return await self._hub.join(GUILD, ROOM)
+    def _member_voice_channel(self, conversation_id: str, sender_ids: frozenset[str]) -> Any:
+        return SimpleNamespace(id=int(ROOM))
 
 
 @contextlib.asynccontextmanager
