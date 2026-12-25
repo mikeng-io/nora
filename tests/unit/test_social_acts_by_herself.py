@@ -17,8 +17,9 @@ from nora.domain.social_actions import (
     ResolvedSocialItem,
     WriteCap,
 )
+from nora.social.app.action_policy import TurnActionContext
 from nora.testing import FakeSocialSubjectIndex
-from tests.unit.test_social_actions import _IGIDS, _NOW, _SHOWN, _UNIT, _untouched, _World
+from tests.unit.test_social_actions import _IGIDS, _NOW, _ROOM, _SHOWN, _UNIT, _untouched, _World
 
 _ALL = {WriteCap.LIKE: 5, WriteCap.FOLLOW: 2, WriteCap.COMMENT: 1}
 _TIERS = {"instagram": frozenset({1, 2, 3})}
@@ -129,6 +130,11 @@ async def test_a_follow_of_her_own_takes_a_member_by_name_and_never_a_handle() -
     for refused in ({"handle": "alice.ig"}, {"handle": "stranger.ig"}, {"person": "Dana"}):
         assert (await relation(action="follow", **refused))["status"] == "refused"
     assert (await relation(action="follow", person="Nobody"))["status"] == "nothing_found"
+    # Not the tool alone: the executor takes no handle from her own pass either, a member's or not.
+    direct = await world.executor.relation(
+        network="instagram", verb=WriteCap.FOLLOW, handle="alice.ig",
+        ctx=TurnActionContext("", _UNIT, _ROOM, "proactive", "pass-1"))
+    assert direct.reason == "proactive_member_only"
     for verb in ("unfollow", "approve_request", "reject_request", "list_requests"):
         assert (await relation(action=verb, person="Alice"))["status"] != "ok"
     assert _untouched(world) and world.adapter.list_requests_calls == []

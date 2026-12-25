@@ -89,7 +89,7 @@ async def test_a_post_or_thread_she_cannot_read_gets_no_comment(world: World, pa
 
 
 async def test_the_words_are_given_up_in_time_for_the_pass_to_end(world: World) -> None:
-    with turn_deadline(POSTING_SECONDS + 1):
-        assert await _write(world, WORDS, delay=30) == _UNWRITTEN
+    with turn_deadline(POSTING_SECONDS + 0.3):
+        assert await _write(world, WORDS, delay=2) == _UNWRITTEN
     with turn_deadline(POSTING_SECONDS + 30):
         assert await _write(world, WORDS) == PublicWords(WORDS)
