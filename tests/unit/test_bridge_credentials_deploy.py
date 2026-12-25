@@ -62,7 +62,8 @@ def test_the_operator_setting_of_every_other_bridge_is_a_credential_too(platform
     assert f"{platform}_BRIDGE_OPERATOR_RECOGNISER" in NATIVE_CREDENTIALS
 
 
-_PAIRS = {f"{platform}_BRIDGE_{caller}{half}" for platform in ("SIGNAL", "DISCORD")
+_PAIRS = {f"{platform}_BRIDGE_{caller}{half}"
+          for platform in ("SIGNAL", "DISCORD", "WHATSAPP", "INSTAGRAM")
           for caller in ("", "PROJECTION_") for half in ("CREDENTIAL", "RECOGNISER")}
 
 
@@ -72,12 +73,13 @@ def _resolved(told: set[str]) -> dict:
         key: re.sub(r"\$\{(\w+)[^}]*\}", lambda m: "x" if m[1] in told else "", value)
         for key, _, value in (line.partition("=") for line in _SERVICES[name]["environment"])}}
         for name in ("nora", "bridge-projection", "signal-bridge", "discord-bridge",
-                     "voice-sidecar", "voice-wake")}}
+                     "whatsapp-bridge", "instagram-bridge", "voice-sidecar", "voice-wake")}}
 
 
 @pytest.mark.parametrize("lacking", sorted(_PAIRS))
 def test_the_wrapper_names_what_a_bridge_in_use_lacks(lacking, capsys):
-    settings = {"platforms": {"signal": {"account": ""}, "discord": {"enabled": True}}}
+    settings = {"platforms": {"signal": {"account": ""}, **{
+        name: {"enabled": True} for name in ("discord", "whatsapp", "instagram")}}}
     validate_bridge_credentials(_resolved(_PAIRS), settings)
     with pytest.raises(ValueError, match="lacks a credential"):
         validate_bridge_credentials(_resolved(_PAIRS - {lacking}), settings)
