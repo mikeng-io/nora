@@ -267,7 +267,7 @@ that you make in the sign-in service yourself.
 Whoever has just signed in can add a passkey for this address. **Not yet somebody who manages something**,
 the first admin too: their first passkey needs a code
 [made at the host](../../docs/operations/ory.md#passkeys-at-the-host), and this stack has no place to run
-that command. Until then what they manage stays closed to them in the web app.
+that command. Until then they cannot change what they manage in the web app.
 
 **The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
 or the stack is deleted and made again, the address is another one and every passkey is lost.
