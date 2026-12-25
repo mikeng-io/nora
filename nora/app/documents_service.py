@@ -18,6 +18,7 @@ from nora.agent.security import PlaceLocator
 from nora.app.documents_media import document_places, ground_maps, resolve_media
 from nora.documents import catalog_prompt
 from nora.documents.check import Checked, Finding, check_document
+from nora.documents.drawn import as_drawn
 from nora.domain.documents import (
     DOCUMENT_STATES,
     DocumentAuthority,
@@ -30,7 +31,6 @@ from nora.domain.documents import (
     is_handle,
     may_read,
 )
-from nora.domain.drawn import as_drawn
 from nora.domain.lineage import room_key
 from nora.domain.ports import MediaObjectStore, RecordStore
 from nora.memory import ActAuthority, EffectRecorder, Outcome

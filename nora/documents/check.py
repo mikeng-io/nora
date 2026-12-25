@@ -22,7 +22,7 @@ from typing import Any, Literal, cast
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
-from nora.domain.drawn import as_drawn
+from nora.documents.drawn import as_drawn
 
 MAX_BYTES = 256 * 1024
 CARD_MAX_BYTES = 16 * 1024  # a page of messages carries and screens every card on it

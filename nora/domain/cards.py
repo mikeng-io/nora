@@ -8,8 +8,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from nora.documents.drawn import as_drawn
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
-from nora.domain.drawn import as_drawn
 
 RecordKind = Literal["thread", "person", "place", "document", "offer", "draft"]
 

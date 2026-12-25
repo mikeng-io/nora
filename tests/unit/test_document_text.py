@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from nora.documents.check import check_document
-from nora.domain.drawn import as_drawn
+from nora.documents.drawn import as_drawn
 
 
 def _text(block: dict[str, Any]) -> str:
