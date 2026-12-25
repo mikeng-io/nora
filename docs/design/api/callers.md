@@ -179,8 +179,8 @@ portal's address is the web app, Nora's pages and her API; the issuer's own is t
 
 An **app** is a site of its own, such as a game, where people come in as who they are at Nora.
 It signs them in with standard OpenID Connect at the same [issuer](#client-sign-in), and learns
-who somebody is. It is not a caller: it asks Nora for nothing, and nothing it is given opens a
-door of hers.
+who somebody is. It is not a caller: nothing it is given opens a door of hers, and it asks her one thing
+only, to sign somebody in where [Discord shows it](../web/sign-in.md#inside-discord).
 
 - **Who may come in follows from Nora.** She consents only for somebody who is active and has a
   current membership in any unit, as everywhere at Nora: on the unit's own list or a room's of it,
@@ -188,8 +188,8 @@ door of hers.
   none is found and one could not be read, the answer is unavailable, never a yes.
 - **A guest of an app is nobody to Nora.** An app may let somebody in without a sign-in. They have no
   identity, number or name from her, and the app answers for them.
-- **The installation names it**, in its settings: its id at the issuer, its name, the address of its
-  page, the one address people are sent back to and how long it lets them stay. Another is one more entry.
+- **The installation names it**, in its settings: its id at the issuer, its name, the address of its page, the one
+  address people are sent back to, how long it lets them stay and, where Discord shows it, as which application.
 - **It is told two things.** A number made for this app out of the person's id, so that it is never
   that id and two apps cannot compare whom they know; and the name on their
   [identity record](../identity/identity.md#where-each-fact-is-held). No account, unit, room or
