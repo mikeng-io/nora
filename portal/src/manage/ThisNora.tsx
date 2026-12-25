@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Switch } from "glisse";
 import { MapPin } from "lucide-react";
 import type { ReactNode } from "react";
+import { Switch } from "@portal/ui/switch";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
@@ -68,7 +68,7 @@ function Feature({ feature: { id, on, changed_by: by, changed_at: at } }: { feat
           <span className="small soft">{t(`manage.nora.feature.${id}.note`)}</span>
           {at && <span className="small soft">{parts([t(on ? "manage.nora.feature.on" : "manage.nora.feature.off", { when: clock(at) }), by?.name && t("manage.change.by", { name: by.name })])}</span>}
         </div>
-        <Switch aria-labelledby={name} checked={on} disabled={busy} onCheckedChange={(to) => void turn(to)} />
+        <Switch nativeButton render={<button type="button" />} aria-labelledby={name} checked={on} disabled={busy} onCheckedChange={(to) => void turn(to)} />
       </div>
       {failure}
     </>

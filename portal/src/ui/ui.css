@@ -32,9 +32,31 @@
   --radius-sm: 6px; --radius-md: 8px; --radius-lg: 10px; --radius-xl: 16px;
 }
 
-/* What the set expects of every element, for its own alone. */
-[data-slot] { border-color: var(--color-border); }
+/* What the set expects of every element, for its own alone. It weighs nothing, so that a colour the set names for one wins. */
+:where([data-slot]) { border-color: var(--color-border); }
+/* A browser pads a button by itself, which would push a switch's knob out of its track. */
+:where(button[data-slot]) { padding: 0; }
 /* What one presses is round, and the focus is one ring all over the web app. */
 [data-slot]:is([data-slot=button], [data-slot=badge], [data-slot=select-trigger], [data-slot^=toggle]) { border-radius: 99px; }
 [data-slot]:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; box-shadow: none; }
+/* A field with something in it beside it is one field, and the ring goes round all of it. */
+[data-slot=input-group-control]:is([data-slot]):focus-visible { outline: 0; }
+[data-slot=input-group]:has([data-slot=input-group-control]:focus-visible) { outline: 2px solid var(--copper); outline-offset: 2px; box-shadow: none !important; border-color: var(--color-input) !important; }
+/* The set's switch is drawn for a smaller step than this one, and its knob would stand out of its track. */
+[data-slot=switch][data-size=default] { height: 22px; width: 40px; }
+/* Several to choose one from lie in one groove, and the chosen one stands out of it. */
+[data-slot=toggle-group] { gap: 2px; padding: 2px; background: var(--p4); box-shadow: inset 0 0 0 1px var(--p6); }
+[data-slot=toggle-group-item][aria-pressed=true] { background: light-dark(var(--p1), var(--p7)); box-shadow: 0 1px 4px rgb(0 0 0 / .18); }
+[data-slot=toggle-group-item]:not([aria-pressed=true]):hover { background: var(--p6); }
+/* An open list is as wide as what is in it, and no name in it is cut. */
+[data-slot=select-content] { width: auto; min-width: var(--anchor-width); max-width: var(--available-width); padding: 4px; }
+[data-slot=select-item] > div:first-child { flex-shrink: 1; min-width: 0; white-space: normal; }
+/* The list cuts off what stands outside it, so the ring of a line in it lies inside. */
+[data-slot=select-item]:focus-visible { outline-offset: -2px; }
+/* What a finger presses is 44 px there, and a field that is written in has letters that a phone does not zoom in on. */
+@media (pointer: coarse) {
+  [data-slot]:is([data-slot=button], [data-slot=select-trigger], [data-slot=select-item], [data-slot=toggle-group-item], [data-slot=input-group]) { min-height: 44px; }
+  [data-slot=toggle-group-item] { min-width: 44px; }
+  [data-slot]:is([data-slot=input], [data-slot=input-group-control]) { font-size: 16px; }
+}
 @media (prefers-reduced-motion: reduce) { [data-slot] { animation-duration: 1ms !important; transition-duration: 1ms !important; } }

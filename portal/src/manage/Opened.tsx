@@ -1,7 +1,8 @@
-import { SegmentedControl, Switch } from "glisse";
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
-import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
+import { Switch } from "@portal/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 import { readable, type Action, type Place, type Somebody, type Statement } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
@@ -28,15 +29,8 @@ const CHOICES: { value: Choice; Icon: LucideIcon; name: MessageKey }[] = [
 /** What is asked about, with what is said of it besides. `ends`: what it was asked from goes away once it is done. */
 type Asked = { plan: Plan; ends: boolean; at: string; text: string | null; go: string | null; from: Element | null };
 
-/** Moves along the choices and chooses none of them, for each changes what somebody may do. */
-function along(e: KeyboardEvent<HTMLElement>) {
-  const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=radio]")], i = all.indexOf(e.target as HTMLElement);
-  const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: -1 }[e.key];
-  if (i < 0 || to === undefined) return;
-  e.preventDefault();
-  e.stopPropagation();
-  all.at(to % all.length)!.focus();
-}
+/** Tab comes to the chosen one of a group of choices, not to the first: by this mark Base UI knows which that is. */
+export const tabStop = (chosen: boolean) => (chosen ? { "data-composite-item-active": "" } : {});
 
 /** One person, or anyone at all, opened in their row: what stands on each place, and what of it the one who asks may change. `able` is whether they have the proof that a change takes. */
 export function Opened({ who, member, unit, places, stands, able }: { who: Who; member: Somebody | undefined; unit: Place; places: Place[]; stands: Stands; able: boolean }) {
@@ -53,7 +47,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
   /** What a change is chosen with. A press with the mouse need not take the keyboard along, so it is looked for by where it stands. */
   const control = (at: string) => {
     const there = [...box.current!.querySelectorAll<HTMLElement>("[data-at]")].find((e) => e.dataset.at === at), now = document.activeElement;
-    return there?.contains(now) ? now : there?.querySelector("[role=switch], [role=radio][aria-checked=true]") ?? there?.querySelector("[role=radio]") ?? null;
+    return there?.contains(now) ? now : there?.querySelector("[role=switch], [aria-pressed=true]") ?? there?.querySelector("[aria-pressed]") ?? null;
   };
   const ask = (at: string, plan: Plan, text: string | null, go: string | null, ends = false, from = control(at)) => setAsked({ plan, ends, at, text, go, from });
   const does = async ({ at, plan, ends, from }: Asked) => {
@@ -114,7 +108,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
             <Since own={own} places={places} />
             {wide.map((w) => <span className="small soft" key={w.by.id}>{t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: nameOf(w.by) })}</span>)}
           </div>
-          {fixed ? <span className="st">{t(on ? "manage.yes" : "manage.no")}</span> : <Switch aria-labelledby={`k-${at}`} checked={on} aria-busy={busy} disabled={!!keeps && !on && member?.ready === false} onCheckedChange={turn} />}
+          {fixed ? <span className="st">{t(on ? "manage.yes" : "manage.no")}</span> : <Switch nativeButton render={<button type="button" />} aria-labelledby={`k-${at}`} checked={on} aria-busy={busy} disabled={!!keeps && !on && member?.ready === false} onCheckedChange={turn} />}
         </div>
         {sure(at)}
       </div>
@@ -125,7 +119,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
     .flatMap((p) => LOOKS_AFTER.filter((a) => stands(who, p.id).some((s) => s.action === a)).map((a) => kept(a, p, t(KEEPS[a].name), called(p))));
   const all = inTree(places, unit.parent).filter(({ place }) => !place.retired);
   // Anyone at all can be let in and never shut out, and to let them look is a choice of its own.
-  const choices = CHOICES.filter(({ value }) => !anyone || value === "none" || value === "talk"), items = choices.map(({ value, Icon, name }) => ({ value, label: <span title={t(name)}><Icon className="i" aria-hidden="true" /><span className="sr">{t(name)}</span></span> }));
+  const choices = CHOICES.filter(({ value }) => !anyone || value === "none" || value === "talk");
   const choosing = !suspended && all.some(({ place }) => may(place, "manage_grants"));
   return (
     <div className="person1 swap" ref={box} style={anyone ? undefined : ({ "--h": hue(who) } as CSSProperties)}>
@@ -158,12 +152,10 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
                     {too.map((line) => <span className="small soft" key={line}>{line}</span>)}
                   </div>
                   {!readable(place) ? <span className="st soft">{t("manage.notShown")}</span> : choice ? (
-                    <div onKeyDownCapture={along}>
-                      <SegmentedControl
-                        aria-label={t("manage.givenAt", { name, place: nameOf(place) })} aria-busy={busy} data-stands={is}
-                        value={value} onValueChange={(v) => { if (!busy && v !== value) choose(place, v as Choice); }} items={items}
-                      />
-                    </div>
+                    // A press only asks: what is shown as chosen is what Nora says stands, and the arrows move without choosing.
+                    <ToggleGroup aria-label={t("manage.givenAt", { name, place: nameOf(place) })} aria-busy={busy} data-stands={is} value={value ? [value] : []} onValueChange={([to]) => { if (!busy && to) choose(place, to as Choice); }}>
+                      {choices.map(({ value: v, Icon, name }) => <ToggleGroupItem key={v} value={v} {...tabStop(v === value)} title={t(name)}><Icon className="i" aria-hidden="true" /><span className="sr">{t(name)}</span></ToggleGroupItem>)}
+                    </ToggleGroup>
                   ) : <span className={is === "shut" ? "st refused" : is === "none" ? "st soft" : "st"}>{t(is === "none" && (around(stands, who, places, place).length || too.length) ? "manage.given.here" : GIVEN[is])}</span>}
                 </div>
                 {sure(place.id)}
