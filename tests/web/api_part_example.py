@@ -8,10 +8,11 @@ import asyncio
 import functools
 import hashlib
 import types
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, get_args
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,12 +33,14 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.blobs import HeldBlob
+from nora.domain.blobs import BlobBrokenError, BlobKeyTakenError, HeldBlob
 from nora.domain.operation_records import Ended, OperationRecords
 from nora.infra.operation_records import FileOperationRecords
 from nora.web.v1 import (
     BlobPayload,
+    BlobRef,
     BlobRoute,
+    BlobUpload,
     CollectionRoute,
     HealthPart,
     OperationKindSpec,
@@ -45,7 +48,9 @@ from nora.web.v1 import (
     build_part,
     measured_health_route,
 )
+from nora.web.v1.blobs import BlobHandler
 from nora.web.v1.services import Services
+from nora.web.v1.uploads import UploadHandler
 
 NORA = frozenset({CallerKind.SERVICE})
 APP = ServiceRegistration(
@@ -59,6 +64,7 @@ LISTENER = ServiceRegistration(
     name="listener", contracts=frozenset({ContractName.PLATFORM, ContractName.VOICE}),
     collections=frozenset({"platform.members"}))
 FILE = b"the bytes of a picture"
+_TAKEN: dict[UUID, bytes] = {}
 Ref = Field(min_length=1, max_length=128)
 
 
@@ -156,6 +162,27 @@ async def _file(_caller: Caller, key: str) -> Read[BlobPayload]:
     return ok(BlobPayload(media_type="image/png", content=HeldBlob(FILE, digest)))
 
 
+async def take_file(
+    _caller: Caller, key: UUID, sha256: str, pieces: AsyncIterator[bytes],
+) -> Read[BlobRef]:
+    """Hold a file under its sender's key."""
+    content = b"".join([piece async for piece in pieces])
+    if hashlib.sha256(content).hexdigest() != sha256:
+        raise BlobBrokenError
+    if _TAKEN.setdefault(key, content) != content:
+        raise BlobKeyTakenError
+    return ok(BlobRef(key=str(key), hash=sha256, media_type="image/png", size=len(content)))
+
+
+def file_route(handler: BlobHandler = _file, take: UploadHandler = take_file) -> BlobRoute:
+    """The files of the bridge, read and taken in."""
+    return BlobRoute(
+        contract=ContractName.PLATFORM, stable_name="custody", callers=NORA,
+        media_types=("image/png",), handler=handler, upload=BlobUpload(
+            stable_name="sent_file", callers=NORA, item_type=BlobRef, max_bytes=1024,
+            handler=take))
+
+
 def nothing() -> Read[Any]:
     """A read that every source answered, and none has it."""
     return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=datetime.now(UTC),
@@ -215,9 +242,7 @@ def example_part(
                 summary="List the voice connections.", item_type=Connection, callers=NORA,
                 list_handler=_connections, item_handler=_connection),
             *changed.pop("more", ())),
-        "blobs": (BlobRoute(
-            contract=ContractName.PLATFORM, stable_name="custody", callers=NORA,
-            media_types=("image/png",), handler=_file),),
+        "blobs": (file_route(),),
         "operations": (
             operations(ContractName.PLATFORM, sent, platform, Send, Vote,
                        unsupported=frozenset({"vote"})),

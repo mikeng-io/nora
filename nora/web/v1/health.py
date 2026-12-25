@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from nora.domain.api import (
     CallerKind,
@@ -31,6 +31,9 @@ class HealthPart(BaseModel):
 
     id: str
     state: PartState
+    reason: str | None = Field(
+        None, pattern=r"^[a-z][a-z0-9_]*$",
+        description="Why it is not well, in one word of the part's own.")
     last_event_age_seconds: float | None = None
     #: How many of a platform's events were set aside, by its bridge or from the queue, and the
     #: oldest's age.

@@ -15,11 +15,17 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
+_CONTRACTS = ROOT / "nora" / "web" / "contract"
+#: What each bridge's document says of it alone: what it is, and what it does not offer.
+BRIDGES: dict[str, dict[str, Any]] = json.loads(
+    (_CONTRACTS / "platform-bridges.json").read_text())
+
 #: Each server's own document, committed beside what is built from it. A new server is one more
-#: entry; servers that serve the same part each have their own.
+#: entry; the bridges serve one document, but for `BRIDGES`.
 PARTS: dict[str, Path] = {
     "public-door": ROOT / "portal" / "contract" / "v1.json",
-    "private-door": ROOT / "nora" / "web" / "contract" / "private.json",
+    "private-door": _CONTRACTS / "private.json",
+    **dict.fromkeys(BRIDGES, _CONTRACTS / "platform.json"),
 }
 
 #: A path that says one thing to people and another to Nora's own network, with the word its second
@@ -221,9 +227,20 @@ def put_together(parts: Mapping[str, Mapping[str, Any]]) -> Json:
     return whole
 
 
+def read_part(server: str) -> Json:
+    """The document `server` is committed to serve."""
+    document: Json = json.loads(PARTS[server].read_text())
+    if server in BRIDGES:
+        own = BRIDGES[server]
+        document["info"]["description"] = own["about"]
+        document["paths"]["/v1/platform/operations"]["post"]["x-nora-unsupported"] = sorted(
+            own["unsupported"])
+    return document
+
+
 def read_parts() -> dict[str, Json]:
     """Every server's committed document."""
-    return {server: json.loads(path.read_text()) for server, path in PARTS.items()}
+    return {server: read_part(server) for server in PARTS}
 
 
 def rendered(document: Mapping[str, Any]) -> str:
