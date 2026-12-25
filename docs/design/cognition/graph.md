@@ -74,7 +74,7 @@ Four edge families never stand in for each other:
 | **cites** | a row → the observed or computed rows it rests on | yes, the only evidence |
 | **about** | a row → the entities it concerns | no: an index for retrieval |
 | **draws on** | a claim or intention → another claim or intention | no: context or premise |
-| **waits for** | an open situation → the one that has to end first | no: an order between matters |
+| **waits for** | an open situation or intention → the one that has to end first | no: an order between matters |
 
 An `about` edge is computed with the row it indexes when code derives it from that
 row's identity pointers, and inferred when the model declares a subject: with a new
@@ -264,7 +264,7 @@ presentation.
 
 - **profile** — the claims about one entity, of any sort, in the parts [claims](claims.md#parts-of-a-profile)
   defines, under what code counts of them. A room's or unit's profile is its culture; Nora's
-  is how she has come across.
+  is [her own page](self.md).
 - **Intentions and situations** — Nora's current position in a room: what she holds open, owes
   and has on offer, what was recently settled and how, her newest deeds, and the open
   [situations](claims.md#situations). A settled intention shows its content, what it rested

@@ -45,15 +45,16 @@ from, and [precedence](claims.md#support-and-precedence) follows what the source
 |---|---|---|
 | reads | what a network shows to anybody | what a person shows to the account they let in |
 | account | none | one kept for Nora, never the one her messages depend on where the network allows two |
-| for | topics, places, products, public accounts | members' own posts, private accounts that accepted her |
-| when | asked or unasked, inside [limits](purpose.md#limits) | a person asked, or the member [opted in](../social/instagram.md#account-audience-and-authority) |
+| for | topics, places, products, accounts of nobody in a unit | members' own posts, private accounts that accepted her |
+| when | asked or unasked, inside [limits](purpose.md#limits) | a person asked, or for a listed member who has [not opted out](../social/instagram.md#account-audience-and-authority) |
 | who may run it | anybody, a bought service included | Nora's own bridge only |
 
 - **Code picks the door**, by whose account it is, and says which one it was. A door that fails is
   unavailable: neither stands in for the other, and a private account is never tried at the open one.
 - **Whoever runs a door sees what is asked.** What goes through it follows the
-  [egress rule](boundaries.md#egress): a topic, a place or a public account, never a member's name, what
-  they said or where they are.
+  [egress rule](boundaries.md#egress): a topic, a place or a public account, never a member's name or
+  handle, what they said or where they are. A member's account, public or not, is therefore never
+  followed there; it is read when somebody asks, or through the recorded stream.
 - **What a private account shows her stays** where the unit may see it, and is never put into a query.
 
 ## Going unasked
@@ -65,15 +66,17 @@ dinner yes and work no, in code or in instructions.
 
 - **How it was taken decides whether she does it again.** What she brings is an intention with a
   verdict: used, left, or told to stop. In a room where it was used she goes on; where it was not, she
-  stays quiet until somebody asks. The record is kept for the room and the kind of matter, in both
-  directions, and a word from a person outweighs a count.
+  stays quiet until somebody asks. Code keeps the record by room: what she brought unasked, in its own
+  words, and its verdict. She reads the newest and judges which are like the matter at hand; code names
+  no kinds. With nothing on record she may try once. A word from a person outweighs a count.
 - **She brings little**: what helps them choose, where it is from and how old it is. The rest is there
   when they ask.
 - **What they hold comes first.** Who does not eat what, who has to leave early, where everybody is:
   these decide what she looks for and never leave through the door.
-- **Following something for longer** is a [watch](../agenda/README.md#watches) under an intention or a
+- **Following something for longer** is a [watch](../agenda/README.md#watches) under a maintain intention or a
   [purpose](purpose.md): a page, a public account or a topic, through the open door. What it finds is
-  an item, and it wakes nobody by being new, only by bearing on what is open.
+  an item that rides along with the next wake; it starts one only where the watch is bound to an
+  intention that is due by it.
 
 **The reading that would reopen this**: suggestions brought unasked that are used no more often after
 their records grew than before.

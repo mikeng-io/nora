@@ -47,6 +47,18 @@ message that gave her word. She never owes a person something they do not know o
 | **declined** | the one who was asked said no | the one who was asked |
 | **overtaken** | it cannot be done any more, or there is nothing left to do | what happened, as something recorded shows |
 
+**On an intention of Nora's** the same is read by code, and nothing is written twice:
+
+| | is |
+|---|---|
+| from, to, what | Nora, whom it is owed to, its content; it cites the message that gave her word |
+| on, by, repeats | its event, trigger or window |
+| promised | it is open |
+| missed | it is open past its day, or it ended leaked or unknown and none after it took up the same word |
+| kept | achieved |
+| let go, taken back, overtaken | dropped, closed by the item that shows which: the other's word, her own message that told them, or what happened |
+| asked, declined | no intention: a request to her is answered, and only a yes opens one |
+
 - **Each part is there because something acts on it**: who may let it go, what is still owed and
   overdue, what wakes when its condition comes, whose page shows it. What nothing acts on stays in
   the sentence.
@@ -73,6 +85,8 @@ message that gave her word. She never owes a person something they do not know o
   belief under it that changed is a reason to think again and no reason to forget it. When its time
   passes and its intention [ends leaked or unknown](graph.md#intentions), a wake opens the next one
   under the same word: do it late, or tell them, however long they have been silent.
+- **Nothing else drops it.** Where a drop-when, an ended parent or the bound on moved dates would end an
+  intention that is owed to somebody, she tells them instead, and that message ends it.
 - **What she could not do is not kept.** Having said so, it is overtaken.
 - **A correction is no debt.** That she was wrong changes her belief at once. Telling somebody is an
   own idea, worth it where they may still act on what she said, and it is let go when they no longer

@@ -69,7 +69,7 @@
 | case version | the explicit version of one case that a run plan binds and comparison requires to be equal |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | case world | the dependency bindings, endpoints, transports and handles a case declares for its isolated world |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | change notice | word that something in a contract changed for this caller, naming the contract, the collection and whether content or access changed, and nothing else |  | [design/api/conventions.md](design/api/conventions.md) |
-| change to herself | a revision of a lesson, a skill, a schedule or a setting of her own, measured by a check she cannot alter and taken back when it does worse |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
+| change to herself | a revision of a lesson, a skill or a schedule of her own, measured by a check she cannot alter and taken back when it does worse |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
 | check expectation | a deterministic outcome or tools assertion in an expectation |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | checkpoint | a job's own record of what is done, doing, next and decided, kept apart from what code observed |  | [design/subagents/README.md](design/subagents/README.md) |
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
@@ -109,7 +109,6 @@
 | delivery kind |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | delivery trigger | what makes a chosen-moment delivery due: a time, or a typed condition that code finds holding, with no model deciding that it fired |  | [design/agenda/README.md](design/agenda/README.md) |
 | derived document |  |  | [engineering/documents.md](engineering/documents.md) |
-| digest | one or two sentences on what matters about an entity, written afresh from its claims |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | digital activity | online status, play, listening, voice and discrete platform milestones observed across adaptive activity sources, folded into a live head, bounded sessions and timeline queries |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
 | direct message scope |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | direct room | the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
@@ -285,7 +284,7 @@
 | public web read | a web search or page fetch whose result is untrusted public material with its source and age |  | [design/social/public-web.md](design/social/public-web.md) |
 | purpose | a maintain intention that work comes from while it holds, with what good looks like, the check that shows it, its limits and what ends it |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
 | query engine | the one component every graph read goes through; it applies authority, scope, forget requests, revisions, time and work bounds in one place |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
-| quiet | what is said of an open matter that nobody spoke of for a month: it leaves the list, and stays open for whatever comes in about it |  | [design/cognition/claims.md](design/cognition/claims.md) |
+| quiet | what is said of an open matter with no day ahead that nobody spoke of for a month and no open intention rests on: it leaves the list, and stays open for whatever comes in about it |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | R-n | a behavioural rule that must hold, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
 | read context | what a read may see and on whose authority, the time it reads at and its work budget, minted by code and never widened by a consumer |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
 | read window | one bounded temporal slice of long media, read on its own and ordered by its source start |  | [design/media/reading.md](design/media/reading.md) |

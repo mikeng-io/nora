@@ -51,7 +51,9 @@ distinguishable from "Nora assumed". The brief is kept whole.
 ## Reach
 
 - **One room, fixed at launch.** The job's room and requester are written by code from the launching
-  pass; one started under a purpose has neither and reports to its intention, which no room hears of by itself. The job has no send path of any kind: its result reaches that room only, through Nora. To
+  pass; one started under a purpose has neither and reports to its intention, which no room hears of by itself.
+  Such a job publishes no document and holds no read that needs somebody to have asked: what it made stays
+  in its own folder until a pass brings it to a room. The job has no send path of any kind: its result reaches that room only, through Nora. To
   share it elsewhere, someone asks Nora in a turn, under her guards. A document it publishes follows
   the [document's own audience](../documents/lifecycle.md#owner-and-audience): it belongs to the job's
   room, and is shared with the unit only when a person asks.

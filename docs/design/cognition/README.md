@@ -50,7 +50,7 @@ part is [emergence](emergence.md).
 | file | defines |
 |---|---|
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
-| [claims](claims.md) | profile parts, support and precedence, likes and constraints, disputes and decay |
+| [claims](claims.md) | profile parts, situations, the belief and its label, what something new does, support and precedence, disputes and decay |
 | [promises](promises.md) | belief, promise and intention told apart; whose word, how it stands, what ends it |
 | [purpose](purpose.md) | how she goes on when nobody speaks, and how she changes herself |
 | [outside](outside.md) | what she cannot know by herself: her sources, what each can show, when she goes to one unasked |

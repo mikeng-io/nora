@@ -4,7 +4,7 @@ subject: "how Nora goes on when nobody speaks: purposes, what takes a person's p
 owns:
   - purpose: "a maintain intention that work comes from while it holds, with what good looks like, the check that shows it, its limits and what ends it"
   - limits: "what the operator set beforehand for work nobody watches: what it may spend, touch and say, and how often"
-  - change to herself: "a revision of a lesson, a skill, a schedule or a setting of her own, measured by a check she cannot alter and taken back when it does worse"
+  - change to herself: "a revision of a lesson, a skill or a schedule of her own, measured by a check she cannot alter and taken back when it does worse"
 area: cognition
 links:
   - {to: docs/design/cognition/loop.md, rel: uses}
@@ -26,7 +26,7 @@ A rule that waits for a person has one of three reasons, and only one of them ne
 | it waits because | with nobody there |
 |---|---|
 | **evidence**: she must not believe herself | a result from outside her closes what that kind of result [can show](outside.md#what-each-can-show), and no more |
-| **safety**: it spends, speaks, shows something or cannot be undone | [limits](#limits) set beforehand decide. Inside them she goes on. What lies outside them is put to a person once, and she takes up something else |
+| **safety**: it spends, speaks, shows something or cannot be undone | [limits](#limits) set beforehand decide. Inside them she goes on. What lies outside them is put to [whoever may allow it](#limits) once, and she takes up something else |
 | **habit**: somebody was always there | nothing takes its place, and the rule goes |
 
 "Wait for a person" is therefore never a state of the loop. It is a state of one matter, which
@@ -49,6 +49,10 @@ One turn of the work is one intention under the purpose, and needs no part of it
 | what it shows | the verdict by code; then a belief, a lesson, a change to herself, or nothing |
 | what is next | the next own idea, and when |
 
+- **What would show her wrong is a condition and not a sentence.** An own idea that tries something is done
+  when the check's recorded result meets what she expected, and dropped, closed by that same result, when
+  it does not. Where a check answers in words, a pass names the item that decides it, as with a person's
+  [answer](graph.md#intentions). So an idea that failed never counts as one that worked.
 - **A run that broke says nothing.** An error, a timeout or a check that is down is unknown: it counts
   neither for nor against, and is tried again.
 - **What was tried is remembered with what came of it**, what failed as much as what worked, so nothing
@@ -71,13 +75,17 @@ The operator sets them for a purpose or for all: what it may spend in a day, whi
 may touch, whom it may speak to and how often, and how many things may run at once. Code holds them and
 she reads them. She may ask for other limits; nothing she writes, learns or changes moves one. Without
 any, a purpose allows her to look and to use her own workspace, and no more. One under another spends
-from the same allowance.
+from the same allowance: her own purpose under a given one takes its check from there and may only
+narrow its limits.
 
-What she may not do alone waits as one **request**, asked once, with what she would do and why. Nobody
-answering is no yes, and is no reason to stop anything else.
+What she may not do alone waits as one **request**, asked once, with what she would do and why: an open
+[question](claims.md#situations) her intention waits for, so it is shown like any matter and stays until
+it is answered. Only the operator, or whom the operator named for it, may say yes. That yes covers the
+one act and moves no limit. Nobody answering is no yes, and is no reason to stop anything else.
 
 **When somebody comes back** they are told in one account what was done, what it showed, what she
-changed in herself, and what waits for them. It is read from deeds, verdicts and open requests, never
+changed in herself, and what waits for them, each only where every row it rests on may be shown to
+them. It is read from deeds, verdicts and open requests, never
 from her own summary of herself.
 
 ## Changing herself
@@ -90,7 +98,7 @@ what should get better, how that is checked and the way back.
 
 | what | she may |
 |---|---|
-| a lesson, a learned skill, her own schedules, the tools and notes in her workspace, a setting within the range she was given | change it, by the rules below |
+| a lesson, a learned skill, her own schedules, the tools and notes in her workspace | change it, by the rules below |
 | her code | prepare the change, try it on a copy and hand over a draft with its results; the operator decides, or whoever the operator named |
 | her instructions | say which behaviour should change and which results show it, never quoting an instruction; the operator writes and tries it |
 | law, limits, a purpose somebody gave her, and any check that judges her | not touch, and not route around |
@@ -99,7 +107,8 @@ what should get better, how that is checked and the way back.
   taken back, it counts at once and goes back when they are worse; trying it first would only slow her.
   Where harm would not be seen soon, would reach a person or could not be taken back, the old and the
   new first do the same cases, more than once, and the new is kept when it does better at what called
-  for it and no worse elsewhere.
+  for it and no worse elsewhere. She says which of the two it is and why, the check that already reads
+  every lesson reads that too, and in doubt it is tried first.
 - **One change at a time**, or nobody knows which one it was.
 - **The check is not hers.** It runs where she cannot write. She sees its results and never its answers
   beforehand.
