@@ -13,7 +13,7 @@ from ..doctrine.loader import Doctrine
 from ..documents.drawn import as_drawn
 from ..domain.actions import ActionOwner, NeverSentError
 from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
-from ..domain.cards import card_lines, card_texts
+from ..domain.cards import card_lines, card_texts, read_card
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -28,7 +28,14 @@ from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
 from ..domain.room_hold import CURRENT_HOLD
 from ..memory import STOPPED, ActRefused
 from ..obs.metrics import Metrics
-from .egress import LeakGuard, has_position, internal_span, scan_identifiers, scan_reply
+from .egress import (
+    LeakGuard,
+    has_position,
+    internal_span,
+    rows_behind,
+    scan_identifiers,
+    scan_reply,
+)
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
@@ -52,6 +59,11 @@ from .tool_hooks import (
 from .unsent import UnsentWords
 
 log = logging.getLogger("nora.guards")
+
+#: How far back in the room her own lines are read, only once a draft was found to repeat a row.
+_SAID_LINES = 500
+#: Between two of them, so that the end of one and the start of the next are never one sentence.
+_LINE_BREAK = "\n\0\n"
 
 
 def _answers(text: str, metadata: Mapping[str, Any] | None) -> bool:
@@ -239,6 +251,31 @@ class Deliverer(PollActs):
             self._last_outcome = "held"
         return not allowed
 
+    async def _said_here(self, *forms: str) -> str:
+        """What Nora has sent to this room, if one of `forms` repeats words not to be shared."""
+        if not any(map(internal_span, forms)):
+            return ""
+        try:
+            lines = await self._store.recent(
+                conversation_id=self._target.conversation_id, limit=_SAID_LINES)
+            sent = [line for line in lines
+                    if line.is_nora and line.delivery_status == DeliveryStatus.SENT]
+            cards = [card_texts(card.spec) for line in sent if (card := read_card(line.raw_json))]
+        except Exception as error:  # noqa: BLE001 - logged by _log_failure
+            self._log_failure("own lines unreadable; the draft is judged without them", error)
+            return ""
+        # What a GIF was searched by is kept behind its caption and never sent.
+        bodies = [(line.body or "").partition("[GIF: ")[0] for line in sent]
+        return _LINE_BREAK.join((*bodies, *cards, *map(as_drawn, cards)))
+
+    def _repeats_internal(self, form: str, *, said: str, drawn: str | None = None) -> str | None:
+        """`internal_span`, naming in the log the rows whose words it finds."""
+        kind = internal_span(form, drawn=drawn, said=said)
+        if kind:
+            log.warning("draft repeats what may not be shared (tag=%s, rows=%s)", self._tag_id,
+                        ", ".join(rows_behind(form, drawn=drawn, said=said)))
+        return kind
+
     async def _admit(self, texts: tuple[str, ...]) -> bool:
         """The cap, content guards and hold a reply passes, for each text and all of them joined."""
         if self.exhausted:
@@ -249,8 +286,9 @@ class Deliverer(PollActs):
         drafted = (*texts, "\n".join(texts)) if len(texts) > 1 else texts
         # Both forms, as `deliver` checks them: Markdown can split an identifier or uncover one.
         scanned = tuple(f for t in drafted for f in (t, render_markdown(t).text))
-        kinds = (internal_span(t) or scan_reply(t, content_checks=self._content_checks)
-                 for t in scanned)
+        said = await self._said_here(*scanned)
+        kinds = (self._repeats_internal(t, said=said)
+                 or scan_reply(t, content_checks=self._content_checks) for t in scanned)
         if not all(t.strip() for t in texts):
             failure = "empty_reply"
         elif any(self._leak.check(t) for t in scanned):
@@ -266,19 +304,21 @@ class Deliverer(PollActs):
             return False
         return await self._hold_confirmed() and not await self._withheld("\n".join(texts))
 
-    def card_fault(self, text: str, spec: Mapping[str, Any]) -> str:
+    async def card_fault(self, text: str, spec: Mapping[str, Any]) -> str:
         """Why a card may not go beside `text`, by the guards `deliver` asks, or "". It is judged on
         its own whatever is wrong with the text, then with the text as it leaves. A text at fault
         itself is `deliver`'s."""
         def fault(written: str, drawn: str) -> str:
             if self._leak.check(written) or self._leak.check(drawn):
                 return "doctrine_leak"
-            return internal_span(written, drawn=drawn) or next(
+            return self._repeats_internal(written, drawn=drawn, said=heard) or next(
                 (k for f in (written, drawn)
                  if (k := scan_identifiers(f, content_checks=self._content_checks))), "")
 
         said, lines = card_texts(spec), card_lines(spec)
         card = said, as_drawn(said)
+        heard = await self._said_here(
+            *card, f"{text}\n{card[0]}", f"{render_markdown(text).text}\n{card[1]}")
         if any(self._links.scrub(form) != form for form in card):
             return "document_link"
         # The portal withholds positions from what it shows, whatever the content checks say.
@@ -443,8 +483,10 @@ class Deliverer(PollActs):
             return False
 
         # Markdown can uncover a span or destroy an identifier boundary.
+        said = await self._said_here(styled.text, drafted)
         kind = (
-            internal_span(styled.text) or internal_span(drafted)
+            self._repeats_internal(styled.text, said=said)
+            or self._repeats_internal(drafted, said=said)
             or scan_reply(styled.text, content_checks=self._content_checks)
             or scan_reply(drafted, content_checks=self._content_checks)
         )
