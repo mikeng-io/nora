@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from time import monotonic
 
 from nora.memory import (
@@ -27,7 +27,7 @@ _IDLE_SECONDS, _BACKOFF_MAX_SECONDS = 600.0, 3600.0
 class ClaimReviser:
     def __init__(
         self, claims: ClaimsToRevise, asked: AskedToRevise, screen: Callable[[str], str | None],
-        metrics: Metrics, *, language: str, pause_seconds: float,
+        metrics: Metrics, *, language: Callable[[str], Awaitable[str]], pause_seconds: float,
         mono: Callable[[], float] = monotonic,
     ) -> None:
         self._claims, self._asked, self._screen = claims, asked, screen
@@ -75,7 +75,7 @@ class ClaimReviser:
             try:
                 return await revise_batch(
                     self._claims, self._asked, self._screen, batch, report,
-                    language=self._language)
+                    language=await self._language(batch[0].unit))
             finally:
                 self._count(report)
                 annotate(**{

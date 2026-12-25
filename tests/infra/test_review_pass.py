@@ -27,6 +27,7 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.infra.sql.written_language import SqlWrittenLanguage
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ReviewInput, WakeInput, wire
 from nora.memory.adapters.pass_assembly import PassAssembler
@@ -87,7 +88,7 @@ def _review(scenario, model, *, turns=4):
     surface = wire.WakeToolSurface(
         admission, wire.graph_read_tools(scenario.engine, access, lineage, None, None),
         room_for, metrics, content_checks=False, offered=wire.REVIEW_TOOLS,
-        allowed_operations=("create_claim",), allowed_parts=wire.REVIEW_PARTS, language="",
+        allowed_operations=("create_claim",), allowed_parts=wire.REVIEW_PARTS,
     )
     runtime = dreamer_runtime_for(
         models=model, metrics=metrics,
@@ -97,8 +98,8 @@ def _review(scenario, model, *, turns=4):
     rooms = WakeRoomFloor(
         scenario.policy, access, room_for, SqlTranscriptHistory(scenario.engine),
         SqlRecordStore(scenario.engine), PresenceReader(policy=scenario.policy, adapters={}),
-        None, lambda _text: None, display_name="Nora", language="en", record_chars=4000,
-        prompt_window=20,
+        None, lambda _text: None, display_name="Nora",
+        language=SqlWrittenLanguage(scenario.engine, "en"), record_chars=4000, prompt_window=20,
     )
     review = ReviewPass(
         targets=wire.SqlReviewTargets(scenario.engine), rooms=rooms,

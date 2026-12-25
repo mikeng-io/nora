@@ -241,7 +241,7 @@ async def revise_batch(
 
 async def revise_claims(
     claims: ClaimsToRevise, asked: Asked | None, screen: Callable[[str], str | None], *,
-    language: str, per_minute: float, limit: int, parallel: int = 1,
+    language: Callable[[str], Awaitable[str]], per_minute: float, limit: int, parallel: int = 1,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     progress: Callable[[RevisionReport], None] = lambda _: None,
 ) -> RevisionReport:
@@ -250,12 +250,13 @@ async def revise_claims(
     goes on where it stopped when it is run again."""
     held = await claims.to_revise(limit)
     work = batches(held)
+    languages = {unit: await language(unit) for unit in sorted({claim.unit for claim in held})}
     report = RevisionReport(asked is not None, Counter(claim.part for claim in held))
     if asked is None:
         report.calls, report.estimated = len(work), True
         report.input_tokens = sum(
-            estimate_tokens(INSTRUCTION) + estimate_tokens(render_claims_to_revise(batch, language))
-            for batch in work)
+            estimate_tokens(INSTRUCTION) + estimate_tokens(
+                render_claims_to_revise(batch, languages[batch[0].unit])) for batch in work)
         report.output_tokens = len(work) * THINKING_TOKENS + len(held) * ANSWER_TOKENS
         return report
     waiting = iter(work)
@@ -274,7 +275,7 @@ async def revise_claims(
                     return
                 started = True
             answered = await revise_batch(
-                claims, asked, screen, batch, report, language=language)
+                claims, asked, screen, batch, report, language=languages[batch[0].unit])
             in_a_row = 0 if answered else in_a_row + 1
             report.stopped |= in_a_row >= FAILED_IN_A_ROW
             progress(report)

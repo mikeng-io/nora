@@ -65,7 +65,10 @@ async def _run(claims, model, *, screen=lambda _: None, language="en"):
     async def sleep(seconds: float) -> None:
         waits.append(seconds)
 
-    return await revise_claims(claims, model, screen, language=language, per_minute=12, limit=100,
+    async def spoken(_unit: str) -> str:
+        return language
+
+    return await revise_claims(claims, model, screen, language=spoken, per_minute=12, limit=100,
                                sleep=sleep), waits
 
 
@@ -183,11 +186,14 @@ async def test_no_more_calls_than_allowed_are_under_way_and_each_claim_is_asked_
     claims = _Claims(*(_claim(n, (n,)) for n in range(9)))
     model, waits = _Slow(4), []
 
+    async def spoken(_unit: str) -> str:
+        return "en"
+
     async def sleep(seconds: float) -> None:
         waits.append(seconds)
 
     report = await revise_claims(
-        claims, model, lambda _: None, language="en", per_minute=60, limit=100, parallel=4,
+        claims, model, lambda _: None, language=spoken, per_minute=60, limit=100, parallel=4,
         sleep=sleep)
     assert (model.most, len(model.prompts), len(claims.stored)) == (4, 9, 9)
     assert (report.input_tokens, report.output_tokens, report.estimated) == (900, 63, False)

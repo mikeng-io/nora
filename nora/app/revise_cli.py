@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import nora.memory as memory
@@ -12,6 +13,7 @@ from nora.app.composition_lesson_check import reviser_client
 from nora.app.composition_models import lane
 from nora.config import Config
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
+from nora.infra.sql.written_language import SqlWrittenLanguage
 
 
 def add_parser(
@@ -70,6 +72,7 @@ async def revise_claims(
         return scan_reply(text, content_checks=cfg.content_checks.enabled)
 
     engine = create_sql_engine(url) if apply else create_readonly_sql_engine(url)
+    written = SqlWrittenLanguage(engine, cfg.doctrine.language_hint)
     asked, close = None, None
     try:
         if apply:
@@ -82,8 +85,8 @@ async def revise_claims(
                 timeout_seconds=wiring.tier.timeout_seconds)
         report = await memory.wire.revise_claims(
             memory.wire.SqlClaimsToRevise(engine), asked, screen,
-            language=cfg.doctrine.language_hint, per_minute=per_minute, limit=limit,
-            parallel=parallel, progress=_told)
+            language=lambda unit: written(unit, now=datetime.now(UTC)), per_minute=per_minute,
+            limit=limit, parallel=parallel, progress=_told)
     finally:
         if close is not None:
             await close()
