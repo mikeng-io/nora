@@ -402,6 +402,7 @@ class TranscriptInjection:
                 names = await self._about.names(
                     ref.person_id, frozenset(refs.values()), msg.conversation_id)
             except Exception as error:  # noqa: BLE001 — the type alone: a message can name the person
+                names = getattr(error, "found", {})
                 log.warning("asked-about names failed (%s)", type(error).__name__)
                 self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
         return tuple(

@@ -5,7 +5,7 @@ import type { Act, AskedAbout, Read } from "./proposed";
 
 /** The part of a line of hers that can be used. */
 export type LineCard = Schemas["MessageCard"];
-/** Whether she can read one of them for the conversation. What a rule here leaves out she would be told is not there: a thread without words, another room's document, a row whose words stay where they were said. A person or a place that is seen can always be asked about. */
+/** Whether she can read one of them for the conversation. What a rule here leaves out she would be told is not there: a thread without words, another room's document, a row whose words stay where they were said. A person or a place has no such rule. */
 export const askable = {
   thread: ({ text }: Pick<Schemas["ThreadItem"], "text">) => !!text,
   document: ({ platform }: Pick<Schemas["DocumentItem"], "platform">) => platform === "portal",

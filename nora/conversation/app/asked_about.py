@@ -10,6 +10,7 @@ from typing import TypeVar
 from nora.domain.asked_about import (
     AboutKind,
     AboutNames,
+    AboutNamesPartlyReadError,
     AboutReader,
     AboutReference,
     AskedAbout,
@@ -19,7 +20,8 @@ T = TypeVar("T")
 
 
 def about_names(owners: Mapping[AboutKind, AboutNames]) -> AboutNames:
-    """The names of whatever a page's lines were asked about, each owner asked once."""
+    """The names of whatever a page's lines were asked about, each owner asked once. One that fails
+    costs only its own."""
 
     async def _names(
         viewer: str, about: frozenset[AboutReference], room: str | None = None,
@@ -27,9 +29,19 @@ def about_names(owners: Mapping[AboutKind, AboutNames]) -> AboutNames:
         asked: dict[AboutNames, set[AboutReference]] = {}
         for ref in about:
             asked.setdefault(_owner(owners, ref.kind), set()).add(ref)
-        found = await asyncio.gather(
-            *(owner(viewer, frozenset(refs), room) for owner, refs in asked.items()))
-        return {ref: name for names in found for ref, name in names.items()}
+        answers = await asyncio.gather(
+            *(owner(viewer, frozenset(refs), room) for owner, refs in asked.items()),
+            return_exceptions=True)
+        found: dict[AboutReference, str] = {}
+        failed: list[BaseException] = []
+        for answer in answers:
+            if isinstance(answer, BaseException):
+                failed.append(answer)
+            else:
+                found |= answer
+        if failed:
+            raise AboutNamesPartlyReadError(found) from failed[0]
+        return found
 
     return _names
 

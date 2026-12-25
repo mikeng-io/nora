@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 from uuid import uuid4
 
@@ -16,6 +17,7 @@ from aiohttp import web
 
 from nora.agent.whereis import Circle
 from nora.domain.api import Caller, CallerKind
+from nora.domain.asked_about import AboutReference, AskedAbout
 from nora.domain.changes import decode_change
 from nora.domain.identity import Identifier, room_handle
 from nora.domain.lineage import room_key
@@ -35,7 +37,7 @@ from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, ROLLUP_BUILD
 from nora.location import place_operations_route, places_route, told_place_ids
 from nora.location.domain.places import place_handle
 from nora.location.domain.saved_places import ProvidedPlace
-from nora.location.wire import DoorPlaces, door_places
+from nora.location.wire import DoorPlaces, asked_about, door_places
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.testing.managed import FakeBindingStore
@@ -364,6 +366,18 @@ def _lose_the_room(world: World) -> None:
 
 def _switch_location_off(world: World) -> None:
     world.units[ROOM] = None
+
+
+async def test_a_provider_place_is_told_to_nora_only_in_a_unit_its_circle_is_shared_in(
+    world: World,
+) -> None:
+    await world.provider_lists(provided("Pier", "p-pier"))
+    ref = AboutReference("place", place_handle(CIRCLE, "p-pier"))
+    for primary, told in ((UNIT, AskedAbout(text="Pier")), (ELSEWHERE, None)):
+        owner = asked_about(world.places.reads, primary_unit=partial(str, primary),
+                            screen=lambda _: None)
+        assert await owner.names("ada", frozenset({ref})) == {ref: "Pier"}
+        assert await owner.read("ada", "ada", ref) == told
 
 
 @pytest.mark.parametrize("lose", [_leave_the_circle, _lose_the_room, _switch_location_off])

@@ -23,7 +23,7 @@ class AskedAboutPeople:
         self, viewer: str, about: frozenset[AboutReference], room: str | None = None,
     ) -> Mapping[AboutReference, str]:
         """The names of those people `viewer` may see now, and with `room` only of those it may
-        show too."""
+        show too. Nobody is named while a change of their identity is not finished."""
         unit = None
         if room is not None and (unit := self._primary_unit()) is None:
             raise LookupError("no primary unit")
@@ -31,6 +31,7 @@ class AskedAboutPeople:
         if seen is None:
             raise LookupError("who the person may see is unavailable")
         return {ref: name for ref in about if (person := seen.people.get(ref.id)) is not None
+                and not person.held
                 and (name := short_name(released(person.name, self._screen) or "")) is not None}
 
     async def read(self, viewer: str, room: str, about: AboutReference) -> AskedAbout | None:

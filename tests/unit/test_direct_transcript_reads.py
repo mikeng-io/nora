@@ -473,6 +473,21 @@ async def test_a_page_about_nothing_asks_for_no_name():
     assert read.complete and about == {1: None}
 
 
+async def test_one_kind_that_cannot_be_read_costs_only_its_own_names():
+    async def rows(_viewer, about, _room=None):
+        return dict.fromkeys(about, "Tea")
+
+    async def places(*_):
+        raise ConnectionError("away")
+
+    names = about_names({"row": rows, "place": places})
+    read, about = await _abouts(
+        names, about_hit(1, "row", "claim:1"), about_hit(2, "place", "place:1"))
+
+    assert {n: shown.name for n, shown in about.items()} == {1: "Tea", 2: None}
+    assert not read.complete and read.failed_sources == ("graph.messages.about",)
+
+
 async def test_a_kind_with_no_owner_wired_fails():
     with pytest.raises(LookupError):
         await about_names({})("alice", frozenset({ROW_ABOUT}))

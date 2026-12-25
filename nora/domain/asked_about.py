@@ -56,10 +56,18 @@ class AskedAbout:
     due_at: datetime | None = None
 
 
+class AboutNamesPartlyReadError(LookupError):
+    """The names of one kind could not be read; `found` holds those of the others."""
+
+    def __init__(self, found: Mapping[AboutReference, str]) -> None:
+        super().__init__("some names could not be read")
+        self.found = found
+
+
 class AboutNames(Protocol):
-    """What each reference is called, as `viewer` may see it now, and with `room` only what their
-    portal room `room` may show as well. One that cannot be told to them, or that a bound leaves
-    unsettled, is absent, whatever the reason; a read that fails raises."""
+    """What each reference is called, as `viewer` may see it now, and with `room` only what that
+    portal room may show too. One not told to them, or left unsettled by a bound, is absent; a read
+    that fails raises, `AboutNamesPartlyReadError` where other kinds were read."""
 
     async def __call__(
         self, viewer: str, about: frozenset[AboutReference], room: str | None = None,

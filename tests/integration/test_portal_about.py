@@ -659,20 +659,17 @@ async def test_a_group_rooms_document_is_named_to_its_reader_and_does_not_cross_
 
 @pytest.mark.parametrize("room,unit,shown", [(GROUP, UNIT, True), (AWAY, AFFILIATE, False)])
 @pytest.mark.parametrize("kind", ["person", "place"])
-async def test_a_person_and_a_place_are_named_and_told_to_nora_in_the_primary_unit_alone(
+async def test_a_person_and_a_place_are_told_to_nora_in_the_primary_unit_alone(
     about, kind, room, unit, shown,
 ):
     await about.member(PERSON, room, "Ada")
-    if kind == "person":
-        await about.member("person-cleo", room, "Cleo Quayside")
-        key = "person-cleo"
-    else:
-        key = await about.place("Cleo Quayside", unit)
+    await about.member("person-cleo", room, "Cleo Quayside")
+    key = "person-cleo" if kind == "person" else await about.place("Cleo Quayside", unit)
 
-    status, _ = await about.send({"kind": kind, "id": key})
+    await about.send({"kind": kind, "id": key})
     name, prompt = await about.name(), await about.prompt()
 
-    assert (status, name) == (200, "Cleo Quayside")
+    assert name == "Cleo Quayside"
     if shown:
         assert f'<asked_about kind="{kind}" record="{key}"' in _block(prompt)
         assert "Cleo Quayside" in _block(prompt)
@@ -680,14 +677,27 @@ async def test_a_person_and_a_place_are_named_and_told_to_nora_in_the_primary_un
         assert _head(prompt).startswith(UNAVAILABLE.format(kind)) and "Quayside" not in prompt
 
 
-@pytest.mark.parametrize("name", ["Screened hall", "Hall 22.41234, 114.12345"])
-async def test_a_places_name_is_released_as_any_other_text(about, name):
+@pytest.mark.parametrize("room", [HIDDEN, OPEN, "held"])
+async def test_a_person_the_reader_may_not_see_now_is_named_to_nobody(about, room):
+    """Listed only where the reader is not, or while a change of their identity is open."""
+    await about.member("person-cleo", GROUP if room == "held" else room, "Cleo Quayside")
+    if room == "held":
+        await about.listed[1].hold_identity(person_id="person-cleo", operation_id="op-hold")
+
+    await about.send({"kind": "person", "id": "person-cleo"})
+    assert await about.name() is None and "Quayside" not in (prompt := await about.prompt())
+    assert _head(prompt).startswith(UNAVAILABLE.format("person")) and GONE in _head(prompt)
+
+
+@pytest.mark.parametrize("name,shown", [
+    ("Quayside hall", "Quayside hall"), ("Screened hall", None),
+    ("Hall 22.41234, 114.12345", "Hall [location withheld]")])
+async def test_a_places_name_is_released_as_any_other_text(about, name, shown):
     await about.member(PERSON, GROUP, "Ada")
-    key = await about.place(name, UNIT)
 
-    await about.send({"kind": "place", "id": key})
+    await about.send({"kind": "place", "id": await about.place(name, UNIT)})
 
-    assert "22.41234" not in str(await about.name()) and "Screened" not in str(await about.name())
+    assert await about.name() == shown
 
 
 async def test_what_the_person_may_see_and_the_room_may_not_show_is_named_and_unavailable(about):
