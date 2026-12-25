@@ -564,7 +564,7 @@ def test_the_pages_their_server_and_its_settings_are_those_of_home():
     assert re.findall(r"^COPY --from=portal (.+)$", recipe, re.M) == [
         "/srv /srv", "/etc/caddy/Caddyfile /etc/caddy/", "/usr/bin/caddy /opt/nora/caddy"]
     home = (ORY.parent / "portal/Dockerfile").read_text()
-    assert re.search(r"^COPY deploy/portal/Caddyfile .*/etc/caddy/$", home, re.M)
+    assert re.search(r"^COPY --chmod=644 deploy/portal/Caddyfile .*/etc/caddy/$", home, re.M)
     assert re.search(r"^COPY --from=app /nora/portal/dist /srv$", home, re.M)
     # What the function adds to those settings: she is asked for before a call goes to her door. The
     # paths are home's, and two that the door answers there on a port of its own. No header is added.
@@ -574,6 +574,16 @@ def test_the_pages_their_server_and_its_settings_are_those_of_home():
     assert added.index("import afresh") < added.index("forward_auth {$NORA_WAKE}") < added.index(
         "reverse_proxy {$NORA_PUBLIC_DOOR}")
     assert not re.search(r"^\s*header", added, re.M)
+
+
+@pytest.mark.parametrize("folder", ["aws", "portal"])
+def test_an_image_can_be_read_whatever_the_umask_of_the_checkout_was(folder):
+    """What runs there is not the user who owns the files, and Docker keeps their modes."""
+    recipe = (ORY.parent / folder / "Dockerfile").read_text()
+    copied = re.findall("^COPY (?!--from=).+", recipe.rpartition("\nFROM ")[2], re.M)
+    assert copied and all(line.startswith("COPY --chmod=644 ") for line in copied)
+    if folder == "portal":
+        assert "RUN npm run build && chmod -R a+rX dist\n" in recipe
 
 
 def test_what_takes_telegrams_messages_reads_and_nudges_and_changes_nothing(template):
