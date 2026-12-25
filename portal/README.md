@@ -21,7 +21,7 @@ one page at a time sends what a person wrote, which needs the browser's locks.
 public route, rewrite it from the repository root:
 
 ```bash
-NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py
+make api-contract
 ```
 
 `npm run contract` turns it into `src/api/contract.gen.ts`, which is not
@@ -118,7 +118,8 @@ kept once one has been seen. The worker never keeps an answer from `/v1`. It ope
 `src/shell/newer.ts` has a newer version looked for as the app opens, when it is looked at again and when the change notices begin again, as
 after a release. It loads the page anew with it at the next change of page or when somebody comes back, but not while a field holds
 something, a window is open, music plays or something is on its way to Nora, and never at sign-in. What only an open page has, such as a
-link code, a recording or a chosen file, says so in `src/shell/onlyHere.ts` and is waited for. `theme.js` sets light or dark before anything is drawn, `asker.js`
+link code, a recording or a chosen file, says so in `src/shell/onlyHere.ts` and is waited for. `theme.js` sets light or dark before anything is drawn, `opening.js` shows whoever was last here the shape
+of the page, which stands in `index.html` until `src/shell/opening.tsx` puts the real one in its place, and `asker.js`
 asks who is signed in while the rest of the app still loads, and for whoever was last here it opens the change notices and asks what the opened
 page shows. `src/api/early.ts` hands each answer on once, and only to them; a page whose first questions change has its line in `asker.js` changed too, and
 `src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
@@ -132,6 +133,13 @@ so that every open page of the device asks again.
 `src/shell/push.ts` is this browser as one that can be told that Nora wrote, `rings.ts` the devices as she keeps them.
 `worker.js` shows the notice: fixed words, which the page leaves for it in the chosen language, whatever a push may carry.
 The sample asks no browser and calls no push service.
+
+## The API's page
+
+`src/reference/` shows the contract document at `/api`, for whoever is signed in, with Swagger UI. Its code comes when the page is
+opened and is kept on a device only from then on (`RARE` in `installable.ts`). `reader.ts` decides what can be tried: reads, with the
+person's own session. A change is only described, because it needs what `submit` does for it. `package.json` switches off what Swagger's
+package would tell its maker when it is installed (`scarfSettings`).
 
 ## When a page breaks
 

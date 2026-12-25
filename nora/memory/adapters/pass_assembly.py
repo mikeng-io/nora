@@ -25,6 +25,7 @@ from nora.memory.domain.pass_inputs import (
     ProactiveInput,
     ReviewInput,
     WakeInput,
+    pass_query,
 )
 from nora.memory.domain.presentations import EntityAnchor, lessons, profile, related
 from nora.memory.domain.retrieval import (
@@ -85,6 +86,7 @@ class PassAssembler:
                         other, ids, bounds,
                         concerns=concerns, as_of=as_of, now=clock or now,
                     )
+                    check = check.of_share("profiles")
                     if check.status == "unavailable":
                         raise RetrievalUnavailableError(check.cause or "reading_room_unavailable")
                     permitted = {row.graph_id for row in check.rows}
@@ -109,7 +111,8 @@ class PassAssembler:
         )
         return {
             key: ProfileRead(anchor, profile(
-                result, anchor, {anchor.pointer_ref: subjects[key]} if anchor.pointer_ref else {},
+                result.of_share("profiles"), anchor,
+                {anchor.pointer_ref: subjects[key]} if anchor.pointer_ref else {},
             ), renderer)
             for key, anchor in anchors.items()
         }
@@ -214,7 +217,10 @@ class PassAssembler:
         try:
             if scope.anchor_failure is not None:
                 raise RetrievalUnavailableError(scope.anchor_failure)
-            async with self._anchors.request_snapshot():
+            async with (
+                self._retrieval.asking(pass_query(data), embedding_deadline) as asked,
+                self._anchors.request_snapshot(),
+            ):
                 seeds = await self._anchors.build(choice, data, scope, now, ceiling=clock)
                 if seeds.required_since is not None:
                     bounds = replace(bounds, since=min(bounds.since, seeds.required_since))
@@ -230,7 +236,7 @@ class PassAssembler:
                 result = await self._retrieval.retrieve(
                     scope.room, _render_anchors(choice, data, seeds), bounds,
                     concerns=scope.concerns if clock is not None else seeds.concerns,
-                    as_of=scope.as_of, now=now, embedding_deadline=embedding_deadline,
+                    as_of=scope.as_of, now=now, asked=asked,
                     claim_subjects=(
                         ids if set(choice.presentations) & {
                             "profile", "lessons", "intentions_and_situations",
@@ -278,8 +284,9 @@ def _presentation_order(
     engagement = choice.input_type not in (WakeInput, ReviewInput)
     chosen = choice.presentations
     if "lessons" in chosen:
-        rows = lessons(claims, skills=choice.input_type is WakeInput)
-        early.append(builder.lessons_block(claims, rows))
+        with_skills = choice.input_type is WakeInput
+        rows, read = lessons(claims, skills=with_skills), claims.of_share("lessons")
+        early.append(builder.lessons_block(read.of_share("skills") if with_skills else read, rows))
         shown.update(row.graph_id for row in rows)
     if "profile" in chosen:
         subjects = (*seeds.collective, *seeds.people)
@@ -287,7 +294,7 @@ def _presentation_order(
             nora = tuple(subject for subject in subjects if subject.pointer_ref == "nora")
             hidden.update(builder.profiles_block(claims, nora, seeds.names)[1])
             subjects = tuple(subject for subject in subjects if subject not in nora)
-        block, ids = builder.profiles_block(claims, subjects, seeds.names)
+        block, ids = builder.profiles_block(claims.of_share("profiles"), subjects, seeds.names)
         early.append(block)
         shown.update(ids)
         if claims.status != "unavailable":
@@ -305,8 +312,9 @@ def _presentation_order(
             cause = "standing_limit" if cut else edge_cause(standing.rows)
             standing = replace(standing, status="partial" if cause else "ok", limits=(),
                                cause=cause)
-        if claims.status in ("partial", "unavailable") and result.status != "unavailable":
-            standing = replace(standing, status=claims.status, cause=claims.cause)
+        situations = claims.of_share("situations")
+        if situations.status in ("partial", "unavailable") and result.status != "unavailable":
+            standing = replace(standing, status=situations.status, cause=situations.cause)
         block, ids = builder.standing_block(
             standing, seeds.room_ref, seeds.room_entities,
             whole_unit=seeds.whole_unit,

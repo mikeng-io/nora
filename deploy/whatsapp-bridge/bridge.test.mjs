@@ -34,7 +34,6 @@ import {
   isValidTargetJid,
   jidUserDigits,
   normalizeJid,
-  redactJid,
   resolveIdentity,
   timestampMs,
   deriveEditKey,
@@ -281,7 +280,7 @@ function socketHarness({
     fetchLatestWaWebVersion: fetchVersion,
     fetchLatestBaileysVersion: async () => ({ version: DEFAULT_CONNECTION_CONFIG.version, isLatest: true }),
     withoutMessageSecrets,
-    isBesideConversation, getMessageContent, extractMessageEvent, stanzaObservations, redactJid,
+    isBesideConversation, getMessageContent, extractMessageEvent, stanzaObservations,
     recentMessages: createRecentMessageCache(10), obsCtx: {}, selfForms: () => ({}),
     pipeline: null, sseClients: new Set(), emitEvent: (event) => events.push(event),
     setTimeout: setTimer(deadlines),
@@ -867,12 +866,6 @@ test('buildMediaPayload shapes per media_type with mimetype from filename', () =
 });
 
 // -- Logging redaction ------------------------------------------------------------------------
-
-test('redactJid keeps only last-4 digits plus domain', () => {
-  assert.equal(redactJid('85290000100:10@s.whatsapp.net'), '…0100@s.whatsapp.net');
-  assert.equal(redactJid('60000000000001@lid'), '…0001@lid');
-  assert.equal(redactJid(''), '');
-});
 
 // -- Secret-encrypted edits (a phone's edit since 2026) ----------------------
 // The derivation is whatsmeow's msgsecret.go exactly:

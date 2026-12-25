@@ -24,6 +24,7 @@ from aiohttp.typedefs import Handler
 
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.memory import EffectRecorder
+from nora.obs.tracing import instrument_aiohttp_app
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import AdmissionList, unknown_reason
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
@@ -327,6 +328,7 @@ class TelegramBridge:
             return await handler(request)
 
         app = web.Application(middlewares=[auth])
+        instrument_aiohttp_app(app, polled=True)
         app.router.add_get("/metrics", self.get_metrics)
         app.router.add_post("/v1/actions", self.post_action)
         app.router.add_get("/v1/actions/{aid}", self.get_action)
@@ -393,9 +395,7 @@ class TelegramBridge:
             return web.json_response({"error": "body must be JSON"}, status=400)
         if not isinstance(body, dict):
             return web.json_response({"error": "body must be an object"}, status=400)
-        reply = await self._actions.run(body, links=bt.carrier_links({
-            "traceparent": req.headers.get("traceparent") or "",
-            "tracestate": req.headers.get("tracestate") or ""}))
+        reply = await self._actions.run(body)
         return web.json_response(action_response(str(body.get("action_id") or ""), reply),
                                  status=action_http_status(reply))
 

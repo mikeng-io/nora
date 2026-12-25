@@ -37,6 +37,9 @@ log = logging.getLogger("nora.platform.bridge.client")
 #: What a bridge says of a session that only a person can open again.
 _ENDED_SESSIONS = ("checkpointed", "logged_out")
 
+#: The act may be done, now or later: under way, or its end could not be written down.
+_IN_DOUBT = frozenset({"prepared", "started", "uncertain", "unavailable"})
+
 
 class BridgeUnavailableError(RuntimeError):
     """Transport failure reaching the bridge — distinct from a platform
@@ -299,7 +302,7 @@ class BridgeAdapter(DegradeLatch):
         if state == "rejected":
             retryable, wait = rate_limit(data.get("error"))
             return SendResult(ok=False, retryable=retryable, retry_after=wait)
-        if state == "uncertain":
+        if state in _IN_DOUBT:
             # The send may have landed. The flag keeps the ambiguity REACHABLE
             # — `Deliverer` records it as such and nothing retries blindly.
             return SendResult(ok=False, uncertain=True)
@@ -364,7 +367,7 @@ class BridgeAdapter(DegradeLatch):
             return SendResult(ok=True, timestamp=data.get("platform_ms"),
                               platform_message_id=ref,
                               platform_message_ids=(str(ref),) if ref else ())
-        if state == "uncertain":
+        if state in _IN_DOUBT:
             return SendResult(ok=False, uncertain=True)
         if state == "rejected":
             return SendResult(ok=False, supported=data.get("outcome") != "unsupported")

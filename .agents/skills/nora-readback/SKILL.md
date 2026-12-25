@@ -44,7 +44,7 @@ alert stack from this skill.
 
 | question | store | what it cannot tell you |
 |---|---|---|
-| what happened in THIS turn, in what order, at what cost | trace store | in Langfuse, anything that is not a model call (plumbing is dropped) |
+| what happened in THIS turn, in what order, at what cost | trace store | an idle poll, or what the collector thinned |
 | did a path run, how often, with what outcome | metric counter | in Prometheus, anything before the last restart |
 | what was written, and is it still there | Postgres row | why it was written |
 | what one line of code saw | container log | counts (a log line is not a metric) |
@@ -167,7 +167,7 @@ ssh nora-host 'python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-roo
 ssh nora-host bash -s > log.txt 2>&1 <<'EOF'
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 docker logs --since 1h nora > "$D/log.json"; RC=$?; echo "LOGS_RC=$RC"; [ "$RC" = 0 ] || exit 1
-jq -c 'select(.severity_number >= 13) | {ts, level, logger, message}' "$D/log.json"
+jq -c 'select(.severity_number >= 13) | {timestamp, level, logger, message}' "$D/log.json"
 EOF
 ```
 

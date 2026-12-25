@@ -8,8 +8,6 @@ import time
 from dataclasses import fields
 from typing import Any
 
-from opentelemetry.trace import Link
-
 from nora.domain.models import PersonRef
 from nora.domain.ports import EngageDecision
 
@@ -78,5 +76,3 @@ def _queue_wait_ms(payload: dict[str, Any]) -> int | None:
     return max(0, _now_ms() - int(ref))
 
 
-def _link(ctx: Any) -> list[Link]:
-    return [Link(ctx)] if ctx is not None else []

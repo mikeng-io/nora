@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { CalendarDays, MapPin, MessageCircle, UsersRound, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
-import { refers } from "../api/messages";
 import type { MapPlace, Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { submit, type Asked } from "../api/submit";
@@ -16,7 +15,7 @@ import { Avatar, Avatars, hue, list, useNames } from "../shell/people";
 import { RoomLine, useRoomName } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
-import { galleryOpen } from "../pictures/data";
+import { useGallery } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { Add } from "./Add";
 import { Pin } from "../shell/drawings";
@@ -113,7 +112,7 @@ const Partly = ({ week, day }: { week: Week; day: number }) => {
 
 function Everyone({ week }: { week: Week }) {
   const { day, hidden: off, live } = view.use();
-  const { people: all, complete, isPending } = usePeople();
+  const { people: all, complete, isPending } = usePeople(), gallery = useGallery();
   const where = useWhereNow();
   const now = useInstant();
   const names = useNames();
@@ -192,7 +191,7 @@ function Everyone({ week }: { week: Week }) {
       })}
       {!off.includes("places") && week.places === "partly" && <p className="small soft">{t("read.partly")}</p>}
       {/* The newest pictures are of no day gone by. */}
-      {galleryOpen && !away && <Strip />}
+      {gallery && !away && <Strip />}
       <Rooms />
       {!away && <NotYet week={week} />}
     </>
@@ -335,9 +334,9 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
                   <div className="small soft">{detail}</div>
                   {guessesOf(l, until).map((guess) => <div key={guess} className="small soft">{guess}</div>)}
                 </button>
-                {refers(place ? "place" : "person") && <button className="ib ask" onClick={() => askAbout(place ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
+                <button className="ib ask" onClick={() => askAbout(place?.unit_primary ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
                   <MessageCircle className="i" aria-hidden="true" />
-                </button>}
+                </button>
               </div>
             </li>
           );
@@ -432,7 +431,7 @@ function PlaceView({ place }: { place: MapPlace }) {
         </ul>
       </Block>}
       <p className="small soft" style={{ marginTop: 24 }}>{place.unit ? t("place.seenByGroup", { group: group(place.unit) }) : t("place.seenBy", { circle: place.room ? roomName(place.room) : t("room.unnamed") })}</p>
-      {refers("place") && <div className="acts">
+      {place.unit_primary && <div className="acts">
         <button className="b" onClick={() => askAbout({ kind: "place", id: place.id, label: place.name })}>
           <MessageCircle className="i" aria-hidden="true" />
           {t("circle.askThis")}

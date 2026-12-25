@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 from nora._empty_persons import EmptyPersons, SocialPreferenceUnavailableError
 from nora._file_access import check_file_scope
 from nora._managed_addresses import Presented, direct_on, presented_by
+from nora._member_lists import member_lists, on_any_list
 from nora.domain.access_contract import Action
 from nora.domain.identity import BoundAccount, Identifier, listed_units
 from nora.domain.lineage import PORTAL, LineageSnapshot
@@ -461,21 +462,16 @@ class IdentityAccess:
         canonical = await self.canonical_person(person_id)
         if canonical is None:
             return ()
-        return tuple(sorted({unit for _, unit in await self._member_lists(canonical)}))
+        return tuple(sorted({unit for _, unit in await member_lists(
+            self._bindings, self._topology, canonical)}))
 
-    async def _member_lists(self, canonical: str) -> frozenset[tuple[Scope, str]]:
-        """Each list a managed person is a member on, with the unit it belongs to."""
-        lists = set()
-        for membership in await self._bindings.memberships_for(canonical):
-            if membership.state is not MembershipState.MEMBER:
-                continue
-            member_scope = membership.scope
-            scope = (await self._topology.parent_of(member_scope)
-                     if member_scope.kind is ScopeKind.ROOM else member_scope)
-            if (scope is not None and scope.kind is ScopeKind.UNIT
-                    and await self._topology.scope_exists(scope)):
-                lists.add((member_scope, scope.id))
-        return frozenset(lists)
+    async def in_a_unit(self, person_id: str) -> bool:
+        """Whether `member_units` names any, where one readable list is enough for a yes."""
+        if self._persons is not None:
+            return bool(await self.member_units(person_id))
+        canonical = await self.canonical_person(person_id)
+        return canonical is not None and await on_any_list(
+            self._bindings, self._topology, canonical)
 
     async def let_in(
         self, people: Collection[tuple[str, ...]], unit: str | None, *,
@@ -491,7 +487,8 @@ class IdentityAccess:
             (named.platform, named.kind) in ways_in
             for account in await self._bindings.accounts_for(ids[0])
             for named in account.identifiers)]
-        lists = {ids: {scope for scope, of in await self._member_lists(ids[0])
+        lists = {ids: {scope for scope, of in await member_lists(
+                           self._bindings, self._topology, ids[0])
                        if unit is None or of == unit}
                  for ids in people
                  if await self.person_lifecycle(ids[0]) is PersonLifecycle.ACTIVE}
@@ -551,17 +548,14 @@ class IdentityAccess:
         nearer nickname applies."""
         if self._persons is not None:
             return self._persons.name_transcript(transcript, platform=platform)
-        out: list[TranscriptRow] = []
-        for row in transcript:
-            if row.is_nora:
-                out.append(row)
-                continue
-            ref = await self.resolve_ref(platform, row.sender_id, scope=scope)
-            out.append(
-                row if ref is None
-                else replace(row, person_name=ref.name, person_id=ref.person_id)
-            )
-        return tuple(out)
+        # Once for each sender, because naming one takes several reads.
+        senders = dict.fromkeys(row.sender_id for row in transcript if not row.is_nora)
+        refs = {sender: await self.resolve_ref(platform, sender, scope=scope)
+                for sender in senders}
+        return tuple(
+            row if row.is_nora or (ref := refs[row.sender_id]) is None
+            else replace(row, person_name=ref.name, person_id=ref.person_id)
+            for row in transcript)
 
     # ------------------------------------------------------------------
     # grants — `Policy.is_allowed`'s selected-backend replacement

@@ -47,7 +47,7 @@ COPY pyproject.toml uv.lock ./
 # engines on this exact host.
 RUN uv sync --frozen --no-dev
 
-COPY --chown=stt:stt server.py config_toml.py qwen.py ./
+COPY --chown=stt:stt server.py config_toml.py log_line.py qwen.py ./
 
 RUN chown stt:stt /app /app/.venv \
     && if [ ! -f /app/.venv/.lock ]; then touch /app/.venv/.lock; fi \

@@ -37,6 +37,9 @@ _REFUSED = {200: HttpStatus.OK, 400: HttpStatus.DENIED, 401: HttpStatus.DENIED,
 # An S256 challenge as RFC 7636 has it. Hydra drops a parameter that holds a ";", which is kept
 # here, so one that is anything else may be one the issuer never saw.
 _S256_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+_CODE_TOKEN = "authorization_code_grant_access_token_lifespan"  # noqa: S105 — a field's name
+# A duration as Go writes one, in whole seconds: 12h0m0s, 30m0s, 45s.
+_DURATION = re.compile(r"(?:(\d+)h)?(?:(\d+)m)?(\d+)s")
 
 
 def _redirect(body: Any) -> str | None:
@@ -110,6 +113,14 @@ def _parse_token(body: Any) -> IssuedToken | None:
                        approval=_parse_mark(body.get("ext")))
 
 
+def _parse_lifetime(value: Any) -> timedelta | None:
+    stated = _DURATION.fullmatch(value) if isinstance(value, str) else None
+    if stated is None:
+        return None
+    hours, minutes, seconds = (int(part or 0) for part in stated.groups())
+    return timedelta(hours=hours, minutes=minutes, seconds=seconds)
+
+
 def _asked_of(request_url: Any) -> tuple[str | None, bool]:
     """Where a request names to be sent back to, and whether by PKCE's S256; twice is not said."""
     if not isinstance(request_url, str):
@@ -141,7 +152,9 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
     if not isinstance(name, str) or None in (
             scopes, audience, grants, redirects, responses):
         return None
+    token_lifetime = _parse_lifetime(client.get(_CODE_TOKEN))
     own_lifespans = any(key.endswith("_lifespan") and value is not None
+                        and not (key == _CODE_TOKEN and token_lifetime)
                         for key, value in client.items())
     sent_back_to, proof_key = _asked_of(body.get("request_url"))
     return ConsentRequest(
@@ -149,7 +162,7 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
         scopes=scopes or (),
         audience=audience or (), grant_types=grants or (), redirect_uris=redirects or (),
         public=client.get("token_endpoint_auth_method") == "none",
-        own_lifespans=own_lifespans, response_types=responses or (),
+        own_lifespans=own_lifespans, token_lifetime=token_lifetime, response_types=responses or (),
         # A sector of its own choosing would let one client be told another's numbers. Hydra
         # itself lets no pairwise client have access tokens that can be read.
         pairwise=client.get("subject_type") == "pairwise"
@@ -300,9 +313,16 @@ class HydraClient:
         answers alike when there is none, so the caller checks whose it is and reads back."""
         if not sign_in_id.strip():
             return denied("invalid-sign-in")
+        return await self._end({"consent_request_id": sign_in_id})
+
+    async def end_app(self, *, subject: str, client_id: str) -> Outcome:
+        """End what an app was told of `subject`, whenever that was, and every token of it. One the
+        browser has not come back with yet is not there to end: Hydra records it only then."""
+        return await self._end({"subject": subject, "client": client_id})
+
+    async def _end(self, which: dict[str, str]) -> Outcome:
         result = await request(
-            self.session, "DELETE", self._sign_ins_url(),
-            params={"consent_request_id": sign_in_id},
+            self.session, "DELETE", self._sign_ins_url(), params=which,
             timeout_seconds=self.timeout_seconds, expected={204: HttpStatus.OK},
         )
         return complete() if result.status is HttpStatus.OK else unavailable(result.detail)

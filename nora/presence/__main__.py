@@ -7,7 +7,6 @@ import argparse
 import asyncio
 import hmac
 import logging
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -115,6 +114,7 @@ def _metrics_app(
 async def _run(config_path: Path) -> None:
     cfg = config.load(config_path, require_secrets=False)
     setup_logging(
+        service="presence",
         level=cfg.obs.logging.level,
         format=cfg.obs.logging.format,
         # Redact the username too because the email address identifies the account.
@@ -188,10 +188,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
+    setup_logging(service="presence", level="INFO", format="json", secrets=[])
     try:
         asyncio.run(_run(Path(args.config)))
     except (ConfigError, PresenceStartupError) as exc:
-        print(f"presence startup failed: {exc}", file=sys.stderr)
+        log.error("presence startup failed: %s", exc)
         return 1
     return 0
 

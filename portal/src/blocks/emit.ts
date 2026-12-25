@@ -108,8 +108,46 @@ Example:
 \`\`\`json
 ${JSON.stringify(EXAMPLE)}
 \`\`\`
+
+To introduce a person, write two or three sentences and build the card from these parts, in this order:
+
+1. \`Grid\` with two \`Figure\`s: two numbers you were shown that say most about them, each with its unit and what it
+   counts. With fewer than two, leave this part out.
+2. \`Facts\` with values alone, no labels: three to seven words for what they love, drawn as tags.
+3. \`Section\` with a \`Plan\`: two or three things they did, each with when.
+4. \`Section\` with a \`List\`: three or four rows on what they are like off work, each a title and a note.
+
+Leave out only a part you know nothing for. Every line makes sense to somebody who reads that line alone. What you doubt, and
+how you know it, stay off the card.
+
+\`\`\`json
+${JSON.stringify(PERSON)}
+\`\`\`
 `;
 }
+
+/** Who somebody is, told by what they do and love. She is invented. */
+export const PERSON = {
+  blocks: 1,
+  root: {
+    type: "Card", props: { title: "Lena Ortiz", description: "Runs a bakery by the harbour and coaches a rowing team." },
+    children: [
+      { type: "Grid", props: { columns: 2 }, children: [
+        { type: "Figure", props: { label: "Baking bread for a living", value: "14 years" } },
+        { type: "Figure", props: { label: "Her team at the city regatta, of 40 boats", value: "3rd" } },
+      ] },
+      { type: "Facts", props: { items: [{ value: "Sourdough" }, { value: "Rowing" }, { value: "Old maps" }] } },
+      { type: "Section", props: { title: "This year" }, children: [{ type: "Plan", props: { stops: [
+        { when: "Mar", title: "Opened a second shop", text: "A small one, for bread only" },
+        { when: "Aug", title: "City regatta", text: "Coached the team from the first row" },
+      ] } }] },
+      { type: "Section", props: { title: "Off work" }, children: [{ type: "List", props: { rows: [
+        { title: "Two greyhounds", note: "They come to every practice" },
+        { title: "Always early", note: "The coffee is ready before anyone arrives" },
+      ] } }] },
+    ],
+  },
+};
 
 export const EXAMPLE = {
   blocks: 1,

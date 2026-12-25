@@ -1,0 +1,1624 @@
+{
+ "components": {
+  "schemas": {
+   "BridgeEventItem": {
+    "description": "The answer: the id that was sent, the canonical id of the recorded event, or why it was\nrefused.",
+    "properties": {
+     "event_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Event Id"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "event",
+      "title": "Kind",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "broken",
+         "too_large",
+         "unknown_version",
+         "unknown_kind",
+         "source_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "BridgeEventItem",
+    "type": "object"
+   },
+   "HealthPart": {
+    "description": "Sanitized status of one installation part: no account, handle, path or free text.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_event_age_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Last Event Age Seconds"
+     },
+     "set_aside": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Set Aside"
+     },
+     "set_aside_oldest_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Set Aside Oldest Seconds"
+     },
+     "state": {
+      "$ref": "#/components/schemas/PartState"
+     }
+    },
+    "required": [
+     "id",
+     "state"
+    ],
+    "title": "HealthPart",
+    "type": "object"
+   },
+   "OperationOutcome": {
+    "description": "Closed set of outcomes for every API operation.",
+    "enum": [
+     "complete",
+     "pending",
+     "denied",
+     "rejected",
+     "unsupported",
+     "incomplete",
+     "uncertain",
+     "unavailable"
+    ],
+    "title": "OperationOutcome",
+    "type": "string"
+   },
+   "PagePayload_HealthPart_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/HealthPart"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[HealthPart]",
+    "type": "object"
+   },
+   "PagePayload_QueueItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/QueueItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[QueueItem]",
+    "type": "object"
+   },
+   "PartState": {
+    "description": "Health state of one measured installation part.",
+    "enum": [
+     "ok",
+     "degraded",
+     "unavailable"
+    ],
+    "title": "PartState",
+    "type": "string"
+   },
+   "QueueInbound": {
+    "description": "The stream not yet taken into the store. Unmeasured values are null, never zero.",
+    "properties": {
+     "pending": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Pending"
+     },
+     "pending_oldest_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Pending Oldest Seconds"
+     },
+     "state": {
+      "enum": [
+       "ok",
+       "unavailable"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "waiting": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Waiting"
+     },
+     "waiting_oldest_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Waiting Oldest Seconds"
+     }
+    },
+    "required": [
+     "state"
+    ],
+    "title": "QueueInbound",
+    "type": "object"
+   },
+   "QueueItem": {
+    "description": "One platform's queue, in two sections measured apart.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "inbound": {
+      "$ref": "#/components/schemas/QueueInbound"
+     },
+     "work": {
+      "$ref": "#/components/schemas/QueueWork"
+     }
+    },
+    "required": [
+     "id",
+     "inbound",
+     "work"
+    ],
+    "title": "QueueItem",
+    "type": "object"
+   },
+   "QueueWork": {
+    "description": "The durable obligations taken from the stream. Unmeasured values are null, never empty.",
+    "properties": {
+     "deferred": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Deferred"
+     },
+     "oldest_due_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Oldest Due Seconds"
+     },
+     "retained": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Retained"
+     },
+     "state": {
+      "enum": [
+       "ok",
+       "unavailable"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "uncertain_actions": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Uncertain Actions"
+     }
+    },
+    "required": [
+     "state"
+    ],
+    "title": "QueueWork",
+    "type": "object"
+   },
+   "ReadOutcome": {
+    "description": "Closed three-state outcome for every API read.",
+    "enum": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ],
+    "title": "ReadOutcome",
+    "type": "string"
+   },
+   "ReadSourcePayload": {
+    "description": "Wire representation of the read's `from` provenance block.",
+    "properties": {
+     "complete": {
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "failed": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Failed",
+      "type": "array"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "complete"
+    ],
+    "title": "ReadSourcePayload",
+    "type": "object"
+   },
+   "ScopeKind": {
+    "description": "Boundary within which an API read was evaluated.",
+    "enum": [
+     "installation",
+     "self"
+    ],
+    "title": "ScopeKind",
+    "type": "string"
+   },
+   "ScopePayload": {
+    "description": "Wire representation of the read's `scope` block.",
+    "properties": {
+     "kind": {
+      "$ref": "#/components/schemas/ScopeKind"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "ScopePayload",
+    "type": "object"
+   },
+   "bridge_event_operations.event": {
+    "additionalProperties": false,
+    "description": "`event`: one captured event, its `id` the envelope's own event id.",
+    "properties": {
+     "envelope": {
+      "additionalProperties": true,
+      "title": "Envelope",
+      "type": "object"
+     },
+     "id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "event",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "envelope"
+    ],
+    "title": "BridgeEventOperation",
+    "type": "object"
+   },
+   "bridge_event_operations.record": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BridgeEventItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[BridgeEventItem]",
+    "type": "object"
+   },
+   "bridge_event_operations.result": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BridgeEventItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "OperationEnvelope[BridgeEventItem]",
+    "type": "object"
+   },
+   "health.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HealthPart"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[HealthPart]",
+    "type": "object"
+   },
+   "health.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_HealthPart_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[HealthPart]]",
+    "type": "object"
+   },
+   "queues.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/QueueItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[QueueItem]",
+    "type": "object"
+   },
+   "queues.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_QueueItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[QueueItem]]",
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "operator": {
+    "description": "The operator's credential, at the host.",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "service": {
+    "description": "The credential of one registered service, which begins with `nora_service_`. It reaches only the contracts, collections and kinds that service is registered for; any other is not found.",
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "description": "What one process of Nora's serves on her own network, to the operator and each registered service, by a bearer credential of its own.",
+  "title": "Nora API",
+  "version": "1"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/v1/contract": {
+   "get": {
+    "operationId": "get_contract",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      },
+      "description": "OpenAPI 3.1 contract document."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The check of who is calling could not be made."
+     }
+    },
+    "summary": "Read this document: the routes of this door's contracts.",
+    "tags": [
+     "door"
+    ]
+   }
+  },
+  "/v1/intake/operations": {
+   "post": {
+    "operationId": "submit_bridge_event_operations",
+    "parameters": [
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/bridge_event_operations.event"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/bridge_event_operations.result"
+        }
+       }
+      },
+      "description": "Operation ended in a final outcome."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed operation request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "enum": [
+            "forbidden",
+            "different_person",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
+           "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor",
+             "host_code"
+            ],
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/bridge_event_operations.result"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable or uncertain."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Submit one intake operation of the kind in its body.",
+    "tags": [
+     "intake"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-contract": "intake",
+    "x-nora-fresh-proof": [],
+    "x-nora-kind": "operation",
+    "x-nora-name": "bridge_event_operations",
+    "x-nora-operation-kinds": [
+     "event"
+    ],
+    "x-nora-outcomes": [
+     "complete",
+     "pending",
+     "denied",
+     "rejected",
+     "unsupported",
+     "incomplete",
+     "uncertain",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/intake/operations/{id}": {
+   "get": {
+    "operationId": "get_bridge_event_operations",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/bridge_event_operations.record"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/bridge_event_operations.record"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Read what became of one intake operation by its id.",
+    "tags": [
+     "intake"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collection": "operations",
+    "x-nora-contract": "intake",
+    "x-nora-kind": "operation_record",
+    "x-nora-name": "bridge_event_operations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/system/health": {
+   "get": {
+    "operationId": "list_health",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/health.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/health.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "List how each part of the process that is asked is doing.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "health",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "health",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/system/health/{id}": {
+   "get": {
+    "operationId": "get_health",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/health.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/health.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Read one part of the process by its id.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "health",
+    "x-nora-contract": "system",
+    "x-nora-kind": "item",
+    "x-nora-name": "health",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/system/queues": {
+   "get": {
+    "operationId": "list_queues",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/queues.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/queues.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "List each platform's queue, with what came in and what is being worked on.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "queues",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "queues",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/system/queues/{id}": {
+   "get": {
+    "operationId": "get_queues",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/queues.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/queues.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Read one queue by its id.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "queues",
+    "x-nora-contract": "system",
+    "x-nora-kind": "item",
+    "x-nora-name": "queues",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  }
+ },
+ "security": [
+  {
+   "operator": []
+  },
+  {
+   "service": []
+  }
+ ],
+ "servers": [
+  {
+   "description": "The origin this document was read from.",
+   "url": "/"
+  }
+ ],
+ "tags": [
+  {
+   "description": "What happened, for Nora to take in.",
+   "name": "intake"
+  },
+  {
+   "description": "A process's health, tools and skills; its queues, reload and pause.",
+   "name": "system"
+  },
+  {
+   "description": "What belongs to no contract: this document, and word of what changed.",
+   "name": "door"
+  }
+ ]
+}

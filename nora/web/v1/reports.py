@@ -16,6 +16,7 @@ from nora.domain.api import CallerKind, ContractName
 from .body import CALLER_KEY, COOKIE_AUTH_KEY, proves_same_origin, read_bounded_body
 from .envelope import UNAUTHORIZED_RESPONSE, UNIDENTIFIED_SCHEMA, register_envelope_schema
 from .responses import bad_request, not_found
+from .routes import check_summary
 
 log = logging.getLogger("nora.web.v1")
 
@@ -32,6 +33,11 @@ class ReportRoute:
     max_body_bytes: int
     description: str
     callers: frozenset[CallerKind] = field(default=frozenset({CallerKind.PERSON}))
+    #: What sending one says, in one sentence of the contract document.
+    summary: str = field(kw_only=True)
+
+    def __post_init__(self) -> None:
+        check_summary(self.summary, of=f"report {self.stable_name!r}")
 
     @property
     def path(self) -> str:
@@ -80,6 +86,7 @@ def add_report_paths(
         paths[route.path] = {
             "post": {
                 "operationId": f"report_{route.stable_name}",
+                "summary": route.summary,
                 "x-nora-contract": route.contract.value,
                 "x-nora-collection": route.collection,
                 "x-nora-name": route.stable_name,

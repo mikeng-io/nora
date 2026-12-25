@@ -7,6 +7,12 @@
 	log {
 		format filter {
 			request delete
+			wrap json {
+				time_key timestamp
+				time_format "2006-01-02T15:04:05.000Z07:00"
+				message_key message
+				level_format upper
+			}
 		}
 	}
 }

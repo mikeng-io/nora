@@ -270,6 +270,7 @@ def release_runtime(tmp_path, monkeypatch):
     fault = {}
 
     def execute(command, **kwargs):
+        command = [c for c in command if c not in ('-f', str(tmp_path / 'stt.json'))]
         if command[:3] in (['docker', 'network', 'ls'], ['docker', 'ps', '-aq']):
             stage, stdout = 'ory-discovery', b''
         elif command[:2] == ['docker', 'run']:

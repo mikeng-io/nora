@@ -109,6 +109,23 @@ test("each way that Nora names is offered and no other, and where she wants some
   expect(shown).toEqual([{ kind: "second_factor", code: "123456" }]);
 });
 
+test("whoever has no passkey yet and looks after something types the code from whoever runs Nora, and a wrong one is said", async () => {
+  await ask(["host_code"], { atHost: true });
+  expect([box.textContent, buttons()]).toEqual([expect.stringContaining("Code from whoever runs this Nora"), ["It's me", "Leave it as it is"]]);
+  reply = { status: 403, body: { error: "refused" } };
+  const types = async (code: string) => {
+    await act(async () => {
+      const field = box.querySelector("input")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, code);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  };
+  await types("ｋ7pqr-m2xyz");
+  await sees(() => expect(box.querySelector("[role=alert]")!.textContent).toContain("Ask them for a new one."));
+  expect(shown).toEqual([{ kind: "host_code", code: "K7PQR-M2XYZ" }]);
+});
+
 test("where there is no way it says so and offers nothing but to leave; where the ways cannot be read, to try again", async () => {
   await ask([], { atHost: true });
   expect([box.textContent, buttons()]).toEqual([expect.stringContaining("has to set up the first one with you"), ["Leave it as it is"]]);

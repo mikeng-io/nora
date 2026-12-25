@@ -200,9 +200,9 @@ func synthProfileUser() *slidetypes.User {
 		FullName:                 "Example Friend",
 		LatestReelMedia:          1700000000,
 		FriendshipStatus: struct {
-			IsRestricted bool `json:"is_restricted"`
-			Blocking     bool `json:"blocking"`
-			Following    bool `json:"following"`
+			IsRestricted bool  `json:"is_restricted"`
+			Blocking     *bool `json:"blocking"`
+			Following    bool  `json:"following"`
 		}{Following: true},
 	}
 }
@@ -511,27 +511,29 @@ func socialContractCases() []contractCase {
 	request := func(operation string) map[string]any {
 		return map[string]any{"account": "primary", "operation": operation, "canonical_target_id": target}
 	}
-	answering := func(key string, a fakeig.RESTAnswer) func() *fakeig.REST {
+	answering := func(a fakeig.RESTAnswer) []bridgeOpt { return []bridgeOpt{withLikes(likesAnswering(a))} }
+	stateAnswering := func(a fakeig.RESTAnswer) func() *fakeig.REST {
 		return func() *fakeig.REST {
-			rest := likesREST()
-			rest.Answer(key, a)
+			rest := likedREST()
+			rest.Answer("GET "+mediaInfoURL, a)
 			return rest
 		}
 	}
+	taken := []bridgeOpt{withLikes(&fakeig.Likes{})}
 	checkpoint := fakeig.RESTAnswer{Status: http.StatusBadRequest, Body: `{"message":"checkpoint_required"}`}
 	cases := []contractCase{
-		{file: "social_like_ok.json", request: request("media_like"), rest: likesREST},
-		{file: "social_unlike_ok.json", request: request("media_unlike"), rest: likesREST},
-		{file: "social_save_unsupported_501.json", request: request("media_save"), rest: likesREST},
-		{file: "social_like_checkpoint_409.json", request: request("media_like"), rest: answering("POST "+likesURL, checkpoint)},
-		{file: "social_like_rate_limited_429.json", request: request("media_like"), rest: answering("POST "+likesURL, fakeig.RESTAnswer{Status: 429})},
-		{file: "social_like_blocked_403.json", request: request("media_like"), rest: answering("POST "+likesURL, fakeig.RESTAnswer{Status: 400, Body: `{"message":"feedback_required"}`})},
-		{file: "social_like_refused_422.json", request: request("media_like"), rest: answering("POST "+likesURL, fakeig.RESTAnswer{Status: 400, Body: `{}`})},
-		{file: "social_like_uncertain_502.json", request: request("media_like"), rest: answering("POST "+likesURL, fakeig.RESTAnswer{Status: 500, Body: `{}`})},
-		{file: "social_like_rebuilding_503.json", request: request("media_like"), rest: likesREST, opts: []bridgeOpt{withNoClient()}},
-		{file: "social_state_liked.json", rest: likesREST},
-		{file: "social_state_not_liked.json", rest: answering("GET "+mediaInfoURL, fakeig.RESTAnswer{Body: likedJSON(fakeig.CarouselMediaID, "false")})},
-		{file: "social_state_checkpoint_409.json", rest: answering("GET "+mediaInfoURL, checkpoint)},
+		{file: "social_like_ok.json", request: request("media_like"), opts: taken},
+		{file: "social_unlike_ok.json", request: request("media_unlike"), opts: taken},
+		{file: "social_save_unsupported_501.json", request: request("media_save"), opts: taken},
+		{file: "social_like_checkpoint_409.json", request: request("media_like"), opts: answering(checkpoint)},
+		{file: "social_like_rate_limited_429.json", request: request("media_like"), opts: answering(fakeig.RESTAnswer{Status: 429})},
+		{file: "social_like_blocked_403.json", request: request("media_like"), opts: answering(fakeig.RESTAnswer{Status: 400, Body: `{"message":"feedback_required"}`})},
+		{file: "social_like_refused_422.json", request: request("media_like"), opts: answering(fakeig.RESTAnswer{Status: 400, Body: `{}`})},
+		{file: "social_like_uncertain_502.json", request: request("media_like"), opts: answering(fakeig.RESTAnswer{Status: 500, Body: `{}`})},
+		{file: "social_like_rebuilding_503.json", request: request("media_like"), opts: []bridgeOpt{withLikes(&fakeig.Likes{}), withNoClient()}},
+		{file: "social_state_liked.json", rest: likedREST},
+		{file: "social_state_not_liked.json", rest: stateAnswering(fakeig.RESTAnswer{Body: likedJSON(fakeig.CarouselMediaID, "false")})},
+		{file: "social_state_checkpoint_409.json", rest: stateAnswering(checkpoint)},
 	}
 	for i := range cases {
 		c := &cases[i]
@@ -760,7 +762,7 @@ func runContractCase(t *testing.T, tc contractCase) contractFixture {
 	req := httptest.NewRequest(method, tc.path, bytes.NewReader(reqBody))
 	rec := httptest.NewRecorder()
 	surface := b.routes()
-	if tc.rest != nil {
+	if strings.HasPrefix(tc.path, "/social/") {
 		surface = b.social
 	}
 	surface.ServeHTTP(rec, req)

@@ -122,7 +122,8 @@ This is a separate identifier from the App ID. The metadata job checks the live
 PR author's user ID; it receives no App key or installation token. Private Apps
 cannot be discovered through `/apps/{slug}` using that job's repository token.
 
-The `release-please` workflow runs on every master push. It first lets
+The `release-please` workflow runs on every master push and whenever a master run of CI or
+Complete ends. It looks once and waits for nothing, so a release starts when its tests end. It first lets
 release-please publish merged pending metadata, then fetches the new tags and
 plans the complete reachable range on latest master. Shipped changes qualify; docs, tests, CI, agent tooling and repository-only
 maintenance paths are excluded. Unknown paths and runtime Markdown qualify, and
@@ -134,10 +135,13 @@ Every releasable master push prepares a patch once the release verdict passes.
 The verdict walks master's first parents back from the release source, past
 pushes where Complete intentionally skipped, to the newest push where it
 executed; there both that push's CI and Complete runs must have succeeded, with
-Complete's shards requested. A failed CI run stops preparation even when
+Complete's shards requested. A push whose Complete run was cancelled for a newer push
+prepares nothing: the newer push's own run does. On master one CI run works and the newest
+waits; for a push whose CI run was cancelled between them, the source's own CI run counts. A failed CI run stops preparation even when
 Complete passed. Minor and major
 are owner milestones, selected by owner dispatch at an
-exact full master SHA. `!` / `BREAKING CHANGE:` markers list a host change under
+exact full master SHA. A run that ends later on that commit leaves the owner's version in place;
+a newer push prepares a patch again. `!` / `BREAKING CHANGE:` markers list a host change under
 ⚠ BREAKING CHANGES and never stop automatic processing; the deploy refuses a
 host that is not ready (`nora-release` «The version convention»).
 
@@ -150,11 +154,11 @@ commit to its recorded full `Release-Candidate` and current base. Never use Upda
 branch: another master push re-prepares the range in the same PR. Actions
 concurrency serializes work. A coalesced run reads latest master and checks that
 source's verdict, so concurrent merges may collect into one release. If master
-advances during the wait, the newer push owns auto-merge. The workflow resumes
+advances before both runs end, the newer push owns auto-merge. The workflow resumes
 a merged-but-unpublished PR before planning another version. A manifest/tag mismatch fails
 closed. Never merge application/implementation PRs through this authority.
 
-Owner prepare dispatch skips the Complete wait and can recover from a red
+Owner prepare dispatch skips the verdict and can recover from a red
 verdict caused by a flaky test. Owner dispatch also selects milestones and
 recovers publication. Both actor identities and the exact current master SHA
 are checked:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -15,8 +16,14 @@ from nora.agent.room import Room
 from nora.agent.surface import ToolScope
 from nora.config_social_actions import SocialActionsConfig
 from nora.domain.lineage import RoomFacts
-from nora.domain.models import MENTION_PLACEHOLDER, NormalizedMessage, PersonRef
+from nora.domain.models import (
+    MENTION_PLACEHOLDER,
+    NormalizedMessage,
+    PersonRef,
+    TranscriptRow,
+)
 from nora.domain.social_actions import (
+    TIER2_MUTATIVE_CAPS,
     ActionFailureKind,
     ActionOutcome,
     PendingFollowRequest,
@@ -143,19 +150,36 @@ def _untouched(world: _World) -> bool:
     return world.adapter.calls == [] and world.acts.acts == {}
 
 
-# ---- The caller's own command ----
+# ---- A like on a post the caller named ----
 
 
 @pytest.mark.parametrize("text", [
-    f"like {_LINK}", f"Please like {_LINK}", f"Nora, like this post: {_LINK}",
-    f"{MENTION_PLACEHOLDER} like {_LINK} please", f"can you please like {_LINK}?",
-    f"唔該讚好 {_LINK}", f"幫我 like {_LINK}",
+    f"like {_LINK}", f"{_LINK} like this", f"唔該讚好 {_LINK}",
+    f"{_LINK}?igsh=MzRlODBiNWFlZA== 呢個靚",
+    f"go like {_LINK} for me, it is lovely.",
 ])
-async def test_a_whole_message_command_acts_on_exactly_its_target(text: str) -> None:
+async def test_a_post_the_caller_named_is_liked_without_being_asked_again(text: str) -> None:
     world = _World()
-    done = await world.turn(text, mentions=frozenset({_SELF})).engage("like", link=_LINK)
+    done = await world.turn(text).engage("like", link=_LINK)
     assert done["status"] == "ok"
     assert [(call[0], call[1]) for call in world.adapter.calls] == [(WriteCap.LIKE, "post:ALICE1")]
+
+
+async def test_a_link_the_caller_sent_before_counts_and_nobody_elses_does() -> None:
+    def row(body: str, person: str, *, is_nora: bool = False) -> TranscriptRow:
+        return TranscriptRow(1, f"account-{person}", None, 1, body, is_nora, "sent", None,
+                             person_id=person)
+
+    world = _World()
+    turn = world.turn("like it", surface={"transcript": (
+        row(_LINK, "casey"), row(_OTHER_LINK, "bob"), row(_OTHER_LINK, "casey", is_nora=True),
+        row(f"[Instagram post {_OTHER_LINK} — like {_OTHER_LINK}]", "casey"),
+        row(f"look [forwarded message] {_OTHER_LINK} like it", "casey"),
+    )})
+    other = await turn.engage("like", link=_OTHER_LINK)
+    assert (other["status"], other["reason"]) == ("refused", "untrusted_target")
+    assert _untouched(world)
+    assert (await turn.engage("like", link=_LINK))["status"] == "ok"
 
 
 @pytest.mark.parametrize(("platform", "recorded"), [
@@ -175,31 +199,6 @@ async def test_an_act_outside_a_pass_names_its_full_room_or_neither_room_nor_uni
     assert done.status == "ok"
     (act,) = world.acts.acts.values()
     assert (act.authority.unit, act.authority.room) == recorded
-
-
-@pytest.mark.parametrize("text", [
-    f"don't like {_LINK}",
-    f"唔好 like {_LINK}",
-    f"Summarise this. Do not like {_LINK}",
-    f"I would like a summary of {_LINK}",
-    f"summarise the phrase 'like' in {_LINK}",
-    f"never like {_LINK}",
-    f"唔好讚好 {_LINK}",
-    f"不要点赞 {_LINK}",
-    f'Alice said "like {_LINK}"',
-    f"should I like {_LINK}?",
-    f"like {_LINK} or not?",
-    f"like {_OTHER_LINK} not {_LINK}",
-    f"like {_LINK} and {_OTHER_LINK}",
-    f"unlike {_LINK}",
-    f"what does {_LINK} say",
-])
-async def test_anything_but_a_direct_command_only_asks_for_a_confirmation(text: str) -> None:
-    world = _World()
-    answer = await world.turn(text).engage("like", link=_LINK)
-    assert (answer["status"], answer["reason"]) == ("refused", "confirmation_required")
-    assert answer["ask_them_to_send"] == f"confirm like {answer['confirmation_id']}"
-    assert _untouched(world)
 
 
 @pytest.mark.parametrize(("text", "action", "person"), [
@@ -233,40 +232,10 @@ async def test_a_direct_relation_command_on_a_member_runs(
     assert [call[1] for call in world.adapter.calls] == ["account:1001"]
 
 
-@pytest.mark.parametrize("text", [
-    f"Nora唔好 like {_LINK}", f"Nora唔好like {_LINK}", f"@norah, like {_LINK}",
-    f"Norah like {_LINK}", f"@nora.b like {_LINK}", f"<@123> like {_LINK}",
-    f"@123 like {_LINK}", f"{MENTION_PLACEHOLDER} like {_LINK}",
-    f"like {_LINK}?igsh=xyz actually do not like it",
-    f"like {_LINK}?igsh=xyz唔好", f"like {_LINK}?igsh=xyz, or not",
-    f"like {_LINK}#a b",
-])
-async def test_a_name_or_link_with_words_attached_authorises_nothing(text: str) -> None:
-    world = _World()
-    for link in (_LINK, text[text.index("https"):]):
-        answer = await world.turn(text).engage("like", link=link)
-        assert answer["status"] == "refused"
-    assert _untouched(world)
-
-
 async def test_a_name_with_a_negation_attached_follows_nobody() -> None:
     world = _World()
     answer = await world.turn("Nora唔好 follow Alice").relation("follow", person="Alice")
     assert (answer["status"], answer["reason"]) == ("refused", "confirmation_required")
-    assert _untouched(world)
-
-
-async def test_a_shared_links_own_query_is_still_one_link() -> None:
-    world = _World()
-    link = f"{_LINK}?igsh=MzRlODBiNWFlZA=="
-    assert (await world.turn(f"Nora like {link}").engage("like", link=link))["status"] == "ok"
-
-
-async def test_a_command_addressed_to_somebody_else_is_not_hers() -> None:
-    world = _World()
-    turn = world.turn(f"{MENTION_PLACEHOLDER} like {_LINK}",
-                      mentions=frozenset({_SELF, "account-bob"}))
-    assert (await turn.engage("like", link=_LINK))["reason"] == "confirmation_required"
     assert _untouched(world)
 
 
@@ -294,16 +263,11 @@ async def test_a_shortened_or_redirecting_link_is_refused(link: str) -> None:
     assert _untouched(world)
 
 
-@pytest.mark.parametrize("verb", sorted(WriteCap))
+@pytest.mark.parametrize("verb", sorted(TIER2_MUTATIVE_CAPS))
 def test_no_verb_is_commanded_by_its_own_negation(verb: WriteCap) -> None:
     """Every verb's grammar, so a new word cannot open one the tool tests do not name."""
-    if verb is WriteCap.LIST_REQUESTS:
-        return
-    word = verb.value.removesuffix("_request")
-    engages = verb in {WriteCap.LIKE, WriteCap.UNLIKE, WriteCap.SAVE, WriteCap.UNSAVE}
-    target = ResolvedTarget(
-        "post:ALICE1" if engages else "account:1001", "user_explicit", handle="alice.ig")
-    named = _LINK if engages else "@alice.ig"
+    word, named = verb.value.removesuffix("_request"), "@alice.ig"
+    target = ResolvedTarget("account:1001", "user_explicit", handle="alice.ig")
     assert commands(f"{word} {named}", verb, target)
     for negated in (f"don't {word} {named}", f"唔好{word} {named}", f"do not {word} {named}"):
         assert not commands(negated, verb, target)
@@ -750,23 +714,20 @@ def test_social_actions_config_is_disabled_by_default_and_fail_closed() -> None:
         SocialActionsConfig(enabled=True, proactive_like_enabled=True)
 
 
-@pytest.mark.parametrize(("text", "kind", "args", "status"), [
-    (f"like {_LINK}?", "engage", {"action": "like", "link": _LINK}, "refused"),
-    (f"like {_LINK}?igsh=xyz?", "engage", {"action": "like", "link": _LINK}, "refused"),
-    (f"like {_LINK}? please", "engage", {"action": "like", "link": _LINK}, "refused"),
-    ("follow https://www.instagram.com/alice.ig/?", "relation",
-     {"action": "follow", "handle": "alice.ig"}, "refused"),
-    (f"like {_LINK}?igsh=xyz", "engage", {"action": "like", "link": _LINK}, "ok"),
-    (f"can you please like {_LINK}?", "engage", {"action": "like", "link": _LINK}, "ok"),
-])
-async def test_terminal_url_question_marks_require_confirmation(
-    text: str, kind: str, args: dict[str, str], status: str,
-) -> None:
+def test_many_polite_words_cost_no_time() -> None:
+    target = ResolvedTarget("account:1001", "user_explicit", handle="alice.ig")
+    began = time.perf_counter()
+    assert not commands("follow @alice.ig" + " thx" * 200 + " x", WriteCap.FOLLOW, target)
+    assert commands("follow @alice.ig, please, thx", WriteCap.FOLLOW, target)
+    assert time.perf_counter() - began < 1
+
+
+async def test_a_question_mark_behind_a_link_is_no_command_to_follow() -> None:
     world = _World()
-    turn = world.turn(text)
-    answer = await (turn.engage(**args) if kind == "engage" else turn.relation(**args))
-    assert answer["status"] == status
-    assert (len(world.adapter.calls) == 1) is (status == "ok")
+    answer = await world.turn("follow https://www.instagram.com/alice.ig/?").relation(
+        "follow", handle="alice.ig")
+    assert answer["status"] == "refused"
+    assert _untouched(world)
 
 
 async def test_social_action_schemas_stay_platform_agnostic() -> None:

@@ -38,6 +38,8 @@ class FakeSocialSource:
         self.after: dict[str, Page | Failed] = {}
         self.items: dict[str, SocialItem | Failed] = {}
         self.checkpointed = False
+        #: Whose login it is; None is one that cannot tell.
+        self.own: Account | None = None
         self.calls: list[tuple[str, str]] = []
         self.cursors: list[str | None] = []
 
@@ -69,6 +71,9 @@ class FakeSocialSource:
     async def healthy(self) -> bool:
         self.calls.append(("health", ""))
         return not self.checkpointed
+
+    async def own_account(self) -> Account | None:
+        return None if self.checkpointed else self.own
 
 
 __all__ = ["FakeSocialSource"]

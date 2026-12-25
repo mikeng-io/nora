@@ -6,10 +6,12 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 
 from nora.domain.access_contract import (
     ANYONE,
@@ -27,6 +29,8 @@ from nora.domain.managed import (
     AccountState,
     ManagedAccount,
     ManagedPerson,
+    OperationJournalState,
+    OperationRecord,
     OutcomeStatus,
     PersonLifecycle,
 )
@@ -40,6 +44,7 @@ from nora.domain.managed_ports import (
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.schema_managed import ACCESS_STATEMENT
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people import SqlStatementReads, StatementRecord
 from nora.testing.managed import FakeBindingStore
@@ -444,3 +449,69 @@ async def test_identities_that_became_one_change_nothing_and_read_as_one_always(
     assert linked[0].at == first[0].at and linked[0].name == "Ada"
     await stores.record.change(release=(now,), operation_id="op-3")
     assert _told(await _changes(stores)) == [("ada", True, False), ("ada", True, True)]
+
+
+async def _asked_by(bindings: BindingStore, operation_id: str, actor: str | None) -> None:
+    out = await bindings.record_operation(OperationRecord(
+        operation_id, "revoke_access", OperationJournalState.COMPLETE, MappingProxyType({}),
+        actor=actor))
+    assert out.status is OutcomeStatus.COMPLETE
+
+
+async def test_each_change_names_who_made_it_and_the_operation_it_was_part_of(
+    stores: Stores,
+) -> None:
+    for person in ("ada", "bo", "bo-before", "cy"):
+        await _person(stores.bindings, person, person.title())
+    for operation, actor in (
+            ("op-give", "ada"), ("op-back", "bo-before"), ("op-list", None), ("op-again", "cy")):
+        await _asked_by(stores.bindings, operation, actor)
+    held = [_allow("cy", ROOM), _allow("cy", ROOM, ROSTER),
+            _allow("cy", ROOM, derived_from('sync:["bridge","conv-2"]'))]
+    await stores.record.change(add=held, operation_id="op-give")
+    await stores.record.change(release=held, operation_id="op-back")
+    await stores.record.change(add=held[:1], operation_id="op-list")
+    await stores.record.change(release=held[:1], operation_id="op-again")
+    await stores.bindings.consolidate(survivor="bo", former="bo-before")
+
+    changes = await _changes(stores)
+
+    told = [(c.given, c.by and c.by.id, c.by_name, c.operation_id) for c in changes]
+    assert told == [
+        (False, "cy", "Cy", "op-again"), (True, None, "", "op-list"),
+        *[(False, "bo", "Bo", "op-back")] * 3, *[(True, "ada", "Ada", "op-give")] * 3]
+    assert await _changes(stores, limit=1) == changes
+
+
+async def test_who_took_back_what_was_moved_by_a_link_is_named_and_the_link_never_is(
+    stores: Stores,
+) -> None:
+    for person in ("ada", "ada-before", "bo", "cy"):
+        await _person(stores.bindings, person, person.title())
+    for operation, actor in (("op-give", "bo"), ("op-link", "ada"), ("op-back", "cy")):
+        await _asked_by(stores.bindings, operation, actor)
+    before, now = _allow("ada-before", ROOM), _allow("ada", ROOM)
+    await stores.record.change(add=(before,), operation_id="op-give")
+    await stores.bindings.consolidate(survivor="ada", former="ada-before")
+    await stores.record.change(add=(now,), release=(before,), operation_id="op-link")
+    await stores.record.change(release=(now,), operation_id="op-back")
+    assert [(c.given, c.by and c.by.id) for c in await _changes(stores)] == [
+        (False, "cy"), (True, "bo")]
+
+
+async def test_what_was_taken_back_before_that_was_recorded_names_nobody(
+    clean_pg_url: str,
+) -> None:
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        stores = Stores(
+            SqlStatementRecord(engine), SqlBindingStore(engine), SqlStatementReads(engine))
+        await _person(stores.bindings, "ada", "Ada")
+        await _asked_by(stores.bindings, "op-give", "ada")
+        await stores.record.change(add=(_allow("ada", ROOM),), operation_id="op-give")
+        async with engine.begin() as conn:  # as a release was written until then
+            await conn.execute(sa.delete(ACCESS_STATEMENT))
+        assert [(c.given, c.by and c.by.id, c.operation_id) for c in await _changes(stores)] == [
+            (False, None, None), (True, "ada", "op-give")]
+    finally:
+        await engine.dispose()

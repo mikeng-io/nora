@@ -11,7 +11,6 @@ import argparse
 import asyncio
 import contextlib
 import logging
-import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -406,15 +405,16 @@ def public_door_process(
 
 async def serve_door(config_path: Path, listen: dict[str, Any] | None = None) -> int:
     """Serve the public door until a stop signal; refused, it opens no port and answers 1."""
+    setup_logging(service="public-door", level="INFO", format="json", secrets=[])
     try:
         process = public_door_process(config_path, listen)
         logging_cfg = process.cfg.obs.logging
-        setup_logging(level=logging_cfg.level, format=logging_cfg.format,
+        setup_logging(service="public-door", level=logging_cfg.level, format=logging_cfg.format,
                       secrets=process.cfg.redaction_values())
         start_tracing(process.cfg)
         await run_until_stopped(process)
     except PublicDoorStartupError as exc:
-        print(f"public door not started: {exc}", file=sys.stderr)
+        log.error("public door not started: %s", exc)
         return 1
     return 0
 

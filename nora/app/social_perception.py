@@ -15,6 +15,7 @@ from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.ports import MediaObjectStore
 from nora.domain.social_stream import (
     MAX_PERCEPTION_ATTEMPTS,
+    PARTLY_READ,
     PerceptionOutcome,
     is_terminal,
     made_no_call,
@@ -25,6 +26,7 @@ from nora.domain.social_stream import (
 from nora.infra.sql.social_stream import SqlSocialStreamStore, Unperceived
 from nora.ingest.comprehension import MediaComprehension, Perceived, Subject
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import TRACE_KIND, poll_span
 
 log = logging.getLogger("nora.app.social_perception")
 
@@ -78,7 +80,8 @@ class SocialPerception:
         while True:
             await self._sleep(self._tick_seconds)
             try:
-                await self.tick()
+                with poll_span("social.perceive", **{TRACE_KIND: "generation"}):
+                    await self.tick()
             except Exception:
                 log.exception("social perception tick failed")
                 self._metrics.inc("nora_errors_total", stage="social_perception")
@@ -186,14 +189,15 @@ class SocialPerception:
     @staticmethod
     def _outcome(reads: list[Perceived], failures: int) -> tuple[PerceptionOutcome, str]:
         """Keep transient failures unavailable until the attempt limit is reached."""
+        partly = PARTLY_READ if any(r.status == "ok" for r in reads) else ""
         passing = [r for r in reads if r.status == "unavailable" and not is_terminal(r.reason)]
         if passing:
             if failures + 1 >= MAX_PERCEPTION_ATTEMPTS:
-                return "failed", "attempts"
-            return "unavailable", passing[0].reason
+                return "failed", f"{partly}attempts"
+            return "unavailable", partly + passing[0].reason
         lasting = [r for r in reads if r.status == "unavailable"]
         if lasting:
-            return "failed", lasting[0].reason
+            return "failed", partly + lasting[0].reason
         if any(r.status == "ok" for r in reads):
             return "ok", ""
         return "nothing_found", reads[0].reason if reads else ""

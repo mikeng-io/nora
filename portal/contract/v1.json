@@ -368,8 +368,19 @@
     "type": "object"
    },
    "ChangeItem": {
-    "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded.",
+    "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded. Changes of\none act have the same `act`; null where what took a statement back is not recorded.",
     "properties": {
+     "act": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Act"
+     },
      "action": {
       "enum": [
        "speak",
@@ -441,7 +452,8 @@
      "effect",
      "source",
      "changed_at",
-     "changed_by"
+     "changed_by",
+     "act"
     ],
     "title": "ChangeItem",
     "type": "object"
@@ -809,8 +821,10 @@
           "management.remove_proof",
           "management.renew_notified_device",
           "management.retract",
+          "management.turn_off_feature",
           "management.turn_off_recognition",
           "management.turn_off_social_reading",
+          "management.turn_on_feature",
           "management.turn_on_recognition",
           "management.turn_on_social_reading",
           "management.unlink",
@@ -1871,6 +1885,115 @@
     "title": "FaceReferenceItem",
     "type": "object"
    },
+   "FeatureItem": {
+    "description": "A feature of everybody's web app, switched by the `management` operations\n`turn_on_feature` and `turn_off_feature`. One that was never switched is off.",
+    "properties": {
+     "changed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Changed At"
+     },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while it was never switched."
+     },
+     "id": {
+      "const": "gallery",
+      "title": "Id",
+      "type": "string"
+     },
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "on",
+     "changed_by",
+     "changed_at"
+    ],
+    "title": "FeatureItem",
+    "type": "object"
+   },
+   "FeatureOperationItem": {
+    "description": "One recorded switch of a feature, or the refusal of one whose id is another operation's.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "turn_on_feature",
+       "turn_off_feature"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "default": "complete",
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "const": "operation_conflict",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "subject": {
+      "const": "gallery",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "FeatureOperationItem",
+    "type": "object"
+   },
    "GuessedPoint": {
     "additionalProperties": false,
     "description": "A point that nobody was heard at: a part of a guess, and never a position.",
@@ -2745,6 +2868,15 @@
       "title": "Apps",
       "type": "array"
      },
+     "features": {
+      "description": "The features of the web app that are switched on. A client shows nothing of one that is not named. Empty also where that cannot be told, and then the answer is not complete.",
+      "items": {
+       "const": "gallery",
+       "type": "string"
+      },
+      "title": "Features",
+      "type": "array"
+     },
      "id": {
       "description": "Always `installation`: there is one.",
       "title": "Id",
@@ -2797,7 +2929,8 @@
      "map_seconds",
      "notification_key",
      "uploads",
-     "apps"
+     "apps",
+     "features"
     ],
     "title": "InstallationItem",
     "type": "object"
@@ -3260,6 +3393,21 @@
       "title": "Outcome",
       "type": "string"
      },
+     "proofs": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/SubjectProofItem"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Proofs"
+     },
      "reason": {
       "anyOf": [
        {
@@ -3287,7 +3435,8 @@
          "invalid_statement",
          "subject_without_second_factor",
          "last_administrator",
-         "own_last_management_action"
+         "own_last_management_action",
+         "subject_proofs_unconfirmed"
         ],
         "type": "string"
        },
@@ -3911,7 +4060,7 @@
        }
       ],
       "default": null,
-      "description": "What it is called now: a thread's sentence, a row's words or a document's title, cut short; null when the reader may not see it, it is gone, it has no words, or too much hangs on it to settle. A thread or a row of an affiliate unit has none; a document has one wherever the reader may read it. A person and a place have no name here yet.",
+      "description": "What it is called now: a thread's sentence, a row's words, a document's title, or a person's or a place's name, cut short; null when the reader may not see it, it is gone, it has no words, or too much hangs on it to settle. A thread or a row of an affiliate unit has none; any other has one wherever the reader may see it.",
       "title": "Name"
      }
     },
@@ -7073,6 +7222,11 @@
       ],
       "default": null,
       "title": "Unit"
+     },
+     "unit_primary": {
+      "description": "Whether the primary unit holds it, so that a message can be about it. The provider's may be held in several units.",
+      "title": "Unit Primary",
+      "type": "boolean"
      }
     },
     "required": [
@@ -7080,6 +7234,7 @@
      "name",
      "kind",
      "people",
+     "unit_primary",
      "coordinate"
     ],
     "title": "PlaceItem",
@@ -7443,6 +7598,29 @@
     "title": "ProofByCode",
     "type": "object"
    },
+   "ProofByHostCode": {
+    "additionalProperties": false,
+    "description": "With the code that whoever runs Nora made at the host for them. It counts once.",
+    "properties": {
+     "code": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     },
+     "kind": {
+      "const": "host_code",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "code"
+    ],
+    "title": "ProofByHostCode",
+    "type": "object"
+   },
    "ProofByPasskey": {
     "additionalProperties": false,
     "description": "With a passkey of the person's own: its ceremony is one the `passkey` step opened.",
@@ -7666,7 +7844,7 @@
       "title": "First Recorded At"
      },
      "id": {
-      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions` or `activity`. A part that is switched off is not there, and neither is `messages` where no chat platform has a bridge of its own.",
+      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions`, `activity` or `social` (whether she can read Instagram). A part that is switched off is not there, and neither is `messages` where no chat platform has a bridge of its own.",
       "title": "Id",
       "type": "string"
      },
@@ -8026,7 +8204,7 @@
     "type": "object"
    },
    "RoomItem": {
-    "description": "One group room the asking person may view: carries no conversation or guild id. `name` is\nwhat its platform shows, as last seen, and `server` the name of the Discord server it is in.\n`unit_name` is what people are shown its unit as.",
+    "description": "One group room the asking person may view, without a conversation or guild id. `name` and\n`server`, a Discord server's, are as last seen; `unit_name` is what people are shown. A message\ncan be about a thread, a row or a saved place of the primary unit alone (`unit_primary`).",
     "properties": {
      "id": {
       "title": "Id",
@@ -8067,13 +8245,18 @@
      "unit_name": {
       "title": "Unit Name",
       "type": "string"
+     },
+     "unit_primary": {
+      "title": "Unit Primary",
+      "type": "boolean"
      }
     },
     "required": [
      "id",
      "platform",
      "unit",
-     "unit_name"
+     "unit_name",
+     "unit_primary"
     ],
     "title": "RoomItem",
     "type": "object"
@@ -8285,13 +8468,20 @@
     "type": "object"
    },
    "SetupItem": {
-    "description": "This Nora as she runs. Nothing of it is changed here.",
+    "description": "This Nora as she runs. Of all of it only `features` are changed through this API.",
     "properties": {
      "connections": {
       "items": {
        "$ref": "#/components/schemas/ConnectionItem"
       },
       "title": "Connections",
+      "type": "array"
+     },
+     "features": {
+      "items": {
+       "$ref": "#/components/schemas/FeatureItem"
+      },
+      "title": "Features",
       "type": "array"
      },
      "id": {
@@ -8352,7 +8542,8 @@
      "connections",
      "models",
      "parts",
-     "plugins"
+     "plugins",
+     "features"
     ],
     "title": "SetupItem",
     "type": "object"
@@ -8672,6 +8863,35 @@
      "until"
     ],
     "title": "Stay",
+    "type": "object"
+   },
+   "SubjectProofItem": {
+    "description": "One strong proof of somebody else, as far as they need to recognise it: the word they gave\nit stays theirs.",
+    "properties": {
+     "added_at": {
+      "format": "date-time",
+      "title": "Added At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "passkey",
+       "second_factor"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "added_at"
+    ],
+    "title": "SubjectProofItem",
     "type": "object"
    },
    "SystemSkill": {
@@ -10756,6 +10976,7 @@
      "collection": {
       "enum": [
        "accounts",
+       "changes",
        "client-sign-ins",
        "identities",
        "links",
@@ -11875,6 +12096,62 @@
     "title": "ReadEnvelope[PagePayload[DraftItem]]",
     "type": "object"
    },
+   "feature_operations.turn_off_feature": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_off_feature`: nobody's web app shows it. It hides a page and\nchanges nothing of who may read what the page is made of.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_off_feature",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "const": "gallery",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "TurnOffFeatureOperation",
+    "type": "object"
+   },
+   "feature_operations.turn_on_feature": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_on_feature`: everybody's web app shows it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_on_feature",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "const": "gallery",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "TurnOnFeatureOperation",
+    "type": "object"
+   },
    "file_uploads.envelope": {
     "properties": {
      "from": {
@@ -12956,6 +13233,25 @@
       "minLength": 1,
       "title": "Subject",
       "type": "string"
+     },
+     "their_proofs": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 256,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxItems": 100,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For a subject's first management action: which of the `proofs` that `subject_proofs_unconfirmed` named they told the caller are theirs. Every other one is removed first, and the subject is signed out everywhere.",
+      "title": "Their Proofs"
      }
     },
     "required": [
@@ -13081,6 +13377,9 @@
         "$ref": "#/components/schemas/RelinkItem"
        },
        {
+        "$ref": "#/components/schemas/FeatureOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -13121,7 +13420,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -13209,6 +13508,9 @@
         "$ref": "#/components/schemas/RelinkItem"
        },
        {
+        "$ref": "#/components/schemas/FeatureOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -13249,7 +13551,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem]]",
     "type": "object"
    },
    "management_operations.retract": {
@@ -16306,6 +16608,90 @@
     "title": "ReadEnvelope[PagePayload[SetupItem]]",
     "type": "object"
    },
+   "sign_in.app.request": {
+    "additionalProperties": false,
+    "description": "The request the app would have sent a browser to the issuer with, and the headers Discord\nput on the request it passed to the app.",
+    "properties": {
+     "client_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Client Id",
+      "type": "string"
+     },
+     "code_challenge": {
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "title": "Code Challenge",
+      "type": "string"
+     },
+     "code_challenge_method": {
+      "const": "S256",
+      "title": "Code Challenge Method",
+      "type": "string"
+     },
+     "nonce": {
+      "description": "Comes back in the ID token. The issuer takes none under 8 characters.",
+      "pattern": "^[\\x21-\\x7e]{8,256}$",
+      "title": "Nonce",
+      "type": "string"
+     },
+     "payload": {
+      "description": "`X-Discord-Proxy-Payload`, as it came.",
+      "maxLength": 2048,
+      "title": "Payload",
+      "type": "string"
+     },
+     "redirect_uri": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Redirect Uri",
+      "type": "string"
+     },
+     "scope": {
+      "const": "openid",
+      "title": "Scope",
+      "type": "string"
+     },
+     "signature": {
+      "description": "`X-Signature-Ed25519`, as it came.",
+      "maxLength": 128,
+      "title": "Signature",
+      "type": "string"
+     },
+     "timestamp": {
+      "description": "`X-Signature-Timestamp`, as it came.",
+      "maxLength": 32,
+      "title": "Timestamp",
+      "type": "string"
+     }
+    },
+    "required": [
+     "client_id",
+     "redirect_uri",
+     "scope",
+     "nonce",
+     "code_challenge",
+     "code_challenge_method",
+     "payload",
+     "signature",
+     "timestamp"
+    ],
+    "title": "AppSignInRequest",
+    "type": "object"
+   },
+   "sign_in.app.response": {
+    "properties": {
+     "code": {
+      "description": "The authorization code, which the app exchanges at the issuer with its verifier and the same `redirect_uri`, as after a sign-in in the browser.",
+      "title": "Code",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "title": "AppSignInResponse",
+    "type": "object"
+   },
    "sign_in.code.request": {
     "additionalProperties": false,
     "description": "Request body for `POST /v1/sign-in/code`.",
@@ -16484,6 +16870,7 @@
     "discriminator": {
      "mapping": {
       "code": "#/components/schemas/ProofByCode",
+      "host_code": "#/components/schemas/ProofByHostCode",
       "passkey": "#/components/schemas/ProofByPasskey",
       "second_factor": "#/components/schemas/ProofBySecondFactor"
      },
@@ -16498,6 +16885,9 @@
      },
      {
       "$ref": "#/components/schemas/ProofBySecondFactor"
+     },
+     {
+      "$ref": "#/components/schemas/ProofByHostCode"
      }
     ],
     "title": "ProofRequest"
@@ -16533,7 +16923,10 @@
       "type": "string"
      },
      "provider": {
-      "const": "discord",
+      "enum": [
+       "discord",
+       "telegram"
+      ],
       "title": "Provider",
       "type": "string"
      },
@@ -16572,7 +16965,10 @@
     "description": "Begins a sign-in at a platform's own page; it names nobody.",
     "properties": {
      "provider": {
-      "const": "discord",
+      "enum": [
+       "discord",
+       "telegram"
+      ],
       "title": "Provider",
       "type": "string"
      }
@@ -17378,9 +17774,23 @@
     "title": "ReadEnvelope[PagePayload[Trip]]",
     "type": "object"
    }
+  },
+  "securitySchemes": {
+   "client_sign_in": {
+    "description": "The access token of a client sign-in that a person approved, where this Nora has an issuer. Where the approval names operation kinds, it may submit only those. The token of a session is taken here too. A request with both this and the cookie is refused.",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "session": {
+    "description": "The browser's session, which a sign-in step sets. A change sent with it must come from the portal's own origin.",
+    "in": "cookie",
+    "name": "__Host-nora_session",
+    "type": "apiKey"
+   }
   }
  },
  "info": {
+  "description": "How people read Nora and tell her something. A browser calls it with the session cookie, any other client with a bearer token, and never with both. What is answered is what the person signed in may see.",
   "title": "Nora API",
   "version": "1"
  },
@@ -17490,6 +17900,10 @@
       "description": "Not listening, at a limit, or the caller or access check failed."
      }
     },
+    "summary": "Hold a stream open that says when something the caller may see changed.",
+    "tags": [
+     "door"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -17548,7 +17962,10 @@
       "description": "The check of who is calling could not be made."
      }
     },
-    "summary": "Nora API contract document"
+    "summary": "Read this document: the routes of this door's contracts.",
+    "tags": [
+     "door"
+    ]
    }
   },
   "/v1/files/attachments": {
@@ -17680,6 +18097,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the files people sent in a unit, pictures and videos aside.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -17780,6 +18201,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one attachment by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18338,6 +18763,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read the bytes of one file by its key, whole or in part.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18534,6 +18963,10 @@
       "description": "Unavailable: the store, the check of who is calling, or a file that stopped coming. Send it again under the same key."
      }
     },
+    "summary": "Send in the bytes of one file, under a key the client made.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18679,6 +19112,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the documents of the rooms the caller may view.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18779,6 +19216,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one document by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -18898,6 +19339,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the revisions of one document.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19007,6 +19452,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one revision of one document.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19139,6 +19588,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the files from Nora's computer that she sent in rooms the caller may view.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19239,6 +19692,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one export by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19440,6 +19897,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the pictures and videos Nora holds in a unit.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19540,6 +20001,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one picture or video by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19640,6 +20105,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the marks of one picture or video.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19785,7 +20254,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -19845,6 +20315,10 @@
       "description": "Unavailable or uncertain."
      }
     },
+    "summary": "Submit one files operation of the kind in its body.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -19958,6 +20432,10 @@
       "description": "Unavailable."
      }
     },
+    "summary": "Read what became of one files operation by its id.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20097,6 +20575,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Search documents or media by words.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20203,6 +20685,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the pictures Nora learned the caller's own face from.",
+    "tags": [
+     "files"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20306,6 +20792,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the newest of what Nora believes about the caller in a unit.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20418,6 +20908,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the drafts Nora made for the caller to approve.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20518,6 +21012,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one draft by its id.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20711,6 +21209,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List what Nora holds, as the caller may see it over time.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20811,6 +21313,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one holding by its id.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -20935,6 +21441,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the messages of one of the caller's own direct rooms with Nora.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21058,6 +21568,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the open offers of a unit.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21158,6 +21672,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one offer by its id.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21337,6 +21855,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the matters going on in a unit.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21437,6 +21959,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one thread by its id.",
+    "tags": [
+     "graph"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21610,7 +22136,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -21670,6 +22197,10 @@
       "description": "Unavailable or uncertain."
      }
     },
+    "summary": "Submit one intake operation of the kind in its body.",
+    "tags": [
+     "intake"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21792,6 +22323,10 @@
       "description": "Unavailable."
      }
     },
+    "summary": "Read what became of one intake operation by its id.",
+    "tags": [
+     "intake"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21882,6 +22417,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the caller's own accounts on each platform.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -21982,6 +22521,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one account by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22151,6 +22694,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List what access was given and taken back on a resource.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22241,6 +22788,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the client sign-ins the caller approved.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22341,6 +22892,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one client sign-in by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22472,6 +23027,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the caller and the people in the rooms they may view.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22572,6 +23131,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one identity by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22662,6 +23225,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the open requests to link another account with one of the caller's.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22762,6 +23329,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one link request by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22852,6 +23423,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the caller's devices that are told when Nora wrote.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -22952,6 +23527,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one notified device by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23002,8 +23581,10 @@
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
           "retract": "#/components/schemas/management_operations.retract",
+          "turn_off_feature": "#/components/schemas/feature_operations.turn_off_feature",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_off_social_reading": "#/components/schemas/management_operations.turn_off_social_reading",
+          "turn_on_feature": "#/components/schemas/feature_operations.turn_on_feature",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition",
           "turn_on_social_reading": "#/components/schemas/management_operations.turn_on_social_reading",
           "unlink": "#/components/schemas/management_operations.unlink"
@@ -23070,6 +23651,12 @@
          },
          {
           "$ref": "#/components/schemas/relink_operations.relink"
+         },
+         {
+          "$ref": "#/components/schemas/feature_operations.turn_on_feature"
+         },
+         {
+          "$ref": "#/components/schemas/feature_operations.turn_off_feature"
          }
         ]
        }
@@ -23157,7 +23744,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -23217,6 +23805,10 @@
       "description": "Unavailable or uncertain."
      }
     },
+    "summary": "Submit one management operation of the kind in its body.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23234,7 +23826,9 @@
      "grant",
      "retract",
      "add_notified_device",
-     "relink"
+     "relink",
+     "turn_on_feature",
+     "turn_off_feature"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -23258,7 +23852,9 @@
      "add_notified_device",
      "renew_notified_device",
      "remove_notified_device",
-     "relink"
+     "relink",
+     "turn_on_feature",
+     "turn_off_feature"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -23359,6 +23955,10 @@
       "description": "Unavailable."
      }
     },
+    "summary": "Read what became of one management operation by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23482,6 +24082,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the people Nora knows within a resource the caller manages.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23572,6 +24176,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the passkeys and second factors the caller has set up.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23672,6 +24280,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one passkey or second factor by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23811,6 +24423,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Search people or subjects by words.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -23924,6 +24540,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the resources within the caller's management reach.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24024,6 +24644,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one resource by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24136,6 +24760,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the group rooms the caller may view.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24236,6 +24864,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one room by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24355,6 +24987,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the members of one room.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24446,6 +25082,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the caller's own sessions.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24546,6 +25186,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one session by its id.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24668,6 +25312,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the access statements that stand on one resource.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -24831,6 +25479,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List who holds what within a resource the caller manages.",
+    "tags": [
+     "management"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25077,6 +25729,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read the bytes of one file by its key, whole or in part.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25181,6 +25837,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List what the group of a unit is playing and what comes next.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25341,7 +26001,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -25401,6 +26062,10 @@
       "description": "Unavailable or uncertain."
      }
     },
+    "summary": "Submit one music operation of the kind in its body.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25518,6 +26183,10 @@
       "description": "Unavailable."
      }
     },
+    "summary": "Read what became of one music operation by its id.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25636,6 +26305,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Search songs by words.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25760,6 +26433,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the songs the group of a unit has played.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25860,6 +26537,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one song by its id.",
+    "tags": [
+     "music"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -25972,6 +26653,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the saved places the caller may see.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26072,6 +26757,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one place by its id.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26162,6 +26851,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List where the people the caller may see are now.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26328,6 +27021,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Sum up how people spent a day, or a window of days.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26513,6 +27210,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List where people stayed on a day, or in a window of days.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26698,6 +27399,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List when people were at one place together.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26883,6 +27588,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List how people moved on a day, or in a window of days.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26983,6 +27692,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one trip by its id.",
+    "tags": [
+     "presence"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -26995,6 +27708,112 @@
      "nothing_found",
      "unavailable"
     ]
+   }
+  },
+  "/v1/sign-in/app": {
+   "post": {
+    "operationId": "sign_in_app",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.app.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.app.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "`refused` whatever did not fit; `forbidden` where an origin is named, as by a page."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "security": [],
+    "summary": "Sign somebody in to an app that Discord shows, by the note Discord signed.",
+    "tags": [
+     "sign-in"
+    ],
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "app"
    }
   },
   "/v1/sign-in/code": {
@@ -27094,6 +27913,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Have Nora send a sign-in code to an account on a chat platform.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "code"
    }
@@ -27191,7 +28015,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -27244,6 +28069,15 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [
+     {
+      "session": []
+     }
+    ],
+    "summary": "Begin to set up a passkey or a second factor.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "new-proof"
    }
@@ -27363,6 +28197,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Begin a sign-in with a passkey.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "passkey"
    }
@@ -27490,6 +28329,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Open a session with the passkey that was shown.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "passkey-session"
    }
@@ -27587,7 +28431,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -27640,6 +28485,15 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [
+     {
+      "session": []
+     }
+    ],
+    "summary": "Prove again who is signed in, for what needs fresh proof.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "proof"
    }
@@ -27759,6 +28613,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Begin a sign-in at a platform's own page.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "provider"
    }
@@ -27886,6 +28745,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Open a session with what the platform's page answered.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "provider-session"
    }
@@ -28013,6 +28877,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Open a session with a sign-in code that Nora sent.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "session"
    }
@@ -28132,6 +29001,11 @@
       "description": "Sign-in step unavailable."
      }
     },
+    "security": [],
+    "summary": "Tell which ways to sign in this Nora offers now.",
+    "tags": [
+     "sign-in"
+    ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "ways"
    }
@@ -28213,6 +29087,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List how each part of Nora that is switched on is doing.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28313,6 +29191,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Read one part of Nora by its id.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28431,6 +29313,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the interruptions of one part of Nora.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28523,6 +29409,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Tell what this installation of Nora offers and allows.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28646,6 +29536,10 @@
       "description": "The check of who is calling could not be made."
      }
     },
+    "summary": "Tell Nora that a page of the web app broke.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28764,6 +29658,10 @@
       "description": "The check of who is calling could not be made."
      }
     },
+    "summary": "Tell Nora how long a page of the web app took.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28850,6 +29748,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "Tell how this Nora is connected and which parts are on.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -28962,6 +29864,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the skills written for Nora and those she learned in a unit.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -29053,6 +29959,10 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "summary": "List the tools this installation has switched on.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "person"
     ],
@@ -29067,5 +29977,57 @@
     ]
    }
   }
- }
+ },
+ "security": [
+  {
+   "session": []
+  },
+  {
+   "client_sign_in": []
+  }
+ ],
+ "servers": [
+  {
+   "description": "The origin this document was read from.",
+   "url": "/"
+  }
+ ],
+ "tags": [
+  {
+   "description": "What Nora holds, read only.",
+   "name": "graph"
+  },
+  {
+   "description": "What happened, for Nora to take in.",
+   "name": "intake"
+  },
+  {
+   "description": "Where people are and have been, and what they are doing online.",
+   "name": "presence"
+  },
+  {
+   "description": "Documents, their revisions, exports and media.",
+   "name": "files"
+  },
+  {
+   "description": "Identities, accounts, sessions, rooms, resources and access statements.",
+   "name": "management"
+  },
+  {
+   "description": "A process's health, tools and skills; its queues, reload and pause.",
+   "name": "system"
+  },
+  {
+   "description": "The music a group plays: its list, the songs it has played, finding one and its sound.",
+   "name": "music"
+  },
+  {
+   "description": "The steps by which somebody signs in, or proves again who they are.",
+   "name": "sign-in"
+  },
+  {
+   "description": "What belongs to no contract: this document, and word of what changed.",
+   "name": "door"
+  }
+ ]
 }

@@ -33,7 +33,7 @@ from nora.domain.managed import (
     PersonLifecycle,
     complete,
 )
-from nora.infra.ory.hydra import HydraClient, _asked_of
+from nora.infra.ory.hydra import HydraClient, _asked_of, _parse_consent
 from nora.obs.metrics import Metrics
 from nora.people import FreshProof, register_issuer_hand_offs
 from nora.people.app.client_sign_in import (
@@ -55,9 +55,14 @@ COMMAND_LINE = ConsentRequest(
     grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False)
 
 
+async def _in_a_unit(_person: str) -> bool:
+    return True
+
+
 @pytest.mark.parametrize("change", [
     {"redirect_uris": ("http://127.0.0.1:9/cb",)},
     {"public": False},
+    {"token_lifetime": timedelta(hours=1)},
     {"own_lifespans": True},
     {"grant_types": ("authorization_code", "refresh_token")},
     {"grant_types": (DEVICE_GRANT, "client_credentials")},
@@ -279,7 +284,7 @@ async def test_a_way_on_is_given_only_to_the_issuer_the_settings_name(
     register_issuer_hand_offs(
         app, issuer=Leading(), portal_origin="https://portal.example",  # type: ignore[arg-type]
         issuer_url="https://auth.example/", audience="https://portal.example",
-        bindings=bindings, apps=(APP,), fresh_proof=FreshProof(
+        bindings=bindings, apps=(APP,), in_a_unit=_in_a_unit, fresh_proof=FreshProof(
             bindings=bindings, sessions=FakeSessionAuthority(),
             statements=FakeStatementRecord(), window=timedelta(minutes=5)))
     async with TestClient(TestServer(app)) as client:
@@ -344,12 +349,29 @@ ASKED_BY_APP = ConsentRequest(
     {"public": False},
     {"pairwise": False},
     {"own_lifespans": True},
+    {"token_lifetime": timedelta(hours=12)},
     {"proof_key": False},
 ])
 def test_only_a_request_that_is_the_entry_exactly_is_the_app(change: dict[str, object]) -> None:
     assert is_app(ASKED_BY_APP, APP)
     assert not is_app(replace(ASKED_BY_APP, **change), APP)  # type: ignore[arg-type]
     assert not approvable(ASKED_BY_APP) and not is_app(COMMAND_LINE, APP)
+
+
+@pytest.mark.parametrize(("stated", "lifetime"), [
+    ("12h0m0s", timedelta(hours=12)), ("30m0s", timedelta(minutes=30)),
+    ("45s", timedelta(seconds=45)),
+    ("1m0.5s", None), ("-1h0m0s", None), (43200, None), (None, None)])
+def test_a_lifetime_that_cannot_be_read_is_one_the_app_does_not_have(
+    stated: object, lifetime: timedelta | None,
+) -> None:
+    asked = _parse_consent({
+        "consent_request_id": "c", "subject": "person_alpha",
+        "client": {"client_id": APP.client_id,
+                   "authorization_code_grant_access_token_lifespan": stated}})
+    assert asked is not None
+    assert (asked.token_lifetime, asked.own_lifespans) == (
+        lifetime, stated is not None and lifetime is None)
 
 
 @pytest.mark.parametrize("query", [
@@ -414,7 +436,7 @@ async def test_an_app_is_told_no_name_where_nora_has_none_and_nothing_where_she_
 
     async def ask() -> HandOff:
         return await describe_consent(caller, challenge="c", bindings=bindings, apps=(APP,),
-                                      issuer=Asking())  # type: ignore[arg-type]
+                                      in_a_unit=_in_a_unit, issuer=Asking())  # type: ignore[arg-type]
 
     assert (await ask()).outcome.status is OutcomeStatus.UNAVAILABLE and told == []
     bindings.people["person_alpha"] = ManagedPerson(

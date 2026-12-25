@@ -13,7 +13,10 @@ patches first and configures second.
 import io
 import json
 import logging
+import re
+import runpy
 from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import patch
 
 from nora.obs.logging import bind_tag_id, clear_tag_id, setup_logging
@@ -33,14 +36,15 @@ class _Stdout:
         return self.read_text().splitlines()
 
 
-def _configure(tmp_path):
+def _configure(tmp_path, *secrets):
     from tests.builders import make_logging_config
 
     out = _Stdout()
     cfg = make_logging_config()
     stack = ExitStack()
     stack.enter_context(patch("sys.stdout", out.buffer))
-    setup_logging(level=cfg.level, format=cfg.format, secrets=["sk-live-x"])
+    setup_logging(service="nora", level=cfg.level, format=cfg.format,
+                  secrets=list(secrets or ["sk-live-x"]))
     stack.close()
     return out
 
@@ -74,25 +78,53 @@ def test_formatter_includes_level_logger_and_timestamp(tmp_path):
     record = _last_line(path)
     assert record["level"] == "INFO"
     assert record["logger"] == "nora.test"
-    assert record["ts"]
+    assert record["timestamp"]
 
 
-def test_the_ts_is_an_rfc_3339_instant_not_a_naive_local_string(tmp_path):
-    """`ts` is machine-read — the JSON lines are ingested by a log store that
-    sorts and windows on it — so it must be RFC 3339: an instant that carries a
-    UTC offset, not a naive `2026-08-07T15:06:42` a reader has to guess the zone
-    of. `fromisoformat` parses the value and it MUST come back timezone-aware.
-    Drop the `Z` from the TimeStamper format and `tzinfo` is None, so this is
-    red. (This is a LOG timestamp; the prose clock in `prefill._now_line` and
-    the operator report in `nora.app.report` are human-facing and stay prose.)
-    """
-    from datetime import datetime
-
+def test_every_line_says_when_in_utc_milliseconds_and_from_which_process(tmp_path):
     path = _configure(tmp_path)
     logging.getLogger("nora.test").info("x")
-    ts = _last_line(path)["ts"]
-    parsed = datetime.fromisoformat(ts)
-    assert parsed.tzinfo is not None, f"ts {ts!r} carries no UTC offset — not RFC 3339"
+    record = _last_line(path)
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", record["timestamp"])
+    assert record["service.name"] == "nora"
+    assert record["severity_number"] == 9
+
+
+def test_the_services_with_an_image_of_their_own_write_the_same_record():
+    copies = [Path(p) for p in (
+        "deploy/stt/log_line.py", "deploy/voice-wake/wakegate/log_line.py",
+        "deploy/face-recogniser/facerec/log_line.py")]
+    assert len({copy.read_text() for copy in copies}) == 1
+    formatter = runpy.run_path(str(copies[0]))["LogLine"]("stt")
+    record = logging.LogRecord("stt", logging.WARNING, "", 0, "said %s", ("so",), None)
+    line = json.loads(formatter.format(record))
+    assert line.pop("timestamp").endswith("Z")
+    assert line == {"level": "WARNING", "severity_number": 13, "service.name": "stt",
+                    "logger": "stt", "message": "said so"}
+
+
+def test_the_services_with_an_image_of_their_own_never_write_the_addresses_they_ask(monkeypatch):
+    """A model is fetched by a signed address, which lets in anybody who reads it."""
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [])
+    was = {name: logging.getLogger(name).level for name in ("", "httpx", "httpx2")}
+    try:
+        runpy.run_path("deploy/stt/log_line.py")["write_log_lines"]("stt")
+        assert root.isEnabledFor(logging.INFO)
+        assert not any(logging.getLogger(n).isEnabledFor(logging.INFO) for n in ("httpx", "httpx2"))
+    finally:
+        for name, level in was.items():
+            logging.getLogger(name).setLevel(level)
+
+
+def test_the_last_line_of_a_secret_of_many_lines_is_not_the_type_of_an_error(tmp_path):
+    lines = "-----BEGIN KEY-----\nZmlyc3QtaGFsZg\nbGFzdC1oYWxm"
+    path = _configure(tmp_path, lines)
+    try:
+        raise ValueError(lines)
+    except ValueError:
+        logging.getLogger("nora.test").exception("failed")
+    assert "bGFzdC1oYWxm" not in path.read_text()
 
 
 def test_formatter_includes_the_tagging_path_fields(tmp_path):
@@ -155,7 +187,7 @@ def test_an_empty_secret_list_is_a_no_op(tmp_path):
     out = _Stdout()
     cfg = make_logging_config()
     with patch("sys.stdout", out.buffer):
-        setup_logging(level=cfg.level, format=cfg.format, secrets=[])
+        setup_logging(service="nora", level=cfg.level, format=cfg.format, secrets=[])
     logging.getLogger("nora.test").info("nothing secret")
     assert "nothing secret" in out.read_text()
 
@@ -402,7 +434,7 @@ def test_the_split_runs_after_the_traceback_is_formatted(tmp_path):
     # `ExceptionRenderer` instance, so a name-based lookup finds neither the
     # stage nor its absence and the test reports "chain changed" for a chain
     # that is fine.
-    chain = mod._shared_processors([])
+    chain = mod._shared_processors("nora", [])
     formatter = next(
         (i for i, p in enumerate(chain) if p is structlog.processors.format_exc_info),
         None,

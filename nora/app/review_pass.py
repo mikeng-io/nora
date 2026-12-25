@@ -42,7 +42,7 @@ from nora.memory import (
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, root_span
+from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, failed, root_span
 from nora.policy import Policy
 
 log = logging.getLogger(__name__)
@@ -340,7 +340,7 @@ class ReviewPass:
                     chosen = assembled.review_next.target[1]
                     self._hold(unit, (row for row in due if row[0] == chosen), self._clock())
                 if assembled.status == "unavailable":
-                    annotate(**{"nora.outcome": "unavailable"})
+                    failed("unavailable", **{"nora.outcome": "unavailable"})
                     self._record_review("unavailable")
                     return False
                 if assembled.review_next is None:
@@ -367,6 +367,8 @@ class ReviewPass:
                     )
                     self._hold(unit, assembled.review_due, ended)
                     annotate(**{"nora.outcome": outcome})
+                    if outcome == "failed":
+                        failed(outcome)
                     self._record_review(outcome, monotonic() - t0)
                 return True
         finally:

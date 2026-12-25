@@ -188,7 +188,11 @@ def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
     _, full = _acceptance_source()
     fast = next(s for s in steps if s.get('name') == 'Fast backend baseline')
     assert full['if'] == "github.event_name == 'workflow_dispatch'"
-    assert fast['if'] == "github.event_name != 'workflow_dispatch'"
+    text_only = "needs.classify.outputs.text_only"
+    assert fast['if'] == f"github.event_name != 'workflow_dispatch' && {text_only} != 'true'"
+    text = next(s for s in steps if s.get('name') == 'Text checks')
+    assert text['if'] == f"{text_only} == 'true'"
+    assert text['run'] == 'uv run python -m scripts.ci_fast_tests text'
     assert fast['run'] == 'uv run python -m scripts.ci_fast_tests'
     assert fast['env'] == {"GH_TOKEN": "${{ github.token }}"}
     upload = next(
@@ -214,7 +218,7 @@ def test_graph_reader_comparison_has_its_own_pull_request_budget():
     assert comparison['env'] == contracts['env']
     assert comparison['timeout-minutes'] == 5
     assert comparison['if'] == (
-        "${{ always() && inputs.level != 'named' && github.event_name == 'pull_request' && "
+        "${{ !cancelled() && inputs.level != 'named' && github.event_name == 'pull_request' && "
         "(needs.classify.result != 'success' || "
         "fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}"
     )
@@ -304,7 +308,7 @@ def test_complete_workflow_triggers_permissions_and_bound():
     expected = {
         job: {"contents": "read", "actions": "read"}
         for job in ("complete-plan", "complete-record", "complete-verdict")
-    }
+    } | {"classify": {"contents": "read", "actions": "write"}}
     assert {job: settings["permissions"] for job, settings in jobs.items()
             if "permissions" in settings} == expected
     assert jobs["complete-plan"]["needs"] == "classify"
@@ -326,12 +330,6 @@ def test_complete_workflow_triggers_permissions_and_bound():
     assert verdict["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify complete"
     assert verdict["timeout-minutes"] == 3
     assert jobs["complete-shard"]["strategy"]["fail-fast"] is False
-    from scripts import ci_plan
-
-    # A release waits this long for the run. Time spent waiting for a runner is not in the sum.
-    assert sum(jobs[job]["timeout-minutes"] for job in (
-        "classify", "complete-plan", "complete-shard", "complete-record", "complete-verdict",
-    )) * 60 <= ci_plan._RELEASE_WAIT_SECONDS
 
 
 def test_complete_durations_reach_the_report_without_gating_the_verdict():

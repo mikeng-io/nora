@@ -5,6 +5,7 @@ frame's taken_at, so the detector does not depend on the two sharing a clock.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
@@ -416,6 +417,8 @@ MAX_PERCEPTION_ATTEMPTS = 3
 _TERMINAL = frozenset({
     "unsupported_format", "too_large", "unsupported_payload", "blob", "no_index", "ffmpeg",
 })
+#: Begins the reason of an attempt that failed for some of an item's media and read another.
+PARTLY_READ = "partly_read:"
 #: Reasons a read ended on before any model was called.
 _NO_CALL = _TERMINAL | {"store", "in_flight", "unreadable", "already_read"}
 
@@ -424,6 +427,11 @@ def is_terminal(reason: str) -> bool:
     """A failed read no later day can change (a describer not configured for
     the type counts: that is the deployment, not a hiccup)."""
     return reason in _TERMINAL or (reason.startswith("no_") and reason.endswith("_describer"))
+
+
+def has_read(outcome: str, reason: str | None) -> bool:
+    """Whether an attempt read an item, or some of its media though it failed for another."""
+    return outcome == "ok" or (reason or "").startswith(PARTLY_READ)
 
 
 def made_no_call(reason: str) -> bool:
@@ -556,3 +564,18 @@ class PersonSocialItem:
     readings: tuple[Reading, ...] = ()
     #: When it was recorded, in microseconds since the epoch.
     recorded_us: int = 0
+
+
+#: A list page's items, as the web client asks for them (the bridge's
+#: `timelinePageSize`).
+LIST_PAGE_ITEMS = 12
+#: The re-walk's pages per member beyond what the back-fill can have recorded
+#: (`relist_max_pages`): one page of news recorded on top of it.
+RELIST_EXTRA_PAGES = 1
+
+
+def relist_max_pages(backfill_max_items: int) -> int:
+    """The re-walk's last page per member: the pages the back-fill's items
+    fill, and `RELIST_EXTRA_PAGES` more. No walk is longer, whatever an old
+    pinned post makes their oldest recorded item."""
+    return math.ceil(backfill_max_items / LIST_PAGE_ITEMS) + RELIST_EXTRA_PAGES

@@ -13,11 +13,12 @@ import json
 import socket
 import stat
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
@@ -25,6 +26,7 @@ from uuid import uuid4
 import aiohttp
 import pytest
 
+from nora.access import IdentityAccess
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.clients import run_get, run_login, run_logout, signed_in_token
 from nora.clients.login import _file_for, _unregister
@@ -38,6 +40,8 @@ from nora.domain.management import (
     LifecycleAction,
     LinkSide,
     Operation,
+    Scope,
+    ScopeKind,
     Target,
     TargetKind,
 )
@@ -45,9 +49,10 @@ from nora.infra.ory import HydraClient, KratosClient, KratosPublicClient
 from nora.infra.ory.hydra import APPROVAL_MARK
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import KratosSessionAuthority
+from nora.people import KratosSessionAuthority, wire
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.people.app.managed import ManagedServices
+from nora.people.app.managed_authority import AuthorityService
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeLinkRequests, FakeTopologySource
 from nora.testing.proof_authority import FakeProofAuthority
@@ -68,6 +73,8 @@ from tests.unit.test_link_publication import _requested as request_link
 pytestmark = pytest.mark.integration
 
 PORTAL = "https://portal.example"
+MEMBER_OF = Scope(ScopeKind.UNIT, "unit")
+ROOM_OF_IT = Scope(ScopeKind.ROOM, "room")
 HAND_OFF = "/v1/sign-in/issuer"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
@@ -126,6 +133,9 @@ class _World:
     stale: _Browser  # alpha, at a door where a proof is fresh for one millisecond
     kratos_url: str
     registry: KratosIdentityRegistry
+    topology: FakeTopologySource
+    in_a_unit: Callable[[str], Awaitable[bool]]
+    sessions: KratosSessionAuthority
 
     async def status_with(self, credential: str) -> int:
         async with self.http.get(f"{self.server}/v1/management/identities",
@@ -174,6 +184,8 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                     http, admin_url=kratos.admin_url, external_id=person, username=name)
                 await _register_binding(bindings, person_id=person,
                                         kratos_identity_id=kratos_id, account_val=f"d-{name}")
+                await bindings.set_membership(
+                    person_id=person, scope=MEMBER_OF, member=True, source="test")
             alpha, _ = await _mint_session(http, public_url=kratos.public_url, username="alpha")
             beta, _ = await _mint_session(http, public_url=kratos.public_url, username="beta")
             sessions = KratosSessionAuthority(public=KratosPublicClient(http, kratos.public_url),
@@ -182,6 +194,16 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
             server = f"http://127.0.0.1:{port}"
 
             issuer = HydraClient(http, hydra.admin_url)
+            topology = FakeTopologySource(rooms={ROOM_OF_IT.id: MEMBER_OF.id},
+                                          units={MEMBER_OF.id: "home"}, workspaces={"home"})
+            registry = KratosIdentityRegistry(KratosClient(http, kratos.admin_url))
+            access = IdentityAccess(
+                bindings=bindings, topology=topology, registry=registry,
+                authority=AuthorityService(
+                    bindings, FakeStatementRecord(), FakeGrantStore(), topology))
+
+            issuer_url = (told or {}).get("URLS_SELF_ISSUER", hydra.public_url)
+            people: Any = SimpleNamespace(bindings=bindings, registry=registry, access=access)
 
             def door(fresh_seconds: float) -> Any:
                 return build_public_door(
@@ -191,8 +213,10 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                         statements=FakeStatementRecord(), fresh_proof_seconds=fresh_seconds),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                     portal_origin=portal, issuer=issuer, apps=apps,
-                    issuer_url=(told or {}).get("URLS_SELF_ISSUER", hydra.public_url),
-                    resource_url=server,
+                    in_a_unit=access.in_a_unit,
+                    issuer_url=issuer_url, resource_url=server,
+                    app_sign_in=wire.app_sign_in(people, issuer, apps=apps, issuer_url=issuer_url,
+                                                 portal_origin=portal),
                     fresh_proof_seconds=fresh_seconds, statements=FakeStatementRecord())
 
             runners = [await serve(door(300), port, host="127.0.0.1"),
@@ -202,7 +226,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                              _Browser(http, server, beta),
                              _Browser(http, f"http://127.0.0.1:{stale_port}", alpha),
                              kratos.public_url,
-                             KratosIdentityRegistry(KratosClient(http, kratos.admin_url)))
+                             registry, topology, access.in_a_unit, sessions)
             finally:
                 for runner in runners:
                     await runner.cleanup()

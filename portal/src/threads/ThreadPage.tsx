@@ -18,7 +18,7 @@ import { Avatars, useNames } from "../shell/people";
 import { useRoomName } from "../shell/rooms";
 import { age, clock } from "../time";
 import { beyond, called, threadName } from "./called";
-import { allThreads, inTime, listedThread, stepsOf, threadQuery, titleName } from "./data";
+import { allThreads, inTime, listedThread, stepsOf, threadQuery, titleName, useAsks } from "./data";
 import { Course } from "./Course";
 import { eventOf, type Event } from "./event";
 import { Evidence, type Seen } from "./Evidence";
@@ -61,7 +61,7 @@ export function ThreadPage({ id }: { id: string }) {
   const asked = useRef<Offer | null>(null), offer = (asked.current = detail?.offer ?? asked.current);
   /** Until the thread is read, what the list showed it asking says where things will stand. */
   const asking = offer ?? (detail ? null : head?.offer ?? null);
-  const asks = !!head && askable.thread(head) && !over, stops = !!detail?.stoppable && !over;
+  const asks = useAsks()({ unit: head?.unit }) && !!head && askable.thread(head) && !over, stops = !!detail?.stoppable && !over;
 
   return (
     <Lit value={pointing}><div className="in wide">

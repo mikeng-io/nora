@@ -128,6 +128,7 @@ def _references_route(marks: MarkReads) -> CollectionRoute[FaceReferenceItem]:
 
     return CollectionRoute(
         contract=ContractName.FILES, collection="references", stable_name="references",
+        summary="List the pictures Nora learned the caller's own face from.",
         item_type=FaceReferenceItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         query_type=ReferenceListParams, description=REFERENCES_DESCRIPTION)
 

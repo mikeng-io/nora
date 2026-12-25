@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 import uuid
 from base64 import b64encode
+from gzip import decompress as gunzip
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,12 @@ def docker(*args: str, check: bool = True, timeout: int = 180, **more) -> str:
     return done.stdout + done.stderr
 
 
+def _filled(value: str | dict) -> str:
+    """A setting of the task as the stack hands it over: all that it fills in is the web app's host."""
+    parts = [value] if isinstance(value, str) else value["Fn::Join"][1]
+    return "".join(p if isinstance(p, str) else PORTAL.partition("://")[2] for p in parts)
+
+
 class Task:
     """One start of the task: its containers share a network and a volume, as on Fargate."""
 
@@ -39,7 +46,7 @@ class Task:
 
     def start(self, which: str, *options: str) -> None:
         made, name = self.containers[which], f"{self.name}-{which}"
-        env = {e["Name"]: e["Value"] for e in made.get("Environment", [])}
+        env = {e["Name"]: _filled(e["Value"]) for e in made.get("Environment", [])}
         for secret in made.get("Secrets", []):
             held = re.sub(r"[0-9A-F]{8}$", "", secret["ValueFrom"]["Ref"])
             env[secret["Name"]] = SECRETS.get(held) or OWNER.format(host=self.host)
@@ -301,6 +308,7 @@ def test_a_wrong_certificate_is_refused(start, wrong):
 HERE = Path(__file__).resolve().parent
 RIE = "public.ecr.aws/lambda/provided@sha256:87fa2d8d5dd053118eca3762b14764beb05847461b56e7b8eb4670b2ea365f0f"
 TELEGRAM = "api.telegram.org"
+PORTAL = "https://madeup.lambda-url.ap-southeast-1.on.aws"
 GATEWAY = "madeup.execute-api.ap-southeast-1.amazonaws.com"
 MEDIA_KEY = b64encode(b"made-up media key, 32 bytes long").decode()
 
@@ -329,12 +337,16 @@ class Aws(BaseHTTPRequestHandler):
         elif self.path == "/v1/chat/completions":
             Aws.asked += json.dumps(asked).encode()
             return self.speak(asked)
+        elif asked["SecretId"] == "NoraFiles" and asked.get("VersionId") != "0" * 32:
+            return self.send_error(400)  # a snapshot keeps what it read: the version must be named
         else:
             said = {"SecretString": json.loads(os.environ["HELD"])[asked["SecretId"]]}
         self.say(json.dumps(said).encode())
     def do_PUT(self):
         Aws.told = self.rfile.read(int(self.headers["Content-Length"])); self.say(b"")
     def do_GET(self):
+        if self.path == "/2021-10-31/functions/made-up-door/url":
+            return self.say(json.dumps({"FunctionUrl": os.environ["OWN"]}).encode())
         self.say({"/queue": json.dumps(Aws.queue).encode(),
                   "/asked": Aws.asked, "/traced": repr(Aws.traced).encode()}.get(self.path, Aws.told))
     def telegram(self, method, asked):
@@ -371,6 +383,7 @@ ssl_certificate_key /aws.key; location / { proxy_pass http://NAME-aws:9000; }
 location /FILES { return 200; } } }"""  # the bucket, which is there
 SERVICES = [f"{name}.ap-southeast-1.amazonaws.com" for name in ("s3", "sqs", "scheduler", "xray")]
 MADE = {"SignInApi": f"https://{GATEWAY}",  # what the stack fills in, once made
+        "PublicDoorUrl": f"{PORTAL}/",
         "Queue": f"arn:aws:sqs:ap-southeast-1:{'0' * 12}:made-up.fifo",
         "SchedulesRole": f"arn:aws:iam::{'0' * 12}:role/made-up"}
 # What AWS's library trusts, in place of the system's own.
@@ -381,6 +394,8 @@ AWS_TRUSTS = "/app/.venv/lib/python3.12/site-packages/certifi/cacert.pem"
 def image() -> str:
     """Nora's own image and the function's on top of it, as the guide builds them."""
     docker("build", "--network=host", "-t", "nora", str(HERE.parents[1]), timeout=900)
+    docker("build", "--network=host", "-f", str(HERE.parent / "portal/Dockerfile"), "-t", "nora-portal",
+           str(HERE.parents[1]), timeout=900)
     docker("build", "-t", "nora-function", str(HERE), timeout=600)
     return "nora-function"
 
@@ -398,9 +413,8 @@ def emulator(tmp_path_factory) -> Path:
 def _files(**changed: str) -> dict[str, str]:
     """An installer's four files: the examples, with what the guide says to change."""
     root = HERE.parents[1]
-    config = (root / "config.example.toml").read_text()
     return {
-        "config.toml": config + '\n[api.public]\nportal_origin = "https://portal.example"\n',
+        "config.toml": (root / "config.example.toml").read_text(),
         "identity.toml": "", "policy.toml": 'default = "deny"\n[units.home]\n'
         'workspace = "default"\nprimary = true\n[[conversations]]\nplatform = "telegram"\n'
         'id = "1"\nunit = "home"\nlabel = "Home"\npersons = []\n',
@@ -420,7 +434,7 @@ def run(template, image, emulator, database):
         held = {"NoraFiles": json.dumps(files or _files()),
                 "DatabaseAddressSecret": address or OWNER.format(host="db.test")}
         docker("run", "-d", "--name", f"{name}-aws", "--network", network, "--network-alias",
-               f"{name}-aws", *(("--network-alias", friend) if friend else ()), "-e", f"HELD={json.dumps(held)}", "--entrypoint",
+               f"{name}-aws", *(("--network-alias", friend) if friend else ()), "-e", f"HELD={json.dumps(held)}", "-e", f"OWN={PORTAL}/", "--entrypoint",
                "/app/.venv/bin/python", image, "-c", AWS)
         if router:
             if not (there / "gateway.pem").exists():
@@ -441,9 +455,12 @@ def run(template, image, emulator, database):
                MADE[re.sub(r"[0-9A-F]{8}$", "", value["Fn::GetAtt"][0])]
                if "Fn::GetAtt" in value else re.sub(r"[0-9A-F]{8}$", "", value["Ref"])
                for key, value in function["Environment"]["Variables"].items()}
-        env |= {"AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
+        env |= {"FILES_VERSION": "0" * 32,
+                "AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
                 "AWS_ACCESS_KEY_ID": "made-up", "AWS_SECRET_ACCESS_KEY": "made-up-role-key",
                 "AWS_ENDPOINT_URL_SECRETS_MANAGER": f"http://{name}-aws:9000",
+                "AWS_ENDPOINT_URL_LAMBDA": f"http://{name}-aws:9000",
+                "AWS_LAMBDA_FUNCTION_NAME": "made-up-door",
                 "AWS_LAMBDA_FUNCTION_TIMEOUT": str(function["Timeout"]),
                 "AWS_LAMBDA_FUNCTION_MEMORY_SIZE": str(function["MemorySize"])}
         # Without a way to look up a name outside, nothing here can call AWS.
@@ -470,7 +487,8 @@ class CallFailedError(Exception):
 
 def _call(method: str, path: str, body: str = "", **headers: str) -> dict:
     """An HTTP call as the function hears of it."""
-    return {"version": "2.0", "rawPath": path, "rawQueryString": "",
+    path, _, query = path.partition("?")
+    return {"version": "2.0", "rawPath": path, "rawQueryString": query,
             "headers": {"host": "x", **headers}, "body": body, "isBase64Encoded": False,
             "requestContext": {"http": {"method": method, "path": path, "protocol": "HTTP/1.1",
                                         "sourceIp": "127.0.0.1", "userAgent": "test"},
@@ -505,6 +523,10 @@ class Function:
 
     def log(self) -> str:
         return docker("logs", self.name)
+
+    def started(self) -> float:
+        """The seconds that its start took, as the emulator counts them."""
+        return float(re.search(r"INIT REPORT\(durationMs: ([\d.]+)", self.log())[1]) / 1000
 
     def told(self, what: str = "") -> str:
         return docker(
@@ -544,6 +566,51 @@ def test_the_migration_answers_the_stack_and_the_door_opens(start, run, database
         print(f"\nmigration {migrated:.1f} s, first answer {first:.1f} s, next {second:.3f} s")
 
 
+def test_the_function_serves_the_pages_as_home_does_and_nothing_beside_them(start, run):
+    (task := start()).serve()
+    assert run("Migrate").deploy()["Status"] == "SUCCESS"
+    door = run("PublicDoor", router=f"{task.name}-router")
+    def ask(path: str, method: str = "GET", body: str = "", **headers: str):
+        head, _, said = door.invoke(_call(method, path, body, **headers)).partition(b"\0" * 8)
+        head = json.loads(head)
+        return head["statusCode"], {k.lower(): v for k, v in head["headers"].items()}, said
+
+    settings = (HERE.parent / "portal/Caddyfile").read_text()
+    block = settings.partition("(guarded) {\n\theader {\n")[2].partition("\n\t}")[0]
+    guarded = {name.lower(): value for name, value in re.findall(r'(\S+) "?([^"\n]+)', block)}
+    status, headers, page = ask("/")
+    assert (status, page[:15].lower()) == (200, b"<!doctype html>"), door.log()
+    assert len(guarded) == 7 and guarded.items() <= headers.items()
+    # A platform's sign-in comes back to the second. Nobody else is asked, and it stays there.
+    for address in ("/threads/made-up", "/self-service/methods/oidc/callback?code=a&state=b"):
+        status, headers, said = ask(address)
+        assert (status, said) == (200, page) and not {"via", "location"} & set(headers)
+        assert guarded.items() <= headers.items()
+    script = re.search(rb'src="(/assets/index-[^"]+\.js)"', page)[1].decode()
+    _, headers, whole = ask(script)
+    assert headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert guarded.items() <= {**headers, "cache-control": "no-store"}.items()
+    _, headers, packed = ask(script, **{"accept-encoding": "gzip"})
+    assert headers["content-encoding"] == "gzip" and gunzip(packed) == whole
+    for missing in ("/assets/made-up.js", "/basemap/made-up.bin"):
+        status, headers, said = ask(missing)
+        assert (status, headers["cache-control"]) == (404, "no-store") and page not in said
+    for up in ("/..", "/%2e%2e", "/..%2f..", "/assets/../..", "/assets/%2e%2e/%2e%2e", "/", ""):
+        for file in ("/tmp/nora/secret.toml", "/opt/nora/start.py"):
+            status, _, said = ask(up + file)
+            assert (status, said) == (200, page) or status in (400, 404), up
+    held = [docker("exec", door.name, "ls", "/tmp")]  # no page needed Nora, so she is not loaded
+    # The door behind it knows its own address, and the sign-in service offers passkeys for it.
+    began = ("/v1/sign-in/passkey", "POST", "{}")
+    status, _, said = ask(*began, origin=PORTAL)
+    assert (status, json.loads(said)["options"]["rpId"]) == (200, PORTAL.partition("://")[2])
+    assert ask(*began, origin="https://other.example")[0] == 403
+    assert [ask(path)[2] for path in ("/live", "/ready")] == [b'{"live": true}', b'{"ready": true}']
+    assert ["nora" in each.split() for each in (*held, docker("exec", door.name, "ls", "/tmp"))] == [
+        False, True]
+    assert "connection refused" not in door.log()  # nothing asked before the door was open
+
+
 def _kept_quiet(said: str) -> bool:
     return not [value for value in ("made-up-owner", "made-up-wrong", MEDIA_KEY, "made-up-role-key")
                 if value in said]
@@ -561,8 +628,6 @@ def test_a_failed_migration_tells_the_stack_why(run):
 @pytest.mark.parametrize(("change", "reason"), [
     (lambda files: files.pop("policy.toml"), "has no policy.toml"),
     (lambda files: files.update({"config.toml": "= broken"}), "TOMLDecodeError"),
-    (lambda files: files.update({"config.toml": files["config.toml"].replace(
-        'portal_origin = "https://portal.example"', "")}), "portal_origin is unset"),
     (lambda files: files.update({"secret.toml": ""}), "MEDIA_ENCRYPTION_KEY"),
 ])
 def test_the_log_says_which_setting_keeps_the_door_shut(run, change, reason):
@@ -616,8 +681,6 @@ output_tokens = 20000
 model = "global.amazon.nova-2-lite-v1:0"
 [lessons]
 check_max_tokens = 8192
-[api.public]
-portal_origin = "https://portal.example"
 """
 
 
@@ -704,12 +767,13 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
     assert calls("/telegram", **secret) == 200, events.log()
     # All that it asked of AWS and the sign-in service since its start, which its role allows.
     asked = docker("logs", f"{events.name}-gateway")[before:]
-    assert "/kratos-admin/" in asked and "/keto-read/" in asked
+    assert "/keto-read/" in asked
     assert not [call for call in re.findall(r'"([A-Z]+ /\S*) HTTP', asked) if not re.match(
-        r"GET /kratos-admin/admin/identities/|(GET|POST) /keto-read/|HEAD /FILES|POST /$|"
+        r"(GET|POST) /keto-read/|POST /$|"
         r"POST /bot|POST /v1/traces", call)], asked
     [nudge] = [json.loads(sent["MessageBody"]) for sent in json.loads(events.told("queue"))]
     assert nudge == {"kind": "room", "key": f"telegram:{ROOM}"}
+    received = events.started()
     docker("rm", "-f", "-v", events.name, f"{events.name}-aws", f"{events.name}-gateway")
 
     work = run("Work", files={**files, "config.toml": here}, router=f"{task.name}-router",
@@ -730,5 +794,6 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
     # queue would hold back what follows.
     assert json.loads(work.invoke(_nudge(kind="reminder", key="home"))) == {"state": "unavailable"}
     with capsys.disabled():
-        print(f"\nanswer from a cold start {answered:.1f} s, a sweep {swept:.1f} s, "
+        print(f"\nstart: receiver {received:.1f} s, work {work.started():.1f} s; "
+              f"answer from a cold start {answered:.1f} s, a sweep {swept:.1f} s, "
               + docker("stats", "--no-stream", "--format", "{{.MemUsage}}", work.name).strip())

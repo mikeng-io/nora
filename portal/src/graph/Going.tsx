@@ -13,11 +13,11 @@ import { age, clock } from "../time";
 
 const FEW = 4;
 
-/** The matters that go on in every group of theirs: `known` once all are read, `null` when they cannot be, and until then what another page had read. */
+/** The matters that go on in every group of theirs: `known` once all are read, `null` when they cannot be or only a part of them came, and until then what another page had read. */
 export function useMatters(): { shown: ThreadItem[]; known: ThreadItem[] | null | undefined } {
-  const { items, all, error } = useThreads(), client = useQueryClient();
+  const { items, all, error, partly } = useThreads(), client = useQueryClient();
   const early = useMemo(() => listedThreads(client), [client]);
-  return { shown: all || items.length ? items : early, known: all ? items : error ? null : undefined };
+  return { shown: all || items.length ? items : early, known: all && !partly ? items : error || partly ? null : undefined };
 }
 
 /** When a matter is, or how long ago something came of it. */

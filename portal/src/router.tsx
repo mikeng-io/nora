@@ -7,8 +7,9 @@ import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
-import { choosingOf, galleryOpen } from "./pictures/data";
+import { choosingOf, useGallery } from "./pictures/data";
 import { VIEWS, type View } from "./manage/views";
+import { t } from "./i18n";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
@@ -17,8 +18,10 @@ import { toCircle, toDocument, toDocuments, toFile, toManage, toMusic, toNora, t
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
+import { Opened } from "./shell/opening";
 import { moved } from "./shell/moved";
 import { keepPlace, putBack } from "./shell/place";
+import { Waiting } from "./shell/states";
 import { useTab } from "./shell/tab";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
@@ -34,6 +37,7 @@ const FilePage = lazyRouteComponent(() => import("./documents/FilePage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
 const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
 const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
+const ApiPage = lazyRouteComponent(() => import("./reference/ApiPage"));
 
 /** One ribbon of thread lies behind every page, and moves to where the next one wants it. */
 const root = createRootRoute({ staticData: { called: "lost.title" }, component: function All() { useTab(); return <><Weave /><Outlet /></>; } });
@@ -49,7 +53,7 @@ const signIn = createRoute({
   staticData: { called: "signin.go" },
   validateSearch: (s: Record<string, unknown>): { next?: string | undefined } => ({ next: wanted(s.next) }),
   component: function Door() {
-    return <SignIn next={signIn.useSearch().next} />;
+    return <><Opened /><SignIn next={signIn.useSearch().next} /></>;
   },
 });
 /** Where the issuer sends the browser on somebody's way into an app: `login` and `consent` hand on what it asks, and any other step says that it came to nothing. */
@@ -59,13 +63,13 @@ const handOn = createRoute({
   staticData: { called: "signin.go" },
   component: function Step() {
     const { step } = handOn.useParams(), search = handOn.useSearch() as Record<string, unknown>;
-    return <HandOn key={step} step={step} search={search} />;
+    return <><Opened /><HandOn key={step} step={step} search={search} /></>;
   },
 });
 /** What it asks for is invented, so outside the sample there is no such page. */
-const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: Approve });
-const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <Legal page="privacy" /> });
-const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <Legal page="terms" /> });
+const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: () => <><Opened /><Approve /></> });
+const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <><Opened /><Legal page="privacy" /></> });
+const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <><Opened /><Legal page="terms" /></> });
 
 /* Signed in: every place inside the frame. */
 const frame = createRoute({
@@ -145,12 +149,12 @@ const pictures = createRoute({
   getParentRoute: () => frame,
   path: "/pictures",
   staticData: { called: "pictures.title" },
-  beforeLoad: () => { if (!galleryOpen) throw notFound(); },
-  notFoundComponent: NoPage,
   loader: () => PicturesPage.preload?.(),
   validateSearch: choosingOf,
   component: function Pictures() {
-    return <PicturesPage search={pictures.useSearch()} />;
+    const search = pictures.useSearch(), open = useGallery();
+    if (open === undefined) return <div className="in wide"><Waiting what={t("pictures.title")} like="wall" many={8} /></div>;
+    return open ? <PicturesPage search={search} /> : <NoPage />;
   },
 });
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", staticData: { called: "Nora" }, loader: toNora, component: NoraPage });
@@ -214,6 +218,7 @@ const you = createRoute({
   },
 });
 const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, component: SettingsPage });
+const reference = createRoute({ getParentRoute: () => frame, path: "/api", staticData: { called: "api.title" }, component: () => <ApiPage /> });
 const manage = createRoute({
   getParentRoute: () => frame,
   path: "/manage",
@@ -240,7 +245,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, manage, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, manage, status, other]),
 ]);
 
 export const router = createRouter({

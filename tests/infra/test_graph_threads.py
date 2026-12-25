@@ -112,7 +112,8 @@ def _reads(graph: _Graph, *, engine: Any = None, bindings: Any = None,
            **changes: Any) -> ThreadReads:
     return ThreadReads(
         graph=engine or graph.engine, bindings=bindings or _Bindings(),
-        viewer_access=graph.ask, screen=_screen(), room_label=_label, **changes,
+        viewer_access=graph.ask, screen=_screen(), room_label=_label,
+        **{"read_timeout": 60, **changes},  # the answer is tested, not how busy the machine is
     )
 
 
@@ -199,10 +200,10 @@ class _World:
         return await self.intention(room, condition=condition, **op)
 
     async def admit(self, proposal: Any, room: str | None, shown: tuple[str, ...] = (),
-                    *, wake: bool = False) -> str:
+                    *, wake: bool = False, clock: datetime | None = None) -> str:
+        context = self.context(room, wake=wake, pass_id=f"pass-{uuid4().hex}")
         result = await self.services.admission.admit(
-            [proposal], self.context(room, wake=wake, pass_id=f"pass-{uuid4().hex}"),
-            frozenset(shown),
+            [proposal], replace(context, clock=clock), frozenset(shown),
         )
         assert type(result.outcomes[0]).__name__ == "Stored", result.outcomes
         return result.outcomes[0].id
@@ -218,12 +219,12 @@ class _World:
         )
         return await self.admit(claim, room, cites, wake=True)
 
-    async def intention(self, room: str, **op: Any) -> str:
+    async def intention(self, room: str, *, clock: datetime | None = None, **op: Any) -> str:
         shown = tuple(op.get("rests_on", ())) + tuple(op.get("serves", ()))
         if "base" in op:
             shown += (op["base"],)
         proposal = parse_intention_operation(opening(**op), self.context(room))
-        return await self.admit(proposal, room, shown)
+        return await self.admit(proposal, room, shown, clock=clock)
 
     async def close(self, room: str, key: str, evidence: str) -> None:
         proposal = parse_intention_operation(

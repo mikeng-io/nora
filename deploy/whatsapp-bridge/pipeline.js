@@ -59,8 +59,7 @@ export function createPipeline({
   // the durable lineage.
   const attemptCts = new Map();
   const tpOf = (span) => tracer?.traceparent?.(span?.spanContext?.()) || null;
-  const linksFor = (eventId, phase, captureTp) =>
-    [captureTp, attemptCts.get(`${eventId}:${phase}`)].filter(Boolean);
+  const previous = (eventId, phase) => [attemptCts.get(`${eventId}:${phase}`)].filter(Boolean);
   const settled = (eventId) => {
     attemptCts.delete(`${eventId}:enqueue`);
     attemptCts.delete(`${eventId}:receipt`);
@@ -263,7 +262,7 @@ export function createPipeline({
       }
       if (!downloadMedia) break;
       const cspan = tracer?.startSpan('bridge.custody', {
-        links: [captureTp].filter(Boolean),
+        parent: captureTp,
         attributes: { 'nora.trace_kind': 'queue', 'bridge.custody.kind': 'download' },
       });
       let custodyErr = null;
@@ -354,15 +353,14 @@ export function createPipeline({
    */
   async function drainItem(item) {
     const eventId = item.envelope.event_id;
-    // The capture span is the durable producer lineage; every drain attempt
-    // is a fresh root that links back to it (and to the previous attempt of
-    // this phase when one ran in this process).
+    // Every attempt is a child of the capture, however late it runs, and links
+    // to the previous attempt of its phase when one ran in this process.
     const captureTp = item.envelope.trace?.traceparent || null;
     let origEventId = item.enqueued?.orig_event_id || null;
     if (!item.enqueued) {
       const pspan = tracer?.startSpan('bridge.queue.publish', {
         kind: 'producer',
-        links: linksFor(eventId, 'enqueue', captureTp),
+        parent: captureTp, links: previous(eventId, 'enqueue'),
         attributes: { 'nora.trace_kind': 'queue', 'messaging.destination': 'nq:in' },
       });
       attemptCts.set(`${eventId}:enqueue`, tpOf(pspan));
@@ -392,7 +390,7 @@ export function createPipeline({
     if (item.react && runReceipt) {
       const rspan = tracer?.startSpan('bridge.receipt', {
         kind: 'producer',
-        links: linksFor(eventId, 'receipt', captureTp),
+        parent: captureTp, links: previous(eventId, 'receipt'),
         attributes: { 'nora.trace_kind': 'queue' },
       });
       attemptCts.set(`${eventId}:receipt`, tpOf(rspan));
@@ -401,7 +399,7 @@ export function createPipeline({
       try {
         res = await runReceipt({
           event_id: origEventId, request: item.react,
-          traceLinks: [captureTp, attemptCts.get(`${eventId}:enqueue`)].filter(Boolean),
+          parent: tpOf(rspan),
         });
       } catch (err) {
         receiptErr = 'receipt_failed';

@@ -31,7 +31,7 @@ cannot is a fault in the route, never an exception to the rule.
 | `GET /v1/changes` | [live changes](#live-changes) |
 | `POST /v1/system/page-faults` | a page of the web app says that it broke; nothing in Nora changes and nobody is kept as its sender, so it is no operation, and every well-formed one gets the same empty answer |
 | `POST /v1/system/page-visits` | a page of the web app says how long it took, under the same terms |
-| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, renews the proof of the session in use, or opens a proof's ceremony, so it changes nothing of anybody's and is no operation |
+| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, signs somebody in to an app [inside Discord](../web/sign-in.md#inside-discord), renews the proof of the session in use, or opens a proof's ceremony, so it changes nothing of anybody's and is no operation |
 | `GET /v1/contract` | the contract document |
 | `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client](callers.md#client-sign-in) and an [app](callers.md#apps) sign somebody in: the resource's, Nora's, and the issuer's, Hydra's; sign-in steps, so no operations |
 
@@ -116,6 +116,10 @@ A read ends in one of three outcomes:
 - What a caller may not see is *nothing found*, exactly as what does not exist. The
   answer does not say that something was left out.
 - A read that stopped at a bound says it is partial and where it stopped.
+- Over HTTP, *unavailable* and *uncertain* are answered 503 with the same parts as any other
+  answer, and 503 with `{"error": "unavailable"}` alone where it can't be told who is asking. Nobody
+  known is 401 with `{"error": "unauthorized"}` and nothing else; what a known caller has no route to
+  is 404 with `{"error": "not_found"}`.
 - Any answer may be asked for again with the version the caller holds. One that has
   not changed answers so, without its payload. Access is checked first.
 
@@ -145,6 +149,14 @@ A read ends in one of three outcomes:
   actor it was recorded for.
 - The operation, what it changed and who asked are recorded together, by the area that
   owns the kind. There is no second record of it in front.
+- **A process without a database writes the identity down before the effect begins**, where a
+  restart does not lose it, for as long as the operation could still be sent. One begun without an
+  end is *uncertain*. Where the effect ends with the process, as a sound does, the operation names
+  instead the run it was made for. One made for an earlier run has no effect now and is *uncertain*,
+  because that run may have done it. A process that can do neither does not offer the kind.
+  A collection of the same contract names the run there is now, as `connections` does for each
+  connection, idle ones too. Whoever lost the answer to such an operation sends it again and does
+  not read it back: a new run would find nothing, and that would not be true.
 - **One identity, one owner.** A contract may gather kinds of
   [several owners](contracts.md#who-owns-what). Each keeps the records of its own kinds,
   and the door finds the owner that holds an identity by asking each of them. A
@@ -243,4 +255,13 @@ People talking with Nora come first, so a page never makes her slower to answer.
 The major version changes only when a caller would break; the old one is served beside
 the new until its last caller has moved. Additions are made within a version, and a
 caller ignores what it does not know. The contract document is generated from the types
-Nora serves, never written by hand.
+a process serves, never written by hand.
+
+- It is an OpenAPI document that any common tool can read: each route says in a sentence what
+  it is for and how its caller signs in. The public part names the portal's address alone.
+- What OpenAPI has no word for is said on each route in a field that begins with `x-nora-`: the
+  contract, the collection, the operation kinds and those *unsupported*, who may call it, what sort
+  of route it is and the outcomes it may have. A Python server's shared types write them (`web/`);
+  one in another language writes the same. A kind bound to a run has a required field `run`.
+- The portal shows that part as a page to whoever is signed in. The page loads nothing from
+  elsewhere, and trying a route there is a request like any other, with that person's rights.

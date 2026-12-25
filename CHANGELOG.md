@@ -1,5 +1,324 @@
 # Changelog
 
+## [8.0.12](https://github.com/mikeng-io/nora/compare/v8.0.11...v8.0.12) (2026-12-25)
+
+
+### Features
+
+* **auth:** look after a person's passkeys at the host ([63f3e9d](https://github.com/mikeng-io/nora/commit/63f3e9d88ff1c5e28e171f173164d2616f12bf62))
+* **aws:** open the web app at the stack's own address ([838f6fb](https://github.com/mikeng-io/nora/commit/838f6fbc3996e3ccd912e8a21ecc808bc56ca688))
+* **management:** record which features of the web app are switched on ([95a9995](https://github.com/mikeng-io/nora/commit/95a9995d603d39087e42344478f2765f57fc8495))
+* **portal:** switch the gallery under Manage while the app is open ([6f09513](https://github.com/mikeng-io/nora/commit/6f09513d91f81277540f9d3fc0f9c165594e9180))
+
+
+### Bug Fixes
+
+* **auth:** finish a removal at the host that stopped halfway ([7e43b0e](https://github.com/mikeng-io/nora/commit/7e43b0e24fd8cbab9feec64d2b1b1042425938fe))
+* **auth:** say plainly how a command at the host ended ([0525873](https://github.com/mikeng-io/nora/commit/0525873ce6f5bc3064864c0634897cc802d7fab5))
+* **deploy:** keep the speech recogniser running through a settings reload ([e197ed3](https://github.com/mikeng-io/nora/commit/e197ed3e1243f0b8a283780a5f98781721bbc7fe))
+* **documents:** keep the document checker free of other packages ([c9212ee](https://github.com/mikeng-io/nora/commit/c9212ee12dc1a4f23280ab411eec038a45097ee6))
+* **documents:** leave a number after # in prose as it is ([3b4b86a](https://github.com/mikeng-io/nora/commit/3b4b86aba6d155fcf433271b81bd0b20eafeda0a))
+* **documents:** read diagrams and cards exactly as before ([221ad51](https://github.com/mikeng-io/nora/commit/221ad517c7a2dd67db5cb893fbc930ec1dfaa88b))
+* **documents:** screen a document as its page draws it ([ba63c4d](https://github.com/mikeng-io/nora/commit/ba63c4d8ea549c5fb0341a0cde2575edeecfb627))
+* **documents:** screen the words of a document with its marks apart ([deef144](https://github.com/mikeng-io/nora/commit/deef144166bea538d55e6b45e0aa0c99175b5857))
+* **documents:** take the marks of prose before its references ([6ca6062](https://github.com/mikeng-io/nora/commit/6ca6062b19648b55198539e96438c6819d3eecb8))
+* **infra:** give the pool its place back when a close is cancelled ([f96e854](https://github.com/mikeng-io/nora/commit/f96e8543a2f188c8212aae733ff823f28b2bb621))
+* **memory:** a note said again in the set language keeps the rest of it ([c62475d](https://github.com/mikeng-io/nora/commit/c62475db2595f709aa3c42cbf8a9148ab70ef7f0))
+* **memory:** explain the set language only where it is shown ([bfeb0a4](https://github.com/mikeng-io/nora/commit/bfeb0a4f7b09e908d4a8eb46761be32ead04b9ec))
+* **memory:** fill in the rest only when the same evidence is said again ([9829b20](https://github.com/mikeng-io/nora/commit/9829b200027a3fa7158183e075ea15f0679a8300))
+* **memory:** keep the day when only its part or its end is said again ([af10e2b](https://github.com/mikeng-io/nora/commit/af10e2bb2dddeb2294500e343e1fab23e7c71ad9))
+* **memory:** take what a note leaves out as a whole, and record the language rule ([ab12dc1](https://github.com/mikeng-io/nora/commit/ab12dc1c0d4e371b71d2df5b26f1a5b1b651d6c5))
+* **memory:** write what Nora notes in her set language ([779804c](https://github.com/mikeng-io/nora/commit/779804cd1036ecb542a677a4d398ea3f62022df5))
+* **portal:** ask again in small pages where a large one lacks lines ([65cca61](https://github.com/mikeng-io/nora/commit/65cca61f6fc5bce63bb74136a5bb8ac174dfcd78))
+* **portal:** let no app wait for whether the gallery is on ([bbb1c6a](https://github.com/mikeng-io/nora/commit/bbb1c6a7c1c11ed8b88ec01aee4e257387252154))
+
+
+### Performance
+
+* **aws:** send the web app's pages before Nora is loaded ([d02dffb](https://github.com/mikeng-io/nora/commit/d02dffb45d0aafee09b7055953b05db51cd5fca6))
+* **ci:** go through each test file once per selection ([6804d8c](https://github.com/mikeng-io/nora/commit/6804d8c2f33657e36e6a3860ad60749d9c26293f))
+* **memory:** ask for the question's vector before the memory is read ([a654f71](https://github.com/mikeng-io/nora/commit/a654f71d89ed415274e7ecd6231e41f00c9e74b8))
+* **memory:** read every kind of claim for a pass in one statement ([1d692b8](https://github.com/mikeng-io/nora/commit/1d692b819fb0523851d1b70adb53dec501194ad8))
+* **portal:** read the graph in fewer, larger questions ([308de33](https://github.com/mikeng-io/nora/commit/308de333f7f03207c1c0b5e029a1602e15378592))
+
+## [8.0.11](https://github.com/mikeng-io/nora/compare/v8.0.10...v8.0.11) (2026-12-25)
+
+
+### Features
+
+* **api:** say who took a right back, and which rows were one act ([ced7eba](https://github.com/mikeng-io/nora/commit/ced7ebaf57643208490c1341dbcfd2b90ddde902))
+* **api:** tell Nora which person or place a message is about ([46e7ce3](https://github.com/mikeng-io/nora/commit/46e7ce3bd06bfdee87c732c597fda65f0c2eddcb))
+* **auth:** confirm whose passkeys before a first management right ([50e69f7](https://github.com/mikeng-io/nora/commit/50e69f778c64a263ed3b335731c75ff6b486d8d8))
+* **auth:** let a browser hold one session ([d20a1ec](https://github.com/mikeng-io/nora/commit/d20a1ec3cb6d8946f8a40a6f224b3b2a6aff2b07))
+* **auth:** sign in at Telegram's own page ([dfadff2](https://github.com/mikeng-io/nora/commit/dfadff222cf91c0f94854307209901037dcd9f26))
+* **status:** show whether Nora can read Instagram ([bad6cb3](https://github.com/mikeng-io/nora/commit/bad6cb3c58622f990091252659331c6c2f0a86e8))
+
+
+### Bug Fixes
+
+* **api:** let a slow kind cost only its own names ([f3aec99](https://github.com/mikeng-io/nora/commit/f3aec991aee306f3aa10221c3b0785cd6fdd5267))
+* **api:** name nobody whose identity is being changed ([4f40f67](https://github.com/mikeng-io/nora/commit/4f40f675af950e8f465f4950377ce81287ee44e6))
+* **api:** say why an earlier line's name could not be read ([14ba2d2](https://github.com/mikeng-io/nora/commit/14ba2d2e39b79b119f00948bde31fb49d438e594))
+* **auth:** ask Telegram on connections of its own, and say which claim is wrong ([bf8f136](https://github.com/mikeng-io/nora/commit/bf8f136cccb408b37524235f69a362e31decc58d))
+* **auth:** end a replaced session cleanly and record the rule ([04550f6](https://github.com/mikeng-io/nora/commit/04550f6f141e56af87594c2b58dfbd9e775551e5))
+* **auth:** give the door's calls to Telegram 64 connections ([3893893](https://github.com/mikeng-io/nora/commit/3893893964e3e492f50399a541b34dbc1393b1b6))
+* **auth:** let nobody wait long for a first management right ([7ff8a9a](https://github.com/mikeng-io/nora/commit/7ff8a9a28c3b81d2283e1d7f4326afbd41db82f9))
+* **auth:** remove first, then end every sign-in, in one step ([ebf4593](https://github.com/mikeng-io/nora/commit/ebf459315a6d207922feda8a8c253f0fd722e759))
+* **auth:** take the account's number as Telegram really sends it ([04ee7b6](https://github.com/mikeng-io/nora/commit/04ee7b62370c53cf02a8b644d69f13320a7f3d4c))
+* **media:** follow a download's redirect only to an address it may read from ([33be46f](https://github.com/mikeng-io/nora/commit/33be46f1a564c758a60df28cd8ca8b981e3786cd))
+* **memory:** ask for the weekday of a newly set reminder where the tool asks for it ([eef9b3e](https://github.com/mikeng-io/nora/commit/eef9b3ef49c9bd29e382633207800bc435d91197))
+* **memory:** describe a reminder's times in the tool, and test them ahead of the clock ([ca3cdc2](https://github.com/mikeng-io/nora/commit/ca3cdc2e1d091377e74fa71b6a7f9df6f2f9eb63))
+* **memory:** keep the condition a revision leaves out, and say all that is missing at once ([cee925b](https://github.com/mikeng-io/nora/commit/cee925bfd847b9c76b5c05082390f4ebbcfda159))
+* **memory:** let a running reminder be revised, and keep what was meant ([28b9923](https://github.com/mikeng-io/nora/commit/28b99230aed68634ce4887862cc361cac392dd65))
+* **memory:** never answer a passed time with another one of her own ([99e9bae](https://github.com/mikeng-io/nora/commit/99e9bae9726f62c0ba57c19d92df4d7b118bfcf5))
+* **memory:** say everything a refused repeating reminder still needs at once ([f12f621](https://github.com/mikeng-io/nora/commit/f12f621bd0f06a2099dd54014b9b9fcb7a05c483))
+* **memory:** set a reminder at the first or second try, on the day that was asked ([f780ee3](https://github.com/mikeng-io/nora/commit/f780ee30bbae837128b2e9a867b1591583325d7f))
+* **memory:** show a reminder's time with a day that is past in every replay ([c40248b](https://github.com/mikeng-io/nora/commit/c40248b6908df80afd32fcc914a8d4948d1d6ed0))
+* **memory:** tie a search's answer to its own snapshot, and end its wait ([0050190](https://github.com/mikeng-io/nora/commit/005019045b4da4f4747dc80b7850ca2bd3494f81))
+* **platform:** a send still under way is in doubt, not failed ([279473a](https://github.com/mikeng-io/nora/commit/279473a3144209445931b9befb85966de25920d3))
+* **presence:** keep the members command's hint within the file's limit ([1487049](https://github.com/mikeng-io/nora/commit/14870490356cc6758bbb9b9f06c169821eb78db9))
+* **presence:** say where the members command finds the login ([badeaf6](https://github.com/mikeng-io/nora/commit/badeaf63a5d968632b8c1b21c0a631c34c9c4bcd))
+* **status:** read the members first, and let only her own reads speak ([891807a](https://github.com/mikeng-io/nora/commit/891807a1748d92e101bb81a6fa0de1b4f65cc292))
+* **status:** record on AWS whether Telegram is there ([dfdc497](https://github.com/mikeng-io/nora/commit/dfdc49728337959e554edc1bed13d8ee79b522ab))
+
+
+### Security
+
+* **presence:** give the position provider's login to the collector alone ([bbd4092](https://github.com/mikeng-io/nora/commit/bbd409231d514d38f9a02d2d1594f4f07935a21e))
+
+
+### Performance
+
+* **memory:** work out who may see a search once, on the rows it reads ([63741f1](https://github.com/mikeng-io/nora/commit/63741f1ec2920083731d50b8e61bd6507a07d213))
+
+## [8.0.10](https://github.com/mikeng-io/nora/compare/v8.0.9...v8.0.10) (2026-12-25)
+
+
+### Features
+
+* **api:** sign people in to an app that Discord shows ([d13396e](https://github.com/mikeng-io/nora/commit/d13396e3f712d9ffef4a2bfdd52f9fd5dd446dd4))
+
+
+### Bug Fixes
+
+* **api:** every public door has the step for an app inside Discord ([71fb7db](https://github.com/mikeng-io/nora/commit/71fb7db56b6ea460901d803a458fa094cd76be82))
+* **api:** say why an app's sign-in inside Discord failed, and refuse a key anybody can sign for ([f00df00](https://github.com/mikeng-io/nora/commit/f00df00a67f6e1408d3e6dd35976521f2b0fd29f))
+* **doctrine:** record the changed room rule as the same hard rule ([e14aa31](https://github.com/mikeng-io/nora/commit/e14aa313d7dc05552585ba7fee98b627c9165e81))
+* **memory:** keep a reader's own web chat among the rooms they may hear ([fd3149a](https://github.com/mikeng-io/nora/commit/fd3149a5cec69898fb88d45fd9c77895d1d101d4))
+* **memory:** repair what the review of the web chat rule found ([d9677bc](https://github.com/mikeng-io/nora/commit/d9677bc1bc6a404d2f69b1ef2ecad29f5832355e))
+* **memory:** tell a person in their own web chat what is known about them ([453bf1c](https://github.com/mikeng-io/nora/commit/453bf1c0d2ef0495d60613c0cd04b06f2c771465))
+
+## [8.0.9](https://github.com/mikeng-io/nora/compare/v8.0.8...v8.0.9) (2026-12-25)
+
+
+### Features
+
+* **memory:** a matter leaves the list a month after its day and last word ([662fb42](https://github.com/mikeng-io/nora/commit/662fb42c0f032ea557ab9bf48ac83aaf16a19a32))
+
+
+### Bug Fixes
+
+* **analytics:** stop the round when the place names cannot be read ([dfbc279](https://github.com/mikeng-io/nora/commit/dfbc2790cd25fd5b1425b078acfc0f4fc3b961db))
+* **aws:** keep a message from waiting behind a long reflection ([3405a96](https://github.com/mikeng-io/nora/commit/3405a9656f64ec550ecd68d014ed1c7e7d170f5b))
+* **aws:** start her work only once her sign-in service can answer ([7d370f9](https://github.com/mikeng-io/nora/commit/7d370f97e295989b2904a87527f157351dcff535))
+* **aws:** take every comment out of the sign-in rules before joining lines ([9375527](https://github.com/mikeng-io/nora/commit/9375527b648aec31e6a8d6df544322e7851b94f4))
+* **aws:** the Telegram receiver reports errors and knows its bot ([7808185](https://github.com/mikeng-io/nora/commit/780818567311c659998f92717f5f7ffa47531a72))
+* **discord:** keep an Activity's launch command when Nora updates her commands ([751601a](https://github.com/mikeng-io/nora/commit/751601a477dca05c38a32725d8e2753f7fb749b2))
+* **discord:** keep the command update inside the act record ([4b86fe7](https://github.com/mikeng-io/nora/commit/4b86fe7576a465fee0fd10667e4f0212745d3fa1))
+* **discord:** say why a command update was refused ([59341c4](https://github.com/mikeng-io/nora/commit/59341c410a4822c15e3821ec98252b362a8f7a60))
+* **infra:** close a connection that outlives its piece of work ([e3f784b](https://github.com/mikeng-io/nora/commit/e3f784beb795df399c155e88a1d904727cf034fd))
+* **infra:** close kept connections in place, never swap their pool ([503bdf7](https://github.com/mikeng-io/nora/commit/503bdf7aaa245437919602fc345c2ffc88932855))
+* **memory:** ask an absent picture store for every picture again ([b354379](https://github.com/mikeng-io/nora/commit/b3543798fc295eeb37e427cc472684a1d4dac749))
+* **memory:** give profiles, situations and lessons places of their own ([9f9bb8d](https://github.com/mikeng-io/nora/commit/9f9bb8d584403c1a92aab0f40726194f025e28e4))
+* **memory:** keep a picture searchable when the picture store was away ([28a40b4](https://github.com/mikeng-io/nora/commit/28a40b410184e1b2520a8f81916b39856d0bc193))
+* **memory:** know a direct room in the web app by the address that holds it ([d9a49ec](https://github.com/mikeng-io/nora/commit/d9a49ec6781a22cbb6f2aa7c2ea3bdfdb0bac3de))
+* **memory:** let a picture store name its own outage, and queue what was not asked for ([2355785](https://github.com/mikeng-io/nora/commit/2355785ba53a26821d56d08299f81a816173b3c7))
+* **memory:** let no kind of claim take another's places within a block ([8b562c7](https://github.com/mikeng-io/nora/commit/8b562c7872b2d1bbdcaf7205faeeb4ac6fe4abdc))
+* **memory:** say what the first day of an open plan is ([484b744](https://github.com/mikeng-io/nora/commit/484b744b591c94806db53beac0750599af818101))
+* **memory:** title what Nora holds in her set language ([aed62bd](https://github.com/mikeng-io/nora/commit/aed62bd678d2da29a9972cc309e201b0d50763fb))
+* **memory:** what goes on under a quiet matter is shown to a pass by itself ([f2316e1](https://github.com/mikeng-io/nora/commit/f2316e111972cea7f3fc1e1cb62d43909ed85795))
+* **portal:** draw a person's page after a moment even where positions hang ([5d527c0](https://github.com/mikeng-io/nora/commit/5d527c064314e5d6030675e5165b968195ae46fc))
+* **portal:** draw a person's page once it is known whether they have a map ([3f90f38](https://github.com/mikeng-io/nora/commit/3f90f3865c877420536c55b8397739a34a6b33d7))
+* **portal:** keep a page still while a late answer comes ([393c50b](https://github.com/mikeng-io/nora/commit/393c50bf3f724c2054fbfc82a37c7aac9c915aee))
+* **portal:** keep the early shape apart from the page it stands for ([cae0275](https://github.com/mikeng-io/nora/commit/cae0275b0eead6de880e1fb3310d40dcccd1f605))
+* **portal:** keep the early shape while the app waits for Nora ([f714959](https://github.com/mikeng-io/nora/commit/f71495926148b7f189e689ed950334e8683fe973))
+* **social:** end a stale mark after a restart, and give up a record that hangs ([6491a6b](https://github.com/mikeng-io/nora/commit/6491a6bec971f041dacf22b8061d0e5e8288709a))
+* **social:** keep a story out of saved turns and exported spans ([799f0ec](https://github.com/mikeng-io/nora/commit/799f0ecdb0e4f1e339b4b9381b9ec3b8df91243f))
+* **social:** know a story call by its link, whichever tool got it ([00e1178](https://github.com/mikeng-io/nora/commit/00e117817aed60d60fe74a5fec5d9472d4efb6c2))
+* **social:** look for a story only where a call says what it wants ([f418da5](https://github.com/mikeng-io/nora/commit/f418da583b73af755e138e40a1b7eb507144a8b2))
+* **social:** tell reflection of a post that was read in part ([5df1f76](https://github.com/mikeng-io/nora/commit/5df1f76de038e09ee0e61f16f7414eb7d143e979))
+
+
+### Security
+
+* **deps:** bring the WhatsApp and Instagram bridges' libraries up to date ([80a8fb9](https://github.com/mikeng-io/nora/commit/80a8fb966800111320150da450a7d4af72722c76))
+
+
+### Performance
+
+* **analytics:** ask for the statistics' sources once, not once per row ([1c5dbba](https://github.com/mikeng-io/nora/commit/1c5dbbae602040cb000d8d15b0971cc66112b2bc))
+* **api:** find a platform's newest message without counting its rooms ([098f154](https://github.com/mikeng-io/nora/commit/098f154a459e4cf2ef91fb7cc9c8840150d9f370))
+* **aws:** begin the runs that answer a message from a snapshot ([535a0c6](https://github.com/mikeng-io/nora/commit/535a0c625ad0b9b7e6866f7d21905446c4896456))
+* **aws:** start sooner and open few database connections ([a713487](https://github.com/mikeng-io/nora/commit/a713487af5aaf0afe0f68d637d616707e3dae88e))
+* **aws:** take Telegram's messages in without loading all of Nora ([3af4e7d](https://github.com/mikeng-io/nora/commit/3af4e7d5fcc29316d4245c52600d9f2dc50bfdd0))
+* **people:** ask once for each sender of a transcript who they are ([f2977f2](https://github.com/mikeng-io/nora/commit/f2977f2abe7f398cc3353fca249d01797a6942e7))
+* **portal:** show the shape of a page before the app has started ([d83f930](https://github.com/mikeng-io/nora/commit/d83f9306f57c7199d41c4d87c818deae432445b8))
+* **presence:** write nothing for a person whose sharing state has not changed ([d6d4028](https://github.com/mikeng-io/nora/commit/d6d40287792bf258e1ca0388aa568245264107ff))
+
+## [8.0.8](https://github.com/mikeng-io/nora/compare/v8.0.7...v8.0.8) (2026-12-25)
+
+
+### Features
+
+* **api:** the API describes itself in full, and shows it as a page ([74ee8ff](https://github.com/mikeng-io/nora/commit/74ee8ff9057efdea3629a901dd15ce16fffc0a52))
+
+
+### Bug Fixes
+
+* **api:** what the review of the API's description found ([271c2e2](https://github.com/mikeng-io/nora/commit/271c2e2aae8fbc6d55e9c3368583636788551b49))
+* **deploy:** keep the release's log limits where a host names no driver ([a1fde94](https://github.com/mikeng-io/nora/commit/a1fde94fb47f3081e5deaed1879391ca411c79e8))
+* **deploy:** let a host say how a released service logs ([6186a6e](https://github.com/mikeng-io/nora/commit/6186a6ef642da0f37a20c2d6d6ffd1f7b479da7c))
+
+## [8.0.7](https://github.com/mikeng-io/nora/compare/v8.0.6...v8.0.7) (2026-12-25)
+
+
+### Features
+
+* **auth:** let an app ask whether somebody may still be in it ([06d689d](https://github.com/mikeng-io/nora/commit/06d689dda0139ca86912e4bd22ffd94a94a0c7e3))
+* **auth:** let only people with a current membership into an app ([b78b77e](https://github.com/mikeng-io/nora/commit/b78b77e1e6de65405af1fa5eccd35f88325b1386))
+* **obs:** give the working loops a trace of their own ([5f757ec](https://github.com/mikeng-io/nora/commit/5f757eca7fd58fdc051fef2f4d1c399268796c73))
+* **obs:** keep a WhatsApp or Instagram message in one trace too ([8738f58](https://github.com/mikeng-io/nora/commit/8738f589b9baad141529afb5c69e787f9181caf9))
+* **obs:** keep one message in one trace, from its bridge to the reply ([5df4496](https://github.com/mikeng-io/nora/commit/5df44966bc44b849cc23a62dae909c643628d67a))
+* **obs:** let the Telegram bridge be traced like the Signal one ([c0fcc0b](https://github.com/mikeng-io/nora/commit/c0fcc0bc6457db2139fc8548c17d2bb8ce5f3671))
+* **obs:** name each call out by its host and route ([55ca209](https://github.com/mikeng-io/nora/commit/55ca20957fa9510d7cde70230c73413c245f9083))
+* **obs:** write one log record in every process ([845c554](https://github.com/mikeng-io/nora/commit/845c554081662283ec2371817537894984e8724f))
+
+
+### Bug Fixes
+
+* **auth:** end an app's sign-ins whatever becomes of the person's others ([2a62017](https://github.com/mikeng-io/nora/commit/2a62017f6c135fc205bdcc78eb15f9b4499fcac3))
+* **auth:** let one readable member list be enough to enter an app ([f38ad03](https://github.com/mikeng-io/nora/commit/f38ad03794be250b8031f76522a104a16037b63b))
+* **auth:** read who may use an app as every other page reads membership ([55fffbd](https://github.com/mikeng-io/nora/commit/55fffbd199d0663b53a72bf99ecbc51186ffb8df))
+* **obs:** keep the poller inside its size and the trace replay on a real test ([e881964](https://github.com/mikeng-io/nora/commit/e881964b428aa3af0d2399eb4a06675c7ca3ac74))
+* **obs:** never let the tracing library quote the collector's credential ([ec256ae](https://github.com/mikeng-io/nora/commit/ec256ae645d8170a6c4c8509e8074da7c0bde999))
+* **obs:** the last small points of the review of traces and logs ([82180a0](https://github.com/mikeng-io/nora/commit/82180a0b51c94e99b53b4c769414d63e7164ad36))
+* **obs:** what the first review of traces and logs found ([cdf979c](https://github.com/mikeng-io/nora/commit/cdf979caf0e21cd494a38868eda56b8e573dd38d))
+
+## [8.0.6](https://github.com/mikeng-io/nora/compare/v8.0.5...v8.0.6) (2026-12-25)
+
+
+### Features
+
+* **api:** name rooms as their platform does, tell who is in them and how Nora is set up ([9e5145a](https://github.com/mikeng-io/nora/commit/9e5145a291bd5c9e831da9cffe56ebb6225d59c3))
+* **holdings:** tell a row as what it holds, and leave out what says nothing ([79e10c9](https://github.com/mikeng-io/nora/commit/79e10c9f90ecb2a3c8e35b9644c402f2c492bdb5))
+* **location:** say which place somebody is at, for how long, and how they spent their days ([e1769df](https://github.com/mikeng-io/nora/commit/e1769df15441f49c4f4b9ca01a5da526787d15a4))
+* **media:** an installation may include its members in face recognition until they say no ([3c1def0](https://github.com/mikeng-io/nora/commit/3c1def0a6149654629edd6273803ee215da186be))
+* **media:** keep a chat picture open for whoever could not be read ([761e401](https://github.com/mikeng-io/nora/commit/761e401217a392fe1ad08649042d5cf84aa46157))
+* **media:** name members in pictures sent in group rooms ([d5a4971](https://github.com/mikeng-io/nora/commit/d5a49716e7859afec99f6c2f044b83608cc7b57c))
+* **memory:** a claim has a title, a summary and an open vocabulary of attributes ([fac8d9f](https://github.com/mikeng-io/nora/commit/fac8d9f0a57044237e8e3d866138e74d3c621891))
+* **memory:** a claim says its short name, and a fact its attribute and value ([7458462](https://github.com/mikeng-io/nora/commit/74584626aadfcfc83635c84b14bcdbb8f8cc1cbf))
+* **memory:** a plan says its day, in the list and in what is coming ([95d270d](https://github.com/mikeng-io/nora/commit/95d270d4d6439c41ceff9f762d92afbb06dc78a1))
+* **memory:** fill in the parts of old claims while no reflection pass runs ([9938dd4](https://github.com/mikeng-io/nora/commit/9938dd47eb5f9ee22c0d91aec9cae7ba4cf7908f))
+* **memory:** give old situations that are over their end, after a look at the plan ([cf76682](https://github.com/mikeng-io/nora/commit/cf76682b675f826c6366d1ec4f47bbe093482c5e))
+* **memory:** let a search read what a claim is called, behind a switch ([bd45252](https://github.com/mikeng-io/nora/commit/bd452526566a6c276ced1a59748de4ccf1f674b5))
+* **memory:** run the reviser over several batches at once, and count real tokens ([fce34c4](https://github.com/mikeng-io/nora/commit/fce34c4c96efa7d041b8ab7ddfea09376845410e))
+* **memory:** say a claim's parts for work as well as for people ([a47d006](https://github.com/mikeng-io/nora/commit/a47d006f5d7fef84d579196f18be2fa793bd44a1))
+* **memory:** say which situations are open matters, and hold one matter once ([a142cb9](https://github.com/mikeng-io/nora/commit/a142cb967ef4bb6a5576b3a8f776dffade394ac5))
+* **obs:** show a page of the web app and Nora's work for it in one trace ([d4982fe](https://github.com/mikeng-io/nora/commit/d4982fee17adfbe51d5ac353f1b0f06d2dcb4bbe))
+* **portal:** ask for a phone number by its country, and only where a code can go ([f920df6](https://github.com/mikeng-io/nora/commit/f920df6510ff3e4602bd8338fc73703c2b12e00f))
+* **portal:** call a group by one name of its own ([619fc9b](https://github.com/mikeng-io/nora/commit/619fc9b4cdd5a49c526dca599eed2568cccd96fc))
+* **portal:** call every belief, plan and thread by its name, with the note one step deeper ([7c9015e](https://github.com/mikeng-io/nora/commit/7c9015e0e3f9344e23fe148756ed769879bf5b74))
+* **portal:** lead from the menu straight to an app, in a new tab ([39f4627](https://github.com/mikeng-io/nora/commit/39f4627049fd405ee53a08158dffb72cdab5767a))
+* **portal:** let an app in the portal use forms ([aa7e4f0](https://github.com/mikeng-io/nora/commit/aa7e4f061df028447d3008ebe1bd2717e02f5043))
+* **portal:** let every row of the graph say what it is about ([5443077](https://github.com/mikeng-io/nora/commit/544307723b7996529b2f266c13953c3999ded24a))
+* **portal:** light a place while somebody is there, and say for how long and how they spend their days ([07ce6ab](https://github.com/mikeng-io/nora/commit/07ce6ab521d8f5837d3c424a697940185e08cfe2))
+* **portal:** name rooms by server, say who is there and show how this Nora is set up ([5702c93](https://github.com/mikeng-io/nora/commit/5702c932c9521602d30c0c40afd388f3cabd22dd))
+* **portal:** name threads by their short name, and show You as a profile ([e3dfb60](https://github.com/mikeng-io/nora/commit/e3dfb60856d3ef08f80cc4b3bac8375abc3109bb))
+* **portal:** show a claim's title and summary, and stop copying evidence into the note ([555e68c](https://github.com/mikeng-io/nora/commit/555e68c45576fa1f85fe7d6264ecd54f3711e77c))
+* **portal:** show each app the settings name on a page inside the portal ([fa54247](https://github.com/mikeng-io/nora/commit/fa54247b8e2c58c4529b11a7f99746163d8be44e))
+* **portal:** take a newer version of the app on in the same visit ([967a5c9](https://github.com/mikeng-io/nora/commit/967a5c91599fbab071d77693a0c8269df904b2ec))
+* **portal:** the privacy and terms texts are approved, with their date ([274e672](https://github.com/mikeng-io/nora/commit/274e672aae15c211a6e70f8871b217a01e890484))
+* **threads:** list only what is ours or Nora's to do, with its parts and single messages ([8601e7f](https://github.com/mikeng-io/nora/commit/8601e7f3a6fce802cc418d96d9df2e11c5ee3cd7))
+* **threads:** show ours and Nora's apart, and evidence as it was seen ([ab22500](https://github.com/mikeng-io/nora/commit/ab22500b6dd9c4dccacdd9df2f022b4c0f315895))
+* **web:** offer a sign-in code only on apps that work right now ([5c0e5b1](https://github.com/mikeng-io/nora/commit/5c0e5b1822648acb55dda745afd33fa37698d550))
+* **whatsapp:** link the account again from the web app ([ec2f5dd](https://github.com/mikeng-io/nora/commit/ec2f5dd4e799c0a21017b02436563cfa1fc316d2))
+
+
+### Bug Fixes
+
+* **access:** answer for a listed person without a record as before ([a9cdc51](https://github.com/mikeng-io/nora/commit/a9cdc517224ddf379e3d4a4a9565cc6b005a2a15))
+* **analytics:** stop calling a home one that somebody left for another ([ebbbd85](https://github.com/mikeng-io/nora/commit/ebbbd850ab4ef0828ff478832ce8549f18731b4e))
+* **api:** let nobody load the database by asking where a code can go ([41b6522](https://github.com/mikeng-io/nora/commit/41b652241efdcaf0b6236329baf85fd6ead9e86d))
+* **deploy:** keep what a page waits for in memory ([c515167](https://github.com/mikeng-io/nora/commit/c5151674518139bedcf0830891852778edd391de))
+* **graph:** never open more at once than a page may hold ([79b76f6](https://github.com/mikeng-io/nora/commit/79b76f678db79dea6c003d097a6eafc215b340df))
+* **location:** say how long somebody has been there across a gap of our own ([35c18a5](https://github.com/mikeng-io/nora/commit/35c18a5114e17f27b3c801f27968622500567cfe))
+* **media:** name nobody in a picture from a room that anyone may see ([cf37205](https://github.com/mikeng-io/nora/commit/cf372053cd3bd8fc1ccbef3f0e6b68ed98010ce0))
+* **media:** nobody is included in recognition who could not turn it off here ([6f2d040](https://github.com/mikeng-io/nora/commit/6f2d04036685cae1fbf2f17766f23be97fa7eb9e))
+* **media:** tell no name from a face while a stranger is in the chat ([01601b6](https://github.com/mikeng-io/nora/commit/01601b682010adce6405c256b44a1d2f0779b9b1))
+* **memory:** a post she checked no longer reads as one she could not ([e365435](https://github.com/mikeng-io/nora/commit/e365435f192cc11a3a548972f51e8dcac260a460))
+* **memory:** hold one matter once also without a day, and keep copied row headers out of notes ([5b5b68b](https://github.com/mikeng-io/nora/commit/5b5b68bf5163a54de25ece9b05fd46b07dbf58e6))
+* **memory:** judge a matter by what its reader may see, and keep an old note's date ([e656953](https://github.com/mikeng-io/nora/commit/e6569532bf3c4f1cccf3819b19f0487fdff7855a))
+* **memory:** let the joining pass finish its answer ([df7614e](https://github.com/mikeng-io/nora/commit/df7614e002f30f4f5578a34c51b69f12a6cdc6e2))
+* **memory:** repair stored claims that are stricter than any of their sources ([0724dd6](https://github.com/mikeng-io/nora/commit/0724dd6b720a79dd3abb72d3244999c893dd1122))
+* **memory:** show a member what rests on several rooms they may all view ([15c79bb](https://github.com/mikeng-io/nora/commit/15c79bb421b47f1fe8c3c4228713e40bb17789ee))
+* **memory:** tell one matter once, by the day its parts agree on ([dbc3c4e](https://github.com/mikeng-io/nora/commit/dbc3c4ef5b2426181b005840512a5e796f3f04ef))
+* **memory:** type the plan the end-situations command reads ([55ce03d](https://github.com/mikeng-io/nora/commit/55ce03d8aeee7c5d51bb73096f985175934c6b33))
+* **portal:** a failed read asked again is not waited for as a first one ([9a45952](https://github.com/mikeng-io/nora/commit/9a459525773712502ecc366948d2b0b0d70883ae))
+* **portal:** draw the shape of a room's events under its threads, once they are there ([eef233f](https://github.com/mikeng-io/nora/commit/eef233f84cc2cd08c93fcbd3424003c056cb3a37))
+* **portal:** finish the waiting, empty and unreadable states ([52e0148](https://github.com/mikeng-io/nora/commit/52e014882eb38342f12ab4fc1705c6ef6c3d4593))
+* **portal:** give each message of a conversation its hour ([2887fca](https://github.com/mikeng-io/nora/commit/2887fca71bd0a19886122e3970e28b08d368c4ea))
+* **portal:** keep an app's cookies, a short window and CI from failing it ([05d48a7](https://github.com/mikeng-io/nora/commit/05d48a7df28757c781a83449f530aa00f90e6a60))
+* **portal:** keep the file server small and take a header of 128 KB ([1dcc1ba](https://github.com/mikeng-io/nora/commit/1dcc1ba381d728ea9ebc78a96c5223647a1d7b0d))
+* **portal:** keep the map readable with many people on a phone ([9a901c3](https://github.com/mikeng-io/nora/commit/9a901c356ca24ea6b1ae0123b008ab5a18e72daa))
+* **portal:** let nothing on a room's or a person's page be pushed down as it fills ([0998126](https://github.com/mikeng-io/nora/commit/0998126b7aaca4ad8e9d7fd1a8b3523b58264ba7))
+* **portal:** let the step that signs somebody in to an app reach the server ([5e63a88](https://github.com/mikeng-io/nora/commit/5e63a881c8d893cd3985f2f8a1d8eb3f0dd0a66e))
+* **portal:** repair what the review of the web app found ([a609361](https://github.com/mikeng-io/nora/commit/a6093617e4f5aec9538dd6fb3aab4ba82e9b3095))
+* **portal:** show ready-made skeletons while something is still read ([fb5e9ca](https://github.com/mikeng-io/nora/commit/fb5e9cac195abf020a22b94e253e49eba3d29a0c))
+* **presence:** follow a person who is merged while circles are read ([0e55a9f](https://github.com/mikeng-io/nora/commit/0e55a9f93e012048064fe25592fbdbc8f307c86e))
+* **presence:** read every place Life360 has, not only the older ones ([0eb2fb5](https://github.com/mikeng-io/nora/commit/0eb2fb560d493a53d33f707d34a069e1d1f4a10d))
+* **presence:** tell a unit of its location service's outages as well as its good reads ([cc67748](https://github.com/mikeng-io/nora/commit/cc6774887dc551a92c403030fdbbd1e406982232))
+* **recovery:** a database restore keeps what people answered to being recognised ([7ff0c97](https://github.com/mikeng-io/nora/commit/7ff0c97c177b5abbfc2ed894606231907c33c074))
+* **recovery:** a restore that fails and is run again undoes nobody's no ([0a338a2](https://github.com/mikeng-io/nora/commit/0a338a2faa459ab70068af2c81ea066cc084073d))
+* **recovery:** a restore undoes nobody's no, whoever they were linked to since ([764b624](https://github.com/mikeng-io/nora/commit/764b62443ea51436865dc7785753a4b80e687663))
+* **recovery:** say what is true after the renames, and erase before anything else ([f4e1d8d](https://github.com/mikeng-io/nora/commit/f4e1d8d933d91782795510ea90e54df5c3aeb9db))
+* **sql:** let a lightweight read follow a clock that is bound later ([db961e9](https://github.com/mikeng-io/nora/commit/db961e90fa574d9e3a297019cd2aeb9df5c4978b))
+* **threads:** a plan shares the day of its parts and never an hour ([e6f0523](https://github.com/mikeng-io/nora/commit/e6f0523e37658fa4058deeaf49a346e5edeff360))
+* **threads:** a plan told on its own day keeps that day ([5081f2e](https://github.com/mikeng-io/nora/commit/5081f2ec2c2852655a6ad691c33e23bc9f5859ce))
+* **web:** say what a message was sent with, and where a link leads ([f882e1b](https://github.com/mikeng-io/nora/commit/f882e1b13980971a7281b5bd22eb0d52a424c7f9))
+
+
+### Performance
+
+* **analytics:** read a source's newest health row, not its whole history ([e6c982a](https://github.com/mikeng-io/nora/commit/e6c982ae0049926125f762ff070ce9d41e7fa995))
+* **deploy:** give the database a cache that fits, and the web app's door more connections ([92aa6f3](https://github.com/mikeng-io/nora/commit/92aa6f3f433ef7135d38dc4fe2450cccbbb0cb63))
+* **graph:** ask for the newest weeks first, a few at a time, and draw them as they come ([babee32](https://github.com/mikeng-io/nora/commit/babee32f55a7ae1ef513452df2b8326aa8afe90e))
+* **graph:** screen each text once and let others run while a page is made ([0a8de9b](https://github.com/mikeng-io/nora/commit/0a8de9bdce66c3758afbf71e0607b54674e0eada))
+* **graph:** send only the projections of the kinds a read opens ([35f0627](https://github.com/mikeng-io/nora/commit/35f06272914546bcef71db0394edbf23fd740857))
+* **graph:** touch only the pages an answer needs ([c292e21](https://github.com/mikeng-io/nora/commit/c292e2118361775e5bdc3248876980559d4d4c51))
+* **health:** fold ninety days of positions in half a second ([3f909d4](https://github.com/mikeng-io/nora/commit/3f909d4e24af23263e401bc1276d2e8cd1f91538))
+* **map:** name the map's files by content, keep its pieces on the device and ask for the first early ([78354bb](https://github.com/mikeng-io/nora/commit/78354bb979c812f220c3b58da2ead1c95e34a99f))
+* **memory:** ask once for a person's addresses and once for the direct rooms ([659c9a1](https://github.com/mikeng-io/nora/commit/659c9a1933a3b7f7fa493e492b4e6694d55ef2cd))
+* **memory:** let one read of the threads ask for each row and link once ([8d58059](https://github.com/mikeng-io/nora/commit/8d580598744920b58925d8103914d4d6f5ee4227))
+* **memory:** look up what each room is instead of reading every message ([61f3b56](https://github.com/mikeng-io/nora/commit/61f3b5659b92c2f45e3233827737d694c0366b96))
+* **people:** ask whom a page is about in one read, not one for each person ([665ce04](https://github.com/mikeng-io/nora/commit/665ce048e5e9e36f39807a9ddbfc85462e314d94))
+* **portal:** ask for the opened page first, on the way to it, and not again ([f1d43d1](https://github.com/mikeng-io/nora/commit/f1d43d1ebf8ba44cf4cafdd3edf99ff79fae5a64))
+* **portal:** ask for the opened page's content beside who is signed in ([1dd91d6](https://github.com/mikeng-io/nora/commit/1dd91d607d34d80df93d7771dfabc8cb030c4bc6))
+* **portal:** ask who someone is in one statement, without a transaction ([67a286c](https://github.com/mikeng-io/nora/commit/67a286c2cf8b55482dfe40290ad3a4bbdeb9c7a2))
+* **portal:** draw and restyle less while a page is scrolled or changed ([dd380c6](https://github.com/mikeng-io/nora/commit/dd380c6bc1b0512da113b0a7f24d9f88ffbb6957))
+* **portal:** draw the graph from the first answer on ([ab7726e](https://github.com/mikeng-io/nora/commit/ab7726efa5b1de10ce64031a9b1b18625a40a653))
+* **portal:** keep a page of graph reads from blocking itself ([68d3fa3](https://github.com/mikeng-io/nora/commit/68d3fa3921c25af4b2dd4e05d13f82b0c8218814))
+* **portal:** leave out of the main script what a first page does not need ([ed275f7](https://github.com/mikeng-io/nora/commit/ed275f726bcb99e537092d374a89b32e8806d800))
+* **portal:** look at the doctrine's folder once, not for every text shown ([399ec13](https://github.com/mikeng-io/nora/commit/399ec138c8e51d5e0343ce37692a7be4b29df857))
+* **portal:** open the app from the device and ask at once who is signed in ([f969157](https://github.com/mikeng-io/nora/commit/f9691570d74451ea60c68cbd9dbf8d541e3d39dd))
+* **presence:** ask about everybody on the map at once ([4f6e5e5](https://github.com/mikeng-io/nora/commit/4f6e5e5b8765911444ba2cea9ea8cf1199d62dcf))
+
+## [8.0.5](https://github.com/mikeng-io/nora/compare/v8.0.4...v8.0.5) (2026-12-25)
+
+
+### Security
+
+* **deps:** Bump the base-images group across 8 directories with 4 updates ([d4f4925](https://github.com/mikeng-io/nora/commit/d4f49256ea83d9ded50a6d7f0558528edc43d3f8))
+
 ## [8.0.4](https://github.com/mikeng-io/nora/compare/v8.0.3...v8.0.4) (2026-12-24)
 
 

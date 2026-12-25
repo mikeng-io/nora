@@ -74,12 +74,13 @@ async def test_portal_shows_own_dm_and_group_claims_but_hides_other_and_unknown_
 
 
 async def test_a_part_is_told_with_the_matter_it_hangs_under_where_that_may_be_seen(scenario):
-    async def note(key, days, *, under=None, room=ROOM, **fields):
+    async def note(key, days, *, under=None, room=ROOM, link=None, **fields):
         await scenario.claim(key, **{
             "part": "situation", "sort": "plan", "identities": [PERSON], "exposure": "external",
             "origin_room": f"signal:{room}", "asserted_at": AT + timedelta(days=days), **fields})
         if under:
-            await write_edge(scenario, key, under, "draws_on")
+            await write_edge(
+                scenario, key, under, "draws_on", **{"exposure": "external", **(link or {})})
 
     await note("dinner-first", 0, state="superseded")
     await note("dinner", 1, replaces="dinner-first")
@@ -91,6 +92,12 @@ async def test_a_part_is_told_with_the_matter_it_hangs_under_where_that_may_be_s
     await note("names", 5, under="dinner-first")
     await note("question", 4, under="names")
     await note("premise", 6, under="dinner", part="fact", sort=None)
+    # A link the reader may not see says nothing of the two they may.
+    for key, link in {
+        "by-internal": {"exposure": "internal"}, "by-operator": {"exposure": "operator"},
+        "by-private": {"origin_room": f"signal:{DM}"},
+    }.items():
+        await note(key, 0, under="dinner", link=link)
     read = wire.subject_claims(scenario.engine, access=IdentityAccess(
         file_persons=scenario.persons, file_policy=scenario.policy)).read
     asked = {"unit": UNIT, "viewer": PERSON, "viewer_rooms": frozenset({("signal", ROOM)})}

@@ -75,6 +75,12 @@ export function ProofAsked() {
 
 function Ways({ ways, signIn, atHost, done }: Wanted & { done: () => void }) {
   const passkey = ways.includes("passkey"), here = ways.filter((w) => w !== "passkey" || canPasskey());
+  if (atHost && ways.includes("host_code")) return (
+    <>
+      <p>{t("proof.atHost")}</p>
+      <AppCode host go={t("proof.code")} check={(code) => prove({ kind: "host_code", code })} done={done} />
+    </>
+  );
   if (signIn) return <BySignIn codes={ways.includes("code")} done={done} />;
   if (!here.length) return <p role="status">{t(atHost ? "proof.atHost" : passkey ? "proof.oldBrowser" : "proof.noWay")}</p>;
   return (
@@ -97,8 +103,8 @@ function BySignIn({ codes, done }: { codes: boolean; done: () => void }) {
     <>
       <p>{t("proof.why")}</p>
       {(to.length > 0 || held) && <CodeSteps to={to} without={!providers.length && <p className="note" role="status">{t("proof.held")}</p>} check={(shown) => prove({ kind: "code", ...shown })} done={done} go={t("proof.code")} />}
-      {providers.length > 0 && <p id={note} className="small soft">{[t("provider.whose"), t("proof.again")].join(t("join.sentences"))}</p>}
-      {providers.map((p) => <Provider key={p} of={p} go={`proof.${p}`} next={location.pathname + location.search + location.hash} inside again about={note} />)}
+      {providers.length > 0 && <p id={note} className="small soft">{[...providers.map((p) => t("provider.whose", { platform: t(`platform.${p}`) })), t("proof.again")].join(t("join.sentences"))}</p>}
+      {providers.map((p) => <Provider key={p} of={p} go="proof.provider" next={location.pathname + location.search + location.hash} inside again about={note} />)}
     </>
   );
 }

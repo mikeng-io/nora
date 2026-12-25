@@ -91,10 +91,11 @@ async def test_the_list_and_what_is_coming_tell_a_plans_day_until_it_is_over(wor
                 valid_from=_start(NEXT) + timedelta(hours=10), valid_to=_end(NEXT))
     await _plan(world, "claim:past", "Lunch", valid_from=_start(TODAY - timedelta(days=1)),
                 valid_to=_end(TODAY - timedelta(days=1)))
-    # Without an end it is past once its day is, unless it was spoken of since.
-    await _plan(world, "claim:begun", "Quiz", valid_from=_start(TODAY - timedelta(days=1)),
+    # Without an end it goes on after the day it begins, until it is quiet.
+    await _plan(world, "claim:begun", "Quiz", valid_from=_start(TODAY - timedelta(days=40)),
+                asserted_at=datetime.now(UTC) - timedelta(days=41))
+    await _plan(world, "claim:goes-on", "Repair", valid_from=_start(TODAY - timedelta(days=1)),
                 asserted_at=datetime.now(UTC) - timedelta(days=3))
-    await _plan(world, "claim:goes-on", "Repair", valid_from=_start(TODAY - timedelta(days=1)))
     await _plan(world, "claim:someday", "Hike")
     await _plan(world, "claim:move", "The move", sort="ongoing", valid_from=_start(DAY))
     told = {thread.title: thread.event for thread in await _threads(world)}
@@ -135,7 +136,7 @@ async def test_one_dinner_is_coming_once(world, scenario):
     assert await _coming(world) == ["Dinner", "Breakfast after it"]
 
 
-async def test_a_matter_takes_the_day_and_the_hour_its_parts_agree_on(world, scenario):
+async def test_a_matter_takes_the_day_its_parts_agree_on_and_never_the_hour_of_one(world, scenario):
     dinner = await _plan(world, "claim:dinner", "Dinner", identities=[A])
     seven = _start(DAY) + timedelta(hours=19)
     for key, fields in {
@@ -153,16 +154,78 @@ async def test_a_matter_takes_the_day_and_the_hour_its_parts_agree_on(world, sce
     [first, second] = await _threads(world, since=_start(TODAY))
     assert (first.title, second.title) == ("Dinner", "breakfast"), "once, by its own name"
     for told in (listed, first):
-        assert (told.anchor, told.event.since, told.event.date) == (dinner, seven, None)
+        assert (told.anchor, told.event.since, told.event.date, told.event.part_of_day) == (
+            dinner, None, DAY, None)
         assert {p.id for p in told.people} == {A, B}, "nobody of a part they may not see"
     page = await _reads(_Graph(scenario)).get_thread(A, thread_id=listed.id)
-    assert page.payload.event.since == seven
+    assert _to_item(page.payload).event.date == DAY
 
     # Parts of two days settle no day, and each is then told by itself.
     await world.edge("claim:breakfast", dinner, "draws_on")
     [listed] = await _threads(world)
     assert (listed.title, listed.event) == ("Dinner", None)
     assert await _coming(world) == ["names", "soup", "table", "breakfast"]
+
+
+async def test_a_matter_keeps_its_own_hour_beside_an_errand_and_is_coming_until_it_was(world):
+    """The errand is over at three, and the dinner of that evening is still ahead."""
+    seven, two = (_start(DAY) + timedelta(hours=hour) for hour in (19, 14))
+    for key, fields in {
+        "at-seven": {"valid_from": seven},
+        "that-evening": {"valid_from": _start(DAY), "part_of_day": "evening"},
+    }.items():
+        await _plan(world, key, key, **{"valid_to": _end(DAY), **fields})
+        await _plan(world, f"cake-{key}", f"Cake for {key}", valid_from=two,
+                    valid_to=two + timedelta(minutes=30))
+        await world.edge(f"cake-{key}", key, "draws_on")
+    three = two + timedelta(hours=1)
+    for asked in ({}, {"since": _start(TODAY)}, {"since": three}):
+        told = {thread.title: thread.event for thread in await _threads(world, **asked)}
+        assert set(told) == {"at-seven", "that-evening"}, asked
+        assert told["at-seven"].since == seven
+        assert (told["that-evening"].date, told["that-evening"].part_of_day,
+                told["that-evening"].since) == (DAY, "evening", None)
+
+
+async def test_a_plan_that_only_says_when_it_was_noted_takes_the_day_of_its_parts(world):
+    noted = datetime.now(UTC) - timedelta(hours=1)
+    party = await _plan(world, "claim:party", "The party", valid_from=noted)
+    begun = await _plan(world, "claim:noted-part", "Who comes", valid_from=noted)
+    names = await _plan(world, "claim:names", "Names", valid_from=_start(DAY), valid_to=_end(DAY))
+    [alone] = [t for t in await _threads(world) if t.title == "The party"]
+    assert alone.event.since == noted, "without a better day it is told as it stands"
+    for part in (begun, names):
+        await world.edge(part, party, "draws_on")
+    [listed] = await _threads(world)
+    assert (listed.title, listed.event.date, listed.event.since) == ("The party", DAY, None)
+    assert await _coming(world) == ["The party"]
+
+
+async def test_a_plan_told_on_its_own_day_keeps_it_whatever_its_parts_say(world):
+    """Today without an hour is stored as its first moment, which is before it was told."""
+    dinner = await _plan(world, "claim:dinner", "Dinner tonight", valid_from=_start(TODAY))
+    bill = await _plan(world, "claim:bill", "Settle the bill", valid_from=_start(DAY),
+                       valid_to=_end(DAY))
+    trip = await _plan(world, "claim:trip", "The trip", valid_from=_start(NEXT),
+                       valid_to=_end(NEXT))
+    meet = await _plan(world, "claim:meet", "Meet tonight to plan it", valid_from=_start(TODAY))
+    for part, matter in ((bill, dinner), (meet, trip)):
+        await world.edge(part, matter, "draws_on")
+    told = {thread.title: thread.event.date for thread in await _threads(world)}
+    assert told == {"Dinner tonight": TODAY, "The trip": NEXT}
+    assert sorted(await _coming(world)) == [
+        "Dinner tonight", "Meet tonight to plan it", "Settle the bill", "The trip"]
+
+
+async def test_a_noted_hour_is_not_the_hour_of_a_step_of_that_day(world, scenario):
+    noted = datetime.now(UTC) - timedelta(minutes=1)
+    party = await _plan(world, "claim:party", "The party", valid_from=noted)
+    step = await world.intention(ROOM, content="Bring the cake", rests_on=[party])
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == step).values(
+            event={"date": noted.astimezone(HKT).date().isoformat(), "zone": "Asia/Hong_Kong"}))
+    [listed] = await _threads(world)
+    assert (listed.event.date, listed.event.since) == (noted.astimezone(HKT).date(), None)
 
 
 async def test_a_part_of_a_matter_nobody_may_see_stands_alone_in_what_is_coming(world):
@@ -236,8 +299,10 @@ async def test_an_old_question_that_was_given_an_end_and_got_it_taken_back_is_as
         "valid_to": (told + timedelta(days=1)).isoformat()} for key in (question, going)]}))
     for back in (False, True):
         assert await end_situations_cli.apply(clean_pg_url, scenario.policy, plan, back=back) == 0
-    [thread] = await _threads(world)
-    assert (thread.title, thread.asserted_at, thread.changed_at) == ("The move", told, told)
+        open_now = {row["title"] for row in (await _claims(scenario)).values()
+                    if row["state"] == "live" and row["valid_to"] is None}
+        assert open_now == ({"Which soup", "The move"} if back else set())
+    assert await _threads(world) == [], "written to today, and quiet all the same"
     claims = await wire.subject_claims(scenario.engine, access=IdentityAccess(
         file_persons=scenario.persons, file_policy=scenario.policy)).read(
         unit=UNIT, viewer=A, viewer_rooms=frozenset({("signal", ROOM)}))

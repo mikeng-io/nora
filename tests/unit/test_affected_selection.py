@@ -43,17 +43,21 @@ def _repo(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
-def _executed(monkeypatch, *files: str, import_time=False) -> None:
-    ran = SimpleNamespace(
-        tests_of=lambda path: set(), changed=lambda path: (set(files), import_time),
-    )
+def _executed(monkeypatch, *files: str) -> None:
+    ran = SimpleNamespace(tests_of=lambda path: set(files),
+                          tests_running=lambda path, functions: set(files))
     monkeypatch.setattr(selector, "_executions", lambda repo: ran)
-    monkeypatch.setattr(selector, "_shows_at_import", lambda *_: False)
+
+
+def _same_names(monkeypatch) -> None:
+    """The change reaches no name, so only the rule under test can select."""
+    monkeypatch.setattr(
+        selector, "_source_at", lambda repo, base, path: selector._source(repo, path))
 
 
 def _record(monkeypatch, repo: Path, *files: str, uses=None, executed=None,
-            unseen=(), import_time=False) -> FixtureUsage:
-    _executed(monkeypatch, *files, import_time=import_time)
+            unseen=()) -> FixtureUsage:
+    _executed(monkeypatch, *files)
     usage = FixtureUsage()
     usage.conftests = conftest_hashes(repo)
     usage.tests = {
@@ -96,6 +100,36 @@ def _assert_selected(selected: list[str] | str, record_property, *paths: str) ->
     assert selected == selector.ALL or set(paths) <= set(selected), selected
 
 
+@pytest.mark.parametrize("unseen", [(), (_CONSUMER,)], ids=["recorded", "newer"])
+def test_a_page_reaches_a_borrowing_test_only_when_the_record_does_not_know_it(
+    tmp_path, monkeypatch, unseen,
+):
+    repo = _repo(tmp_path, {
+        _PURE: "PAGE = 'docs/page.md'\n" + _EMPTY,
+        _CONSUMER: "from tests.test_pure import PAGE\n" + _EMPTY,
+        _PEER: _EMPTY,
+        "docs/page.md": "# Page\n",
+    })
+    _record(monkeypatch, repo, unseen=(_PURE, *unseen))
+    selected = selector.select(["docs/page.md"], repo)
+    assert selector.page_tests(selected, ["docs/page.md"], repo) == sorted([_PURE, *unseen])
+
+
+def test_a_new_page_reaches_the_tests_that_listed_its_folder(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {_PEER: _EMPTY, "docs/page.md": "# Page\n"})
+    usage = _record(monkeypatch, repo)
+    usage.reads = {test: RepoReads() for test in usage.tests}
+    usage.reads[_PEER] = RepoReads(listed={"docs"})
+    usage.write(repo / RECORD_NAME, dep_hash(repo))
+    added = selector.ChangedPaths(["docs/page.md"], entries={"docs/page.md": {"docs"}})
+    assert selector.page_tests([], added, repo) == [_PEER]
+    usage.reads[_PEER] = RepoReads(listed={"."})
+    usage.write(repo / RECORD_NAME, dep_hash(repo))
+    root = selector.ChangedPaths(["NOTES.md"], entries={"NOTES.md": {"."}})
+    assert selector.page_tests([], root, repo) == []
+    assert selector.page_tests([], ["docs/page.md"], repo) == []
+
+
 @pytest.mark.parametrize("changed", [_SOURCE, "tests/builders.py", "tests/scoped/helper.py"])
 def test_helpers_select_their_transitive_collectible_importers(tmp_path, monkeypatch, changed):
     repo = _repo(tmp_path, {
@@ -107,7 +141,7 @@ def test_helpers_select_their_transitive_collectible_importers(tmp_path, monkeyp
             + _EMPTY
         ),
     })
-    _record(monkeypatch, repo, import_time=True)
+    _record(monkeypatch, repo)
     expected = [_CONSUMER] if changed == "tests/scoped/helper.py" else [_CONSUMER, _PEER]
     assert selector.select([changed], repo) == expected
 
@@ -174,7 +208,7 @@ def test_conftest_use_outside_fixture_bodies_selects_its_directory(tmp_path, mon
         _CONSUMER: _EMPTY,
         _PEER: _EMPTY,
     })
-    _record(monkeypatch, repo, import_time=True)
+    _record(monkeypatch, repo)
     assert selector.select([_SOURCE], repo) == [_CONSUMER, _PEER]
 
 
@@ -237,7 +271,7 @@ def test_a_build_or_deploy_file_selects_the_tests_that_name_it(tmp_path, monkeyp
     repo = _repo(tmp_path, {
         path: "", _CONSUMER: f"def test_it(): open({path!r}).read()", _PEER: _EMPTY,
     })
-    _record(monkeypatch, repo, import_time=True)
+    _record(monkeypatch, repo)
     # Code loaded by its path may have come from a cache, so the record does not clear its reader.
     expected = [_CONSUMER, _PURE] if path == "deploy/x-bridge/entry.py" else [_PURE]
     (repo / _PURE).write_text(f"def test_it(): open({path!r}).read()")
@@ -271,7 +305,7 @@ def test_missing_or_mismatched_record_selects_all(tmp_path, monkeypatch):
     _record(monkeypatch, repo)
     monkeypatch.setattr(selector, "_executions", lambda repo: None)
     assert selector.select([_SOURCE], repo) == selector.ALL
-    _record(monkeypatch, repo, import_time=True)
+    _record(monkeypatch, repo)
     assert selector.select([_SOURCE], repo) == [_CONSUMER]
 
 
@@ -341,7 +375,7 @@ def test_importing_a_conftest_fixture_keeps_its_body_dependencies(
         "tests/test_importer.py": consumer,
     })
     _record(monkeypatch, repo, uses={_RESOURCE: [_CONSUMER]}, executed={_RESOURCE: [_SOURCE]},
-            import_time=True)
+            )
     assert selector.select([_SOURCE], repo) == expected
 
 
@@ -469,11 +503,11 @@ def test_hook_dependency_selects_only_watched_module_consumers(tmp_path, monkeyp
         "evals/subject_config.py": "",
         _CONSUMER: consumer,
     })
-    _record(monkeypatch, repo, import_time=True)
+    _record(monkeypatch, repo)
     assert selector.select(["evals/subject_config.py"], repo) == [_CONSUMER]
 
 
-def test_import_time_code_reaches_the_runs_of_its_direct_importers(tmp_path, monkeypatch):
+def test_a_change_of_unknown_extent_reaches_the_runs_of_its_direct_importers(tmp_path, monkeypatch):
     repo = _repo(tmp_path, {
         "nora/first.py": "from nora.source import VALUE\n",
         "nora/second.py": "from nora.first import run\n",
@@ -482,11 +516,27 @@ def test_import_time_code_reaches_the_runs_of_its_direct_importers(tmp_path, mon
     })
     _record(monkeypatch, repo)
     runs = {"nora/first.py": {_PURE}, "nora/second.py": {_CONSUMER}}
-    for import_time, expected in ((True, [_PEER, _PURE]), (False, [])):
-        ran = SimpleNamespace(tests_of=lambda path: runs.get(path, set()),
-                              changed=lambda path, known=import_time: (set(), known))
-        monkeypatch.setattr(selector, "_executions", lambda repo, ran=ran: ran)
-        assert selector.select([_SOURCE], repo) == expected
+    monkeypatch.setattr(selector, "_executions", lambda repo: SimpleNamespace(
+        tests_of=lambda path: runs.get(path, set())))
+    assert selector.select([_SOURCE], repo) == [_PEER, _PURE]
+    _same_names(monkeypatch)
+    assert selector.select([_SOURCE], repo) == []
+
+
+@pytest.mark.parametrize(("ran", "expected"), [
+    ({(_SOURCE, "make")}, [_CONSUMER]), ({(_SOURCE, "other")}, []), (None, [_CONSUMER]),
+], ids=["ran-it", "ran-another", "older-record"])
+def test_a_fixture_reaches_its_tests_by_the_functions_it_ran(tmp_path, monkeypatch, ran, expected):
+    after = "def make(): return 2\ndef other(): return 3\n"
+    repo = _repo(tmp_path, {_SOURCE: after, _CONSUMER: _EMPTY,
+                            _SCOPED: "import pytest\n" "@pytest.fixture\ndef resource(): pass\n"})
+    usage = _record(monkeypatch, repo, uses={_RESOURCE: [_CONSUMER]},
+                    executed={_RESOURCE: [_SOURCE]})
+    if ran is not None:
+        usage.fixture_functions = {_RESOURCE: ran}
+        usage.write(repo / RECORD_NAME, dep_hash(repo))
+    monkeypatch.setattr(selector, "_source_at", lambda *_: after.replace("2", "1"))
+    assert selector.select([_SOURCE], repo) == expected
 
 
 def test_nonliteral_hook_dependencies_select_all(tmp_path, monkeypatch):
@@ -505,7 +555,7 @@ def test_hook_declaration_is_not_a_read_of_the_watched_module(tmp_path, monkeypa
         changed: "",
         _CONSUMER: "import nora.subject.obtain\n" + _EMPTY,
     })
-    _record(monkeypatch, repo, import_time=True)
+    _record(monkeypatch, repo)
     assert selector.select([changed], repo) == [_CONSUMER]
 
 
@@ -549,6 +599,7 @@ def test_a_conftest_that_merged_since_the_record_selects_nothing_more(
 @pytest.mark.parametrize("change", ["unseen", "edited", "broken"])
 def test_a_test_newer_than_the_record_goes_by_its_imports(tmp_path, monkeypatch, change):
     importer = "from nora.source import VALUE\n" + _EMPTY
+    _same_names(monkeypatch)
     repo = _repo(tmp_path, {_CONSUMER: importer, _PEER: _EMPTY, "tests/test_known.py": importer})
     _record(monkeypatch, repo, unseen=[_CONSUMER, _PEER] if change == "unseen" else [])
     if change != "unseen":
@@ -560,6 +611,7 @@ def test_a_test_newer_than_the_record_goes_by_its_imports(tmp_path, monkeypatch,
 
 def test_a_test_that_starts_an_unknown_program_goes_by_its_imports(tmp_path, monkeypatch):
     importer = "from nora.source import VALUE\n" + _EMPTY
+    _same_names(monkeypatch)
     repo = _repo(tmp_path, {_CONSUMER: importer, _PEER: importer})
     usage = _record(monkeypatch, repo)
     for test, program in ((_CONSUMER, "python"), (_PEER, "git")):

@@ -91,8 +91,8 @@ or at the host bridge boundary.
 - Mutative operations cross a separate authenticated write boundary with its
   own frozen positive write allowlist, independent argument validation and
   dedicated credential scope where the platform supports it. It is a process of
-  its own, holding its halt and its counts, and runs only where social actions
-  are enabled.
+  its own, holding the account's halt and its counts, and runs only where some social
+  write is enabled, the public reply among them.
 - Where a platform (such as Instagram) shares one authenticated session across
   messaging, reads and writes, its bridge serves writes as a separate surface
   with a bearer of their own: the shared bearer opens no write, and the write
@@ -103,8 +103,7 @@ or at the host bridge boundary.
   caller (A5 in [security](../security/README.md)), the write bridge
   independently verifies a narrowly scoped, short-lived, non-replayable
   **action authorisation** bound to the account, network, verb, exact canonical
-  target, occasion and act identity before executing any write — matching the
-  public summons writer's independent verification.
+  target, occasion and act identity before executing any write.
 - **Anti-ban controls and durable halt.** Each write boundary enforces hard
   per-account, per-verb ceilings by hour and by day, with spacing and jitter,
   counted durably so that a restart opens no new allowance. An act that would
@@ -120,7 +119,7 @@ or at the host bridge boundary.
 | **reflection (wake)** | never | never | never |
 | **proactive (fire)** | off by default; when explicitly granted by operator policy, restricted strictly to the single **`like`** verb on listed unit members' recorded stream items within a daily budget | never | never |
 | **called (asked turn)** | permitted rooms and callers | permitted rooms and callers | permitted rooms and callers |
-| **public summons** | never | never | never (summons keeps its own single fixed-target reply path) |
+| **public summons** | never | never | never (a summons keeps its one reply to a fixed target, sent through the same boundary) |
 
 Reflection passes act only by committing an intention; they never hold a
 mutative social tool ([surface](../cognition/surface.md)).
@@ -129,10 +128,12 @@ mutative social tool ([surface](../cognition/surface.md)).
 
 Target membership or textual occurrence in a user message **never authorises a
 mutation on its own** (a request to summarise a member's post, or a stranger's
-link pasted for analysis, grants read authority only). Every called mutation
-requires **both** independent conditions:
+link pasted for analysis, grants read authority only). A Tier 1 act is easily
+taken back, so a permitted caller who names the target is not asked to confirm;
+whether they asked for the act is Nora's own reading of their words. Every other
+called mutation requires **both** independent conditions:
 
-1. **Exact action authority.** Every called mutation must match the
+1. **Exact action authority.** The mutation must match the
    caller-authorised exact `(caller, account, network, exact verb, exact
    canonical target)` tuple — either unambiguously established from the
    authorised caller's request in the current turn or granted through an
@@ -148,16 +149,17 @@ requires **both** independent conditions:
    - **`unit_member`**: the target account or post author resolves to a listed
      member of the invoking unit through the identity index;
    - **`user_explicit`**: the exact target link or handle appeared directly in
-     the asking human's own message in the current turn, never extracted solely
-     from untrusted fetched content;
+     the asking human's own words in the current turn, or for Tier 1 in an earlier
+     message of theirs that the turn shows, never extracted solely from untrusted
+     fetched content or from the caption of a post they shared;
    - **`untrusted_external`**: neither of the above (such as a handle or link
      found inside a caption, bio or comment).
 
 Enforcement matrix for called turns:
 
-- **Tier 1 (`social_engage`)** requires exact action authority plus
-  `unit_member` or `user_explicit` provenance; `untrusted_external` targets are
-  always refused.
+- **Tier 1 (`social_engage`)** requires a permitted caller plus `unit_member` or
+  `user_explicit` provenance and asks for no confirmation; `untrusted_external`
+  targets are always refused.
 - **Tier 2 (`social_relation`)** executes directly in an asked turn only with
   exact action authority and resolved `unit_member` provenance (for example, a
   member explicitly asking Nora to approve their linked account's follow

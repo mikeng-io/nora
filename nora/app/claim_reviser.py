@@ -14,7 +14,7 @@ from nora.memory import (
     revise_batch,
 )
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, root_span
+from nora.obs.tracing import TRACE_KIND, annotate, failed, root_span
 
 log = logging.getLogger(__name__)
 
@@ -27,10 +27,12 @@ _IDLE_SECONDS, _BACKOFF_MAX_SECONDS = 600.0, 3600.0
 class ClaimReviser:
     def __init__(
         self, claims: ClaimsToRevise, asked: AskedToRevise, screen: Callable[[str], str | None],
-        metrics: Metrics, *, pause_seconds: float, mono: Callable[[], float] = monotonic,
+        metrics: Metrics, *, language: str, pause_seconds: float,
+        mono: Callable[[], float] = monotonic,
     ) -> None:
         self._claims, self._asked, self._screen = claims, asked, screen
         self._metrics, self._pause, self._mono = metrics, pause_seconds, mono
+        self._language = language
         self._task: asyncio.Task[None] | None = None
         self._not_before = 0.0
         self._failed = 0
@@ -71,7 +73,9 @@ class ClaimReviser:
             "nora.reviser.claims": len(batch),
         }):
             try:
-                return await revise_batch(self._claims, self._asked, self._screen, batch, report)
+                return await revise_batch(
+                    self._claims, self._asked, self._screen, batch, report,
+                    language=self._language)
             finally:
                 self._count(report)
                 annotate(**{
@@ -79,6 +83,8 @@ class ClaimReviser:
                     "nora.reviser.calls": report.calls,
                     "nora.reviser.failed_calls": report.failed_calls,
                 })
+                if report.failed_calls:
+                    failed("model_call_failed")
 
     def _count(self, report: RevisionReport) -> None:
         self._metrics.inc("nora_claim_reviser_claims_total", report.filled, outcome="filled")

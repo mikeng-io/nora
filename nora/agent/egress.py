@@ -8,13 +8,18 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache
 
 from ..doctrine.loader import Doctrine
 from ..domain.cards import CELL_END
 from ..domain.prompt import escape_attr, undash
-from ..memory import corpus_kept_from, internal_corpus, portal_corpus
+from ..memory import (
+    corpus_kept_from,
+    corpus_kept_from_outside,
+    internal_corpus,
+    portal_corpus,
+)
 from .markdown import strip_markdown
 
 # Match the directory's leading plus and 6 to 15 digits, allowing separators. Use ASCII boundaries
@@ -176,8 +181,9 @@ _CELL_PAIR = re.compile(rf"(?<=\n){_CELL_NUMBER}(?={CELL_END}{_CELL_NUMBER}\n)")
 
 
 def has_position(lines: tuple[str, str]) -> bool:
-    """Whether a card names a position (`card_lines`): in one of its lines as prose would, or in
-    two cells side by side that are a latitude and a longitude to three decimals or more."""
+    """Whether a card names a position, by its `card_lines` as written and as drawn: in one of its
+    lines as prose would, or in two cells side by side that are a latitude and a longitude to three
+    decimals or more."""
     if any(map(has_coordinates, dict.fromkeys(lines))):
         return True
     return any(min(pair) <= 90 and max(pair) <= 180 for pair in (
@@ -197,6 +203,12 @@ def mask_coordinates(text: str) -> str:
             canonical = pattern.sub(LOCATION_WITHHELD, canonical)
         return canonical
     return text
+
+
+def released(text: str, screen: Callable[[str], str | None]) -> str | None:
+    """`text` with its coordinates masked, or None where `screen` stops what is left."""
+    masked = mask_coordinates(text)
+    return None if screen(masked) else masked
 
 
 def text_fragments(value: object) -> Iterator[str]:
@@ -247,7 +259,8 @@ def _exposed(
 
 def scan_outside(text: str, *, content_checks: bool = True) -> str | None:
     """Screen model-written text before handing it to an outside client."""
-    return internal_span(text) or scan_identifiers(text, content_checks=content_checks)
+    return (_exposed(text, corpus_kept_from_outside())
+            or scan_identifiers(text, content_checks=content_checks))
 
 
 # Member text is XML-escaped, so literal transcript tags indicate leaked prompt markup.

@@ -18,7 +18,9 @@
 
 ## Gate on the merged tree
 
-<!-- Give the tested commit, checks run, exit codes and limits.
+<!-- First, what you ran for real before opening this PR and what you saw; or
+     why there was nothing to run, or why only production can show it and what
+     to look at there. Then give the tested commit, checks run, exit codes and limits.
      Distinguish the automatic baseline from a full CI run.
      At the end, under ### Review, lead with the circuit breaker's tally
      (docs/engineering/orchestration.md «Circuit breaker»), then record the

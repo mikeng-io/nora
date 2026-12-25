@@ -62,6 +62,7 @@ flowchart TB
 |---|---|---|
 | **main process** | taking in events, both loops, tools, delivery, and the private door of her API | [cognition](../cognition/README.md), [agent](../agent/README.md) |
 | **bridge**, one per platform | one platform account: its session, its traffic, its media until handed over | [platform](../platform/README.md) |
+| **Telegram receiver**, only where nothing runs between messages | recording what Telegram posts, and starting the main process for it | [telegram](../platform/telegram.md#where-nothing-runs-between-messages) |
 | **projection publisher** | the read-only copy of who and where is admitted, which every bridge checks before it captures | [platform](../platform/README.md#inbound) |
 | **public door** | Nora's API for people: sign-in, reads, operations and change notices | [callers](../api/callers.md#two-doors-one-api) |
 | **portal** | the pages, running wholly in the browser as a caller of the public door | [web](../web/README.md) |
@@ -146,7 +147,7 @@ everything once access is kept in them. The rest are **optional parts**.
 | the web reader | pages are read through the configured search provider, or not at all |
 | the embedder | search is by words, not by meaning |
 | the face recogniser | she names nobody in pictures |
-| the social writer | she likes nothing on a social network |
+| the social writer | she likes nothing on a social network and answers no public mention |
 | analytics | patterns over what happened are not counted |
 
 An optional part that is installed and down is different from one left out: its reads are

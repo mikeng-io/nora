@@ -60,7 +60,7 @@ function operated(kind: "stop" | "approval" | "pick", { id, subject, unit, optio
 /** She wants fresh proof first, with what this person has set up, or with a code where that is nothing. Who may do what is changed with nothing weaker (`strong`). */
 function unproven(strong = false): Response {
   const kinds = [...new Set(sampleState.proofs.map((p) => p.kind))];
-  return json({ error: "fresh_proof_required", ...(strong && !kinds.length ? { step: "second_factor", steps: [], reason: "set_up_at_host" } : kinds.length ? { step: "second_factor", steps: kinds } : { step: "sign_in", steps: ["code"] }) }, 403);
+  return json({ error: "fresh_proof_required", ...(strong && !kinds.length ? { step: "second_factor", steps: ["host_code"], reason: "set_up_at_host" } : kinds.length ? { step: "second_factor", steps: kinds } : { step: "sign_in", steps: ["code"] }) }, 403);
 }
 
 const CODE = "246810";
@@ -148,7 +148,7 @@ export const routes: [string, RegExp, Handler][] = [
     return paged((collection === "people" ? peopleList : holderList)(within, { named: words, cursor, limit }));
   }],
   // The sample's days are made on this device's own clock, so that is the one it names.
-  ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400, notification_key: "sample", uploads: { size: 100 * 1024 * 1024, count: 10, media_types: null, voice_seconds: null }, apps: [{ name: "Lantern Hall", url: `${location.origin}/` }] }], "id")))],
+  ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400, notification_key: "sample", uploads: { size: 100 * 1024 * 1024, count: 10, media_types: null, voice_seconds: null }, apps: [{ name: "Lantern Hall", url: `${location.origin}/` }], features: sampleState.gallery.on ? ["gallery"] : [] }], "id")))],
   ["GET", /^\/v1\/management\/people$/, (_m, _r, url) => paged(peopleList(url.searchParams.get("within")!, { cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/management\/changes$/, (_m, _r, url) => paged(changeList(url.searchParams.get("within")!, { person: url.searchParams.get("person")!, cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/system\/setups$/, () => json(setupList())],
@@ -197,11 +197,18 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/attachments\/([^/]+)$/, (m) => json(attachmentItem(decodeURIComponent(m[1]!)))],
   ["PUT", /^\/v1\/files\/blobs\/([^/]+)$/, async (m, r) => json(takeFile(m[1]!, await r.arrayBuffer()))],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
-    const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | S["relink_operations.relink"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];
+    const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | S["relink_operations.relink"] | S["feature_operations.turn_on_feature"] | S["feature_operations.turn_off_feature"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];
     if (op.kind === "profile") return json(circle.wear(op));
     if (op.kind === "add_notified_device" && !sampleState.signedInAgain) return unproven();
     if (op.kind === "add_notified_device" || op.kind === "renew_notified_device" || op.kind === "remove_notified_device") return json(merged.changeDevice(op));
     if (op.kind === "relink") return sampleState.signedInAgain ? json(askRelink(op)) : unproven();
+    if (op.kind === "turn_on_feature" || op.kind === "turn_off_feature") {
+      if (!sampleState.signedInAgain) return unproven();
+      const recorded_at = new Date().toISOString();
+      sampleState.gallery = { on: op.kind === "turn_on_feature", by: "you", since: recorded_at };
+      announce("manage");
+      return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, outcome: "complete", reason: null, recorded_at }), outcome: "complete" });
+    }
     if (op.kind !== "grant" && op.kind !== "retract") return manage(op);
     const said = await access.change(op);
     if (said === "unproven") return unproven(true);
@@ -233,6 +240,7 @@ export const routes: [string, RegExp, Handler][] = [
     const { line, at } = taken;
     return json({ ...ok({ id: said.id, kind, subject: line, outcome: "complete", recorded_at: at }), outcome: "complete" });
   }],
+  ["GET", /^\/v1\/contract$/, async () => json((await import("../../../contract/v1.json")).default)],
   ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],
   ["GET", /^\/v1\/music\/songs$/, () => json(sampleMusic.songs())],
   ["GET", /^\/v1\/music\/songs\/([^/]+)$/, (m) => json(sampleMusic.song(m[1]!))],
@@ -260,7 +268,7 @@ export const routes: [string, RegExp, Handler][] = [
     sampleState.signedInAgain = true;
     return json({ expires_at: new Date(Date.now() + 14 * 86_400_000).toISOString() });
   }],
-  ["POST", /^\/v1\/sign-in\/ways$/, () => json({ code_platforms: ["signal", "whatsapp"], codes_unavailable: false, passkey: true, providers: ["discord"] } satisfies S["sign_in.ways.response"])],
+  ["POST", /^\/v1\/sign-in\/ways$/, () => json({ code_platforms: ["signal", "whatsapp"], codes_unavailable: false, passkey: true, providers: ["discord", "telegram"] } satisfies S["sign_in.ways.response"])],
   ["POST", /^\/v1\/sign-in\/passkey$/, () => json({ ceremony: "ceremony-sample", options: asks() })],
   // It comes back at once, without going to the platform.
   ["POST", /^\/v1\/sign-in\/provider$/, () => json({ ceremony: "ceremony-provider", url: `${location.origin}/self-service/methods/oidc/callback?code=sample&state=sample` })],

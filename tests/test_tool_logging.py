@@ -112,7 +112,7 @@ def wiring(tmp_path, restore_logging):
     # in place before it runs — and only for that call, since the handler holds
     # the stream afterwards.
     with patch("sys.stdout", log.buffer):
-        setup_logging(level=cfg.level, format=cfg.format, secrets=[])
+        setup_logging(service="nora", level=cfg.level, format=cfg.format, secrets=[])
 
     identity = tmp_path / "identity.toml"
     identity.write_text(IDENTITY)

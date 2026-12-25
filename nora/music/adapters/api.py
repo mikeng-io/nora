@@ -332,11 +332,13 @@ def music_routes(reads: MusicReads) -> tuple[CollectionRoute[Any], CollectionRou
 
     lists = CollectionRoute(
         contract=ContractName.MUSIC, collection="lists", stable_name="music_lists",
+        summary="List what the group of a unit is playing and what comes next.",
         item_type=MusicListItem, callers=frozenset({CallerKind.PERSON}), list_handler=_lists,
         query_type=MusicUnitParams,
     )
     songs = CollectionRoute(
         contract=ContractName.MUSIC, collection="songs", stable_name="music_songs",
+        summary="List the songs the group of a unit has played.",
         item_type=MusicSongItem, detail_type=MusicSongDetail,
         callers=frozenset({CallerKind.PERSON}), list_handler=_history, item_handler=_song,
         query_type=MusicUnitParams, paged=True, query_body_type=MusicSongQuery,

@@ -270,7 +270,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Ten changes independent of Ory are allowed only forward, from a base that predates them.
+    # Eleven changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -298,9 +298,18 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET"):
         if name not in old_nora["environment"]:
             assert new_nora["environment"].pop(name) == ""
+    # The position provider's login left Nora's process: only the collector signs in there.
+    for name in [n for n in old_nora["environment"] if n.startswith("LIFE360_")]:
+        if name not in new_nora["environment"]:
+            assert old_nora["environment"].pop(name) == ""
     if "NORA_PRESENCE_DIRECTORY_KEY" not in old_model["services"]["presence"]["environment"]:
         assert new_model["services"]["presence"]["environment"].pop(
             "NORA_PRESENCE_DIRECTORY_KEY") == ""
+    old_bridge, new_bridge = (model["services"]["instagram-bridge"]["environment"]
+                              for model in (old_model, new_model))
+    for name in ("INSTAGRAM_LIKE_DOC_ID", "INSTAGRAM_UNLIKE_DOC_ID"):
+        if name not in old_bridge:
+            assert new_bridge.pop(name) == ""
     old_db, new_db = old_model["services"]["db"], new_model["services"]["db"]
     if not old_db.get("command"):
         assert new_db.pop("shm_size")
@@ -414,8 +423,8 @@ def test_key_off_reconciles_the_base_up_argv(transaction, tmp_path):
     prefix, manifest, runtime, calls, _ = transaction
     komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
     assert [cmd for stage, cmd in calls if stage == "recreate"] == [
-        [*prefix, "up", "-d", "--no-deps", "--no-build", "--pull", "never",
-         *manifest["services"]]
+        [*prefix, "-f", str(tmp_path / "stt.json"), "up", "-d", "--no-deps", "--no-build",
+         "--pull", "never", *manifest["services"]]
     ]
     assert not list(tmp_path.glob("**/ory-*.json"))
 

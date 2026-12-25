@@ -26,12 +26,11 @@
  },
  "deploy/discord-bridge/entry.py": {
   "comment_blocks": 4,
-  "internal_docstrings": 3
+  "internal_docstrings": 2
  },
  "deploy/signal-bridge/wrapper.py": {
   "comment_blocks": 3,
-  "file_lines": 821,
-  "internal_docstrings": 10
+  "internal_docstrings": 8
  },
  "deploy/stt/server.py": {
   "comment_blocks": 2,
@@ -90,7 +89,7 @@
  },
  "nora/__main__.py": {
   "functions": {
-   "App.run": 145
+   "App.run": 144
   }
  },
  "nora/agent/guards.py": {
@@ -120,7 +119,7 @@
   }
  },
  "nora/app/bridge_queue.py": {
-  "file_lines": 1055,
+  "file_lines": 999,
   "functions": {
    "WorkRunner._run_ingest": 155
   }
@@ -145,14 +144,14 @@
   }
  },
  "nora/app/fire.py": {
-  "file_lines": 915,
+  "file_lines": 914,
   "functions": {
    "FirePath._invoke": 143,
    "FirePath._turn": 223
   }
  },
  "nora/app/social_poller.py": {
-  "file_lines": 1009
+  "file_lines": 969
  },
  "nora/config.py": {
   "file_lines": 2216
@@ -196,7 +195,7 @@
  },
  "nora/engagement/pipeline.py": {
   "functions": {
-   "EngagementPipeline._run_turn": 359
+   "EngagementPipeline._run_turn": 351
   }
  },
  "nora/infra/image_gen/xai_adapter.py": {
@@ -248,7 +247,7 @@
   "file_lines": 1507
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1764,
+  "file_lines": 1760,
   "functions": {
    "DiscordBridge._observation_events": 200
   }
@@ -663,10 +662,10 @@
   "internal_docstrings": 4
  },
  "tests/integration/test_bridge_observability.py": {
-  "comment_blocks": 3,
-  "file_lines": 1248,
+  "comment_blocks": 2,
+  "file_lines": 1170,
   "functions": {
-   "TestLinkedLifecycle.test_enqueue_reclaim_ack_exports_linked_roots": 189
+   "TestLinkedLifecycle.test_enqueue_reclaim_ack_exports_one_trace": 147
   },
   "internal_docstrings": 1
  },
@@ -674,8 +673,7 @@
   "internal_docstrings": 3
  },
  "tests/integration/test_bridge_queue_telemetry.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
+  "comment_blocks": 1
  },
  "tests/integration/test_composition_bridge.py": {
   "internal_docstrings": 1
@@ -749,7 +747,7 @@
   "comment_blocks": 2
  },
  "tests/integration/test_signal_bridge_routes.py": {
-  "file_lines": 1485,
+  "file_lines": 1467,
   "internal_docstrings": 2
  },
  "tests/integration/test_snapshot_holds_what_was_held.py": {
@@ -796,7 +794,7 @@
   }
  },
  "tests/test_acceptance_rules.py": {
-  "comment_blocks": 23
+  "comment_blocks": 22
  },
  "tests/test_affected_tests.py": {
   "comment_blocks": 3,
@@ -965,7 +963,7 @@
   }
  },
  "tests/test_span_skeleton.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 2,
   "internal_docstrings": 1
  },
  "tests/test_tavily.py": {
@@ -981,9 +979,6 @@
  "tests/test_tool_surface_policy.py": {
   "comment_blocks": 2,
   "internal_docstrings": 1
- },
- "tests/test_tracing.py": {
-  "comment_blocks": 2
  },
  "tests/test_turn_budget.py": {
   "comment_blocks": 1,
@@ -1125,8 +1120,8 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_ingest_pipeline.py": {
-  "comment_blocks": 3,
-  "file_lines": 1029,
+  "comment_blocks": 2,
+  "file_lines": 961,
   "internal_docstrings": 7
  },
  "tests/unit/test_ingest_stages.py": {
@@ -1177,7 +1172,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_media_comprehension.py": {
-  "comment_blocks": 2
+  "comment_blocks": 1
  },
  "tests/unit/test_media_custody.py": {
   "comment_blocks": 1,

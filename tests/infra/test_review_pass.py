@@ -87,7 +87,7 @@ def _review(scenario, model, *, turns=4):
     surface = wire.WakeToolSurface(
         admission, wire.graph_read_tools(scenario.engine, access, lineage, None, None),
         room_for, metrics, content_checks=False, offered=wire.REVIEW_TOOLS,
-        allowed_operations=("create_claim",), allowed_parts=wire.REVIEW_PARTS,
+        allowed_operations=("create_claim",), allowed_parts=wire.REVIEW_PARTS, language="",
     )
     runtime = dreamer_runtime_for(
         models=model, metrics=metrics,
@@ -97,7 +97,8 @@ def _review(scenario, model, *, turns=4):
     rooms = WakeRoomFloor(
         scenario.policy, access, room_for, SqlTranscriptHistory(scenario.engine),
         SqlRecordStore(scenario.engine), PresenceReader(policy=scenario.policy, adapters={}),
-        None, lambda _text: None, display_name="Nora", record_chars=4000, prompt_window=20,
+        None, lambda _text: None, display_name="Nora", language="en", record_chars=4000,
+        prompt_window=20,
     )
     review = ReviewPass(
         targets=wire.SqlReviewTargets(scenario.engine), rooms=rooms,

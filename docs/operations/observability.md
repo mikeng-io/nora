@@ -116,7 +116,7 @@ No additional Loki, Grafana or Quickwit stack is part of this decision. No promp
 management/evaluation platform or replacement for the eval runner is introduced.
 
 Related bundles keep their own responsibilities: [platform bridge operations](../design/platform/README.md)
-carry queue lifetimes/links and the transitional route; [evaluation SDK compatibility](../engineering/evaluation-measurement.md)
+carry a message's trace; [evaluation SDK compatibility](../engineering/evaluation-measurement.md)
 requires populated Sessions after any span-format change. Neither duplicates the
 backend/cutover contract here.
 
@@ -130,9 +130,12 @@ module does not import a higher layer for a tracer. An Agent call gets no second
 model wrapper and no overlapping OpenAI auto-instrumentor.
 
 `nora.obs.bootstrap.start_tracing` is that one start: provider, exporter, propagator
-and the stock instrumentors. Nora, presence, analytics and the public door call it
-from their composition root; the Discord and Signal bridges still use `setup_agent_tracing`,
-which traces no library.
+and the stock instrumentors. Every Python process with work to trace calls it from its
+composition root; a bridge without a config file reads the same settings from
+`NORA_TRACING_*` through `start_tracing_from_environment`. The projection publisher has no
+trace: it looks every three seconds, and says what changed or failed in counters and lines.
+The services with an image of their own (speech, wake word, faces) have none either: how
+long each took and how it ended is on the caller's span.
 Main Nora's startup cannot initialize presence, analytics or a bridge process.
 Cover application HTTP routes and measured DB/client gaps with standard OTel
 instrumentation where appropriate; retain domain spans for outcomes a successful
@@ -349,11 +352,10 @@ plumbing cannot be read for the turns that matter.
 | **logs** | stdout, JSON lines (`docker logs nora`) | what a specific line of code saw | *forensic*, after the fact |
 | **errors** | Sentry, for [pages of the web app](#a-broken-page-of-the-web-app) too | which stack trace, how often, and is it new | *grouped*, per exception |
 
-**The rule that keeps them apart:** a trace is worth keeping when the work under
-it *can contain a model call*. Everything else Nora does — sequencing ingest
-stages, writing a row, resolving an identity, counting a refusal — is plumbing,
-and plumbing's questions are the metrics'.
-That is R-76; `docs/engineering/conventions-rationale.md` has the argument and the numbers.
+**The rule that keeps them apart:** a question about one message, one pass or one
+round of a poll is the trace's, and each of those has one (R-76). A question of how
+many or how often is a counter's: what a loop did not find, and what arrived again after a
+restart, is counted and has no span.
 
 Metric names are append-only for live subsystems. Retired pre-Cognitive-Graph
 counters (`nora_dream_*`, `nora_standing_*`, `nora_message_reading_*`,
@@ -382,7 +384,7 @@ Two stages, and only the first is in this repo.
 
 **① The SDK sampler (`nora/obs/tracing.py`)** records and exports every root;
 children inherit under `ParentBased`, so a child never re-decides. A root
-declares `nora.trace_kind` (`generation`, `plumbing` or `queue`) as a retention
+declares `nora.trace_kind` (`generation`, `queue` or `poll`) as a retention
 hint; an undeclared or unknown kind is still exported, with a warning for an
 unknown one. A call out (a `CLIENT` span) that has no parent is the one exception:
 it is a poll and is not recorded. A call you expected and cannot find ran outside
@@ -402,10 +404,11 @@ so no area writes a span by hand around one query or one call:
 | requests coming in | `aiohttp-server`, through `instrument_aiohttp_app` |
 | Postgres | `asyncpg`, at the driver: the SQLAlchemy one refuses SQLAlchemy 2.1 |
 | Redis | `redis` |
-| calls going out over aiohttp | `aiohttp-client` |
+| calls going out | `aiohttp-client`, `httpx` (also as `httpx2`, which the OpenAI client uses), `urllib`, `urllib3` (under `boto3`) |
 
-Calls made with `httpx`, `urllib` or `boto3`, and the synchronous `psycopg` engine
-of the migrations, have no span of their own.
+A call going out is named by its method and route, such as `POST /v1/embeddings`, and says
+its host in `server.address`, so slow calls can be told apart by where they went. The
+synchronous `psycopg` engine of the migrations has no span.
 
 What these spans may hold is in `nora/obs/span_content.py`: a path segment that is
 not a known route word leaves as `*`, literals in a statement as `?`, and an error as
@@ -425,9 +428,8 @@ verbatim — without the path it POSTs to the collector root and 404s.
 
 ### Session, loop and pass identity (`TraceIdentityProcessor`)
 
-`nora.obs.tracing.TraceIdentityProcessor` is registered on the provider in both
-`start_tracing` and `setup_agent_tracing`, so it sees Strands spans and
-Nora's own spans alike:
+`nora.obs.tracing.TraceIdentityProcessor` is registered on the provider by
+`start_tracing`, so it sees Strands spans and Nora's own spans alike:
 
 * **Session.** A span started with `nora.conversation_id`,
   `nora.cognition.session_id`, `nora.pass_id`, `nora.summons_id` or
@@ -561,8 +563,7 @@ The STT line is the one that needs saying out loud, because its absence looks
 like an oversight. Its outcome ships on `nora_speech_transcriptions_total` with
 R-27's three states — the Prometheus question it actually is — and the words it
 produces *do* reach a trace, through the summary pass over the transcript, which
-runs under `comprehend`. Putting local ASR in an LLM-observability tool is a
-small version of the 97%-plumbing mistake.
+runs under `comprehend`. How long it took is on the caller's own span of the call.
 
 **A raw model call owes more than a span.** Two paths bypass the agent SDK
 deliberately (the lesson check and the vision describer — down from four
@@ -628,8 +629,8 @@ In the order it is worth checking, because each step is cheaper than the next:
 
 1. **Is the work running at all?** The Prometheus counter for that path. A
    missing span and an idle path look identical in a collector.
-2. **Did the backend's retention drop it?** The SDK exports every root; a
-   `plumbing` root is kept or dropped by the collector's policy (②).
+2. **Did the backend's retention drop it?** The SDK exports every root; what is
+   kept is the collector's policy (②).
 3. **Is it a root when you think it is a child, or the reverse?** Trace ids
    answer this and nothing else does — a rootless span *is* a trace, so "one
    trace with gaps" and "N traces" are the same picture until you compare ids.
@@ -666,13 +667,36 @@ Logs go to stdout; there is no `data/nora.log`.
 
 | field | on | what it is |
 |---|---|---|
-| `ts` | every line | RFC 3339, UTC, `…Z`. Never naive — a store windows and sorts on it |
+| `timestamp` | every line | RFC 3339, UTC, milliseconds, `…Z`. Never naive — a store windows and sorts on it. It was `ts` until December 2026 |
+| `service.name` | every line | the process, by the name its spans carry |
 | `level` | every line | `INFO`/`WARNING`/… — what a HUMAN greps, and what `docs/operations/runbook.md`'s saved queries were written against |
 | `severity_number` | every mapped level | OTel SeverityNumber — what a MACHINE compares |
 | `logger` | every line | dotted module name |
 | `message` | every line | the event |
 | `tag_id` | inside a turn | bound by the engagement pipeline and the fire path |
 | `exception`, `exception.type`, `exception.message`, `exception.stacktrace` | on an exception | the blob, plus OTel's three parts |
+
+Which names a line has, and what it may hold, is in
+[what a log line is](../design/obs/README.md#what-a-log-line-is). These names are read outside
+this repository, so changing one breaks its reader:
+
+| name | read by |
+|---|---|
+| `level` | the collector's severity parser, and the runbook's saved queries |
+| `message` | the runbook's saved queries |
+| `trace_id`, `span_id` | the collector, to join a line to its trace |
+| `alert` | the `SessionProbeAlert` rule, on the session probe's lines |
+
+What writes it, by language: `nora/obs/logging.py`; `log_line.py`, the same file in
+`deploy/stt`, `deploy/voice-wake` and `deploy/face-recogniser`, whose images share no
+package; `internal/observability` in `deploy/instagram-bridge`; `obs.js` in
+`deploy/whatsapp-bridge`; `service.mjs` in `deploy/voice-sidecar`.
+
+Products that are not ours are set in `docker-compose.yml` and `deploy/portal/Caddyfile`:
+Kratos, Keto, Hydra and the embedder write JSON from warnings on, Caddy JSON with the same
+time and names. Redis and Postgres have no JSON on standard output and keep their text.
+signal-cli keeps its text too, with `--scrub-log` and `--no-receive-stdout`: without the
+second it prints each message it receives.
 
 ### Severity is a number, not just a word
 

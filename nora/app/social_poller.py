@@ -7,23 +7,26 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import random
 import time
 import uuid
-from collections import Counter, deque
+from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from nora.app.social_custody import SocialCustody
+from nora.app.social_reading_health import SocialReadingHealth
+from nora.app.social_rhythm import expected_posts
+from nora.app.source_health import written_in_time
 from nora.config import SocialPollConfig
 from nora.domain.ports import (
     BlobStore,
     MediaObjectStore,
     MediaSource,
     SocialSource,
+    SourceHealthEvent,
     SourceHealthLog,
 )
 from nora.domain.social_stream import (
@@ -42,38 +45,25 @@ from nora.domain.social_stream import (
     cursor_is_bad,
     decide,
     frame_item,
+    relist_max_pages,
 )
+from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.social_stream import Backfill, Relist, SqlSocialStreamStore
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import failed, poll_span
 
 log = logging.getLogger("nora.app.social_poller")
 
 _HOUR = timedelta(hours=1)
-#: Two login halts inside this window lock the poller until an operator
-#: clears it.
+#: Two login halts inside this window lock the poller until an operator clears it.
 _HALT_WINDOW = timedelta(hours=24)
 _HALTS_TO_LOCK = 2
 #: A failed probe whose answer will not change on its own (no such account,
 #: no mechanism, an id that is not an id) waits for the ceiling, not the floor.
 _LASTING = frozenset({FailureKind.NOT_FOUND, FailureKind.UNSUPPORTED})
-#: The bridge's 400 for a request it will not send. The adapter shape-checks
-#: the igid and the username before they leave, so on a back-fill page it is
-#: the cursor.
+#: The bridge's 400 for a request it will not send. The adapter shape-checks the igid and
+#: the username before they leave, so on a back-fill page it is the cursor.
 _REFUSED_REQUEST = "invalid_id"
-
-#: A list page's items, as the web client asks for them (the bridge's
-#: `timelinePageSize`).
-LIST_PAGE_ITEMS = 12
-#: The re-walk's pages per member beyond what the back-fill can have recorded
-#: (`relist_max_pages`): one page of news recorded on top of it.
-RELIST_EXTRA_PAGES = 1
-
-
-def relist_max_pages(backfill_max_items: int) -> int:
-    """The re-walk's last page per member: the pages the back-fill's items
-    fill, and `RELIST_EXTRA_PAGES` more. No walk is longer, whatever an old
-    pinned post makes their oldest recorded item."""
-    return math.ceil(backfill_max_items / LIST_PAGE_ITEMS) + RELIST_EXTRA_PAGES
 
 #: The members to poll on the source's network, or None when they could not be
 #: read (`nora.infra.social.subjects.instagram_roster` for Instagram).
@@ -124,11 +114,9 @@ class SocialPoller:
         self._clock = clock
         self._sleep = sleep
         self._rand = rand
-        # None until the first tick has asked the source: a start is observed
-        # once, as `up` or `halted`.
+        # None until the first tick has asked: a start is observed once, as `up` or `halted`.
         self._halted: bool | None = None
-        # Login halts since the last operator clear; two inside
-        # `_HALT_WINDOW` lock the login until a `cleared` transition.
+        # Login halts since the last `cleared`; two inside `_HALT_WINDOW` lock the login.
         self._halts: list[datetime] = []
         self._locked_at_ms: int | None = None
         self._back_off: timedelta | None = None
@@ -149,6 +137,9 @@ class SocialPoller:
         self._listed: set[str] = set()
         # Latest answered access flags; an absent probe remains unknown.
         self._probes: dict[str, Probe] = {}
+        self._reading = SocialReadingHealth(
+            source=source, call=self._call, afford=self._afford, clean=self._clean_probe,
+            say=lambda state: self._transition(STATUS_SCOPE, state, event="poll"))
 
     async def run(self) -> None:
         log.info(
@@ -158,7 +149,8 @@ class SocialPoller:
         while True:
             await self._sleep(self._settings.tick_seconds)
             try:
-                await self.tick()
+                with poll_span("social.poll"):
+                    await self.tick()
             except Exception:
                 log.exception("social poller tick failed")
                 self._metrics.inc("nora_errors_total", stage="social_poller")
@@ -173,6 +165,7 @@ class SocialPoller:
         if not self._seeded:
             await self._restore(now)
             self._seeded = True
+        await self._reading.stand(now, out=bool(self._halted or self._locked_at_ms is not None))
         if not await self._login_ready(now):
             return
         roster = await self._roster()
@@ -194,11 +187,15 @@ class SocialPoller:
                 stop = await self._poll(member)
             except Exception:
                 log.exception("social poll of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
                 return
+        # After the members who are due, so that a pause her own account earns never costs them.
+        if stop := await self._stops(await self._reading.ask(now)):
+            self._skip(stop)
+            return
         if await self._adaptive(roster, now) is not None:
             return
         if await self._backfill(roster) is not None:
@@ -230,26 +227,10 @@ class SocialPoller:
                 if now - first < timedelta(days=7):
                     continue
                 start = max(first, now - timedelta(days=28))
-                hours = Counter(
-                    (at.weekday(), at.hour)
-                    for item in history.items if item.person_id == member.person
-                    and start.timestamp() * 1000 <= item.ts <= now.timestamp() * 1000
-                    for at in [datetime.fromtimestamp(
-                        item.ts / 1000, tz=self._timezone,
-                    )]
+                expected = expected_posts(
+                    [item.ts for item in history.items if item.person_id == member.person],
+                    observed_from=start, last=last, now=now, tz=self._timezone,
                 )
-                # Integrate the hour-of-week bins over the actual interval;
-                # a fractional hour contributes only its observed fraction.
-                expected = 0.0
-                at = last
-                weeks = max(1.0, (now - start).total_seconds() / (7 * 86400))
-                while at < now:
-                    end = min(now, at.replace(minute=0, second=0, microsecond=0)
-                              + timedelta(hours=1))
-                    local = at.astimezone(self._timezone)
-                    expected += hours[(local.weekday(), local.hour)] / weeks \
-                        * (end - at).total_seconds() / 3600
-                    at = end
                 units = await self._units_of(member.person) if self._units_of else ()
                 rooms = tuple(room for unit in units for room in self._rooms.get(unit, ()))
                 if await self._store.social_activity(
@@ -260,7 +241,7 @@ class SocialPoller:
                 ranked.append((max(expected, 0.01) * elapsed, member))
         except Exception:
             log.exception("social polling rhythm unavailable; keeping the ceiling cadence")
-            self._metrics.inc("nora_errors_total", stage="social_poller")
+            self._went_wrong("rhythm_unavailable")
             return None
         for _, member in sorted(ranked, key=lambda row: (-row[0], row[1].person)):
             if not self._afford(adaptive_cost + reserve):
@@ -269,7 +250,7 @@ class SocialPoller:
                 stop = await self._poll(member)
             except Exception:
                 log.exception("adaptive social poll of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -280,12 +261,10 @@ class SocialPoller:
 
     async def _restore(self, now: datetime) -> None:
         """Restore probe times, hourly spend and login restrictions across restarts."""
-        # Read all three before publishing state so a failed read leaves the entire snapshot
-        # retryable.
+        # Read all three before publishing any, so that a failed read leaves all to try again.
         probes = await self._store.last_probes(network=self._network)
         calls = await self._store.calls_since(network=self._network, since=now - _HOUR)
-        # ponytail: replays every transition the login ever had; they are a
-        # handful a day, so a bound is not worth a second query.
+        # ponytail: replays every transition there was; a handful a day needs no bound.
         rows = await self._health.transitions(source=self._health_source, since_ms=0)
         if rows is None:
             raise RuntimeError("social poller: login transitions unreadable")
@@ -302,9 +281,12 @@ class SocialPoller:
             self._spent.append((at, self._source.probe_cost if stage == "probe" else 1))
         halted = False
         for row in rows:
-            if row.scope:
-                continue
             at = datetime.fromtimestamp(row.at_ms / 1000, UTC)
+            if row.scope:
+                self._stale.pop(row.scope, None)
+                if row.outcome == "stale_query":
+                    self._stale[row.scope] = at
+                continue
             if row.outcome == "cleared":
                 halted, self._halts, self._locked_at_ms = False, [], None
                 self._back_off = self._back_off_until = None
@@ -623,7 +605,7 @@ class SocialPoller:
                 stop = await self._backfill_page(member, standing[member.person])
             except Exception:
                 log.exception("social back-fill of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -759,7 +741,7 @@ class SocialPoller:
                 stop = await self._relist_page(member, walks[member.person])
             except Exception:
                 log.exception("social re-walk of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -822,7 +804,7 @@ class SocialPoller:
                 stop = await self._recount_page(member)
             except Exception:
                 log.exception("social recount of one member failed; the tick continues")
-                self._metrics.inc("nora_errors_total", stage="social_poller")
+                self._went_wrong("member_poll_failed")
                 continue
             if stop is not None:
                 self._skip(stop)
@@ -855,16 +837,10 @@ class SocialPoller:
         latest_reel_media: int | None = None,
     ) -> SkipReason | None:
         """Persist halt or backoff before the failure row. None continues the tick."""
-        if failure.kind is FailureKind.HALT:
-            await self._halt(failure.detail)
+        if (stop := await self._stops(failure)) is not None:
             await self._record_failure(
-                member, stage, "halted", ms, latest_reel_media=latest_reel_media,
-            )
-            return "halted"
-        if failure.kind is FailureKind.BACK_OFF:
-            stop = await self._start_back_off(failure.detail)
-            await self._record_failure(
-                member, stage, "backed_off", ms, latest_reel_media=latest_reel_media,
+                member, stage, "halted" if stop == "halted" else "backed_off", ms,
+                latest_reel_media=latest_reel_media,
             )
             return stop
         if stage == "probe":
@@ -877,7 +853,19 @@ class SocialPoller:
                 await self._transition(kind, "stale_query", failure.detail)
             self._stale[kind] = self._clock()
             return None
+        failed("read_failed")
         await self._record(member, stage, "error", ms, latest_reel_media=latest_reel_media)
+        return None
+
+    async def _stops(self, failure: Failed | None) -> SkipReason | None:
+        """Act on a failure of the login itself; None where it is the read's own."""
+        if failure is None:
+            return None
+        if failure.kind is FailureKind.HALT:
+            await self._halt(failure.detail)
+            return "halted"
+        if failure.kind is FailureKind.BACK_OFF:
+            return await self._start_back_off(failure.detail)
         return None
 
     async def _halt(self, detail: str) -> None:
@@ -956,16 +944,23 @@ class SocialPoller:
             log.exception("social poller: a %s row was not written", outcome)
             self._metrics.inc("nora_errors_total", stage="social_poller")
 
-    async def _transition(self, scope: str, outcome: str, detail: str = "") -> None:
-        written = await self._health.record(
-            source=self._health_source, scope=scope, event="transition", outcome=outcome,
+    async def _transition(
+        self, scope: str, outcome: str, detail: str = "", event: SourceHealthEvent = "transition",
+    ) -> None:
+        if not await written_in_time(self._health.record(
+            source=self._health_source, scope=scope, event=event, outcome=outcome,
             at_ms=int(self._clock().timestamp() * 1000), detail=detail,
-        )
-        if not written:
+        ), self._health_source):
             self._metrics.inc("nora_errors_total", stage="source_health")
+
+    def _went_wrong(self, reason: str) -> None:
+        self._metrics.inc("nora_errors_total", stage="social_poller")
+        failed(reason)
 
     def _skip(self, reason: SkipReason) -> None:
         self._metrics.inc("nora_social_poll_skipped_total", network=self._network, reason=reason)
+        if reason in ("roster_unavailable", "bridge_unavailable"):
+            failed(reason)
 
     def _backfill_item(self, origin: str, outcome: BackfillItemOutcome) -> None:
         if origin == "backfill":

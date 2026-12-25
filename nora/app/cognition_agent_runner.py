@@ -19,7 +19,7 @@ from nora.agent.surface import ToolSurface
 from nora.app.agent_runner import DEFAULT_MAX_TRACE_CHARS
 from nora.domain.stimuli import LIMIT_STOP_REASONS
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, span
+from nora.obs.tracing import TRACE_KIND, annotate, failed, span
 
 log = logging.getLogger("nora.app.cognition_agent_runner")
 
@@ -149,6 +149,8 @@ class DreamerAgentRunner:
                 "nora.outcome": "failed" if result.stop_reason in LIMIT_STOP_REASONS else "ok",
                 "nora.cognition.stop_reason": result.stop_reason,
             })
+            if result.stop_reason in LIMIT_STOP_REASONS:
+                failed(result.stop_reason)
             self._record_tokens(result.total_tokens)
         return CognitionRunResult(
             stop_reason=result.stop_reason, total_tokens=result.total_tokens,

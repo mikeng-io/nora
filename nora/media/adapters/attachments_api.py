@@ -142,6 +142,7 @@ def attachments_route(reads: AttachmentReads) -> CollectionRoute[AttachmentItem]
         contract=ContractName.FILES,
         collection="attachments",
         stable_name="attachments",
+        summary="List the files people sent in a unit, pictures and videos aside.",
         item_type=AttachmentItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list,

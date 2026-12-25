@@ -415,7 +415,7 @@ async def test_a_full_round_leaves_no_code_or_name_in_logs_spans_metrics_or_rows
 
 
 async def test_an_account_check_that_cannot_be_made_claims_nothing_and_the_request_waits(
-    world, caplog,
+    world, caplog, exported_spans,
 ):
     door, adapter = world.process(), FakeAdapter()
     sender = world.process({"signal": adapter})
@@ -430,6 +430,9 @@ async def test_an_account_check_that_cannot_be_made_claims_nothing_and_the_reque
     assert len(adapter.sent) == 1
     assert world.metrics.get("nora_otp_sends_total", platform="signal",
                              outcome="unavailable") == 1
+    rounds = [s for s in exported_spans.get_finished_spans() if s.name == "otp.send"]
+    assert [(s.status.is_ok, s.attributes.get("error.type")) for s in rounds] == [
+        (False, "unavailable")] * 3 + [(True, None)]
     assert _levels(caplog) == ["ERROR", "INFO"]
 
 

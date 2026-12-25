@@ -3,8 +3,8 @@ import { sampled } from "../api/demo";
 import { t } from "../i18n";
 import type { End } from "./Passkey";
 
-/** The six digits that their authenticator app shows now. A Chinese keyboard may write them wide. */
-export function AppCode({ go, check, done }: { go: string; check: (code: string) => Promise<End | "left">; done: () => void | Promise<void> }) {
+/** The six digits that their authenticator app shows now; or with `host`, the code that whoever runs Nora told them. A Chinese keyboard may write either wide. */
+export function AppCode({ go, check, done, host = false }: { go: string; host?: boolean; check: (code: string) => Promise<End | "left">; done: () => void | Promise<void> }) {
   const [code, setCode] = useState("");
   const [end, setEnd] = useState<End | "left">("in");
   const [busy, setBusy] = useState(false);
@@ -21,11 +21,12 @@ export function AppCode({ go, check, done }: { go: string; check: (code: string)
   return (
     <form onSubmit={(e) => (e.preventDefault(), void send())}>
       <div className="field">
-        <label htmlFor={id}>{t("appcode.label")}</label>
-        <input ref={field} id={id} className="input mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.normalize("NFKC").replace(/\D/g, "").slice(0, 6))} required pattern="\d{6}" title={t("appcode.six")} />
+        <label htmlFor={id}>{t(host ? "hostcode.label" : "appcode.label")}</label>
+        {host ? <input ref={field} id={id} className="input mono" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={16} value={code} onChange={(e) => setCode(e.target.value.normalize("NFKC").toUpperCase())} required />
+          : <input ref={field} id={id} className="input mono" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.normalize("NFKC").replace(/\D/g, "").slice(0, 6))} required pattern="\d{6}" title={t("appcode.six")} />}
       </div>
-      {sampled && <p className="small soft">{t("sample.codeHint")}</p>}
-      {(end === "refused" || end === "away") && <p className="note bad" role="alert">{t(end === "refused" ? "appcode.wrong" : "act.unreached")}</p>}
+      {sampled && !host && <p className="small soft">{t("sample.codeHint")}</p>}
+      {(end === "refused" || end === "away") && <p className="note bad" role="alert">{t(end === "refused" ? (host ? "hostcode.wrong" : "appcode.wrong") : "act.unreached")}</p>}
       <button className="b pri" disabled={busy}>{go}</button>
     </form>
   );

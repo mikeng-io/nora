@@ -48,7 +48,7 @@ what a person does in it is that person's own recorded act. Its look is
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **Music** | what the group is listening to: one device plays it aloud, everyone adds to it ([music](music.md)) |
 | **each [app](../api/callers.md#apps) that the installation names** | no page here: its name in the menu leads straight to it, in a new tab |
-| **You** | your page in two views. The first is a profile of what Nora believes about you: facts by their [attribute](../cognition/claims.md#the-parts-of-a-claim), likes and habits, what is going on with its time and each matter's [parts](../cognition/claims.md#one-matter-one-situation) inside it, and guesses apart from them all. Each opens to its summary, her own note, how sure she is, the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay), and what you can do about it. The second is yours to control: where she knows you, which is your accounts, and how one more of yours is [linked](../identity/linking.md#in-the-portal) or one is unlinked; how you get in, which is your signed-in devices, your passkeys, your authenticator app and the outside clients you allowed; and what she may do, which is social reading and [recognition](../media/recognition.md). Above both is your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
+| **You** | your page in two views. The first is a profile of what Nora believes about you: facts by their [attribute](../cognition/claims.md#the-label), likes and habits, what is going on with its time and each matter's [parts](../cognition/claims.md#one-matter-one-situation) inside it, and guesses apart from them all. Each opens to its summary, her own note, how sure she is, the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay), and what you can do about it. The second is yours to control: where she knows you, which is your accounts, and how one more of yours is [linked](../identity/linking.md#in-the-portal) or one is unlinked; how you get in, which is your signed-in devices, your passkeys, your authenticator app and the outside clients you allowed; and what she may do, which is social reading and [recognition](../media/recognition.md). Above both is your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
 | **Manage** | for those allowed a management action, what was given to whom in the unit they look after, and its rooms ([manage](manage.md)) |
 | **Status** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([status](status.md)) |
 
@@ -158,7 +158,8 @@ The portal is one page that changes, never a series of pages that load.
 - **A person's own act shows at once** as being sent, and as recorded when it is. A
   refusal returns it to what it was, with the reason.
 - **What they may no longer see goes at once.** Continuity never keeps it on screen.
-- **The app opens from the device**, without waiting for the network. A newer version is taken on by itself in
+- **The app opens from the device**, without waiting for the network. To whoever was last here the shape of the
+  page stands at once, before the app itself has started, and says nothing of anybody. A newer version is taken on by itself in
   the same visit, with the next change of page or on coming back to one: address and place stay, and it waits
   while somebody writes, hears music, has a window open or would lose what only that page has.
 - **The page somebody opened comes first.** What stands beside it is asked for once that page
@@ -295,5 +296,5 @@ requests belong together; she alone decides which trace that is, so no page can 
 | [manage](manage.md) | what was given to whom in a unit, how statements are drawn, changed and asked first, what it never shows |
 | [status](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
 | [music](music.md) | the group's music: the device that plays, the remotes, whose song comes next, how it is drawn |
-| [sign-in](sign-in.md) | ways in, the session, fresh proof, what happens when sign-in is down |
+| [sign-in](sign-in.md), [strong proofs at the host](host-proofs.md) | ways in, the session, fresh proof, what happens when sign-in is down, and what only the host can do |
 | [world](world.md), [venue](venue.md) | the shared 3D place and its first building |

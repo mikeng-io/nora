@@ -1,4 +1,4 @@
-"""The served contract document speaks the one vocabulary of `docs/design/api/conventions.md`, and
+"""The one description of Nora's API speaks the vocabulary of `docs/design/api/conventions.md`, and
 each of its rules fails on a document that breaks it."""
 
 from __future__ import annotations
@@ -9,13 +9,13 @@ from typing import Any
 
 import pytest
 
-from tests.web.api_names import DESIGN, EXCEPTIONS, faults, served_document
+from tests.web.api_names import DESIGN, EXCEPTIONS, faults, whole_document
 
 Document = dict[str, Any]
 
 
 def test_the_contract_document_speaks_one_vocabulary() -> None:
-    assert faults(served_document()) == []
+    assert faults(whole_document()) == []
 
 
 def _fields(document: Document, name: str) -> dict[str, Any]:
@@ -194,7 +194,7 @@ BROKEN: dict[str, tuple[Callable[[Document], None], str]] = {
 def test_a_document_that_breaks_a_rule_is_told_what_to_do(
     break_it: Callable[[Document], None], said: str,
 ) -> None:
-    document = served_document()
+    document = whole_document()
     break_it(document)
 
     assert any(said in fault for fault in faults(document))
@@ -203,13 +203,13 @@ def test_a_document_that_breaks_a_rule_is_told_what_to_do(
 def test_a_name_the_design_adds_is_built_or_listed() -> None:
     contracts = (DESIGN / "contracts.md").read_text().replace("`threads`", "`threads`, `moods`")
 
-    assert faults(served_document(), contracts=contracts) == [
+    assert faults(whole_document(), contracts=contracts) == [
         "collection graph/moods: contracts.md names it and the document does not: correct the "
         "name, or list it in NOT_BUILT until its route is there"]
 
 
 def test_a_name_that_is_built_leaves_the_list_of_those_that_are_not() -> None:
-    document = served_document()
+    document = whole_document()
     document["paths"]["/v1/presence/activity"] = document["paths"]["/v1/presence/positions"]
 
     assert faults(document) == [
@@ -220,7 +220,7 @@ def test_a_name_that_is_built_leaves_the_list_of_those_that_are_not() -> None:
 def test_an_exception_that_nothing_needs_is_removed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(EXCEPTIONS, "filter graph/claims mood", "a habit")
 
-    assert faults(served_document()) == [
+    assert faults(whole_document()) == [
         "filter graph/claims mood: nothing needs this exception any more: remove it"]
 
 
@@ -253,7 +253,7 @@ def _bytes_sent(document: Document) -> None:
                schema={"type": "string", "format": "date"}),
 ], ids=["a place's id and name", "WebAuthn's own names", "a body that is not JSON", "a day"])
 def test_what_the_vocabulary_allows_is_no_fault(add: Callable[[Document], None]) -> None:
-    document = served_document()
+    document = whole_document()
     add(document)
 
     assert faults(document) == []
@@ -268,7 +268,7 @@ def test_what_the_vocabulary_allows_is_no_fault(add: Callable[[Document], None])
 def test_an_exception_that_is_written_down_holds(
     break_it: Callable[[Document], None], key: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    document = served_document()
+    document = whole_document()
     break_it(document)
     assert len(faults(document)) == 1
 

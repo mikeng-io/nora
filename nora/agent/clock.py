@@ -39,5 +39,5 @@ def zone_key(now: datetime) -> str | None:
 
 
 def state_time(now: datetime) -> str:
-    key = zone_key(now)
-    return now.isoformat(timespec="minutes") + (f" ({key})" if key else "")
+    key = zone_key(now)  # the weekday, or "on Monday" has to be worked out from the date
+    return f"{now:%a} {now.isoformat(timespec='minutes')}" + (f" ({key})" if key else "")

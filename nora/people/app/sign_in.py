@@ -9,20 +9,18 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection
 
 from nora.domain.authentication import (
-    AccountAuthentication,
     AuthenticationMethod,
     OpenedSession,
 )
 from nora.domain.managed import (
     Outcome,
-    OutcomeStatus,
-    Verdict,
     complete,
     denied,
     unavailable,
 )
 from nora.domain.otp import OtpUnavailableError
 from nora.domain.otp_account import CODE_ISSUER, VerifiedAccountCode
+from nora.people.app.account_session import open_for_account
 from nora.people.app.authentication import SESSION_ISSUER as SESSION_ISSUER
 from nora.people.app.authentication import AccountSessions
 from nora.people.domain.sessions import SessionOpener, SignInCodes
@@ -33,6 +31,8 @@ _PLATFORM_METHODS: dict[str, AuthenticationMethod] = {
     "signal": "signal_code",
     "whatsapp": "whatsapp_code",
 }
+#: One look at what works serves everybody who asks meanwhile, so one that hangs is given up.
+_LOOK_SECONDS = 5.0
 
 
 class CodeSignIn:
@@ -74,15 +74,16 @@ class CodeSignIn:
     async def sendable(self) -> tuple[str, ...]:
         """The platforms a code can go out on now; none while that cannot be read."""
         async with self._well_asked:
-            now = asyncio.get_running_loop().time()
-            if self._well_known is None or now >= self._well_known[0]:
+            clock = asyncio.get_running_loop().time
+            if self._well_known is None or clock() >= self._well_known[0]:
                 found = await self._ask_what_works()
-                self._well_known = (now + self._well_for, found)
+                self._well_known = (clock() + self._well_for, found)
             return self._well_known[1]
 
     async def _ask_what_works(self) -> tuple[str, ...]:
         try:
-            well = await self._well()
+            async with asyncio.timeout(_LOOK_SECONDS):
+                well = await self._well()
         except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
             log.error("where a sign-in code can go is unread: %s", type(exc).__name__)
             return ()
@@ -146,14 +147,6 @@ class CodeSignIn:
             await asyncio.gather(*pending, return_exceptions=True)
         self._tasks.clear()
 
-    async def _end_quietly(self, token: str) -> None:
-        try:
-            outcome = await self._opener.end_session(token)
-            if outcome.status is not OutcomeStatus.COMPLETE:
-                log.error("ending unrecorded session failed: %s", outcome.status.value)
-        except Exception as exc:  # noqa: BLE001 — never leak token
-            log.error("ending unrecorded session raised: %s", type(exc).__name__)
-
     async def check(
         self, *, challenge_id: str, code: str,
     ) -> tuple[Outcome, VerifiedAccountCode | None]:
@@ -185,31 +178,7 @@ class CodeSignIn:
         if method is None:
             return denied("unsupported-platform"), None
 
-        open_outcome, opened = await self._opener.open_session(external_id=verified.person_id)
-        if open_outcome.status is OutcomeStatus.DENIED:
-            return denied("session-denied"), None
-        if open_outcome.status is not OutcomeStatus.COMPLETE or opened is None:
-            return unavailable("session-open-unavailable"), None
-        recorded = False
-        try:
-            if opened.session.external_id != verified.person_id:
-                return unavailable("session-owner-mismatch"), None
-            result = await self._account_sessions.check(AccountAuthentication(
-                issuer=SESSION_ISSUER,
-                session_id=opened.session.session_id,
-                account=verified.account,
-                method=method,
-                proof_issuer=CODE_ISSUER,
-                authenticated_at=opened.session.authenticated_at,
-                purpose="sign_in",
-                binding=verified.binding,
-            ))
-            if result.verdict is Verdict.DENIED:
-                return denied("account-check-denied"), None
-            if result.verdict is not Verdict.ALLOWED:
-                return unavailable("account-record-unavailable"), None
-            recorded = True
-            return complete(), opened
-        finally:
-            if not recorded:  # a cancelled request included
-                await self._end_quietly(opened.token)
+        return await open_for_account(
+            opener=self._opener, account_sessions=self._account_sessions,
+            account=verified.account, binding=verified.binding, method=method,
+            proof_issuer=CODE_ISSUER)

@@ -25,7 +25,7 @@ from nora.domain.ports import (
     MediaInterpreter,
     MediaObjectStore,
 )
-from nora.obs.tracing import TRACE_KIND, annotate, attached, span
+from nora.obs.tracing import TRACE_KIND, annotate, failed, span
 
 log = logging.getLogger("nora.ingest.comprehension")
 
@@ -228,17 +228,16 @@ class MediaComprehension:
         person: PersonRef | None, timestamp: int, context: str = "",
         owed: OwedReadings | None = None, look: bool = False,
     ) -> Perceived:
-        """Run one bounded read under its own trace root."""
+        """Run one bounded read, in the trace of the message or the turn that wants it."""
         try:
-            # Detach first because create_task copies the caller's trace context.
-            with attached(None), span(
+            with span(
                 "comprehend",
                 **{
                     TRACE_KIND: "generation",
                     "nora.loop": "ingest",
                     "nora.pass_kind": "comprehend",
+                    # Not the room: the span above says it, where it is nobody's number.
                     "nora.platform": platform,
-                    "nora.conversation_id": conversation_id,
                     "nora.media_label": subject.label,
                     "nora.media_handle": subject.blob.handle,
                 },
@@ -419,4 +418,6 @@ class MediaComprehension:
             "nora.outcome": status,
             "nora.media_comprehension.reason": reason,
         })
+        if status == "unavailable":
+            failed(reason)
         return Perceived(status, reason)

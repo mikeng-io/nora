@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import math
@@ -16,6 +17,8 @@ PLAN_ARTIFACT = "affected-selection"
 PLAN_FILE = "plan.json"
 REPORTS = "backend-reports"
 SHARD_JOB = "affected-shard"
+# A part of the suite gets this many times its share of machines, so it ends sooner than ALL.
+FINENESS = 2
 PLAN_JOB = "affected-plan"
 DEPENDENCY_RECORD = "dependency record"
 FIXTURE_RECORD = "fixture record"
@@ -66,7 +69,8 @@ def shard_count(files: int, selected: float | None, suite: float | None) -> int:
         return 0
     if selected is None or not suite:
         return min(ci_shards.SHARDS, files)
-    return max(1, min(ci_shards.SHARDS, files, math.ceil(ci_shards.SHARDS * selected / suite)))
+    share = math.ceil(FINENESS * ci_shards.SHARDS * selected / suite)
+    return max(1, min(ci_shards.SHARDS, files, share))
 
 
 def expand(selection: list[str] | str, repo: Path) -> list[str]:
@@ -106,6 +110,8 @@ def selection_before(
         fetch_records=functools.partial(_fetch_records, within=base),
         fetch_earlier=functools.partial(_fetch_earlier, within=base),
     ))
+    if selection != affected_tests.ALL and affected_tests.text_only(paths, repo):
+        selection = sorted({*selection, *affected_tests.TEXT_CHECKS})  # `contracts` runs these.
     return selection, None if any(map(affected_tests._stays_all, paths)) else cause
 
 
@@ -120,6 +126,9 @@ def _select(repo: Path, paths: list[str], sources: Sources) -> tuple[list[str] |
         sources.fetch_earlier(repo)
     try:
         selection = sources.select(paths, repo)
+        if selection != affected_tests.ALL and affected_tests.text_only(paths, repo):
+            with contextlib.suppress(FileNotFoundError):  # No record: the selector's scan answers.
+                selection = affected_tests.page_tests(list(selection), paths, repo)
     except Exception as exc:  # noqa: BLE001 -- a selector failure never narrows the run
         return affected_tests.ALL, f"selector failed: {type(exc).__name__}: {exc}"
     if selection == affected_tests.ALL:

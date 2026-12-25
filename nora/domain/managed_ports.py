@@ -582,7 +582,8 @@ class KnownPerson:
 
 @dataclass(frozen=True)
 class StatementChange:
-    """A source of a statement that began or ended. `by` is who made it, where recorded."""
+    """A source of a statement that began or ended. `by` is who made it and `operation_id` the
+    operation it was part of, each where recorded."""
 
     holder: Subject
     name: str
@@ -591,6 +592,7 @@ class StatementChange:
     at: datetime
     by: Identity | None = None
     by_name: str = ""
+    operation_id: str | None = None
 
 
 @runtime_checkable

@@ -40,14 +40,18 @@ package observability
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/rs/zerolog"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -104,7 +108,14 @@ func SetupTracing(ctx context.Context) (func(context.Context) error, error) {
 // (`GET /accounts/{igid}`) after the handler returns, via Go's
 // `Request.Pattern`, so a raw path never becomes a span name.
 func TraceHTTP(h http.Handler) http.Handler {
-	return otelhttp.NewHandler(h, ServiceName,
+	noQuery := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// otelhttp records the query, which holds a username or the words of a search.
+		if r.URL.RawQuery != "" {
+			trace.SpanFromContext(r.Context()).SetAttributes(attribute.String("url.query", ""))
+		}
+		h.ServeHTTP(w, r)
+	})
+	return otelhttp.NewHandler(noQuery, ServiceName,
 		otelhttp.WithFilter(func(r *http.Request) bool {
 			switch r.URL.Path {
 			case "/health", "/v1/health", "/v1/self", "/metrics", "/events":
@@ -160,15 +171,86 @@ func SetupLogging(verbose bool) {
 	if verbose {
 		level = slog.LevelDebug
 	}
-	slog.SetDefault(slog.New(TraceLogHandler{
-		slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}),
-	}))
+	slog.SetDefault(slog.New(logHandler(os.Stdout, level)))
+	zerolog.TimestampFieldName, zerolog.MessageFieldName = "timestamp", "message"
+	zerolog.TimeFieldFormat = timestampFormat
+	zerolog.TimestampFunc = func() time.Time { return time.Now().UTC() }
+	zerolog.LevelFieldMarshalFunc = func(l zerolog.Level) string { return levelName(l.String()) }
 }
 
-// TraceLogHandler adds `trace_id` and `span_id` from the record's context.
+// LibraryLog is instameow's own log output in the same record as ours.
+func LibraryLog(w io.Writer, verbose bool) zerolog.Logger {
+	level := zerolog.ErrorLevel
+	if verbose {
+		level = zerolog.DebugLevel
+	}
+	return zerolog.New(w).Level(level).
+		Hook(zerolog.HookFunc(func(e *zerolog.Event, l zerolog.Level, _ string) {
+			if number, ok := severityNumbers[levelName(l.String())]; ok {
+				e.Int("severity_number", number)
+			}
+		})).
+		With().Timestamp().Str("service.name", serviceName()).Str("logger", "instameow").Logger()
+}
+
+// timestampFormat is RFC 3339 with milliseconds, for a time already in UTC.
+const timestampFormat = "2006-01-02T15:04:05.000Z07:00"
+
+var severityNumbers = map[string]int{"DEBUG": 5, "INFO": 9, "WARNING": 13, "ERROR": 17}
+
+// levelName spells a level as every other process of ours does.
+func levelName(level string) string {
+	if name := strings.ToUpper(level); name != "WARN" {
+		return name
+	}
+	return "WARNING"
+}
+
+func serviceName() string {
+	if name := os.Getenv("OTEL_SERVICE_NAME"); name != "" {
+		return name
+	}
+	return ServiceName
+}
+
+// logHandler writes the record docs/design/obs/README.md describes under
+// "What a log line is".
+func logHandler(w io.Writer, level slog.Leveler) slog.Handler {
+	return TraceLogHandler{slog.NewJSONHandler(w, &slog.HandlerOptions{
+		Level: level,
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) > 0 {
+				return a
+			}
+			switch a.Key {
+			case slog.TimeKey:
+				return slog.String("timestamp", a.Value.Time().UTC().Format(timestampFormat))
+			case slog.LevelKey:
+				return slog.String("level", levelName(a.Value.String()))
+			case slog.MessageKey:
+				a.Key = "message"
+			}
+			return a
+		},
+	}).WithAttrs([]slog.Attr{
+		slog.String("service.name", serviceName()), slog.String("logger", ServiceName),
+	})}
+}
+
+// Failed marks a span as an error with a reason that names no one.
+func Failed(span trace.Span, reason string) {
+	span.SetStatus(codes.Error, reason)
+	span.SetAttributes(attribute.String("error.type", reason))
+}
+
+// TraceLogHandler adds the severity number, and `trace_id` and `span_id` from
+// the record's context.
 type TraceLogHandler struct{ slog.Handler }
 
 func (h TraceLogHandler) Handle(ctx context.Context, r slog.Record) error {
+	if number, ok := severityNumbers[levelName(r.Level.String())]; ok {
+		r.AddAttrs(slog.Int("severity_number", number))
+	}
 	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
 		r.AddAttrs(
 			slog.String("trace_id", sc.TraceID().String()),

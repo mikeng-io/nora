@@ -421,6 +421,12 @@ test("a conversation is read from its first message on, folded after some, with 
   expect(headOf()).toEqual(["You said", "“words of m-7”"]);
 });
 
+test.each([["whole", false], ["only in part", true]])("what is open is read by the picture itself unless Threads was read whole: %s", async (_, partly) => {
+  listed = { items: [], error: null, all: true, partly };
+  await open([row("hello", "item", "message", 1, { by: "ben" })], {}, { takes: 100 });
+  expect(nora.shapes.some((asked) => "open" in asked)).toBe(partly);
+});
+
 test("a row opened by its address is read after one answer, long before the picture, and is not read twice", async () => {
   client = memory();
   nora.begin(talked(3));

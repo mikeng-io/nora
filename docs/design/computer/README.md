@@ -67,8 +67,9 @@ becomes a method of the shell runtime.
   destination only.
 - Exports are checked on Nora's side by size, content type and digest, never by the computer's
   claim. A missing file is unavailable, never an empty artifact.
-- A command that exits non-zero is a completed result with its exit code; a timeout, an unreachable
-  daemon or a refused operation is unavailable.
+- A command that exits non-zero is a completed result with its exit code. One that began and was not
+  heard of again, as after a timeout, is uncertain. An unreachable daemon is unavailable, and a
+  refused operation is denied or rejected.
 - Every effect is audited by Nora, because the computer is the less-trusted writer.
 
 ## Why

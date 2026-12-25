@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import copy
 import heapq
+import json
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -13,6 +15,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import discord
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from nora.app.otp import OtpService
 from nora.domain.managed import (
@@ -43,6 +46,19 @@ def answering(answer: Callable[..., Any]) -> Callable[..., Awaitable[Any]]:
         return answer(*question)
 
     return asked
+
+
+def signed_discord_note(
+    key: Ed25519PrivateKey, *, application_id: str, user_id: str, created_at: int, **said: Any,
+) -> dict[str, str]:
+    """What Discord puts on a request it passes to an app, signed with a key a test made."""
+    payload = json.dumps({
+        "application_id": application_id, "user_id": user_id, "channel_id": "1",
+        "is_developer": False, "created_at": created_at, "expires_at": created_at + 43200,
+        **said}).encode()
+    return {"payload": base64.b64encode(payload).decode(),
+            "signature": base64.b64encode(key.sign(payload)).decode(),
+            "timestamp": str(created_at)}
 
 
 class SinkSender:
@@ -462,6 +478,32 @@ class FakeDiscordGuild:
         return member
 
 
+class FakeDiscordCommands:
+    """`discord.Client.http` for the app's global commands. Like Discord, it refuses a list that
+    leaves out the Entry Point command it made itself."""
+
+    def __init__(self, commands: list[dict[str, Any]] | None = None) -> None:
+        self.commands = commands or []
+        self.down = False
+
+    async def get_global_commands(self, application_id: int) -> list[dict[str, Any]]:
+        return self.commands
+
+    async def bulk_upsert_global_commands(
+        self, application_id: int, payload: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        kept = {c.get("id") for c in payload}
+        if self.down or any(c["type"] == 4 and c["id"] not in kept for c in self.commands):
+            raise discord.HTTPException(
+                SimpleNamespace(status=400, reason="Bad Request"),  # type: ignore[arg-type]
+                {"code": 50240, "message": "You cannot remove this app's Entry Point command"})
+        self.commands = [
+            {"id": str(n), "application_id": str(application_id), "version": "1", **c}
+            for n, c in enumerate(payload, 1)
+        ]
+        return self.commands
+
+
 class FakeDiscordClient:
     """`discord.Client`'s surface for `DiscordListener`, `CommandTree` and
     the cache reads — `event`/`start`/`is_closed`/`is_ready`/`close`, the
@@ -472,8 +514,9 @@ class FakeDiscordClient:
         self.user = SimpleNamespace(id=999999999, name="nora-it")
         self._handlers: dict = {}
         self._closed = False
-        self._connection = SimpleNamespace(_command_tree=None)
-        self.http = None
+        self._connection = SimpleNamespace(_command_tree=None, _translator=None)
+        self.http = FakeDiscordCommands()
+        self.application_id = 999999999
         self.started_with: str | None = None
 
     def event(self, fn):

@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 from uuid import uuid4
 
@@ -16,6 +17,7 @@ from aiohttp import web
 
 from nora.agent.whereis import Circle
 from nora.domain.api import Caller, CallerKind
+from nora.domain.asked_about import AboutReference, AskedAbout
 from nora.domain.changes import decode_change
 from nora.domain.identity import Identifier, room_handle
 from nora.domain.lineage import room_key
@@ -35,7 +37,7 @@ from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, ROLLUP_BUILD
 from nora.location import place_operations_route, places_route, told_place_ids
 from nora.location.domain.places import place_handle
 from nora.location.domain.saved_places import ProvidedPlace
-from nora.location.wire import DoorPlaces, door_places
+from nora.location.wire import DoorPlaces, asked_about, door_places
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.testing.managed import FakeBindingStore
@@ -185,7 +187,7 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
         named_rooms=made.named_rooms, current_circles=made.current_circles,
         location_unit=lambda platform, room: made.units.get((platform, room)))
     app: web.Application = build_door(
-        routes=(places_route(made.places.reads, lambda _p, _r: "Family", _primary),),
+        routes=(places_route(made.places.reads, lambda _p, _r: "Family", _primary, lambda: UNIT),),
         identify=_identify,
         record=lambda *_a: None, trace_id=lambda: None,
         operations=(place_operations_route(made.places.operations),))
@@ -263,6 +265,7 @@ async def test_everybody_in_the_unit_sees_a_saved_place_until_it_is_removed(worl
     assert seen["ben"].pop("saved_at") == seen["ada"].pop("saved_at") is not None
     assert seen["ben"] == seen["ada"] == {
         "id": place, "name": "Climbing hall", "kind": "saved", "people": [], "unit": UNIT,
+        "unit_primary": True,
         "room": None, "coordinate": {"latitude": 22.31, "longitude": 114.17}, "radius_m": 75.0,
         "note": "the wall with the blue holds", "saved_by": {"id": "ada", "name": "Ada"}}
     assert {**seen["cleo"], "saved_at": 0} == {**seen["ben"], "saved_at": 0, "revision": None}
@@ -364,6 +367,18 @@ def _lose_the_room(world: World) -> None:
 
 def _switch_location_off(world: World) -> None:
     world.units[ROOM] = None
+
+
+async def test_a_provider_place_is_told_to_nora_only_in_a_unit_its_circle_is_shared_in(
+    world: World,
+) -> None:
+    await world.provider_lists(provided("Pier", "p-pier"))
+    ref = AboutReference("place", place_handle(CIRCLE, "p-pier"))
+    for primary, told in ((UNIT, AskedAbout(text="Pier")), (ELSEWHERE, None)):
+        owner = asked_about(world.places.reads, primary_unit=partial(str, primary),
+                            screen=lambda _: None)
+        assert await owner.names("ada", frozenset({ref})) == {ref: "Pier"}
+        assert await owner.read("ada", "ada", ref) == told
 
 
 @pytest.mark.parametrize("lose", [_leave_the_circle, _lose_the_room, _switch_location_off])
@@ -598,6 +613,34 @@ async def test_a_home_is_told_over_every_copy_the_viewer_may_see(world: World) -
     _, body = await world.get("ada", "/v1/presence/places")
     (item,) = body["payload"]["items"]
     assert (item["kind"], [person["id"] for person in item["people"]]) == ("home", ["ben"])
+
+
+async def test_a_place_says_whether_any_unit_that_holds_it_is_the_primary_one(
+    world: World,
+) -> None:
+    """As Nora decides it: the provider's place is held by two units, a saved one by its own."""
+    world.rooms[SECOND], world.units[SECOND] = {"ada", "ben"}, "a-unit"
+    world.members["a-unit"] = {"ada"}
+    for person in ("ada", "ben"):
+        await world.bindings.set_membership(
+            person_id=person, scope=Scope(ScopeKind.ROOM, scope_id(*SECOND)), member=True,
+            source="authored")
+    await world.saved()
+    await world.saved(name="Elsewhere", unit="a-unit")
+    copies = tuple(ProvidedPlace(CIRCLE, unit, "p-pier", "Pier", 22.3, 114.2, 100.0)
+                   for unit in ("a-unit", UNIT))
+
+    async def provided_copies(_asked: Any) -> Any:
+        return copies
+
+    world.places.reads._store.provided = provided_copies  # type: ignore[method-assign]
+    _, body = await world.get("ada", "/v1/presence/places")
+    told = {item["name"]: item["unit_primary"] for item in body["payload"]["items"]}
+    assert told == {"Pier": True, "Climbing hall": True, "Elsewhere": False}
+    copies = copies[:1]
+    _, body = await world.get("ada", "/v1/presence/places")
+    told = {item["name"]: item["unit_primary"] for item in body["payload"]["items"]}
+    assert told == {"Pier": False, "Climbing hall": True, "Elsewhere": False}
 
 
 async def test_a_place_a_person_saves_is_none_of_the_provider_s(world: World) -> None:

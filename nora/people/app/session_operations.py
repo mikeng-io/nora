@@ -27,6 +27,7 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.domain.authentication import HeldProof
 from nora.domain.managed import (
     OperationConflictError,
     OperationJournalState,
@@ -54,6 +55,7 @@ ManagementRejection = Literal[
     "no_such_proof", "last_proof", "proof_refused",
     "not_allowed", "no_second_factor", "own_management", "no_such_subject", "invalid_statement",
     "subject_without_second_factor", "last_administrator", "own_last_management_action",
+    "subject_proofs_unconfirmed",
 ]
 REASONS: Mapping[str, ManagementRejection] = MappingProxyType(
     {reason: reason for reason in get_args(ManagementRejection)})
@@ -81,6 +83,8 @@ class ManagementOperation:
     still: tuple[str, ...] | None = None
     #: What stands for the subject on the resource now, as `statements` names it.
     revision: str | None = None
+    #: The subject's strong proofs, with the refusal that asks which of them are theirs.
+    proofs: tuple[HeldProof, ...] | None = None
     #: None where nothing was recorded for this request.
     recorded_at: datetime | None = None
 

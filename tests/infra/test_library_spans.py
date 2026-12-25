@@ -3,15 +3,22 @@ are real, because their drivers and their error texts are what is read here."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import urllib.request
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractContextManager
+from importlib import import_module
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import aiohttp
+import botocore.exceptions
+import httpx
 import pytest
 import redis.asyncio as aioredis
 import sqlalchemy as sa
+import urllib3
 import yarl
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -23,11 +30,13 @@ from opentelemetry.trace import Span
 from strands.tools.mcp.mcp_instrumentation import inject_trace_context
 
 from nora.config import TracingConfig
+from nora.infra.life360 import Life360Client
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs import bootstrap
 from nora.obs.trace_context import NoraPropagator, note_destination
 from nora.obs.tracing import instrument_aiohttp_app
 from nora.obs.tracing import span as nora_span
+from nora.presence.collector import CircleSpec, PresenceCollector
 
 PHONE = "+85212345678"
 ACCOUNT = "some.account"
@@ -115,7 +124,7 @@ async def test_postgres_redis_and_http_calls_are_children_of_the_work_that_made_
     spans = leaving.all()
     (work,) = [s for s in spans if s.name == "work"]
     under = {s.name for s in spans if s.parent and s.parent.span_id == work.context.span_id}
-    assert {"SELECT", "SET", "GET"} <= under
+    assert {"SELECT", "SET", "GET /health"} <= under
     assert dict(work.resource.attributes).items() >= {
         "service.name": "nora", "service.version": "1.2.3"}.items()
 
@@ -148,10 +157,34 @@ async def test_an_address_leaves_as_its_host_and_route(leaving, server, path, ro
         async with _any_host(server) as session, session.post(address, data=WORDS):
             pass
     spans = leaving.calls()
-    _assert_nothing_private(spans, "POST")
+    _assert_nothing_private(spans, f"POST {route}")
     told = spans[0].attributes
     assert told.get("http.url", told.get("url.full")) == (
         f"http://api.example.org:{server.port}{route}")
+    assert (told["server.address"], told["server.port"], told["url.template"]) == (
+        "api.example.org", server.port, route)
+
+
+@pytest.mark.parametrize("library", ["httpx", "httpx2", "urllib", "urllib3"])
+async def test_every_http_library_tells_its_call_and_sends_no_trace(leaving, server, library):
+    address = f"http://127.0.0.1:{server.port}/v1/{ACCOUNT}/messages?to={PHONE}"
+
+    def ask() -> dict[str, str]:
+        if library == "urllib":
+            with urllib.request.urlopen(address) as answer:
+                return json.load(answer)
+        if library == "urllib3":
+            return urllib3.PoolManager().request("GET", address).json()
+        with import_module(library).Client() as client:
+            return client.get(address).json()
+
+    with leaving.work():
+        heard = await asyncio.to_thread(ask)
+    spans = leaving.calls()
+    _assert_nothing_private(spans, "GET /v1/*/messages")
+    assert len(spans) == 1
+    assert spans[0].attributes["server.address"] == "127.0.0.1"
+    assert "traceparent" not in heard
 
 
 async def test_a_failed_request_leaves_without_its_address(leaving, server):
@@ -161,10 +194,23 @@ async def test_a_failed_request_leaves_without_its_address(leaving, server):
             with pytest.raises(aiohttp.TooManyRedirects, match="Synthetic"):
                 await session.get(address)
     spans = leaving.calls()
-    _assert_nothing_private(spans, "GET")
+    _assert_nothing_private(spans, "GET /*/getMe")
     assert not spans[0].status.is_ok
     assert [dict(event.attributes) for event in spans[0].events] == [
         {"exception.type": "aiohttp.client_exceptions.TooManyRedirects"}]
+
+
+@pytest.mark.parametrize("error", [
+    httpx.ConnectError, urllib3.exceptions.LocationParseError,
+    lambda text: botocore.exceptions.EndpointConnectionError(endpoint_url=text)])
+async def test_an_address_in_an_error_leaves_no_span_of_ours(leaving, error):
+    address = f"https://api.example.org/bot{BOT_TOKEN}/get?to={PHONE}"
+    with pytest.raises(Exception, match="example"), leaving.work():
+        raise error(address)
+    told = str([(span.status.description, [dict(event.attributes) for event in span.events])
+                for span in leaving.all()])
+    assert "exception.type" in told
+    assert not any(private in told for private in (BOT_TOKEN, PHONE, "api.example.org"))
 
 
 async def test_the_trace_context_goes_to_our_own_services_only(leaving, server):
@@ -363,7 +409,39 @@ async def test_an_idle_poll_makes_no_span_and_the_same_call_inside_a_turn_makes_
             await poll()
     finally:
         await engine.dispose()
-    assert {"XREAD", "SELECT", "GET"} <= {span.name for span in leaving.calls()}
+    assert {"XREAD", "SELECT", "GET /health"} <= {span.name for span in leaving.calls()}
+
+
+@pytest.mark.parametrize(("status", "outcome"), [(200, "ok"), (503, "unavailable")])
+async def test_a_poll_of_the_presence_service_is_one_trace_that_says_how_it_ended(
+    leaving, status, outcome,
+):
+    async def answer(_: web.Request) -> web.Response:
+        return web.json_response({"members": [{"id": "m_one"}], "places": []}, status=status)
+
+    app = web.Application()
+    app.router.add_get("/v3/circles/{circle}/{what}", answer)
+    async with TestServer(app) as life360:
+        base = str(life360.make_url("/v3/circles/")) + "{circle_id}"
+        client = Life360Client(
+            client_credential="", username="", password="", access_token="synthetic",  # noqa: S106
+            members_url=f"{base}/members", places_url=f"{base}/allplaces",
+        )
+        collector = PresenceCollector(
+            client=client, store=AsyncMock(), circles=[CircleSpec("c_one", {})],
+            cadence_seconds=60,
+        )
+        running = asyncio.create_task(collector.run())
+        async with asyncio.timeout(10):
+            while not [s for s in leaving.all() if s.name == "presence.poll"]:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+    (poll,) = [span for span in leaving.all() if span.name == "presence.poll"]
+    assert poll.parent is None and poll.attributes["nora.outcome"] == outcome
+    assert poll.status.is_ok is (outcome == "ok")
+    asked = [span for span in leaving.calls() if span.name == "GET /v3/circles/*/members"]
+    assert asked and {span.parent.span_id for span in asked} == {poll.context.span_id}
 
 
 async def test_a_request_at_the_door_starts_its_trace_even_when_a_poll_made_it(leaving):

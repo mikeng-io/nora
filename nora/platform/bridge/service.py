@@ -15,6 +15,7 @@ from nora.domain.actions import ActionOwner
 from nora.domain.lineage import room_ref
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.memory import ActAuthority, EffectRecorder, Outcome
+from nora.obs.tracing import failed
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.actions import stored_request, validate_owner
 from nora.platform.bridge.envelope import Envelope, canonical_digest
@@ -210,6 +211,7 @@ class JournalPublisher:
         self._has_pending = has_pending
         self._metrics = metrics
         self._offset = 0
+        self._blocked = False
         self._stop = asyncio.Event()
         self._dirty = asyncio.Event()
 
@@ -236,13 +238,37 @@ class JournalPublisher:
         self._stop.set()
         self._dirty.set()
 
+    async def _hand_over(self, env: Envelope, *, again: bool) -> str:
+        """Hand one event over, in its message's trace; one that is only sent again is counted."""
+        if again:
+            _sid, canonical_id = await self._producer.enqueue(env)
+            if self._metrics is not None:
+                self._metrics.inc("nora_bridge_queue_events_total",
+                                  platform=env.platform, event="replayed")
+            return canonical_id
+        with bt.producer_span(
+                env.platform, name="queue.enqueue", parent=bt.carried(env.trace),
+                event_id=env.event_id, kind=env.kind, queued_ms=env.queued_ms) as carrier:
+            sid, canonical_id = await self._producer.enqueue(env)
+        bt.lifecycle(
+            self._metrics,
+            "enqueued" if canonical_id == env.event_id else "duplicate_suppressed",
+            platform=env.platform, event_id=env.event_id,
+            stream_id=sid, queued_ms=env.queued_ms, trace=carrier)
+        return canonical_id
+
     async def run(self) -> None:
         # A fresh stop flag per run: `stop()` halts the CURRENT loop only,
         # so a supervised respawn after `close()` is a real restart, not a
         # permanently-poisoned event.
         self._stop = asyncio.Event()
+        # The queue's place in the journal is not kept, so each start of the process hands all of
+        # it over again. That is counted, never traced or logged one by one.
+        again = 0
         if isinstance(self._producer, IntakeProducer):
             self._offset = self._producer.spool.load_position(self._journal.recover())
+        elif not self._offset:
+            again = len(self._journal.recover())
         while not self._stop.is_set():
             records = self._journal.recover()
             blocked = False
@@ -253,33 +279,26 @@ class JournalPublisher:
                     continue
                 env = Envelope.from_fields(rec["envelope"])
                 try:
-                    # A journaled envelope's publication is a NEW bounded
-                    # root — never ambient — LINKED to the producer context
-                    # the envelope froze at capture (docs/design/platform/README.md).
-                    with bt.producer_span(
-                        env.platform,
-                        links=bt.carrier_links(env.trace),
-                        event_id=env.event_id, kind=env.kind,
-                        queued_ms=env.queued_ms,
-                    ) as carrier:
-                        _sid, canonical_id = await self._producer.enqueue(env)
-                    bt.lifecycle(
-                        self._metrics,
-                        "enqueued" if canonical_id == env.event_id
-                        else "duplicate_suppressed",
-                        platform=env.platform, event_id=env.event_id,
-                        stream_id=_sid, queued_ms=env.queued_ms, trace=carrier)
+                    canonical_id = await self._hand_over(
+                        env, again=self._offset < again and not self._blocked)
                 except EventSetAside:
                     self._offset += 1
                     self._passed(rec)
                     continue
-                except Exception:  # noqa: BLE001 — any enqueue failure stops the head
-                    blocked = True
+                except Exception as exc:  # noqa: BLE001 — any enqueue failure stops the head
+                    if not self._blocked:  # an outage is told once, not at every try
+                        log.warning("hand-over stopped (%s); the journal keeps what waits and it "
+                                    "is tried again", type(exc).__name__)
+                    self._blocked = blocked = True
                     break
+                self._blocked = False
                 self._offset += 1
                 if self._on_enqueued is not None:
                     await self._on_enqueued(env, canonical_id)
                 self._passed(rec)
+            if 0 < again <= self._offset:
+                log.info("journal handed over again after the start: %d entries", again)
+                again = 0
             if self._retry_pending is not None:
                 await self._retry_pending()
             if isinstance(self._producer, IntakeProducer):
@@ -409,10 +428,8 @@ class DurableActionService:
 
     # ---- HTTP path ---------------------------------------------------------
 
-    async def run(self, action: Mapping[str, Any], *,
-                  links: list[Any] | None = None) -> ActionReply:
-        """Link delivery only to valid caller context because missing headers cannot establish
-        lineage."""
+    async def run(self, action: Mapping[str, Any]) -> ActionReply:
+        """Do one action once. Its span stands under the request that asked for it."""
         aid = str(action.get("action_id") or "")
         op = str(action.get("op") or "")
         r = action.get("request")
@@ -461,12 +478,7 @@ class DurableActionService:
         if verdict == "conflict":
             return ActionReply(
                 "conflict", kind="id_reused", message="action id spent")
-        # The outbound effect is its own bounded root — never a child of an
-        # ambient span (docs/design/platform/README.md): it links to the producer
-        # context only when the caller carries one (the receipt lane).
-        with bt.operation_span("deliver", platform=self._platform,
-                               links=list(links or []),
-                               action_id=aid) as sp:
+        with bt.operation_span("deliver", platform=self._platform, action_id=aid) as sp:
             bt.lifecycle(self._metrics, "delivery_started",
                          platform=self._platform, action_id=aid, trace=bt.span_ref(sp))
             reply = await self._invoke_action(action)
@@ -503,11 +515,11 @@ class DurableActionService:
     async def run_owned(
         self, *, action_id: str, owner: ActionOwner, op: str,
         request: dict[str, Any],
-        links: list[Any] | None = None,
+        trace: Mapping[str, Any] | None = None,
     ) -> str:
         """Use journaled intent for internal actions because HTTP callers cannot grant that
         authority. Reserve before execution and return only persisted outcomes. Retry an unreachable
-        ledger."""
+        ledger. `trace` is the envelope's, so the act is in its message's trace."""
         try:
             async with self._store._engine.begin() as conn:
                 verdict, prior = await self._store.reserve_action(
@@ -521,7 +533,7 @@ class DurableActionService:
             return "unavailable"
         if verdict == "execute":
             with bt.operation_span(
-                    "deliver", platform=self._platform, links=links,
+                    "deliver", platform=self._platform, parent=bt.carried(trace),
                     action_id=action_id) as sp:
                 bt.lifecycle(self._metrics, "delivery_started",
                              platform=self._platform, action_id=action_id,
@@ -579,6 +591,8 @@ class DurableActionService:
         error: dict[str, Any] | None = None,
     ) -> str | None:
         """Preserve settled rows and return None if the terminal write did not land."""
+        if state != "confirmed":
+            failed(state)
         try:
             async with self._store._engine.begin() as conn:
                 return await self._store.action_state(
@@ -587,6 +601,7 @@ class DurableActionService:
                     platform_refs=list(platform_refs) or None)
         except Exception as exc:  # noqa: BLE001 — boundary catch; logged by type
             log.error("terminal write failed: %s", type(exc).__name__)
+            failed("terminal_write_failed")
             return None
 
 

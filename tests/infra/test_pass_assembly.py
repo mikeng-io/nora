@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from unittest.mock import patch
 from xml.etree import ElementTree
 
@@ -20,8 +21,9 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_RESTORE_REVOCATION
 from nora.infra.sql.engine import create_sql_engine
-from nora.memory import AnchorItem, CalledInput, ReviewInput, wire
+from nora.memory import AnchorItem, CalledInput, ReviewInput, WakeInput, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.adapters.retrieval_store import SqlRetrieval
@@ -36,10 +38,12 @@ from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers, reader
 from tests.infra.test_retrieval_scope import (
     AT,
+    BOUNDS,
     DM,
     OTHER,
     OTHER_ROOM,
     PERSON,
+    READ,
     ROOM,
     UNIT,
     Scenario,
@@ -59,9 +63,9 @@ class CountedRetrieval(SqlRetrieval):
         super().__init__(scenario.engine, access, lineage, None)
         self.reads = []
 
-    def open_retrieval(self, room, concerns, as_of, bounds, now):
+    def open_retrieval(self, room, concerns, as_of, bounds, now, *, held=None):
         self.reads.append((room, concerns, as_of, bounds, now))
-        return super().open_retrieval(room, concerns, as_of, bounds, now)
+        return super().open_retrieval(room, concerns, as_of, bounds, now, held=held)
 
 
 def _assembler(scenario: Scenario) -> PassAssembler:
@@ -154,6 +158,31 @@ async def _called(scenario):
     await pointers(scenario)
     await scenario.item("called-item", body="Could you read this fixture?")
     return CalledInput(AnchorItem("called-item", "Could you read this fixture?", (PERSON, OTHER)))
+
+
+async def test_the_question_is_embedded_while_the_anchors_are_read(scenario, monkeypatch) -> None:
+    data = await _called(scenario)
+    asked = asyncio.Event()
+
+    class Embedder(FakeQueryEmbedder):
+        async def embed_query(self, text):
+            asked.set()
+            return await super().embed_query(text)
+
+    anchors, embedder = reader(scenario), Embedder()
+    build = anchors.build
+
+    async def build_once_asked(*args, **kwargs):
+        async with asyncio.timeout(5):
+            await asked.wait()
+        return await build(*args, **kwargs)
+
+    monkeypatch.setattr(anchors, "build", build_once_asked)
+    service = RetrievalService(CountedRetrieval(scenario), embedder)
+    result = await PassAssembler(anchors, service).assemble(
+        "called", data, _floor(), SCOPE, NOW)
+    assert result.status != "unavailable"
+    assert embedder.calls == ["Could you read this fixture?"]
 
 
 async def test_called_renders_steady_blocks_floor_people_standing_and_related_in_order(
@@ -565,7 +594,6 @@ async def test_profile_has_complete_claim_coverage_despite_thousands_of_item_edg
     import sqlalchemy as sa
 
     from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
-    from tests.infra.test_retrieval_scope import READ, UNIT
 
     await pointers(scenario)
     await scenario.item("item:profile-noise")
@@ -595,7 +623,6 @@ async def test_profile_has_complete_claim_coverage_despite_thousands_of_item_edg
 async def test_profile_uses_incoming_about_edges_to_probe_claims(scenario):
     import sqlalchemy as sa
 
-    from tests.infra.test_retrieval_scope import READ
 
     await pointers(scenario)
     await scenario.claim("claim:profile-about", exposure="external")
@@ -613,4 +640,110 @@ async def test_profile_uses_incoming_about_edges_to_probe_claims(scenario):
     finally:
         sa.event.remove(engine, "before_cursor_execute", capture)
     assert "claim:profile-about" in str(profiles[key].block())
-    assert any("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql for sql in statements)
+    # Every share of the claims comes from one look at those edges.
+    assert sum("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql
+               for sql in statements) == 1
+
+
+async def test_a_claim_is_not_read_through_a_revoked_edge(scenario):
+    await pointers(scenario)
+    for claim in ("claim:kept", "claim:cut-off"):
+        await scenario.claim(claim, exposure="external")
+        await write_edge(scenario, claim, "person-here", "about")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+            unit=UNIT, key_kind="edge", key_value="edge:about:claim:cut-off:person-here"))
+    read = partial(scenario.service().read_claims, READ, bounds=BOUNDS,
+                   concerns=frozenset(), as_of=None, now=NOW)
+    assert [row.graph_id for row in (await read(("person-here",))).rows] == ["claim:kept"]
+    # The claim itself may still be shown: only its way to the person is gone.
+    await write_edge(scenario, "claim:cut-off", "person-other", "about")
+    assert [row.graph_id for row in (await read(("person-other",))).rows] == ["claim:cut-off"]
+
+
+async def test_situations_take_no_place_from_a_profile_or_the_lessons(scenario):
+    data = await _called(scenario)
+    for index in range(60):
+        await scenario.claim(f"situation-{index}", part="situation", exposure="external")
+        await write_edge(scenario, f"situation-{index}", "person-here", "about")
+        await write_edge(scenario, f"situation-{index}", "room-here", "about")
+    for claim, part, subject in (("lasting-fact", "fact", "person-here"),
+                                 ("own-lesson", "lesson", "nora-pointer")):
+        await scenario.claim(claim, part=part, exposure="external", asserted_at=AT)
+        await write_edge(scenario, claim, subject, "about")
+    blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
+    assert "lasting-fact" in "".join(blocks.find("profiles").itertext())
+    assert "own-lesson" in blocks.find("lessons").text
+    # Only the block whose claims were cut says so.
+    assert blocks.find("profiles").get("cause") is None
+    assert blocks.find("lessons").get("cause") is None
+    assert blocks.find("intentions_and_situations").get("cause") == "claims_rows"
+
+
+async def test_one_persons_many_facts_leave_places_for_another(scenario):
+    data = await _called(scenario)
+    for index in range(60):
+        await scenario.claim(f"many-{index}", exposure="external",
+                             asserted_at=AT + timedelta(seconds=index + 1))
+        await write_edge(scenario, f"many-{index}", "person-here", "about")
+    await scenario.claim("others-only-fact", exposure="external", asserted_at=AT)
+    await write_edge(scenario, "others-only-fact", "person-other", "about")
+    blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
+    assert "others-only-fact" in "".join(blocks.find("profiles").itertext())
+    assert blocks.find("profiles").get("cause") == "claims_rows"
+
+
+async def test_an_old_fact_keeps_its_place_before_newer_habits(scenario):
+    data = await _called(scenario)
+    for subject, part, count in (("person-here", "trait", 40), ("nora-pointer", "trait", 40),
+                                 ("person-here", "fact", 20)):
+        for index in range(count):
+            key = f"{subject}-{part}-{index}."
+            await scenario.claim(key, part=part, exposure="external",
+                                 asserted_at=AT + timedelta(seconds=index))
+            await write_edge(scenario, key, subject, "about")
+    blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
+    shown = "".join(blocks.find("profiles").itertext())
+    # Of forty places each subject's twenty newest facts come before its eleventh habit.
+    assert "person-here-fact-0." in shown
+    assert "person-here-trait-39." in shown and "nora-pointer-trait-39." in shown
+
+
+async def test_lessons_and_learned_skills_take_no_place_from_each_other(scenario):
+    data = await _called(scenario)
+    for index in range(21):
+        await scenario.claim(f"lesson-{index}", part="lesson", exposure="external",
+                             asserted_at=AT + timedelta(seconds=index + 1))
+        await write_edge(scenario, f"lesson-{index}", "nora-pointer", "about")
+    for index in range(11):
+        await scenario.claim(f"skill-{index}", part="skill", exposure="external", asserted_at=AT)
+        await write_edge(scenario, f"skill-{index}", "nora-pointer", "about")
+    wake = _elements(await _assembler(scenario).assemble("wake", WakeInput(()), (), SCOPE, NOW))
+    assert "skill-0" in wake.find("lessons").text
+
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(CLAIM).where(
+            CLAIM.c.part == "lesson", CLAIM.c.id != "lesson-0").values(state="hidden"))
+    called = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
+    # A conversation shows no skill, so skills that did not fit cut nothing it shows.
+    assert "lesson-0" in called.find("lessons").text
+    assert called.find("lessons").get("cause") is None
+
+
+async def test_facts_leave_places_for_traits_and_a_persons_situations_for_the_rooms(scenario):
+    data = await _called(scenario)
+    for index in range(60):
+        await scenario.claim(f"new-fact-{index}", exposure="external",
+                             asserted_at=AT + timedelta(seconds=index + 1))
+        await write_edge(scenario, f"new-fact-{index}", "person-here", "about")
+        await scenario.claim(f"new-situation-{index}", part="situation", exposure="external",
+                             asserted_at=AT + timedelta(seconds=index + 1))
+        await write_edge(scenario, f"new-situation-{index}", "person-here", "about")
+    await scenario.claim("old-trait", part="trait", exposure="external", asserted_at=AT)
+    await write_edge(scenario, "old-trait", "person-here", "about")
+    await scenario.claim("room-situation", part="situation", exposure="external", asserted_at=AT)
+    await write_edge(scenario, "room-situation", "room-here", "about")
+    blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
+    assert "old-trait" in "".join(blocks.find("profiles").itertext())
+    standing = blocks.find("intentions_and_situations")
+    assert "room-situation" in standing.text and standing.get("cause") != "claims_rows"

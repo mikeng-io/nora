@@ -11,6 +11,7 @@ from aiohttp.test_utils import TestServer
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 TARGET = ConversationTarget("discord", "900/100", "group", thread="555")
 

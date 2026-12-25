@@ -139,22 +139,22 @@ test("the page of somebody says where they are and how their day went, as the ma
   const stay = (name: string, from: number, to: number) => ({ id: name, person: { id: "person-theo", name: "Theo" }, place: { id: name, name }, point: { longitude: 0, latitude: 0, accuracy_m: 20 }, since: since(from), until: since(to) });
   const near = (p: { items: any[] }) => ({ items: p.items.map((i) => (i.person.id === "person-theo" ? { ...i, since: since(2), place: { id: "home", name: "Home" } } : i)) });
   await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0), stay("Office", 5, 2)] }) }) });
-  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^At Home · 2 h · Seen just now$/)], ["Coming up", "Threads", "Today", "Time", "Places", "Rooms you share"], true, []]));
-  expect([all(".top button"), all(".note")]).toEqual([[], []]);
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^At Home · 2 h · Seen just now$/)], ["Coming up", "Threads", "Pictures", "Today", "Time", "Places", "Rooms you share"], true, []]));
+  expect([all(".top button"), all(".note")]).toEqual([["Ask Nora about them"], []]);
   await act(async () => root.unmount());
   vi.resetModules();
   // Where they are now was said under the name already.
   await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0)] }), "/v1/presence/trips": () => ({ items: [] }) }) });
-  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^At Home · 2 h · Seen just now$/)], ["Coming up", "Threads", "Time", "Places", "Rooms you share"], true, []]));
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^At Home · 2 h · Seen just now$/)], ["Coming up", "Threads", "Pictures", "Time", "Places", "Rooms you share"], true, []]));
 });
 
 test("somebody's page says no more of where they are than the map: that they do not share, or nothing where it leaves them out", async () => {
   await open("person", "person-ravi", { real: true });
-  await sees(() => expect(page()).toEqual([["Ravi"], ["Not sharing where they are"], ["Coming up", "Threads", "Places", "Rooms you share"], false, []]));
+  await sees(() => expect(page()).toEqual([["Ravi"], ["Not sharing where they are"], ["Coming up", "Threads", "Pictures", "Places", "Rooms you share"], false, []]));
   await act(async () => root.unmount());
   vi.resetModules();
   await open("person", "person-ravi", { real: true, before: instead({ [POSITIONS]: (p) => ({ items: p.items.filter((i) => i.person.id !== "person-ravi") }) }) });
-  await sees(() => expect(page()).toEqual([["Ravi"], [], ["Coming up", "Threads", "Places", "Rooms you share"], false, []]));
+  await sees(() => expect(page()).toEqual([["Ravi"], [], ["Coming up", "Threads", "Pictures", "Places", "Rooms you share"], false, []]));
 });
 
 /** The threads' own answer, changed or held back before the page has it. */
@@ -204,7 +204,7 @@ test("a person of today is read from Nora: their name, the rooms shared with the
   for (const [id, heads, named] of [["person-theo", "Rooms you share", ["#general", "Flat 12", "Sunday hikers"]], ["person-mei", "Rooms you share", ["#general", "Sunday hikers"]], ["person-you", "Rooms", ["#general", "Flat 12", "Sunday hikers"]]] as const) {
     await open("person", id, { real: true });
     await sees(() => expect(rows(heads).sort()).toEqual(named));
-    expect([rows("Places"), all(".note, .top button")]).toEqual([{ "person-theo": ["Flat 12"], "person-mei": [], "person-you": ["Flat 12", "Tide Coffee"] }[id], []]);
+    expect([rows("Places"), all(".note, .top button")]).toEqual([{ "person-theo": ["Flat 12"], "person-mei": [], "person-you": ["Flat 12", "Tide Coffee"] }[id], id === "person-you" ? [] : ["Ask Nora about them"]]);
     await act(async () => root.unmount());
     vi.resetModules();
   }
@@ -304,4 +304,14 @@ test("of somebody whose days nobody could see there is no such part at all", asy
   await open("person", "person-theo", { real: true, before: instead({ [STATISTICS]: () => ({ items: [] }) }) });
   await sees(() => expect(all("h1")).toEqual(["Theo"]));
   expect(box.querySelector(".stat")).toBe(null);
+});
+
+test("somebody met only in rooms that are not of the primary group is shown, and Nora is not offered to be asked about them", async () => {
+  const of = (primary: boolean) => instead({ "/v1/management/rooms": (p: { items: any[] }) => ({ items: p.items.map((r, i) => ({ ...r, unit_primary: primary && !i })) }) });
+  await open("person", "person-theo", { real: true, before: of(true) });
+  expect(all(".top button")).toEqual(["Ask Nora about them"]);
+  await act(async () => root.unmount());
+  vi.resetModules();
+  await open("person", "person-theo", { real: true, before: of(false) });
+  expect([all("h1"), all(".top button")]).toEqual([["Theo"], []]);
 });

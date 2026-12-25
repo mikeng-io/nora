@@ -361,6 +361,35 @@ async def test_sign_in_whole_way_second_sign_in_keeps_first_and_code_is_blanked(
         assert by_id_b[sess1_id]["current"] is False
 
 
+async def test_signing_in_again_in_one_browser_ends_the_session_it_held(
+    live_world: dict[str, Any],
+) -> None:
+    base, http = live_world["base"], live_world["http"]
+    phone = Identifier("signal", "phone", "+15550102909")
+    await _admit_person(
+        admin=live_world["admin"], bindings=live_world["bindings"],
+        person_id=f"person_{uuid.uuid4().hex[:10]}", platform="signal",
+        identifiers=frozenset({phone}),
+    )
+    tokens: list[str] = []
+    for _ in range(2):
+        challenge, code = await _request_and_read_code(
+            http, base, live_world["adapter"], platform="signal", account=phone.value)
+        held = {"Cookie": f"{SESSION_COOKIE_NAME}={tokens[-1]}"} if tokens else {}
+        async with http.post(
+            f"{base}/v1/sign-in/session", json={"challenge_id": challenge, "code": code},
+            headers={**ORIGIN_HEADERS, **held},
+        ) as answer:
+            assert answer.status == 200
+            tokens.append(answer.cookies[SESSION_COOKIE_NAME].value)
+    for token, status in zip(tokens, (401, 200), strict=True):
+        async with http.get(
+            f"{base}/v1/management/sessions",
+            headers={"Cookie": f"{SESSION_COOKIE_NAME}={token}"},
+        ) as asked:
+            assert asked.status == status
+
+
 async def test_refusals_open_no_session_and_failed_recording_ends_real_kratos_session(
     live_world: dict[str, Any],
 ) -> None:

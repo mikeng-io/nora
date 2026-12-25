@@ -133,7 +133,8 @@ def reload_services(resolved: dict, images: dict, request: Path) -> list[str]:
             'stt', 'signal-bridge', 'discord-bridge', 'http-egress', 'portal', 'portal-relay',
             PORTAL_ISSUER}]
     targets = {'/app/' + f for f in files}
-    readers = [name for name in images if any(
+    # stt loads 3 GB: only its own settings remake it, through stt_overlay's label.
+    readers = [name for name in images if name != 'stt' and any(
         v['target'] in targets for v in resolved['services'][name].get('volumes', []))]
     if not readers:
         raise ValueError('reload request has no owned file readers')
@@ -149,20 +150,22 @@ def reconcile_services(prefix: list[str], images: dict, reload: list[str]) -> No
         run([*prefix, *options, '--force-recreate', *reload], stage='config-reload')
 
 
-def stt_device_overlay(config: Path, directory: Path,
-                       render: Path = Path('/dev/dri/renderD128')) -> list[str]:
-    """Grant only a selected Vulkan backend its render node and numeric group."""
+def stt_overlay(config: Path, directory: Path,
+                render: Path = Path('/dev/dri/renderD128')) -> list[str]:
+    """Label stt with a digest of the only section it reads, so that Compose remakes
+    it when that changes; grant only a selected Vulkan backend its render node."""
     speech = tomllib.loads(config.read_text()).get('speech', {})
+    digest = hashlib.sha256(json.dumps(speech, sort_keys=True, default=str).encode())
+    service: dict = {'labels': {'io.nora.speech-config': digest.hexdigest()[:16]}}
     stt, wake = speech.get('stt', {}), speech.get('wake', {})
-    if (stt.get('qwen', {}).get('device', 'cpu') != 'vulkan'
-            or 'qwen3-asr-hk-0.6b' not in (stt.get('model'), wake.get('stt_model'))):
-        return []
-    node = render.stat()
-    if not stat.S_ISCHR(node.st_mode):
-        raise ValueError('STT Vulkan render node is not a character device')
-    overlay = directory / 'stt-device.json'
-    overlay.write_text(json.dumps({'services': {'stt': {
-        'devices': [f'{render}:{render}:rw'], 'group_add': [str(node.st_gid)]}}}))
+    if (stt.get('qwen', {}).get('device', 'cpu') == 'vulkan'
+            and 'qwen3-asr-hk-0.6b' in (stt.get('model'), wake.get('stt_model'))):
+        node = render.stat()
+        if not stat.S_ISCHR(node.st_mode):
+            raise ValueError('STT Vulkan render node is not a character device')
+        service |= {'devices': [f'{render}:{render}:rw'], 'group_add': [str(node.st_gid)]}
+    overlay = directory / 'stt.json'
+    overlay.write_text(json.dumps({'services': {'stt': service}}))
     overlay.chmod(0o600)
     return ['-f', str(overlay)]
 
@@ -334,6 +337,15 @@ def portal_overlay(overlay: dict, origin: str, credentials: dict[str, str], *, o
     return overlay
 
 
+def keep_host_logging(overlay: dict, release: dict) -> dict:
+    """Where a host's own Compose file names a service's log driver, the release's part says
+    nothing of its log. It is added last, so it would win."""
+    for name, service in overlay['services'].items():
+        if release.get('services', {}).get(name, {}).get('logging', {}).get('driver'):
+            service.pop('logging', None)
+    return overlay
+
+
 def portal_images(overlay: dict, manifest: dict) -> dict[str, str]:
     """The three images to verify: Nora's own for the door, the release's, and the pinned relay."""
     images = {name: overlay['services'][name]['image'] for name in PORTAL_SERVICES}
@@ -352,7 +364,7 @@ def portal_parts(release: dict, manifest: dict, origin: str, credentials: dict[s
     """The web app's images and Compose files, with its way to the issuer where one is installed."""
     overlay = portal_overlay(release[PORTAL_EXTENSION], origin, credentials, ory=ory)
     images = portal_images(overlay, manifest)
-    options = overlay_file(overlay, 'portal', directory)
+    options = overlay_file(keep_host_logging(overlay, release), 'portal', directory)
     if issuer is None:
         return images, options
     if issuer.host and not release.get(ISSUER_HOST_EXTENSION):
@@ -633,7 +645,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         if writer:
             validate_social_write(resolved['services'][SOCIAL_WRITE_SERVICE], config)
         # Derive grants from the exact copied config the candidate validated.
-        prefix = [*prefix, *stt_device_overlay(config, Path(__file__).parent)]
+        prefix = [*prefix, *stt_overlay(config, Path(__file__).parent)]
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='final-compose-config', output=True))
     validate_final_compose(resolved, images, runtime, project)

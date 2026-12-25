@@ -109,16 +109,18 @@ class UnitRollups:
         raise_stimuli: bool = True,
     ) -> list[UnitRun]:
         out: list[UnitRun] = []
+        areas = await self._areas.held() if self._areas is not None else None
         for unit in self._units:
             out.append(await self._run_unit(
                 unit, build_id=build_id, mark=mark, logical_now=logical_now,
-                raise_stimuli=raise_stimuli,
+                raise_stimuli=raise_stimuli, areas=areas,
             ))
         return out
 
     async def _run_unit(
         self, unit: UnitRooms, *, build_id: int, mark: RecordMark,
         logical_now: Mapping[str, int], raise_stimuli: bool,
+        areas: GeocodeCacheStore | None,
     ) -> UnitRun:
         members = tuple(m for m in unit.members if m in self._people)
         stays = await self._store.stay_spans(build_id=build_id, subjects=members, unit=unit.unit)
@@ -142,7 +144,7 @@ class UnitRollups:
             min_overlap_ms=int(self._cfg.colocation_min_overlap_seconds * 1000),
             as_of_ms=as_of,
         )
-        outs = await self._placed(outings(found))
+        outs = await self._placed(outings(found), areas)
         books = daybooks(
             unit.unit, members, stays=stays, found=found, outings_found=outs,
             messages=messages, reactions=reactions, as_of_ms=as_of,
@@ -179,13 +181,15 @@ class UnitRollups:
             )
         return UnitRun(unit=unit.unit, as_of_ms=as_of, changes=changes)
 
-    async def _placed(self, outs: Sequence[Outing]) -> list[Outing]:
+    async def _placed(
+        self, outs: Sequence[Outing], areas: GeocodeCacheStore | None,
+    ) -> list[Outing]:
         """Use nearby cached areas only; none at a saved place, whose existence is secret."""
-        if self._areas is None:
+        if areas is None:
             return list(outs)
         placed: list[Outing] = []
         for o in outs:
-            area = None if o.saved_place_id is not None else await self._areas.area_within(
+            area = None if o.saved_place_id is not None else await areas.area_within(
                 lat=o.lat, lng=o.lng, radius_m=self._cfg.colocation_radius_m,
             )
             placed.append(o if area is None else dataclasses.replace(

@@ -197,15 +197,15 @@ function badRequest(res, message) {
  * reserve → (fence) → execute → record → respond. `reserve` answers replay
  * and conflict before any upstream call.
  */
-export async function runAction({ store, ctx, actionId, owner, op, request, metrics, tracer, traceLinks = [] }) {
+export async function runAction({ store, ctx, actionId, owner, op, request, metrics, tracer, parent = null }) {
   const span = tracer?.startSpan('bridge.action.attempt', {
     kind: 'producer',
-    links: traceLinks,
+    parent,
     attributes: { 'nora.trace_kind': 'queue', 'bridge.op': op, 'bridge.owner_kind': owner?.kind || 'unknown' },
   });
   const out = await runActionInner({ store, ctx, actionId, owner, op, request, metrics });
   span?.setAttribute?.('bridge.action.state', out?.state || 'unavailable');
-  span?.end?.(out?.state === 'uncertain' ? 'uncertain' : null);
+  span?.end?.(out?.state === 'confirmed' ? null : out?.state || 'unavailable');
   return out;
 }
 
@@ -307,9 +307,8 @@ export function createV1(deps) {
           const out = await runAction({ store: deps.store, ctx: deps.ctx,
             actionId, owner: { kind: owner.kind, id: owner.id, generation: owner.generation ?? null },
             op, request, metrics: deps.metrics, tracer: deps.tracer,
-            // The caller's W3C context — a span link, never a parent, and
-            // absent/invalid headers simply carry no link.
-            traceLinks: req.headers?.['traceparent'] ? [String(req.headers['traceparent'])] : [] });
+            // The caller's W3C context; without a valid one the attempt is a root.
+            parent: req.headers?.['traceparent'] || null });
           return sendJson(res, out._status || 200, out);
         }
         case req.method === 'GET' && url.pathname.startsWith('/v1/actions/'): {

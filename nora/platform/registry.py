@@ -50,7 +50,8 @@ class AdapterRegistryError(Exception):
 
 # Wait within a deadline because simultaneous restarts can reach the bridge before login completes.
 _BRIDGE_IDENTITY_WAIT_SECONDS = 60.0
-_BRIDGE_IDENTITY_INTERVAL_SECONDS = 2.0
+# Short, because a function on AWS starts for each quiet room's first message and waits this out.
+_BRIDGE_IDENTITY_INTERVAL_SECONDS = 0.25
 
 
 async def _resolve_bridge_identity(

@@ -66,12 +66,13 @@ from tests.infra import test_called_pass_context as called_path
 from tests.infra.test_retrieval_scope import BOUNDS, OTHER_ROOM, READ, UNIT
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
-pytestmark = pytest.mark.own_postgres  # measures the server's work
-
 scenario = scope_scenario
 called = called_path.called
 
-pytestmark = pytest.mark.usefixtures("graph_query_provenance")
+pytestmark = [
+    pytest.mark.own_postgres,  # measures the server's work
+    pytest.mark.usefixtures("graph_query_provenance"),
+]
 
 
 async def test_called_graph_assembly_statement_budget(scenario, called, record_property):

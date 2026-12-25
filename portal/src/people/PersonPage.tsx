@@ -1,15 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, MapPin, MessageCircle } from "lucide-react";
-import type { CSSProperties } from "react";
-import { refers } from "../api/messages";
+import { useEffect, useState, type CSSProperties } from "react";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { known, useWeek, type Week } from "../circle/data";
 import { EventRow } from "../circle/Events";
 import { legAt, type Track } from "../circle/movement";
 import { PlaceRow, Unread } from "../circle/Panel";
-import { knownUntil, signal, whereNow } from "../circle/signal";
+import { knownUntil, signal, usePeople, whereNow } from "../circle/signal";
 import { WhereToCome } from "../circle/parts";
 import { legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
@@ -18,7 +17,7 @@ import { useNow } from "../now";
 import { Avatar, hue, nameOf } from "../shell/people";
 import { RoomLine } from "../shell/rooms";
 import { useMe } from "../shell/session";
-import { galleryOpen } from "../pictures/data";
+import { useGallery } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { useThreads } from "../threads/data";
 import { first, NotThere, Waiting } from "../shell/states";
@@ -28,11 +27,14 @@ import { ThreadLinks } from "../threads/ThreadLinks";
 import { noMap, NotYet } from "./parts";
 import { Statistics } from "./Statistics";
 
+/** How long the page waits to know whether there is a map, in ms. After that it may come late and move the page once. */
+const MAP_WAIT = 1_500;
+
 /** One person as the viewer may know them: where they are, their day, and what the two share. */
 export function PersonPage({ id }: { id: string }) {
   const read = useQuery(q.person(id));
   const me = useMe()?.person;
-  const mine = id === me?.id;
+  const mine = id === me?.id, gallery = useGallery();
   const rooms = useQuery(mine ? q.rooms : q.roomsWith(id));
   const coming = useQuery(q.mapEvents);
   const week = useWeek([0]);
@@ -45,11 +47,17 @@ export function PersonPage({ id }: { id: string }) {
   const events = week.events.filter((c) => (c.event.by?.id === id || c.event.people.some((p) => p.person.id === id)) && (mine || !c.event.people.some((p) => p.person.id === id && p.answer === "no")));
   const places = week.read.places.filter((p) => [...p.people, p.saved_by].some((b) => b?.id === id));
   const shared = rooms.data?.payload?.items ?? [];
+  // Nora can be asked about somebody of the primary unit's rooms, and nothing is said against it before the rooms tell.
+  const reached = !rooms.data?.payload || shared.some((r) => r.unit_primary);
+  /** On a phone their map stands above all the rest, so until it is known whether there is one only shapes stand under their name. */
+  const asked = usePeople().isPending, [enough, setEnough] = useState(false), placing = asked && !enough;
+  useEffect(() => { const timer = setTimeout(() => setEnough(true), MAP_WAIT); return () => clearTimeout(timer); }, []);
+  /** What is coming stands above the threads, so both come at once and neither moves the other. */
+  const waits = placing || first(coming) || (!threads.all && !threads.error && theirs.length === 0);
   const about = (
     <section className="blk">
       <h2>{t("nav.threads")}</h2>
       <ReadNotice error={threads.error} what={t("read.threads")} />
-      {!threads.all && !threads.error && theirs.length === 0 && <Waiting what={t("read.threads")} many={2} />}
       {threads.all && !threads.partly && theirs.length === 0 && <p className="soft">{t(mine ? "person.noThreadsYou" : "person.noThreads")}</p>}
       <ThreadLinks threads={theirs} />
       {threads.partly && <p className="small soft">{t("read.partly")}</p>}
@@ -73,7 +81,7 @@ export function PersonPage({ id }: { id: string }) {
               <h1>{mine ? person.name ?? t("nav.you") : nameOf(person)}</h1>
               {track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />}
             </div>
-            {refers("person") && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
+            {!mine && reached && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>}
@@ -81,40 +89,43 @@ export function PersonPage({ id }: { id: string }) {
           <div className="cols of-person">
             <div>
               <Unread week={week} days={[0]} />
-              {events.length > 0 && (
+              {!waits && events.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.coming")}</h2>
                   <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} of={mine ? undefined : id} linked />)}</ul>
                 </section>
               )}
-              {/* What is coming stands above the threads, and there may be much of it. */}
-              {first(coming) ? <section className="blk" key="coming"><Waiting what={t("read.events")} many={3} /></section> : about}
-              {galleryOpen && <Strip person={id} />}
+              {waits ? <section className="blk" key="coming"><Waiting what={t(first(coming) ? "read.events" : "read.threads")} many={3} /></section> : about}
+              {gallery && !placing && <Strip person={id} />}
             </div>
             <div className="side">
-              {track && <Today week={week} track={track} />}
-              {track && <Statistics person={id} />}
-              {places.length > 0 && (
-                <section className="blk">
-                  <h2>{t("circle.places")}</h2>
-                  <ul className="list">{places.map((p) => <PlaceRow key={p.id} place={p} here={[]} linked />)}</ul>
-                </section>
+              {placing ? <div className="scene"><Waiting what={t("read.map")} like="map" /></div> : (
+                <>
+                  {track && <Today week={week} track={track} />}
+                  {track && <Statistics person={id} />}
+                  {places.length > 0 && (
+                    <section className="blk">
+                      <h2>{t("circle.places")}</h2>
+                      <ul className="list">{places.map((p) => <PlaceRow key={p.id} place={p} here={[]} linked />)}</ul>
+                    </section>
+                  )}
+                  <section className="blk">
+                    <h2>{t(mine ? "circle.rooms" : "person.rooms")}</h2>
+                    <ReadNotice error={rooms.error} what={t("read.rooms")} />
+                    {rooms.isPending && <Waiting what={t("read.rooms")} many={1} />}
+                    {!shared.length && rooms.data && <p className="soft">{t("read.nothing")}</p>}
+                    <ul className="list">
+                      {shared.map((r) => (
+                        <li key={r.id}>
+                          <Link className="li" to="/rooms/$id" params={{ id: r.id }} viewTransition>
+                            <RoomLine room={r} />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                </>
               )}
-              <section className="blk">
-                <h2>{t(mine ? "circle.rooms" : "person.rooms")}</h2>
-                <ReadNotice error={rooms.error} what={t("read.rooms")} />
-                {rooms.isPending && <Waiting what={t("read.rooms")} many={1} />}
-                {!shared.length && rooms.data && <p className="soft">{t("read.nothing")}</p>}
-                <ul className="list">
-                  {shared.map((r) => (
-                    <li key={r.id}>
-                      <Link className="li" to="/rooms/$id" params={{ id: r.id }} viewTransition>
-                        <RoomLine room={r} />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
             </div>
           </div>
           <NotYet parts={[[coming.error, "circle.coming"]]} />

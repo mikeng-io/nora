@@ -14,6 +14,7 @@ from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
+from nora.app.feature_api import feature_operations_route
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem
 from nora.app.management_routes import management_routes
@@ -61,6 +62,7 @@ from nora.domain.resource_registry import readable_key
 from nora.domain.room_hold import RoomHolds
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import listen_dsn
+from nora.infra.sql.features import SqlFeatures
 from nora.infra.sql.relinks import SqlRelinks
 from nora.location import (
     DaySources,
@@ -89,11 +91,12 @@ from nora.memory import (
 from nora.music import DoorMusic, music_operations_route, music_routes
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
-from nora.obs.metrics import Metrics
+from nora.obs.metrics import Metrics, api_operation_recorder, api_read_recorder
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
     MAX_TOKEN_LIFETIME,
     OPERATOR_TOKEN_ENV,
+    AppSignIn,
     AuthorityService,
     CodeSignIn,
     DoorPeople,
@@ -104,11 +107,13 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    ReplacedSessions,
     SessionAuthority,
     SocialChoiceOperations,
     SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
+    app_sign_in_steps,
     identify_bearer,
     identify_operator,
     identify_person_token,
@@ -128,7 +133,6 @@ from nora.people import (
     unavailable_sign_in_steps,
     viewer_scopes,
 )
-from nora.policy import Policy
 from nora.web.v1 import (
     BlobRoute,
     ChangeHub,
@@ -139,9 +143,11 @@ from nora.web.v1 import (
     PageTraces,
     ReportRoute,
     build_door,
+    build_service_door,
 )
 from nora.web.v1.changes import Clock
-from nora.web.v1.services import Services, service_reach
+from nora.web.v1.operations import FreshProofCheck
+from nora.web.v1.services import Services
 
 log = logging.getLogger("nora.app.api")
 
@@ -158,30 +164,6 @@ LIVE_CHANGE_TIMINGS = ChangeTimings(
 )
 
 
-def _make_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
-    def _record(contract: str, collection: str, outcome: str) -> None:
-        metrics.inc(
-            "nora_api_reads_total",
-            contract=contract,
-            collection=collection,
-            outcome=outcome,
-        )
-
-    return _record
-
-
-def _make_operation_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
-    def _record(contract: str, kind: str, outcome: str) -> None:
-        metrics.inc(
-            "nora_api_operations_total",
-            contract=contract,
-            kind=kind,
-            outcome=outcome,
-        )
-
-    return _record
-
-
 def build_private_door(
     *,
     routes: Sequence[CollectionRoute[Any]],
@@ -192,21 +174,15 @@ def build_private_door(
 ) -> web.Application:
     """Build the instrumented private door over the routes it is given: the operator, and each
     registered service within its registration. It takes no sign-in step and ignores cookies."""
-    known = services if services is not None else Services()
-    known.check_served(operations)
-
-    def _identify(authorization: str | None) -> Caller | None:
-        return identify_operator(authorization, token=token) or known.identify(authorization)
-
-    app = build_door(
+    app = build_service_door(
+        services=services if services is not None else Services(),
+        operator=functools.partial(identify_operator, token=token),
         routes=routes,
-        identify=_identify,
-        record=_make_recorder(metrics),
+        record=api_read_recorder(metrics),
         trace_id=current_trace_id,
         operations=operations,
-        record_operation=_make_operation_recorder(metrics),
+        record_operation=api_operation_recorder(metrics),
     )
-    app.middlewares.append(service_reach)
     instrument_aiohttp_app(app)
     return app
 
@@ -231,10 +207,12 @@ def build_public_door(
     fresh_proof_seconds: float | None = None, statements: StatementRecord | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
     identities: RoomHolds | None = None, apps: Sequence[App] = (), traces: PageTraces | None = None,
+    in_a_unit: Callable[[str], Awaitable[bool]] | None = None,
+    app_sign_in: AppSignIn | None = None,
 ) -> web.Application:
-    """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
-    of `sign_in` (or each unavailable), `providers` and `proofs` bound to `portal_origin`; an
-    `issuer` adds its tokens for `resource_url`, metadata naming `issuer_url` and its hand-offs."""
+    """The instrumented door for person routes: a session (cookie or bearer, never both), and the
+    sign-in steps for `portal_origin`, of which one without its part is unavailable or refuses; an
+    `issuer` adds its tokens for `resource_url`, metadata of `issuer_url` and its hand-offs."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
@@ -274,12 +252,15 @@ def build_public_door(
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
     steps += () if providers is None else provider_sign_in_steps(providers)
     steps += () if proofs is None else proof_steps(proofs, codes=sign_in)
-    close_hooks = tuple(part.close for part in (sign_in, providers) if part is not None)
+    steps += () if portal_origin is None else app_sign_in_steps(app_sign_in)
+    replaced = ReplacedSessions(sessions)
+    close_hooks = tuple(
+        part.close for part in (sign_in, providers, replaced) if part is not None)
 
     app = build_door(
         routes=routes,
         identify=_identify,
-        record=_make_recorder(metrics),
+        record=api_read_recorder(metrics),
         trace_id=current_trace_id,
         sign_in_steps=steps,
         portal_origin=portal_origin,
@@ -287,9 +268,9 @@ def build_public_door(
         identify_cookie=_identify_cookie,
         on_close=close_hooks,
         operations=operations,
-        record_operation=_make_operation_recorder(metrics),
+        record_operation=api_operation_recorder(metrics),
         blobs=blobs,
-        changes=changes, identities=identities, reports=reports,
+        changes=changes, identities=identities, reports=reports, replaced=replaced.end,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
@@ -300,7 +281,7 @@ def build_public_door(
             and fresh_proof_seconds is not None and statements is not None):
         register_issuer_hand_offs(
             app, issuer=issuer, portal_origin=portal_origin, issuer_url=issuer_url,
-            audience=resource_url, apps=apps, bindings=bindings,
+            audience=resource_url, apps=apps, bindings=bindings, in_a_unit=in_a_unit,
             kinds=frozenset(f"{o.contract.value}.{k.kind}" for o in operations for k in o.kinds),
             fresh_proof=FreshProof(
                 bindings=bindings, sessions=sessions, statements=statements,
@@ -308,14 +289,6 @@ def build_public_door(
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
     instrument_aiohttp_app(app, traces=traces)
     return app
-
-
-def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> str | None:
-    """Return a room's unit when the policy explicitly enables location disclosure, else None."""
-    convo = policy.conversation(platform, conversation_id)
-    if convo is None or convo.location is not True or not convo.unit:
-        return None
-    return convo.unit
 
 
 def recognition(
@@ -390,7 +363,7 @@ def public_routes(
     places: DoorPlaces | None = None, issuer: Issuer | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
-    drafts: Drafts | None = None, setup: Setup | None = None,
+    drafts: Drafts | None = None, setup: Setup | None = None, features: SqlFeatures | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
@@ -458,7 +431,7 @@ def public_routes(
     routes += _message_routes(
         direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
         screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
-        bindings=bindings, topology=topology, authority=authority,
+        bindings=bindings, topology=topology, authority=authority, people=people, places=places,
     )
     routes += _draft_routes(
         drafts=drafts, direct_access=direct_access, screen=screen, topology=topology,
@@ -469,9 +442,9 @@ def public_routes(
         server_label=server_label, unit_label=unit_label, statement_reads=statement_reads,
         statements=statements, roster_services=roster_services, people=people,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
-        recognition=recognition, social=social, setup=setup,
+        recognition=recognition, social=social, setup=setup, features=features,
     )
-    routes += _music_and_places(music, places, room_label, primary_room)
+    routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
     routes += (media_area().attachments_route(attachments),) if attachments is not None else ()
     if notifications is not None:
@@ -484,6 +457,7 @@ def _message_routes(
     transcript: TranscriptRows | None, screen: Callable[[str], str | None] | None,
     owed_turns: OwedTurns | None, graph: Any, documents: DocumentStore | None,
     bindings: BindingStore, topology: TopologySource | None, authority: AuthorityService | None,
+    people: DoorPeople | None, places: DoorPlaces | None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """A person's own messages with Nora, or none where the door has no transcript."""
     if direct_access is None and transcript is None and owed_turns is None:
@@ -496,7 +470,8 @@ def _message_routes(
         access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
         turns=owed_turns, about_names=door_names(
             graph=graph, documents=documents, bindings=bindings, topology=topology,
-            authority=authority, primary_unit=primary_unit, screen=screen),
+            authority=authority, primary_unit=primary_unit, screen=screen,
+            people=people and people.reach, places=places and places.reads),
     ),)
 
 
@@ -520,11 +495,11 @@ def _draft_routes(
 def _music_and_places(
     music: DoorMusic | None, places: DoorPlaces | None,
     room_label: Callable[[str, str], str] | None,
-    primary_room: Callable[[str, str], str] | None,
+    primary_room: Callable[[str, str], str] | None, primary_unit: Callable[[], str | None] | None,
 ) -> list[CollectionRoute[Any]]:
     routes: list[CollectionRoute[Any]] = [*music_routes(music.reads)] if music else []
     if places is not None:
-        routes.append(places_route(places.reads, room_label, primary_room))
+        routes.append(places_route(places.reads, room_label, primary_room, primary_unit))
     return routes
 
 
@@ -545,6 +520,23 @@ def _member_graph_routes(
             graph=graph, bindings=bindings, viewer_access=access, screen=screen).shown)
     if offers is not None:
         routes.append(offers_route(offers))
+    return routes
+
+
+def _primary_unit_operations(
+    relinks: SqlRelinks | None, features: SqlFeatures | None, topology: TopologySource,
+    authority: AuthorityService, fresh_proof: FreshProofCheck,
+) -> list[OperationRoute]:
+    """What only whoever looks after the primary unit may do."""
+    theirs = functools.partial(read_by_management, topology=topology, authority=authority,
+                               manages=looks_after_primary)
+    routes = []
+    if relinks is not None:
+        routes.append(relink_operations_route(
+            relinks, fresh_proof=fresh_proof, by_management=theirs))
+    if features is not None:
+        routes.append(feature_operations_route(
+            features, fresh_proof=fresh_proof, by_management=theirs))
     return routes
 
 
@@ -579,7 +571,7 @@ def public_operations(
     issuer: Issuer | None = None, sent_files: SentFiles | None = None,
     drafts: Drafts | None = None, cards_on: bool = False,
     offers: OfferReads | None = None, picks: Picks | None = None, gallery: Any = None,
-    relinks: SqlRelinks | None = None,
+    relinks: SqlRelinks | None = None, features: SqlFeatures | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
     `statements`, `codes`; a message is unavailable until `portal_answered`, a reply also without
@@ -602,10 +594,8 @@ def public_operations(
         ))
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=fresh))
-        if relinks is not None and topology is not None and authority is not None:
-            routes.append(relink_operations_route(relinks, fresh_proof=fresh, by_management=(
-                functools.partial(read_by_management, topology=topology, authority=authority,
-                                  manages=looks_after_primary))))
+        if topology is not None and authority is not None:
+            routes += _primary_unit_operations(relinks, features, topology, authority, fresh)
     elif notifications is not None:
         raise ValueError("notifications need bindings, sessions and fresh_proof_seconds")
     intake = (memory_operations, claims, thread_stops, thread_graph)

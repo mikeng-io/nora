@@ -32,8 +32,10 @@ on:
 permissions:
   contents: read
 
+# A push runs every job, so master's newest run answers for the ones that waited before it:
+# one works, the newest waits, GitHub cancels those between. A re-run stays out of that line.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.run_attempt == 1 && 'master') || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -45,6 +47,7 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
       readers: ${{ steps.plan.outputs.readers }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
+      text_only: ${{ steps.plan.outputs.text_only }}
       testmon: ${{ steps.plan.outputs.testmon }}
       release_eligible: ${{ steps.plan.outputs.release_eligible }}
     steps:
@@ -57,7 +60,7 @@ jobs:
 
   python:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['python']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['python']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
@@ -69,7 +72,7 @@ jobs:
 
   contracts:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['contracts']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['contracts']) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -128,13 +131,16 @@ jobs:
           tests/test_architecture_doc.py tests/test_docs.py
           tests/test_boundaries.py tests/test_deploy_assets.py
           tests/unit/test_release_deployment.py tests/unit/test_verify_deploy.py
+      - name: Text checks
+        if: needs.classify.outputs.text_only == 'true'
+        run: uv run python -m scripts.ci_fast_tests text
       - name: Fast backend baseline
         env:
           GH_TOKEN: ${{ github.token }}
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch' && needs.classify.outputs.text_only != 'true'
         run: uv run python -m scripts.ci_fast_tests
       - name: Upload fast backend baseline results
-        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' }}
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.classify.outputs.text_only != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fast-backend-baseline-${{ github.run_attempt }}
@@ -142,7 +148,7 @@ jobs:
 
   graph-reader-pins:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && github.event_name == 'pull_request' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && github.event_name == 'pull_request' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -173,7 +179,7 @@ jobs:
 
   portal:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
@@ -189,7 +195,7 @@ jobs:
 
   portal-static:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-static']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-static']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
@@ -205,7 +211,7 @@ jobs:
 
   whatsapp-bridge:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']) }}
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -220,7 +226,7 @@ jobs:
 
   portal-browser:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-browser']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-browser']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 15 }}
     permissions:
@@ -266,7 +272,7 @@ jobs:
 
   go:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['go']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['go']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     strategy:
@@ -287,7 +293,7 @@ jobs:
 
   aws:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['aws']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['aws']) }}
     runs-on: ubuntu-latest
     timeout-minutes: 4
     defaults:
@@ -310,7 +316,7 @@ jobs:
 
   dependency-review:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['dependency-review']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['dependency-review']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
@@ -327,7 +333,7 @@ jobs:
 
   codeql-python:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-python']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-python']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     permissions:
@@ -353,7 +359,7 @@ jobs:
 
   codeql-javascript:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-javascript']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-javascript']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     permissions:
@@ -379,7 +385,7 @@ jobs:
 
   codeql-go:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-go']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-go']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     permissions:
@@ -414,7 +420,7 @@ jobs:
 
   codeql-actions:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-actions']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-actions']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     permissions:
@@ -440,7 +446,7 @@ jobs:
 
   ory:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
     permissions:
@@ -591,7 +597,7 @@ jobs:
 
   ory-journey:
     needs: classify
-    if: ${{ always() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory-journey']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory-journey']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
     permissions:
@@ -714,6 +720,8 @@ jobs:
     timeout-minutes: >-
       ${{ github.event_name == 'workflow_dispatch' && 5 ||
           github.event_name == 'push' && 3 || 1 }}
+    # Also after a cancel: a skipped required check would count as passed. The jobs above stop,
+    # or a run that a newer push replaced keeps its machines and holds that push's run back.
     if: ${{ always() && inputs.level != 'named' }}
     needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, portal-static, whatsapp-bridge, go, aws, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
     runs-on: ubuntu-latest

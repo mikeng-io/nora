@@ -194,6 +194,21 @@ def test_switched_on_it_adds_the_door_the_file_server_and_its_relay(host: Host, 
         {"ory"} if ory else set())
 
 
+@DOCKER_CLI
+def test_where_the_host_says_how_the_door_logs_the_release_does_not(host: Host):
+    """`compose.d` can send a log to a store. The file server beside it keeps the release's own."""
+    journal = {"driver": "journald", "options": {"tag": "public-door"}}
+    host.tree["services"]["public-door"] = {"logging": journal}
+    host.configure(ON)
+    services = host.deploy()["services"]
+    assert services["public-door"]["logging"] == journal
+    assert services["portal"]["logging"]["driver"] == "json-file"
+    # Options alone are no choice of a log: the release's driver and its limits stay.
+    del journal["driver"]
+    kept = host.deploy()["services"]["public-door"]["logging"]
+    assert kept["driver"] == "json-file" and kept["options"]["max-size"] == "10m"
+
+
 WITH_ISSUER = f"""{ON}url = "{ORIGIN}"
 [identity.managed]
 deploy_ory = true
@@ -332,8 +347,8 @@ api_key_env = "{MODEL_KEY}"
     assert door["GENERATED_FILES_KEY"].replace("$$", "$") == "generated$files"
     assert set(door) == {
         "DATABASE_URL", "RUSTFS_ROOT_USER", "RUSTFS_ROOT_PASSWORD", "GENERATED_FILES_KEY",
-        "MEDIA_ENCRYPTION_KEY", "NORA_OTP_SECRET", "NORA_PRESENCE_DIRECTORY_KEY", "SENTRY_DSN",
-        "LANGFUSE_OTLP_HEADERS", "TZ"}
+        "MEDIA_ENCRYPTION_KEY", "NORA_OTP_SECRET", "AUTH_TELEGRAM_ID", "AUTH_TELEGRAM_SECRET",
+        "NORA_PRESENCE_DIRECTORY_KEY", "SENTRY_DSN", "LANGFUSE_OTLP_HEADERS", "TZ"}
     for name in ("portal", "portal-relay"):
         assert set(services[name].get("environment") or {}) <= {"NORA_PUBLIC_DOOR"}
 

@@ -2,12 +2,16 @@
 
 import json
 import os
+import random
 import runpy
+import socket
+import ssl
 import subprocess
 import sys
+import threading
 import time
 import tomllib
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -16,6 +20,30 @@ import tomlkit
 
 HERE = Path("/tmp/nora")  # noqa: S108 -- the only place a function can write
 FILES = ("config.toml", "identity.toml", "policy.toml", "secret.toml")
+DOOR = "nora.app.public_door_process"
+#: Where the door listens, and what is asked before a call goes there. The server of the pages is
+#: before both, on the port AWS's calls come to.
+DOOR_PORT, WAKE_PORT = 8081, 8082
+#: More than any correction of the wall clock, less than any snapshot waits.
+HELD_SECONDS = 1.0
+
+_running = time.monotonic
+_ahead = _seen = time.time() - _running()
+_reading = threading.RLock()
+
+
+def monotonic() -> float:
+    """The running clock, moved on by the time this process was held in a snapshot, when it stands
+    still: an old right or a dead connection would look new. Copies of one snapshot would also draw
+    the same random numbers, of which the ids of traces are made."""
+    global _ahead, _seen
+    with _reading:
+        before, _seen = _seen, time.time() - _running()
+        if (held := _seen - before) > HELD_SECONDS:
+            random.seed()
+            ssl.RAND_add(os.urandom(32), 32)
+            _ahead += held
+        return _running() + _ahead
 
 
 def _put(into: dict, values: dict) -> None:
@@ -25,6 +53,13 @@ def _put(into: dict, values: dict) -> None:
             _put(into.setdefault(key, {}), value)
         else:
             into[key] = value
+
+
+def portal_origin() -> str:
+    """Where people open the web app. The stack cannot tell it to the function that serves it."""
+    address = os.environ.get("PORTAL") or boto3.client("lambda").get_function_url_config(
+        FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"])["FunctionUrl"]
+    return address.rstrip("/")
 
 
 def settings() -> dict:
@@ -43,7 +78,8 @@ def settings() -> dict:
             "keto_read_url": f"{sign_in}/keto-read",
             "keto_write_url": f"{sign_in}/keto-write"}},
         "api": {"public": {
-            "enabled": True, "host": "127.0.0.1", "port": 8080,
+            "enabled": True, "host": "127.0.0.1", "port": DOOR_PORT,
+            "portal_origin": portal_origin(),
             # A stream would hold a run, which is paid for by the second, for each open page.
             "live_changes": False}},
         "work_queue": {"queue": os.environ["QUEUE"],
@@ -61,10 +97,10 @@ def write_files() -> None:
     """The installer's four files, with what only the stack knows put into config.toml."""
     secrets = boto3.client("secretsmanager")
 
-    def secret(name: str) -> str:
-        return secrets.get_secret_value(SecretId=os.environ[name])["SecretString"]
+    def secret(name: str, **which: str) -> str:
+        return secrets.get_secret_value(SecretId=os.environ[name], **which)["SecretString"]
 
-    files = json.loads(secret("FILES_SECRET"))
+    files = json.loads(secret("FILES_SECRET", VersionId=os.environ["FILES_VERSION"]))
     if missing := [name for name in FILES if name not in files]:
         raise ValueError(f"the secret with Nora's files has no {', '.join(missing)}")
     config = tomllib.loads(files["config.toml"])
@@ -129,13 +165,58 @@ class DeployStep(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+class Wake(BaseHTTPRequestHandler):
+    """Asked before each call of Nora's API: the first one has her loaded, and all wait for her."""
+
+    called = threading.Event()
+
+    def do_GET(self) -> None:
+        self.called.set()
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", DOOR_PORT)).close()
+                break
+            except OSError:  # she is still loading; if she cannot, this process ends
+                time.sleep(0.05)
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *_: object) -> None:
+        """Nothing: a line for each call of the API would say who asked for what."""
+
+
+def serve_pages() -> None:
+    """The web app's own server with its own settings, as at home, and its way to wake the door.
+    It is not given this function's environment, but runs as the same user, who could read it.
+    Without it the function ends, and AWS starts another."""
+    waker = ThreadingHTTPServer(("127.0.0.1", WAKE_PORT), Wake)
+    threading.Thread(target=waker.serve_forever, daemon=True).start()
+    server = subprocess.Popen(
+        ["/opt/nora/caddy", "run", "--config", "/etc/caddy/Caddyfile"],
+        env={"HOME": "/tmp", "NORA_PUBLIC_DOOR": f"127.0.0.1:{DOOR_PORT}",  # noqa: S108
+             "NORA_WAKE": f"127.0.0.1:{WAKE_PORT}",
+             "NORA_ISSUER_ROUTES": "/opt/nora/door.caddy"})
+    threading.Thread(target=lambda: (server.wait(), os._exit(1)), daemon=True).start()
+
+
+def run(module: str, *arguments: str) -> None:
+    """Nora's command in this process, because a second Python would load again what this holds."""
+    time.monotonic = monotonic  # before any of hers takes the name
+    sys.argv = [module, "--config", str(HERE / "config.toml"), *arguments]
+    runpy.run_module(module, run_name="__main__", alter_sys=True)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["migrate"]:
         HTTPServer(("127.0.0.1", 8080), DeployStep).serve_forever()
+    if sys.argv[1] == DOOR:
+        # Most copies of this function only ever send a page's files, and need nothing of Nora. She
+        # is loaded within a call, because AWS freezes this process between calls.
+        serve_pages()
+        Wake.called.wait()
     try:
         write_files()
     except Exception as exc:  # a line in the log, never a traceback with a value in it
         sys.exit(_said(exc))
-    # In this process, because a second Python would load again what this one holds.
-    sys.argv = [sys.argv[1], "--config", str(HERE / "config.toml"), *sys.argv[2:]]
-    runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)
+    run(*sys.argv[1:])

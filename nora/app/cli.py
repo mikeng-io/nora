@@ -16,8 +16,9 @@ from nora.app.api import PRIVATE_API_BASE_URL
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
 from nora.app.assess_run import run_nightly as assess_run_nightly
+from nora.app.passkeys_cli import add_passkeys_subcommand
 from nora.app.pending import HELD_BY_THE_SERVICE, correlate
-from nora.app.persons_cli import RecognitionCliError, add_persons_subcommand, turn_on_for
+from nora.app.persons_cli import add_persons_subcommand
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
 from nora.app.service_credentials import add_auth_subcommand
@@ -79,10 +80,8 @@ def add_subcommands(
     )
     groups.set_defaults(func=cmd_groups)
 
-    add_persons_subcommand(
-        subparsers, parent, pending=cmd_pending, recognise=cmd_recognise,
-        scan_limit=DEFAULT_SCAN_LIMIT,
-    )
+    add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
+    add_passkeys_subcommand(subparsers, parent)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(
@@ -525,7 +524,7 @@ async def cmd_presence_members(args: argparse.Namespace) -> int:
     if missing:
         raise CliError(
             "these Life360 env vars are unset: " + ", ".join(missing) + "\n"
-            "Add them to secret.toml or the explicit environment. "
+            "Run this in the `presence` container, or add them to secret.toml. "
             f"{presence.client_credential_env} is the Life360 "
             "app's Basic credential (a public app constant, the same for every "
             f"unofficial client); {presence.username_env}/{presence.password_env} "
@@ -626,15 +625,6 @@ async def cmd_assess_run_nightly(args: argparse.Namespace) -> int:
     for line in assess_render(outcome.report):
         print(line)
     return 1 if outcome.report.failing_checks or outcome.report.errored_checks else 0
-
-
-async def cmd_recognise(args: argparse.Namespace) -> int:
-    cfg = _config(args)
-    try:
-        print(await turn_on_for(cfg, _database_url(cfg), _persons(cfg), args.person_id))
-    except RecognitionCliError as exc:
-        raise CliError(str(exc)) from exc
-    return 0
 
 
 async def cmd_pending(args: argparse.Namespace) -> int:

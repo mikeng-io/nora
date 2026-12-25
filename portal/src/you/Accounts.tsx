@@ -87,7 +87,8 @@ export function Accounts() {
   const forAll = FOR_ALL.find((reason) => items.some((a) => a.reason === reason));
   const prove = async () => {
     const held = proofs.data?.payload?.items ?? [];
-    if (await askProof({ ways: (["passkey", "second_factor"] as const).filter((kind) => held.some((p) => p.kind === kind)), atHost: true })) await client.invalidateQueries({ queryKey: q.accounts.queryKey });
+    const theirs = (["passkey", "second_factor"] as const).filter((kind) => held.some((p) => p.kind === kind));
+    if (await askProof({ ways: theirs.length ? theirs : ["host_code"], atHost: true })) await client.invalidateQueries({ queryKey: q.accounts.queryKey });
   };
   return (
     <Pane title={t("you.accounts")}>
@@ -96,7 +97,7 @@ export function Accounts() {
       {closed && <p ref={note} tabIndex={-1} className="note" role="status">{t(`link.closed.${closed.how}`, { other: closed.other })}</p>}
       <Held read={accounts} what={t("read.accounts")}>{(all) => <ul className="rows">{all.items.map((a) => <li key={a.id}><OneAccount account={a} opened={(link) => { forget(); setOpened(link); }} others={all.items.filter((b) => b !== a)} /></li>)}</ul>}</Held>
       {forAll && <p className="small soft">{t(`link.why.${forAll}`)}</p>}
-      {forAll === "second_factor_needed" && proofs.data && <button className="b sm" onClick={() => void prove()}>{t("link.prove")}</button>}
+      {forAll === "second_factor_needed" && proofs.data?.payload && <button className="b sm" onClick={() => void prove()}>{t("link.prove")}</button>}
     </Pane>
   );
 }
@@ -119,7 +120,7 @@ function OneAccount({ account, others, opened }: { account: Account; others: Acc
   const why = can === null || (reason === "account_not_proved" && !ways.data && ways.error) ? t("link.unknown") : reason === "account_not_proved" ? ways.data && t(opens(platform, ways.data) ? "link.why.account_not_proved" : "link.why.noSignIn") : reason && !FOR_ALL.some((r) => r === reason) ? t(`link.why.${reason}`) : null;
   return (
     <>
-      <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{label && why && <br />}{why}{reason === "account_not_proved" && door && <><br />{t("provider.whose")}</>}</>}>
+      <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{label && why && <br />}{why}{reason === "account_not_proved" && door && <><br />{t("provider.whose", { platform: name })}</>}</>}>
         {reason === "account_not_proved" && door && <Provider of={door} go="link.signIn" next="/you?view=control" inside small about={`c-${id} c-${id}-line`} />}
         {!!can?.length && <span className="ways">
           {can.includes("link") && <button className="b sm" aria-describedby={`c-${id} c-${id}-line`} aria-expanded={bringing} onClick={() => setBringing(!bringing)}>{t("link.begin")}</button>}

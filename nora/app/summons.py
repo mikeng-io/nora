@@ -43,7 +43,7 @@ from nora.infra.social.readings import read_view
 from nora.infra.social.summons_client import BridgeResult, InstagramSummonsClient
 from nora.infra.social.views import ItemKind, ItemView, PostView, Reading
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
+from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, failed, span
 from nora.persons import Persons
 
 log = logging.getLogger("nora.app.summons")
@@ -288,6 +288,8 @@ class SummonsOccasion:
         ):
             outcome = await self._answer(summons_id, card, person_id, now)
             annotate(**{"nora.outcome": outcome.state})
+            if outcome.state in ("failed", "refused", "ambiguous", "unreadable"):
+                failed(outcome.state)
             return outcome
 
     async def _answer(

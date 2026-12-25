@@ -16,6 +16,7 @@ from nora.domain.api import (
 
 from .blobs import BlobRoute, add_blob_paths
 from .changes_route import ChangesRoute, add_changes_path
+from .description import SESSION_SCHEME, describe_door, ways_in
 from .envelope import (
     SCHEMA_REF_TEMPLATE as _REF_TEMPLATE,
 )
@@ -191,7 +192,8 @@ def _sign_in_responses(
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         },
         "403": {
-            "description": "Request origin refused.",
+            "description": "Request origin refused." if not step.from_server else
+            "`refused` whatever did not fit; `forbidden` where an origin is named, as by a page.",
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         } if not step.needs_session else {
             "description": "The origin or what was shown was refused, or fresh proof is "
@@ -207,7 +209,7 @@ def _sign_in_responses(
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         },
     }
-    if step.success_status == 200:
+    if step.success_status == 200 and not step.from_server:
         responses["401"] = _UNAUTHORIZED
     return responses
 
@@ -225,6 +227,9 @@ def _add_sign_in_paths(
         paths[step.path] = {
             "post": {
                 "operationId": f"sign_in_{step.step.value}",
+                "summary": step.summary,
+                # Nobody is known yet, unless the step is of a person already signed in.
+                "security": [{SESSION_SCHEME: []}] if step.needs_session else [],
                 "x-nora-kind": "sign_in_step",
                 "x-nora-step": step.step.value,
                 "requestBody": {
@@ -262,6 +267,7 @@ def _add_sub_collection_paths(
     paths[sub_list_path] = {
         "get": {
             "operationId": f"list_{sub.stable_name}",
+            "summary": f"List the {sub.name.replace('-', ' ')} of one {route.one}.",
             "x-nora-contract": route.contract.value,
             "x-nora-collection": sub.name,
             "x-nora-parent": route.stable_name,
@@ -283,6 +289,7 @@ def _add_sub_collection_paths(
         paths[sub_item_path] = {
             "get": {
                 "operationId": f"get_{sub.stable_name}",
+                "summary": f"Read one {sub.one} of one {route.one}.",
                 "x-nora-contract": route.contract.value,
                 "x-nora-collection": sub.name,
                 "x-nora-parent": route.stable_name,
@@ -309,6 +316,14 @@ def _add_sub_collection_paths(
         }
 
 
+def _what_is_asked(collections: Sequence[str], routes: Sequence[CollectionRoute[Any]]) -> str:
+    """The summary of a contract's queries: by words, or by what else a body names."""
+    by_words = all("words" in route.query_body_type.model_fields
+                   for route in routes if route.query_body_type is not None)
+    return (f"Search {' or '.join(collections)} by words." if by_words
+            else f"List {' or '.join(collections)} by what the body names.")
+
+
 def _add_contract_query_paths(
     paths: dict[str, Any],
     schemas: dict[str, Any],
@@ -329,6 +344,7 @@ def _add_contract_query_paths(
         paths[f"/v1/{contract.value}/queries"] = {
             "post": {
                 "operationId": f"query_{contract.value}",
+                "summary": _what_is_asked(collections, [route for route, _ in entries]),
                 "x-nora-contract": contract.value,
                 "x-nora-collections": collections,
                 "x-nora-callers": callers,
@@ -351,14 +367,16 @@ def build_contract_document(
     blobs: Sequence[BlobRoute] = (),
     changes: ChangesRoute | None = None,
     reports: Sequence[ReportRoute] = (),
+    session_cookie: str | None = None, about: str | None = None,
 ) -> dict[str, Any]:
-    """Generate the OpenAPI 3.1 contract document from declared routes and item types."""
+    """Generate the OpenAPI 3.1 contract document from declared routes and item types; the door
+    that takes people's `session_cookie` is the public one. `about` says what this server is."""
     schemas: dict[str, Any] = {}
     paths: dict[str, Any] = {
         CONTRACT_PATH: {
             "get": {
                 "operationId": "get_contract",
-                "summary": "Nora API contract document",
+                "summary": "Read this document: the routes of this door's contracts.",
                 "responses": {
                     "200": {
                         "description": "OpenAPI 3.1 contract document.",
@@ -383,6 +401,7 @@ def build_contract_document(
         list_ref = _register_envelope_schema(schemas, list_schema_name, list_model)
         list_op: dict[str, Any] = {
             "operationId": f"list_{route.stable_name}",
+            "summary": route.summary,
             "x-nora-contract": route.contract.value,
             "x-nora-collection": route.collection,
             "x-nora-name": route.stable_name,
@@ -397,7 +416,8 @@ def build_contract_document(
         )
         if list_params:
             list_op["parameters"] = list_params
-        paths[route.list_path] = {"get": list_op}
+        if route.list_handler is not None:
+            paths[route.list_path] = {"get": list_op}
 
         if route.item_path is not None:
             detail_type: Any = route.effective_detail_type
@@ -407,6 +427,7 @@ def build_contract_document(
             paths[route.item_path] = {
                 "get": {
                     "operationId": f"get_{route.stable_name}",
+                    "summary": f"Read one {route.one} by its id.",
                     "x-nora-contract": route.contract.value,
                     "x-nora-collection": route.collection,
                     "x-nora-name": route.stable_name,
@@ -440,9 +461,9 @@ def build_contract_document(
     if changes is not None:
         add_changes_path(paths, schemas, changes)
 
-    return {
+    return describe_door({
         "openapi": "3.1.0",
         "info": {"title": "Nora API", "version": "1"},
         "paths": paths,
         "components": {"schemas": close_operation_kind_names(schemas, operations)},
-    }
+    }, ways_in(session_cookie), about)

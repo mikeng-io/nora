@@ -32,6 +32,7 @@ from .responses import not_found as _not_found
 from .responses import unauthorized as _unauthorized
 from .responses import unavailable_auth as _unavailable_auth
 from .routes import CONTRACT_PATH, CollectionRoute, RecordRead, SignInStep, TraceId
+from .sign_in import ReplacedSession
 from .sign_in import make_sign_in_view as _make_sign_in_view
 from .views import register_collection_routes as _register_collection_routes
 
@@ -219,7 +220,8 @@ def build_door(
     record_operation: RecordOperation | None = None,
     blobs: Sequence[BlobRoute] = (), changes: ChangesRoute | None = None,
     identities: RoomHolds | None = None,
-    reports: Sequence[ReportRoute] = (),
+    reports: Sequence[ReportRoute] = (), about: str | None = None,
+    replaced: ReplacedSession | None = None,
 ) -> web.Application:
     """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract;
     `identities` holds a shared operation path's identities for every process serving it."""
@@ -241,7 +243,8 @@ def build_door(
     sign_in_paths = frozenset(s.path for s in declared_steps if not s.needs_session)
     contract_doc = build_contract_document(declared_routes, sign_in_steps=declared_steps,
                                            operations=declared_operations, blobs=blobs,
-                                           changes=changes, reports=reports)
+                                           changes=changes, reports=reports,
+                                           session_cookie=session_cookie, about=about)
 
     auth_middleware = _make_auth_middleware(
         declared_routes=declared_routes,
@@ -284,6 +287,7 @@ def build_door(
                     step,
                     portal_origin=validated_origin,
                     session_cookie=session_cookie,
+                    replaced=replaced,
                 ),
             )
 

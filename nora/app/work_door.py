@@ -18,11 +18,13 @@ from aiohttp import web
 
 from nora.app.api import PRIVATE_API_PORT, open_private_door
 from nora.app.lifecycle import close_dependencies
+from nora.app.source_health import STEADY_READING_INTERVAL_MS
 from nora.app.startup import StartupError
 from nora.app.telegram_inside import TelegramInside
 from nora.app.work_upkeep import Upkeep
 from nora.domain.lineage import PORTAL, room_key
 from nora.domain.work_nudges import WorkKind, WorkNudges, send_nudge
+from nora.infra.sql.engine import one_piece_of_work
 from nora.infra.sql.work_nudges import nudges_of
 from nora.obs.health import serve
 from nora.people import OPERATOR_TOKEN_ENV
@@ -212,6 +214,7 @@ class WorkDoorProcess:
             upkeep=Upkeep(cfg, deps).run)
         self._runner: web.AppRunner | None = None
         self._calls: set[asyncio.Task[Any]] = set()
+        self._read_at = 0.0
 
     @property
     def port(self) -> int:
@@ -256,9 +259,32 @@ class WorkDoorProcess:
                 look = self._door.work(WorkKind(asked["kind"]), str(asked["key"]))
         except (LookupError, TypeError, ValueError):
             return web.json_response({"error": "send one kind and one key"}, status=400)
-        call = asyncio.ensure_future(look)
+        call = asyncio.ensure_future(self._whole(look))
         self._calls.add(call)
         call.add_done_callback(self._calls.discard)
         answer = await call
         body = {"state": answer.state, **({"at": answer.at.isoformat()} if answer.at else {})}
         return web.json_response(body, status=503 if answer.state == "unavailable" else 200)
+
+    async def _whole(self, look: Awaitable[Answer]) -> Answer:
+        async with (one_piece_of_work(self.deps.bridge_runtime.store._engine),
+                    self._telegram.one_piece_of_work()):
+            answer = await look
+            await self._read_platforms()
+            return answer
+
+    async def _read_platforms(self) -> None:
+        # No loop does it here, and the status page tells of a platform by this record alone.
+        recorder = self.deps.health_recorder
+        if recorder is None or monotonic() < self._read_at:
+            return
+        self._read_at = monotonic() + STEADY_READING_INTERVAL_MS / 1000
+        await self._telegram.ask_again()
+        for adapter in self.deps.registry:
+            try:
+                health = await adapter.health()
+            except Exception as exc:  # noqa: BLE001 — a platform that cannot say never undoes the work
+                log.warning("%s could not say how it is (%s)", adapter.platform, type(exc).__name__)
+                await recorder.unknown(adapter.platform)
+            else:
+                await recorder.sample(health)

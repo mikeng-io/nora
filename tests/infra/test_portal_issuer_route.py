@@ -32,6 +32,7 @@ class Shape:
 
     server: Portal
     issuer: str
+    stand_in: Door
 
     def get(self, path: str, **headers: str) -> Answer:
         return self.server.get(path, **{"Host": self.issuer, **headers})
@@ -44,7 +45,7 @@ def portal(tmp_path_factory, request):
     try:
         with serving(tmp_path_factory.mktemp("portal"), issuer=issuer.server_port,
                      settings=request.param) as server:
-            yield Shape(server, request.param.host or PORTAL)
+            yield Shape(server, request.param.host or PORTAL, issuer)
     finally:
         issuer.shutdown()
         issuer.server_close()
@@ -77,6 +78,49 @@ def test_a_code_is_exchanged_at_the_issuer(portal):
     connection.close()
 
 
+def test_an_app_asks_whether_somebody_is_in_with_its_token_and_nothing_else(portal):
+    asked, given = _asked(portal, "/userinfo?access_token=other", Authorization="Bearer ory_at_a",
+                          Cookie="__Host-nora_session=made-up; ory_hydra_session=s")
+    assert (asked, given["authorization"], "cookie" in given) == (
+        "/userinfo", "Bearer ory_at_a", False)
+    for method, path, headers, status in (
+            ("POST", "/userinfo", {"Authorization": "bearer ory_at_a"}, 200),
+            ("GET", "/userinfo", {}, 404),
+            ("GET", "/userinfo?access_token=ory_at_a", {}, 404),
+            ("POST", "/userinfo", {}, 404),
+            ("GET", "/userinfo", {"Authorization": "Basic b3J5OmF0"}, 404),
+            ("GET", "/userinfo", {"Authorization": "Bearer "}, 404),
+            ("GET", "/userinfo", {"Cookie": "ory_hydra_session=s"}, 404),
+            ("PUT", "/userinfo", {"Authorization": "Bearer ory_at_a"}, 404),
+            ("GET", "/%75serinfo", {"Authorization": "Bearer ory_at_a"}, 404),
+            ("GET", "/userinfo/", {"Authorization": "Bearer ory_at_a"}, 404),
+            ("GET", "/userinfo/../oauth2/register", {"Authorization": "Bearer ory_at_a"}, 404)):
+        connection = portal.server.connect()
+        connection.request(method, path, body="access_token=ory_at_a" if method != "GET" else None,
+                           headers={"Host": portal.issuer, **headers})
+        assert connection.getresponse().status == status, (method, path, headers)
+        connection.close()
+
+
+def test_a_refusal_is_passed_on_only_from_an_issuer_that_can_tell(portal):
+    def still_in() -> int:
+        return portal.get("/userinfo", Authorization="Bearer ory_at_a").status
+
+    refuses = portal.stand_in.refuses
+    try:
+        refuses.add("/userinfo")
+        assert still_in() == 401
+        refuses.add("/health/ready")  # as while it has lost its database
+        assert still_in() == 503
+    finally:
+        refuses.clear()
+    portal.server.docker("stop", "-t", "1", f"{portal.server.container}-issuer")
+    try:
+        assert still_in() == 502
+    finally:
+        portal.server.docker("start", f"{portal.server.container}-issuer")
+
+
 def test_the_door_keeps_its_own_addresses(portal):
     # Either stand-in answers alike, so the issuer is taken away to tell them apart.
     server = portal.server
@@ -93,21 +137,23 @@ def test_the_door_keeps_its_own_addresses(portal):
 
 @pytest.mark.parametrize("path", ["/oauth2/auth?client_id=example-game", "/oauth2/token",
                                   "/.well-known/openid-configuration", "/.well-known/jwks.json",
-                                  "/oauth2/%61uth", "/oauth2/register"])
+                                  "/oauth2/%61uth", "/oauth2/register", "/userinfo"])
 @pytest.mark.parametrize("host", [PORTAL, "unknown.example", f"{PORTAL}.{OWN}", f"x.{OWN}"])
 def test_no_other_host_has_anything_of_an_issuer_on_a_host_of_its_own(portal, host, path):
     if portal.issuer == PORTAL:  # with the portal it has no host, and any is answered alike
         assert portal.get(path, Host=host).status == portal.get(path).status
         return
     # Who says for whom it was asked is not believed.
-    answer = portal.get(path, Host=host, X_Forwarded_Host=OWN, Forwarded=f"host={OWN}")
+    answer = portal.get(path, Host=host, X_Forwarded_Host=OWN, Forwarded=f"host={OWN}",
+                        Authorization="Bearer ory_at_made-up")
     assert (answer.status, answer.body) == (404, "")
 
 
 @pytest.mark.parametrize("path", ["/", "/index.html", "/worker.js", "/assets/index-1a2b3c4d.js",
                                   "/sign-in/issuer/login?login_challenge=c", "/v1",
                                   "/v1/system/health", "/.well-known/oauth-protected-resource",
-                                  "/.well-known/", "/admin/clients", "/userinfo", "/v1/%2e%2e/"])
+                                  "/.well-known/", "/admin/clients", "/health/ready",
+                                  "/v1/%2e%2e/"])
 def test_a_host_of_the_issuers_own_has_no_page_and_nothing_of_the_api(portal, path):
     if portal.issuer == PORTAL:
         assert portal.get(path).status == 200

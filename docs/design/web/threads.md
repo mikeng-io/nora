@@ -38,23 +38,22 @@ rows belong together beyond the edges they already have.
 - A situation that [hangs under another](../cognition/claims.md#one-matter-one-situation)
   is shown inside it: who is coming, what is still open. One step deep: what hangs under a
   row that itself hangs under another stands alone, so nothing is hidden in a ring. Of several
-  parts of one sort the newest says how the matter stands; the others, and those that are over,
-  are told as earlier ones.
-- **Over without being closed.** A matter leaves the list once its time has passed, and a plan or a
-  question without an end once nothing was said of it or of its parts for a month and no open
-  intention rests on it. Its address goes on to lead to it, and a new word takes it up again.
-- A situation that was only noticed anchors nothing. One whose sort nobody gave yet counts
-  as ongoing while it is still to begin or to end, or while an open intention rests on it, and
-  else as noticed.
+  parts of one sort the newest says how the matter stands; the others, and those that are over or
+  quiet, are told as earlier ones.
+- **What leaves the list** is a matter that has [ended](../cognition/claims.md#how-a-claim-ends) or is
+  [quiet](../cognition/claims.md#how-a-claim-ends). Its address goes on to lead to it, and a new word
+  takes a quiet one up again.
+- A situation that was only noticed anchors nothing. What one without a sort is, its
+  [sorts](../cognition/claims.md#situations) say.
 
 The thread is the anchor and what its edges reach, within the read's bounds.
 
 | part | read from |
 |---|---|
-| **what it is** | a situation's [title and summary](../cognition/claims.md#the-parts-of-a-claim), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
+| **what it is** | a situation's [title and summary](../cognition/claims.md#the-label), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
-| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations), else the one day its open parts agree on, and else the span the situation is valid for. It is told at the most exact time any of them has for that day |
-| **who is in it** | the people the anchor concerns or is owed to |
+| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations), or the day it is due by, said as due or overdue, else the one day its open parts agree on, and else the span the situation is valid for. Parts settle a day and never an hour: an errand of that day has its own. A plan that says an hour gone by when it was told of, and no end, says only when it was noted, and takes the day of its step or its parts |
+| **who is in it** | the people the anchor concerns, and who [owes it to whom](../cognition/claims.md#situations) |
 | **its parts** | the open situations that hang under it, each by its name |
 | **where it comes from** | the rows it rests on, draws on or cites, [as something to read](#where-it-comes-from) |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |
@@ -91,7 +90,7 @@ The thread is the anchor and what its edges reach, within the read's bounds.
   4. the thread's address, so the order is total.
 - **What is coming.** The list may be asked for the open threads whose event lies in a span
   of time, in the order the events begin. From now on, that is what is coming; a plan is in it by
-  its day, and a thread that says no time is not. One matter is one event: its steps and its parts
+  its day or the day it is due by, and a thread that says no time is not. One matter is one event: its steps and its parts
   of the same day are told with it, under its name and with the people of all of them. A part on
   another day is told by itself, and so is one whose matter the reader may not see.
 - A list of threads is paged by [cursor](../api/conventions.md#paging) in that order.

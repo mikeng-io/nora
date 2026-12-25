@@ -414,6 +414,7 @@ async def managed_identity(
             circle_observations=circle_observations(cfg), record_circles=record_circles,
             recognition_erasers=recognition_erasers(), sessions_ended=forget_devices(engine),
             keeps_rooms=keeps_rooms,
+            apps=tuple(app.client_id for app in cfg.api.named_apps()),
             freshness=ObservationFreshness(
                 max_age_ms=int(
                     cfg.identity.onboarding.interval_seconds * 1000)),

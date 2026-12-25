@@ -1,0 +1,34 @@
+/* Swagger UI in the portal's paper, ink and letters. Its own colours stay where they tell one method or one word of code from another. */
+html.dark-mode { background: var(--canvas); }
+.swagger-ui.swagger-ui, html.dark-mode .swagger-ui { background: none; color: var(--ink); font-family: var(--body); }
+.swagger-ui .wrapper { max-width: none; padding: 0; }
+.swagger-ui .info { margin: 0 0 20px; }
+/* The page's own heading says it, and there is one server: the one this page came from. */
+.swagger-ui .info hgroup, .swagger-ui .scheme-container { display: none; }
+.swagger-ui.swagger-ui :is(.opblock-tag, .opblock-description-wrapper, .opblock-summary-description, .info, .info p, .info li, .btn, label, select, input, table, p, h4, h5, .tab li, .parameter__name, .response-col_status, .response-col_links, .renderedMarkdown p) { font-family: var(--body); }
+.swagger-ui .opblock-tag { font-family: var(--display); font-size: 20px; font-weight: 600; border-color: var(--p6); }
+.swagger-ui :is(.opblock-tag, .opblock-tag small, .info p, .info li, .opblock-summary-path, .opblock-summary-path__deprecated, .opblock-summary-description, .opblock-description-wrapper p, .renderedMarkdown p) { color: var(--ink); }
+.swagger-ui .opblock-tag small { font-family: var(--body); font-size: 14px; color: var(--soft); }
+.swagger-ui .info .renderedMarkdown p { margin: 0; font-size: 15px; color: var(--soft); }
+.swagger-ui.swagger-ui :is(.opblock-summary-path, .opblock-summary-method, .parameter__type, .parameter__in, code, .microlight, .prop-type) { font-family: var(--mono); }
+.swagger-ui .opblock { box-shadow: none; border-radius: 10px; }
+.swagger-ui .opblock .opblock-section-header { background: none; box-shadow: none; border-block: 1px solid var(--p6); }
+.swagger-ui :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
+/* What is written on or beside its colours is too faint there for weak eyes. */
+.swagger-ui.swagger-ui :is(.opblock-summary-method, .execute.btn) { color: #0D0E10; text-shadow: none; }
+.swagger-ui.swagger-ui .renderedMarkdown code { color: var(--indigo); background: var(--p5); }
+.swagger-ui.swagger-ui .btn.cancel { color: var(--bad); border-color: currentColor; }
+.swagger-ui.swagger-ui .parameter__in { color: var(--soft); }
+.swagger-ui.swagger-ui .parameter__name.required span, .swagger-ui.swagger-ui .parameter__name.required::after { color: var(--bad); }
+.swagger-ui.swagger-ui .response-control-media-type__accept-message { color: var(--ok); }
+.swagger-ui.swagger-ui .download-contents { background: #4B5160; }
+/* On a narrow screen a route's path stands over what it does, and a wide table is moved on its own. */
+@media (max-width: 640px) {
+  .swagger-ui .opblock-tag { flex-wrap: wrap; }
+  .swagger-ui .opblock-tag small { flex-basis: 100%; order: 1; padding: 0; }
+  .swagger-ui .opblock .opblock-summary-path { max-width: 100%; overflow-wrap: anywhere; }
+  .swagger-ui .opblock-summary .opblock-summary-description { display: block; flex-basis: 100%; }
+  .swagger-ui .table-container, .swagger-ui .responses-inner { overflow-x: auto; }
+}
+/* Its colour for a number in an example is written on the element itself. */
+.swagger-ui .microlight span[style*="211, 99, 99"] { color: #FF9A9A !important; }

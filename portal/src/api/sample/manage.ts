@@ -43,9 +43,10 @@ let statements: Statement[] = [
   ...state("anyone", ["speak"], "room-crag-general", 33),
 ];
 
-/** What was given and taken back so far, oldest first. Nobody wrote down who did it. */
+/** What was given and taken back so far, oldest first. Of what was there from the beginning nobody wrote down who did it. */
+let acts = 0;
 const did = (kind: Change["kind"], subject: Person | "anyone", actions: Action[], resource: string, days: number, more: Partial<Change> = {}): Change[] =>
-  actions.map((action) => ({ kind, subject, resource, action, effect: "allow", source: AUTHORED, changed_at: ago(24 * days), changed_by: null, ...more }));
+  actions.map((action) => ({ kind, subject, resource, action, effect: "allow", source: AUTHORED, changed_at: ago(24 * days), changed_by: null, act: null, ...more }));
 let changed: Change[] = [
   ...did("given", you, [...TALK, "direct", "manage_members", "manage_grants", "delegate"], UNIT, 96), ...did("given", theo, [...TALK, "direct", "manage_members"], UNIT, 90),
   ...did("given", lin, TALK, rooms.flat.id, 44, { source: { kind: "member_list", resource: rooms.flat.id } }),
@@ -129,6 +130,7 @@ export function setupList() {
     connections: [way("signal", "connected", 24 * 6, 0.2), sampleState.linkedAgain ? way("whatsapp", "connected", 0, 5.4) : way("whatsapp", "needs_you", 5, 5.4), way("discord", "connected", 31, 1.5), way("instagram", "off", null, null), way("telegram", "connected", 24 * 12, 24 * 2), way("life360", "connected", 24 * 3, null)],
     models: [{ job: "talking", name: "talker-large" }, { job: "remembering", name: "thinker-small" }, { job: "looking", name: "looker-1" }, { job: "listening", name: "hearer-2" }, { job: "speaking", name: "speaker-hd" }],
     parts: [...on.map((id) => ({ id, on: true })), ...off.map((id) => ({ id, on: false }))], plugins: ["hiking-weather"],
+    features: [{ id: "gallery", on: sampleState.gallery.on, changed_by: { id: people[sampleState.gallery.by].id, name: people[sampleState.gallery.by].name }, changed_at: sampleState.gallery.since ?? ago(24 * 2) }],
   };
   return ok(page([item], "id"));
 }
@@ -167,7 +169,7 @@ export function changeList(within: string, { person, ...asked }: Asked & { perso
 
 const KEEPS: Action[] = ["manage_members", "manage_grants", "delegate"];
 type StatementOp = Schemas["management_operations.grant"] | Schemas["management_operations.retract"];
-type Said = Pick<Schemas["ManagementOperationItem"], "outcome"> & Partial<Pick<Schemas["ManagementOperationItem"], "reason" | "still" | "revision">>;
+type Said = Pick<Schemas["ManagementOperationItem"], "outcome"> & Partial<Pick<Schemas["ManagementOperationItem"], "reason" | "still" | "revision" | "proofs">>;
 /** What became of each change, by its id: the same id again is the same change. */
 const ended = new Map<string, Said>();
 
@@ -181,6 +183,10 @@ function carryOut(op: StatementOp): Said {
   const gives = (op.kind === "grant") === (op.effect === "allow"), own = op.subject === you.id;
   if (keeps && gives && own) return refused("own_management", "denied");
   if (keeps && gives && !(who as Schemas["PersonItem"]).ready) return refused("subject_without_second_factor");
+  // Before somebody looks after anything for the first time, they are asked what is theirs. Nora does not write such a request down.
+  if (keeps && op.kind === "grant" && gives && !statements.some((s) => idOf(s.subject) === op.subject && s.effect === "allow" && KEEPS.includes(s.action))) {
+    if (!op.their_proofs?.length) return { ...refused("subject_proofs_unconfirmed"), proofs: [{ id: "passkey:theirs", kind: "passkey", added_at: ago(24 * 40) }, { id: "passkey:lent", kind: "passkey", added_at: ago(24 * 3) }] };
+  }
   const is = (s: Statement) => idOf(s.subject) === op.subject && s.resource === op.resource && s.effect === op.effect && op.actions.includes(s.action);
   // Only what somebody gave can be taken back; a member list keeps its own hold.
   const without = statements.flatMap((s) => {
@@ -194,7 +200,7 @@ function carryOut(op: StatementOp): Said {
     if (own && op.kind === "retract" && !op.confirmed && !KEEPS.some((a) => allowed(after, you.id, a, op.resource))) return refused("own_last_management_action");
   }
   statements = after;
-  changed = [...changed, ...did(op.kind === "retract" ? "taken_back" : "given", who, op.actions, op.resource, 0, { effect: op.effect, changed_by: you })];
+  changed = [...changed, ...did(op.kind === "retract" ? "taken_back" : "given", who, op.actions, op.resource, 0, { effect: op.effect, changed_by: you, act: `act-${++acts}` })];
   if (fresh.length) void pause(SETTLES).then(() => {
     statements = statements.map((s) => (fresh.includes(s) ? { ...s, in_force: true } : s));
     announce("manage");

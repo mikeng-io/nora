@@ -656,6 +656,13 @@ test("an answer that comes while the other side is open still marks the belief",
   await sees(() => expect(slip(RUN.text!)?.textContent).toContain(HERS));
 });
 
+test("a belief of a group that Nora cannot be asked about here offers no question, and stands as it did", async () => {
+  const { client } = await open(off, [], [TEA]);
+  await sees(() => expect(inSlip(TEA.text!, "Ask Nora about it")).toBeTruthy());
+  await act(async () => { client.setQueryData<{ payload: { items: Schemas["RoomItem"][] } }>(["rooms"], (was) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.map((r) => ({ ...r, unit_primary: false })) } })); });
+  await sees(() => expect([inSlip(TEA.text!, "Ask Nora about it"), !!inSlip(TEA.text!, "Forget")]).toEqual([undefined, true]));
+});
+
 test("each button of a belief says which one it is about", async () => {
   await open(off, [], [TEA, RUN]);
   await press(inSlip(TEA.text!, "Forget"));

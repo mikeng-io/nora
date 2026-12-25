@@ -25,6 +25,7 @@ from nora.testing import (
     FakeMediaSource,
     FakeRecordStore,
 )
+from scripts.ci_shards import NAMED_TEST_FILES
 
 # R-90's fixture: one real image, and a roster that can name its sender — the
 # assembler resolves the transcript's speakers before the media join runs.
@@ -95,6 +96,10 @@ RULE_TESTS = {
     "R-202": "test_somebody_who_cannot_be_read_is_not_nobody_and_keeps_no_other_unit_waiting",
     "R-203": "test_a_room_opened_later_tells_no_name_in_any_read",
     "R-204": "test_a_picture_names_nobody_where_a_stranger_hears_it_or_nobody_knows_who_does",
+    "R-205": "test_signing_in_again_in_one_browser_ends_the_session_it_held",
+    "R-206": "test_a_claim_in_another_language_is_stored_and_asked_for_once_in_the_set_one",
+    "R-207": "test_before_a_first_management_action_what_is_not_theirs_is_named_and_goes",
+    "R-208": "test_a_code_is_refused_for_somebody_else_too_late_after_a_newer_one_and_after_tries",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",
@@ -276,15 +281,7 @@ RULE_TESTS = {
     # Retired rule numbers stay reserved. This row points at `transcript_search`'s enforcement of
     # the principle; the decision index cites that test, owner-local eval export excepted.
     "R-73": "test_neither_the_words_nor_a_line_reaches_the_collector",
-    # R-76 names the CHILD test rather than either drop test, and that is the
-    # deliberate choice: «ingest is not exported» is the symptom everyone
-    # remembers, but the rule a future change breaks is that the decision is
-    # about ROOTS. Applying it per-span looks like a simplification, passes the
-    # ingest tests, and silently punches holes in every real turn's trace where
-    # its stages are. That test declares a CHILD `plumbing` under a
-    # `generation` root and requires it exported anyway; the two drop tests and
-    # the two engagement ones are named in the index row.
-    "R-76": "test_a_generation_root_keeps_the_plumbing_underneath_it",
+    "R-76": "test_a_root_of_every_kind_exports_with_its_whole_subtree",
     # The fail-closed branch is the behaviour most easily simplified away.
     "R-82": "test_an_unreadable_history_is_unavailable_never_nothing_found",
     "DEC-331": "test_transcript_search_reads_whole_history_and_honours_hide_and_forget",
@@ -342,9 +339,21 @@ RULE_TESTS = {
     "R-131": "test_the_retired_write_is_absent_from_general_specs",
 }
 
-def _collected() -> tuple[set[str], list[str], list[str]]:
-    """The collected test names, the files that failed to collect, and why."""
-    out = subprocess.run(["uv", "run", "pytest", "--collect-only", "-q"],
+def _defining_files(names: set[str]) -> list[str]:
+    """The test files that define one of the names: pytest can find a rule's test nowhere else."""
+    defined = re.compile(r"^\s*(?:async )?def (test_\w+)\(", re.M)
+    # Naming a file overrides `collect_ignore`, so the files no run collects are left out here.
+    # The plugin's conftest imports `tests`, so its files come last, as in `testpaths`.
+    return [
+        str(path.relative_to(ROOT)) for folder in ("tests", "plugins/hk/tests")
+        for path in sorted((ROOT / folder).rglob("test_*.py"))
+        if str(path.relative_to(ROOT)) not in NAMED_TEST_FILES
+        and names & set(defined.findall(path.read_text(encoding="utf-8")))]
+
+
+def _collected(files: list[str]) -> tuple[set[str], list[str], list[str]]:
+    """The test names pytest collects from the files, those that failed to collect, and why."""
+    out = subprocess.run(["uv", "run", "pytest", "--collect-only", "-q", *files],  # noqa: S603 -- this checkout's own test files
                          cwd=ROOT, capture_output=True, text=True).stdout
     lines = out.splitlines()
     names = {line.split("::")[-1].split("[")[0] for line in lines if "::" in line}
@@ -359,7 +368,9 @@ def _collected() -> tuple[set[str], list[str], list[str]]:
 
 
 def test_every_enforced_rule_has_a_named_test():
-    collected, failed, causes = _collected()
+    files = _defining_files(set(RULE_TESTS.values()))
+    assert files, "no test file defines a rule's test"
+    collected, failed, causes = _collected(files)
     missing = {rule: name for rule, name in RULE_TESTS.items() if name not in collected}
     # A file that cannot be imported hides its tests; that is not a rule losing its test.
     shown = ", ".join(failed[:5]) + (f" and {len(failed) - 5} more" if len(failed) > 5 else "")

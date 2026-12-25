@@ -16,8 +16,9 @@ import { weaver, type Found } from "./weave";
 export const WINDOW = 90, SLICES = 6, FARTHEST = 4 * WINDOW;
 /** How near to the end of what was read a hand may come before the next part is asked for, in days. */
 const AHEAD = 30;
-/** Rows of a page, few enough that no page runs out of room for their lines or out of time; and rows whose words are asked for together. */
-const PAGE = 125, BATCH = 50;
+/** Rows of a small page, few enough that it never runs out of room for their lines: the first of the newest days, since somebody waits for it. Rows of any other, many since each
+    question costs Nora the same time again whatever it asks for: one that ran out of room is asked for again as a small one. And rows whose words are asked for together. */
+const SOON = 125, PAGE = 400, BATCH = 50;
 /** How many questions are out at once, whatever they are for, since each takes Nora longer the more of them there are; and how many of them for words while somebody waits for those. */
 export const OUT = 4;
 const AT_ONCE = 2;
@@ -163,7 +164,9 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       for (let one; (one = left.shift());) {
         try {
           for (let cursor: string | null = null; ;) {
-            const got: Holdings | null = await page({ unit: one.unit, ...one.stretch, cursor, limit: PAGE }, first);
+            const read = (limit: number) => page({ unit: one.unit, ...one.stretch, cursor, limit }, first), soon = come && !one.n && !cursor;
+            let got: Holdings | null = await read(soon ? SOON : PAGE);
+            if (!soon && !all(got)) got = await read(SOON);
             answered = true;
             for (const row of got?.items ?? []) one.found.push(foundIn(got!, row, one.unit));
             if (!all(got) && !cuts(got!)) whole = false;

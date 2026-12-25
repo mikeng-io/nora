@@ -170,7 +170,7 @@ def test_every_management_kind_needs_fresh_proof_but_those_that_give_nothing(
     refused = submit["responses"]["403"]["content"]["application/json"]["schema"]
     assert refused["properties"]["step"]["enum"] == ["second_factor", "sign_in"]
     named = refused["properties"]["steps"]
-    assert named["items"]["enum"] == ["code", "passkey", "second_factor"]
+    assert named["items"]["enum"] == ["code", "passkey", "second_factor", "host_code"]
     assert "Nothing was recorded" in named["description"]
 
 

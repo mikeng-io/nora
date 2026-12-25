@@ -31,6 +31,7 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.schema import BRIDGE_ACTION, BRIDGE_WORK, MESSAGES, OTP_CHALLENGE
 from nora.testing.signal_daemon import FakeSignalDaemon
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 pytestmark = pytest.mark.integration
 
@@ -51,8 +52,7 @@ ROOM = "g-room-1"
 
 
 class TcpProxy:
-    """A plain TCP forwarder with a kill switch — a REAL network outage:
-    connection refused/severed, never a stubbed method."""
+    """A TCP forwarder with a kill switch: a real outage, never a stubbed method."""
 
     def __init__(self, host: str, port: int):
         self._upstream = (host, port)
@@ -1279,13 +1279,9 @@ def _envelope(sk: str, receipt: dict | None):
 # ---- app-initiated action trace links (W3C, standard headers) -----------------
 
 
-async def test_action_post_links_the_deliver_span_to_the_caller(
+async def test_an_act_is_in_the_trace_of_the_turn_that_asked_for_it(
         bridge_app, exported_spans):
-    """The ENTIRE action path proves its lineage: `BridgeAdapter._post`
-    injects the ambient span's `traceparent`, the shared `/v1/actions`
-    boundary parses it into an OTel `Link`, and the bridge's `queue.deliver`
-    bounded ROOT carries it — a real authenticated POST, no fabricated
-    context (docs/design/platform/README.md)."""
+    """A real authenticated POST by the client Nora uses."""
     bridge, client, daemon = bridge_app
     owner = await _work_owner(bridge, generation=3)
 
@@ -1306,21 +1302,15 @@ async def test_action_post_links_the_deliver_span_to_the_caller(
     assert len(daemon.sent) == 1
 
     attempt_ctx = attempt.get_span_context()
-    deliver = next(
-        s for s in exported_spans.get_finished_spans()
-        if s.name == "queue.deliver")
-    assert deliver.parent is None or not deliver.parent.is_valid
-    link = next(
-        (lnk for lnk in deliver.links
-         if lnk.context.trace_id == attempt_ctx.trace_id
-         and lnk.context.span_id == attempt_ctx.span_id), None)
-    assert link is not None
+    spans = {s.name: s for s in exported_spans.get_finished_spans()}
+    # Its parent is the attempt, or the request between them where this process traces those.
+    assert spans["queue.deliver"].parent is not None
+    assert spans["queue.deliver"].context.trace_id == attempt_ctx.trace_id
 
 
 async def test_an_invalid_or_absent_action_context_never_blocks(
         bridge_app, exported_spans):
-    """A garbage or missing `traceparent` is parsed to NOTHING — the action
-    still executes and the deliver span carries no fabricated link."""
+    """A garbage or missing `traceparent` names no trace: the action still executes."""
     bridge, client, daemon = bridge_app
     owner = await _work_owner(bridge, generation=3)
 
@@ -1340,7 +1330,7 @@ async def test_an_invalid_or_absent_action_context_never_blocks(
     delivers = [s for s in exported_spans.get_finished_spans()
                 if s.name == "queue.deliver"]
     assert len(delivers) == 3
-    assert all(not s.links for s in delivers)
+    assert len({s.context.trace_id for s in delivers}) == 3
 
 
 @pytest.mark.parametrize("refused", [False, True])

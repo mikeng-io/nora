@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { t } from "../i18n";
+import { Opened } from "./opening";
 import { useOwnName } from "./tab";
 
 /** An address the portal does not have. */
@@ -10,6 +11,7 @@ export function NoPage() {
       <h1>{t("lost.title")}</h1>
       <p className="soft">{t("lost.line")}</p>
       <Link to="/" className="b" style={{ marginTop: 24 }}>{t("lost.home")}</Link>
+      <Opened />
     </div>
   );
 }
@@ -23,6 +25,7 @@ export function Broken() {
     <div className="in" role="alert">
       <p>{t("lost.broken")}</p>
       <Again />
+      <Opened />
     </div>
   );
 }

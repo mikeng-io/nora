@@ -225,8 +225,9 @@ ORY_OWN_RECORDS = {
     "infra/ory/hydra.py": {
         "HydraClient.introspect request": 1, "HydraClient._put request": 1,
         "HydraClient.consent_request request": 1, "HydraClient.client_sign_ins request": 1,
-        "HydraClient.end_client_sign_in request": 1,
+        "HydraClient._end request": 1,
     },
+    "infra/ory/hydra_walk.py": {"HydraWalk._said request": 1},
     "infra/ory/keto.py": {
         "KetoClient.batch_check request": 1,
         "KetoClient.patch_tuples request": 1, "KetoClient.all_tuples request": 1,
@@ -332,6 +333,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/geocode.py': {'CachingBilingualGeocoder.address_for self._store.put': 1},
  'infra/google/auth.py': {'GoogleCredentials._refresh client.stream': 1},
  'infra/google/cloud_auth.py': {'GoogleCloudCredentials._mint client.stream': 1},
+ # Asks Telegram who signed in: a browser's code against a token, and the keys that prove it.
+ 'infra/telegram_sign_in.py': {'TelegramSignIn._ask self._session.request method': 1},
  # The same nudge, on the operator's own queue on AWS.
  'infra/work_queue.py': {'QueueNudges._send self._sqs.send_message': 1},
  'infra/image_gen/openai_api_adapter.py': {"OpenAIImageGenerator._send session.post f'{self._url}/{endpoint}'": 1},
@@ -518,7 +521,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                       'DiscordCommandActs.respond interaction.response.defer': 1,
                                       'DiscordCommandActs.respond interaction.response.edit_message': 1,
                                       'DiscordCommandActs.respond interaction.response.send_message': 1,
-                                      'DiscordCommandActs.sync tree.sync': 1,
+                                      'DiscordCommandActs.sync.replace client.http.bulk_upsert_global_commands': 1,
+                                      'DiscordCommandActs.sync.replace tree.sync': 1,
                                       'DiscordCommandActs.timeout message.edit': 1},
  'platform/discord/music_commands.py': {'register (command_acts or DiscordCommandActs()).sync': 1},
  'platform/discord/music_manager.py': {'MusicPlayerManager.discard_persisted_session self._session_store.delete guild_id': 1},

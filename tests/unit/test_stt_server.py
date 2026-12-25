@@ -50,7 +50,7 @@ def test_whisper_loads_without_kernels_from_the_hub(monkeypatch):
     }
     for name, stub in stubs.items():
         monkeypatch.setitem(sys.modules, name, stub)
-    for sibling in ("config_toml", "qwen"):
+    for sibling in ("config_toml", "log_line", "qwen"):
         monkeypatch.setitem(sys.modules, sibling, _module(sibling))
 
     assert _module("server")._load_model("noise-detection") == "pipeline"

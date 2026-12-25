@@ -643,14 +643,24 @@ test("a row that is opened is read again at once, however short a while ago that
   expect(drawn(held.graph.get())).not.toEqual(was);
 });
 
-test("a year of a busy group is read a few small pages at a time, whichever unit they are of", async () => {
+test("a busy group is read a few pages at a time, whichever unit they are of: a small one of the newest days first, then large ones", async () => {
   nora.begin(Array.from({ length: 3_000 }, (_, i) => said(`said-${i}`, i / 40)));
   nora.units = Object.fromEntries(nora.rows.filter((_, i) => i % 3 === 0).map((r) => [r.id, "other"]));
   nora.takes = 10;
   const { page } = await look(memory("unit", "other"));
   await pass(2_000);
   expect(page.getCurrentResult().data!.graph.get().knots).toHaveLength(3_000);
-  expect([nora.most, Math.max(...nora.shapes.map((a) => a.limit))]).toEqual([OUT, 125]);
+  const pages = nora.shapes.filter((a) => "since" in a && a.limit > 1), newest = pages.filter((a) => "since" in a && !a.until && !a.cursor);
+  expect([nora.most, newest.length, newest.every((a) => a.limit === 125), pages.filter((a) => !newest.includes(a)).every((a) => a.limit === 400)]).toEqual([OUT, 2, true, true]);
+});
+
+test("a large page without room for all lines of its rows is asked for again as small ones, and no line is missing", async () => {
+  const said30 = Array.from({ length: 30 }, (_, i) => said(`m-${i}`, 20 + i / 100));
+  nora.begin([...said30, ...Array.from({ length: 400 }, (_, i) => row(`c-${i}`, "aggregate", "exchange", day(18) + i / 100, { lines: line("cites", ...said30.map((r) => r.id)) }))]);
+  const { held } = await look();
+  await pass(100);
+  const { of, whole } = held.graph.get();
+  expect([Array.from({ length: 400 }, (_, i) => of(`c-${i}`)!.before.length).every((n) => n === 30), whole]).toEqual([true, true]);
 });
 
 test("a row with more lines than one may have keeps those it had, and nothing else is taken to be missing", async () => {

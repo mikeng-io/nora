@@ -33,15 +33,14 @@ whether she can. Then every part, in the groups people think in and not in the o
 |---|---|
 | **hears and answers** | each platform she is on, with its bridge; [whether she works on messages](#connected-is-not-answering); voice, and writing down what was spoken |
 | **thinks and remembers** | [whether her model answers](#whether-her-model-answers), and reflection |
-| **reaches further** | where people are, what they are doing online, files, the computer |
+| **reaches further** | where people are, what they are doing online, [whether she can read Instagram](#whether-she-can-read-instagram), files, the computer |
 | **lets people in** | sign-in |
 
 While something is wrong, the place has a mark in the menu beside every other page, with the same
 sentence for whoever cannot see it. While all is well, or nothing is known, it has none.
 
 A part that is switched off is not there. Nobody has to wonder about something she never had. Her
-database is not there either: without it there is no answer to show, and the page says that. Social
-reading is not on the page yet.
+database is not there either: without it there is no answer to show, and the page says that.
 
 ## Who sees what
 
@@ -52,6 +51,7 @@ So a part shows them only what is about Nora and about no person.
 |---|---|---|
 | a platform, work on messages, her model | how it is, and since when | the same, and its days before |
 | where people are | how it is | the same, why, since when, and its days before |
+| whether she can read Instagram | how it is | the same, why, since when, and its days before |
 | what people are doing online | nothing: the part is not there | how it is, why, since when, and its days before |
 
 - **Whoever may manage** is a person who holds a [management
@@ -136,6 +136,21 @@ the model.
 - **When it began is told in whole minutes**, for at that moment somebody was waiting for an answer.
   It does not say who, or where. Somebody who keeps watching can tell about when a message went
   unanswered and when one was answered again, never whose or where.
+
+## Whether she can read Instagram
+
+She reads the accounts of members who allowed it, and when that fails she learns nothing of what they
+post. Told from those reads, the page would move with who posts and who is followed. So about once an
+hour she reads her own account in each way she reads theirs, and only that is recorded.
+
+- **It is slow** when one way of reading fails and another works, or Instagram turns that read away;
+  and down when none works or her login is out.
+- **One bad answer is not an outage.** It is said when the next one, minutes later, is bad too.
+- **A pause that a member's read brought is not said**, for it could tell that they posted. The last
+  answer stands for up to two hours; after that nobody can say.
+- **A start proves nothing.** She says that reading works only once she has read; what was said before
+  the start stands until its last sign of life is too old.
+- **Members come first.** Her own reads follow those that are due, and count against the same limit.
 
 ## How she is
 

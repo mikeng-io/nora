@@ -155,15 +155,16 @@ class AccountItem(BaseModel):
 
 
 class RoomItem(BaseModel):
-    """One group room the asking person may view: carries no conversation or guild id. `name` is
-    what its platform shows, as last seen, and `server` the name of the Discord server it is in.
-    `unit_name` is what people are shown its unit as."""
+    """One group room the asking person may view, without a conversation or guild id. `name` and
+    `server`, a Discord server's, are as last seen; `unit_name` is what people are shown. A message
+    can be about a thread, a row or a saved place of the primary unit alone (`unit_primary`)."""
 
     id: str
     name: str | None = None
     platform: str
     unit: str
     unit_name: str
+    unit_primary: bool
     server: str | None = None
 
     @model_serializer(mode="wrap")
@@ -259,6 +260,7 @@ def _project_room(room: ViewableRoom) -> RoomItem:
         platform=room.platform,
         unit=room.unit,
         unit_name=room.unit_name,
+        unit_primary=room.unit_primary,
         server=room.server,
     )
 
@@ -462,6 +464,8 @@ def identities_route(
         contract=ContractName.MANAGEMENT,
         collection="identities",
         stable_name="identities",
+        summary="List the caller and the people in the rooms they may view.",
+        item_name="identity",
         item_type=IdentityItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=reads.read_page,
@@ -568,6 +572,7 @@ def accounts_route(
         contract=ContractName.MANAGEMENT,
         collection="accounts",
         stable_name="accounts",
+        summary="List the caller's own accounts on each platform.",
         item_type=AccountItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list_accounts,
@@ -648,6 +653,7 @@ def rooms_route(
         contract=ContractName.MANAGEMENT,
         collection="rooms",
         stable_name="rooms",
+        summary="List the group rooms the caller may view.",
         item_type=RoomItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list_rooms,

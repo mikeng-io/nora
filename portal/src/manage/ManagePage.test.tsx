@@ -138,7 +138,7 @@ test("what goes on after the proof is what was read before it, once: where someb
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   await access.prove();
-  await act(async () => void (await access.change({ id: "other", kind: "grant", effect: "allow", subject: "person-jonas", actions: ["view"], resource: "room-flat", revision: "nothing" })));
+  await act(async () => void (await access.change({ id: "other", kind: "grant", their_proofs: null, effect: "allow", subject: "person-jonas", actions: ["view"], resource: "room-flat", revision: "nothing" })));
   await sees(() => expect(knots("Jonas")[1]).toBe("look"));
   await press(button(box.querySelector("[role=dialog]")!, "Use your passkey"));
   await sees(() => expect(at("Flat 12").querySelector("[role=alert]")?.textContent).toContain("Somebody else changed this"));
@@ -171,7 +171,7 @@ test("what a member list gives cannot be taken back: that is said first, and onl
   const { manage, access } = await open(), { statementList } = await import("../api/sample/manage");
   // Somebody gave it as well, and taking that back leaves what the list holds.
   const revision = statementList("room-flat").payload!.items.find((s) => s.subject !== "anyone" && s.subject.id === "person-lin")!.revision;
-  await act(async () => void (await access.change({ id: "given", kind: "grant", effect: "allow", subject: "person-lin", actions: ["speak"], resource: "room-flat", revision })));
+  await act(async () => void (await access.change({ id: "given", kind: "grant", their_proofs: null, effect: "allow", subject: "person-lin", actions: ["speak"], resource: "room-flat", revision })));
   await sees(() => expect(row("Lin").querySelectorAll("td")[1]!.hasAttribute("data-pending")).toBe(false));
   manage.mockClear();
   await press(row("Lin").querySelector("button"));
@@ -534,6 +534,21 @@ test("a management action is given only after it was said what it means, and one
   await sees(() => expect(ops(manage)[0]).toMatchObject({ kind: "retract_allow", actions: ["delegate"] }));
 });
 
+test("before somebody looks after anything for the first time it is asked which of what they sign in with is theirs, and only that is sent", async () => {
+  const { manage } = await open(), asks = () => box.querySelector(".person1 [role=alert]");
+  await press(row("Mei").querySelector("button"));
+  await press(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]"));
+  await press(button(box, "Give it"));
+  await sees(() => expect(asks()!.textContent).toContain("Ask Mei which of these they set up themselves."));
+  const ticks = () => [...asks()!.querySelectorAll<HTMLInputElement>("input")];
+  expect([ticks().map((i) => i.checked), button(box, "Give it")!.disabled, box.querySelector(".person1 .danger")]).toEqual([[false, false], true, null]);
+  await press(ticks()[0]);
+  await press(button(box, "Give it"));
+  await sees(() => expect(asks()).toBeNull());
+  expect(manage.mock.calls.map(([op]) => (op as { their_proofs: string[] | null }).their_proofs)).toEqual([null, ["passkey:theirs"]]);
+  await sees(() => expect(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]")!.getAttribute("aria-checked")).toBe("true"));
+});
+
 test("arrows move along the choices and change nothing, and the place is not lost once a question is answered", async () => {
   const { manage } = await open();
   await press(row("Jonas").querySelector("button"));
@@ -851,7 +866,7 @@ test("what somebody else changed while it was being decided is not written over:
   const { access, manage } = await open();
   await press(row("Jonas").querySelector("button"));
   await press(button(at("Flat 12"), "Talk"));
-  await act(async () => void (await access.change({ id: "theirs", kind: "grant", effect: "deny", subject: "person-jonas", actions: ["speak", "view"], resource: "room-flat", revision: "nothing" })));
+  await act(async () => void (await access.change({ id: "theirs", kind: "grant", their_proofs: null, effect: "deny", subject: "person-jonas", actions: ["speak", "view"], resource: "room-flat", revision: "nothing" })));
   await sees(() => expect(knots("Jonas")[1]).toBe("shut"));
   await press(button(at("Flat 12"), "Change it"));
   await sees(() => expect(at("Flat 12").querySelector("[role=alert]")?.textContent).toContain("Somebody else changed this a moment ago"));
@@ -1084,6 +1099,9 @@ test("nobody moves when they are given something, whatever it is", async () => {
   await press(row("Mei").querySelector("button"));
   await press(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]"));
   await press(button(box, "Give it"));
+  await sees(() => expect(box.querySelector(".theirs input")).not.toBeNull());
+  await press(box.querySelector(".theirs input"));
+  await press(button(box, "Give it"));
   await sees(() => expect(row("Mei").querySelector("b svg")).not.toBeNull());
   expect(souls()).toEqual(first);
 });
@@ -1105,7 +1123,7 @@ test("the key is explained only where a row has one", async () => {
 
 /** What Nora tells of what changed, from the newest back. */
 const changed = (all: Partial<Change>[], next_cursor: string | null = null) => new Response(JSON.stringify({ outcome: "ok", when: "2026-12-01T00:00:00Z", from: { source: "management.changes", complete: true }, scope: null, trace: null, payload: {
-  items: all.map((c) => ({ kind: "given", resource: "room-flat", subject: { id: "person-jonas", name: "Jonas" }, action: "speak", effect: "allow", source: { kind: "authored", resource: null }, changed_at: "2026-11-01T09:00:00Z", changed_by: null, ...c })), order: "changed_at desc", complete: true, next_cursor,
+  items: all.map((c) => ({ kind: "given", resource: "room-flat", subject: { id: "person-jonas", name: "Jonas" }, action: "speak", effect: "allow", source: { kind: "authored", resource: null }, changed_at: "2026-11-01T09:00:00Z", changed_by: null, act: null, ...c })), order: "changed_at desc", complete: true, next_cursor,
 } }), { headers: { "Content-Type": "application/json" } });
 const lines = () => [...box.querySelectorAll(".changes li")].map((li) => li.textContent);
 
@@ -1120,6 +1138,17 @@ test("what was taken back at once is one change though its times are a little ap
   expect(lines()[0]).toMatch(/^Taken back: TalkFlat 12, (2 Nov|Nov 2)$/);
   expect(lines()[1]).toContain("Given: TalkFlat 12, by Theo");
   expect(lines()[3]).toContain("No longer given: TalkFlat 12, from the member list");
+});
+
+test("what Nora says was one act is one change however far apart, and two acts of one moment are two, each with who did it", async () => {
+  const theo = { id: "person-theo", name: "Theo" }, mei = { id: "person-mei", name: "Mei" };
+  await real({}, (url) => (url.pathname.endsWith("/changes") ? changed([
+    { kind: "taken_back", act: "b", changed_by: mei, changed_at: "2026-11-02T09:00:09Z" }, { kind: "taken_back", action: "direct", act: "b", changed_by: mei, changed_at: "2026-11-02T09:00:01Z" },
+    { act: "a", changed_by: theo }, { action: "direct", act: "c", changed_by: theo },
+  ]) : null));
+  await press(row("Jonas").querySelector("button"));
+  await sees(() => expect(lines()).toHaveLength(3));
+  expect(lines().map((line) => /^[^:]+/.exec(line!)![0] + / by \w+/.exec(line!)![0])).toEqual(["Taken back by Mei", "Given by Theo", "Given by Theo"]);
 });
 
 test("the changes beyond the first page are read when they are asked for, and one that goes on there is not told by half", async () => {
@@ -1228,12 +1257,41 @@ test("how this Nora is set up is there for whoever looks after the primary unit,
   const ways = [...box.querySelectorAll(".wayin")].map((w) => [w.querySelector("b")!.textContent, w.querySelector(".st")!.textContent]);
   expect(ways).toEqual([["Signal", "Connected"], ["WhatsApp", "Needs you"], ["Discord", "Connected"], ["Instagram", "Switched off"], ["Telegram", "Connected"], ["Life360", "Connected"]]);
   expect(box.textContent).toContain("Talkingtalker-large");
-  // All of it is to read, but for the WhatsApp that was signed out.
-  expect([...box.querySelectorAll("input, [role=switch], .wayin button")].map((b) => b.textContent)).toEqual(["Link again"]);
+  // All of it is to read, but for the feature that is switched here and the WhatsApp that was signed out.
+  expect([...box.querySelectorAll("input, [role=switch], .wayin button")].map((b) => b.getAttribute("aria-labelledby") ?? b.textContent)).toEqual(["feature-gallery", "Link again"]);
   await act(async () => root!.unmount());
   box.remove();
   await open("nora", { places: (all) => all.map((p) => ({ ...p, primary: p.kind === "unit" ? false : null })) });
-  expect([box.querySelector(".wayin"), box.querySelector(".tabs")!.textContent, box.querySelectorAll(".soul").length > 0]).toEqual([null, "PeopleRooms", true]);
+  expect([box.querySelector(".wayin, [role=switch]"), box.querySelector(".tabs")!.textContent, box.querySelectorAll(".soul").length > 0]).toEqual([null, "PeopleRooms", true]);
+});
+
+const lever = () => box.querySelector<HTMLElement>("[aria-labelledby=feature-gallery]");
+const gallery = () => [lever()?.getAttribute("aria-checked"), lever()?.closest(".kept")!.querySelector("span:last-child")!.textContent];
+
+test("the pictures are switched for everybody once somebody proved who they are, and it is said by whom", async () => {
+  await open("nora", { until: ".wayin" });
+  const { sampleState } = await import("../api/sample/state");
+  sampleState.signedInAgain = false;
+  expect(gallery()).toEqual(["true", expect.stringMatching(/^On since .*, by Theo$/)]);
+  await press(lever());
+  await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
+  expect([sampleState.gallery.on, lever()!.getAttribute("aria-checked")]).toEqual([true, "true"]);
+  await press(button(box, "leave"));
+  sampleState.signedInAgain = true;
+  await sees(() => expect(lever()!.hasAttribute("disabled")).toBe(false));
+  await press(lever());
+  await sees(() => expect(gallery()).toEqual(["false", expect.stringMatching(/^Off since .*, by Ines$/)]));
+  expect(sampleState.gallery.on).toBe(false);
+});
+
+test("a switch that Nora refuses stays as it stands, and that is said", async () => {
+  await open("nora", { until: ".wayin" });
+  const { routes } = await import("../api/sample/fetch");
+  const door = routes.find(([method, path]) => method === "POST" && path.test("/v1/management/operations"))!;
+  door[2] = () => new Response(JSON.stringify({ outcome: "denied", when: "2026-10-25T08:00:00Z", payload: null }), { headers: { "Content-Type": "application/json" } });
+  await press(lever());
+  await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toBeTruthy());
+  expect(lever()!.getAttribute("aria-checked")).toBe("true");
 });
 
 /** Presses *Link again* as somebody who proved who they are, and has the page look for the `looks`th time. */

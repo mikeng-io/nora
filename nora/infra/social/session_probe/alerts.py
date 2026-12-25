@@ -4,7 +4,6 @@ losing the probe result.
 
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass
 from typing import Protocol
@@ -24,13 +23,10 @@ class AlertSink(Protocol):
 
 
 class LogSink:
-    """Always-on floor: a JSON log line the journal keeps."""
+    """Always-on floor: a log line the journal keeps. The alert rule selects on its `alert`."""
 
     def send(self, message: AlertMessage) -> bool:
-        log.warning(
-            json.dumps({"alert": message.reason, "network": message.network,
-                        "summary": message.summary})
-        )
+        log.warning(message.summary, extra={"alert": message.reason, "network": message.network})
         return True
 
 

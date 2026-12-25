@@ -318,11 +318,13 @@ services:
       - INSTAGRAM_COMMENT_WRITES=${INSTAGRAM_COMMENT_WRITES:-off}
       - INSTAGRAM_COMMENT_DAILY_CAP=${INSTAGRAM_COMMENT_DAILY_CAP:-10}
       - INSTAGRAM_COMMENT_MIN_INTERVAL=${INSTAGRAM_COMMENT_MIN_INTERVAL:-90s}
-      # The story and timeline reads' GraphQL doc_ids (docs/design/cognition/loop.md
-      # docs/design/cognition/loop.md), from the host's .env: they rotate with
-      # Instagram's web builds and are never in the repo. Unset is a 501.
+      # The GraphQL doc_ids of the story and timeline reads, a like and an unlike,
+      # from the host's .env: they rotate with Instagram's web builds and are
+      # never in the repo. Unset is a 501.
       - INSTAGRAM_STORY_DOC_ID=${INSTAGRAM_STORY_DOC_ID:-}
       - INSTAGRAM_TIMELINE_DOC_ID=${INSTAGRAM_TIMELINE_DOC_ID:-}
+      - INSTAGRAM_LIKE_DOC_ID=${INSTAGRAM_LIKE_DOC_ID:-}
+      - INSTAGRAM_UNLIKE_DOC_ID=${INSTAGRAM_UNLIKE_DOC_ID:-}
     depends_on: [redis]
     command: ["--port", "18082", "--session", "/session"]
     healthcheck:
@@ -510,14 +512,9 @@ services:
       # for substitution; they never appear in the image or this file (DEC-8).
       #   GOOGLE_MAPS_API_KEY   — the `route_search` tool (Routes+Places+Geocoding)
       #   MEDIA_ENCRYPTION_KEY  — AES-256-GCM at rest for attachment custody
-      #   LIFE360_USERNAME/PASSWORD — the presence collector's observer account
-      #   LIFE360_AUTH_TOKEN  — its browser-issued bearer, when Life360 refuses the password
       - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY:-}
       - NORA_PRESENCE_DIRECTORY_KEY=${NORA_PRESENCE_DIRECTORY_KEY:-}
       - MEDIA_ENCRYPTION_KEY=${MEDIA_ENCRYPTION_KEY:-}
-      - LIFE360_USERNAME=${LIFE360_USERNAME:-}
-      - LIFE360_PASSWORD=${LIFE360_PASSWORD:-}
-      - LIFE360_AUTH_TOKEN=${LIFE360_AUTH_TOKEN:-}
       # [media.rustfs] (DEC-136), off by default. Same OPTIONAL posture and
       # the SAME two values `rustfs:`'s own environment below already
       # requires (`:?`) whenever this compose file runs at all — reusing them
@@ -936,6 +933,9 @@ services:
       - "0"
       - "--parallel"
       - "1"
+      - "--log-jsonl"
+      - "--log-verbosity"  # warnings and errors; at 3 it writes several lines for every text
+      - "2"
       - "--host"
       - "0.0.0.0"
       - "--port"
@@ -1433,6 +1433,8 @@ x-nora-portal:
         RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:-}
         MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:-}
         NORA_OTP_SECRET: ${NORA_OTP_SECRET:-}
+        AUTH_TELEGRAM_ID: ${AUTH_TELEGRAM_ID:-}
+        AUTH_TELEGRAM_SECRET: ${AUTH_TELEGRAM_SECRET:-}
         NORA_PRESENCE_DIRECTORY_KEY: ${NORA_PRESENCE_DIRECTORY_KEY:-}
         SENTRY_DSN: ${SENTRY_DSN:-}
         LANGFUSE_OTLP_HEADERS: ${LANGFUSE_OTLP_HEADERS:-}
@@ -1765,6 +1767,9 @@ x-nora-ory:
             port: 4434
             base_url: http://kratos:4434
         log:
+          # At info the address of every request is written, one line or more for each check.
+          level: warning
+          format: json
           leak_sensitive_values: false
         identity:
           default_schema_id: nora_identity
@@ -1818,6 +1823,9 @@ x-nora-ory:
             host: keto-write
             port: 4467
         log:
+          # At info the address of every request is written, one line or more for each check.
+          level: warn
+          format: json
           leak_sensitive_values: false
         limit:
           max_read_depth: 16
@@ -2249,6 +2257,7 @@ x-nora-issuer:
         log:
           # At info the address of every request is written, and what it asks with it.
           level: warn
+          format: json
           leak_sensitive_values: false
         # Pages of the portal, on whose origin the issuer is.
         urls:

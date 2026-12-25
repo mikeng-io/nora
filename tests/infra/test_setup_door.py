@@ -20,9 +20,11 @@ from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.config import PresenceConfig
 from nora.domain.ports import AdapterHealth
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.features import SqlFeatures
 from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES, SOURCE_HEALTH
 from nora.infra.sql.setup_reads import SqlSetupReads
+from nora.music.wire import person_names
 from tests.builders import override_config
 from tests.infra.test_health_history import MINUTE
 from tests.web.test_management_reach_api import World, _h, _seeded
@@ -72,7 +74,8 @@ async def door(
         bindings=world.bindings, sessions=world.sessions, topology=world.topology,
         authority=world.authority,
         setup=Setup.from_config(cfg, world.policy, health, SqlSetupReads(engine),
-                                clock=lambda: NOW))
+                                features=SqlFeatures(engine),
+                                names=person_names(world.bindings.person), clock=lambda: NOW))
     app = build_public_door(routes=routes, metrics=world.metrics, bindings=world.bindings,
                             sessions=world.sessions)
     try:
@@ -124,6 +127,29 @@ async def test_it_tells_how_each_way_in_is_since_when_and_when_somebody_last_wro
     assert {part["id"]: part["on"] for part in item["parts"]}["map"] is True
     for secret in SECRETS:
         assert secret not in json.dumps(found), secret
+
+
+async def test_the_newest_message_of_a_platform_is_found_over_all_its_rooms(door: Door) -> None:
+    async def write(platform: str, room: str, ago: int, **more: Any) -> None:
+        async with door.engine.begin() as conn:
+            await conn.execute(sa.insert(MESSAGES).values(**{
+                "platform": platform, "conversation_id": room, "conversation_type": "group",
+                "sender_id": "+15550100", "ts": NOW_MS - ago * MINUTE, "body": "hello",
+                "is_nora": 0, **more}))
+
+    await write("signal", "one", 30)
+    await write("signal", "one", 25)
+    await write("signal", "two", 20)
+    await write("signal", "two", 15, is_nora=1)
+    await write("signal", "two", 14, hidden_at=NOW_MS)
+    await write("signal", "elsewhere", 5)
+    # Another platform may name a room of its own alike.
+    await write("discord", "two", 10)
+    reads = SqlSetupReads(door.engine)
+    rooms = {"signal": {"one", "two"}, "discord": {"two"}, "whatsapp": {"one"}}
+    assert await reads.last_messages(rooms) == {
+        "signal": NOW_MS - 20 * MINUTE, "discord": NOW_MS - 10 * MINUTE}
+    assert await reads.last_messages({"signal": frozenset()}) == {}
 
 
 async def test_a_record_that_cannot_be_read_is_unavailable_and_never_off(door: Door) -> None:

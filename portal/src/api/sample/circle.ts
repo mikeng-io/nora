@@ -58,7 +58,7 @@ export function onPlace(op: OnPlace) {
   const item: S["PlaceOperationItem"] = { id: op.id, kind: op.kind, subject, reason, outcome: reason === "not_yours" ? "denied" : reason ? "rejected" : "complete", revision: null, recorded_at: at };
   sampleState.placeOperations.set(op.id, item);
   if (reason) return done(item);
-  if (op.kind === "save_place") sampleState.places.set(subject!, { id: subject!, name: op.name, kind: "saved", people: [], unit: op.unit, room: null, coordinate: op.coordinate, radius_m: op.radius_m ?? 75, note: op.note ?? null, saved_by: you, saved_at: at, revision: 1 });
+  if (op.kind === "save_place") sampleState.places.set(subject!, { id: subject!, name: op.name, kind: "saved", people: [], unit: op.unit, unit_primary: true, room: null, coordinate: op.coordinate, radius_m: op.radius_m ?? 75, note: op.note ?? null, saved_by: you, saved_at: at, revision: 1 });
   else if (op.kind === "rename_place") sampleState.places.set(place!.id, { ...place!, name: op.name, revision: op.revision + 1 });
   else sampleState.places.set(place!.id, null);
   announce("map");

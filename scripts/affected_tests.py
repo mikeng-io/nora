@@ -18,19 +18,19 @@ import subprocess
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__:
-    from scripts import affected_fixtures
+    from scripts import affected_fixtures, affected_names
     from scripts.affected_fixtures import TestDependencies, collectible, imported_names, module_name
-    from scripts.affected_imports import shows_at_import
     from scripts.affected_record import DB_NAME, META_TESTS, MIGRATIONS, Executions, FixtureState
     from scripts.testmon_record import compatible, dep_hash
 else:
     import affected_fixtures
+    import affected_names
     from affected_fixtures import TestDependencies, collectible, imported_names, module_name
-    from affected_imports import shows_at_import
     from affected_record import DB_NAME, META_TESTS, MIGRATIONS, Executions, FixtureState
     from testmon_record import compatible, dep_hash
 
@@ -63,6 +63,38 @@ _DATA_EXTENSIONS = frozenset({".md", ".txt", ".json", ".toml", ".yaml", ".yml"})
 # (`git ls-files "*.md"`), so it reads any doc. The scan finds it too; naming
 # it keeps the floor if that test ever changes how it enumerates.
 _ANY_MD_READER = "tests/architecture/test_doc_references_resolve.py"
+
+# These take document paths as sample input, or read only code from git history,
+# so a change of documents alone cannot turn them red.
+_NOT_DOCUMENT_READERS = frozenset({
+    "tests/test_affected_tests.py",
+    "tests/architecture/test_graph_query_reader_base.py",
+})
+
+# The checks of the text itself. A pull request of text alone runs these in `contracts`.
+TEXT_CHECKS = (
+    "tests/architecture/test_agent_skills.py",
+    "tests/architecture/test_contribution_content.py",
+    "tests/architecture/test_contribution_conventions.py",
+    "tests/architecture/test_decision_index_ids_are_unique.py",
+    "tests/architecture/test_decision_index_tests_exist.py",
+    "tests/architecture/test_design_is_design.py",
+    "tests/architecture/test_doc_references_resolve.py",
+    "tests/architecture/test_documents.py",
+    "tests/architecture/test_eval_case_review_is_cross_vendor.py",
+    "tests/architecture/test_eval_cases_are_proven.py",
+    "tests/architecture/test_generated_docs.py",
+    "tests/architecture/test_postgres_image_is_pinned.py",
+    "tests/architecture/test_pr_carries_what_its_diff_needs.py",
+    "tests/architecture/test_pr_text_before_posting.py",
+    "tests/architecture/test_pr_triage.py",
+    "tests/architecture/test_profile_vocabulary.py",
+    "tests/architecture/test_release_plan.py",
+    "tests/architecture/test_root_docs_are_instructions.py",
+    "tests/test_architecture_doc.py",
+    "tests/test_docs.py",
+    "tests/unit/test_issue_triage.py",
+)
 
 _TRAVERSAL_CALLS = frozenset(
     {"glob", "rglob", "iglob", "iterdir", "walk", "listdir", "scandir"},
@@ -168,19 +200,9 @@ class _TestFacts:
     literals: frozenset[str]
     traverses: bool
     imports: frozenset[str]
-    tree: ast.Module
+    loads: frozenset[str]
+    tree: ast.Module | None  # Kept for the few files whose fixtures are read.
     parsed: bool = True
-
-
-def _docstring_ids(tree: ast.AST) -> set[int]:
-    ids: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
-                             ast.AsyncFunctionDef)):
-            first = node.body[0] if node.body else None
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                ids.add(id(first.value))
-    return ids
 
 
 def _joined_path_suffix(node: ast.expr) -> str:
@@ -193,12 +215,14 @@ def _joined_path_suffix(node: ast.expr) -> str:
     return ""
 
 
+@cache  # A selection asks about every test file, and this suite selects many times.
 def _facts_of(source: str, rel: str = "") -> _TestFacts:
     tree = ast.parse(source)
-    ignored = _docstring_ids(tree) | affected_fixtures.hook_literal_ids(tree, rel)
+    nodes = list(ast.walk(tree))
+    ignored = affected_fixtures.docstring_ids(nodes) | affected_fixtures.hook_literal_ids(tree, rel)
     literals: set[str] = set()
     traverses = False
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             if id(node) in ignored:
                 continue
@@ -215,8 +239,12 @@ def _facts_of(source: str, rel: str = "") -> _TestFacts:
             isinstance(node, ast.Name) and node.id in _TRAVERSAL_CALLS
         ):
             traverses = True
-    imports = imported_names(ast.walk(tree), rel)
-    return _TestFacts(frozenset(literals), traverses, frozenset(imports), tree)
+    imports = imported_names(nodes, rel)
+    return _TestFacts(
+        frozenset(literals), traverses, frozenset(imports),
+        affected_fixtures.loaded_by_name(nodes),
+        tree if affected_fixtures.keeps_tree(rel) else None,
+    )
 
 
 def _scan_tests(repo: Path) -> dict[str, _TestFacts]:
@@ -232,7 +260,7 @@ def _scan_tests(repo: Path) -> dict[str, _TestFacts]:
         except SyntaxError:
             # A data read may still reach an unreadable test source.
             facts[rel] = _TestFacts(
-                frozenset({"*.md", "*.json", "*.toml"}), True, frozenset(),
+                frozenset({"*.md", "*.json", "*.toml"}), True, frozenset(), frozenset(),
                 ast.Module(body=[], type_ignores=[]), parsed=False,
             )
     return facts
@@ -417,6 +445,27 @@ def _is_doc_or_data(path: str, repo: Path = ROOT) -> bool:
     return path.startswith(_DOCS_TREE_PREFIXES) and ext in _DATA_EXTENSIONS
 
 
+def text_only(paths: list[str], repo: Path = ROOT) -> bool:
+    """Whether a change is text for people and agents, which no running code reads."""
+    return bool(paths) and all(
+        path.endswith(".md") and not path.startswith("plugins/") and _is_doc_or_data(path, repo)
+        for path in paths
+    )
+
+
+def page_tests(selected: list[str], paths: list[str], repo: Path = ROOT) -> list[str]:
+    """The tests recorded opening one of these pages or listing the folder of a new one, and
+    those `selected` that the record does not know. Never a text check."""
+    state = _fixture_state(repo)
+    changes = paths if isinstance(paths, ChangedPaths) else ChangedPaths(paths)
+    # Hundreds of tests list the root for other files. The text checks read its pages.
+    entries = {path: folders - {"."} for path, folders in changes.entries.items()}
+    readers = state.readers(paths, entries) - state.tree_checks
+    readers |= {test for path in paths for test in state.open_readers.get(path, ())}
+    found = readers | (set(selected) - state.current)
+    return sorted(test for test in found - set(TEXT_CHECKS) if (repo / test).exists())
+
+
 def _importable(path: str) -> bool:
     """Whether an import statement can name this file; `deploy/x-bridge/entry.py` has no name."""
     return all(part.isidentifier() for part in path.removesuffix(".py").split("/"))
@@ -460,8 +509,9 @@ def _reached(
     graph_paths = [path for path in python_paths if path not in changes.removed]
     graph = _validated_graph(repo, graph_paths, scan) if python_paths else None
     dependencies = TestDependencies(
-        {path: facts.tree for path, facts in scan.items()},
+        {path: facts.tree for path, facts in scan.items() if facts.tree is not None},
         {path: facts.imports for path, facts in scan.items()},
+        {path: facts.loads for path, facts in scan.items()},
         graph,
     )
     targets: set[str] = set()
@@ -470,17 +520,19 @@ def _reached(
         known = state.known
         targets.update(state.readers(changed, changes.entries) & dependencies.tests)
     if state is not None and graph is not None:
-        targets.update(state.fixture_users(python_paths, dependencies.tests))
-        targets.update(
-            _runners(repo, python_paths, dependencies, graph, state, changes.base)
-            & dependencies.tests,
-        )
+        ran, files = _runners(repo, python_paths, dependencies, graph, state, changes.base)
+        targets.update(ran & dependencies.tests)
+        targets.update(state.fixture_users(sorted(files), dependencies.tests))
     for path in changed:
-        if path.endswith(".py") and path.startswith("tests/"):
+        if path.endswith(".py") and path.startswith("tests/") and (
+            state is None or graph is None or collectible(path) or path not in python_paths
+        ):
             targets.update(dependencies.tests_reaching(module_name(path)))
+    for path in changed:
         # A file no import can name is loaded by its path, and a cached load reads no source.
         answered = known if not path.endswith(".py") or _importable(path) else set()
         migration = path.startswith(MIGRATIONS)
+        document = _is_doc_or_data(path, repo)
         for reader, facts in scan.items():
             reads_migration_directory = migration and facts.traverses and any(
                 _normalise_literal(raw) == MIGRATIONS.rstrip("/") for raw in facts.literals
@@ -488,45 +540,95 @@ def _reached(
             if reader != path and (
                 reads_migration_directory or _reads(facts, path, loose=not path.endswith(".py"))
             ):
-                targets.update(dependencies.readers_of(reader) - answered)
+                reached = dependencies.readers_of(reader)
+                if document and reader in dependencies.tests:
+                    # A test that borrows a helper from another test does not read its documents.
+                    # One the record does not know may.
+                    reached = {reader} | (reached - state.current if state else reached)
+                targets.update(reached - answered)
     return targets
 
 
 def _runners(
     repo: Path, python_paths: list[str], dependencies: TestDependencies,
     graph: dict[str, set[str]], state: FixtureState, base: str | None,
-) -> set[str]:
-    production = [path for path in python_paths if not path.startswith("tests/")]
-    if not production:
-        return set()
+) -> tuple[set[str], set[str]]:
+    """The tests a changed name reaches, and the files whose every user counts."""
+    production = any(not path.startswith("tests/") for path in python_paths)
     executions = _executions(repo)
-    if executions is None:
+    if executions is None and production:
         raise RuntimeError("no usable dependency record")
-    targets: set[str] = set()
-    for path in production:
-        module = module_name(path)
-        ran, import_time = executions.changed(path)
-        targets.update(ran)
-        targets.update(dependencies.tests_reaching(module) - state.runs_known)
-        tests, users = _import_users(repo, module, dependencies, graph)
-        if import_time or _shows_at_import(repo, path, base, users):
-            # Import-time code runs once per worker, so the record charges it to one test.
-            # Its names reach the tests that import them and the runs of the modules that do.
-            targets.update(executions.tests_of(path))
-            targets.update(tests)
-            for user in users:
-                targets.update(executions.tests_of(user))
-    return targets
+    tests: set[str] = set()
+    files = {path for path in python_paths if path.startswith(MIGRATIONS)}
+    through: set[str] = set()
+
+    def wide(path: str) -> None:
+        """Every test that ran the file or imports it, and the runs of the modules that do."""
+        files.add(path)
+        if path.startswith("tests/"):
+            tests.update(dependencies.readers_of(path))
+            return
+        importing, users = _import_users(repo, module_name(path), dependencies, graph)
+        tests.update(importing)
+        for file in (path, *users):
+            tests.update(executions.tests_of(file) if executions else ())
+
+    def importers(path: str) -> list[str]:
+        found = {_module_file(repo, module)
+                 for module in dependencies.importers.get(module_name(path), ())}
+        return sorted(file for file in found if file)
+
+    for path in python_paths:
+        if not path.startswith("tests/"):
+            tests.update(dependencies.tests_reaching(module_name(path)) - state.runs_known)
+        old, new = _source_at(repo, base, path), _source(repo, path)
+        if old is None or new is None:
+            wide(path)
+            continue
+        reached = affected_names.reach(
+            path, old, new, read=lambda file: _source(repo, file), importers=importers,
+            is_test=lambda file: file in dependencies.tests,
+        )
+        tests.update(reached.tests)
+        for file in reached.whole:
+            wide(file)
+        for file, functions in reached.functions.items():
+            through |= state.tests_through_fixtures(file, functions)
+            if executions:
+                tests.update(executions.tests_running(file, functions))
+            for function in functions:
+                tests.update(state.fixtures.get((file, function), ()))
+                if function.startswith("pytest_"):  # Pytest calls a hook for every test.
+                    tests.update(dependencies.conftest_tests.get(file, ()))
+    if through:  # A test that merged after the record may use the same fixture.
+        tests |= through | (dependencies.tests - state.current)
+    return tests, files
 
 
-def _shows_at_import(repo: Path, path: str, base: str | None, importers: set[str]) -> bool:
+def _source(repo: Path, path: str) -> str | None:
     file = repo / path
-    if base is None or not file.is_file():
-        return True
-    old = _git(repo, "show", f"{base}:{path}", nul=True)
-    sources = [(repo / user).read_text(encoding="utf-8")
-               for user in importers if (repo / user).is_file()]
-    return shows_at_import("\0".join(old), file.read_text(encoding="utf-8"), sources)
+    return file.read_text(encoding="utf-8") if file.is_file() else None
+
+
+def _source_at(repo: Path, base: str | None, path: str) -> str | None:
+    """The file before the change; None when there was none or the base is not known."""
+    if base is None:
+        return None
+    shown = subprocess.run(  # noqa: S603 - fixed git argv, repo-local
+        ["git", "show", "--end-of-options", f"{base}:{path}"],  # noqa: S607
+        cwd=repo, capture_output=True, check=False, timeout=60,
+    )
+    return None if shown.returncode else shown.stdout.decode()
+
+
+def _module_file(repo: Path, module: str) -> str | None:
+    """The module's file. A fixture is a node of its own in the graph, below its conftest."""
+    parts = module.split(".")
+    for name in ("/".join(parts), "/".join(parts[:-1])):
+        for file in (f"{name}.py", f"{name}/__init__.py"):
+            if name and (repo / file).is_file():
+                return file
+    return None
 
 
 def _import_users(
@@ -621,6 +723,8 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
             targets.update(_reached(repo, paths, python_paths, scan, state, changes))
         except (OSError, ValueError, SyntaxError, RuntimeError):
             return ALL
+    if all(_is_doc_or_data(path, repo) for path in changed):
+        targets -= _NOT_DOCUMENT_READERS
     if META_TESTS in targets:
         targets = {t for t in targets if not t.startswith(META_TESTS + "/")}
     return sorted(targets)

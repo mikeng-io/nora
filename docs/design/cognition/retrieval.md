@@ -35,7 +35,7 @@ A read searches what Nora can answer from, never the raw record row by row.
 
 | indexed | by text | by vector |
 |---|---|---|
-| claims, entities, intentions | their content and names, a claim's [title and value](claims.md#the-parts-of-a-claim) apart from its content | their content |
+| claims, entities, intentions | their content and names, a claim's [title and value](claims.md#the-label) apart from its content | their content |
 | conversation, as [exchanges](observation.md#aggregates) | who said what, in order | the exchange's text |
 | other computed episodes: stays, trips, co-locations, outings | who, where and when | that text |
 | visual media items: images, stickers, GIFs, video | the [shared reading summary](../media/comprehension.md#one-read-three-levels-of-detail), including any coverage caveat | the bytes, in the same space as text; a GIF or video by frames sampled from it |
@@ -190,3 +190,7 @@ the read partial.
   so an entity with no claims has an empty, complete profile. Reading an
   entity's neighbourhood, such as the exchanges and play sessions about a
   game, walks its `about` edges under the read's bounds.
+- **Profiles, a room's situations, lessons and learned skills each have places of their
+  own**, so many situations never push out what lasts. Within one kind the subjects and
+  the parts of a claim take turns, a fact coming round twice as often because it holds
+  however old it is, and only the block whose claims did not all fit reports itself partial.

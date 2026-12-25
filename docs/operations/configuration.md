@@ -153,7 +153,7 @@ pool and does not check who the server is. Three settings change that.
 | setting | default | meaning |
 |---|---|---|
 | `[store] migrate_at_start` | `true` | `false`: no process migrates; each only reads the schema's revision when it starts |
-| `[store] keep_connections` | `true` | `false`: a connection closes after use, so none stays open while a process is idle, and one the server ended is never used again. The pool's limit still holds |
+| `[store] keep_connections` | `true` | `false`: a connection closes after use, and one used for recorded work or a Telegram call when that ends, so none stays open while a process is idle, and one the server ended is never used again. The pool's limit still holds |
 | `?sslmode=verify-full` at the end of the database address | absent | the server must prove its certificate and its name, or Nora does not connect |
 
 The two `[store]` settings hold for Nora, presence, analytics, the Discord
@@ -265,10 +265,13 @@ settings. It records and she acts:
   platform makes the code and sends it. A code asked for while she is away is sent
   if she is back while 30 seconds of the code's lifetime are left, or half of a
   lifetime shorter than a minute; after that the request lapses unsent.
-- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord"]` lets
-  people sign in with a Discord account Nora holds; it is empty by default, and both steps are
-  then unavailable. The deployment's Kratos needs [its part](ory.md#signing-in-with-discord)
-  first. The door gives Kratos the accounts itself, at its start and every minute.
+- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord", "telegram"]`
+  lets people sign in with a Discord or Telegram account Nora holds; it is empty by default, and
+  both steps are then unavailable. For Discord the deployment's Kratos needs
+  [its part](ory.md#signing-in-with-discord) first. The door gives Kratos the accounts itself, at
+  its start and every minute. For [Telegram](ory.md#signing-in-with-telegram) the door needs a client:
+  the credentials `AUTH_TELEGRAM_ID` and `AUTH_TELEGRAM_SECRET`, or those that
+  `telegram_client_id_env` and `telegram_client_secret_env` name. Without both it is not offered.
 - **Passkeys.** They are offered while the deployment's Kratos has them switched on for
   `portal_origin` ([settings](ory.md#kratos)). Nora has no switch of her own for them.
 - **Portal messages.** A message is recorded with the turn it is owed, and her work
@@ -426,6 +429,11 @@ client id at the issuer:
 name = "Example Game"
 url = "https://game.example/enter"
 redirect_url = "https://game.example/enter/back"
+stay_seconds = 43200
+
+[api.apps.example-game.discord]
+application_id = "100000000000000001"
+public_key = "64 hex digits"
 ```
 
 | key | meaning |
@@ -433,6 +441,8 @@ redirect_url = "https://game.example/enter/back"
 | `name` | what people read in the portal's menu, which names each app |
 | `url` | where that leads, in a new tab: best the address at which the app begins its sign-in |
 | `redirect_url` | the one address people are sent back to |
+| `stay_seconds` | how long the app lets somebody stay, 300 to 86400; 3600 unless set. Its token lives as long, and [by it the app asks](ory.md#letting-an-app-know-who-somebody-is) whether they are still in |
+| `discord` | only where Discord shows the app as an Activity: that application's `application_id` and `public_key`, both public and both under General Information in Discord's developer portal. By the key Nora checks [who opened the app inside Discord](ory.md#an-app-inside-discord). Without it nobody comes in to the app that way, and no two apps may name one application |
 
 - It needs `[api.public] url`, and the issuer at `portal_origin` or on an `https` host of its own,
   neither the portal's nor that of `url` on another port. The pages that hand somebody on lead nowhere else.
@@ -444,8 +454,8 @@ redirect_url = "https://game.example/enter/back"
   that moves meets everybody as a stranger.
 - The issuer must hold the same client, which [one command](ory.md#letting-an-app-know-who-somebody-is)
   registers: public, `pairwise`, the grant `authorization_code`, the
-  response `code`, the scope `openid`, that one redirect address, and no audience or lifetimes of its
-  own. Nora refuses a client that is registered with anything else, whatever it asks.
+  response `code`, the scope `openid`, that one redirect address, `stay_seconds` as the lifetime of its
+  access token (none for an hour), and no audience or other lifetimes of its own. Nora refuses a client that is registered with anything else, whatever it asks.
 
 The public door reads the entries when it starts, and so does Nora: give both the same file.
 
@@ -579,7 +589,7 @@ start:
 
 ## Claims without a title
 
-`[cognition.reviser]` gives stored claims the [title, summary, attribute and value](../design/cognition/claims.md#the-parts-of-a-claim)
+`[cognition.reviser]` gives stored claims the [title, summary, attribute and value](../design/cognition/claims.md#the-label)
 they lack. It is off unless `enabled = true`. On, it asks the reflection's own model
 about at most ten claims at a time, only while no reflection pass runs or waits. It never
 changes what a claim says.
@@ -771,8 +781,8 @@ aws_log_group = "/nora/spans"
 ```
 
 The address names the region, and each request is signed for it as the process's own role. The log
-stream is the name of the process, `nora` or `public-door`; X-Ray makes it. You make the log group,
-in the same region, because X-Ray refuses spans for one that is not there.
+stream is the name of the process: `nora`, `public-door` or `telegram-receiver`. X-Ray makes it.
+You make the log group, in the same region, because X-Ray refuses spans for one that is not there.
 
 - **Before each answer,** the process sends the spans it holds, since AWS may freeze it afterwards.
   That waits for at most 2 seconds. Spans that cannot be sent are logged and dropped, and the work

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.domain.live import LiveSet
 from nora.domain.rollup import SocialInput
 from nora.domain.social_consent import SocialOff, known_off, withheld
-from nora.domain.social_stream import RecordedItem
+from nora.domain.social_stream import RecordedItem, has_read
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.social_stream import (
@@ -87,7 +87,8 @@ class SqlSocialChoiceStore(SqlSocialStreamStore):
     ) -> None:
         """A first successful reading raises the item, once: when nobody can say whether it may,
         nothing is recorded and the item is read again."""
-        off = await self._off_item(network, item_id) if outcome == "ok" else frozenset()
+        off = await self._off_item(network, item_id) \
+            if has_read(outcome, attempt.get("reason")) else frozenset()
         await self._without(off).record_perception(
             network=network, item_id=item_id, outcome=outcome, **attempt)
 

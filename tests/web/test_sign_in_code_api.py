@@ -272,6 +272,31 @@ async def test_many_who_ask_at_once_where_a_code_can_go_cost_one_look() -> None:
     assert len(looks) == 1
 
 
+async def test_a_look_that_takes_longer_than_it_is_kept_still_serves_the_next(monkeypatch) -> None:
+    looks = []
+
+    async def _slow() -> tuple[str, ...]:
+        looks.append(1)
+        await asyncio.sleep(0.05)
+        return ("signal",)
+
+    async def _hangs() -> tuple[str, ...]:
+        await asyncio.Event().wait()
+        return ("signal",)
+
+    def _sign_in(well, kept: float) -> CodeSignIn:
+        return CodeSignIn(
+            codes=_StubSignInCodes(), opener=FakeSessionOpener(FakeSessionAuthority()),
+            account_sessions=AccountSessions(FakeBindingStore(), FakeIdentityRegistry()),
+            platforms=CODE_PLATFORMS, well=well, well_for_seconds=kept)
+
+    slow = _sign_in(_slow, 0.04)
+    assert set(await asyncio.gather(*(slow.sendable() for _ in range(10)))) == {("signal",)}
+    assert len(looks) == 1
+    monkeypatch.setattr("nora.people.app.sign_in._LOOK_SECONDS", 0.01)
+    assert await _sign_in(_hangs, 60).sendable() == ()
+
+
 async def test_malformed_body_is_400_and_large_body_is_refused_before_read_whole() -> None:
     app, _, _, _, _, codes, _, _ = await _make_world()
     runner = await serve(app, 0, host="127.0.0.1")
@@ -329,6 +354,32 @@ async def test_malformed_body_is_400_and_large_body_is_refused_before_read_whole
             assert codes.deliveries == []
     finally:
         await runner.cleanup()
+
+
+async def test_signing_in_again_ends_the_session_the_browser_held_and_a_refused_try_ends_none(
+    aiohttp_client: Any,
+) -> None:
+    app, _, _, authority, _, codes, _, _ = await _make_world()
+    client = await aiohttp_client(app)
+
+    async def sign_in(challenge: str, code: str, held: str | None = None) -> tuple[int, str]:
+        _seed_code(codes, challenge, "112233")
+        cookie = {} if held is None else {"Cookie": f"{SESSION_COOKIE_NAME}={held}"}
+        answer = await client.post(
+            "/v1/sign-in/session", json={"challenge_id": challenge, "code": code},
+            headers={"Origin": PORTAL_ORIGIN, **cookie})
+        given = answer.cookies.get(SESSION_COOKIE_NAME)
+        return answer.status, given.value if given is not None else ""
+
+    def live() -> set[str]:
+        return {token for token, session in authority.by_token.items() if session.active}
+
+    _, elsewhere = await sign_in("chal-phone", "112233")
+    _, first = await sign_in("chal-first", "112233")
+    assert (await sign_in("chal-wrong", "000000", held=first))[0] == 401
+    assert live() == {elsewhere, first}
+    status, second = await sign_in("chal-second", "112233", held=first)
+    assert (status, live()) == (200, {elsewhere, second})
 
 
 async def test_cookie_attributes_header_conflict_and_private_door_cookie_isolation(

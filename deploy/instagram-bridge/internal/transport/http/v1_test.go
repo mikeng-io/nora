@@ -613,10 +613,9 @@ func TestV1ActionReadback(t *testing.T) {
 
 var _ = fmt.Sprint // keep fmt for later additions
 
-// A valid caller traceparent becomes a span LINK on the action's bounded
-// deliver root — never a parent — and an absent or invalid header simply
-// carries no link (docs/design/platform/instagram.md «Messaging contract»).
-func TestV1ActionDeliverSpanLinksCallerContext(t *testing.T) {
+// An action runs in its caller's trace; an absent or invalid header makes a
+// trace of its own and never a failure.
+func TestV1ActionRunsInItsCallersTrace(t *testing.T) {
 	rec := recordServerSpans(t)
 	store := newFakeActionStore()
 	store.gens["w-1"] = 7
@@ -647,22 +646,12 @@ func TestV1ActionDeliverSpanLinksCallerContext(t *testing.T) {
 	if deliver == nil {
 		t.Fatal("no queue.deliver span recorded")
 	}
-	if deliver.Parent().IsValid() {
-		t.Fatal("deliver span must be a root — a parent reopens the caller's tree")
-	}
-	links := deliver.Links()
-	if len(links) != 1 {
-		t.Fatalf("deliver span links = %d, want 1", len(links))
-	}
-	if got := links[0].SpanContext.TraceID().String(); got != "4bf92f3577b34da6a3ce929d0e0e4736" {
-		t.Fatalf("link trace id = %s", got)
-	}
-	if got := links[0].SpanContext.SpanID().String(); got != "00f067aa0ba902b7" {
-		t.Fatalf("link span id = %s", got)
+	if got := deliver.SpanContext().TraceID().String(); got != "4bf92f3577b34da6a3ce929d0e0e4736" {
+		t.Fatalf("deliver trace id = %s, want the caller's", got)
 	}
 }
 
-func TestV1ActionInvalidTraceparentIsNoLinkNotAFailure(t *testing.T) {
+func TestV1ActionWithoutAValidTraceparentMakesItsOwnTrace(t *testing.T) {
 	rec := recordServerSpans(t)
 	store := newFakeActionStore()
 	store.gens["w-1"] = 7
@@ -684,10 +673,14 @@ func TestV1ActionInvalidTraceparentIsNoLinkNotAFailure(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
+	traces := map[string]bool{}
 	for _, s := range rec.Ended() {
-		if s.Name() == "queue.deliver" && len(s.Links()) != 0 {
-			t.Fatalf("invalid/absent traceparent must carry no link, got %v", s.Links())
+		if s.Name() == "queue.deliver" {
+			traces[s.SpanContext().TraceID().String()] = true
 		}
+	}
+	if len(traces) != 4 {
+		t.Fatalf("4 actions without a valid caller made %d traces", len(traces))
 	}
 }
 

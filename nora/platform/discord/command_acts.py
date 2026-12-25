@@ -13,6 +13,11 @@ from nora.memory import ActAuthority, ActEnvelope, ActInvocation, Outcome, act_e
 
 T = TypeVar("T")
 _REPLY_ORDINAL = "nora.act.command_reply.ordinal"
+_ENTRY_POINT = 4  # Discord's PRIMARY_ENTRY_POINT, the "Launch" command of an app with an Activity
+_ENTRY_POINT_FIELDS = (
+    "id", "type", "name", "description", "handler", "integration_types", "contexts",
+    "default_member_permissions", "nsfw",
+)
 
 
 def command_event(command):
@@ -110,9 +115,25 @@ class DiscordCommandActs:
     async def sync(
         self, tree: Any, gateway_session_id: str, application_id: str,
     ) -> None:
+        async def replace() -> None:
+            # Discord makes the Entry Point command when Activities is on and refuses a list
+            # without it; discord.py leaves it out.
+            client = tree.client
+            kept = [
+                {key: command[key] for key in _ENTRY_POINT_FIELDS if command.get(key) is not None}
+                for command in await client.http.get_global_commands(client.application_id)
+                if command["type"] == _ENTRY_POINT
+            ]
+            if not kept:
+                await tree.sync()
+                return
+            commands = [command.to_dict(tree) for command in tree.get_commands()]
+            await client.http.bulk_upsert_global_commands(
+                client.application_id, payload=commands + kept)
+
         await self._execute(
             "discord.command_sync", f"discord-commands:{application_id}", gateway_session_id,
-            ActAuthority(None), lambda: tree.sync(),
+            ActAuthority(None), replace,
         )
 
     async def timeout(self, message: Any, interaction: Any, view: Any) -> None:

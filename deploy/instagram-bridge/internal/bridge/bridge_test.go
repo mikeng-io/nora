@@ -1348,12 +1348,8 @@ func TestReceiptFinishFailureResolvesUncertain(t *testing.T) {
 	}
 }
 
-// The capture span mints the envelope's trace identity, and the exported
-// OTLP span proves it: a real otlptracehttp exporter posting real protobuf
-// to an actual OTLP sink. Assert the exported `bridge.capture` span's
-// trace_id equals the traceparent inside the queued envelope and that it
-// carries nora.trace_kind=queue; the `bridge.enqueue` span must LINK back
-// to that capture context, not sit under a different lineage.
+// What a real exporter posts to a real OTLP sink: the capture's span is the
+// one the queued envelope names, and every later step is its child.
 func TestTraceExportedMatchesEnvelope(t *testing.T) {
 	var mu sync.Mutex
 	var captured []*collectortracepb.ExportTraceServiceRequest
@@ -1403,12 +1399,12 @@ func TestTraceExportedMatchesEnvelope(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
-	s.Emit(msgEvent()) // receipt intent (granted + addressed) → bridge.receipt root
+	s.Emit(msgEvent()) // receipt intent (granted + addressed) → bridge.receipt
 	mev := msgEvent()
 	mev["message_id"] = "mid-media"
 	mev["media"] = map[string]any{"kind": "image", "url": "http://cdn.example/x.png",
 		"attachment_fbid": "att-1"}
-	s.Emit(mev) // media fetch → bridge.custody_fetch root
+	s.Emit(mev) // media fetch → bridge.custody_fetch
 
 	deadline := time.Now().Add(4 * time.Second)
 	wantRoots := map[string]bool{"bridge.capture": true, "bridge.enqueue": true,
@@ -1453,7 +1449,8 @@ func TestTraceExportedMatchesEnvelope(t *testing.T) {
 	var names []string
 	kindOK := map[string]bool{}
 	producerOK := map[string]bool{}
-	linkOK := map[string]bool{}
+	childOK := map[string]bool{}
+	captureSpans := map[string]bool{}
 	captureTraces := map[string]bool{}
 	for _, req := range captured {
 		for _, rs := range req.ResourceSpans {
@@ -1470,22 +1467,20 @@ func TestTraceExportedMatchesEnvelope(t *testing.T) {
 					}
 					if sp.Name == "bridge.capture" {
 						captureTraces[hex.EncodeToString(sp.TraceId)] = true
+						captureSpans[hex.EncodeToString(sp.SpanId)] = true
 					}
 				}
 			}
 		}
 	}
-	// Second pass: downstream links must name one of the CAPTURE traces —
-	// not just any context.
+	// Second pass: a later step's parent must be one of the captures.
 	for _, req := range captured {
 		for _, rs := range req.ResourceSpans {
 			for _, ss := range rs.ScopeSpans {
 				for _, sp := range ss.Spans {
 					if sp.Name == "bridge.enqueue" || sp.Name == "bridge.custody_fetch" || sp.Name == "bridge.receipt" {
-						for _, l := range sp.Links {
-							if captureTraces[hex.EncodeToString(l.TraceId)] {
-								linkOK[sp.Name] = true
-							}
+						if captureSpans[hex.EncodeToString(sp.ParentSpanId)] {
+							childOK[sp.Name] = true
 						}
 					}
 				}
@@ -1496,20 +1491,18 @@ func TestTraceExportedMatchesEnvelope(t *testing.T) {
 	if !captureTraces[envTraceID] {
 		t.Fatalf("no bridge.capture span exported with envelope trace; saw %v", names)
 	}
-	// Every queue-side root must carry nora.trace_kind=queue AT CREATION —
-	// the collector drops anything else — and be an explicit producer root
-	// linked back to a capture lineage.
+	// Every queue-side span carries nora.trace_kind=queue and is a producer.
 	for _, name := range []string{"bridge.capture", "bridge.enqueue", "bridge.custody_fetch", "bridge.receipt"} {
 		if !kindOK[name] {
 			t.Fatalf("%s exported without nora.trace_kind=queue (saw %v)", name, names)
 		}
 		if !producerOK[name] {
-			t.Fatalf("%s is not a producer root (saw %v)", name, names)
+			t.Fatalf("%s is not a producer span (saw %v)", name, names)
 		}
 	}
 	for _, name := range []string{"bridge.enqueue", "bridge.custody_fetch", "bridge.receipt"} {
-		if !linkOK[name] {
-			t.Fatalf("%s carries no span link to a capture context", name)
+		if !childOK[name] {
+			t.Fatalf("%s is not a child of a capture", name)
 		}
 	}
 }

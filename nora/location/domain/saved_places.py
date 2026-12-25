@@ -127,6 +127,8 @@ class ShownPlace:
     people: tuple[tuple[str, str | None], ...] = ()
     unit: str | None = None
     room: RoomKey | None = None
+    #: The units it is seen in: its own, or those whose rooms share its circle with the viewer.
+    units: frozenset[str] = frozenset()
     note: str | None = None
     saved_by: tuple[str, str | None] | None = None
     saved_at: datetime | None = None
@@ -235,7 +237,7 @@ def shown_to(viewer: str, place: UnitPlace, saver: Saver | None) -> ShownPlace:
     here = saver if saver is not None and place.unit in saver.units else None
     return ShownPlace(
         id=place.id, name=place.name, lat=place.lat, lng=place.lng, radius_m=place.radius_m,
-        unit=place.unit, note=place.note, saved_at=place.saved_at,
+        unit=place.unit, units=frozenset((place.unit,)), note=place.note, saved_at=place.saved_at,
         saved_by=None if here is None else (here.person_id, here.name),
         revision=place.revision if may_alter("remove_place", viewer, place, saver) else None)
 

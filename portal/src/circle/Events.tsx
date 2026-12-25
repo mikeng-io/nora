@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
-import { refers } from "../api/messages";
 import { OfferChips, useAsked } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
 import { inLanguage, t } from "../i18n";
 import { Avatar, Avatars, nameOf, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
+import { useAsks } from "../threads/data";
 import type { Event } from "../threads/event";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendar, dayLabel, dayOrClock, hourMinute, lastOf, minuteOf } from "../time";
@@ -87,7 +87,7 @@ export function EventPeople({ event }: { event: Event }) {
 
 /** One event: when, where, who is coming, and the viewer's own answer. */
 export function EventView({ week, coming }: { week: Week; coming: Coming }) {
-  const { event } = coming, { invitation } = event, by = useAskedBy()(event);
+  const { event } = coming, { invitation } = event, by = useAskedBy()(event), asks = useAsks();
   return (
     <>
       <Head
@@ -122,7 +122,7 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
       </Block>}
       <div className="acts">
         <Link className="b" to="/threads/$id" params={{ id: event.thread }} viewTransition>{t("circle.openThread")}</Link>
-        {refers("thread") && <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: titleOf(event) })}>
+        {asks(event) && <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: titleOf(event) })}>
           <MessageCircle className="i" aria-hidden="true" />
         </button>}
       </div>

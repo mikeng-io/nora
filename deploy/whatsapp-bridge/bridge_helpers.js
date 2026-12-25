@@ -525,7 +525,7 @@ export function createReconnectScheduler(startFn, {
     } catch (err) {
       if (stopped || pending !== null) return;
       const delay = nextDelay();
-      log(`[bridge] reconnect failed (${err?.message || err}); retry ${attempts} in ${delay}ms`);
+      log(`reconnect failed (${err?.name || 'error'}); retry ${attempts} in ${delay}ms`, 'WARNING');
       schedule(delay);
     }
   }
@@ -538,7 +538,7 @@ export function createReconnectScheduler(startFn, {
   function scheduleReconnect() {
     if (stopped || pending !== null) return;
     const delay = nextDelay();
-    log(`[bridge] scheduling reconnect attempt ${attempts + 1} in ${delay}ms`);
+    log(`scheduling reconnect attempt ${attempts + 1} in ${delay}ms`);
     schedule(delay);
   }
 
@@ -912,20 +912,6 @@ export function buildMediaPayload({ mediaType, buffer, filename, caption, mimety
 }
 
 // -- Logging -----------------------------------------------------------------
-
-/**
- * Redact a JID to its last 4 user digits + domain: enough to correlate
- * log lines, never enough to reconstruct a number. Message text is never
- * logged anywhere in the bridge.
- */
-export function redactJid(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  const domain = jidDomain(raw);
-  const digits = jidUserDigits(raw);
-  const suffix = digits ? digits.slice(-4) : raw.slice(0, 4);
-  return `…${suffix}${domain ? `@${domain}` : ''}`;
-}
 
 /** Baileys wants a pino-shaped logger; give it a silent one (we log ourselves). */
 export function createSilentLogger() {

@@ -21,16 +21,17 @@ def test_noras_own_settings_take_every_value_the_function_puts_in(
         "AWS_REGION": "ap-southeast-1", "BUCKET": "made-up-bucket", "QUEUE": QUEUE,
         "SCHEDULE_ROLE": "arn:aws:iam::000000000000:role/made-up", "SPANS": "made-up-spans",
         "SIGN_IN": "https://madeup.execute-api.ap-southeast-1.amazonaws.com",
+        "PORTAL": "https://madeup.lambda-url.ap-southeast-1.on.aws/",
         "OMNIROUTE_API_KEY": "made-up", "MEDIA_ENCRYPTION_KEY": "made-up",
     }.items():
         monkeypatch.setenv(name, value)
     start = runpy.run_path(str(ROOT / "deploy/aws/start.py"))
     config = tomllib.loads(example_config_path.read_text())
-    start["_put"](config, {"api": {"public": {"portal_origin": "https://portal.example"}}})
     start["_put"](config, start["settings"]())
     example_config_path.write_text(tomlkit.dumps(config))
 
     cfg = load(example_config_path)
     assert cfg.obs.tracing.aws_log_group == "made-up-spans"
     assert cfg.work_queue.queue == QUEUE
+    assert cfg.api.public.portal_origin == "https://madeup.lambda-url.ap-southeast-1.on.aws"
     assert cfg.identity.backend == "managed" and cfg.media.rustfs.bucket == "made-up-bucket"

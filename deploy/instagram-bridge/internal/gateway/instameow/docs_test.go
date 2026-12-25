@@ -163,6 +163,9 @@ type recordingTransport struct {
 	reqs   []*http.Request
 	bodies []string
 	answer string
+	// redirect, when set, is answered to every request instead.
+	redirect int
+	to       string
 }
 
 func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -171,6 +174,10 @@ func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")
 	h.Add("Set-Cookie", "csrftoken=rotated-synthetic; Path=/; Secure")
+	if r.redirect != 0 {
+		h.Set("Location", r.to)
+		return &http.Response{StatusCode: r.redirect, Header: h, Request: req, Body: http.NoBody}, nil
+	}
 	return &http.Response{
 		StatusCode: http.StatusOK, Header: h, Request: req,
 		Body: io.NopCloser(strings.NewReader(r.answer)),
