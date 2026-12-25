@@ -26,6 +26,7 @@ import { Callers, registeredIn } from './callers.js';
 import { Linking, confirmSession, dropSession, sessionAt } from './link.js';
 import { initTracing, otlpEndpoint } from './tracing.js';
 import { Operations } from './operations.js';
+import { healthParts } from './health.js';
 import { createPart } from './part.js';
 import { createPipeline } from './pipeline.js';
 import { whatsappReads } from './reads.js';
@@ -628,23 +629,6 @@ function sendWithTimeout(jid, payload, opts = {}) {
   return inTurn(() => sock.sendMessage(jid, payload, opts));
 }
 
-/** The parts of the bridge's health, each well or with one word for why not
- * (docs/design/platform/liveness.md). */
-function healthParts() {
-  const part = (id, reason, state = 'unavailable') => ({ id, state: reason ? state : 'ok', reason,
-    last_event_age_seconds: null, set_aside: null, set_aside_oldest_seconds: null });
-  const capture = !pipeline ? part('capture', 'starting')
-    : pipeline.broken ? part('capture', 'journal_broken')
-      : projection.accessUnknown ? part('capture', projection.accessUnknown)
-        : part('capture', projection.stale ? 'list_stale' : null, 'degraded');
-  return [
-    part('session', sock && connected ? null : 'not_connected'),
-    part('sign-in', paired && !loggedOut ? null : 'signed_out'),
-    capture,
-    part('hand-over', redisUp ? null : 'queue_unreachable', 'degraded'),
-  ];
-}
-
 const links = PAIR_MODE ? null : new Linking({
   root: SESSION_ROOT, dir: SESSION_DIR, digits: jidUserDigits, draw: qrRows, log,
   signedOut: () => !paired,
@@ -675,7 +659,9 @@ const server = PAIR_MODE ? null : http.createServer(createPart({
   }),
   operations: new Operations({ store: () => actionStore, ctx: actionCtx, links, metrics, tracer }),
   files: () => attachments,
-  health: healthParts,
+  health: () => healthParts({ signedIn: paired && !loggedOut, connected: Boolean(sock && connected),
+    broken: Boolean(pipeline?.broken), unknown: projection?.accessUnknown ?? null,
+    stale: Boolean(projection?.stale), queue: redisUp }),
   metrics, tracer, log,
 }));
 

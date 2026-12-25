@@ -46,6 +46,9 @@ export class AttachmentStore {
       && Boolean(lstatSync(this._path(key), { throwIfNoEntry: false })?.isFile());
   }
 
+  /** How many bytes the file under `key` has, or null. */
+  size(key) { return this.has(key) ? statSync(this._path(key)).size : null; }
+
   read(key) {
     // Reads are key-validated too — never join an untrusted path segment.
     if (!validAttachmentKey(key)) return null;
@@ -86,7 +89,7 @@ export class AttachmentStore {
     const file = this._path(key);
     const digest = createHash('sha256');
     for await (const piece of createReadStream(file)) digest.update(piece);
-    return { size: statSync(file).size, sha256: digest.digest('hex'),
+    return { size: this.size(key), sha256: digest.digest('hex'),
       pieces: (start, stop) => createReadStream(file, { start, end: stop - 1 }) };
   }
 

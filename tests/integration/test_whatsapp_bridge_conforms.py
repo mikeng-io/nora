@@ -21,6 +21,7 @@ import sqlalchemy as sa
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundAttachment, OutboundQuote
+from nora.domain.self_presence import transport_state
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from nora.platform.bridge.calls import BridgeEndpoint, BridgeUnavailableError
@@ -232,6 +233,14 @@ async def test_noras_client_sends_reacts_and_reads_through_the_bridge(
         health = await nora.health()
         assert (health.connected, health.degraded, health.detail) == (True, False, "")
 
+        async def _reads(state: str) -> bool:
+            return transport_state(await nora.health()) == state
+
+        await bridge.ask("POST", "/break")  # the connection drops, and comes back by itself
+        assert (await nora.send(target=TARGET, text="hello")).uncertain
+        await _until(lambda: _reads("reconnecting"))
+        await _until(lambda: _reads("up"))
+
 
 async def test_a_bridge_killed_during_a_send_never_sends_it_again(
     clean_pg_url: str, redis_url: str, tmp_path: Path,
@@ -272,25 +281,26 @@ async def test_nothing_said_elsewhere_is_quoted_into_a_room(
     clean_pg_url: str, redis_url: str, redis_client: Any, tmp_path: Path,
 ) -> None:
     """A stranger chose the same id for a message of theirs, and the bridge has seen it."""
-    async def _acts(nora: BridgeAdapter) -> None:
-        assert (await nora.send(target=TARGET, text="hello", quote=OutboundQuote(
-            1_766_620_800_000, "+85290000002", "3EB0F001"))).ok
-        assert (await nora.react(target=TARGET, emoji="👍", to_author="+85290000002",
-                                 to_timestamp=1_766_620_800_000, to_message_id="3EB0F001")).ok
+    async def _acts(nora: BridgeAdapter) -> list[bool]:
+        sent = await nora.send(target=TARGET, text="hello", quote=OutboundQuote(
+            1_766_620_800_000, "+85290000002", "3EB0F001"))
+        assert not sent.uncertain
+        return [sent.ok, (await nora.react(
+            target=TARGET, emoji="👍", to_author="+85290000002",
+            to_timestamp=1_766_620_800_000, to_message_id="3EB0F001")).ok]
 
     async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
         for chat in ("85290000009@s.whatsapp.net", "120363000000000009@g.us"):
             await bridge.ask("POST", "/write", id="3EB0F001", text="private", room=chat)
         await bridge.ask("POST", "/write", id="3EB0F002", text="first")
         await _came(redis_client, "first")
-        await _acts(nora)
+        assert await _acts(nora) == [False, False]
         await bridge.ask("POST", "/write", id="3EB0F001", text="second")
         await _came(redis_client, "first", "second")
-        await _acts(nora)
-        text, reaction, reply, other = [
-            one["about"] for one in await bridge.ask("GET", "/sent")]
-    assert (text["quotes"], reply["quotes"]) == (None, "second")
-    assert {reaction["key"]["remoteJid"], other["key"]["remoteJid"]} == {ROOM}
+        assert await _acts(nora) == [True, True]
+        reply, reaction = [one["about"] for one in await bridge.ask("GET", "/sent")]
+    assert reply["quotes"] == "second"
+    assert reaction["key"]["remoteJid"] == ROOM
 
 
 async def test_the_bridge_outlives_the_connections_postgres_closes(
@@ -333,7 +343,7 @@ async def test_a_signed_out_account_is_linked_again_by_its_code_whoever_else_ask
         told = tmp_path / "session/link.json"
 
         async def _signed_out() -> bool:
-            return (await nora.health()).signed_out
+            return transport_state(await nora.health()) == "needs_a_person"
 
         async def _connected() -> bool:
             return (await nora.health()).connected

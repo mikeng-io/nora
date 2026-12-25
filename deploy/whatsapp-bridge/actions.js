@@ -52,6 +52,30 @@ function mentionJids(mentions) {
 const POLL = { minOptions: 2, maxOptions: 12, optionMax: 100, questionMax: 255 };
 
 /**
+ * The message `id` as the bridge saw it in the chat `jid`, or null for one it no longer remembers.
+ * The right to act is for one room, so a message known from another alone ends the act.
+ */
+function messageIn(ctx, jid, id) {
+  const here = ctx.recentMessages.getBound(id, (entry) => isOfChat(entry, jid, ctx));
+  if (!here && ctx.recentMessages.getBound(id, () => true)) {
+    throw new ActionRejected('other_room', 'the message is of another room');
+  }
+  return here;
+}
+
+/** The files of one send, all looked for before one is read: together no more than one may have. */
+function filesOf(atts, custody) {
+  let size = 0;
+  for (const a of atts) {
+    const one = custody.size(a?.key);
+    if (one === null) throw new ActionRejected('attachment', 'custody key absent');
+    size += one;
+  }
+  if (size > custody.maxBytes) throw new ActionRejected('files_too_large', 'the files are too large together');
+  return atts.map((a) => custody.read(a.key));
+}
+
+/**
  * Op executors. `ctx`: { sock, sendWithTimeout, attachments, recentMessages,
  * self {phone,lid} }. Validation throws ActionRejected BEFORE the wire;
  * anything thrown after sendMessage is in flight is the caller's `uncertain`.
@@ -67,10 +91,10 @@ export const executors = {
     }
     const payloads = [];
     let captionUsed = false;
-    for (const a of atts) {
-      const key = a && a.key;
-      const bytes = key ? ctx.attachments.read(key) : null;
-      if (!bytes) throw new ActionRejected('attachment', `custody key absent: ${String(key).slice(0, 64)}`);
+    const files = atts.length ? filesOf(atts, ctx.attachments) : [];
+    for (const [i, a] of atts.entries()) {
+      const bytes = files[i];
+      if (!bytes) throw new ActionRejected('attachment', 'custody key absent');
       const top = String(a.media_type || '').split(';', 1)[0].split('/', 1)[0].toLowerCase();
       const mediaType = { image: 'image', video: 'video', audio: 'audio' }[top] || 'document';
       // The caption goes on the FIRST payload that can carry it — one copy
@@ -99,7 +123,7 @@ export const executors = {
     // stanza is still in the recent-message cache.
     const quotedId = request.quote && typeof request.quote === 'object'
       ? request.quote.platform_message_id : null;
-    const cached = ctx.recentMessages.getBound(quotedId, (entry) => isOfChat(entry, jid, ctx));
+    const cached = messageIn(ctx, jid, quotedId);
     const opts = cached?.raw ? { quoted: cached.raw } : {};
 
     const sent = [];
@@ -123,7 +147,7 @@ export const executors = {
     const emoji = typeof request.emoji === 'string' ? request.emoji : '';
     if (!remove && !emoji) throw new ActionRejected('bad_request', 'react needs emoji or remove:true');
 
-    const cached = ctx.recentMessages.getBound(toMessageId, (entry) => isOfChat(entry, jid, ctx));
+    const cached = messageIn(ctx, jid, toMessageId);
     let key = cached?.key || null;
     if (!key) {
       const author = String(request.to_author || '');
@@ -164,6 +188,7 @@ export const executors = {
     const text = typeof request.text === 'string' ? request.text : '';
     if (!ref) throw new ActionRejected('bad_request', 'edit needs message_id');
     if (!text) throw new ActionRejected('bad_request', 'edit needs text');
+    messageIn(ctx, jid, ref);
     const sent = await ctx.sendWithTimeout(jid, { text, edit: { id: ref, fromMe: true, remoteJid: jid } });
     return { platform_ref: sent?.key?.id || ref, platform_ms: timestampMs(sent?.messageTimestamp) };
   },

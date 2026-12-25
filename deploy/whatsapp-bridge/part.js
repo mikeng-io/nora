@@ -60,6 +60,17 @@ function sendJson(res, status, told, headers = {}) {
   res.end(raw);
 }
 
+/** Whether all who are named are named inside the text, and no two in the same place of it: the one
+ * rule of the document's words that its shapes don't hold. A text is as long as it is in UTF-16. */
+function mentionsFit({ text, mentions = [] }) {
+  let end = 0;
+  return mentions.toSorted((a, b) => a.start - b.start).every(({ start, length }) => {
+    const fits = start >= end;
+    end = start + length;
+    return fits && end <= text.length;
+  });
+}
+
 /** The body as it comes. Leaving it early keeps the connection, so a refusal still arrives. */
 const body = (req) => req.iterator({ destroyOnReturn: false });
 
@@ -160,6 +171,7 @@ export function createPart({ callers, reads, operations, files, health, metrics,
     const read = operationBodies.get(asked?.kind);
     if (!read) throw badRequest();
     const op = read(asked);
+    if (op.kind === 'send' && !mentionsFit(op)) throw badRequest();
     if (!caller.operates) throw notFound();
     let told;
     try {

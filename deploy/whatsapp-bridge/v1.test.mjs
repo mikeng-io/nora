@@ -499,7 +499,7 @@ test('react builds Baileys {react:{text,key}} — removal sends empty text', asy
   assert.equal(ctx.calls[1][2].react.text, '');
 });
 
-test('a quote and a reaction find their message in the chat they are for, and nowhere else', async () => {
+test('an act about a message is for the room it was said in, and is refused for another\'s', async () => {
   const ROOM = '90000180@g.us', LID = '99000000000001@lid', PHONE = '85290000111@s.whatsapp.net';
   const said = (remoteJid, text, more = {}) => ({ key: { id: '3EB0F0', remoteJid, fromMe: false, ...more },
     message: { conversation: text }, messageTimestamp: 1 });
@@ -507,18 +507,41 @@ test('a quote and a reaction find their message in the chat they are for, and no
     const ctx = { ...fakeCtx(), lidToPhone: { 99000000000001: '85290000111' }, phoneToLid: {} };
     messages.forEach((one) => ctx.recentMessages.remember(one));
     const target = { kind: id.endsWith('@g.us') ? 'group' : 'dm', id };
-    await executors.send({ target, text: 'hi', quote: { platform_message_id: '3EB0F0' } }, ctx);
-    await executors.react({ target, to_message_id: '3EB0F0', to_author: '+85290000111', emoji: '\u{1f44d}' }, ctx);
-    return [ctx.calls[0][3].quoted?.message.conversation, ctx.calls[1][2].react.key];
+    const ends = [];
+    for (const [op, request] of [['send', { text: 'hi', quote: { platform_message_id: '3EB0F0' } }],
+      ['react', { to_message_id: '3EB0F0', to_author: '+85290000111', emoji: '\u{1f44d}' }],
+      ['edit', { message_id: '3EB0F0', text: 'ho' }]]) {
+      ends.push(await executors[op]({ target, ...request }, ctx).then(() => 'done', (err) => err.kind));
+    }
+    return { ends, quoted: ctx.calls[0]?.[3].quoted?.message.conversation, key: ctx.calls[1]?.[2].react.key };
   };
+  const all = ['done', 'done', 'done'];
   const here = said(ROOM, 'here', { participant: 'x@lid' });
-  assert.deepEqual(await done(ROOM, here, said('90000181@g.us', 'elsewhere'), said(PHONE, 'private')), ['here', here.key]);
+  assert.deepEqual(await done(ROOM, here, said('90000181@g.us', 'elsewhere'), said(PHONE, 'private')),
+    { ends: all, quoted: 'here', key: here.key });
   for (const other of [said('90000181@g.us', 'elsewhere'), said(PHONE, 'private'), said(LID, 'private')]) {
-    assert.deepEqual(await done(ROOM, other), [undefined, { remoteJid: ROOM, id: '3EB0F0', fromMe: false, participant: PHONE }]);
+    assert.deepEqual(await done(ROOM, other),
+      { ends: ['other_room', 'other_room', 'other_room'], quoted: undefined, key: undefined });
   }
+  // One the bridge no longer remembers: the reply goes without its quote, the reaction by its id.
+  assert.deepEqual(await done(ROOM), { ends: all, quoted: undefined,
+    key: { remoteJid: ROOM, id: '3EB0F0', fromMe: false, participant: PHONE } });
   // One person's chat, whichever of its two addresses WhatsApp used.
-  assert.deepEqual(await done(PHONE, said(LID, 'theirs')), ['theirs', said(LID).key]);
-  assert.deepEqual(await done(PHONE, said('99000000000002@lid', 'a stranger\'s')), [undefined, { remoteJid: PHONE, id: '3EB0F0', fromMe: false }]);
+  assert.deepEqual(await done(PHONE, said(LID, 'theirs')), { ends: all, quoted: 'theirs', key: said(LID).key });
+  assert.equal((await done(PHONE, said('99000000000002@lid', 'a stranger\'s'))).ends[0], 'other_room');
+});
+
+test('the files of a send are all looked for before one is read, and bounded together', async () => {
+  const ctx = fakeCtx();
+  ctx.attachments.maxBytes = 5;
+  ctx.custody.set('a', Buffer.from('123')).set('b', Buffer.from('45')).set('c', Buffer.from('678'));
+  const read = ctx.attachments.read;
+  let reads = 0;
+  ctx.attachments.read = (key) => { reads += 1; return read(key); };
+  const send = (...keys) => executors.send({ target: { kind: 'group', id: '90000180@g.us' }, text: 'hi',
+    attachments: keys.map((key) => ({ key, media_type: 'image/png' })) }, ctx).then(() => 'done', (err) => err.kind);
+  assert.deepEqual([await send('a', 'gone'), await send('a', 'c'), reads, ctx.calls.length], ['attachment', 'files_too_large', 0, 0]);
+  assert.deepEqual([await send('a', 'b'), ctx.calls.length], ['done', 2]);
 });
 
 test('edit builds Baileys {text, edit:{id,fromMe:true,remoteJid}}', async () => {

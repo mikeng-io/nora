@@ -11,13 +11,17 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
+
 import { Callers, registeredIn } from './callers.js';
+import { healthParts } from './health.js';
 import { AttachmentStore } from './media.js';
 import { Metrics } from './obs.js';
 import { Operations } from './operations.js';
 import { createPart } from './part.js';
 import { whatsappReads } from './reads.js';
 import { ActionStore } from './store.js';
+import { initTracing } from './tracing.js';
 import ROSTER from './testdata/roster_read.json' with { type: 'json' };
 import { fakeCtx, fakePg } from './testing/fakes.mjs';
 
@@ -30,7 +34,7 @@ const digest = (bytes) => `sha-256=:${createHash('sha256').update(bytes).digest(
 const whole = { id: ROOM, subject: ROSTER.subject, size: ROSTER.participants.length, participants: ROSTER.participants };
 
 /** The door over doubles. `world` may be changed by a test while it runs. */
-async function door(t, { maxBytes } = {}) {
+async function door(t, { maxBytes, tracer = null } = {}) {
   const kept = mkdtempSync(path.join(tmpdir(), 'part-'));
   const pg = fakePg();
   pg.messages.set(LINE, { id: LINE, is_nora: 1, delivery_status: 'pending', platform: 'whatsapp', conversation_id: ROOM });
@@ -49,10 +53,10 @@ async function door(t, { maxBytes } = {}) {
   };
   const metrics = new Metrics();
   const server = http.createServer(createPart({
-    callers: world.callers, metrics, tracer: null, log: (line) => world.logs.push(line),
+    callers: world.callers, metrics, tracer, log: (line) => world.logs.push(line),
     reads: whatsappReads({ socket: () => world.socket, self: () => world.self,
       maps: () => ({ lidToPhone: ROSTER.lid_to_phone, phoneToLid: {} }) }),
-    operations: new Operations({ store: () => world.store, ctx, links: world.links, metrics, tracer: null }),
+    operations: new Operations({ store: () => world.store, ctx, links: world.links, metrics, tracer }),
     files: () => world.files, health: () => world.health(),
   }));
   await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
@@ -133,6 +137,8 @@ test('what a caller may not send is a bad request, and nothing is asked or done'
   const answers = await Promise.all([
     query('people'), query('rooms'), query('rooms', { room: ROOM, within: 'x' }), query('members', { room: ROOM, limit: 0 }),
     query('members', { room: ROOM, cursor: 'e30' }), query('members', { room: ROOM, cursor: '!' }), query('rooms', { room: ROOM, more: 1 }),
+    act({ mentions: [{ start: 3, length: 3, account: 'x' }] }), act({ mentions: [{ start: 1, length: 2, account: 'x' }, { start: 0, length: 2, account: 'y' }] }),
+    act({ attachments: Array(11).fill({ key: 'a', name: 'a', media_type: 'image/png' }) }),
     act({ kind: 'delete' }), act({ text: 7 }), act({ to: ROOM }), act({ id: 'a/b' }), act({ authority: { kind: 'nobody', id: '1' } }),
     ask('POST', '/v1/platform/operations', '{'), ask('POST', '/v1/platform/operations', 'null'),
     ask('GET', '/v1/platform/own-accounts?limit=1'), ask('GET', '/v1/platform/operations/bridge-projection%2Fa1'),
@@ -198,6 +204,19 @@ test('a room WhatsApp does not know is nothing found; a WhatsApp that fails is u
   assert.equal((await world.query('rooms', { room: ROOM })).outcome, 'unavailable');
   assert.equal((await world.ask('GET', '/v1/platform/own-accounts')).outcome, 'unavailable');
   assert.doesNotMatch(world.logs.join(), /852/);
+});
+
+test('a short drop is not what a person must mend, and a lost sign-in or a broken journal is', () => {
+  const well = { signedIn: true, connected: true, broken: false, unknown: null, stale: false, queue: true };
+  const said = (more) => healthParts({ ...well, ...more }).filter(({ state }) => state !== 'ok').map(({ id, reason }) => `${id}: ${reason}`);
+  assert.deepEqual(said({}), []);
+  for (const more of [{}, { unknown: 'list_unreadable' }, { stale: true }]) {
+    assert.deepEqual(said({ connected: false, ...more }), ['session: reconnecting']);
+  }
+  assert.deepEqual(said({ signedIn: false, connected: false }), ['session: signed_out', 'sign-in: signed_out']);
+  assert.deepEqual(said({ connected: false, broken: true }), ['session: reconnecting', 'capture: journal_broken']);
+  assert.deepEqual(said({ unknown: 'list_unreadable' }), ['capture: list_unreadable']);
+  assert.deepEqual(said({ stale: true, queue: false }), ['capture: list_stale', 'hand-over: queue_unreachable']);
 });
 
 test('health is what the bridge measured; what cannot be measured is unavailable', async (t) => {
@@ -305,6 +324,20 @@ test('an act goes on when its caller stops waiting, and its end is recorded', as
   assert.equal(world.ctx.calls.length, 1);
 });
 
+test('an act belongs to its caller\'s trace, and a trace nobody can read stops nothing', async (t) => {
+  const exporter = new InMemorySpanExporter();
+  const tracer = initTracing({ exporter, serviceName: 'wa-test' });
+  t.after(() => tracer.shutdown().catch(() => {}));
+  const world = await door(t, { tracer });
+  const [trace, span] = ['4bf92f3577b34da6a3ce929d0e0e4736', '00f067aa0ba902b7'];
+  const known = await world.act({}, { headers: { traceparent: `00-${trace}-${span}-01` } });
+  const unread = await world.act({ id: 'a2' }, { headers: { traceparent: 'not-a-traceparent' } });
+  assert.deepEqual([known.outcome, known.json.trace, unread.outcome, unread.json.trace], ['complete', trace, 'complete', null]);
+  await tracer.flush();
+  const [first, second] = exporter.getFinishedSpans().filter((s) => s.name === 'bridge.action.attempt');
+  assert.deepEqual([first.spanContext().traceId, first.parentSpanContext.spanId, second.parentSpanContext], [trace, span, undefined]);
+});
+
 test('an act that was begun and has no end is uncertain, and is never repeated', async (t) => {
   const world = await door(t);
   await world.act();
@@ -326,6 +359,20 @@ test('an identity that names another act is refused, also between linking and th
   const relink = await world.ask('POST', '/v1/platform/operations', { id: 'a1', kind: 'relink' });
   assert.deepEqual([relink.payload.kind, relink.payload.reason], ['relink', 'operation_conflict']);
   assert.equal(world.ctx.calls.length, 1);
+});
+
+test('what WhatsApp was not asked for is refused in the contract\'s words', async (t) => {
+  const world = await door(t);
+  world.ctx.recentMessages.remember({ key: { id: '3EB0AAAA', remoteJid: '85290000109@s.whatsapp.net', fromMe: false } });
+  world.ctx.attachments.maxBytes = 1;
+  world.ctx.custody.set('a', Buffer.from('12'));
+  const file = (key) => [{ key, name: 'a.png', media_type: 'image/png' }];
+  for (const [id, said, reason] of [['r1', { quote: { id: '3EB0AAAA', account: '+85290000109', sent_at: '2026-12-25T00:00:00Z' } }, 'other_room'],
+    ['r2', { attachments: file('gone') }, 'no_such_file'], ['r3', { attachments: file('a') }, 'files_too_large']]) {
+    const { status, payload } = await world.act({ id, ...said });
+    assert.deepEqual([status, payload.outcome, payload.reason], [200, 'rejected', reason]);
+  }
+  assert.equal(world.ctx.calls.length, 0);
 });
 
 test('an act nobody was entitled to is denied and leaves no record', async (t) => {

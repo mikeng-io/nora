@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { jidUserDigits, qrRows } from './bridge_helpers.js';
-import { Linking, UNWATCHED_MS, confirmSession, dropSession, sessionAt } from './link.js';
+import { JOINING_MS, Linking, UNWATCHED_MS, confirmSession, dropSession, sessionAt } from './link.js';
 
 const OURS = '85290000001:7@s.whatsapp.net';
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -116,6 +116,22 @@ test('a link the phone has made stays whole when another attempt is asked for', 
     assert.deepEqual(sessionAt(root), { dir: path.join(root, made()[0]), fresh: true });
     assert.equal(linking.peek(ID).state, 'joining');
   }
+});
+
+test('a link that is being made is left alone, and one WhatsApp never closes is opened all the same', async () => {
+  const { root, linking, sockets, state, made } = bridge();
+  await linking.ask(ID);
+  sockets[0].scans(OURS);
+  state.now += JOINING_MS; // long past the time anybody asked
+  linking.sweep();
+  await settled();
+  assert.deepEqual([sockets[0].open, linking.peek(ID).state, sessionAt(root).dir], [true, 'joining', root]);
+  state.now += 1;
+  linking.sweep();
+  linking.sweep();
+  await settled();
+  assert.deepEqual([sockets[0].open, linking.peek(ID).state], [false, 'joining']);
+  assert.deepEqual(sessionAt(root), { dir: path.join(root, made()[0]), fresh: true });
 });
 
 test('a new session that is named and not there is not joining for good', async () => {

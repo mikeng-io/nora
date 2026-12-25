@@ -111,6 +111,7 @@ export function fakeCtx() {
         messageTimestamp: 1730300005 };
     },
     attachments: {
+      size: (k) => custody.get(k)?.length ?? null,
       read: (k) => custody.get(k) ?? null,
       maxBytes: 1 << 20,
     },

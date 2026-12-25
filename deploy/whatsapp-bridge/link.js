@@ -9,6 +9,9 @@ const FILE = 'link.json';
 const MADE = /^linked-[0-9]+$/;
 /** An attempt ends once nobody asked about it for so long, in ms. */
 export const UNWATCHED_MS = 20_000;
+/** WhatsApp closes the connection soon after a phone took the code. When it has not after so long,
+ * the bridge does, in ms. */
+export const JOINING_MS = 60_000;
 /** So long after its answer was ready the bridge starts again, so that it can still be read. */
 const RESTART_MS = 1_000;
 /** So many connections one attempt makes, each good for some codes. */
@@ -118,9 +121,16 @@ export class Linking {
     return was.id === id ? { state: toldLater(this.#root, was), code: null, at: was.at } : null;
   }
 
-  /** Ends an attempt that nobody asks about any more. */
+  /** Ends an attempt that nobody asks about any more. One a phone has taken goes on by itself; only
+   * where WhatsApp never closes it is it hung up on, and its session opened as after any other. */
   sweep() {
-    const { state, asked } = this.#try ?? {};
+    const { state, asked, socket, joined, saved } = this.#try ?? {};
+    if (state === 'joining' && socket && this.#now() - joined > JOINING_MS) {
+      const attempt = this.#try;
+      attempt.socket = null;
+      this.#hang(socket);
+      void this.#install(attempt, saved);
+    }
     if (['starting', 'showing'].includes(state) && this.#now() - asked > UNWATCHED_MS) {
       this.#end(this.#try, 'closed');
     }
@@ -139,7 +149,7 @@ export class Linking {
     }
     const { socket, saved } = made;
     if (this.#try !== attempt || attempt.state === 'closed') return this.#hang(socket);
-    attempt.socket = socket;
+    Object.assign(attempt, { socket, saved });
     socket.ev.on('creds.update', (creds) => {
       if (attempt.socket !== socket || !creds?.me?.id || attempt.taken) return;
       // The library says whose phone it was before it answers it, and only that answer completes
@@ -148,7 +158,7 @@ export class Linking {
         this.#log('linking again: another account, refused');
         return this.#end(attempt, 'other_number');
       }
-      Object.assign(attempt, { taken: true, state: 'joining', code: null });
+      Object.assign(attempt, { taken: true, state: 'joining', code: null, joined: this.#now() });
       this.#note(attempt, 'taken');
     });
     socket.ev.on('connection.update', ({ connection, qr }) => {
