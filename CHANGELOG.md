@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.22](https://github.com/mikeng-io/nora/compare/v8.0.21...v8.0.22) (2026-12-25)
+
+
+### Maintenance
+
+* **release:** open the release PR while the full run goes ([20752bf](https://github.com/mikeng-io/nora/commit/20752bf60fc833d952b7e7d34c23c0d2a93c720a))
+* Merge pull request #1895 from mikeng-io/ci/release-pr-early ([d578ad1](https://github.com/mikeng-io/nora/commit/d578ad19a19b079c3eb0ba46409d9bf5cf08480e))
+
 ## [8.0.21](https://github.com/mikeng-io/nora/compare/v8.0.20...v8.0.21) (2026-12-25)
 
 
