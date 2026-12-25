@@ -29,6 +29,8 @@ test("the menu says who is where beside every page but Circle, whose own list do
   const menu = () => box.querySelector(".rail")!.textContent!;
   const now = (there: boolean) => vi.waitFor(() => onceDone(() => expect([menu().includes("Theo"), !!box.querySelector(".now")]).toEqual([there, there])), 5_000);
   await now(true);
+  // Light or dark is loaded by itself.
+  await vi.waitFor(async () => { await act(async () => {}); expect([...box.querySelectorAll(".rail .schemes [aria-pressed]")].map((b) => b.textContent)).toEqual(["Auto", "Light", "Dark"]); }, 5_000);
   await act(async () => { await router.navigate({ to: "/circle" as never }); });
   await now(false);
   expect(menu()).toContain("Circle");
