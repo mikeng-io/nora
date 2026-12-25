@@ -295,8 +295,8 @@ def _permits(
 
     def crosses(source_room: str | None) -> bool:
         """The web app shows what came from a direct room to that room's holder alone."""
-        return here is None or here.platform != PORTAL or any(
-            room.persons == here.persons for room in target.resolve(source_room))
+        return here is None or here.platform != PORTAL or (bool(here.persons) and any(
+            room.persons == here.persons for room in target.resolve(source_room)))
 
     def claim_entry_permits(entry: LineageEntry) -> bool:
         if (entry.origin in dm_rooms and entry.kind in (MESSAGE, UNRESOLVED)
