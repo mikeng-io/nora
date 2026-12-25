@@ -77,9 +77,9 @@ identity is never reused, because a re-paired account can be a different one.
   from a quiet room ([observation](../cognition/observation.md)).
 - Every platform's state is published as a metric on every transition, so a
   missing series means broken code, not a quiet platform.
-- Health reports each platform's state. A degraded platform does not make Nora
-  unhealthy; no live platform does. A deploy reads this as a warning, because
-  the release did not cause it.
+- Health reports each platform's state. A platform that is degraded, signed out
+  or reconnecting does not make Nora unhealthy; no live platform does. A deploy
+  reads this as a warning, because the release did not cause it.
 - Process, pairing, connection, event freshness and queue depth answer
   different questions and are never collapsed into one status. So a bridge's own
   health, in [`system`](../api/contracts.md#between-noras-own-parts), has a part for each, and says
