@@ -25,3 +25,8 @@ def test_a_bridge_recognises_each_caller_by_a_setting_of_its_own(platform, calle
     own = f"{platform.upper()}_BRIDGE_{caller}RECOGNISER"
     assert settings[f"NORA_BRIDGE_{caller}RECOGNISER"] == f"${{{own}:-}}"
     assert own in NATIVE_CREDENTIALS
+
+
+@pytest.mark.parametrize("platform", ["WHATSAPP", "INSTAGRAM"])
+def test_the_operator_setting_of_every_other_bridge_is_a_credential_too(platform):
+    assert f"{platform}_BRIDGE_OPERATOR_RECOGNISER" in NATIVE_CREDENTIALS
