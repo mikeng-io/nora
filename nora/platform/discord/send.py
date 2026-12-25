@@ -21,6 +21,7 @@ from ...domain.ports import (
     SendResult,
     TextStyle,
 )
+from ..refusal import refused
 from .mention_resolve import (
     named_member_ids,
     resolve_outbound_mentions,
@@ -184,7 +185,7 @@ class DiscordSender:
                             "send failed: HTTP %s (channel=%s, id=%s)",
                             resp.status, post_channel, request_id,
                         )
-                        return SendResult(ok=False)
+                        return SendResult(ok=False, uncertain=not refused(resp.status))
                     body = await resp.json()
         except Exception as exc:  # noqa: BLE001 — a send failure is never fatal
             log.error(
