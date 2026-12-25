@@ -69,6 +69,14 @@ is on its way. An empty page is `src/shell/First.tsx` with one of the `drawings.
 `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
 one still picture when it says so.
 
+## Controls
+
+A control or a common pattern is the official shadcn/ui one on Base UI
+([ADR 0051](../docs/adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md)). `npx shadcn@4.24.1 add <name>`
+puts it into `src/ui`, where it stays as it came; `src/ui/ui.css` gives all of them Nora's look and names the folders whose
+class names Tailwind reads, so a page that moves to the set is added there. Only Manage has moved so far: the others
+have the plain elements of `styles.css` until they are changed.
+
 ## Glass
 
 The menu, the conversation, what lies on the map and the phone's button are Glisse's glass

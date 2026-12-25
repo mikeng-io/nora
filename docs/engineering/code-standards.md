@@ -185,6 +185,7 @@ The stories behind the rules are in
 |---|---|---|
 | Both locales make the same claims. | A correction in one locale is made in the other; the same keys are not enough. | `test_portal_locales_make_the_same_claims` |
 | How she looks follows `docs/design/appearance/README.md`. | The change is checked against its section before it is built. | review |
+| A control or a common pattern of the web app comes from the official shadcn/ui set on Base UI ([ADR 0051](../adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md)). | Nothing is designed that the set has. Its source in `portal/src/ui` is as fetched (`npx shadcn@<version> add <name>`), and Nora's look is given in `portal/src/ui/ui.css` alone. Only the map, the graph, the weave and Nora herself are made here. | review |
 | A change under `app/` runs its own tests and build. | `npm test` and `npm run build` in `app/`. | CI portal jobs |
 | A change under `portal/` runs its own checks and build. | `npm run check` and `npm run build` in `portal/`. | CI `portal-static` job |
 | The portal's types come from the public door's contract document. | `portal/contract/v1.json` is rewritten by `make api-contract`; only routes still in review are typed by hand, in `portal/src/api/proposed.ts`, and leave it when they merge. | `test_portal_contract_copy_matches_the_public_door` |
