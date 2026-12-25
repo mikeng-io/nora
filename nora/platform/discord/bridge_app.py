@@ -96,7 +96,7 @@ from .voice_presence import DiscordVoicePresence
 log = logging.getLogger("discord-bridge")
 PLATFORM = "discord"
 OFFERS = frozenset({"send", "react", "edit", "show_typing", "poll"})
-#: The same as the ledger's rows call them.
+#: The same as `OFFERS`, as the ledger's rows call them.
 ACTIONS = OFFERS - {"show_typing"} | {"typing"}
 
 # Inbound attachment custody: anything bigger than the capture pipeline would

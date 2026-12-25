@@ -96,6 +96,21 @@ async def test_a_list_the_settings_no_longer_say_is_not_kept(
         assert told["access_unknown"] == "server_unread"
 
 
+@pytest.mark.parametrize("now", ['persons = []', 'persons = "*"', 'persons = ["ada"]'])
+async def test_a_list_with_other_senders_than_the_server_admits_now_is_not_kept(
+    example_config_path: Path, now: str,
+) -> None:
+    said = 'label = "The Server"\npersons = ["miles"]'
+    async with _restarted(example_config_path) as pub:
+        assert _read(pub)["room_receipt_senders"][ROOM]
+        assert POLICY.count(said) == 1
+        _write(example_config_path.parent / "policy.toml",
+               POLICY.replace(said, f'label = "The Server"\n{now}'))
+        await pub.tick()
+        assert _read(pub)["access_unknown"] == "server_unread"
+        assert _read(pub)["room_receipt_senders"] == {}
+
+
 async def test_managed_grants_never_rest_on_an_earlier_list(example_config_path: Path) -> None:
     direct: list[str] = []
 
