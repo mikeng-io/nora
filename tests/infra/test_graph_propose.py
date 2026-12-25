@@ -103,27 +103,40 @@ async def test_a_claim_in_another_language_is_stored_and_asked_for_once_in_the_s
             False]
 
 
-async def test_a_claim_said_again_in_the_set_language_keeps_what_was_not_repeated(scenario):
-    await scenario.item("observed-source")
-    await scenario.entity("entity-person", pointer_kind="identity", pointer_ref=PERSON)
+@pytest.mark.parametrize(("change", "kept"), [
+    ({}, True), ({"citations": ["observed-source"]}, True),
+    ({"part": "situation", **BASIS, "citations": ["observed-source", "later-source"]}, False),
+], ids=["cites nothing", "the same evidence", "new evidence"])
+async def test_a_claim_said_again_on_the_same_evidence_keeps_what_was_not_repeated(
+    scenario, change, kept,
+):
+    for source in ("observed-source", "later-source"):
+        await scenario.item(source)
     [tool] = [tool for tool in surface(scenario, "yue-Hant-HK").bind(SCOPE, NOW, lambda: None)
               if tool.tool_name == "graph_propose"]
     plan = claim_payload(part="situation", sort="plan", title="Dinner", content="Dinner.",
-                         about=[about("entity-person")], valid_from="2026-10-02",
-                         valid_to="2026-10-02", part_of_day="evening", ref="dinner")
-    with wake_scope("observed-source", "entity-person"):
-        [first] = (await _call(tool, operations=[plan]))["operations"]
-        [second] = (await _call(tool, operations=[{
-            "op": "revise", "base": first["id"], "title": "食飯", "content": "星期五食飯。",
+                         about=[about()], valid_from="2026-10-02", valid_to="2026-10-02",
+                         part_of_day="evening", ref="dinner")
+    with wake_scope("observed-source", "later-source"):
+        [_, first, other] = (await _call(tool, operations=[
+            topic(), plan, {**plan, "content": "Lunch.", "ref": "lunch", "apart": "Lunch."},
+        ]))["operations"]
+        base = graph_handles({first["id"]})[first["id"]]
+        [second] = (await _call(tool, operations=[
+            {"op": "revise", "base": base, "content": "星期五食飯。", **change},
+        ]))["operations"]
+        assert second["status"] == "admitted", second
+        [gone] = (await _call(tool, operations=[{
+            "op": "retire", "base": other["id"], **BASIS, "citations": ["observed-source"],
         }]))["operations"]
-    assert second["status"] == "admitted", second
+    assert gone["status"] == "admitted", gone
     c = CLAIM.c
     async with scenario.engine.connect() as conn:
-        rows = {row.id: row for row in await conn.execute(sa.select(
-            c.id, c.title, c.state, c.sort, c.valid_from, c.valid_to, c.part_of_day))}
-    was, now = rows[first["id"]], rows[second["id"]]
-    assert (was.state, now.state, now.title) == ("superseded", "live", "食飯")
-    assert now.valid_to is not None and now[3:] == was[3:]
+        row = (await conn.execute(sa.select(c.title, c.sort, c.valid_from, c.valid_to).where(
+            c.id == second["id"]))).one()
+    assert row.title is None
+    assert (row.sort, bool(row.valid_from), bool(row.valid_to)) == (
+        ("plan", True, True) if kept else (None, False, False))
 
 
 async def test_wake_can_cite_and_read_the_bracketed_handle_on_a_rendered_row(scenario):
