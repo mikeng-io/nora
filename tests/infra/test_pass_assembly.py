@@ -157,6 +157,31 @@ async def _called(scenario):
     return CalledInput(AnchorItem("called-item", "Could you read this fixture?", (PERSON, OTHER)))
 
 
+async def test_the_question_is_embedded_while_the_anchors_are_read(scenario, monkeypatch) -> None:
+    data = await _called(scenario)
+    asked = asyncio.Event()
+
+    class Embedder(FakeQueryEmbedder):
+        async def embed_query(self, text):
+            asked.set()
+            return await super().embed_query(text)
+
+    anchors, embedder = reader(scenario), Embedder()
+    build = anchors.build
+
+    async def build_once_asked(*args, **kwargs):
+        async with asyncio.timeout(5):
+            await asked.wait()
+        return await build(*args, **kwargs)
+
+    monkeypatch.setattr(anchors, "build", build_once_asked)
+    service = RetrievalService(CountedRetrieval(scenario), embedder)
+    result = await PassAssembler(anchors, service).assemble(
+        "called", data, _floor(), SCOPE, NOW)
+    assert result.status != "unavailable"
+    assert embedder.calls == ["Could you read this fixture?"]
+
+
 async def test_called_renders_steady_blocks_floor_people_standing_and_related_in_order(
     scenario,
 ) -> None:
