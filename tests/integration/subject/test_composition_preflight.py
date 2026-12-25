@@ -95,7 +95,7 @@ async def test_cold_composition_preserves_features_and_closes_owned_resources(
         spec = replace(spec, overrides={**spec.overrides, "dreamer.dir": str(dreamer)})
     # The process is the production credential seam; no deployed credential is read.
     for name in credential_names(cfg.model_dump()):
-        monkeypatch.setenv(name, "generated-preflight-credential")
+        monkeypatch.setenv(name, f"generated-preflight-{name}")
     monkeypatch.setenv(cfg.media.encryption_key_env,
                        base64.b64encode(bytes(range(32))).decode())
     received, payloads = [], []
