@@ -54,11 +54,11 @@ def slots(scenario):
     return ConversationSlots(maxlen=3, spawn=asyncio.create_task, policy=scenario.policy)
 
 
-def service(scenario, room_slots):
+def service(scenario, room_slots, **more):
     guard = LeakGuard(Doctrine((), "", "", "fixture", "", 0), "fixture-canary")
     return admission(
         scenario.engine, scenario.persons, scenario.policy, guard, content_checks=False,
-        room_slots=WakeRoomSlots(scenario.policy, room_slots),
+        room_slots=WakeRoomSlots(scenario.policy, room_slots), **more,
     )
 
 

@@ -654,6 +654,7 @@ def _serialize(
             value=proposal.value,
             sort=proposal.sort,
             part_of_day=proposal.part_of_day,
+            places=[place.to_json() for place in proposal.places] or None,
         )
         if context.occasion == "operator" and proposal.told_at is not None:
             planes["occurred_at"] = proposal.told_at

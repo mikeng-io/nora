@@ -16,12 +16,15 @@ from nora.access import IdentityAccess
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.guards import ToolCallLog
 from nora.agent.lineage import LineagePolicy
+from nora.app.agent_runner import LiveAgentRunner
 from nora.conversation.adapters.tools.replies import _make_message_send
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_DEED,
     GRAPH_SEARCH,
     GRAPH_STIMULUS,
     INTENTION,
+    NORA_ACT,
+    NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.item_registration import RegistrationScope
@@ -62,6 +65,7 @@ from nora.memory.domain.admission_proposals import (
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
+from tests.fakes import FixedModelSource
 from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import SCOPE, pointers
@@ -85,6 +89,7 @@ from tests.unit.test_engagement_pipeline import (
     _msg,
     _request,
 )
+from tests.unit.test_finished_answer import RETRY, ScriptedModel
 
 
 def _pass_authority(pass_id: str, *, room: str | None = ROOM) -> ActAuthority:
@@ -277,6 +282,38 @@ async def test_timed_out_called_turn_leaves_deed_reading_as_failed_not_silent(sc
     assert deed["needs_answer"] is True
     assert "failed" in deed["text"].casefold()
     assert "silent" not in deed["text"].casefold()
+
+
+async def test_an_answer_code_sent_for_her_is_the_same_deed_as_one_she_sent(scenario):
+    services, store = wiring(scenario, clock=lambda: AT)
+    records = []
+    for tag, model in (("by-model", ScriptedModel([{"text": "Half past seven"}])),
+                       ("by-code", ScriptedModel("Half past seven"))):
+        audit = FakeRecordStore()
+        audit.delivery_acts = DeliveryActs(
+            ActEnvelope(store), RegistrationScope(scenario.policy, scenario.persons),
+            services.revisions,
+        )
+        pipeline, _, _, background = _build_pipeline(
+            runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
+            audit=audit, timeout_seconds=30.0)
+        await pipeline.run(_request(replace(_msg(ROOM), admitted_unit=UNIT), tag))
+        await _drain(background)
+        async with scenario.engine.connect() as conn:
+            acts = (await conn.execute(sa.select(
+                NORA_ACT.c.executor, NORA_ACT.c.destination, NORA_ACT.c.fulfils,
+                NORA_ACT_OUTCOME.c.verdict,
+            ).join(NORA_ACT_OUTCOME, NORA_ACT_OUTCOME.c.act_id == NORA_ACT.c.id)
+                .where(NORA_ACT.c["pass"] == tag))).all()
+            outputs = (await conn.execute(sa.select(
+                NORA_PASS_OUTPUT.c.output_kind, NORA_PASS_OUTPUT.c.content,
+            ).where(NORA_PASS_OUTPUT.c["pass"] == tag))).all()
+        [call] = [json.loads(content[0]) for kind, content in outputs if kind == "tool_call"]
+        assert (call["tool"], call["arguments"]) == ("message_send", {"text": "Half past seven"})
+        records.append((acts, call["status"], call["result"]))
+    assert records[0] == records[1] and [act.verdict for act in records[0][0]] == ["done"]
+    deeds = [(d["outcome"], d["text"], d["needs_answer"]) for d in await _all_deeds(scenario)]
+    assert deeds == [deeds[0]] * 2
 
 
 async def test_wake_answers_one_of_two_deeds_consumes_first_releases_second_and_parks_at_three(

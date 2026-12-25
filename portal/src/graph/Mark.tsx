@@ -1,7 +1,7 @@
 import type { Holding, HoldingKind } from "../api/holdings";
 
 /** The mark a row has in the picture, for where it is spoken of. Its shape says what it is, how full a knot is how sure she is. */
-export function Mark({ kind, row }: { kind: HoldingKind; row?: Holding }) {
+export function Mark({ kind, row }: { kind: HoldingKind; row?: Holding | undefined }) {
   const open = row?.state === "open";
   return (
     <svg className={open ? "gm open" : `gm ${kind}`} viewBox="0 0 20 20" aria-hidden="true">

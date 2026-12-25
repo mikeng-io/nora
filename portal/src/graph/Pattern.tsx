@@ -25,8 +25,8 @@ const MEANT = at(0.68, 0.1, 500), DUE = at(1, -0.86, 190);
 const by = ([x, y]: Point, right = 0, down = 0): CSSProperties => ({ left: `${((x + right) / WIDE) * 100}%`, top: `${((y + down) / HIGH) * 100}%` });
 
 /** How the cloth is read, before there is any: a few stitches, what rises from them, and what is still to come. */
-export const Pattern = () => (
-  <div className="pattern">
+export const Pattern = ({ waits }: { /** While what will take its place is still read. */ waits?: boolean }) => (
+  <div className="pattern" data-waits={waits || undefined}>
     <div>
       <svg viewBox={`0 0 ${WIDE} ${HIGH}`} aria-hidden="true">
         <path className="cloth-under" d={`M${n(at(1.04, -1.08))}L${n(at(1.04, 1.08))}L${n(at(0, 1.08))}L${n(at(0, -1.08))}Z`} />

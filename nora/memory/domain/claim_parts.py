@@ -14,7 +14,7 @@ from typing import cast, get_args
 
 from nora.domain.prompt import HKT
 from nora.memory.domain.attributes import ATTRIBUTES, known_attribute
-from nora.memory.domain.events import PartOfDay
+from nora.memory.domain.events import MAX_PLACES, PLACE_NAME_MAX, EventPlace, PartOfDay
 from nora.memory.domain.matters import stated_sort
 from nora.memory.domain.row_header import without_row_header
 from nora.memory.domain.time_trigger import aware_instant
@@ -36,6 +36,7 @@ class ClaimParts:
     value: str | None = None
     sort: str | None = None
     part_of_day: PartOfDay | None = None
+    places: tuple[EventPlace, ...] = ()
 
     @property
     def empty(self) -> bool:
@@ -59,7 +60,8 @@ def stated_parts(raw: Mapping[str, object], part: str) -> ClaimParts:
     title, summary = _line(raw.get("title"), TITLE_MAX), _line(raw.get("summary"), SUMMARY_MAX)
     if part == "situation":
         return ClaimParts(title, summary, sort=stated_sort(raw.get("sort")),
-                          part_of_day=_part_of_day(raw.get("part_of_day")))
+                          part_of_day=_part_of_day(raw.get("part_of_day")),
+                          places=_places(raw.get("places")))
     if part != "fact":
         return ClaimParts(title, summary)
     return ClaimParts(title, summary, known_attribute(raw.get("attribute")),
@@ -81,6 +83,17 @@ def is_a_day(begins: datetime | None) -> bool:
 def _part_of_day(said: object) -> PartOfDay | None:
     word = said.strip().lower() if isinstance(said, str) else ""
     return cast("PartOfDay", word) if word in get_args(PartOfDay) else None
+
+
+def _places(said: object) -> tuple[EventPlace, ...]:
+    """Each place once, by the name it was given, with the town it is in."""
+    named: dict[str, EventPlace] = {}
+    for one in said if isinstance(said, list) else ():
+        name = _line(one.get("name"), PLACE_NAME_MAX) if isinstance(one, Mapping) else None
+        if name is not None:
+            named.setdefault(name.casefold(), EventPlace(
+                name, town=_line(one.get("town"), PLACE_NAME_MAX)))
+    return tuple(named.values())[:MAX_PLACES]
 
 
 def unknown_attribute(raw: Mapping[str, object]) -> bool:

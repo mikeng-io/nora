@@ -418,7 +418,8 @@ def test_the_web_apps_address_is_told_or_asked_for_and_makes_no_circle(template)
     own = _only(template, "AWS::IAM::ManagedPolicy", "OwnAddress")["Properties"]
     assert own["PolicyDocument"]["Statement"] == [{
         "Effect": "Allow", "Action": "lambda:GetFunctionUrlConfig",
-        "Resource": {"Fn::GetAtt": ["PublicDoor", "Arn"]}}]
+        "Resource": [arn := {"Fn::GetAtt": ["PublicDoor", "Arn"]},
+                     {"Fn::Join": ["", [arn, ":now"]]}]}]
     assert [_named(template, role) for role in own["Roles"]] == ["PublicDoorRole"]
     made = template["Resources"]
     order = [*TopologicalSorter({  # it raises on a circle
@@ -539,23 +540,25 @@ def test_a_version_is_made_again_when_the_template_changes_what_it_is_made_of(tm
         assert now[1] != events and (now[0] != work) == of_both, old
 
 
-def test_what_answers_a_message_starts_from_a_snapshot_that_a_change_replaces(template):
+def test_whoever_waits_for_her_is_answered_from_a_snapshot_that_a_change_replaces(template):
     """AWS keeps a snapshot of a published version alone, and one is never changed: CloudFormation
     makes another when its description does."""
     made = _functions(template)
-    assert {name for name, each in made.items() if "SnapStart" in each} == {"Work", "Events"}
+    assert {name for name, each in made.items() if "SnapStart" in each} == {
+        "Work", "Events", "PublicDoor"}
     said = []
-    for name in ("Work", "Events"):
+    for name in ("Work", "Events", "PublicDoor"):
         assert made[name]["SnapStart"] == {"ApplyOn": "PublishedVersions"}
         version = template["Resources"][f"{name}Version"]["Properties"]
         assert version["FunctionName"] == {"Ref": name}
         (itself, *rest) = version["Description"]["Fn::Join"][1]
         assert rest == [{"Ref": "FilesVersion"}, " ", {"Ref": "ImageUri"}]
         said.append(itself)
-    assert re.fullmatch(r"[0-9a-f]{8} ", said[0]) and said[0] != said[1]
-    assert _only(template, "AWS::Lambda::Alias")["Properties"] == {
-        "Name": "now", "FunctionName": {"Ref": "Events"},
-        "FunctionVersion": {"Fn::GetAtt": ["EventsVersion", "Version"]}}
+    assert re.fullmatch(r"[0-9a-f]{8} ", said[0]) and len(set(said)) == 3
+    for name in ("Events", "PublicDoor"):  # the calls go to the version that has it
+        assert _only(template, "AWS::Lambda::Alias", f"{name}Now")["Properties"] == {
+            "Name": "now", "FunctionName": {"Ref": name},
+            "FunctionVersion": {"Fn::GetAtt": [f"{name}Version", "Version"]}}
 
 
 def test_only_the_web_api_and_telegram_have_an_address_and_it_is_open_to_all(template):
@@ -563,18 +566,20 @@ def test_only_the_web_api_and_telegram_have_an_address_and_it_is_open_to_all(tem
     made = _functions(template)
     assert made["PublicDoor"]["Environment"]["Variables"][
         "AWS_LWA_INVOKE_MODE"] == "response_stream"
-    # It is ready with the pages. If it waited for the door, each file would wait for all of Nora.
+    # It is ready with the pages, and AWS takes its snapshot then: the door needs the address of a
+    # function that no installation has before its first snapshot.
     assert made["PublicDoor"]["Environment"]["Variables"]["AWS_LWA_READINESS_CHECK_PATH"] == "/"
     # The port that asks for Telegram's secret, and not the bridge's own actions.
     assert made["Events"]["Environment"]["Variables"]["AWS_LWA_PORT"] == "9113"
     addresses = [each["Properties"] for each in _all(template, "AWS::Lambda::Url").values()]
     allowed = [each["Properties"] for each in _all(template, "AWS::Lambda::Permission").values()]
-    door = {"Fn::GetAtt": ["PublicDoor", "Arn"]}
     assert addresses == [
-        {"AuthType": "NONE", "InvokeMode": "RESPONSE_STREAM", "TargetFunctionArn": door},
+        {"AuthType": "NONE", "InvokeMode": "RESPONSE_STREAM", "Qualifier": "now",
+         "TargetFunctionArn": {"Ref": "PublicDoor"}},
         {"AuthType": "NONE", "Qualifier": "now", "TargetFunctionArn": {"Ref": "Events"}}]
     assert template["Resources"]["EventsUrl"]["DependsOn"] == ["EventsNow"]
-    assert allowed == [each for function in (door, {"Ref": "EventsNow"}) for each in (
+    assert "PublicDoorNow" in template["Resources"]["PublicDoorUrl"]["DependsOn"]
+    assert allowed == [each for function in ({"Ref": "PublicDoorNow"}, {"Ref": "EventsNow"}) for each in (
         {"Action": "lambda:InvokeFunctionUrl", "FunctionName": function,
          "FunctionUrlAuthType": "NONE", "Principal": "*"},
         {"Action": "lambda:InvokeFunction", "FunctionName": function,

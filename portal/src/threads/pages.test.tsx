@@ -18,6 +18,7 @@ import { calendar, calendarDay, dayLabel, onDay } from "../time";
 import { zone } from "../zone";
 import { Ahead } from "./Ahead";
 import { threadName } from "./called";
+import { courseOf } from "./Course";
 import { ThreadPage } from "./ThreadPage";
 import { ThreadsPage } from "./ThreadsPage";
 
@@ -173,7 +174,8 @@ test("while a thread is being stopped it can no longer be kept", async () => {
 test("a settled thread with nothing left to do has no part for what comes next", async () => {
   one({ ...sample("thread-taipei"), state: "settled", ending: "ceased", ended_at: "2026-12-20T09:00:00Z" });
   await show(() => <ThreadPage id="thread-taipei" />);
-  await sees(() => expect(headings()).toEqual(["Where this comes from"]));
+  await sees(() => expect(headings()).toContain("Where this comes from"));
+  expect(headings()).not.toContain("What Nora does next");
 });
 
 test("what Nora believes says how old it is and how much was said since", async () => {
@@ -323,7 +325,7 @@ test("where a place is still open, both are named, and one that cannot be told i
   await sees(() => expect(box.querySelector(".side")!.textContent).toContain("Harbour Lane or Kiln Street, not settled yet"));
   await act(async () => root.unmount());
   const { event, ...dinner } = sample("thread-dinner");
-  one({ ...dinner, event: { ...event!, places: [{ id: null, name: "Harbour Lane" }, { id: null, name: null }] } });
+  one({ ...dinner, event: { ...event!, places: [{ id: null, name: "Harbour Lane", point: null, search: null }, { id: null, name: null, point: null, search: null }] } });
   await show(() => <ThreadPage id="thread-dinner" />);
   await sees(() => expect(headings()).toContain("Wednesday, 19:30"));
   expect(box.querySelector(".side")!.textContent).not.toContain("Harbour Lane");
@@ -363,4 +365,58 @@ test("what comes next is parted where the group's day ends", async () => {
   await show(() => <Ahead threads={[step("last", midnight - 60_000), step("first", midnight)] as never} />);
   expect([...box.querySelectorAll(".when-day")].map((d) => !!d.textContent)).toEqual([true, true]);
   expect([...box.querySelectorAll(".mono")].map((d) => d.textContent)).toEqual(["23:59", "00:00"]);
+});
+
+test("a long list is parted by when its threads last changed, and can be read for one person", async () => {
+  const day = 86_400_000, th = (n: number, days: number, who: { id: string; name: string | null }) => ({ ...sample("thread-taipei"), id: `t${n}`, title: `Matter ${n}`, event: null, since: null, until: null, next: [], next_delivery_at: null, people: [who], changed_at: new Date(nowMs() - days * day).toISOString() });
+  answers((path) => (path === LIST ? ok(page([0, 0, 2, 3, 9, 10, 40, 50, 60].map((days, i) => th(i, days, i % 3 ? people.mei : people.theo)))) : undefined));
+  await show(() => <ThreadsPage />);
+  await sees(() => expect([...box.querySelectorAll(".spell")].map((s) => s.textContent)).toEqual(["Today2", "This week2", "This month2", "Quiet for longer3"]));
+  expect([...box.querySelectorAll(".facepick button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Only Mei", "Only Theo"]);
+  await act(async () => root.unmount());
+  await show(() => <ThreadsPage who={people.theo.id} />);
+  await sees(() => expect(titles()).toEqual(["Matter 0", "Matter 3", "Matter 6"]));
+  expect(box.querySelector(".facepick [aria-pressed=true]")!.getAttribute("aria-label")).toBe("Only Theo");
+});
+
+/** Threads of one person each, a page of them for each list of names. */
+const pagesOf = (...pages: { id: string; name: string | null }[][]) => answers((path, { cursor }) => {
+  const n = Number(cursor ?? 0);
+  return path === LIST ? ok({ ...page(pages[n]!.map((who, i) => ({ ...sample("thread-taipei"), id: `t${n}-${i}`, title: `${who.name} ${n}-${i}`, people: [who] }))), next_cursor: pages[n + 1] ? `${n + 1}` : null }) : undefined;
+});
+
+test("a list that is read for one person says so however short it is, and leads back to everyone's", async () => {
+  pagesOf([people.theo, people.mei, people.mei]);
+  await show(() => <ThreadsPage who={people.theo.id} />);
+  await sees(() => expect(titles()).toEqual(["Theo 0-0"]));
+  expect(box.querySelector(".onlyone")!.textContent).toBe("Only TheoShow everyone's");
+});
+
+test("whoever no thread that was read is about is named, and nobody else's threads stand under that name", async () => {
+  pagesOf([people.mei], [people.theo]);
+  await show(() => <ThreadsPage who={people.theo.id} />);
+  await sees(() => expect(box.querySelector(".onlyone")?.textContent).toBe("None of these threads is about Theo.Show everyone's"));
+  expect(titles()).toEqual([]);
+  await press("More threads");
+  await sees(() => expect(titles()).toEqual(["Theo 1-0"]));
+});
+
+test("more threads of which none is about the one who is chosen leave the page and the keyboard where they are", async () => {
+  pagesOf([people.theo], [people.mei], [people.mei]);
+  await show(() => <ThreadsPage who={people.theo.id} />);
+  await sees(() => expect(titles()).toEqual(["Theo 0-0"]));
+  await press("More threads");
+  await sees(() => expect(api.GET).toHaveBeenCalledWith(LIST, expect.objectContaining({ params: { query: expect.objectContaining({ cursor: "1" }) } })));
+  await act(async () => { await new Promise((go) => setTimeout(go, 50)); });
+  expect([titles(), document.activeElement!.textContent]).toEqual([["Theo 0-0"], "More threads"]);
+});
+
+test("the course of a thread runs from the first words to what is next, and each thing with a row leads to its place in the graph", () => {
+  const said = (id: string, days: number, more: object) => ({ id, text: id, at: new Date(nowMs() + days * 86_400_000).toISOString(), by: people.mei, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null, attached: [], ...more });
+  const whole = {
+    ...sample("thread-taipei"), parts: [], rests_on: [said("noted", -2, { part: "situation", form: "situation" }), said("first", -5, {}), said("undated", 0, { at: null })],
+    happened: [{ kind: "deed", text: "did", outcome: "answered", at: new Date(nowMs() - 86_400_000).toISOString(), incomplete: false }],
+    next: [{ id: "n", text: "ask again", people: [], next_delivery_at: new Date(nowMs() + 86_400_000).toISOString() }], next_delivery_at: null,
+  } as unknown as ThreadDetail;
+  expect(courseOf(whole, nowMs()).map((k) => [k.text, k.as, k.row])).toEqual([["first", "said", "first"], ["noted", "noted", "noted"], ["did", "did", null], ["ask again", "next", null]]);
 });

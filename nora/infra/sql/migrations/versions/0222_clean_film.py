@@ -1,6 +1,7 @@
 """The clean films of videos that people sent in shared rooms, one row per original.
 
-The table starts empty: until a film is made, its video stays a still.
+The table starts empty: until a film is made, its video stays a still. Going back drops the only
+rows that name the films' bytes: they then stay in the store, and nothing deletes them.
 """
 
 from __future__ import annotations
@@ -8,8 +9,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0221_clean_film"
-down_revision = "0220_feature_change"
+revision = "0222_clean_film"
+down_revision = "0221_claim_places"
 branch_labels = None
 depends_on = None
 

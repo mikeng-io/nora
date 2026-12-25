@@ -136,6 +136,11 @@ _PART_FIELDS = {
         "Only beside a valid_from that is a day alone, when no more than this is known of the "
         "hour, such as evening for a dinner."
     ),
+    "places": (
+        "Where a plan takes place, or each place while the choice is open. name: as people call "
+        "it, without its town, such as Cedar Hall. town: the town it is in, such as Kyoto, so "
+        "that a map can find it; leave it out for somebody's home and where it is not known."
+    ),
 }
 
 
@@ -244,7 +249,7 @@ class WakeToolSurface:
         content_checks: bool, offered: Collection[str],
         allowed_operations: Collection[GraphOperationName],
         allowed_parts: Collection[str] = WAKE_PARTS,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC), language: str,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         if not set(offered).issubset(WAKE_TOOLS):
             raise ValueError("Unknown tool on reflection surface")
@@ -258,7 +263,6 @@ class WakeToolSurface:
         self._content_checks = content_checks
         self._offered = frozenset(offered)
         self._clock = clock
-        self._language = language
         self._allowed_operations = frozenset(allowed_operations)
         self._allowed_parts = tuple(allowed_parts)
 
@@ -307,7 +311,7 @@ class WakeToolSurface:
             return _ask_in_language(await submit_operations(
                 operations, self._admission, self._metrics, "graph_propose", self._parse_graph,
                 rediscover=rediscover, room_busy=room_busy,
-            ), operations, self._language, asked)
+            ), operations, scope.language, asked)
 
         async def graph_commit(operations: self._commits) -> dict:
             """Commit intentions and read their neighbours. Call this when an

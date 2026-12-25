@@ -63,6 +63,16 @@ class GeocoderSettings(BaseModel):
     lang_en: str = "en"
 
 
+class PlaceSettings(BaseModel):
+    """The government's map search, which finds where a plan takes place by its name and town."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = True
+    url: str = "https://www.map.gov.hk/gs/api/v1.0.0/locationSearch"
+    timeout_seconds: float = Field(default=10.0, gt=0)
+
+
 class HkSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -71,6 +81,7 @@ class HkSettings(BaseModel):
     parking: ParkingSettings = ParkingSettings()
     street_parking: StreetParkingSettings = StreetParkingSettings()
     geocoder: GeocoderSettings = GeocoderSettings()
+    places: PlaceSettings = PlaceSettings()
 
 
 #: Where these settings lived in core, accepted there while the plugin is enabled.

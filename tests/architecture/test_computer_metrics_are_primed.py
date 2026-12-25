@@ -14,23 +14,21 @@ nobody can alert on.
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 from nora.agent.catalog.groups import COMPUTER_TOOLS
 from nora.app.computer_metrics import SWEEPER_AUDIT_TOOL
 from nora.domain.computer import COMPUTER_AUDIT_STAGES
+from tests.architecture.source_scan import trees
 
-ROOT = Path(__file__).resolve().parents[2] / "nora"
 NAME = "nora_computer_audit_failures_total"
 
 
-def _sites() -> list[tuple[Path, int, dict[str, str]]]:
+def _sites() -> list[tuple[str, int, dict[str, str]]]:
     """Every `metrics.inc("nora_computer_audit_failures_total", ...)` call, with
     the string-literal keyword values it passes (a variable `tool=tool` is not a
     literal and is checked by the tools' own tests)."""
     found = []
-    for path in sorted(ROOT.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+    for rel, tree in trees("inc"):
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr == "inc" and node.args
@@ -40,7 +38,7 @@ def _sites() -> list[tuple[Path, int, dict[str, str]]]:
                 kw.arg: kw.value.value for kw in node.keywords
                 if kw.arg and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)
             }
-            found.append((path, node.lineno, literals))
+            found.append((rel, node.lineno, literals))
     return found
 
 
@@ -48,7 +46,7 @@ def test_the_sites_are_found_so_the_checks_below_can_fail() -> None:
     """A positive control: a scan that reads no call sites would pass every
     assertion below."""
     sites = _sites()
-    assert len(sites) >= 10, [(p.name, n) for p, n, _ in sites]
+    assert len(sites) >= 10, [(rel, line) for rel, line, _ in sites]
     assert any(lit.get("stage") == "row" for _, _, lit in sites)
 
 
