@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, time
 from typing import cast, get_args
+from zoneinfo import ZoneInfo
 
 from nora.domain.time_text import ZONE
 from nora.memory.app.member_reads import Walk
@@ -45,9 +46,11 @@ def span(row: GraphRow) -> tuple[datetime | None, datetime | None]:
 
 
 def _only_noted(row: GraphRow) -> bool:
-    """Whether a claim's span says only when it was noted: it had begun then, and has no end."""
+    """Whether a claim's span says only when it was noted: an hour gone by then, and no end."""
+    # A day that somebody said, such as today, begins at its first moment and is no such hour.
     (begins, ends), told = span(row), said_at(row)
-    return begins is not None and ends is None and told is not None and begins <= told
+    return (begins is not None and ends is None and told is not None and begins <= told
+            and begins.astimezone(ZoneInfo(ZONE)).time() != time.min)
 
 
 def lies_in(

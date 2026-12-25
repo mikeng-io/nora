@@ -181,9 +181,10 @@ def matter_event(
     parts agree on, never at the hour of one. Its place is the step's. `noted`: its own time only
     says when it was told, and gives way to that day."""
     days = {told: held for told in (step, own, *parts) if told and (held := told.days(zone))}
-    said = [told for told in (step, own) if told in days]
     agreed = {days[part] for part in parts if part in days}
-    if len(agreed) == 1 and (not said or (noted and said == [own])):
+    better = noted and (step in days or len(agreed) == 1)
+    said = [told for told in (step, None if better else own) if told in days]
+    if not said and len(agreed) == 1:
         [(first, last)] = agreed
         when = Event(day=first, zone=zone, until=None if last == first else datetime.combine(
             last + timedelta(days=1), time.min, ZoneInfo(zone)))

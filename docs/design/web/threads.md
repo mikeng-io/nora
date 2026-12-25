@@ -53,7 +53,7 @@ The thread is the anchor and what its edges reach, within the read's bounds.
 |---|---|
 | **what it is** | a situation's [title and summary](../cognition/claims.md#the-parts-of-a-claim), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
-| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations), else the one day its open parts agree on, and else the span the situation is valid for. Parts settle a day and never an hour: an errand of that day has its own. A plan that had begun when it was told of and has no end says only when it was noted, and takes the day of its parts |
+| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations), else the one day its open parts agree on, and else the span the situation is valid for. Parts settle a day and never an hour: an errand of that day has its own. A plan that says an hour gone by when it was told of, and no end, says only when it was noted, and takes the day of its step or its parts |
 | **who is in it** | the people the anchor concerns or is owed to |
 | **its parts** | the open situations that hang under it, each by its name |
 | **where it comes from** | the rows it rests on, draws on or cites, [as something to read](#where-it-comes-from) |

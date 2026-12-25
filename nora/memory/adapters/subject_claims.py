@@ -201,8 +201,7 @@ class SqlSubjectClaims:
         self, unit: str, claims: Sequence[str], viewer: str,
         viewer_rooms: Collection[tuple[str, str]], kinds: _Kinds,
     ) -> frozenset[str]:
-        """The links from `claims` to what they hang under that `viewer` may see, as the list of
-        threads asks of them."""
+        """The links from `claims` to what they hang under, those that `viewer` may see."""
         e = EDGE.c
         async with self._engine.connect() as conn:
             links = (await conn.execute(sa.select(e.id, e.origin_room, e.lineage).where(
@@ -215,8 +214,7 @@ class SqlSubjectClaims:
         self, claims: Sequence[sa.RowMapping], viewer: str,
         viewer_rooms: Collection[tuple[str, str]], kinds: _Kinds,
     ) -> list[tuple[sa.RowMapping, bool]]:
-        """The claims, or links, whose rooms `viewer` may see, each with whether its origin is
-        direct."""
+        """The rows whose rooms `viewer` may see, each with whether its origin is direct."""
         holders: dict[str, str | None] = {}
         visible: list[tuple[sa.RowMapping, bool]] = []
         for claim in claims:

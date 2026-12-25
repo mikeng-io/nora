@@ -200,6 +200,33 @@ async def test_a_plan_that_only_says_when_it_was_noted_takes_the_day_of_its_part
     assert await _coming(world) == ["The party"]
 
 
+async def test_a_plan_told_on_its_own_day_keeps_it_whatever_its_parts_say(world):
+    """Today without an hour is stored as its first moment, which is before it was told."""
+    dinner = await _plan(world, "claim:dinner", "Dinner tonight", valid_from=_start(TODAY))
+    bill = await _plan(world, "claim:bill", "Settle the bill", valid_from=_start(DAY),
+                       valid_to=_end(DAY))
+    trip = await _plan(world, "claim:trip", "The trip", valid_from=_start(NEXT),
+                       valid_to=_end(NEXT))
+    meet = await _plan(world, "claim:meet", "Meet tonight to plan it", valid_from=_start(TODAY))
+    for part, matter in ((bill, dinner), (meet, trip)):
+        await world.edge(part, matter, "draws_on")
+    told = {thread.title: thread.event.date for thread in await _threads(world)}
+    assert told == {"Dinner tonight": TODAY, "The trip": NEXT}
+    assert sorted(await _coming(world)) == [
+        "Dinner tonight", "Meet tonight to plan it", "Settle the bill", "The trip"]
+
+
+async def test_a_noted_hour_is_not_the_hour_of_a_step_of_that_day(world, scenario):
+    noted = datetime.now(UTC) - timedelta(minutes=1)
+    party = await _plan(world, "claim:party", "The party", valid_from=noted)
+    step = await world.intention(ROOM, content="Bring the cake", rests_on=[party])
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == step).values(
+            event={"date": noted.astimezone(HKT).date().isoformat(), "zone": "Asia/Hong_Kong"}))
+    [listed] = await _threads(world)
+    assert (listed.event.date, listed.event.since) == (noted.astimezone(HKT).date(), None)
+
+
 async def test_a_part_of_a_matter_nobody_may_see_stands_alone_in_what_is_coming(world):
     dinner = await _plan(world, "claim:dinner", "Dinner", origin_room=f"signal:{OTHER_ROOM}")
     names = await _plan(world, "claim:names", "Names", valid_from=_start(DAY), valid_to=_end(DAY))
