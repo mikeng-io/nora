@@ -8,7 +8,7 @@ from functools import wraps
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from nora.agent.room import find_by_name
+from nora.agent.room import _key, find_by_name
 from nora.agent.whereis import STALE_AFTER_MS, recorded_iso
 from nora.domain.api import MAX_PAGE_LIMIT, ReadOutcome
 from nora.domain.models import PersonRef
@@ -18,6 +18,9 @@ from nora.location.domain.positions import PersonPosition, PlaceName
 from nora.memory import remember_own_note
 
 Tool = Callable[..., Any]
+
+#: How a person names themself; «mine» and the like never reach a name argument.
+_ONESELF = frozenset({"", "me", "i", "myself", "self", "我", "自己", "我自己", "本人"})
 
 _POINT = (
     "Never write lat/lng in a message or a record: pass them to place_read for a street address."
@@ -47,15 +50,17 @@ class _OwnChat:
         """Whom `asked` names on the viewer's map; a hidden person reads as an unknown one."""
         circles = await self._reader.read()
         viewer = await self._reader.viewer()
-        name = (asked or "").strip()
-        if not name or name.casefold() in self._deps._been_everyone:
-            name = viewer.name
         people = {ref.person_id: ref for circle in circles for ref in circle.people}
-        found = find_by_name(tuple(people.values()), name)
+        name = _key(asked or "")
+        if name in _ONESELF or name in self._deps._been_everyone:
+            found = tuple(ref for ref in (people.get(viewer.person_id),) if ref is not None)
+        else:
+            found = find_by_name(tuple(people.values()), name)
         if len(found) > 1:
             return None, {
                 "status": "ambiguous", "could_be": [ref.name for ref in found],
-                "note": "More than one person goes by that. Ask which one."}
+                "note": "More than one person goes by that. Give «me» if they mean themselves, "
+                        "else ask which one."}
         if not found:
             return None, {
                 "status": "refused",
@@ -63,6 +68,14 @@ class _OwnChat:
                         "Say that you can't tell them where that person is or has been. Do not "
                         "say why, and do not hint at what you know."}
         return found[0], None
+
+    def _said_alone(self, asked: str | None, answer: dict[str, Any]) -> dict[str, Any]:
+        """`answer`, and where everyone was asked about, that it is of the asker alone."""
+        if _key(asked or "") not in self._deps._been_everyone:
+            return answer
+        return {**answer, "note": (
+            "This is of the person asking alone, not of everyone: say so. Somebody else is asked "
+            f"about by name. {answer.get('note', '')}").strip()}
 
     def now(self, tool: Tool) -> Tool:
         @wraps(tool)
@@ -78,7 +91,7 @@ class _OwnChat:
                 return self._told("location_read", _unchecked(ref))
             shown = next((p for p in read.payload.items if p.person_id == ref.person_id), None)
             answer = _unchecked(ref) if shown is None else _position(ref, shown)
-            return self._told("location_read", answer)
+            return self._told("location_read", self._said_alone(person, answer))
 
         return location_read
 
@@ -88,20 +101,21 @@ class _OwnChat:
             what: str, name: str | None = None, days: int = 7, date: str | None = None,
         ) -> dict:
             if what != "day":
-                return await self._only_theirs("location_query", name) or await tool(
-                    what=what, name=name, days=days, date=date)
+                return await self._only_theirs("location_query", name) or self._said_alone(
+                    name, await tool(what=what, name=None, days=days, date=date))
             ref, refused = await self._whom(name)
             if ref is None:
                 return self._told("location_query", refused or {})
-            return self._told("location_query", await self._day(ref, date))
+            return self._told("location_query", self._said_alone(name, await self._day(ref, date)))
 
         return location_query
 
     def habits(self, tool: Tool) -> Tool:
         @wraps(tool)
         async def routine_read(*args: Any, name: str | None = None, **kwargs: Any) -> dict:
-            return await self._only_theirs("routine_read", name) or await tool(
-                *args, name=name, **kwargs)
+            # With no name the tool answers for the room's own person, whoever shares their name.
+            return await self._only_theirs("routine_read", name) or self._said_alone(
+                name, await tool(*args, name=None, **kwargs))
 
         return routine_read
 
@@ -133,6 +147,10 @@ class _OwnChat:
         stays, trips = await reads.days.stays(viewer, **window), await reads.days.trips(
             viewer, **window)
         if stays.payload is None or trips.payload is None:
+            return _unchecked(ref)
+        # Each read asks who shares for itself: a pause between the two takes back the first.
+        seen = (await reads.days.shared_now(viewer)).get(ref.person_id)
+        if any(one.person != seen for one in (*stays.payload.items, *trips.payload.items)):
             return _unchecked(ref)
 
         def at(ms: int) -> str:

@@ -28,6 +28,8 @@ from nora.domain.presence import WireState
 from nora.infra.sql import create_sql_engine
 from nora.location import DaySources
 from nora.location import wire as location_wire
+from nora.location.adapters.tools.geo import _make__place_by_coordinate
+from nora.location.adapters.tools.own_chat import in_own_chat
 from nora.location.app.map_reads import MapReads
 from nora.location.domain.positions import (
     AdmittedPerson,
@@ -73,6 +75,7 @@ async def world(clean_pg_url: str) -> AsyncIterator[World]:
 def _tools(
     world: World, *, asker: str = "alice", store: Any = None, circles: Any = None,
     mapped: bool = True, refresher: Any = None,
+    made: list[MapReads] | None = None,
 ) -> dict[str, Callable[..., Any]]:
     access = IdentityAccess(
         bindings=world.bindings, authority=world.authority, topology=world.authority._topology,
@@ -95,6 +98,8 @@ def _tools(
                             authority=world.authority),
         location_unit=lambda p, room: world.loc_units.get((p, room)), grounds=places,
         clock=lambda: NOW)
+    if made is not None:
+        made.append(reads)
     room = Room(platform=PORTAL, conversation_id=asker, roster_source=None, access=access)
     specs = build_tool_specs(
         store=None, conversation_id=asker, conversation_type="dm", persons=access.persons_view(),
@@ -268,3 +273,100 @@ async def test_what_was_told_there_reaches_no_group_through_reflection(web: Web)
     assert getattr(result.outcomes[0], "id", None) == "claim:whereabouts", result.outcomes
     assert await web.shown_in(GROUP, "claim:whereabouts") == set()
     assert "Harbour Library" not in await web.group_turn()
+
+
+_ASKS = [
+    ("location_read", "person", {}),
+    ("location_query", "name", {"what": "day", "date": "2026-12-18"}),
+]
+
+
+async def _namesake(world: World) -> None:
+    """Bob is called Alice too, and spent the day elsewhere."""
+    await world.bindings.set_display_name(person_id="bob", display_name="Alice")
+    await world.stay("alice", hour(1), hour(9))
+
+
+@pytest.mark.parametrize("word", ["", "me", "I", "Myself", "我", "自己", " 「我」 "])
+@pytest.mark.parametrize(("tool", "key", "more"), _ASKS)
+async def test_oneself_is_meant_by_no_name_or_by_me_also_beside_a_namesake(
+    world: World, tool: str, key: str, more: dict[str, Any], word: str,
+) -> None:
+    await _namesake(world)
+    tools = _tools(world)
+
+    named = await tools[tool](**{key: "Alice"}, **more)
+    assert named["status"] == "ambiguous" and "«me»" in named["note"]
+    told = await tools[tool](**{key: word}, **more)
+    assert (told["status"], told["person"]) == ("ok", "Alice")
+
+
+async def test_ones_own_habits_are_asked_for_the_viewer_and_no_namesake(world: World) -> None:
+    await _namesake(world)
+    asked: list[Any] = []
+
+    async def habit(**arguments: Any) -> dict[str, Any]:
+        asked.append(arguments["name"])
+        return {"status": "ok", "note": "Fixture."}
+
+    async def read() -> tuple[Circle, ...]:
+        return (Circle("c1", frozenset({"alice", "bob"}), (
+            PersonRef("alice", "Alice"), PersonRef("bob", "Alice"))),)
+
+    async def viewer() -> PersonRef:
+        return PersonRef("alice", "Alice")
+
+    own = in_own_chat(
+        SimpleNamespace(metrics=Metrics(), _been_everyone=frozenset({"everyone", "大家"})),
+        SimpleNamespace(own_chat=True, read=read, viewer=viewer),
+        dict.fromkeys(("location_read", "location_query", "routine_read"), habit))
+    for word in (None, "me", "everyone"):
+        assert (await own["location_query"](what="rhythm", name=word))["status"] == "ok"
+        assert (await own["routine_read"](name=word))["status"] == "ok"
+    assert asked == [None] * 6
+    assert "alone" in (await own["routine_read"](name="everyone"))["note"]
+
+
+@pytest.mark.parametrize(("tool", "key", "more"), _ASKS)
+async def test_everyone_is_answered_with_the_asker_alone_and_says_so(
+    world: World, tool: str, key: str, more: dict[str, Any],
+) -> None:
+    await world.stay("alice", hour(1), hour(9))
+    tools = _tools(world)
+    for word, said in (("everyone", True), ("大家", True), ("me", False)):
+        told = await tools[tool](**{key: word}, **more)
+        assert (told["status"], told["person"]) == ("ok", "Alice")
+        assert ("alone, not of everyone" in told["note"]) is said
+
+
+async def test_a_pause_between_the_reads_of_a_day_gives_nothing(world: World) -> None:
+    await world.stay("bob", hour(1), hour(9))
+    reads: list[MapReads] = []
+    ask = _tools(world, made=reads)["location_query"]
+    day = {"what": "day", "name": "Bob", "date": "2026-12-18"}
+    assert (await ask(**day))["status"] == "ok"
+    trips = reads[0].days.trips
+
+    async def paused_first(*args: Any, **kwargs: Any) -> Any:
+        await world.shares("bob", WireState.SHARING_OFF, at=NOW - timedelta(minutes=1))
+        return await trips(*args, **kwargs)
+
+    reads[0].days.trips = paused_first  # type: ignore[method-assign]
+    told = await ask(**day)
+    assert told["status"] == "unavailable" and "stays" not in told
+
+
+@pytest.mark.parametrize("own", [True, False])
+async def test_a_street_looked_up_there_is_kept_from_groups_as_a_place_is(own: bool) -> None:
+    street = "128 Generated Harbour Promenade, Fixture District, Example City"
+
+    class Geocoder:
+        async def address_for(self, *, lat: float, lng: float) -> str:
+            return street
+
+    look = _make__place_by_coordinate(SimpleNamespace(
+        geocoder=Geocoder(), metrics=Metrics(), _disclosed_live_addresses=set(),
+        circle_reader=SimpleNamespace(own_chat=own)))
+    with act_event("fixture-pass", SimpleNamespace(pass_context=None)):
+        assert (await look(1.0, 2.0))["address"] == street
+        assert (street in corpus_kept_from(location=True)) is own

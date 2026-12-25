@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import logging
 
+from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
+from nora.memory import remember_own_note
 
 log = logging.getLogger("nora.tools")
 
@@ -47,6 +49,8 @@ def _make__place_by_coordinate(deps):
         # Screen addresses resolved this turn as stored positions so untrusted rooms cannot route
         # from a live coordinate indirectly.
         _disclosed_live_addresses.add(address.strip().casefold())
+        if reader_for(deps).own_chat:
+            remember_own_note(address)  # Kept from every other room, as a place's name is there.
         return {
             "status": "ok",
             "address": address,
