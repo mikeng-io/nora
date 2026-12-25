@@ -101,7 +101,7 @@ class TelegramOidc:
         claims = {
             "iss": ISSUER, "aud": CLIENT_ID, "sub": "another-number", "iat": now,
             "exp": now + 3600, "nonce": asked["nonce"],
-            **({"id": account, "name": "Somebody", "preferred_username": "somebody"}
+            **({"id": str(account), "name": "Somebody", "preferred_username": "somebody"}
                if "profile" in asked["scope"].split() else {}),
             **self.changes}
         claims = {name: value for name, value in claims.items() if value is not None}

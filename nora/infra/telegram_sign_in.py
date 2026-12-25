@@ -10,6 +10,7 @@ import asyncio
 import hmac
 import json
 import logging
+import re
 from typing import Any
 from urllib.parse import urlencode
 
@@ -30,6 +31,8 @@ _WRONG: dict[type[Exception], str] = {
     jwt.InvalidIssuerError: "iss", jwt.InvalidAudienceError: "aud",
     jwt.ExpiredSignatureError: "exp", jwt.InvalidIssuedAtError: "iat",
     jwt.ImmatureSignatureError: "iat"}
+#: Telegram's documentation shows `id` as a number; its tokens carry it as text.
+_NUMBER = re.compile(r"[1-9][0-9]{0,18}", re.ASCII)
 #: How far its clock and this one may be apart.
 _LEEWAY_SECONDS = 30
 #: A token or its keys take a few thousand bytes.
@@ -151,6 +154,8 @@ class TelegramSignIn:
             raise _UnfitError("nonce wrong")
         if account is None:
             raise _UnfitError("id missing")
+        if isinstance(account, str) and _NUMBER.fullmatch(account):
+            account = int(account)
         if type(account) is not int or account <= 0:
             raise _UnfitError("id wrong")
         return account

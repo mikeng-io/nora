@@ -182,7 +182,7 @@ async def test_an_account_that_moves_while_the_session_opens_signs_nobody_in(
         {"aud": "7000000002"}, {"aud": [CLIENT_ID, "7000000002"]}, {"aud": None},
         {"iss": "https://elsewhere.example"}, {"nonce": "of another request"}, {"nonce": None},
         {"exp": 1_700_000_000}, {"exp": None}, {"iat": 4_000_000_000}, {"iat": None},
-        {"id": None}, {"id": str(ASH)}, {"id": True}, {"id": -ASH}, {"id": float(ASH)})),
+        {"id": None}, {"id": f"0{ASH}"}, {"id": True}, {"id": -ASH}, {"id": float(ASH)})),
 ], ids=str)
 async def test_a_token_that_does_not_fit_signs_nobody_in(
     door: Door, telegram: TelegramOidc, ory: Any, wrong: dict[str, Any],

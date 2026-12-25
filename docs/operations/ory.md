@@ -476,12 +476,14 @@ Kratos has no part in it: the public door is Telegram's client itself
 people see that bot's name and picture when they are asked.
 
 1. In Telegram, open the **@BotFather** app, choose the bot, then **Login Widget**.
-2. Under **Allowed URLs** add `https://<portal>/self-service/methods/oidc/callback`, with the exact
-   `[api.public] portal_origin` in the place of `https://<portal>`. Telegram sends nobody anywhere else.
-3. Leave **Advanced** on `RS256`; Nora takes no other signature.
-4. Put the **Client ID** and **Client Secret** it shows in `secret.toml` as `AUTH_TELEGRAM_ID` and
+2. A bot that signed people in the older way is first switched to **OpenID Connect** there.
+3. Under **Allowed URLs** add `https://<portal>/self-service/methods/oidc/callback`, with the exact
+   `[api.public] portal_origin` in the place of `https://<portal>`. Telegram sends nobody anywhere else:
+   until it is there, its page says `redirect_uri required`.
+4. Leave **Advanced** on `RS256`; Nora takes no other signature.
+5. Put the **Client ID** and **Client Secret** it shows in `secret.toml` as `AUTH_TELEGRAM_ID` and
    `AUTH_TELEGRAM_SECRET`.
-5. Add `"telegram"` to `[identity.managed] sign_in_providers` and restart the public door.
+6. Add `"telegram"` to `[identity.managed] sign_in_providers` and restart the public door.
 
 The door asks `https://oauth.telegram.org` for `/token` and `/.well-known/jwks.json`, and nothing else
 of Telegram's. A client that Telegram does not know and a Telegram that does not answer are logged

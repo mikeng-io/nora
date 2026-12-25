@@ -44,7 +44,11 @@ async def _told(client: TelegramSignIn, telegram: TelegramOidc) -> tuple[str, Id
     return outcome.status.value, account
 
 
-async def test_the_account_is_the_tokens_id(client: Any, telegram: TelegramOidc) -> None:
+@pytest.mark.parametrize("told", [str(ACCOUNT), ACCOUNT], ids=["text, as sent", "as documented"])
+async def test_the_account_is_the_tokens_id(
+    client: Any, telegram: TelegramOidc, told: str | int,
+) -> None:
+    telegram.changes = {"id": told}
     assert await _told(client, telegram) == (
         "complete", Identifier("telegram", "user_id", str(ACCOUNT)))
 
@@ -52,8 +56,11 @@ async def test_the_account_is_the_tokens_id(client: Any, telegram: TelegramOidc)
 @pytest.mark.parametrize(("changes", "said"), [
     ({"nonce": None}, "nonce missing"), ({"nonce": "generated-other"}, "nonce wrong"),
     ({"nonce": None, "id": None}, "nonce, id missing"), ({"nonce": 5}, "nonce wrong"),
-    ({"id": None}, "id missing"), ({"id": str(ACCOUNT)}, "id wrong"), ({"id": True}, "id wrong"),
+    ({"id": None}, "id missing"), ({"id": True}, "id wrong"),
     ({"id": -ACCOUNT}, "id wrong"), ({"id": 0}, "id wrong"), ({"id": float(ACCOUNT)}, "id wrong"),
+    *(({"id": text}, "id wrong") for text in (
+        f"+{ACCOUNT}", f"-{ACCOUNT}", f" {ACCOUNT}", f"{ACCOUNT}\n", f"0{ACCOUNT}", "0", "5_000",
+        "somebody", "٥٠٠٠٠٠٠١٠١", "５０００", "9" * 20, f"{ACCOUNT}.0")),
     ({"iss": "https://elsewhere.example"}, "iss wrong"), ({"aud": None}, "aud missing"),
     ({"aud": [CLIENT_ID]}, "aud wrong"), ({"exp": 1_700_000_000}, "exp wrong"),
     ({"iat": 4_000_000_000}, "iat wrong"),
