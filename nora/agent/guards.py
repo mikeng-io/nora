@@ -54,7 +54,7 @@ from .unsent import UnsentWords
 log = logging.getLogger("nora.guards")
 
 
-def _says_her_words(text: str, metadata: Mapping[str, Any] | None) -> bool:
+def _answers(text: str, metadata: Mapping[str, Any] | None) -> bool:
     """Words, or the reaction GIF sent in their place; any other bare file answers nothing."""
     media = (metadata or {}).get("media")
     return bool(text.strip()) or (isinstance(media, Mapping) and media.get("mode") == "alone")
@@ -535,8 +535,7 @@ class Deliverer(PollActs):
             result = SendResult(ok=False)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("send raised", error)
-            # Nobody saw how it ended once the platform had it, so it is never said again.
-            result = SendResult(ok=False, uncertain=handed_over)
+            result = SendResult(ok=False, uncertain=handed_over)  # how it ended, nobody saw
 
         try:
             if line is None:
@@ -570,10 +569,8 @@ class Deliverer(PollActs):
             # still a possible silent failure, so the counter keeps it under the honest reason.
             self._metrics.inc("nora_replies_total", status="uncertain",
                               platform=self._target.platform)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="send_uncertain",
-                platform=self._target.platform, audience=self._audience,
-            )
+            self._metrics.inc("nora_silent_failures_total", reason="send_uncertain",
+                              platform=self._target.platform, audience=self._audience)
         elif act_refusal != STOPPED:  # what a person stopped is withheld, not a failed send
             self._metrics.inc("nora_replies_total", status="failed", platform=self._target.platform)
             self._metrics.inc(
@@ -589,8 +586,6 @@ class Deliverer(PollActs):
         # Resolve uncertain sends explicitly: a pending audit row keeps bridge authority alive.
         lapsed = self._hold is not None and self._hold.lost and not result.ok
         self._last_outcome = act_refusal or ("hold_unconfirmed" if lapsed else None) or (
-            "sent" if result.ok else "send_uncertain"
-            if getattr(result, "uncertain", False) else "send_failed"
-        )
-        return self._settled(result, answers=(
-            fulfils and _says_her_words(outbound.text, record_metadata)))
+            "sent" if result.ok else "send_uncertain" if getattr(result, "uncertain", False)
+            else "send_failed")
+        return self._settled(result, answers=fulfils and _answers(outbound.text, record_metadata))
