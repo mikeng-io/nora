@@ -297,7 +297,7 @@ export function createPart({ callers, reads, operations, files, health, metrics,
       ['GET /v1/platform/blobs/{id}', () => file(req, res, id)],
       ['PUT /v1/platform/blobs/{id}', () => take(req, res, id)],
     ]).get(route);
-    if (!serves) throw notFound();
+    if (typeof serves !== 'function') throw notFound();
     // A query names its collection in its body, and an operation's record is its caller's alone.
     const byBody = ['queries', 'operations'].includes(collection);
     if (contract !== 'contract' && !caller.reads(contract, byBody ? 'own-accounts' : collection)) throw notFound();
