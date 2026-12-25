@@ -8,7 +8,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: affected-${{ github.event.pull_request.number }}
+  # A push event sent while the pull request was a draft can start after its "ready" event.
+  # It runs nothing, so it must not cancel the run that does.
+  group: affected-${{ github.event.pull_request.number }}-${{ github.event.pull_request.draft }}
   cancel-in-progress: true
 
 jobs:

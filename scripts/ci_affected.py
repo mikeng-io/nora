@@ -17,6 +17,8 @@ PLAN_ARTIFACT = "affected-selection"
 PLAN_FILE = "plan.json"
 REPORTS = "backend-reports"
 SHARD_JOB = "affected-shard"
+# A part of the suite gets this many times its share of machines, so it ends sooner than ALL.
+FINENESS = 2
 PLAN_JOB = "affected-plan"
 DEPENDENCY_RECORD = "dependency record"
 FIXTURE_RECORD = "fixture record"
@@ -67,7 +69,8 @@ def shard_count(files: int, selected: float | None, suite: float | None) -> int:
         return 0
     if selected is None or not suite:
         return min(ci_shards.SHARDS, files)
-    return max(1, min(ci_shards.SHARDS, files, math.ceil(ci_shards.SHARDS * selected / suite)))
+    share = math.ceil(FINENESS * ci_shards.SHARDS * selected / suite)
+    return max(1, min(ci_shards.SHARDS, files, share))
 
 
 def expand(selection: list[str] | str, repo: Path) -> list[str]:

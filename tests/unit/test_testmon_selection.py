@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.affected_imports import shows_at_import
+from scripts.affected_names import reach
 from scripts.affected_tests import ALL, _import_graph, git_changed_paths, select
 from scripts.fixture_record import RECORD_NAME, FixtureUsage, conftest_hashes, file_hash
 from scripts.testmon_record import dep_hash
@@ -42,6 +42,9 @@ def _mini(root: Path) -> Path:
     )
     (tests / "test_core.py").write_text(
         "from pkg.core import helper\n\ndef test_helper():\n    assert helper(1) == 2\n"
+    )
+    (tests / "test_words.py").write_text(
+        "from pkg.core import helper\n\ndef test_words():\n    assert helper.__doc__ is None\n"
     )
     (tests / "test_other.py").write_text(
         "from pkg.core import other\n\ndef test_other():\n    assert other(2) == 4\n"
@@ -103,37 +106,112 @@ def test_a_docstring_edit_selects_tests_that_never_call_the_function(recorded):
     """A tool's docstring is prompt text: tests read it without a call."""
     source = 'def helper(x):\n    """Add one."""\n    return x + 1\n' + _OTHER
     selected = _select_edit(recorded, "pkg/core.py", source)
-    assert {"tests/test_core.py", "tests/test_other.py"} <= set(selected)
-    assert "tests/test_unrelated.py" not in selected
+    assert selected == ["tests/test_core.py", "tests/test_words.py"]
 
 
-@pytest.mark.parametrize(("body", "importer", "seen"), [
-    ("def make(): return 2\n", "", False),
-    ("class R:\n    def __init_subclass__(cls): cls.n = 2\n", "", True),
-    ("def make(): return 2\nclass R:\n    def __set_name__(self, *_): make()\n", "", True),
-    ("def make(): return 2\nTABLE = make()\n", "", True),
-    ("def make(): return 2\ndef build(): return make()\nTABLE = build()\n", "", True),
-    ("class R:\n    def make(self): return 2\nTABLE = R()\n", "", True),
-    ("def make(): return 2\n", "from m import make\n@make\ndef run(): pass\n", True),
-    ("def make(): return 2\n", "import m\ndef run(x=m.make()): pass\n", True),
-    ("def make(): return 2\n", "from m import make\ndef run(): return make()\n", False),
-    ("def make(): return 2\n", "from m import make\nLATER = lambda: make()\n", False),
-    ("def make(): return 2\n", "from m import make\nTABLE = {'a': make}\n", False),
-], ids=["uncalled", "class-hook", "through-a-class-hook", "constant", "through-helper", "class",
-        "decorator", "default", "called-later", "lambda", "table"])
-def test_a_function_that_runs_while_a_module_loads_counts_as_import_time(body, importer, seen):
-    assert shows_at_import(body.replace("2", "1"), body, [importer]) is seen
+def _reach(old: str, new: str, other: str = "", *, name: str = "other.py"):
+    """What a change of `m.py` reaches there and in one file that imports it."""
+    files = {"m.py": new, name: other}
+    return reach("m.py", old, new, read=files.get, is_test=lambda path: path.startswith("tests/"),
+                 importers=lambda path: [name] if path == "m.py" and other else [])
+
+
+def _edit(body: str, importer: str = "", **kwargs):
+    return _reach(body.replace("2", "1"), body, importer, **kwargs)
+
+
+@pytest.mark.parametrize(("body", "importer", "expected"), [
+    ("def make(): return 2\n", "", {"m.py": {"make"}}),
+    ("def make(): return 2\nTABLE = make()\ndef read(): return TABLE\n", "",
+     {"m.py": {"make", "read"}}),
+    ("def make(): return 2\ndef build(): return make()\nTABLE = build()\n"
+     "def read(): return TABLE\n", "", {"m.py": {"make", "read"}}),
+    ("class R:\n    def __init__(self): self.n = 2\nTABLE = R()\ndef read(): return TABLE\n", "",
+     {"m.py": {"R.__init__", "read"}}),
+    ("class R:\n    def __init_subclass__(cls): cls.n = 2\ndef read(): return R\n", "",
+     {"m.py": {"R.__init_subclass__", "read"}}),
+    ("def make(): return 2\n", "from m import make\n" "@make\ndef run(): pass\ndef go(): run()\n",
+     {"m.py": {"make"}, "other.py": {"go"}}),
+    ("def make(): return 2\n", "import m\ndef run(x=m.make()): pass\ndef go(): run()\n",
+     {"m.py": {"make"}, "other.py": {"go"}}),
+    ("def make(): return 2\n", "from m import make\ndef run(): return make()\n",
+     {"m.py": {"make"}}),
+    ("LIMIT = 2\n", "from m import LIMIT as TOP\ndef run(): return TOP\ndef idle(): pass\n",
+     {"other.py": {"run"}}),
+    ("LIMIT = 2\n", "import m\ndef run(): return m.LIMIT\ndef idle(): return m.OTHER\n",
+     {"other.py": {"run"}}),
+    ("LIMIT = 2\n", "import m\nTOP = m.LIMIT + 5\ndef run(): return TOP\n", {"other.py": {"run"}}),
+    ("LIMIT = 2\n", "def run():\n    from m import LIMIT\n    return LIMIT\n",
+     {"other.py": {"run"}}),
+    ("Kind = int, 2\n", "from m import Kind\ndef tool(k: Kind): pass\nTOOLS = [tool]\n"
+     "def run(): return TOOLS\n", {"other.py": {"run"}}),
+    ("class Row:\n    size: int = 2\n    def total(self): return self.size\n",
+     "from m import Row\ndef make(): return Row()\ndef show(row: Row): return row\n",
+     {"m.py": {"Row.total"}, "other.py": {"make"}}),
+], ids=["called-later", "called-at-import", "through-a-helper", "through-a-class", "class-hook",
+        "decorator", "default", "importer-calls-it-later", "constant", "constant-by-module",
+        "constant-into-constant", "import-in-a-function", "schema-type", "class-body"])
+def test_a_change_reaches_the_functions_that_use_its_name(body, importer, expected):
+    assert dict(_edit(body, importer).functions) == expected
+
+
+_BEFORE = ("import os\nLIMIT = 1\nclass Store:\n    def get(self): return LIMIT\n"
+           "def read(): return LIMIT\n")
+
+
+@pytest.mark.parametrize("after", [
+    _BEFORE.replace("LIMIT = 1\n", "LIMIT = 1\nEXTRA = make(3)\ndef make(n): return n\n"),
+    _BEFORE.replace("import os\n", "import os\nimport re\nfrom typing import Any\n"),
+    _BEFORE.replace("    def get", "    def put(self): return 0\n    def get"),
+    "def early(): pass\n" + _BEFORE,
+    _BEFORE.replace("import os\n", "import os\n# A comment.\n\n"),
+], ids=["name", "import", "method", "function-above-others", "comment"])
+def test_what_a_change_only_adds_reaches_nothing_that_was_there(after):
+    found = _reach(_BEFORE, after, "from m import Store, read\ndef run(): return read(), Store()\n")
+    assert not found.functions and not found.whole and not found.tests
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ("def read(): return min(1, 2)\n", "def read(): return min(1, 2)\ndef min(*_): return 0\n"),
+    ("class A(Base):\n    pass\ndef read(): return A()\n",
+     "class A(Base):\n    def get(self): pass\ndef read(): return A()\n"),
+    ("META = Meta()\ndef read(): return META\n",
+     "META = Meta()\nUSERS = Table(META)\ndef read(): return META\n"),
+    ("META = Meta()\ndef read(): return META\n",
+     "META = Meta()\n" "@META.on\ndef hook(): pass\ndef read(): return META\n"),
+], ids=["shadows-a-builtin", "may-override", "written-to-by-a-call", "registered-on"])
+def test_an_addition_that_changes_an_old_name_reaches_its_users(before, after):
+    assert _reach(before, after).functions["m.py"] >= {"read"}
+
+
+def test_top_level_code_that_names_nothing_counts_for_the_whole_module():
+    assert _edit("LIMIT = 5\nregister(2)\n").whole == {"m.py"}
+    assert _edit("LIMIT = 2\n", "from m import LIMIT\nregister(LIMIT)\n").whole == {"other.py"}
 
 
 @pytest.mark.parametrize("source", [
-    'def tool():\n    """New."""\n',
-    'class Tools:\n    def tool(self):\n        """New."""\n',
-    'def make(deps):\n    async def tool():\n        """New."""\n    return tool\n',
-], ids=["function", "method", "tool-inside-its-factory"])
-def test_a_docstring_counts_wherever_its_function_is_defined(source):
-    assert shows_at_import(source.replace("New", "Old"), source, [])
-    assert not shows_at_import(source, source, [])
-    assert not shows_at_import("", source, [])
+    'def tool():\n    """New 2."""\n',
+    'class Tools:\n    def tool(self):\n        """New 2."""\n',
+], ids=["function", "method"])
+def test_a_docstring_reaches_what_names_its_function(source):
+    """A tool's docstring is prompt text: it is read without a call."""
+    name = "tool" if source.startswith("def") else "Tools"
+    other = f"from m import {name}\nALL = [{name}]\ndef show(): return ALL\n"
+    assert _edit(source, other).functions["other.py"] == {"show"}
+
+
+def test_a_changed_name_reaches_the_tests_that_import_it():
+    other = "from m import {}\ndef test_it(): pass\n"
+    body = "LIMIT = 2\nOTHER = 5\n"
+    assert _edit(body, other.format("LIMIT"), name="tests/test_a.py").tests == {"tests/test_a.py"}
+    assert not _edit(body, other.format("OTHER"), name="tests/test_a.py").tests
+
+
+def test_a_function_moved_down_the_file_was_not_changed(recorded):
+    """The record numbers a file's functions, so one more above them once renamed them all."""
+    source = (recorded / "pkg/core.py").read_text()
+    above = "def first():\n    return 0\n\n" + source
+    assert _select_edit(recorded, "pkg/core.py", above) == []
 
 
 def test_a_module_level_constant_edit_selects_the_importing_test(recorded):
@@ -453,7 +531,7 @@ def test_merged_record_keeps_a_red_test_that_only_its_own_code_selects(tmp_path)
     merged = testmon_record.merge(repo, records)
     with sqlite3.connect(merged) as db:
         nodes = dict(db.execute("SELECT test_name, failed FROM test_execution"))
-    assert len(nodes) == 6
+    assert len(nodes) == 7
     assert nodes["tests/test_core.py::test_helper"] == 1
     assert nodes["tests/test_settings.py::test_limit"] == 0
     (repo / "pkg/settings.py").write_text("LIMIT = 11\n")

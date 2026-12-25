@@ -52,8 +52,8 @@ the diff hits its paths. A path that nothing reaches runs nothing.
 | Changed path | Tests it reaches |
 |---|---|
 | a test file | itself, and the tests that import it |
-| `.py` under `nora/`, `evals/`, `scripts/` or `deploy/` | the tests that ran a changed block; when import-time code changed, also every test that ran the file, the tests that import it and the ones that ran a module importing it |
-| a test helper | the tests that import it or use its fixtures |
+| `.py` under `nora/`, `evals/`, `scripts/` or `deploy/` | the tests that ran a function whose body changed, or one that uses a name whose value changed; the tests that import that name; the tests with a fixture that ran such a function |
+| a test helper | the same, by the names the tests and fixtures use |
 | a migration | the tests that use the database, and the ones that list the migrations |
 | any other file | the tests that opened it, or that name it; a document named in a test does not reach the tests that borrow that test's helpers |
 | an added or deleted file | also the tests that listed its directory |
@@ -72,16 +72,20 @@ matches. A diff that changes no recorded Python then uses the last record made b
 change, because a package update does not change which files a test opens. Any other diff runs
 every test until Complete publishes a new record.
 
-Import-time code is everything a module does while it loads. A changed function counts
-as import-time code when its docstring changed, because a tool's docstring is prompt
-text, or when its module or a direct importer uses it while loading.
+`scripts/affected_names.py` compares the two versions of a file by name, not by line. A new
+function, constant or import changes nothing that was there, and neither does a function's place
+in the file. A changed constant, class or signature is followed through every function and
+constant that uses its name, in its own module and in the ones that import it. So is a function
+that code calls while a module loads, and one whose docstring changed, because a tool's docstring
+is prompt text. When top-level code that names nothing uses a changed name, or either version
+cannot be read, every test that ran the file or a module importing it counts.
 
 The record is from an earlier master run, so other changes have merged since. They
 are not in the diff and select nothing. A test newer than the record goes by its
 imports. A test that is red on master is not rerun for an unrelated change.
 
-A miss is possible: code reached two or more imports away through a changed constant
-is not followed. Complete runs every test after the merge and catches it. A red Complete run
+A miss is possible: a name built at run time is not followed, nor is a changed class handed to a
+test that names neither it nor a function that makes it. Complete runs every test after the merge and catches it. A red Complete run
 of a push reports each failed test as selected or `ESCAPED`: whether the merged change, with
 the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
 random, can show as `ESCAPED`: check the runs before it counts against the selection.
