@@ -69,7 +69,11 @@ resolve either a name or coordinates. Music controls play, read, update and canc
 [card](../web/cards.md). The send that ends a turn may carry a
 [handoff note](loop.md#what-a-pass-leaves), which is recorded and never sent. With no destination it
 uses the calling room and ends the turn once the send settles, unless further
-work was declared. Recovered prose uses that same calling-room route. Naming
+work was declared. When she finishes an answer someone is owed and does not send
+it, code makes that call with exactly her words. The call is her act like any
+other, under the same guards and records, and its id says that code made it.
+Where the call cannot run or the platform refuses it, recovery delivers the
+words over that same calling-room route; a send in doubt is never repeated. Naming
 another room invokes the relay permit and disclosure guard. The relay is
 attributed to the asker and leaves an answer owed in the calling room. A turn
 opened by a relay may answer locally but cannot name a relay destination.

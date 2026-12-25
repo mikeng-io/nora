@@ -3,14 +3,14 @@ changes within a turn."""
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import logging
 import time
 from collections.abc import Callable
 from typing import Any
 
-from nora.agent import factory, tool_choice
+from nora.agent import factory
+from nora.agent.finished_answer import send_finished_answer
 from nora.agent.guards import ReplyGuard
 from nora.agent.model_watch import ModelWatch
 from nora.agent.skill_tool import offered_tool_names
@@ -25,6 +25,7 @@ from nora.domain.turn_deadline import seconds_left
 from nora.domain.turn_record import retain_exchange
 from nora.memory import record_interrupted_pass_tools, record_pass_expression
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import annotate
 from nora.skills.catalogue import SkillCatalogueSource
 
 log = logging.getLogger(__name__)
@@ -40,9 +41,9 @@ DEFAULT_DRAFT_LIMITS: dict[str, int] = {
     "turns": 1, "output_tokens": 4_000, "total_tokens": 1_100_000,
 }
 
-# The unwinding slack a repair must leave inside the turn's `wait_for`: a
-# repair allowed the whole remainder cancels the prose it was meant to send.
-REPAIR_UNWIND_SECONDS = 5.0
+# What a send needs of the turn's time: with less, the turn's end could cancel it on the wire.
+# Recovery then delivers the answer after the turn.
+SEND_SECONDS = 5.0
 
 # Keep these cap reasons aligned with engagement delivery without importing across layers.
 _BUDGET_STOP_REASONS = frozenset({
@@ -62,55 +63,6 @@ def _ended(result: Any, guard: ReplyGuard) -> tuple[str | None, str]:
     if guard.gave_up:
         return "limit_turns", ""
     return _stop_reason_of(result), factory.final_text(result)
-
-
-_REPLY_REPAIR_INSTRUCTION = (
-    "You wrote your answer as prose instead of sending it. Call message_send now "
-    "with only text, preserving the wording and meaning. Leave room out."
-)
-
-#: The one `tool_choice` a repair may run under — nothing else counts, not
-#: even a pin already installed for a different tool.
-_REPLY_SEND_CHOICE = {"type": "function", "function": {"name": "message_send"}}
-
-
-async def repair_unsent_reply(
-    agent: Any, *, guard: ReplyGuard, limits: dict[str, Any], timeout_seconds: float,
-) -> Any | None:
-    """Route prose through reply_send within the remaining budget. Return None on timeout or failure
-    so recovery retains the original prose."""
-    model = getattr(agent, "model", None)
-    if model is None:
-        return None
-    try:
-        previous = dict(model.get_config().get("params") or {})
-    except Exception:  # noqa: BLE001 — a config the model will not take is not worth losing the prose over
-        return None
-    guard.recovering_reply = True
-    try:
-        tool_choice.force(model, "message_send")
-        # A pin may already be installed for a DIFFERENT tool (`force`'s own
-        # return only says whether it changed anything): run under exactly the
-        # named `reply_send` choice or not at all.
-        if (model.get_config().get("params") or {}).get("tool_choice") != _REPLY_SEND_CHOICE:
-            return None
-        return await asyncio.wait_for(
-            agent.invoke_async(
-                _REPLY_REPAIR_INSTRUCTION, invocation_state={},
-                limits={**limits, "turns": min(2, limits.get("turns", 2))},
-            ),
-            timeout=timeout_seconds,
-        )
-    except Exception as exc:  # noqa: BLE001 — incl. TimeoutError; fail-closed, see docstring
-        # Never re-raise into a turn that has authored prose to deliver.
-        log.warning("reply repair: repair call failed (%s)", type(exc).__name__)
-        return None
-    finally:
-        guard.recovering_reply = False
-        try:
-            model.update_config(params=previous)
-        except Exception:  # noqa: BLE001 — the agent is discarded with this turn anyway
-            log.warning("reply repair: could not restore tool_choice")
 
 
 async def _record_pass_output(messages: object, tag_id: str) -> None:
@@ -189,7 +141,7 @@ class LiveAgentRunner:
         ctx: TagContext,
         trace_attributes: dict[str, Any],
         follow_up: Callable[[str], str | None] | None = None,
-        force_reply_send: bool = False,
+        answer_owed: bool = False,
     ) -> tuple[str | None, str, TagTrace]:
         """Allow one continuation only after end_turn. Reuse the agent, trace, guard and remaining
         limits to prevent regranting budgets. Return the final stop reason and trace."""
@@ -236,10 +188,8 @@ class LiveAgentRunner:
                         agent, message, invocation_state={}, limits=remaining or {},
                     )
                     stop_reason, text = _ended(result, guard)
-            repaired = await self._repair_owed_reply(
-                agent, guard, limits, force_reply_send, followed_up, stop_reason, text)
-            if repaired is not None:
-                result, stop_reason = repaired, _stop_reason_of(repaired)
+            if answer_owed and not followed_up and stop_reason == "end_turn":
+                text = await self._send_owed_answer(agent, guard, ctx.message.platform, text)
             # Recover a draft only when a loop cap interrupted the work without leaving prose.
             drafted = False
             if (not followed_up and stop_reason in _BUDGET_STOP_REASONS and not text.strip()
@@ -285,25 +235,25 @@ class LiveAgentRunner:
             trace,
         )
 
-    async def _repair_owed_reply(
-        self, agent: Any, guard: ReplyGuard, limits: dict[str, Any],
-        force_reply_send: bool, followed_up: bool, stop_reason: str | None,
-        text: str,
-    ) -> Any | None:
-        # A tag turn that ended on authored prose without a send gets one
-        # bounded call forcing the named reply_send choice; any refusal
-        # leaves the prose for the recovery path.
-        if not (
-            force_reply_send and not followed_up and stop_reason == "end_turn"
-            and text.strip() and not guard.cancelled_model_call
-            and guard.answer_still_owed and not guard.words_unsent
-        ):
-            return None
-        remaining = factory.remaining_limits(agent, limits)
+    async def _send_owed_answer(
+        self, agent: Any, guard: ReplyGuard, platform: str, text: str,
+    ) -> str:
+        """Send the answer she finished; return the text that recovery may still deliver."""
         left = seconds_left()
-        budget = self._draft_timeout_seconds if left is None else min(
-            self._draft_timeout_seconds, left - REPAIR_UNWIND_SECONDS)
-        if remaining is None or budget <= 0:
-            return None
-        return await repair_unsent_reply(
-            agent, guard=guard, limits=remaining, timeout_seconds=budget)
+        if (not text.strip() or guard.cancelled_model_call or not guard.answer_still_owed
+                or guard.words_unsent or guard.send_in_doubt
+                or (left is not None and left <= SEND_SECONDS)):
+            return text
+        try:
+            status = await send_finished_answer(agent, text)
+        except Exception:
+            log.exception("a finished answer could not be given to message_send")
+            return text
+        owed = guard.answer_still_owed
+        self._metrics.inc(
+            "nora_finished_answers_total", platform=platform,
+            outcome="in_doubt" if guard.send_in_doubt else "not_sent" if owed else "sent",
+        )
+        annotate(**{"nora.message_send_made_by_code": True})
+        # Kept back by a check or a person it stays unsaid; `unavailable` judged nothing.
+        return "" if owed and status != "unavailable" else text

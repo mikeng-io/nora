@@ -222,7 +222,6 @@ class ReplyGuard(HookProvider):
             **self._budgets,
             **(MESSAGE_MODE_BUDGETS if "message_send" in self._budgets else {}),
         })
-        self.recovering_reply = False
         # Set by `_after_tool` when a terminal verb has actually RUN, not when
         # one was merely attempted. See `_before_model`.
         self._spoke = False
@@ -291,13 +290,6 @@ class ReplyGuard(HookProvider):
 
         send = tool_name == "message_send"
         message_mode = _message_budget_key(tool_input or {}) if send else tool_name
-        if self.recovering_reply and (
-            not send or message_mode != "message_send"
-            or (tool_input or {}).get("reply_to") is not None
-            or (tool_input or {}).get("caption") is not None
-            or _flag(tool_input or {}, "more") or _flag(tool_input or {}, "heads_up")
-        ):
-            return self._veto("R-3", "Send the recovered text here without other arguments.")
 
         # Count finished and in-flight calls before checking the delivery latch.
         # Relays and attachments have their own allowances, so they cannot
@@ -363,6 +355,11 @@ class ReplyGuard(HookProvider):
     @property
     def answer_still_owed(self) -> bool:
         return not (self._deliverer and self._deliverer.delivered) or self.reply_still_owed
+
+    @property
+    def send_in_doubt(self) -> bool:
+        """An answer may be in the room already: a second one could stand beside it."""
+        return bool(getattr(self._deliverer, "send_unresolved", 0))
 
     @property
     def _unsent(self) -> Any:
@@ -439,10 +436,9 @@ class ReplyGuard(HookProvider):
         # retry pass re-enters here with `_model_calls` unchanged, so it
         # re-computes the same index and re-applies the same pin.
         call_index = self._model_calls + 1
-        if self.recovering_reply:
-            return
         if self._spoke:
-            tool_choice.relax(model)
+            # A heads-up is no answer: prose alone still could not deliver the one it owes.
+            (tool_choice.require if self.reply_still_owed else tool_choice.relax)(model)
             return
         # Release the first-call pin only before speech. Keep tools required because prose alone
         # cannot deliver. After speech, leave the relaxed choice alone.
