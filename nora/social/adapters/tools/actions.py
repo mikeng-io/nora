@@ -107,7 +107,7 @@ _BY_HERSELF_NOTES = {
     # Nothing was sent, so naming the post rightly is no second try.
     "unknown_item_handle": f"Nothing was done: that is not the handle of a post you can act on. "
                            f"Call once more with the handle of the post that the intention cites, "
-                           f"not the intention's own. If this answer comes again, stop. {_END}",
+                           f"not the intention's own. After that second try: {_END}",
 }
 
 
