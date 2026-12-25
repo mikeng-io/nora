@@ -30,22 +30,28 @@ async def test_a_stale_query_ends_with_the_first_read_that_works_after_a_restart
     await world.poller().tick()
     assert world.transitions("story") == ["stale_query"]
 
+    # Seen stale again an hour before the restart, so the mark is fresh when she is next due.
+    world.clock.at(hours=5)
+    assert await world.health.record(
+        source="social.instagram", scope="story", event="transition", outcome="stale_query",
+        at_ms=int(world.clock.now.timestamp() * 1000))
     world.source.stories[ADA] = story(frame("a1", world.clock))
     held(world, "a1")
     restarted = world.poller()
-    world.clock.at(hours=5)
-    await restarted.tick()
-    assert world.source.reads("story") == [ADA], "a restart does not try it again sooner"
     world.clock.at(hours=6, minutes=1)
     await restarted.tick()
+    assert world.probes().count(ADA) == 2
+    assert world.source.reads("story") == [ADA], "a restart does not try it again sooner"
+    world.clock.at(hours=13)
+    await restarted.tick()
     assert world.source.reads("story") == [ADA, ADA]
-    assert world.transitions("story") == ["stale_query", "up"]
+    assert world.transitions("story") == ["stale_query", "stale_query", "up"]
 
     world.source.probes[ADA] = probe(marker=200)
-    world.clock.at(hours=13)
+    world.clock.at(hours=20)
     await world.poller().tick()
     assert world.source.reads("story") == [ADA, ADA, ADA]
-    assert world.transitions("story") == ["stale_query", "up"], "it is said once"
+    assert world.transitions("story")[2:] == ["up"], "it is said once"
 
 
 async def test_a_record_of_the_login_that_hangs_does_not_hold_the_reads(
