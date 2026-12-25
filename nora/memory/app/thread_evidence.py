@@ -8,9 +8,9 @@ from datetime import UTC, datetime
 
 from nora.domain.sent import SentThing
 from nora.memory.app.member_reads import NORA, Walk
-from nora.memory.app.sent_things import carried_by, one_picture
+from nora.memory.app.sent_things import PICTURES, carried_by
 from nora.memory.app.thread_shape import linked
-from nora.memory.domain.query_engine import GraphRow, ReadProjection
+from nora.memory.domain.query_engine import GraphRow, MessageMedia, ReadProjection
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
 
 #: What a thread may show of a row it reaches: never a pass's output, act or deed item.
@@ -18,6 +18,8 @@ _SHOWN = frozenset({"claim", "messages", "graph_exchange", "intention"})
 _RAW_WORDS = frozenset({"messages", "graph_exchange", "media_item"})
 #: The most rows one thread shows, the newest first.
 MOST = 60
+#: Of how many pictures a list may show the first that its viewer is shown.
+_TRIED = 6
 _OLDEST = datetime.min.replace(tzinfo=UTC)
 
 
@@ -61,29 +63,31 @@ async def evidence_of(
     return tuple(kept[:MOST])
 
 
-async def one_picture_each(
+async def newest_pictures(
     read: MemberRead, cited: Mapping[str, Collection[GraphRow]],
-) -> dict[str, SentThing]:
-    """By thread the newest picture among what the rows it cites came with, for a list. It walks
-    by itself: where a bound cuts it a thread has none, and the list is no less complete."""
-    walk = Walk()
-    talks = {row.graph_id for rows in cited.values() for row in rows
-             if row.source == "graph_exchange"}
-    said: dict[str, set[str]] = {}
-    for edge in (await linked(read, walk, sorted(talks), ("cites",)))[0] if talks else ():
-        said.setdefault(edge.source, set()).add(edge.target)
-    keys = tuple(sorted(set().union(*said.values()))) if said else ()
-    opened = {row.graph_id: row for row in walk.take(
-        await read.open_rows(keys, projection="structure"))} if keys else {}
-    rows = {}
-    for thread, direct in cited.items():
-        reached = {row.graph_id: row for row in direct}
-        for talk in reached.keys() & said.keys():
-            reached |= {key: opened[key] for key in said[talk] if key in opened}
-        rows[thread] = sorted(
-            (row for row in reached.values() if shows(read, row, ("media_item",))),
-            key=_newest, reverse=True)
-    return await one_picture(read, rows)
+) -> dict[str, tuple[SentThing, ...]] | None:
+    """By thread a few of the newest pictures the rows it cites came with, for a list that shows
+    the first its viewer may see; None when they cannot be read now."""
+    rows = {thread: {row.graph_id for row in direct if shows(read, row, ("media_item",))}
+            for thread, direct in cited.items()}
+    asked = tuple(sorted(set().union(*rows.values())))
+    if not asked:
+        return {}
+    held = await read.newest_media(asked, _TRIED)
+    if held.status != "ok":
+        return None
+    of: dict[str, list[tuple[int, MessageMedia]]] = {}
+    for key, sent_ms, one in held.values:
+        if one.kind is None or one.kind in PICTURES:
+            of.setdefault(key, []).append((sent_ms, one))
+    found = {}
+    for thread, keys in rows.items():
+        newest = sorted((held for key in keys for held in of.get(key, ())),
+                        key=lambda held: (-held[0], held[1].graph_id))
+        found[thread] = tuple(dict.fromkeys(
+            SentThing(one.kind or "image", None, one.handle, one.carrier)
+            for _, one in newest))[:_TRIED]
+    return found
 
 
 async def closers_of(

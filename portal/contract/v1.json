@@ -9473,7 +9473,7 @@
        }
       ],
       "default": null,
-      "description": "In a list, the newest picture or video that came with what it rests on, if the caller is shown it; one thread's own answer has each under `rests_on`."
+      "description": "In a list, the newest picture or video that came with what it rests on and that the caller is shown; one thread's own answer has each under `rests_on`."
      },
      "reasoning": {
       "anyOf": [
@@ -9881,7 +9881,7 @@
        }
       ],
       "default": null,
-      "description": "In a list, the newest picture or video that came with what it rests on, if the caller is shown it; one thread's own answer has each under `rests_on`."
+      "description": "In a list, the newest picture or video that came with what it rests on and that the caller is shown; one thread's own answer has each under `rests_on`."
      },
      "reasoning": {
       "anyOf": [

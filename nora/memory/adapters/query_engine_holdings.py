@@ -130,28 +130,59 @@ async def message_facts(
             for key, nora, gone, graph_id in await conn.execute(statement)}
 
 
+#: Of one picture: its message, its row, the handle and the words it is named in, and its carrier.
+_CARRIED = (
+    METADATA.tables["media_item"].c.message_id,
+    METADATA.tables["media_item"].c.graph_id,
+    sa.func.left(METADATA.tables["media_item"].c.sha256, HANDLE_CHARS).label("handle"),
+    MESSAGES.c.body, MESSAGES.c.graph_id.label("carrier"))
+
+
+def _carried(row: Any) -> MessageMedia:
+    return MessageMedia(row.message_id, row.graph_id, row.handle, next(
+        (thing.kind for thing in words_and_sent(row.body or "")[1]
+         if thing.handle == row.handle), None), row.carrier or "")
+
+
 async def message_media(
-    conn: AsyncConnection, unit: str, native_ids: tuple[int, ...] = (), *,
-    graph_ids: tuple[str, ...] = (),
+    conn: AsyncConnection, unit: str, native_ids: tuple[int, ...],
 ) -> tuple[MessageMedia, ...]:
-    """The live pictures and films of the messages `native_ids` names, or of the messages and
-    pictures `graph_ids` names, each with what its message calls it. Of the message's own words
-    nothing leaves here."""
+    """The live pictures and films of the messages `native_ids` names, each with what its
+    message calls it. Of the message's own words nothing leaves here."""
     m, p = MESSAGES.c, METADATA.tables["media_item"].c
-    of = p.message_id.in_(native_ids) if not graph_ids else p.graph_id.in_(sa.union_all(
-        sa.select(p.graph_id).where(p.unit == unit, p.graph_id.in_(graph_ids)),
-        sa.select(p.graph_id).join(MESSAGES, m.id == p.message_id).where(
-            m.unit == unit, m.graph_id.in_(graph_ids))))
-    found = await conn.execute(sa.select(
-        p.message_id, p.graph_id, sa.func.left(p.sha256, HANDLE_CHARS), m.body,
-        m.graph_id.label("carrier"),
-    ).join(MESSAGES, m.id == p.message_id).where(
-        p.unit == unit, m.unit == unit, of, p.state == "live").order_by(p.graph_id))
-    return tuple(
-        MessageMedia(native, graph_id, handle, next(
-            (thing.kind for thing in words_and_sent(body or "")[1] if thing.handle == handle),
-            None), carrier or "")
-        for native, graph_id, handle, body, carrier in found)
+    found = await conn.execute(sa.select(*_CARRIED).join(
+        MESSAGES, m.id == p.message_id).where(
+        p.unit == unit, m.unit == unit, p.message_id.in_(native_ids), p.state == "live"))
+    return tuple(_carried(row) for row in found)
+
+
+async def newest_media(
+    conn: AsyncConnection, unit: str, graph_ids: tuple[str, ...], each: int,
+) -> tuple[tuple[str, int, MessageMedia], ...]:
+    """By each admitted row the newest pictures and films it is or came with, `each` at most, and
+    when each was sent: of a picture, of a message, and of a stretch of talk whose messages came
+    with some. None is admitted yet, and who may see one is not asked here."""
+    m, p, e = MESSAGES.c, METADATA.tables["media_item"].c, EDGE.c
+    media, sent = METADATA.tables["media_item"], m.id == p.message_id
+    here = (p.unit == unit, m.unit == unit, p.state == "live")
+    asked = sa.union_all(
+        sa.select(p.graph_id.label("asked"), p.graph_id.label("item")).where(
+            p.unit == unit, p.graph_id.in_(graph_ids)),
+        sa.select(m.graph_id, p.graph_id).select_from(media.join(MESSAGES, sent)).where(
+            *here, m.graph_id.in_(graph_ids)),
+        sa.select(e.src_id, p.graph_id).select_from(
+            EDGE.join(MESSAGES, m.graph_id == e.dst_id).join(media, sent)).where(
+            *here, e.unit == unit, e.type == "cites", e.state == "live",
+            e.src_id.in_(graph_ids)),
+    ).subquery("asked")
+    place = sa.func.row_number().over(
+        partition_by=asked.c.asked, order_by=(m.ts.desc(), p.graph_id)).label("place")
+    ranked = sa.select(asked.c.asked, m.ts, place, *_CARRIED).select_from(
+        asked.join(media, p.graph_id == asked.c.item).join(MESSAGES, sent)).where(
+        *here).subquery("ranked")
+    found = await conn.execute(sa.select(ranked).where(ranked.c.place <= each).order_by(
+        ranked.c.asked, ranked.c.place))
+    return tuple((row.asked, row.ts, _carried(row)) for row in found)
 
 
 async def media_shown(

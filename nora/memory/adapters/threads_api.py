@@ -247,8 +247,8 @@ class ThreadItem(BaseModel):
     #: other, then the one that closes first.
     offer: OfferItem | None = None
     picture: AttachedPicture | None = Field(None, description=(
-        "In a list, the newest picture or video that came with what it rests on, if the caller "
-        "is shown it; one thread's own answer has each under `rests_on`."))
+        "In a list, the newest picture or video that came with what it rests on and that the "
+        "caller is shown; one thread's own answer has each under `rests_on`."))
 
 
 class ThreadDetail(ThreadItem):
@@ -305,7 +305,8 @@ def _header(shown: ShownThread) -> dict[str, Any]:
 
 
 def _to_item(shown: ShownThread, found: Pictures | None = None) -> ThreadItem:
-    return ThreadItem(**_header(shown), picture=attached_picture(shown.picture, found))
+    return ThreadItem(**_header(shown), picture=next(filter(None, (
+        attached_picture(thing, found) for thing in shown.pictures)), None))
 
 
 def _happened(
@@ -381,8 +382,8 @@ def threads_route(
         result, held = await _with_offers(
             offers, _viewer_id(request), result, result.payload.items if result.payload else ())
         result, found = await with_pictures(pictures, _viewer_id(request), result, (
-            thread.picture for thread in (result.payload.items if result.payload else ())
-            if thread.picture is not None))
+            thing for thread in (result.payload.items if result.payload else ())
+            for thing in thread.pictures))
         return _map_page_read(result, lambda thread: _to_item(thread, found).model_copy(
             update={"offer": held.get(thread.id)}))
 

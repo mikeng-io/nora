@@ -3,6 +3,7 @@ on real Postgres: shown to whoever may see the message, and to anybody else not 
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta
 from typing import Any
@@ -13,9 +14,11 @@ import sqlalchemy as sa
 
 from nora.app.api import build_public_door
 from nora.domain.authentication import PersonSession
+from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.media import media_blob_route
 from nora.media import wire as media_wire
+from nora.memory.adapters import api, query_engine_member
 from nora.memory.adapters.holdings_api import holdings_route
 from nora.memory.adapters.threads_api import threads_route
 from nora.memory.domain.threads import thread_address
@@ -38,7 +41,8 @@ class World:
 
     def __init__(self, scenario: Any) -> None:
         self.scenario, self.graph, self.blobs = scenario, _Graph(scenario), FakeBlobStore()
-        self.fails = False
+        self.fails, self.waits = False, 0.0
+        self.reads: Any = None
         self.http: Any = None
 
     async def opened(self, client: Any) -> World:
@@ -49,9 +53,14 @@ class World:
             return {}
 
         async def lines(viewer: str, rows: Any) -> dict[int, tuple[str, ...]]:
-            return {}
+            """A is shown each line of their own direct room but one that says "gone"."""
+            async with self.scenario.engine.connect() as conn:
+                held = await conn.execute(sa.select(MESSAGES.c.id).where(
+                    MESSAGES.c.id.in_(rows), MESSAGES.c.direct_owner == viewer,
+                    ~MESSAGES.c.body.contains("gone")))
+                return {row.id: ("line-key",) for row in held}
 
-        reads = media_wire.gallery(
+        self.reads = reads = media_wire.gallery(
             self.scenario.engine, posts=None, screen=_screen(), blobs=self.blobs,
             social_off=None, names_person=None, references=None, finder=None, told=None,
             rooms=media_wire.room_authority(
@@ -61,6 +70,7 @@ class World:
         async def pictures(viewer: str, asked: Any) -> Any:
             if self.fails:
                 raise OSError("away")
+            await asyncio.sleep(self.waits)
             return await reads.sent_with(viewer, asked)
 
         sessions = FakeSessionAuthority()
@@ -98,6 +108,12 @@ class World:
                     original_width=90, original_height=60,
                     seconds=12.5 if label == "video" else None))
         return key
+
+    async def handle_of(self, key: str) -> str:
+        async with self.scenario.engine.connect() as conn:
+            held = await conn.scalar(sa.select(MESSAGES.c.media_json).where(
+                MESSAGES.c.graph_id == key))
+        return str(json.loads(held)[0]["sha256"][:6])
 
     async def resting_on(self, *bases: str) -> None:
         await intention(self.scenario, WALK, at=ago(minutes=5))
@@ -212,3 +228,70 @@ async def test_a_picture_without_a_small_copy_is_still_named(world: World) -> No
     await world.resting_on(await world.sent("d0", copied=False))
     (one,) = pictures(await world.thread())
     assert one["small"] is None and one["id"]
+
+
+async def test_the_gallery_alone_withholds_what_it_is_asked_for_by_name(world: World) -> None:
+    """Asked for a message its viewer may not see, whatever memory thought of it."""
+    theirs = await world.sent("b0", room=OTHER_ROOM)
+    own = await world.sent("c0", room=DM_A, minutes=8)
+    gone = await world.sent("d0", room=DM_A, minutes=7, words="gone")
+    asked = {(key, await world.handle_of(key)) for key in (theirs, own, gone)}
+    assert {key for key, _ in await world.reads.sent_with(A, asked)} == {own}
+    assert {key for key, _ in await world.reads.sent_with(B, asked)} == {theirs}
+
+
+async def test_a_list_leaves_a_direct_rooms_picture_out_as_the_thread_does(world: World) -> None:
+    shared = await world.sent("a0")
+    await world.resting_on(shared, await world.sent("c0", room=DM_A, minutes=2))
+    assert len(pictures(await world.thread())) == 1
+    assert (await world.listed())["picture"] == pictures(await world.thread())[0]
+
+
+async def test_a_list_goes_on_to_the_newest_that_is_shown(world: World) -> None:
+    raw = json.dumps({"envelope": {"dataMessage": {"expiresInSeconds": 60}}})
+    seen = await world.sent("a0")
+    await world.resting_on(seen, await world.sent("b0", minutes=3, raw=raw),
+                           await world.sent("c0", minutes=2, room=OTHER_ROOM))
+    (shown,) = [one for one in pictures(await world.thread()) if one]
+    assert (await world.listed())["picture"] == shown
+
+
+async def test_a_long_talk_hides_no_other_threads_newest_picture(world: World) -> None:
+    busy = [f"item:busy-{n}" for n in range(230)]
+    for n, key in enumerate(busy):
+        await message(world.scenario, key, "words", at=ago(minutes=400 + n))
+    await talk(world.scenario, "aggregate:busy", *busy)
+    await intention(world.scenario, "intention:busy", at=ago(minutes=5))
+    await edge(world.scenario, "intention:busy", "aggregate:busy", "rests_on")
+    talks = [await talk(world.scenario, f"aggregate:t{n}", await world.sent(
+        f"a{n}", minutes=30 - n)) for n in range(3)]
+    await world.resting_on(*talks)
+    body = await world.get(f"/v1/graph/threads?{urlencode({'unit': UNIT})}")
+    told = {item["anchor"]: item["picture"] for item in body["payload"]["items"]}
+    assert told["intention:busy"] is None
+    assert told[WALK] == pictures(await world.thread())[0]
+
+
+async def test_a_picture_that_cannot_be_looked_up_costs_a_list_no_words(
+    world: World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await world.resting_on(await world.sent("d0"))
+
+    async def broken(conn: Any, *_: Any) -> Any:
+        await conn.execute(sa.text("SELECT 1/0"))
+
+    monkeypatch.setattr(query_engine_member, "newest_media", broken)
+    body = await world.get(f"/v1/graph/threads?{urlencode({'unit': UNIT})}")
+    (item,) = body["payload"]["items"]
+    assert item["text"] and item["picture"] is None and body["payload"]["complete"] is False
+
+
+async def test_words_do_not_wait_for_a_slow_gallery(
+    world: World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(api, "DEFAULT_READ_TIMEOUT_SECONDS", 0.1)
+    await world.resting_on(await world.sent("d0", words="look at her"))
+    world.waits = 30
+    thread = await asyncio.wait_for(world.thread(), 20)
+    assert thread["payload"]["rests_on"][0]["text"] == "look at her"
+    assert thread["from"]["complete"] is False

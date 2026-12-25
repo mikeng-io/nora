@@ -27,6 +27,7 @@ from nora.memory.adapters.query_engine_holdings import (
     holding_lines,
     message_facts,
     message_media,
+    newest_media,
     note_ids,
     open_rows_range,
     window_rows,
@@ -452,15 +453,30 @@ class _MemberSession(SqlGraphRead):
         return GraphReadResult("ok", tuple((key, *fact) for key, fact in facts.items()))
 
     async def message_media(
-        self, native_ids: tuple[int, ...] = (), *, graph_ids: tuple[str, ...] = (),
+        self, native_ids: tuple[int, ...],
     ) -> GraphReadResult[MessageMedia]:
         """The pictures and films the messages of admitted rows carried, none admitted yet."""
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
         try:
             async with asyncio.timeout_at(self._deadline):
-                found = await message_media(
-                    self._conn, self._unit, native_ids, graph_ids=graph_ids)
+                found = await message_media(self._conn, self._unit, native_ids)
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        return GraphReadResult("ok", found)
+
+    async def newest_media(
+        self, graph_ids: tuple[str, ...], each: int,
+    ) -> GraphReadResult[tuple[str, int, MessageMedia]]:
+        """As the statement of that name, in a part of its own: where it fails or is slow, the
+        rest of the read goes on."""
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        now = asyncio.get_running_loop().time()
+        try:
+            async with asyncio.timeout_at(now + max(0.0, self._deadline - now) / 2), (
+                    self._conn.begin_nested()):
+                found = await newest_media(self._conn, self._unit, graph_ids, each)
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         return GraphReadResult("ok", found)
@@ -592,9 +608,14 @@ class SqlMemberRead:
         return await self._session.holding_messages(native_ids)
 
     async def message_media(
-        self, native_ids: tuple[int, ...] = (), *, graph_ids: tuple[str, ...] = (),
+        self, native_ids: tuple[int, ...],
     ) -> GraphReadResult[MessageMedia]:
-        return await self._session.message_media(native_ids, graph_ids=graph_ids)
+        return await self._session.message_media(native_ids)
+
+    async def newest_media(
+        self, graph_ids: tuple[str, ...], each: int,
+    ) -> GraphReadResult[tuple[str, int, MessageMedia]]:
+        return await self._session.newest_media(graph_ids, each)
 
     async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
         return await self._session.told_as(graph_ids)

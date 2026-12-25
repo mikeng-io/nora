@@ -331,8 +331,12 @@ class MemberGraphRead(Protocol):
     ) -> GraphReadResult[tuple[int, bool, bool, str | None]]: ...
 
     async def message_media(
-        self, native_ids: tuple[int, ...] = (), *, graph_ids: tuple[str, ...] = (),
+        self, native_ids: tuple[int, ...],
     ) -> GraphReadResult[MessageMedia]: ...
+
+    async def newest_media(
+        self, graph_ids: tuple[str, ...], each: int,
+    ) -> GraphReadResult[tuple[str, int, MessageMedia]]: ...
 
     async def told_as(
         self, graph_ids: tuple[str, ...],

@@ -52,7 +52,7 @@ from nora.memory.app.thread_evidence import (
     closers_of,
     evidence_of,
     form_of,
-    one_picture_each,
+    newest_pictures,
     shows,
 )
 from nora.memory.app.thread_shape import chains_of, linked, shape_of, with_matters
@@ -240,8 +240,8 @@ class ShownThread:
     #: Of what sort a situation is, as its writer said.
     sort: str | None = None
     parts: tuple[ShownPart, ...] = ()
-    #: In a list, the newest picture that came with what it rests on.
-    picture: SentThing | None = None
+    #: In a list, a few of the newest pictures that came with what it rests on.
+    pictures: tuple[SentThing, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -269,9 +269,9 @@ class _Draft:
     stoppable: bool
     stopped: bool = False
     complete: bool = True
-    #: The rows it rests on, and for a list one picture of what they came with.
+    #: The rows it rests on, and for a list the newest pictures they came with.
     cited: tuple[GraphRow, ...] = ()
-    picture: SentThing | None = None
+    pictures: tuple[SentThing, ...] = ()
 
     @property
     def saved_places(self) -> tuple[PlaceKey, ...]:
@@ -362,9 +362,9 @@ class ThreadReads:
             if after is not None:
                 drafts = [d for d in drafts if place(d).sort() > after]
             page = drafts[:limit]
-            one = await one_picture_each(read, {d.key.address: d.cited for d in page})
-            return ([replace(d, picture=one.get(d.key.address)) for d in page],
-                    len(drafts) > limit, walk.complete)
+            seen = await newest_pictures(read, {d.key.address: d.cited for d in page})
+            return ([replace(d, pictures=(seen or {}).get(d.key.address, ())) for d in page],
+                    len(drafts) > limit, walk.complete and seen is not None)
 
         async def _answer() -> Page[ShownThread]:
             (drafts, more, complete), page = await self._read(
@@ -523,7 +523,7 @@ class ThreadReads:
             since=since, until=until,
             whose="people" if anchor.kind == "claim" or held_event(anchor, Walk()) else "nora",
             sort=stated_sort((anchor.image or {}).get("sort")) if text else None,
-            picture=draft.picture,
+            pictures=draft.pictures,
             parts=tuple(self._part(row, draft.unit, people, row.graph_id in earlier)
                         for row in draft.parts),
         )

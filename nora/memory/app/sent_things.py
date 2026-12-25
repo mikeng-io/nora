@@ -66,25 +66,6 @@ async def sent_with(read: MemberGraphRead, rows: Iterable[GraphRow]) -> Sent:
     return sent
 
 
-async def one_picture(
-    read: MemberGraphRead, rows: Mapping[str, Iterable[GraphRow]],
-) -> dict[str, SentThing]:
-    """By each key the picture or film of the first of its `rows` that came with one; the rows
-    need no content."""
-    asked = {row.graph_id for said in rows.values() for row in said
-             if row.source in ("messages", "media_item")}
-    held = _settled(await read.message_media(graph_ids=tuple(sorted(asked)))) if asked else ()
-    pictures: dict[str, SentThing] = {}
-    for one in held:
-        if one.kind is None or one.kind in PICTURES:
-            thing = SentThing(one.kind or "image", None, one.handle, one.carrier)
-            for key in (one.graph_id, one.carrier):
-                pictures.setdefault(key, thing)
-    found = {key: next((pictures[row.graph_id] for row in said if row.graph_id in pictures), None)
-             for key, said in rows.items()}
-    return {key: thing for key, thing in found.items() if thing is not None}
-
-
 def _settled(found: GraphReadResult[T]) -> tuple[T, ...]:
     if found.status == "unavailable" and not found.rows_withheld:
         raise Unsettled

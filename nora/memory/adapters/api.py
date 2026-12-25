@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
@@ -99,8 +100,8 @@ class SentWith(BaseModel):
 Pictures = Mapping[tuple[str, str], SentPicture]
 
 
-def attached_picture(thing: SentThing | None, found: Pictures | None) -> AttachedPicture | None:
-    one = found.get((thing.carrier, thing.handle)) if thing is not None and found else None
+def attached_picture(thing: SentThing, found: Pictures | None) -> AttachedPicture | None:
+    one = found.get((thing.carrier, thing.handle)) if found else None
     if one is None:
         return None
     small = None if one.small is None else AttachedCopy(
@@ -124,7 +125,8 @@ async def with_pictures(
     if pictures is None or not asked:
         return read, {}
     try:
-        return read, await pictures(viewer, asked)
+        async with asyncio.timeout(DEFAULT_READ_TIMEOUT_SECONDS / 2):  # Words are not kept waiting.
+            return read, await pictures(viewer, asked)
     except Exception as exc:  # noqa: BLE001 — never log a viewer, a message or a handle
         log.warning("pictures of messages were not told: error=%s", type(exc).__name__)
         page = read.payload
