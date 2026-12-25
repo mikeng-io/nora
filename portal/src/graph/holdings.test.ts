@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
 import { group } from "../threads/group";
-import { breakOff, graphQuery, openingQuery, OUT, SLICES, WINDOW, type Held } from "./holdings";
+import { breakOff, graphQuery, openingQuery, OUT, PAGE, SLICES, SOON, WINDOW, type Held } from "./holdings";
 import { lineSize, markSize } from "./loom";
 import type { Graph, Knot } from "./model";
 import { hours, line, matter, memory, nora, NOW, row } from "./testing";
@@ -642,14 +642,15 @@ test("a row that is opened is read again at once, however short a while ago that
   expect(drawn(held.graph.get())).not.toEqual(was);
 });
 
-test("a year of a busy group is read a few small pages at a time, whichever unit they are of", async () => {
+test("a busy group is read a few pages at a time, whichever unit they are of: a small one of the newest days first, then large ones", async () => {
   nora.begin(Array.from({ length: 3_000 }, (_, i) => said(`said-${i}`, i / 40)));
   nora.units = Object.fromEntries(nora.rows.filter((_, i) => i % 3 === 0).map((r) => [r.id, "other"]));
   nora.takes = 10;
   const { page } = await look(memory("unit", "other"));
   await pass(2_000);
   expect(page.getCurrentResult().data!.graph.get().knots).toHaveLength(3_000);
-  expect([nora.most, Math.max(...nora.shapes.map((a) => a.limit))]).toEqual([OUT, 125]);
+  const pages = nora.shapes.filter((a) => "since" in a && a.limit > 1), newest = pages.filter((a) => "since" in a && !a.until && !a.cursor);
+  expect([nora.most, newest.length, newest.every((a) => a.limit === SOON), pages.filter((a) => !newest.includes(a)).every((a) => a.limit === PAGE)]).toEqual([OUT, 2, true, true]);
 });
 
 test("a row with more lines than one may have keeps those it had, and nothing else is taken to be missing", async () => {
