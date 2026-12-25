@@ -265,10 +265,13 @@ settings. It records and she acts:
   platform makes the code and sends it. A code asked for while she is away is sent
   if she is back while 30 seconds of the code's lifetime are left, or half of a
   lifetime shorter than a minute; after that the request lapses unsent.
-- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord"]` lets
-  people sign in with a Discord account Nora holds; it is empty by default, and both steps are
-  then unavailable. The deployment's Kratos needs [its part](ory.md#signing-in-with-discord)
-  first. The door gives Kratos the accounts itself, at its start and every minute.
+- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord", "telegram"]`
+  lets people sign in with a Discord or Telegram account Nora holds; it is empty by default, and
+  both steps are then unavailable. For Discord the deployment's Kratos needs
+  [its part](ory.md#signing-in-with-discord) first. The door gives Kratos the accounts itself, at
+  its start and every minute. For [Telegram](ory.md#signing-in-with-telegram) the door needs a client:
+  the credentials `AUTH_TELEGRAM_ID` and `AUTH_TELEGRAM_SECRET`, or those that
+  `telegram_client_id_env` and `telegram_client_secret_env` name. Without both it is not offered.
 - **Passkeys.** They are offered while the deployment's Kratos has them switched on for
   `portal_origin` ([settings](ory.md#kratos)). Nora has no switch of her own for them.
 - **Portal messages.** A message is recorded with the turn it is owed, and her work
@@ -427,6 +430,10 @@ name = "Example Game"
 url = "https://game.example/enter"
 redirect_url = "https://game.example/enter/back"
 stay_seconds = 43200
+
+[api.apps.example-game.discord]
+application_id = "100000000000000001"
+public_key = "64 hex digits"
 ```
 
 | key | meaning |
@@ -435,6 +442,7 @@ stay_seconds = 43200
 | `url` | where that leads, in a new tab: best the address at which the app begins its sign-in |
 | `redirect_url` | the one address people are sent back to |
 | `stay_seconds` | how long the app lets somebody stay, 300 to 86400; 3600 unless set. Its token lives as long, and [by it the app asks](ory.md#letting-an-app-know-who-somebody-is) whether they are still in |
+| `discord` | only where Discord shows the app as an Activity: that application's `application_id` and `public_key`, both public and both under General Information in Discord's developer portal. By the key Nora checks [who opened the app inside Discord](ory.md#an-app-inside-discord). Without it nobody comes in to the app that way, and no two apps may name one application |
 
 - It needs `[api.public] url`, and the issuer at `portal_origin` or on an `https` host of its own,
   neither the portal's nor that of `url` on another port. The pages that hand somebody on lead nowhere else.

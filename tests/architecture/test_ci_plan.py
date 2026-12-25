@@ -119,6 +119,8 @@ def test_workflow_join_and_trust_boundary():
     for key in ("github.workflow", "github.event_name", "github.sha"):
         assert key in ci["concurrency"]["group"]
     assert jobs["checks"]["if"] == "${{ always() && inputs.level != 'named' }}"
+    # `always()` outlives a cancel, so a replaced run would keep every job it had waiting.
+    assert all(jobs[name]["if"].startswith("${{ !cancelled() && ") for name in ci_plan.JOBS)
     assert set(jobs["checks"]["needs"]) == {
         "classify", *ci_plan.JOBS}
     assert jobs["checks"]["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify automatic"
@@ -673,7 +675,8 @@ def test_a_release_pull_request_plans_nothing_and_says_so(tmp_path, monkeypatch)
     (40, 1.0, 100.0, 1),
     (40, 100.0, 100.0, 12),
     (40, 99.0, 100.0, 12),
-    (40, 50.0, 100.0, 6),
+    (40, 25.0, 100.0, 6),
+    (40, 50.0, 100.0, 12),
     (3, 100.0, 100.0, 3),
     (40, None, None, 12),
     (5, 0.0, 0.0, 5),
@@ -717,7 +720,7 @@ def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch, s
      "tip", "executed success"),
     ("in_progress in_progress queued", "success", "tip", "undecided pending"),
     ("in_progress failure skipped", "success", "tip", "failure failure"),
-    ("in_progress cancelled skipped", "success", "tip", "failure failure"),
+    ("in_progress cancelled skipped", "success", "tip", "undecided pending"),
     ("cancelled queued cancelled", "success", "tip", "failure failure"),
     ("missing", "success", "tip", "undecided pending"),
     ("success success skipped", "failure", "parent", "executed failure"),
@@ -785,6 +788,6 @@ def test_release_verdict_follows_complete_push_evidence(
     line = output.out.splitlines()[-1]
     sha, ids = (parent, "11 Complete=12") if judged == "parent" else (tip, "21 Complete=")
     assert f"on {sha}: CI={ids}" in line and line.endswith(f"state={state} verdict={verdict}")
-    assert ("25-minute wait bound reached" in output.err) == (verdict == "pending")
+    assert ("26-minute wait bound reached" in output.err) == (verdict == "pending")
     if len(snapshots) == 2:
         assert ("executed" if judged == "tip" else "undecided") + " verdict=pending" in output.out

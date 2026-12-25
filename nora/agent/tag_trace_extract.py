@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from ..domain.models import TranscriptRow
+from ..domain.story_reads import without_story_content
 from ..domain.tag_trace import TagTrace
 from ..obs.metrics import Metrics
 from .tag_trace_sanitize import cap_messages, strip_synthetic_artifacts
@@ -33,8 +34,9 @@ def extract_tag_trace(
             "degrading to an empty trace", tag_id,
         )
         raw = []
-    sanitized = strip_synthetic_artifacts(raw)
-    capped, truncated = cap_messages(sanitized, max_chars=max_chars)
+    # A story lasts for its turn, and this record outlives it.
+    kept, _ = without_story_content(strip_synthetic_artifacts(raw))
+    capped, truncated = cap_messages([m for m in kept if m["content"]], max_chars=max_chars)
     if truncated:
         metrics.inc(
             "nora_tagtrace_truncations_total", value=truncated,

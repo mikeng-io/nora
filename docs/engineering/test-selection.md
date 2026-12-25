@@ -14,7 +14,7 @@ workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required
 |---|---|---|---|
 | **CI** automatic baseline | every PR and master push | on a PR, static checks and component jobs by changed path; on a master push, every job except `graph-reader-pins` and `codeql-python`; both with the fast backend baseline below | its component is not selected |
 | **Affected** | a non-draft PR, on open, push, reopen or ready | the tests the PR's diff affects, sharded; ALL when a dependency record the change needs is missing or selection fails | draft or release PR |
-| **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch on `master` only | every backend test, sharded; it publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only |
+| **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch on `master` only | every backend test, sharded; it publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only; a push that a newer one includes, while another full run is at work |
 | **CI** dispatch, `default` | manual, at any branch or ref | every backend test, plus browser and Ory journeys with longer timeouts | — |
 | **CI** dispatch, `named` | manual, with up to 50 failed test IDs | only the named failures, validated against hosted failures, optionally repeated | — |
 
@@ -56,8 +56,8 @@ the diff hits its paths. A path that nothing reaches runs nothing.
 | Changed path | Tests it reaches |
 |---|---|
 | a test file | itself, and the tests that import it |
-| `.py` under `nora/`, `evals/`, `scripts/` or `deploy/` | the tests that ran a changed block; when import-time code changed, also every test that ran the file, the tests that import it and the ones that ran a module importing it |
-| a test helper | the tests that import it or use its fixtures |
+| `.py` under `nora/`, `evals/`, `scripts/` or `deploy/` | the tests that ran a function whose body changed, or one that uses a name whose value changed; the tests that import that name; the tests with a fixture that ran such a function |
+| a test helper | the same, by the names the tests and fixtures use |
 | a migration | the tests that use the database, and the ones that list the migrations |
 | any other file | the tests that opened it, or that name it; a document named in a test does not reach the tests that borrow that test's helpers |
 | an added or deleted file | also the tests that listed its directory |
@@ -76,18 +76,25 @@ matches. A diff that changes no recorded Python then uses the last record made b
 change, because a package update does not change which files a test opens. Any other diff runs
 every test until Complete publishes a new record.
 
-Import-time code is everything a module does while it loads. A changed function counts
-as import-time code when its docstring changed, because a tool's docstring is prompt
-text, or when its module or a direct importer uses it while loading.
+`scripts/affected_names.py` compares the two versions of a file by name, not by line. A new
+function, constant or import changes nothing that was there, and neither does a function's place
+in the file. A new name selects only the tests that import its module whole, and a new method the
+tests that import its class, because such a test may list what is there. A changed constant, class or signature is followed through every function and
+constant that uses its name, in its own module and in the ones that import it. So is a function
+that code calls while a module loads, and one whose docstring changed, because a tool's docstring
+is prompt text. When top-level code that names nothing uses a changed name, or either version
+cannot be read, every test that ran the file or a module importing it counts.
 
 The record is from an earlier master run, so other changes have merged since. They
 are not in the diff and select nothing. A test newer than the record goes by its
 imports. A test that is red on master is not rerun for an unrelated change.
 
-A miss is possible: code reached two or more imports away through a changed constant
-is not followed. Complete runs every test after the merge and catches it. A red Complete run
-of a push reports each failed test as selected or `ESCAPED`: whether the merged change, with
-the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
+A miss is possible: a name built at run time is not followed, nor is a changed class handed to a
+test that names neither it nor a function that makes it. A method or property added to a class
+selects only the tests that import that class: one that forbids it on an object a store made is
+not selected. Complete runs every test after the merge and catches it. A red Complete run
+of a push reports each failed test as selected or `ESCAPED`: whether the change since the last
+push that had its own full run, with the records its base had, would have run it. It says `unavailable` when that is unknown. A test that was already failing, or that fails at
 random, can show as `ESCAPED`: check the runs before it counts against the selection.
 
 A component job runs on a pull request for its own folder and for what its build or tests read

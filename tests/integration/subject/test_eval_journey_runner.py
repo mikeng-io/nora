@@ -219,6 +219,8 @@ def _shows_handle(rows, graph_id):
 class _CognitionModel(GeneratedModel):
     """Return generated tool operations specifically for the stimulus the pass saw."""
 
+    due = _DUE
+
     def __init__(self, *, review_at=None, room=ROOM):
         super().__init__()
         self.original_claim = None
@@ -275,7 +277,7 @@ class _CognitionModel(GeneratedModel):
                 "owner": "nora", "owed_to": MILES.person_id,
                 "rooms": [room_handle(":".join(self.room))],
                 "condition": {"form": "act_event", "value": {"own_delivery": True}},
-                "trigger": {"kind": "time", "at": _DUE.isoformat(), "zone": "UTC"},
+                "trigger": {"kind": "time", "at": self.due.isoformat(), "zone": "UTC"},
                 "citations": [observations[_REMINDER]],
             }
             if self.review_at is not None:
@@ -584,6 +586,7 @@ async def test_composed_default_admission_keeps_database_wall_timestamps(
 ):
     _, case = _load(tmp_path, _reminder_case())
     model = _CognitionModel()
+    model.due = datetime.now(UTC) + timedelta(days=2)  # this subject reads the wall clock
     run = runner(clean_pg_url, pg_template, model, tmp_path, overrides={**_WAKES,
         "obs.metrics.port": 0,
     })

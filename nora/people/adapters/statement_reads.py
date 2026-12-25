@@ -150,6 +150,7 @@ class SqlStatementReads:
                 holder=ANYONE if row.holder is None else Identity(row.holder), name=row.name,
                 statement=_statement(
                     row.holder, row, ResourceAddress(ResourceKind(row.kind), row.key)),
-                given=row.given, at=row.at)
+                given=row.given, at=row.at, by=None if row.by is None else Identity(row.by),
+                by_name=row.by_name, operation_id=row.operation_id)
             for row in rows
         )

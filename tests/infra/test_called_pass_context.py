@@ -13,6 +13,7 @@ from nora.agent.prefill import engagement_floor
 from nora.agent.room import Room
 from nora.agent.whereis import circles_from_persons
 from nora.domain.framing import TAG_HEADER
+from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.models import Quote
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.graph_context import EngagementGraph
@@ -35,7 +36,15 @@ from nora.testing import FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.infra.test_pass_anchors import pointers, reader
 from tests.infra.test_pass_assembly import CountedRetrieval, _counted
-from tests.infra.test_retrieval_scope import DM, PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import (
+    DM,
+    OTHER,
+    OTHER_ROOM,
+    PERSON,
+    ROOM,
+    UNIT,
+    write_edge,
+)
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 from tests.infra.test_situation_staleness import intention
 from tests.infra.test_wake_gatherings import _taken_back_stay
@@ -343,3 +352,34 @@ async def test_a_belief_that_cites_a_taken_back_stay_does_not_cost_a_reply_its_m
         block = blocks.find(name)
         assert (block.get("status"), block.get("cause")) == ("partial", "aggregate_input_revoked")
     assert stay not in rendered
+
+
+@pytest.mark.parametrize(("source_people", "told"), [({PERSON, OTHER}, True), ({OTHER}, False)])
+async def test_a_profile_tells_what_another_room_of_everyone_here_said(
+    scenario, source_people, told,
+):
+    people = {ROOM: frozenset({PERSON}), OTHER_ROOM: frozenset(source_people)}
+    scenario.policy = Policy(tuple(
+        replace(room, persons=people.get(room.primary_id, room.persons))
+        for room in scenario.policy.rooms()))
+    access, ctx, row, now = await build_called_context(scenario)
+    # The members are listed already, as in every room whose people are named.
+    ctx = replace(ctx, room_members=await access.room_refs("signal", ROOM))
+    assert ctx.room_members
+    await scenario.claim("other-room-fact", exposure="external", lineage=Lineage.of(
+        {ROW: (message(f"signal:{OTHER_ROOM}"),)}).to_json(), origin_room=f"signal:{OTHER_ROOM}")
+    await write_edge(scenario, "other-room-fact", "person-here", "about")
+    assembler = wire.pass_assembler(
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        FakeQueryEmbedder(), None)
+    roster = FakeRosterSource(groups={ROOM: (frozenset({ctx.message.sender_id}),)})
+
+    _, rendered, _ = await _prompt(
+        EngagementGraph(access, message_graph_ids(scenario, access), assembler),
+        ctx, row, now, room=Room(
+            platform="signal", conversation_id=ROOM, roster_source=roster, access=access),
+    )
+
+    profiles = "".join(elements(rendered).find("profiles").itertext())
+    assert "Generated sender fact" in profiles
+    assert ("other-room-fact" in profiles) is told

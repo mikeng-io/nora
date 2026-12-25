@@ -630,7 +630,7 @@ def _tool_inputs(exporter: InMemorySpanExporter) -> tuple[tuple[str, str], ...]:
     return tuple(out)
 
 
-_LOCAL_CLOCK = re.compile(r"<clock>\s*(\d{4}-\d\d-\d\dT\d\d:\d\d[+-]\d\d:\d\d(?: \([^)]+\))?)")
+_LOCAL_CLOCK = re.compile(r"<clock>\s*((?:\w{3} )?\d{4}-\d\d-\d\dT[\d:+-]{11}(?: \([^)]+\))?)")
 _CLOCK_LINE = re.compile(
     r"Right now it is (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) "
     r"\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}[^\n]*?\.(?=\s|\\n|$)"
@@ -830,9 +830,9 @@ _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 
 def date_shown(clock_line: str) -> datetime | None:
     """The date a clock line states, or None if it states none."""
-    if re.match(r"\d{4}-\d\d-\d\dT", clock_line):
+    if stated := re.match(r"(?:\w{3} )?(\d{4}-\d\d-\d\d)T", clock_line):
         try:
-            return datetime.strptime(clock_line[:10], "%Y-%m-%d")
+            return datetime.strptime(stated[1], "%Y-%m-%d")
         except ValueError:
             return None
     found = re.search(r"(\d{1,2} [A-Z][a-z]+ \d{4})", clock_line)

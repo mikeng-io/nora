@@ -89,7 +89,8 @@ class PersonItem(BaseModel):
 
 class ChangeItem(BaseModel):
     """One statement given or taken back on `resource`, through one source: another
-    source may still hold it. `changed_by` is null where who did it is not recorded."""
+    source may still hold it. `changed_by` is null where who did it is not recorded. Changes of
+    one act have the same `act`; null where what took a statement back is not recorded."""
 
     kind: Literal["given", "taken_back"]
     resource: str
@@ -99,6 +100,7 @@ class ChangeItem(BaseModel):
     source: SourceItem
     changed_at: datetime
     changed_by: PersonRef | None
+    act: str | None
 
 
 class PeopleQuery(BaseModel):
@@ -191,6 +193,8 @@ def _project_change(item: ShownChange) -> ChangeItem:
         "source": {"kind": source.kind, "resource": source.resource},
         "changed_by": None if change.by is None else PersonRef(
             id=change.by.id, name=change.by_name or None),
+        # An operation's own id may name a member list or the hour it was read.
+        "act": None if change.operation_id is None else _digest(change.operation_id),
     })
 
 

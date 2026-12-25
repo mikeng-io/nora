@@ -41,7 +41,7 @@ def _check_statement(statement: Statement) -> bool:
 
 def _told(resource: ResourceAddress, actions: Iterable[Action]) -> Change:
     return management_notice(
-        "people", "statements", "subjects", resource=resource, actions=actions)
+        "changes", "people", "statements", "subjects", resource=resource, actions=actions)
 
 
 class FakeStatementRecord:
@@ -51,8 +51,9 @@ class FakeStatementRecord:
         self.statements: set[Statement] = set()
         self.blocks: dict[Subject, str] = {}
         self.down: bool = False
-        #: Each change with its own time, a second after the one before: the database's history.
-        self.log: list[tuple[datetime, frozenset[Statement], frozenset[Statement]]] = []
+        #: Each change with its operation and a time of its own, a second after the one before: the
+        #: database's history.
+        self.log: list[tuple[datetime, frozenset[Statement], frozenset[Statement], str]] = []
         #: Every notice sent, in order, as the change stream would hear it.
         self.told: list[Change] = []
 
@@ -79,7 +80,7 @@ class FakeStatementRecord:
                 return denied("invalid-statement")
         released, before = frozenset(release), set(self.statements)
         at = datetime(2026, 12, 1, 9, 0, tzinfo=UTC) + timedelta(seconds=len(self.log))
-        self.log.append((at, released, frozenset(to_add)))
+        self.log.append((at, released, frozenset(to_add), operation_id))
         self.statements.difference_update(released)
         self.statements.update(to_add)
         changed: dict[ResourceAddress, set[Action]] = {}

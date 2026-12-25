@@ -83,6 +83,9 @@ def test_recording_keeps_cached_dynamic_fixtures_and_finalization(tmp_path, work
         {path: file_hash(tmp_path / path)
          for path in ("conftest.py", "setup_work.py", "teardown_work.py")},
     )
+    assert usage.fixture_functions[_RESOURCE] == {
+        ("conftest.py", "resource"), ("setup_work.py", "work"), ("teardown_work.py", "work"),
+    }
     assert usage.tests.keys() == {
         "test_first.py", "test_second.py", "test_excluded.py", "test_skipped.py",
     }
@@ -98,6 +101,8 @@ def test_shards_reject_overlapping_files_and_union_fixture_execution(tmp_path):
     first, second = FixtureUsage(), FixtureUsage()
     first.tests = {"test_first.py": ("1" * 64, {_FIXTURE})}
     first.fixtures = {_FIXTURE: ("a" * 64, {"setup_work.py": "b" * 64})}
+    first.fixture_functions = {_FIXTURE: {("setup_work.py", "work")}}
+    second.fixture_functions = {_FIXTURE: {("teardown_work.py", "work")}}
     second.tests = {"test_second.py": ("2" * 64, {_FIXTURE})}
     second.fixtures = {_FIXTURE: ("a" * 64, {"teardown_work.py": "c" * 64})}
     first.write(phase_1, "key")
@@ -106,6 +111,9 @@ def test_shards_reject_overlapping_files_and_union_fixture_execution(tmp_path):
     merge_records((phase_1, phase_2), target, "key")
     result = FixtureUsage.read(target, "key")
     assert result.tests == first.tests | second.tests
+    assert result.fixture_functions == {
+        _FIXTURE: {("setup_work.py", "work"), ("teardown_work.py", "work")},
+    }
     assert result.fixtures == {
         _FIXTURE: ("a" * 64, {"setup_work.py": "b" * 64, "teardown_work.py": "c" * 64}),
     }

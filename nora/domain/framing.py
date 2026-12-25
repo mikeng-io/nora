@@ -313,7 +313,6 @@ class ClockLine:
 ABOUT_MISSING: Mapping[AboutMissing, str] = {
     "unread": "it could not be read just now",
     "not_shown": "it is gone or cannot be shown in this room",
-    "nothing_to_read": "a person or a place has no text of its own here",
 }
 
 

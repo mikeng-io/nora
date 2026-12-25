@@ -298,6 +298,10 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET"):
         if name not in old_nora["environment"]:
             assert new_nora["environment"].pop(name) == ""
+    # The position provider's login left Nora's process: only the collector signs in there.
+    for name in [n for n in old_nora["environment"] if n.startswith("LIFE360_")]:
+        if name not in new_nora["environment"]:
+            assert old_nora["environment"].pop(name) == ""
     if "NORA_PRESENCE_DIRECTORY_KEY" not in old_model["services"]["presence"]["environment"]:
         assert new_model["services"]["presence"]["environment"].pop(
             "NORA_PRESENCE_DIRECTORY_KEY") == ""

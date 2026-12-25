@@ -12,7 +12,7 @@ from tests.architecture.test_ci_plan import SUITE, _affected_plan, _planned
 from tests.test_affected_tests import UNIVERSAL_DOC_READER, _synthetic
 
 
-def test_a_document_named_in_a_test_does_not_reach_the_tests_that_borrow_its_helper(tmp_path):
+def test_a_document_named_in_a_test_or_helper_reaches_its_importers_without_a_record(tmp_path):
     repo = _synthetic(tmp_path, **{
         "__init__.py": "",
         "shared.py": "NOTES = 'docs/shared.md'\n",
@@ -20,7 +20,9 @@ def test_a_document_named_in_a_test_does_not_reach_the_tests_that_borrow_its_hel
         "test_borrows.py": "from tests.test_names import helper\ndef test_it(): ...\n",
         "test_shares.py": "from tests.shared import NOTES\ndef test_it(): ...\n",
     })
-    assert select(["docs/notes.md"], repo) == [UNIVERSAL_DOC_READER, "tests/test_names.py"]
+    # Nothing is recorded here, so the borrower may read the page too.
+    assert select(["docs/notes.md"], repo) == [
+        UNIVERSAL_DOC_READER, "tests/test_borrows.py", "tests/test_names.py"]
     # A helper module is no test of its own, so its importers still read what it names.
     assert select(["docs/shared.md"], repo) == [UNIVERSAL_DOC_READER, "tests/test_shares.py"]
 

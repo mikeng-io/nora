@@ -81,7 +81,8 @@ people's responses to her acts, never only her own earlier words.
   that origin and marked not to be shared regardless of its exposure. In its
   holder's own direct rooms, its [portal room](../identity/direct-messages.md#the-portal-room)
   included, its origin adds no mark, and its exposure still may; on the portal, a claim
-  from a direct room is shown only to that direct room's owner. Doctrine governs whether
+  from a direct room is shown only to that direct room's owner, and a claim resting on
+  presence only when the presence is that owner's alone. Doctrine governs whether
   anything drawn from it is said in another room; that rule is doctrine, not a
   code guarantee, because code bounds what the model is shown, never a
   paraphrase.
