@@ -95,7 +95,9 @@ async def test_cold_composition_preserves_features_and_closes_owned_resources(
         spec = replace(spec, overrides={**spec.overrides, "dreamer.dir": str(dreamer)})
     # The process is the production credential seam; no deployed credential is read.
     for name in credential_names(cfg.model_dump()):
-        monkeypatch.setenv(name, f"generated-preflight-{name}")
+        monkeypatch.setenv(name, "generated-preflight-credential")
+    for name, platform in cfg.platforms:  # one for each bridge, as Nora asks
+        monkeypatch.setenv(platform.credential_env, f"generated-preflight-{name}")
     monkeypatch.setenv(cfg.media.encryption_key_env,
                        base64.b64encode(bytes(range(32))).decode())
     received, payloads = [], []
