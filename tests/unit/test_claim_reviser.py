@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 from nora.app.claim_reviser import ClaimReviser
+from nora.app.plan_places import PlanPlaces
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.memory import ClaimToRevise, WakeGroup
@@ -117,6 +118,7 @@ async def test_the_reflection_loop_revises_only_while_no_pass_waits():
     await loop.drain()
     assert reviser.model.calls == 0
     short.poll.assert_called_once_with()  # what needs no model does not wait
+    assert not PlanPlaces.yields
     wakes.waiting = ()
     await loop.poll("u")
     await settle(5)
