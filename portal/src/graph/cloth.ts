@@ -9,6 +9,9 @@ const SHOWN: Record<Link["as"], number> = { cites: 0.38, draws_on: 0.26, rests_o
 const SURE = { low: 0.2, medium: 0.6, high: 1 } as const;
 const sureness = (k: Knot) => SURE[sureOf(k.row)];
 const open = (k: Knot) => k.row.state === "open";
+/** How much of a row, and of a line whose two ends step back, is left while something else is looked at. */
+const FAINT = 0.13, THIN = 0.12;
+const clear = (k: Knot) => (k.faint ? FAINT : 1);
 type People = Graph["people"];
 
 /** The colour of a row: people keep their own, Nora has hers, what she holds is indigo and what will happen is copper. */
@@ -24,7 +27,7 @@ export type Lit = { ends: [number, number, number, number]; led: number; strengt
 
 export function lineOf(people: People, { from, to, as }: Link, lit?: Lit): number[] {
   const over = as === "closed_by";
-  const wide = lit?.wide ?? WIDE[as], shown = lit?.strength ?? (as === "cites" && to.row.form === "count" ? 0.16 : SHOWN[as]);
+  const wide = lit?.wide ?? WIDE[as], shown = lit?.strength ?? (as === "cites" && to.row.form === "count" ? 0.16 : SHOWN[as]) * (from.faint && to.faint ? THIN : 1);
   return [
     from.t, from.y, from.z, over ? from.t : to.t, to.t, to.y, to.z, wide,
     inkOf(people, from), over ? INK.indigo : inkOf(people, to), over ? WAY.arch : WAY.rise, to.row.kind === "claim" ? 1 - sureness(to) : 0,
@@ -74,7 +77,7 @@ export function sewing(people: People, layer: number) {
     add(k: Knot) {
       k.before.forEach(line);
       for (const l of k.after) if (l.to.layer !== layer) line(l);
-      if (!open(k)) (high.put(reachOf(people, k)), marks.put(markOf(people, k)));
+      if (!open(k)) (high.put(reachOf(people, k, 0.5 * clear(k))), marks.put(markOf(people, k, 1, [0, 0, 0, clear(k)])));
     },
     done(): Cloth {
       const lines = new Float32Array(high.size + low.size);
@@ -89,9 +92,9 @@ export function airOf(people: People, going: Knot[]): Cloth {
   const lines = sheet(), marks = sheet();
   for (const k of going) {
     if (!open(k)) continue;
-    lines.put(reachOf(people, k, undefined, 2.3));
-    marks.put(markOf(people, k));
-    if (k.end !== null) marks.put([k.end, 0.03, k.z, k.t, SHAPE.bead, INK.copper, 2.6, 1, -1e6, 0, 0, 0, 1]);
+    lines.put(reachOf(people, k, 0.5 * clear(k), 2.3));
+    marks.put(markOf(people, k, 1, [0, 0, 0, clear(k)]));
+    if (k.end !== null) marks.put([k.end, 0.03, k.z, k.t, SHAPE.bead, INK.copper, 2.6, 1, -1e6, 0, 0, 0, clear(k)]);
   }
   return { lines: lines.all().slice(), high: lines.size / lineSize, marks: marks.all().slice() };
 }

@@ -167,6 +167,14 @@ async def test_a_send_in_doubt_is_never_repeated(ending):
     assert _made(metrics, "in_doubt") == 1 and metrics.get("nora_recovered_replies_total") == 0
 
 
+async def test_a_model_that_repeats_a_send_that_raised_is_not_heard_twice():
+    """The tool used to say that nobody saw it and that she may try once more."""
+    room, _, _, _ = await _turn(
+        ScriptedModel([{"text": ANSWER}], [{"text": ANSWER}], "done"),
+        Room(RuntimeError("lost"), SendResult(ok=True)))
+    assert len(room.texts) == 1
+
+
 async def test_her_own_send_in_doubt_is_not_repeated_by_code():
     room, metrics, _, _ = await _turn(
         ScriptedModel([{"text": ANSWER, "more": True}], ANSWER),

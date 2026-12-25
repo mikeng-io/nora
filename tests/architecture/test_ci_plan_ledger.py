@@ -761,3 +761,16 @@ def test_complete_verdict_stays_green_when_file_durations_are_unavailable(
 
     assert ci_plan.main() == 0
     assert "### Costliest test files\nUnavailable:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("event", "read"), [("push", False), ("schedule", True)])
+def test_only_a_run_that_no_release_waits_for_reads_the_history_of_flaky_tests(
+    tmp_path, monkeypatch, event, read,
+):
+    stage_complete_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    asked = []
+    monkeypatch.setattr(ci_plan, "_candidate_lines", lambda *_: asked.append(event) or [])
+
+    assert ci_plan.main() == 0
+    assert bool(asked) is read

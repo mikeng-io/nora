@@ -171,8 +171,9 @@ the one before it:
   back on the belief.
 - **It belongs to the claim**: under its scope and lineage, withheld wherever its belief is, hidden when
   it is forgotten. A read of a past moment uses no part that was given later.
-- **It is in the language the operator set for the unit**, with its script, and else in the one most of
-  the unit's messages are in. Names stay as they are written.
+- **It is in the language most of what people write in the unit is in**, with its script, and in a
+  direct room in that room's own. The operator's setting answers only while too little is written.
+  Names stay as they are written.
 - **The attributes are one vocabulary, held in one place**, with words that suit a person, a group, a
   project, a course and a thing alike. A word it lacks is kept as the writer said it. What connects two subjects is an edge's to say and never an attribute.
 - **What kind a value is of is read from the value**: words, a day, a measure, a link, another entity.

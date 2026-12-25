@@ -51,7 +51,8 @@ export function hand(el: HTMLElement, scene: Scene, over: (k: Knot | null, aroun
       else if (e.timeStamp - at < 90) scene.glide(p.x, speed);
     },
     pointercancel(e) { fingers.delete(e.pointerId); },
-    pointerleave() { if (!fingers.size) over(null); },
+    // Whoever goes on to a matter's name has it lit before this is heard.
+    pointerleave(e) { if (!fingers.size && !(e.relatedTarget as Element | null)?.closest?.(".ggoing button")) over(null); },
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();

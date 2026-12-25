@@ -14,7 +14,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import aiohttp
 
-from nora.domain.actions import ActionOwner
+from nora.domain.actions import ActionOwner, NeverSentError
 from nora.domain.identity import PlatformIdentity
 from nora.domain.latch import DegradeLatch
 from nora.domain.media import MediaBytes
@@ -90,7 +90,7 @@ async def _once_there(ask: Callable[[], Awaitable[_Answer]]) -> _Answer:
         try:
             return await ask()
         except Exception as exc:
-            if isinstance(exc, BridgeUnavailableError) and not exc.never_sent:
+            if isinstance(exc, BridgeUnavailableError) and not isinstance(exc, NeverSentError):
                 raise
             if asyncio.get_running_loop().time() + _ASK_AGAIN_SECONDS >= until:
                 raise
@@ -188,7 +188,7 @@ class BridgeAdapter(DegradeLatch):
         try:
             outcome, item = await _once_there(lambda: self._calls.submit(operation))
         except BridgeUnavailableError as exc:
-            if exc.never_sent or exc.status in _TURNED_AWAY:
+            if isinstance(exc, NeverSentError) or exc.status in _TURNED_AWAY:
                 return {"outcome": "rejected"}
             return await self._reconcile(operation["id"])
         if outcome == "complete" or outcome in _REFUSED:
@@ -227,7 +227,7 @@ class BridgeAdapter(DegradeLatch):
         try:
             accounts = await self._calls.own_accounts()
         except BridgeUnavailableError as exc:
-            if exc.never_sent and root._known is not None:
+            if isinstance(exc, NeverSentError) and root._known is not None:
                 return root._known  # away, as at every release: the act itself waits for it
             if exc.status == 503 and await self._refused_there():
                 # A setting to be put right: no waiting cures it.

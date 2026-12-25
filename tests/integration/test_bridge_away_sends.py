@@ -14,6 +14,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 
+from nora.domain.actions import NeverSentError
 from nora.domain.models import ConversationTarget, DeliveryStatus
 from nora.domain.ports import OutboundAttachment
 from nora.domain.turn_deadline import turn_deadline
@@ -189,9 +190,8 @@ async def test_without_a_connection_nothing_was_sent(
 ) -> None:
     fault(monkeypatch)
     async with calls.BridgeCalls(BridgeEndpoint(f"http://{host}:{_Away().port}", "x")) as bridge:
-        with pytest.raises(BridgeUnavailableError) as told:
+        with pytest.raises(NeverSentError):
             await bridge.submit({"id": "a", "kind": "send"})
-    assert told.value.never_sent
 
 
 async def test_who_she_is_there_stays_known_while_the_bridge_is_away() -> None:

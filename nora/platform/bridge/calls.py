@@ -17,6 +17,7 @@ from opentelemetry.trace.propagation.tracecontext import (
     TraceContextTextMapPropagator,
 )
 
+from nora.domain.actions import NeverSentError
 from nora.platform.bridge.contract import MAX_MEMBERS_PAGE, milliseconds
 
 _SUBMIT_SECONDS, _READ_SECONDS, _FILE_SECONDS = 30, 10, 60
@@ -30,15 +31,15 @@ class BridgeUnavailableError(RuntimeError):
     """Transport failure reaching the bridge — distinct from a platform
     rejection, and never reinterpreted as a delivered or refused send."""
 
-    def __init__(
-        self, message: str, *, status: int | None = None, never_sent: bool = False,
-    ) -> None:
+    def __init__(self, message: str, *, status: int | None = None) -> None:
         super().__init__(message)
-        #: No connection was had, so nothing of the request went out and it can be asked again.
-        self.never_sent = never_sent
         #: The HTTP status the bridge answered, when it answered at all: a 503 to who she is, before
         #: the login, is what `bridge_not_ready` reads.
         self.status = status
+
+
+class BridgeAwayError(BridgeUnavailableError, NeverSentError):
+    """No connection was had, so nothing of the request went out and it can be asked again."""
 
 
 @dataclass(frozen=True)
@@ -136,10 +137,10 @@ class BridgeCalls:
                     with contextlib.suppress(ValueError):
                         told = await answer.json()
                 return answer.status, told if isinstance(told, dict) else {}, raw
+        except (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError) as exc:
+            raise BridgeAwayError(f"{method}: {type(exc).__name__}") from exc
         except (TimeoutError, aiohttp.ClientError) as exc:
-            raise BridgeUnavailableError(
-                f"{method}: {type(exc).__name__}", never_sent=isinstance(
-                    exc, aiohttp.ClientConnectorError | aiohttp.ConnectionTimeoutError)) from exc
+            raise BridgeUnavailableError(f"{method}: {type(exc).__name__}") from exc
 
     async def _collection(
         self, method: str, path: str, **sent: Any,

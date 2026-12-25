@@ -92,7 +92,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 219
+   "Deliverer.deliver": 218
   }
  },
  "nora/agent/registry.py": {
@@ -291,7 +291,7 @@
   "comment_blocks": 1
  },
  "scripts/ci_plan.py": {
-  "file_lines": 803,
+  "file_lines": 808,
   "internal_docstrings": 2
  },
  "scripts/engineering_dispatch.py": {

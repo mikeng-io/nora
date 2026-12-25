@@ -380,8 +380,12 @@ func sendReaction(
 		for _, r := range resp.Message.Reactions {
 			seen = append(seen, r.SenderFBID)
 		}
+		asked := "add"
+		if remove {
+			asked = "remove"
+		}
 		slog.WarnContext(ctx, "reaction post-state did not confirm",
-			"remove", remove, "own_fbid", ownFBID, "seen", seen)
+			"asked", asked, "own_fbid", ownFBID, "seen", seen)
 		return errReactionUnconfirmed
 	}
 	return nil

@@ -19,6 +19,8 @@ export type Knot = {
   before: Link[]; after: Link[];
   /** The address of its thread, once it was read alone, and the matter it is as Threads lists it: that names it before its own words are read. */
   thread?: string | null; matter?: ThreadItem;
+  /** Whether it steps back because only what is about somebody, or was said in one room, is looked at. */
+  faint?: boolean;
   /** The layer it is drawn in: the first is made again whenever anything changes. None while it is only read and not in the picture. */
   layer?: number;
 };

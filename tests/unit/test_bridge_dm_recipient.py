@@ -52,7 +52,7 @@ async def test_a_direct_chat_act_leaves_only_for_an_allowed_recipient(op, policy
     assert wire.left == ([op] if leaves else [])
 
 
-@pytest.mark.parametrize("op", ["poll", "vote"])
+@pytest.mark.parametrize("op", ACTS)
 async def test_a_failed_recipient_lookup_is_a_failed_act_and_not_an_uncertain_one(op, monkeypatch):
     async def down(address: str) -> bool:
         raise RuntimeError("identity lookup is down")

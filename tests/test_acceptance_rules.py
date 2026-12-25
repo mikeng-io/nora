@@ -97,7 +97,7 @@ RULE_TESTS = {
     "R-203": "test_a_room_opened_later_tells_no_name_in_any_read",
     "R-204": "test_a_picture_names_nobody_where_a_stranger_hears_it_or_nobody_knows_who_does",
     "R-205": "test_signing_in_again_in_one_browser_ends_the_session_it_held",
-    "R-206": "test_a_claim_in_another_language_is_stored_and_asked_for_once_in_the_set_one",
+    "R-206": "test_a_pass_notes_in_the_language_its_group_writes_whatever_the_operator_set",
     "R-207": "test_before_a_first_management_action_what_is_not_theirs_is_named_and_goes",
     "R-208": "test_a_code_is_refused_for_somebody_else_too_late_after_a_newer_one_and_after_tries",
     "R-209": "test_a_fact_keeps_its_value_aloud_and_never_an_old_name",

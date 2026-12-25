@@ -54,6 +54,7 @@ from nora.infra.sql.schema import (
     MESSAGES,
 )
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.infra.sql.written_language import SqlWrittenLanguage
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import WakeClaim, WakeClosed, wire
 from nora.memory.app.act_scope import pass_shown
@@ -137,8 +138,8 @@ def runner(
         PresenceReader(policy=scenario.policy, adapters=adapters or {},
                        rosters={"signal": roster}), None,
         lambda text: "fixture-secret" if "fixture-secret" in text else None,
-        display_name="Nora", language="yue-Hant-HK", record_chars=4000,
-        prompt_window=prompt_window, media_join=media_join,
+        display_name="Nora", language=SqlWrittenLanguage(scenario.engine, "yue-Hant-HK"),
+        record_chars=4000, prompt_window=prompt_window, media_join=media_join,
         positions=positions,
     )
     instructions = DreamerInstructions(Path("nora/prompts/reflection"), metrics=metrics)
@@ -146,7 +147,7 @@ def runner(
         admission or service(scenario, slots(scenario)),
         wire.graph_read_tools(scenario.engine, access, lineage, None, None),
         room_for, metrics, content_checks=False, offered=offered,
-        allowed_operations=wire.WAKE_OPERATIONS, language="",
+        allowed_operations=wire.WAKE_OPERATIONS,
     )
     runtime = dreamer_runtime_for(
         models=model, metrics=metrics,

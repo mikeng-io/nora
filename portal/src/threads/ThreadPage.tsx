@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, ChevronLeft, Film, MapPin, MessageCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { askable } from "../api/messages";
 import type { Schemas, ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/client";
 import { submit } from "../api/submit";
 import { CityPicture } from "../circle/CityPicture";
-import { dated, useWeek } from "../circle/data";
+import { dated, notOver, useWeek } from "../circle/data";
 import { EventPeople, eventTime, useAskedBy, where } from "../circle/Events";
 import { OfferChips, optionName, useOffer, type Offer } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
@@ -18,13 +18,16 @@ import { Avatars, useNames } from "../shell/people";
 import { useRoomName } from "../shell/rooms";
 import { age, clock } from "../time";
 import { beyond, called, threadName } from "./called";
-import { inTime, listedThread, stepsOf, threadQuery, titleName, useAsks } from "./data";
+import { allThreads, inTime, listedThread, stepsOf, threadQuery, titleName, useAsks } from "./data";
+import { Course } from "./Course";
 import { eventOf, type Event } from "./event";
 import { Evidence, type Seen } from "./Evidence";
+import { aged, Lit, useFewNames, Where } from "./Facts";
 import { Note } from "./Note";
 import { useOnMap, useThreadPlaces } from "./places";
 import { NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "./ReadNotice";
+import { ThreadLinks } from "./ThreadLinks";
 import { spanTime } from "./when";
 
 const step = { "--k": "14px" } as CSSProperties;
@@ -39,12 +42,15 @@ const ended = (how: string) => (OUTCOME[how] ? t(OUTCOME[how]) : how);
 export function ThreadPage({ id }: { id: string }) {
   const client = useQueryClient();
   const thread = useQuery(threadQuery(id));
-  const names = useNames(), roomName = useRoomName();
+  const names = useNames(), fewNames = useFewNames();
+  const [lit, light] = useState<string | null>(null), pointing = useMemo(() => ({ id: lit, light }), [lit]);
   const detail = thread.data?.payload ?? undefined;
   const head = detail ?? listedThread(client, id);
   const missing = thread.data?.outcome === "nothing_found";
   const title = head ? threadName(head) : t("threads.untitled");
-  const { places, toCome } = useThreadPlaces(head), onMap = useOnMap(id, places), event = head ? eventOf(head) : null;
+  const { places, toCome } = useThreadPlaces(head), onMap = useOnMap(id, places), told = head ? eventOf(head) : null;
+  // A day that is over is no plan any more. Beside a thread that goes on it would stand alone and say nothing.
+  const day = dated(told), event = told && ((day && notOver(day)) || !day || told.places.length || told.invitation || head?.state === "settled") ? told : null;
   /** Nora said that it is stopped, so that stands even before the thread is read again. */
   const [stopped, setStopped] = useState(false);
   const end = useRef<HTMLSpanElement>(null);
@@ -58,7 +64,7 @@ export function ThreadPage({ id }: { id: string }) {
   const asks = useAsks()({ unit: head?.unit }) && !!head && askable.thread(head) && !over, stops = !!detail?.stoppable && !over;
 
   return (
-    <div className="in wide">
+    <Lit value={pointing}><div className="in wide">
       <Link to="/" className="back" viewTransition>
         <ChevronLeft className="i" aria-hidden="true" />
         {t("threads.title")}
@@ -74,13 +80,14 @@ export function ThreadPage({ id }: { id: string }) {
       ) : (
         <>
           <h1 style={{ viewTransitionName: titleName(id) }}>{title}</h1>
-          <div className="meta" style={{ margin: "12px 0 28px" }}>
+          <div className="meta thread-top">
             <Avatars people={head.people} />
-            <span>{names(head.people)}</span>
-            {head.room && <span className="tag">{roomName(head.room)}</span>}
+            <span title={names(head.people)}>{fewNames(head.people)}</span>
+            {head.room && <Link className="tag" to="/rooms/$id" params={{ id: head.room.id }} viewTransition><Where room={head.room} /></Link>}
             {span && <span>{span}</span>}
             {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             {head.kind === "situation" && !over && <span>{aged(head)}</span>}
+            {head.changed_by && !over && <span>{t("thread.changedBy", { name: names([head.changed_by], true) })}</span>}
             <span ref={end} role="status" tabIndex={-1}>
               {head.ending ? parts([ended(head.ending), head.ended_at && clock(head.ended_at)]) : stopped ? t("outcome.dropped") : over && t("tag.settled")}
             </span>
@@ -88,22 +95,18 @@ export function ThreadPage({ id }: { id: string }) {
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
           {/* What holds now, which a list only names, and her whole note behind it. */}
           <Note note={head} name={title} />
+          {detail && (asks || anchor || stops) && <div className="acts">
+            {anchor && <Link className="b" to="/graph" search={{ tell: anchor }} viewTransition><Film className="i" aria-hidden="true" />{t("graph.how")}</Link>}
+            {anchor && <Link className="b" to="/graph" search={{ row: anchor }} viewTransition><Arches />{t("thread.inGraph")}</Link>}
+            {asks && <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}><MessageCircle className="i" aria-hidden="true" />{t("circle.askThis")}</button>}
+            <Stop thread={detail} can={stops} done={() => setStopped(true)} />
+          </div>}
+          {detail && <Course thread={detail} />}
           <div className={event ? (asking && asking.kind !== "invitation" ? "cols" : "cols first") : "cols one"}>
             {detail && (
               <div className="matter">
                 <Sections thread={detail} offer={offer?.kind === "invitation" && event ? null : offer} />
                 {thread.data?.from.complete === false && <p className="small soft">{t("read.partly")}</p>}
-                <div className="acts">
-                  {asks && <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
-                    <MessageCircle className="i" aria-hidden="true" />
-                    {t("circle.askThis")}
-                  </button>}
-                  {anchor && <Link className="b" to="/graph" search={{ tell: anchor }} viewTransition>
-                    <Arches />
-                    {t("graph.how")}
-                  </Link>}
-                  <Stop thread={detail} can={stops} done={() => setStopped(true)} />
-                </div>
               </div>
             )}
             {thread.isPending && <Waiting what={t("read.thread")} />}
@@ -119,14 +122,20 @@ export function ThreadPage({ id }: { id: string }) {
               </div>
             )}
           </div>
+          {detail && <Beside thread={detail} />}
         </>
       )}
-    </div>
+    </div></Lit>
   );
 }
 
-/** How old what Nora believes is, and how much was said since. */
-const aged = ({ asserted_at, items_since }: Pick<ThreadDetail, "asserted_at" | "items_since">) => parts([asserted_at && age(asserted_at), !!items_since && tn("thread.newSince", items_since)]);
+/** What else goes on in the same room, the newest first: the next thing one would look for. */
+function Beside({ thread }: { thread: ThreadDetail }) {
+  const { unit, room, id, parts: under } = thread, roomName = useRoomName();
+  const all = useQuery({ ...allThreads(unit), enabled: !!room }).data?.payload?.items ?? [];
+  const others = room ? all.filter((th) => th.room?.id === room.id && th.id !== id && !under.some((p) => p.thread === th.id)).sort((a, b) => Date.parse(b.changed_at) - Date.parse(a.changed_at)).slice(0, 4) : [];
+  return others.length > 0 && <section className="blk beside"><h2>{t("thread.alsoIn", { room: roomName(room!) })}</h2><ThreadLinks threads={others} /></section>;
+}
 
 /** When and where it takes place, who asked for it and who comes. `pictured`: the place stands above it on the map, by its name. */
 function TakesPlace({ event, asked, pictured }: { event: Event; asked: Offer | null; pictured: boolean }) {
@@ -190,7 +199,7 @@ function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null
         </section>
       )}
       {offer && <OfferBlock key={offer.id} given={offer} />}
-      {(steps.length > 0 || thread.state === "open") && <section className="blk comes">
+      {(steps.length > 0 || (thread.state === "open" && thread.whose === "nora")) && <section className="blk comes">
         <h2>{t("thread.next")}</h2>
         <ol className="line">
           {steps.length === 0 && (
@@ -222,7 +231,7 @@ function Sections({ thread, offer }: { thread: ThreadDetail; offer: Offer | null
       {before.length > 0 && (
         <details className="blk earlier-parts">
           <summary>{tn("thread.earlier", before.length)}</summary>
-          <ul>{before.map((p) => <li key={p.id}><PartLink part={p} />{p.at && <span className="small soft">{clock(p.at)}</span>}</li>)}</ul>
+          <ul>{before.map((p) => <li key={p.id}><PartLink part={p} />{p.at && <span className="small soft">{clock(p.at)}</span>}<PartNote part={p} /></li>)}</ul>
         </details>
       )}
     </>

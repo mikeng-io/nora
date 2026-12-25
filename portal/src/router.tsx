@@ -80,15 +80,17 @@ const frame = createRoute({
 
 /** Which of their groups a page shows. */
 const ofUnit = texts("unit");
+/** `?who` leaves only one person's threads. */
+const ofThreads = texts("unit", "who");
 const threads = createRoute({
   getParentRoute: () => frame,
   path: "/",
   staticData: { called: "nav.threads" },
-  validateSearch: ofUnit,
+  validateSearch: ofThreads,
   loaderDeps: ({ search: { unit } }) => ({ unit }),
   loader: ({ deps }) => toThreads(deps.unit),
   component: function Threads() {
-    return <ThreadsPage unit={threads.useSearch().unit} />;
+    return <ThreadsPage {...threads.useSearch()} />;
   },
 });
 const thread = createRoute({
@@ -118,7 +120,7 @@ const graph = createRoute({
   path: "/graph",
   staticData: { called: "nav.graph" },
   loader: () => GraphPage.preload?.(),
-  validateSearch: texts("row", "tell"),
+  validateSearch: texts("row", "tell", "who", "room"),
   component: function Graph() {
     return <GraphPage search={graph.useSearch()} came={before} />;
   },
