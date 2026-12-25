@@ -231,7 +231,7 @@ class TestABridgesAnswerCarriesItsDate:
         """An answer without a date stays undated, never dated by its arrival."""
         services, _ = _graph()
 
-        async def query(_collection, **_asked):
+        async def all_of(_collection, **_asked):
             return Listed(({"id": "10001", "accounts": ["10001"], "bot": False},),
                           observed_ms=stamp)
 
@@ -247,7 +247,7 @@ class TestABridgesAnswerCarriesItsDate:
             platforms=platforms)
         wiring = build(
             cfg, managed_services=services,
-            discord_control=SimpleNamespace(calls=SimpleNamespace(query=query)),
+            discord_control=SimpleNamespace(calls=SimpleNamespace(all_of=all_of)),
             discord_token="")
         rule = next(iter(wiring.onboarding._rules.values()))
         snapshot = await rule.discovery.members(collection=GUILD)

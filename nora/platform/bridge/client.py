@@ -394,8 +394,8 @@ class BridgeRoster:
     async def roster(self, *, conversation_id: str) -> Roster:
         async with BridgeCalls(self._endpoint) as calls:
             members, rooms = await asyncio.gather(
-                calls.query("members", room=conversation_id),
-                calls.query("rooms", room=conversation_id))
+                calls.all_of("members", room=conversation_id),
+                calls.all_of("rooms", room=conversation_id))
         room = rooms.items[0] if rooms is not None and rooms.items else {}
         server = room.get("server") or {}
         unread = Roster(available=False, room_name=str(room.get("name") or ""),

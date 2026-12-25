@@ -202,7 +202,7 @@ async def test_a_server_whose_read_hangs_holds_up_no_other_and_is_unavailable():
     """Each server's listing is as old as its own read, counted from before it."""
     clock, answered, hung = FakeClock(), asyncio.Event(), "100000000000000009"
 
-    async def query(_collection, *, within):
+    async def all_of(_collection, *, within):
         if within == hung:
             await asyncio.Event().wait()
         clock.advance(4)
@@ -210,7 +210,7 @@ async def test_a_server_whose_read_hangs_holds_up_no_other_and_is_unavailable():
         return Listed(({"id": f"{GUILD}/{CHANNEL}", "name": "general"},))
 
     directory = BridgeChannelDirectory(
-        control=SimpleNamespace(calls=SimpleNamespace(query=query)), guild_ids=[GUILD, hung],
+        control=SimpleNamespace(calls=SimpleNamespace(all_of=all_of)), guild_ids=[GUILD, hung],
         read_seconds=0.05, clock=clock)
     refreshing = asyncio.ensure_future(directory.refresh())
     await answered.wait()

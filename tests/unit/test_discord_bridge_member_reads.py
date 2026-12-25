@@ -71,7 +71,7 @@ async def world(aiohttp_server):
 
 async def test_a_loaded_guild_answers_its_members_with_no_rest_read(world):
     roster = await BridgeRoster("discord", world["endpoint"]).roster(conversation_id=CONV)
-    rows = await world["calls"].query("members", within=GUILD)
+    rows = await world["calls"].all_of("members", within=GUILD)
 
     assert roster.available is True
     assert roster.members == (frozenset({MEMBER}),)
@@ -102,8 +102,8 @@ async def test_a_mention_resolves_from_the_held_members(world):
 async def test_a_held_list_that_may_be_wrong_is_unavailable(world, break_it):
     await break_it(world)
 
-    assert await world["calls"].query("members", within=GUILD) is None
-    assert await world["calls"].query("members", room=CONV) is None
+    assert await world["calls"].all_of("members", within=GUILD) is None
+    assert await world["calls"].all_of("members", room=CONV) is None
     roster = await BridgeRoster("discord", world["endpoint"]).roster(conversation_id=CONV)
     assert roster.available is False
     assert world["rest"]["member_reads"] == []

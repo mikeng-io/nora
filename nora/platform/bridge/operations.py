@@ -122,11 +122,11 @@ def _reply(ended: Ended) -> ActionReply:
         platform_ms=None if sent_at is None else milliseconds(datetime.fromisoformat(sent_at)))
 
 
-def platform_effect(execute: Execute) -> Effect:
+def platform_effect(act: Execute) -> Effect:
     """What a platform's executor does, as the effect of an operation."""
     async def _do(request: OperationRequest) -> Ended:
         op = request.payload
-        return _ended(await execute(action_of(op, _action_id(request.caller, op.id))))
+        return _ended(await act(action_of(op, _action_id(request.caller, op.id))))
     return _do
 
 

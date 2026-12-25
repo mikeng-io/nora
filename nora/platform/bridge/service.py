@@ -358,9 +358,9 @@ class DurableActionService:
     async def _invoke_action(
         self, action: Mapping[str, Any], execute: _Executor | None = None,
     ) -> ActionReply:
-        execute = execute or self._execute
+        do = execute or self._execute
         if self._effects is None:
-            return await execute(action)
+            return await do(action)
         room = str((action["request"].get("target") or {}).get("id") or "")
         try:
             unit = self._room_unit(room) if self._room_unit is not None else None
@@ -369,7 +369,7 @@ class DurableActionService:
         executor = "bridge.typing" if action["op"] == "typing" else "bridge.delivery"
         return await self._effects.invoke(
             executor, f"{self._platform}:{room}", str(action["action_id"]),
-            ActAuthority(unit, room=room_ref(self._platform, room)), lambda: execute(action),
+            ActAuthority(unit, room=room_ref(self._platform, room)), lambda: do(action),
             judge=lambda result: Outcome(
                 "done" if result.state == "confirmed"
                 else "failed" if result.state == "rejected" else "uncertain"

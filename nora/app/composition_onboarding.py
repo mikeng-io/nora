@@ -90,7 +90,7 @@ def _discovery_for(
             async def bridge_fetch(
                 guild_id: str
             ) -> ObservedRows | None:
-                told = await discord_control.calls.query("members", within=guild_id)
+                told = await discord_control.calls.all_of("members", within=guild_id)
                 return _rows(told, lambda member: {"user": {
                     "id": member.get("id"), "bot": member.get("bot")}})
 
@@ -165,6 +165,6 @@ def _signal_bridge_fetch(
     """The Signal bridge's members of a group and when it read them."""
     async def fetch(collection: str) -> ObservedRows | None:
         async with BridgeCalls(endpoint) as calls:
-            return _rows(await calls.query("members", room=collection), _signal_row)
+            return _rows(await calls.all_of("members", room=collection), _signal_row)
 
     return fetch

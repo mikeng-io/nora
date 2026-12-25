@@ -215,8 +215,7 @@ class TestTransitionIdentity:
         bridge = DiscordBridge(
             services=Services(), voice_token="", account_key=ACCT, client=client,
             correlation_key=b"\x22" * 32, key_version=1,
-            projection=lambda: PROJ,
-            capture=sink, publisher=publisher, journal=journal)
+            projection=lambda: PROJ, capture=sink, publisher=publisher, journal=journal)
 
         async def start_without_network(received):
             assert received == "t"

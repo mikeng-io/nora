@@ -418,10 +418,9 @@ class _Examination:
             self._address.rstrip("/") + re.sub(r"\{[^}]+\}", key, path), data=content, headers={
                 "Authorization": f"Bearer {credential}", "Content-Digest": f"sha-256=:{said}:",
                 "Content-Type": "application/octet-stream"}) as answer:
-            try:
+            with contextlib.suppress(ValueError):
                 return answer.status, json.loads(await answer.read())
-            except ValueError:
-                return answer.status, None
+            return answer.status, None
 
     async def _upload(self, where: str, path: str, entry: Entry, credential: str) -> None:
         """A file is taken in once under its sender's key, and only as the bytes it promised."""
@@ -434,14 +433,12 @@ class _Examination:
             return
         again = await self._put(path, credential, key, content)
         other = await self._put(path, credential, key, b"other bytes")
-        broken = await self._put(path, credential, str(uuid4()), content,
-                                 hashlib.sha256(b"something else").digest())
+        broken = await self._put(path, credential, str(uuid4()), content, bytes(32))
         if (again[0], (again[1] or {}).get("payload")) != (200, first[1]["payload"]) or (
                 first[1]["payload"]["hash"] != hashlib.sha256(content).hexdigest()):
-            self._fault("upload", where, "the same bytes under a key again are the same file")
-        if other[0] != 409 or broken[0] != 400:
-            self._fault("upload", where, "other bytes under a key are refused with 409, and bytes "
-                                         "that are not the promised ones with 400")
+            self._fault("upload", where, "the same bytes under a key are the same file")
+        if (other[0], broken[0]) != (409, 400):
+            self._fault("upload", where, "409 to other bytes under a key, 400 to unpromised ones")
 
     async def _pages(
         self, where: str, most: int, ask: Callable[[Json], Awaitable[tuple[int, Any]]],

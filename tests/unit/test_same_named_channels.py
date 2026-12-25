@@ -250,11 +250,11 @@ async def test_the_bridge_tells_which_category_a_room_channel_stands_in(tmp_path
 
 @pytest.mark.parametrize(("category", "known"), [("Games", {A: "Games"}), (None, {})])
 async def test_a_category_is_known_once_the_bridge_was_read(category, known):
-    async def query(_collection, **_asked):
+    async def all_of(_collection, **_asked):
         return Listed(({"id": f"{GUILD}/{A}", "name": "nora", "category": category},))
 
     directory = BridgeChannelDirectory(
-        control=SimpleNamespace(calls=SimpleNamespace(query=query)), guild_ids=[GUILD])
+        control=SimpleNamespace(calls=SimpleNamespace(all_of=all_of)), guild_ids=[GUILD])
     assert directory.guild_categories(guild_id=GUILD) is None
     await directory.refresh()
 

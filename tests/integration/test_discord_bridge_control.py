@@ -405,18 +405,18 @@ async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):
     # --- shared reads, from the bridge, over the live cache --------------
     calls = BridgeCalls(world["endpoint"])
     before = int(time.time() * 1000)
-    told = await calls.query("activity", kind="in_voice", people=[MEMBER])
+    told = await calls.all_of("activity", kind="in_voice", people=[MEMBER])
     assert [(item["id"], item["room"]) for item in told.items] == [
         (MEMBER, {"id": f"{GUILD}/{VOICE_CHANNEL}", "name": "voice"})]
     assert told.observed_ms >= before
-    told = await calls.query("activity", kind="online", people=[MEMBER])
+    told = await calls.all_of("activity", kind="online", people=[MEMBER])
     assert [(item["id"], item["state"]) for item in told.items] == [(MEMBER, "online")]
-    told = await calls.query("rooms", within=GUILD)
+    told = await calls.all_of("rooms", within=GUILD)
     assert {item["id"]: (item["name"], item["threads"], item["category"])
             for item in told.items} == {
         CONV: ("general", [], None), f"{GUILD}/{ANNOUNCE}": ("announce", [], None),
         f"{GUILD}/{ANNOUNCE_2}": ("announce-2", [], None)}
-    told = await calls.query("members", room=CONV)
+    told = await calls.all_of("members", room=CONV)
     assert [MEMBER] in [item["accounts"] for item in told.items]
     assert world["rest_state"]["member_reads"] == []
 
@@ -503,8 +503,8 @@ async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):
 
     # --- fail-closed controls: a dead client is UNAVAILABLE, never empty --
     await client.close()  # the gateway dropped; the cache is unreadable
-    assert await calls.query("activity", kind="in_voice", people=[MEMBER]) is None
-    assert await calls.query("rooms", within=GUILD) is None
+    assert await calls.all_of("activity", kind="in_voice", people=[MEMBER]) is None
+    assert await calls.all_of("rooms", within=GUILD) is None
     await calls.close()
     resp = await http.post("/v1/music/play", json={
         "conversation_id": CONV, "sender_ids": [MEMBER],

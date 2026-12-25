@@ -20,13 +20,9 @@ from aiohttp import web
 
 from nora import config
 from nora.persons import load_persons
+from nora.platform.bridge import contract
 from nora.platform.bridge.calls import Listed
-from nora.platform.bridge.contract import (
-    OwnAccountItem,
-    PlatformRoomItem,
-    PlatformRoomsQuery,
-    PlatformServer,
-)
+from nora.platform.bridge.contract import OwnAccountItem, PlatformRoomItem, PlatformServer
 from nora.platform.bridge.projection import (
     BridgeChannelDirectory,
     ProjectionPublisher,
@@ -872,12 +868,11 @@ async def test_directory_threads_and_ttl_expiry():
     thread = "700000000000000201"
     said = SaidByPlatform(rooms_there=[PlatformRoomItem(
         id=f"{GUILD_ID}/{GUILD_CHAN_A}", name="general",
-        server=PlatformServer(id=GUILD_ID, name=None),
-        threads=[thread])])
+        server=PlatformServer(id=GUILD_ID, name=None), threads=[thread])])
 
     class _Calls:
-        async def query(self, _collection, *, within):
-            told = await said.rooms(PlatformRoomsQuery(within=within))
+        async def all_of(self, _collection, *, within):
+            told = await said.rooms(contract.PlatformRoomsQuery(within=within))
             return Listed(tuple(room.model_dump() for room in told))
 
     directory = BridgeChannelDirectory(

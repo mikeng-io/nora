@@ -102,7 +102,7 @@ class BridgeControlClient:
         told: list[dict[str, Any]] = []
         asked = sorted(people)
         for at in range(0, len(asked), MAX_ASKED_ACCOUNTS):
-            some = await self.calls.query(
+            some = await self.calls.all_of(
                 "activity", kind=kind, people=asked[at:at + MAX_ASKED_ACCOUNTS])
             if some is None or not some.found:
                 return None
@@ -283,7 +283,7 @@ class BridgeChannelDirectory:
         asked = self._clock()
         try:
             async with asyncio.timeout(self._read_seconds):
-                told = await self._control.calls.query("rooms", within=guild_id)
+                told = await self._control.calls.all_of("rooms", within=guild_id)
         except TimeoutError:
             told = None
         if told is None or not told.found:

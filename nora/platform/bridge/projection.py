@@ -336,7 +336,7 @@ class BridgeChannelDirectory:
         for guild_id in self._needed:
             try:
                 async with asyncio.timeout(_BRIDGE_FETCH_TIMEOUT):
-                    told = await self.calls.query("rooms", within=guild_id)
+                    told = await self.calls.all_of("rooms", within=guild_id)
             except TimeoutError:
                 told = None
             if told is None or not told.found:

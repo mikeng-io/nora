@@ -153,7 +153,7 @@ class BridgeCalls:
         listed, _next = await self._collection("GET", "/v1/system/health")
         return {str(part.get("id")): part for part in listed.items}
 
-    async def query(self, collection: str, **asked: Any) -> Listed | None:
+    async def all_of(self, collection: str, **asked: Any) -> Listed | None:
         """The whole answer to one question, None when any of it cannot be had."""
         paged = {"limit": MAX_MEMBERS_PAGE} if collection == "members" else {}
         items: list[dict[str, Any]] = []
