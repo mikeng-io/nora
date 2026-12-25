@@ -48,7 +48,7 @@ class _Pieces:
         """Close it unless work is under way; its pool entry opens a new one when next used."""
         # Heard at the pool's reset: a close cancelled here still gives the place back. At its
         # checkin the place was lost.
-        if state.terminate_only:  # detached or collected: the pool drops it, and has no entry
+        if state.terminate_only:  # detached or collected: the pool ends it by itself
             return
         if self.running:
             self.idle.add(entry)

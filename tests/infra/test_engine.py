@@ -285,7 +285,7 @@ async def test_a_return_cancelled_while_it_closes_gives_its_place_back(clean_pg_
         conn = await engine.connect()
         await conn.execute(sa.text("SELECT 1"))
         returning = asyncio.create_task(conn.close())
-        await closing.wait()
+        await asyncio.wait_for(closing.wait(), 5)
         returning.cancel()
         with pytest.raises(asyncio.CancelledError):
             await returning
