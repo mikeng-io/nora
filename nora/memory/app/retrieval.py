@@ -278,10 +278,11 @@ async def _load_claims(
     try:
         evidence = await graph.load(keys, frozenset()) if keys else ()
     except RetrievalUnavailableError as exc:
-        return RetrievalResult("partial", bounds, rows, cause=str(exc), new_count=len(rows))
+        return RetrievalResult("partial", bounds, rows, cause=str(exc), new_count=len(rows),
+                               cut=claims.cut)
     cause = cause or edge_cause(rows) or edge_cause(evidence)
     return RetrievalResult(
         "partial" if cause else "ok" if rows else "nothing_found",
         bounds, (*rows, *(row for row in evidence if row.kind == "item")),
-        cause=cause, new_count=len(rows),
+        cause=cause, new_count=len(rows), cut=claims.cut,
     )

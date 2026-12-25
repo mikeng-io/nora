@@ -190,3 +190,6 @@ the read partial.
   so an entity with no claims has an empty, complete profile. Reading an
   entity's neighbourhood, such as the exchanges and play sessions about a
   game, walks its `about` edges under the read's bounds.
+- **Profiles, situations and lessons each have places of their own**, so many
+  situations never push out what lasts. Within one kind the subjects take turns, and
+  only the block whose claims did not all fit reports itself partial.

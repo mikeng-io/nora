@@ -614,3 +614,35 @@ async def test_profile_uses_incoming_about_edges_to_probe_claims(scenario):
         sa.event.remove(engine, "before_cursor_execute", capture)
     assert "claim:profile-about" in str(profiles[key].block())
     assert any("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql for sql in statements)
+
+
+async def test_situations_take_no_place_from_a_profile_or_the_lessons(scenario):
+    data = await _called(scenario)
+    for index in range(60):
+        await scenario.claim(f"situation-{index}", part="situation", exposure="external")
+        await write_edge(scenario, f"situation-{index}", "person-here", "about")
+        await write_edge(scenario, f"situation-{index}", "room-here", "about")
+    for claim, part, subject in (("lasting-fact", "fact", "person-here"),
+                                 ("own-lesson", "lesson", "nora-pointer")):
+        await scenario.claim(claim, part=part, exposure="external", asserted_at=AT)
+        await write_edge(scenario, claim, subject, "about")
+    blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
+    assert "lasting-fact" in "".join(blocks.find("profiles").itertext())
+    assert "own-lesson" in blocks.find("lessons").text
+    # Only the block whose claims were cut says so.
+    assert blocks.find("profiles").get("cause") is None
+    assert blocks.find("lessons").get("cause") is None
+    assert blocks.find("intentions_and_situations").get("cause") == "claims_rows"
+
+
+async def test_one_persons_many_facts_leave_places_for_another(scenario):
+    data = await _called(scenario)
+    for index in range(60):
+        await scenario.claim(f"many-{index}", exposure="external",
+                             asserted_at=AT + timedelta(seconds=index + 1))
+        await write_edge(scenario, f"many-{index}", "person-here", "about")
+    await scenario.claim("others-only-fact", exposure="external", asserted_at=AT)
+    await write_edge(scenario, "others-only-fact", "person-other", "about")
+    blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
+    assert "others-only-fact" in "".join(blocks.find("profiles").itertext())
+    assert blocks.find("profiles").get("cause") == "claims_rows"
