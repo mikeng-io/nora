@@ -627,6 +627,23 @@ async def test_changes_say_what_was_given_and_taken_back_newest_first(
     assert walked == items
 
 
+async def test_what_one_operation_took_back_reads_as_one_act_and_the_next_as_another(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _world(tmp_path)
+    three = [_allow(who, Action.VIEW, HALL) for who in ("alice", "carol", "erin")]
+    await world.add(*three)
+    await world.statements.change(release=three[:2], operation_id="op-two")
+    await world.statements.change(release=three[2:], operation_id="op-one")
+    client = await aiohttp_client(world.door())
+    get = _getter(client)
+    items = (await get(_changes((await ids_of(get))[HALL]), "spaceadmin"))["payload"]["items"]
+    acts = [item["act"] for item in items[:6]]
+    assert [item["kind"] for item in items[:6]] == ["taken_back"] * 3 + ["given"] * 3
+    assert None not in acts and len(set(acts)) == 3
+    assert acts == [acts[0], *[acts[1]] * 2, *[acts[3]] * 3]
+
+
 async def test_changes_within_a_place_are_those_of_each_place_in_it_and_of_one_person(
     aiohttp_client: Any, tmp_path: Any,
 ) -> None:

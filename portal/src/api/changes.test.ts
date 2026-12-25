@@ -152,6 +152,10 @@ test("when what is given to somebody changes, what the one who looks after it re
   for (const key of all) client.setQueryData(key, "held");
   for (const collection of ["changes", "people", "statements", "subjects"]) Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "management", collection, kind: "content_changed" }) });
   expect(all.map(stale)).toEqual([true, true, true, true, false]);
+  // They name people, so a new name is read there as well.
+  for (const key of all) client.setQueryData(key, "held");
+  Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"content_changed"}' });
+  expect(all.map(stale)).toEqual([true, true, true, true, false]);
 });
 
 test("the days of the map go with whatever less may be seen, and no other notice has one that is over read again", () => {

@@ -20,7 +20,7 @@ export const READS: Record<string, string[][]> = {
   "management/accounts": [["accounts"]],
   "management/links": [["links"]],
   "management/proofs": [["proofs"]],
-  "management/identities": [["people"], ["recognition"], ["choices"], ["rooms"], ["room-people"], ["room-threads"]],
+  "management/identities": [["people"], ["recognition"], ["choices"], ["rooms"], ["room-people"], ["room-threads"], ["managed", "standing"], ["managed", "holders"], ["managed", "keepers"], ["managed", "changes"]],
   "management/rooms": [["rooms"], ["room-people"], ["room-threads"]],
   "management/notified-devices": [["notified-devices"]],
   "management/statements": [["managed", "standing"]],
