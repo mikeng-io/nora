@@ -133,7 +133,7 @@ class WakeService:
         # What was counted, for /metrics; the gates come and go under it.
         self._counts: Counter[str] = Counter()
         self._told: Counter[str] = Counter()
-        self._clients = 0
+        self._seam: set[asyncio.Task] = set()  # one for each connection it serves
         self._closing = False
         # The utterance tasks this service has started and not yet finished,
         # keyed by speaker. Kept so shutdown can cancel and await them,
@@ -257,13 +257,13 @@ class WakeService:
                       exc_info=task.exception())
 
     async def close(self) -> None:
-        """Cancel the utterances in flight and wait for them to unwind."""
+        """End the seam connections and the utterances in flight, and wait for both."""
         self._closing = True
         for state in self._users.values():
             if state.inactivity is not None:
                 state.inactivity.cancel()
                 state.inactivity = None
-        tasks = list(self._inflight.values())
+        tasks = [*self._seam, *self._inflight.values()]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -324,12 +324,12 @@ class WakeService:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         peer = writer.get_extra_info("peername")
-        if self._clients >= self._cfg.max_seam_clients:
+        if len(self._seam) >= self._cfg.max_seam_clients:
             log.warning("seam client %s refused: %d seam connections already open",
-                        peer, self._clients)
+                        peer, len(self._seam))
             writer.close()
             return
-        self._clients += 1
+        self._seam.add(serving := asyncio.current_task())
         log.info("seam client connected: %s", peer)
         # One parser per connection, which keeps its guild and channel for its lifetime:
         # the sidecar opens one for each join.
@@ -365,7 +365,7 @@ class WakeService:
         except Exception:
             log.exception("seam client %s failed", peer)
         finally:
-            self._clients -= 1
+            self._seam.discard(serving)
             writer.close()
             log.info("seam client disconnected: %s", peer)
 
@@ -406,7 +406,7 @@ class WakeService:
         tested = "none" if self._selftest is None else self._selftest.status
         lines: list[str] = []
         for name, kind, value in (
-            ("nora_wake_seam_connections", "gauge", self._clients),
+            ("nora_wake_seam_connections", "gauge", len(self._seam)),
             ("nora_wake_gates", "gauge", len(self._users)),
             ("nora_wake_frames_total", "counter", self._counts["frames"]),
             ("nora_wake_wakes_total", "counter", self._counts["wakes"]),
@@ -484,7 +484,7 @@ class WakeService:
         log.info(
             "wake summary: gates=%d clients=%d frames=%d chunks=%d wakes=%d "
             "utterances=%d selftest=%s uptime_s=%d",
-            arms, self._clients,
+            arms, len(self._seam),
             sum(s.frames for s in self._users.values()),
             sum(s.chunks for s in self._users.values()),
             sum(s.wakes for s in self._users.values()),
@@ -536,8 +536,8 @@ class WakeService:
             await stop.wait()  # the container's SIGTERM ends us
         finally:
             self._server.close()
+            await self.close()  # before the wait, which lasts as long as a connection does
             await self._server.wait_closed()
-            await self.close()
             for task in background:
                 task.cancel()
             await asyncio.gather(*background, return_exceptions=True)

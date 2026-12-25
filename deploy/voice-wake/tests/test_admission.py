@@ -10,6 +10,9 @@ holds its connection forever.
 # ruff: noqa: S101, S105 - synthetic protocol tests use assertions and a fake bearer.
 
 import asyncio
+import os
+import signal
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -158,7 +161,7 @@ async def test_a_hello_with_the_wrong_token_closes_the_seam_before_any_frame_is_
 
     assert frame_scored == []
     assert writer.closed is True
-    assert svc._clients == 0
+    assert svc._seam == set()
 
 
 async def test_an_authenticated_hello_then_frames_reach_the_frame_path_under_the_guild_and_channel():
@@ -190,7 +193,7 @@ async def test_the_seam_refuses_connections_beyond_its_cap():
     assert reader._chunks == [encode_hello(GUILD, ROOM, TOKEN)], "refused before any read"
 
     assert writer.closed is True
-    assert svc._clients == 0
+    assert svc._seam == set()
 
 
 async def test_a_frame_stalled_mid_way_is_cut_by_the_read_deadline():
@@ -203,7 +206,7 @@ async def test_a_frame_stalled_mid_way_is_cut_by_the_read_deadline():
     await asyncio.wait_for(svc._on_client(reader, writer), timeout=2)
 
     assert writer.closed is True
-    assert svc._clients == 0
+    assert svc._seam == set()
 
 
 async def test_an_idle_seam_is_not_cut_by_the_read_deadline():
@@ -284,7 +287,7 @@ async def test_empty_frames_cannot_extend_hello_deadline_or_hold_all_eight_slots
             sockets.append((reader, writer))
             tasks.append(asyncio.create_task(drip(writer)))
         await asyncio.wait_for(all_connected.wait(), 1)
-        assert svc._clients == 8
+        assert len(svc._seam) == 8
         # Traffic continues beyond the absolute HELLO deadline. Each socket
         # must close while the peer is still sending, not when the peer leaves.
         closed = await asyncio.wait_for(
@@ -292,13 +295,13 @@ async def test_empty_frames_cannot_extend_hello_deadline_or_hold_all_eight_slots
             svc._cfg.frame_read_timeout_s + 1,
         )
         assert closed == [b""] * 8
-        assert svc._clients == 0
+        assert svc._seam == set()
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
         sockets.append((reader, writer))
         writer.write(encode_hello(GUILD, ROOM, TOKEN) + encode_frame("u1", FRAME))
         await writer.drain()
         await asyncio.wait_for(seen.wait(), 0.5)
-        assert svc._clients == 1
+        assert len(svc._seam) == 1
     finally:
         for task in tasks:
             task.cancel()
@@ -309,3 +312,22 @@ async def test_empty_frames_cannot_extend_hello_deadline_or_hold_all_eight_slots
         server.close()
         await server.wait_closed()
         await svc.close()
+
+
+async def test_a_stop_request_ends_the_gate_while_a_sidecar_stays_connected():
+    svc = _service(listen_host="127.0.0.1", listen_port=0, health_host="127.0.0.1", health_port=0)
+    running = asyncio.create_task(svc.run())
+    while svc._server is None:
+        await asyncio.sleep(0.01)
+    reader, writer = await asyncio.open_connection(*svc._server.sockets[0].getsockname())
+    writer.write(encode_hello(GUILD, ROOM, TOKEN))
+    while not svc._seam:
+        await asyncio.sleep(0.01)
+
+    asked = time.monotonic()
+    os.kill(os.getpid(), signal.SIGTERM)
+    await asyncio.wait_for(running, timeout=3)
+
+    assert time.monotonic() - asked < 1
+    assert await reader.read() == b""
+    writer.close()
