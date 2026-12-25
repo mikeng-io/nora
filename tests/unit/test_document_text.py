@@ -49,23 +49,26 @@ def test_prose_takes_marks_first_and_then_reads_references(written: str, shown: 
     "b[lu](https://example.org)e", "b[lu](https://example.org/a_(b)_c)e",
     "b[lu](<https://example.org/a b>)e", "b[lu](https://example.org 'a (b) c')e",
     "b[lu][1]e\n\n[1]: https://example.org", "b[lu][]e\n\n[LU]: https://example.org",
-    "b[lu]e\n\n[lu]: <https://example.org> (a title)", "b![lu](https://example.org/a.png)e",
-    "b[![lu](https://example.org/a.png)](https://example.org)e",
+    "b[lu]e\n\n[lu]: <https://example.org> (a title)",
+    "b[lu](https://example.org/a\u3000b)e", "b[lu](<https://example.org/a\\>b>)e",
 ])
 def test_a_link_leaves_only_its_words_however_its_address_is_written(written: str) -> None:
     assert _text({"type": "Markdown", "props": {"text": written}}) == "T\nblue"
 
 
-@pytest.mark.parametrize("said", [
-    "see [1] and [this][2]", "[a](two words) after", "[note]: more than one word",
+@pytest.mark.parametrize("written, shown", [
+    ("see [1] and [this][2]", "see [1] and [this][2]"),
+    ("[Source: [BBC](https://example.org)]", "[Source: BBC]"),
+    ("[1][the report](https://example.org)", "[1]the report"),
+    ("[this] and [1]\n\n[1]: https://example.org", "[this] and 1"),
 ])
-def test_brackets_that_are_no_link_stay_as_they_are(said: str) -> None:
-    assert _text({"type": "Markdown", "props": {"text": said}}) == f"T\n{said}"
+def test_brackets_that_are_no_link_stay_and_hide_none(written: str, shown: str) -> None:
+    assert _text({"type": "Markdown", "props": {"text": written}}) == f"T\n{shown}"
 
 
-def test_a_line_break_in_a_diagram_parts_two_words() -> None:
-    source = 'flowchart LR\n  A["cabinet<br/>key<BR>ring"]'
-    assert "cabinet key ring" in _text(
+def test_a_line_break_in_a_diagram_parts_two_words_but_no_chinese_sentence() -> None:
+    source = 'flowchart LR\n  A["cabinet<br/>key<BR>ring 藍色<br/>鎖匙"]'
+    assert "cabinet key ring 藍色鎖匙" in _text(
         {"type": "Mermaid", "props": {"caption": "c", "source": source}})
 
 

@@ -760,15 +760,16 @@ def _seconds(function: Any, text: str) -> float:
     "\\", "\n[a]: b (", "\n[a]: ", "\n[a]: b\n[a]",
 ])
 def test_no_extraction_pattern_is_slower_than_linear(unit: str) -> None:
+    # `unit` repeats, or one opening is followed by a long run of spaces.
     # A doubling test: a pattern that rescans from every start costs about 16x when
     # the input grows 4x. The first `_LINK` and then `_AUTOLINK` both did.
     from nora.documents.check import _diagram, _markdown
 
     for function, drawn in product((_markdown, _diagram), (True, False)):
         read = partial(function, drawn=drawn)
-        small = _seconds(read, unit * (4000 // len(unit)))
-        large = _seconds(read, unit * (16000 // len(unit)))
-        assert large < max(small * 9, 0.05), (function.__name__, drawn, unit, small, large)
+        for text in (lambda size: unit * (size // len(unit)), lambda size: unit + " " * size):
+            small, large = _seconds(read, text(4000)), _seconds(read, text(16000))
+            assert large < max(small * 9, 0.05), (function.__name__, drawn, unit, small, large)
 
 
 def test_the_isolation_contract_names_every_package_beside_documents() -> None:
