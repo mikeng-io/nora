@@ -1,19 +1,7 @@
-"""One suite, both implementations of `SandboxRuntime`.
-
-"The real implementation" is `ComputerdRuntime` talking to the REAL computerd
-(`deploy/computer/computerd.py`), loaded from its file and served in-process on a tmp
-workspace. So this suite exercises the actual protocol both halves speak, not a double of
-one of them. The other is `FakeSandboxRuntime`.
-
-What both must hold: a scope is a hex key; a path outside the workspace is `denied`; a
-missing file is `nothing_found`, never an empty `ok`; an edit changes exactly one match or
-refuses; caps are `denied`; a write reads back byte for byte, with the sha256 of what was
-written. The observed-state read (`state`) lists the newest files newest first and hides
-what no one would name; tmux sessions are per room, a job reads as running and a shell at
-its prompt does not.
-
-The tmux half needs a real `tmux` for the computerd side and is SKIPPED where there is
-none; the image installs it (`deploy/computer/Dockerfile`).
+"""One suite, every implementation of `SandboxRuntime`: the fake, `ComputerdRuntime` against the
+real computerd served in-process, and `CodeInterpreterRuntime` against a stand-in below AWS's own
+library that answers as AWS documents. With `NORA_TEST_CODE_INTERPRETER` set to an interpreter's
+ARN the same tests also run on that one, for a few cents, as whoever is signed in to AWS.
 """
 
 from __future__ import annotations
@@ -22,6 +10,7 @@ import asyncio
 import glob
 import hashlib
 import importlib.util
+import os
 import shutil
 import sys
 import tempfile
@@ -35,7 +24,10 @@ from aiohttp.test_utils import TestServer
 from nora.domain.computer import SandboxStatus, computer_scope
 from nora.domain.ports import SandboxRuntime
 from nora.infra.computer.client import ComputerdRuntime
+from nora.infra.computer.code_interpreter import CodeInterpreterRuntime, interpreter_client
 from nora.testing import FakeSandboxRuntime
+from tests.unit.bedrock_wire import made_up_sign_in
+from tests.unit.code_interpreter_wire import CodeInterpreterWire, MemoryHolds
 
 TOKEN = "contract-computerd-token"  # noqa: S105
 SCOPE = computer_scope("signal", "room-a")
@@ -60,10 +52,31 @@ def short_tmux_root() -> Path:
     return Path(tempfile.mkdtemp(prefix="ct", dir="/tmp"))
 
 
-@pytest.fixture(params=["fake", "computerd"])
-async def runtime(request, tmp_path: Path) -> AsyncIterator[SandboxRuntime]:
+#: A real interpreter's ARN, for whoever may spend on it.
+ON_AWS = os.environ.get("NORA_TEST_CODE_INTERPRETER", "")
+
+
+def _on_aws() -> CodeInterpreterRuntime:
+    *_, region, _account, name = ON_AWS.split(":")
+    return CodeInterpreterRuntime(
+        interpreter=name.rpartition("/")[2], client=interpreter_client(region, seconds=120),
+        holds=MemoryHolds(), session_seconds=300)
+
+
+@pytest.fixture(params=["fake", "computerd", "code-interpreter", pytest.param(
+    "on-aws", marks=pytest.mark.skipif(not ON_AWS, reason="NORA_TEST_CODE_INTERPRETER is unset"))])
+async def runtime(request, tmp_path: Path, monkeypatch) -> AsyncIterator[SandboxRuntime]:
     if request.param == "fake":
         yield FakeSandboxRuntime()
+        return
+    if request.param in ("code-interpreter", "on-aws"):
+        if request.param == "on-aws":
+            rented = _on_aws()
+        else:
+            made_up_sign_in(monkeypatch, tmp_path)
+            rented = CodeInterpreterWire(tmp_path).runtime()
+        async with rented.one_piece_of_work():
+            yield rented
         return
     tmux_root = short_tmux_root()
     app = load_computerd().create_app(root=tmp_path, token=TOKEN, tmux_root=tmux_root)
@@ -103,11 +116,14 @@ async def start_job(runtime: SandboxRuntime, scope: str, name: str, *, running: 
 
 
 def needs_tmux(runtime: SandboxRuntime) -> None:
+    if isinstance(runtime, CodeInterpreterRuntime):
+        pytest.skip("it has no terminal that lasts, and says so in a test of its own")
     if not isinstance(runtime, FakeSandboxRuntime) and shutil.which("tmux") is None:
         pytest.skip("no tmux on this machine; the computer image installs it")
 
 
-def test_both_satisfy_the_port():
+def test_each_satisfies_the_port():
+    assert issubclass(CodeInterpreterRuntime, SandboxRuntime)
     assert isinstance(FakeSandboxRuntime(), SandboxRuntime)
     assert isinstance(ComputerdRuntime(base_url="http://x", token=TOKEN), SandboxRuntime)
 
@@ -136,6 +152,28 @@ async def test_a_write_and_an_edit_report_what_the_file_held_before(runtime):
     assert edited.status is SandboxStatus.OK
     assert edited.previous_sha256 == hashlib.sha256(b"two\n").hexdigest()
     assert edited.sha256 == hashlib.sha256(b"three\n").hexdigest()
+
+
+async def test_an_empty_file_is_kept_and_handed_over(runtime):
+    assert (await runtime.write_text(scope=SCOPE, path="empty.txt", content="")).size == 0
+    got = await runtime.fetch(scope=SCOPE, path="empty.txt", max_bytes=10)
+    assert (got.status, got.data) == (SandboxStatus.OK, b"")
+
+
+async def test_a_command_prints_ends_with_its_code_and_is_stopped_at_its_time(runtime):
+    if isinstance(runtime, FakeSandboxRuntime):
+        pytest.skip("the fake runs nothing")
+    await runtime.write_text(scope=SCOPE, path="p/n.txt", content="4\n5\n")
+    ran = await runtime.run(
+        scope=SCOPE, command="cat p/n.txt; echo 錯 >&2; (sleep 30 &) ; exit 3", timeout_s=20)
+    assert (ran.status, ran.exit_code, ran.stdout, ran.stderr) == (
+        SandboxStatus.OK, 3, "4\n5\n", "錯\n")
+    long = await runtime.run(scope=SCOPE, command="seq 1 9000", timeout_s=20)
+    assert long.truncated and len(long.stdout) < 9000 and long.stdout.startswith("1\n2\n")
+    late = await runtime.run(scope=SCOPE, command="echo begun; sleep 20", timeout_s=1)
+    assert (late.status, late.stdout, late.answered) == (
+        SandboxStatus.UNAVAILABLE, "begun\n", True)
+    assert "timed out" in late.reason
 
 
 async def test_a_missing_file_is_nothing_found_not_an_empty_ok(runtime):
@@ -308,3 +346,43 @@ async def test_state_lists_a_process_the_room_owns_outside_tmux(runtime):
     got = await runtime.state(scope=scope)
     assert got.status is SandboxStatus.OK and got.processes is None
     assert got.processes_reason
+
+
+#: Asked from inside the machine: each line it prints is something it reached.
+REACHES = """
+import os, socket, urllib.request
+socket.setdefaulttimeout(4)
+for host, port in (("s3.ap-southeast-1.amazonaws.com", 443), ("example.com", 443),
+                   ("nora.internal", 8080), ("1.1.1.1", 443), ("8.8.8.8", 53), ("10.0.0.2", 53),
+                   ("10.1.0.2", 53), ("169.254.169.253", 53)):
+    try:
+        socket.create_connection((host, port)).close()
+        print("reached", host)
+    except OSError:
+        pass
+for name in ("s3.amazonaws.com", "generated.example.com"):
+    try:
+        print("resolved", name, socket.gethostbyname(name))
+    except OSError:
+        pass
+print(*(f"has {name}" for name in os.environ if name.startswith("AWS_") and "KEY" in name))
+role = "http://169.254.169.254/latest/meta-data/iam/security-credentials/"
+try:
+    token = urllib.request.urlopen(urllib.request.Request(
+        "http://169.254.169.254/latest/api/token", method="PUT",
+        headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"})).read().decode()
+    print("role", urllib.request.urlopen(urllib.request.Request(
+        role, headers={"X-aws-ec2-metadata-token": token})).read().decode())
+except OSError:
+    pass
+"""
+
+
+@pytest.mark.skipif(not ON_AWS, reason="NORA_TEST_CODE_INTERPRETER is unset")
+async def test_the_machine_on_aws_reaches_nothing_and_has_no_sign_in():
+    """The stand-in cannot show this: it is the network and the role of the real one."""
+    rented = _on_aws()
+    async with rented.one_piece_of_work():
+        await rented.write_text(scope=SCOPE, path="reach.py", content=REACHES)
+        ran = await rented.run(scope=SCOPE, command="python3 reach.py", timeout_s=80)
+    assert (ran.status, ran.exit_code, ran.stdout.strip()) == (SandboxStatus.OK, 0, ""), ran

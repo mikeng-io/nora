@@ -53,7 +53,7 @@ flowchart TB
     Nora --> Helpers["Embedder,<br>face recogniser"]
     Door -->|"faces in an opened picture"| Helpers
     Nora --> Reader["Web reader"]
-    Nora --> Computer["Computer<br>untrusted microVM"]
+    Nora --> Computer["Computer<br>untrusted machine"]
 ```
 
 ## Processes
