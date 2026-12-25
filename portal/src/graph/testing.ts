@@ -64,10 +64,15 @@ export const nora = {
   begin(rows: Holding[]) { Object.assign(nora, { ...fresh, rows, shapes: [], words: [], ones: [] }); },
 };
 const ok = <T>(payload: T) => ({ outcome: "ok" as const, when: hours(0), from: { source: "test", complete: true }, trace: null, scope: null, payload });
+/** How many lines one page has room for. */
+const ROOM = 8_000;
 /** Some rows, from one on and so many at a time, without those that are left out. */
 function answer(rows: Holding[], from: number, many: number, order = "at desc,id") {
   const items = rows.filter((r) => !nora.lacks.includes(r.id)), to = from + many;
-  const sent = items.slice(from, to).map((r) => ({ ...r, lines: r.lines.slice(0, LINES) })), cut = items.slice(from, to).some((r) => r.lines.length > LINES);
+  // What does not fit of the lines is left out, of the last rows first.
+  let room = ROOM;
+  const sent = items.slice(from, to).map((r) => { const lines = r.lines.slice(0, Math.min(LINES, room)); room -= lines.length; return { ...r, lines }; });
+  const cut = items.slice(from, to).some((r, i) => r.lines.length > sent[i]!.lines.length);
   // By name there is no way to go on, so what does not fit is missing.
   const short = order === "ids" && to < items.length;
   return ok<Holdings | null>({ items: sent, order, complete: nora.whole && !cut && !short && items.length === rows.length, next_cursor: to < items.length && !short ? String(to) : null });
