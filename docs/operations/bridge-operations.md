@@ -68,37 +68,81 @@ capture alone does not prove retention after recreation.
 
 ## Replacing the bridges together with Nora
 
-A release that changes what Nora and her bridges say to each other is applied in this order, and
-the release before it is put back in the same order:
+A release that changes what Nora and the processes beside her say to each other is applied in this
+order, and the release before it is put back in the same order:
 
-1. **Stop Nora.** What people write waits in the bridges' journals and in the queue.
-2. **Replace all bridges** and wait until each answers `/ready` with 200. Signal and Telegram hold
-   what arrives meanwhile. Discord does not: what people write between the end of the old bridge
-   and the login of the new one is a gap, as at every release that replaces it.
-3. **Replace `bridge-projection`** and wait for its `/ready`. Until it has read the servers that
+1. **Stop** the audio controller, then Nora, the wake gate and the Discord bridge. What people
+   write waits in the bridges' journals and in the queue. Discord's does not: what people write
+   there between the end of the old bridge and the login of the new one is a gap, as at every
+   release that replaces it. A song that ended while the Discord bridge is away and its controller
+   starts anew would be played once more, so the controller goes first.
+2. **Change `config.toml`** while nobody reads it, where the two releases take different settings.
+3. **Start the audio controller**, then **the bridges**, and wait until each answers `/ready` with
+   200. Signal and Telegram hold what arrives meanwhile.
+4. **Replace `bridge-projection`** and wait for its `/ready`. Until it has read the servers that
    are allowed as a whole, the confirmed list stays.
-4. **Start Nora.** She answers what waited.
+5. **Start Nora.** She answers what waited. **The wake gate** comes last; what it hears before Nora
+   answers waits a minute or two.
 
 A Nora who runs beside bridges of another release loses what she says to them. The bridge turns
-her away, nothing goes out, and an answer that is in doubt is never sent again.
+her away, nothing goes out, and an answer that is in doubt is never sent again. Between a
+controller, a Discord bridge and a wake gate of two releases nothing is understood either. Without
+a voice (`[speech.tts] sidecars` is empty) leave the controller and the wake gate out.
 
-**On a host with the release wrapper**, for both directions:
+### What must be set before
+
+Each line of credentials is a pair that `nora auth service` prints, used in one place only:
+
+| for | credentials |
+|---|---|
+| each platform in use, `<PLATFORM>` one of `SIGNAL`, `TELEGRAM`, `DISCORD`, `WHATSAPP`, `INSTAGRAM` | `<PLATFORM>_BRIDGE_CREDENTIAL` and `<PLATFORM>_BRIDGE_RECOGNISER` |
+| the same platforms | `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `<PLATFORM>_BRIDGE_PROJECTION_RECOGNISER` |
+| a voice | `VOICE_CONTROLLER_CREDENTIAL` and `VOICE_CONTROLLER_RECOGNISER` |
+| a voice | `VOICE_OWNER_CREDENTIAL` and `VOICE_OWNER_RECOGNISER` |
+| a voice | `VOICE_WAKE_CREDENTIAL`, and its recogniser as `NORA_SERVICE_VOICE_WAKE` |
+
+`NORA_BRIDGE_TOKEN` stays: Instagram's social addresses, the sound for the wake gate and Nora's own
+`/app/v1/bridge/` still take it.
+
+In `config.toml`, on a copy that is put in place at step 2:
+
+- `[platforms.whatsapp]` says `mode = "bridge"`, and `[platforms.instagram]` no longer says `"direct"`.
+  These two may be changed long before.
+- `token_env` goes out of `[bridges]`, if it is there.
+- With a voice, these lines come in. A release from before the `voice` contract refuses them:
+
+  ```toml
+  [api]
+  private_host = "0.0.0.0"
+
+  [api.services.voice-wake]
+  contracts = ["intake"]
+  kinds = ["intake.woken_utterance"]
+  sources = ["discord"]
+  recogniser_env = "NORA_SERVICE_VOICE_WAKE"
+  ```
+
+Validate the copy **with the new release's image**. From step 2 to the end nothing else that reads
+`config.toml` may be started from an old image.
+
+### On a host with the release wrapper
 
 1. Turn `nora-release-poll` off. [Replace the installed wrapper](configuration.md#host-migration-and-installed-files)
-   with this release's, and set the two pairs of every platform in use: `<PLATFORM>_BRIDGE_CREDENTIAL`
-   and `_RECOGNISER`, `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `_RECOGNISER`. With a voice also
-   `VOICE_CONTROLLER_CREDENTIAL` and `_RECOGNISER`, `VOICE_OWNER_CREDENTIAL` and `_RECOGNISER`, and
-   `VOICE_WAKE_CREDENTIAL` with the recogniser that `[api.services.voice-wake]` names. This wrapper names
-   what is missing before it replaces anything, and the release can be tried again. An older one
-   notices only Nora's own credential: a bridge without its recogniser stays unhealthy, Nora is not
-   started, and the same release is blocked for a second try.
-2. `docker stop nora`. Her own time to stop applies, so an answer she is sending still goes out.
-3. Run `DeployStack` with the release. The wrapper pulls and checks everything, then replaces it
-   with one `up`. Compose starts Nora only when Signal and every other bridge of the release is
-   healthy, which is its `/ready`, or when one of the others stays unhealthy.
-4. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
+   with this release's, and set the credentials. This wrapper names what is missing of them before
+   it replaces anything, and the release can be tried again. An older one notices only Nora's own
+   credential: a bridge without its recogniser stays unhealthy, Nora is not started, and the same
+   release is blocked for a second try.
+2. Pull the images of the release, so that nothing waits for them later.
+3. `docker stop voice-sidecar`, then `docker stop nora voice-wake discord-bridge`. Nora's own time
+   to stop applies, so an answer she is sending still goes out.
+4. Put the validated copy of `config.toml` in place.
+5. Run `DeployStack` with the release. The wrapper checks everything, then replaces it with one
+   `up`. Compose starts Nora only when Signal and every other bridge of the release is healthy,
+   which is its `/ready`, or when one of the others stays unhealthy.
+6. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
 
-If the wrapper refuses the release before it replaces anything, `docker start nora` ends the pause.
+If the wrapper refuses the release before it replaces anything, put the old `config.toml` back and
+`docker start` the four that were stopped, `voice-sidecar` first.
 
 With `[identity] backend = "managed"`, a server that is allowed as a whole has no rooms on the list
 from the start of the new publisher until the Discord bridge has answered it, because managed grants
@@ -106,57 +150,38 @@ never rest on an earlier list. With the wrapper's one `up`, a bridge that is log
 people write there in that time, and counts it. In the order by hand below the bridge answers
 before the publisher starts, so this does not happen.
 
-Back to a release from before the `platform` contract, its publisher empties the list of a server
-that is allowed as a whole until it has asked the Discord bridge. For a second or two after the login
-that bridge drops what people write there. By hand, in the order below, this does not happen.
+### By hand
 
-**By hand**, with the Compose files of the release, and only the bridges the host runs:
+With the Compose files of the release, and only what the host runs:
 
 ```sh
-docker compose stop nora
+docker compose stop voice-sidecar
+docker compose stop nora voice-wake discord-bridge
+# config.toml: the validated copy, in place
+docker compose up -d --no-deps voice-sidecar
 docker compose up -d --no-deps --wait signal-bridge discord-bridge whatsapp-bridge instagram-bridge
 docker compose up -d --no-deps --wait bridge-projection
-docker compose up -d --no-deps nora
+docker compose up -d --no-deps --wait nora
+docker compose up -d --no-deps voice-wake
 ```
 
-Without `--no-deps`, `up nora` also starts a bridge that somebody stopped on purpose.
+Where Nora was in a voice room, wait before the bridges until the controller is back in it: in its
+container, `curl -s http://127.0.0.1:4600/metrics` tells
+`nora_voice_connections{state="connected"}` as 1. Telegram's bridge needs
+`-f deploy/telegram-bridge/compose.yaml` beside the first file. Without `--no-deps`, `up nora` also
+starts a bridge that somebody stopped on purpose.
 
-### With the audio controller and the wake gate
+### The way back
 
-They speak the API since the same release, and an old one and a new one of the four do not
-understand each other. The release also needs settings that the release before it refuses, so
-they are changed while neither reads them:
+The same order, with the images of the release before. At step 2 the settings go back, for that
+release stops at them: take out `private_host`, all of `[api.services.voice-wake]` and any
+`controller_credential_env` under `[speech.tts]`, put back the `token_env` that was taken out of
+`[bridges]`, and validate the copy with the old release's image. The new variables in the environment
+may stay.
 
-1. Stop `voice-sidecar` first, then `nora`, `voice-wake` and `discord-bridge`. A song that ended
-   while `discord-bridge` is away and its controller starts anew would be played once more.
-2. In a copy of `config.toml`, take `token_env` out of `[bridges]` if it is there and add the
-   lines below. Validate the copy **with the new release's image**, as the old one refuses them,
-   and put it in place.
-
-   ```toml
-   [api]
-   private_host = "0.0.0.0"
-
-   [api.services.voice-wake]
-   contracts = ["intake"]
-   kinds = ["intake.woken_utterance"]
-   sources = ["discord"]
-   recogniser_env = "NORA_SERVICE_VOICE_WAKE"
-   ```
-
-3. Start `voice-sidecar`. Where she was in a voice room, wait until it is back in it: in its
-   container, `curl -s http://127.0.0.1:4600/metrics` tells
-   `nora_voice_connections{state="connected"}` as 1.
-4. Start `discord-bridge` and the other bridges, then `bridge-projection`, each up to `/ready`.
-5. Start `nora`, and `voice-wake` last: what it hears before Nora answers waits a minute or two.
-
-From step 2 to the end nothing else that reads `config.toml` may be started from an old image.
-
-**The way back** begins with the settings, for the release before stops at them. Stop the same
-four, `voice-sidecar` first here too. Take out `private_host`, all of `[api.services.voice-wake]`
-and any `controller_credential_env` under `[speech.tts]`, put back the `token_env` that step 2
-took out of `[bridges]`, validate the copy with the old release's image, and start the old images
-in the same order. The new variables in the environment may stay.
+A publisher from before the `platform` contract empties the list of a server that is allowed as a
+whole until it has asked the Discord bridge. With the wrapper's one `up`, that bridge drops what
+people write there for a second or two after its login. By hand this does not happen.
 
 ## Rename and lifecycle cutover
 

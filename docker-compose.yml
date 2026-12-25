@@ -494,8 +494,8 @@ services:
     environment:
       # Legacy endpoint key; config.load validates the selected credential.
       - OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY:-}
-      # Shared bearer for alerts and the services beside her. Required, and the same value in every
-      # service that takes it: they refuse to start without it, never serve unauthenticated.
+      # Shared bearer: what she shows Instagram's social addresses, and what her own
+      # /app/v1/bridge/ asks for. The same value in every service that takes it.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
       # What each bridge knows Nora by ([platforms.<name>] credential_env).
       - SIGNAL_BRIDGE_CREDENTIAL=${SIGNAL_BRIDGE_CREDENTIAL:-}
