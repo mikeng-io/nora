@@ -18,20 +18,6 @@ type healthBody struct {
 	} `json:"self"`
 }
 
-type rosterMember struct {
-	FBID     string `json:"fbid"`
-	IGID     string `json:"igid"`
-	Username string `json:"username"`
-	FullName string `json:"full_name"`
-}
-
-type rosterBody struct {
-	RoomID  string         `json:"room_id"`
-	Title   string         `json:"title"`
-	IsGroup bool           `json:"is_group"`
-	Members []rosterMember `json:"members"`
-}
-
 type profileBody struct {
 	IGID            string         `json:"igid"`
 	Username        string         `json:"username"`
@@ -70,9 +56,6 @@ type storyBody struct {
 	Seen       int         `json:"seen"`
 	Items      []storyItem `json:"items"`
 }
-
-// maxJSONBody is the HTTP layer's bound on a control route's body (1 MiB).
-const maxJSONBody = 1 << 20
 
 // --- the response conventions (docs/design/platform/instagram.md) ------
 //
@@ -113,19 +96,6 @@ type postBody struct {
 type errorBody struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
-	Stage   string `json:"stage"`
-}
-
-// POST /threads/{thread_fbid}/messages: the message Instagram accepted and
-// named. `timestamp_ms` is the field Nora's sender reads.
-type sentBody struct {
-	ID          string `json:"id"`
-	TimestampMS *int64 `json:"timestamp_ms"`
-}
-
-// DELETE .../messages/{message_id} and PUT .../reaction.
-type confirmedBody struct {
-	Confirmed *bool `json:"confirmed"`
 }
 
 type errorEnvelope struct {

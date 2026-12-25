@@ -36,15 +36,12 @@ func (b *Bridge) Supervise(ctx context.Context, libLog zerolog.Logger) { b.super
 
 // UpstreamGate gates upstream receive on durable capture being ready: the
 // supervisor consults it before every (re)connect pass and polls while it
-// says no. Nil means ungated (the compatibility path with no durable wiring).
+// says no. Nil means ungated, as in a test above the socket.
 func (b *Bridge) UpstreamGate(gate func() bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.upstreamGate = gate
 }
-
-// Heartbeat emits the SSE heartbeat while a consumer is attached.
-func (b *Bridge) Heartbeat(ctx context.Context) { b.heartbeat(ctx) }
 
 // Shutdown closes the socket and persists the cookie jar.
 func (b *Bridge) Shutdown() {

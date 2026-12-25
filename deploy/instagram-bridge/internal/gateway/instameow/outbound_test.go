@@ -496,8 +496,8 @@ func TestAnUnconfirmedReactionIsNotAFailure(t *testing.T) {
 	if !errors.Is(err, errReactionUnconfirmed) {
 		t.Fatalf("err = %v, want errReactionUnconfirmed", err)
 	}
-	if errors.Is(err, errReactionNotApplied) {
-		t.Fatal("an unconfirmed reaction must not read as a failed one")
+	if domain.KindOf(err) != nil {
+		t.Fatal("an unconfirmed reaction must not read as a refused one")
 	}
 }
 

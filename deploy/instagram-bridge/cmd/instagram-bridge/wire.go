@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"path/filepath"
 	"time"
 
@@ -12,14 +13,11 @@ import (
 	"instagram-bridge/internal/domain"
 	gateway "instagram-bridge/internal/gateway/instameow"
 	"instagram-bridge/internal/session"
-	"instagram-bridge/internal/stream"
 	httptransport "instagram-bridge/internal/transport/http"
 )
 
-// durable carries the nora-bridge-wire v1 dependencies built from env in
-// main. Everything is optional except Journal — a bridge with no
-// NORA_BRIDGE_JOURNAL runs the compatibility surface only (SSE as before,
-// no durable capture), which /v1/health reports honestly.
+// durable is what capture and the record of operations need, built from the
+// settings. Without actions, no operation is done and no receipt is sent.
 type durable struct {
 	journal    *bridge.Journal
 	projection *bridge.ProjectionSource
@@ -32,33 +30,20 @@ type durable struct {
 	keyVersion int
 }
 
-// wire assembles the layers: the gateway's one session implements every app
-// port, the use cases sit on those ports, and the HTTP surface sits on the
-// use cases. The durable capture sink — when configured — is the EventSink
-// the gateway emits into: admit → journal → enqueue → (compat) hub.
-//
-// The summons ledger (comments.json) lives in the same session directory as
-// the credential, so a restart keeps it (docs/design/platform/instagram.md).
-func wire(o gateway.Options, hub *stream.Hub, startedAt time.Time, comments app.CommentPolicy, d *durable) (*gateway.Bridge, *httptransport.Server, *bridge.Sink) {
-	var sink *bridge.Sink
-	if d != nil && d.journal != nil {
-		sink = bridge.NewSink(bridge.SinkConfig{
-			AccountKey: d.accountKey,
-			Key:        d.key,
-			KeyVersion: d.keyVersion,
-			Journal:    d.journal,
-			Queue:      d.queue,
-			Projection: d.projection,
-			Custody:    d.custody,
-			Actions:    d.actions,
-			Metrics:    d.metrics,
-			Compat:     hub,
-			OnHalt:     nil, // set below once the gateway exists
-		})
-		o.Sink = sink
-	} else {
-		o.Sink = hub
-	}
+// bridgeParts is the assembled program, short of its session and its port.
+type bridgeParts struct {
+	gateway *gateway.Bridge
+	sink    *bridge.Sink
+	part    *httptransport.Part
+	social  *httptransport.Server
+}
+
+// wire assembles the layers: the gateway emits into the durable capture, and the HTTP surface sits
+// on the use cases. The ledger of summonses lies in the session's own directory, so that a restart
+// keeps it (docs/design/platform/instagram.md).
+func wire(o gateway.Options, startedAt time.Time, comments app.CommentPolicy, d *durable, callers *httptransport.Callers) bridgeParts {
+	sink := bridge.NewSink(d.sinkConfig())
+	o.Sink = sink
 	gw := gateway.NewBridge(o)
 	svc := app.New(gw, gw, gw).WithComments(app.CommentOptions{
 		Port:   gw,
@@ -66,40 +51,67 @@ func wire(o gateway.Options, hub *stream.Hub, startedAt time.Time, comments app.
 		Policy: comments,
 	}).WithLikes(gw)
 	gw.SetSummonsRecorder(svc)
-	handler := httptransport.New(svc, hub, startedAt)
-	if sink != nil {
-		sink.SetReceipt(func(ctx context.Context, room, messageID, emoji string) error {
-			r, err := domain.ParseThreadFBID(room)
-			if err != nil {
-				return err
-			}
-			mid, err := domain.ParseMessageID(messageID)
-			if err != nil {
-				return err
-			}
-			_, err = svc.React(ctx, r, mid, emoji, false)
+	sink.SetReceipt(func(ctx context.Context, room, messageID, emoji string) error {
+		r, err := domain.ParseThreadFBID(room)
+		if err != nil {
 			return err
-		})
-		gw.UpstreamGate(sink.UpstreamOK)
-		handler = handler.WithV1(&httptransport.V1{
-			App: svc, Store: d.actions, Custody: d.custody,
-			Metrics: d.metrics, AccountKey: d.accountKey,
-			UpstreamOK: sink.UpstreamOK,
-		})
+		}
+		mid, err := domain.ParseMessageID(messageID)
+		if err != nil {
+			return err
+		}
+		_, err = svc.React(ctx, r, mid, emoji, false)
+		return err
+	})
+	gw.UpstreamGate(sink.UpstreamOK)
+	part := &httptransport.Part{
+		App: svc, Callers: callers, Custody: d.custody, Metrics: d.metrics,
+		NotCapturing: sink.NotCapturing,
 	}
-	return gw, handler, sink
+	if d.actions != nil { // a nil store in the interface would not be nil
+		part.Store = d.actions
+	}
+	return bridgeParts{gateway: gw, sink: sink, part: part,
+		social: httptransport.New(svc, d.metrics, startedAt)}
 }
 
-// durableFromEnv builds the durable half. Required config (frozen contract):
-// NORA_BRIDGE_JOURNAL, NORA_REDIS_URL, NORA_BRIDGE_CORRELATION_KEY{,_VERSION}
-// and NORA_BRIDGE_ACCOUNT_KEY — the authoritative opaque account leg, never
-// derived from a platform id at runtime. durableWanted (env or journal set)
-// with anything missing is a fatal misconfiguration: an explicitly enabled
-// durable deployment must never silently run legacy SSE mode.
-func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHex string, keyVersion int, durableWanted bool) (*durable, error) {
-	if !durableWanted {
-		return nil, nil
+func (d *durable) sinkConfig() bridge.SinkConfig {
+	c := bridge.SinkConfig{
+		AccountKey: d.accountKey,
+		Key:        d.key,
+		KeyVersion: d.keyVersion,
+		Journal:    d.journal,
+		Projection: d.projection,
+		Custody:    d.custody,
+		Metrics:    d.metrics,
 	}
+	if d.queue != nil {
+		c.Queue = d.queue
+	}
+	if d.actions != nil {
+		c.Actions = d.actions
+	}
+	return c
+}
+
+// handler is the whole surface: Nora's API and the root to the callers it
+// knows, and the social addresses to the two bearers they have.
+func (b bridgeParts) handler(token, writeToken string) http.Handler {
+	social := httptransport.RequireTokens(token, writeToken, b.social.Routes(), b.social.WriteRoutes())
+	contract := b.part.Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if b.part.Serves(r.URL.Path) {
+			contract.ServeHTTP(w, r)
+			return
+		}
+		social.ServeHTTP(w, r)
+	})
+}
+
+// durableFromEnv builds the durable half. Anything missing is an error, because a bridge that
+// cannot keep what arrives must not start. The account key is opaque, never derived from a platform
+// id at runtime.
+func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHex string, keyVersion int) (*durable, error) {
 	var missing []string
 	if journalPath == "" {
 		missing = append(missing, "NORA_BRIDGE_JOURNAL")
@@ -114,7 +126,7 @@ func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHe
 		missing = append(missing, "NORA_BRIDGE_CORRELATION_KEY")
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("durable bridge requested but config missing: %v", missing)
+		return nil, fmt.Errorf("these are not set: %v", missing)
 	}
 	key, err := bridge.CorrelationKey(keyHex)
 	if err != nil {
@@ -141,7 +153,7 @@ func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHe
 	}
 	if dsn != "" {
 		if d.actions, err = bridge.NewActionStore(context.Background(), dsn, "instagram", accountKey); err != nil {
-			slog.Warn("action store unavailable; /v1/actions will answer 503", "error", err)
+			slog.Warn("action store unavailable; no operation is done", "error", err)
 		} else {
 			// Receipt authority binds to THIS bridge's journal — an
 			// event_receipt owner names an event the journal holds with a
@@ -149,7 +161,7 @@ func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHe
 			d.actions.SetReceiptIntents(bridge.JournalReceiptIntents(j, key, keyVersion))
 		}
 	} else {
-		slog.Warn("DATABASE_URL unset: /v1/actions answers 503 and receipts are journaled as skipped")
+		slog.Warn("DATABASE_URL unset: no operation is done and receipts are journaled as skipped")
 	}
 	return d, nil
 }

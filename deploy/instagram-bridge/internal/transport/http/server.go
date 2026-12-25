@@ -1,99 +1,43 @@
-// Package httptransport is the bridge's HTTP surface: routes, request
-// parsing, response DTOs and the status mapping
-// (docs/design/platform/instagram.md). Handlers are thin: they
-// parse the path ids and the body, call ONE use case, and write what it
-// returned. They import the use cases and the domain, never instameow and
-// never a wire struct.
-//
-// The routes are docs/design/platform/instagram.md «Messaging contract»:' table: nouns (a thread, its messages, an
-// account, a post), plus the two paths where the bridge talks about ITSELF
-// (`/health`, `/events`), which are operational and not resources.
-//
-// Every route shares ONE status table and ONE failure envelope (errors.go).
-// Success is the resource, with no `ok` field: the status carries success or
-// failure.
+// door.go is the bridge's part of Nora's API. This file is the social addresses, nouns (an account, a
+// post), and `/health` beside them, which keep their own shape until `sources` serves what they say:
+// success is the resource itself, and failure is one envelope by one table (errors.go).
+
+// Package httptransport is the bridge's HTTP surface (docs/design/platform/instagram.md). A handler
+// parses the path and the body, calls ONE use case and writes what it returned; it never imports
+// instameow or a struct of the wire.
 package httptransport
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"time"
 
 	"instagram-bridge/internal/app"
+	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
 	"instagram-bridge/internal/observability"
 )
 
-// Events is the SSE hub as /events and /health read it.
-type Events interface {
-	Subscribe() (chan []byte, [][]byte, int, error)
-	Unsubscribe(chan []byte)
-	Stats() (clients, buffered, dropped, rejected int)
-}
-
-// The limits on one event stream in TIME. Each is a variable so a test can
-// shorten it; nothing else replaces them.
-var (
-	// streamWriteTimeout is the longest one frame may take to reach its client.
-	// It is an inactivity bound, not a stream bound: a live client is written to
-	// at least every heartbeat (30s), so a write blocked for this long is a
-	// client that has stopped reading. Set per write, so a long stream is not
-	// cut for being long, and no WriteTimeout is set on the server, which
-	// /events must not have.
-	streamWriteTimeout = 2 * time.Minute
-)
-
-// Server is the HTTP surface over the use cases.
+// Server is the social addresses, and the bridge's own /health beside them. They
+// keep this shape until `sources` serves what they say; messaging is Part's.
 type Server struct {
 	app       *app.Service
-	events    Events
+	metrics   *bridge.Metrics
 	startedAt time.Time
-	v1        *V1
 }
 
 // New builds the surface. startedAt is the process start, for /health's
 // uptime.
-func New(svc *app.Service, events Events, startedAt time.Time) *Server {
-	return &Server{app: svc, events: events, startedAt: startedAt}
-}
-
-// WithV1 mounts the shared bridge facade (/v1/*, /metrics) when the durable
-// wiring is configured.
-func (s *Server) WithV1(v *V1) *Server {
-	s.v1 = v
-	return s
+func New(svc *app.Service, metrics *bridge.Metrics, startedAt time.Time) *Server {
+	return &Server{app: svc, metrics: metrics, startedAt: startedAt}
 }
 
 // Routes is the whole handler, traced.
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
-	// The bridge talking about ITSELF: its health, its event stream.
+	// The session as the social poller and the session probe ask for it.
 	mux.HandleFunc("GET /health", s.handleHealth)
-	mux.HandleFunc("GET /events", s.handleEvents)
-	// --- RESOURCES ---------------------------------------------------------
-	//
-	// Nouns, and every one of them on the same conventions. A THREAD and what
-	// hangs off it (its members, its messages, a message's reaction, the
-	// typing indicator), an ACCOUNT and its story, and a POST.
-	//
-	// The reads were `GET /roster`, `GET /profile` and `GET /story`, plus a
-	// proposed `GET /profile-social` (a path named after which BACKEND a field
-	// came from, which is not a resource). Renamed 2026-09-22. The writes were
-	// verbs, `POST /send`, `/send-media`, `/react`, `/typing` and `/unsend`;
-	// bridge.md moved them onto the thread and DELETED the verbs (), in the
-	// same change that moved Nora's adapter. An old path is the mux's 404.
-	//
-	// Each route is traced by its PATTERN (the span name and `http.route`).
-	// The thread routes use Route: their path carries a thread id and a
-	// message id, both allowed in a span (docs/design/platform/instagram.md «Observation»). A route whose path
-	// segment names somebody's content uses PatternOnlyRoute instead.
-	mux.HandleFunc("GET /threads/{thread_fbid}/members", observability.Route("GET /threads/{thread_fbid}/members", s.handleRoster))
-	mux.HandleFunc("POST /threads/{thread_fbid}/messages", observability.Route("POST /threads/{thread_fbid}/messages", s.handleSendMessage))
-	mux.HandleFunc("DELETE /threads/{thread_fbid}/messages/{message_id}", observability.Route("DELETE /threads/{thread_fbid}/messages/{message_id}", s.handleUnsend))
-	mux.HandleFunc("PUT /threads/{thread_fbid}/messages/{message_id}/reaction", observability.Route("PUT /threads/{thread_fbid}/messages/{message_id}/reaction", s.handleReaction))
-	mux.HandleFunc("PUT /threads/{thread_fbid}/typing", observability.Route("PUT /threads/{thread_fbid}/typing", s.handleTyping))
-	// Account search and lookup by username (accounts_search.go).
+	// Each route is traced by its PATTERN; one whose path names somebody's content uses
+	// PatternOnlyRoute. The first is account search and lookup by username (accounts_search.go).
 	mux.HandleFunc("GET /accounts", observability.Route("GET /accounts", s.handleAccountsSearch))
 	// ONE account resource. The social fields are not a second noun — they
 	// are more of this one — so they are merged into this read rather than
@@ -125,44 +69,19 @@ func (s *Server) Routes() http.Handler {
 	// and people's words, none of which may become a span attribute.
 	mux.HandleFunc("GET /posts/{shortcode}/comments", observability.PatternOnlyRoute("GET /posts/{shortcode}/comments", s.handleComments))
 	mux.HandleFunc("POST /posts/{shortcode}/comments", observability.PatternOnlyRoute("POST /posts/{shortcode}/comments", s.handlePostComment))
-	// The shared durable-bridge facade (frozen nora-bridge-wire v1): actions,
-	// self, health, reads, attachment custody and metrics.
-	if s.v1 != nil {
-		mux.HandleFunc("POST /v1/actions", s.v1.handleActions)
-		mux.HandleFunc("GET /v1/actions/{action_id}", s.v1.handleActionGet)
-		mux.HandleFunc("GET /v1/self", s.v1.handleV1Self)
-		mux.HandleFunc("GET /v1/health", s.v1.handleV1Health)
-		mux.HandleFunc("POST /v1/reads", s.v1.handleV1Reads)
-		mux.HandleFunc("PUT /v1/attachments/{key}", s.v1.handleV1AttachmentPut)
-		mux.HandleFunc("GET /v1/attachments/{key}", s.v1.handleV1AttachmentGet)
-		mux.HandleFunc("GET /metrics", s.v1.handleMetrics)
-	}
 	return observability.TraceHTTP(mux)
 }
 
 // --- /health ------------------------------------------------------------------
 
 type healthBody struct {
-	OK        bool                `json:"ok"`
-	Session   domain.SessionState `json:"session"`
-	Connected bool                `json:"connected"`
-	Seq       int64               `json:"seq"`
-	Detail    string              `json:"detail,omitempty"`
-	// Beyond the contract's four fields. `self` is here because the adapter's
-	// "was I tagged?" test binds on an fbid it would otherwise have to carry
-	// in config, and a config value that silently disagrees with the live
-	// session is a failure with no symptom. The event counters are the
-	// drop-and-count record: the number survives here permanently so a loss is
-	// readable long after the SSE notice that announced it.
-	Self           selfBody `json:"self"`
-	DroppedEvents  int      `json:"dropped_events"`
-	BufferedEvents int      `json:"buffered_events"`
-	Clients        int      `json:"clients"`
-	// RejectedClients counts event streams refused at the client bound. A
-	// rising number is an adapter that is reconnecting without closing its
-	// old stream, and it is the only trace such a refusal leaves.
-	RejectedClients int `json:"rejected_clients"`
-	UptimeSeconds   int `json:"uptime_seconds"`
+	OK            bool                `json:"ok"`
+	Session       domain.SessionState `json:"session"`
+	Connected     bool                `json:"connected"`
+	Seq           int64               `json:"seq"`
+	Detail        string              `json:"detail,omitempty"`
+	Self          selfBody            `json:"self"`
+	UptimeSeconds int                 `json:"uptime_seconds"`
 }
 
 // handleHealth ALWAYS answers 200 while the HTTP server serves.
@@ -173,93 +92,13 @@ type healthBody struct {
 // and restart a process whose restart fixes nothing.
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	snap := s.app.Health()
-	clients, buffered, dropped, rejected := s.events.Stats()
 	writeJSON(w, http.StatusOK, healthBody{
-		OK:              true,
-		Session:         snap.State,
-		Connected:       snap.Connected,
-		Seq:             snap.Seq,
-		Detail:          snap.Detail,
-		Self:            selfBody(snap.Self),
-		DroppedEvents:   dropped,
-		BufferedEvents:  buffered,
-		Clients:         clients,
-		RejectedClients: rejected,
-		UptimeSeconds:   int(time.Since(s.startedAt).Seconds()),
+		OK:            true,
+		Session:       snap.State,
+		Connected:     snap.Connected,
+		Seq:           snap.Seq,
+		Detail:        snap.Detail,
+		Self:          selfBody(snap.Self),
+		UptimeSeconds: int(time.Since(s.startedAt).Seconds()),
 	})
-}
-
-// --- /events ------------------------------------------------------------------
-
-func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "streaming unsupported"})
-		return
-	}
-	// Subscribed BEFORE the headers, so a refusal can still be answered as the
-	// envelope with a status. Past the bound it is a 503: retryable, once a
-	// stream closes, and not a server fault.
-	ch, replay, droppedTotal, err := s.events.Subscribe()
-	if err != nil {
-		writeErrorEnvelope(w, http.StatusServiceUnavailable, "unavailable", "too many event streams are open; close one and reconnect")
-		return
-	}
-	defer s.events.Unsubscribe(ch)
-
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-cache")
-	h.Set("Connection", "keep-alive")
-	// Defensive against a reverse proxy nobody has put in front of this yet:
-	// buffering an SSE stream turns live events into a batch delivered on
-	// close, which reads as a dead bridge until it suddenly is not.
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	fmt.Fprint(w, ":\n\n")
-	flusher.Flush()
-
-	rc := http.NewResponseController(w)
-	// send writes one frame under its own deadline. A writer that cannot set
-	// deadlines (a test recorder) is written to without one.
-	send := func(payload []byte) bool {
-		_ = rc.SetWriteDeadline(time.Now().Add(streamWriteTimeout))
-		writeSSE(w, payload)
-		return rc.Flush() == nil
-	}
-
-	// The drop notice goes FIRST, before the replay. A consumer that reads its
-	// backlog and only then learns some of it is missing has already made
-	// decisions on an incomplete record.
-	if droppedTotal > 0 {
-		if payload, err := json.Marshal(&droppedEvent{Kind: kindDropped, DroppedTotal: droppedTotal}); err == nil && !send(payload) {
-			return
-		}
-	}
-	for _, payload := range replay {
-		if !send(payload) {
-			return
-		}
-	}
-
-	// No stream lifetime: ending a healthy stream on a timer abandons whatever is
-	// queued for it, and a client that stopped reading is already cut by the write
-	// deadline above.
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case payload, open := <-ch:
-			if !open || !send(payload) {
-				return
-			}
-		}
-	}
-}
-
-func writeSSE(w http.ResponseWriter, payload []byte) {
-	// One JSON object per `data:` line, exactly as the contract specifies.
-	// The payloads are compact JSON from encoding/json, which never emits a
-	// raw newline, so no multi-line framing is needed.
-	_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
 }

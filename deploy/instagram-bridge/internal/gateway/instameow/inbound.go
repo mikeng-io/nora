@@ -1,47 +1,30 @@
 package instameow
 
-// Inbound normalization: instameow's typed delta -> the JSON on GET /events.
-//
-// The shapes here are fixed by docs/design/platform/instagram.md
-// and nothing else. Drift between this file and that document is a contract
-// failure, not a judgement call — the Python adapter is written against the
-// document, not against this code.
-//
-// Two rules govern everything below.
-//
-// 1. DECODE, NEVER SCRAPE. Every URL comes out of a typed struct field
-//    (slidetypes.Attachment.AttachmentCDNURL and friends), never out of a
-//    regex over the raw payload. Instagram's CDN urls carry `&` inside query
-//    strings; a regex that stops one character early, or that leaves a raw `&`
-//    where the JSON had an escape, produces a url Instagram answers with
-//    `403 Bad URL hash` — which reads exactly like an expired session and
-//    sends the reader hunting for an auth bug that does not exist.
-//
-// 2. FOUR MEDIA SHAPES, NOT ONE. Images, video, animated stickers and
-//    view-once each nest their attachment under a DIFFERENT key. A single
-//    generic `attachments[]` path silently returns nothing for three of the
-//    four, and "no media" is not distinguishable downstream from "media the
-//    parser could not see".
+// Inbound normalization: instameow's typed delta -> the event capture takes. The shapes are fixed by
+// docs/design/platform/instagram.md; drift between this file and that document is a failure.
+
+// DECODE, NEVER SCRAPE. Every URL comes out of a typed struct field, never out of a regex over the
+// raw payload: the CDN's urls carry `&` in their query, and one cut or unescaped wrongly is answered
+// `403 Bad URL hash`, which reads exactly like an expired session.
+
+// FOUR MEDIA SHAPES, NOT ONE. Images, video, animated stickers and view-once each nest their
+// attachment under a DIFFERENT key. One generic path returns nothing for three of them, and nobody
+// downstream can tell "no media" from "media the parser could not see".
 
 import (
 	"strconv"
 
-	"instagram-bridge/internal/domain"
-
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 )
 
-// Event kinds on the SSE stream. `message` is the contract's; the rest are
-// documented extensions — docs/design/platform/instagram.md «Messaging contract» defines only
-// the message object, and an adapter is expected to ignore kinds it does not
-// know (the same posture whatsapp-bridge's `type` discriminator takes).
+// The kinds of event. `message` is the design's own; the rest extend it
+// (docs/design/platform/instagram.md), and whoever reads an event ignores a kind it does not know.
 const (
-	kindMessage   = "message"
-	kindReaction  = "reaction"
-	kindEdit      = "edit"
-	kindUnsend    = "unsend"
-	kindTyping    = "typing"
-	kindHeartbeat = "heartbeat"
+	kindMessage  = "message"
+	kindReaction = "reaction"
+	kindEdit     = "edit"
+	kindUnsend   = "unsend"
+	kindTyping   = "typing"
 )
 
 // Media kinds. `image`, `video` and `animated` are the contract's; `audio` is
@@ -712,11 +695,4 @@ func fromMe(senderFBID, ownFBID int64) *bool {
 	}
 	v := senderFBID == ownFBID
 	return &v
-}
-
-type heartbeatEvent struct {
-	Kind      string              `json:"kind"`
-	TSMS      int64               `json:"ts_ms"`
-	Connected bool                `json:"connected"`
-	Session   domain.SessionState `json:"session"`
 }

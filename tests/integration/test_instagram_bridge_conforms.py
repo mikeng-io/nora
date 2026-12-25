@@ -1,0 +1,137 @@
+"""The Instagram bridge held to the suite every server of Nora's API is held to, as the program it
+is: killed in the middle of an effect and started again over the database and the files it keeps."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import json
+import os
+import shutil
+import time
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import aiohttp
+import pytest
+
+from nora.platform.bridge.contract import KIND_NAMES
+from nora.platform.bridge.serving import RECOGNISER_ENV
+from scripts.api_contract import read_part
+from tests.bridge_worlds import FOREIGN, GOOD, NARROW, OTHER, OTHERWISE, act
+from tests.instagram_world import ROOM, SENDER, InstagramWorld, build
+from tests.web.api_conformance import File, Narrow, Sample, Server, examine, said
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(shutil.which("go") is None, reason="needs Go, to build the bridge"),
+    pytest.mark.skipif(bool(os.environ.get("CI")) and not os.environ.get("NORA_TEST_GO"),
+                       reason="the `go` job runs it, where Go's build is kept"),
+]
+
+STREAM = "nq:in:instagram:acct-1"
+
+
+@pytest.fixture(scope="module")
+def program(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build(tmp_path_factory.mktemp("instagram-bridge"))
+
+
+@pytest.fixture
+async def world(program: Path, clean_pg_url: str, tmp_path: Path, redis_client: Any,
+                ) -> AsyncIterator[InstagramWorld]:
+    told = redis_client.connection_pool.connection_kwargs
+    await redis_client.delete(STREAM)
+    async with InstagramWorld(clean_pg_url, tmp_path, program,
+                              f"redis://{told['host']}:{told['port']}/{told.get('db', 0)}") as one:
+        yield one
+
+
+def _admits(world: InstagramWorld) -> None:
+    """The list of allowed rooms, as the publisher writes it."""
+    (world.kept / "instagram.json").write_text(json.dumps({
+        "revision": 1, "generated_ms": int(time.time() * 1000), "enabled": True,
+        "account_key": "acct-1", "rooms": [ROOM], "dm_allowed_senders": [], "self_aliases": [],
+        "deterministic_triggers": [], "receipt_emoji": None, "room_receipt_senders": {}}))
+
+
+def _nora(credential: str = GOOD) -> aiohttp.ClientSession:
+    return aiohttp.ClientSession(headers={"Authorization": f"Bearer {credential}"})
+
+
+async def test_the_bridge_keeps_every_rule_of_the_one_api(world: InstagramWorld) -> None:
+    address, picture = await world.start(), File(str(uuid4()), b"the bytes of a picture")
+    digest = base64.b64encode(hashlib.sha256(picture.content).digest()).decode()
+    async with _nora() as nora, nora.put(
+            f"{address}/v1/platform/blobs/{picture.key}", data=picture.content,
+            headers={"Content-Digest": f"sha-256=:{digest}:"}) as held:
+        assert held.status == 200, await held.text()
+
+    async def _effects() -> int:
+        return world.outside.effects
+
+    async def _lose() -> None:
+        world.outside.loses_next = True
+
+    async def _break() -> None:
+        world.outside.breaks_next = True
+
+    def _sample(kind: str) -> Sample:
+        about = {} if kind != "react" else {"subject": "mid.$theirs", "account": SENDER}
+        return Sample(lambda: act(kind, "instagram", world.line, **about),
+                      lambda body: {**body, **OTHERWISE[kind]})
+
+    report = await examine(Server(
+        address=address, document=read_part("instagram-bridge"), credentials={"service": GOOD},
+        other=OTHER, foreign=FOREIGN,
+        operations={f"platform.{kind}": _sample(kind) for kind in KIND_NAMES},
+        queries={"platform.rooms": {"room": ROOM}, "platform.members": {"room": ROOM},
+                 "platform.activity": {"kind": "online", "people": [SENDER]}},
+        narrow=Narrow(NARROW, frozenset({"platform.own-accounts", "platform.rooms"})),
+        files={"platform": picture}, effects=_effects, restart=world.start,
+        lose_the_next_answer=_lose, break_the_next_answer=_break))
+
+    print(world.log.read_text()[-4000:])
+    assert (said(report), report.unchecked) == ([], [])
+
+
+async def test_what_arrives_is_captured_once_while_nobody_can_ask(
+    world: InstagramWorld, redis_client: Any,
+) -> None:
+    """Without the credential the bridge is not ready and answers nobody, and loses no message. A
+    message Instagram repeats after a restart is not handed over twice."""
+    world.settings = {RECOGNISER_ENV: ""}
+    _admits(world)
+    world.arrive("first", "a message")
+    address = await world.start()
+    async with _nora() as nora:
+        async with nora.get(f"{address}/live") as live, nora.get(f"{address}/ready") as ready:
+            assert (live.status, ready.status) == (200, 503)
+            assert RECOGNISER_ENV in (await ready.json())["reason"]
+        async with nora.get(f"{address}/v1/platform/own-accounts") as told, nora.post(
+                f"{address}/v1/platform/operations",
+                json=act("send", "instagram", world.line)) as done:
+            assert (told.status, done.status) == (401, 401)
+    await _until(redis_client, 1)
+    assert world.outside.effects == 0
+
+    world.settings = {}
+    address = await world.start()
+    world.arrive("second", "another message")
+    await _until(redis_client, 2)
+    async with _nora() as nora, nora.get(f"{address}/ready") as ready:
+        assert ready.status == 200
+    entries = await redis_client.xrange(STREAM)
+    texts = [text for text in ("a message", "another message")
+             if sum(json.dumps(text) in str(entry) for entry in entries) == 1]
+    assert (len(entries), texts) == (2, ["a message", "another message"])
+    assert "a message" not in world.log.read_text()
+
+
+async def _until(redis_client: Any, count: int) -> None:
+    async with asyncio.timeout(10):
+        while await redis_client.xlen(STREAM) < count:  # noqa: ASYNC110 — Redis tells nobody
+            await asyncio.sleep(0.05)

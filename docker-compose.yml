@@ -304,6 +304,12 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       - IG_SESSION_DIR=/session
+      # What recognises each caller of Nora's API, never its credential (.env.example). Without the
+      # first the bridge captures as ever and is not ready, and answers nobody there.
+      - NORA_BRIDGE_RECOGNISER=${INSTAGRAM_BRIDGE_RECOGNISER:-}
+      - NORA_BRIDGE_PROJECTION_RECOGNISER=${INSTAGRAM_BRIDGE_PROJECTION_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${INSTAGRAM_BRIDGE_OPERATOR_RECOGNISER:-}
+      # The bearer of its social addresses, which keep it until they move.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
       # Durable-handoff wiring (docs/design/platform/README.md) — same contract as
       # signal-bridge/discord-bridge: stream leg, correlation key, journal,
@@ -335,14 +341,9 @@ services:
     depends_on: [redis]
     command: ["--port", "18082", "--session", "/session"]
     healthcheck:
-      # Proves the bridge's HTTP layer serves. It CANNOT prove the Instagram
-      # socket is alive, and it deliberately does not try: /health answers 200
-      # while checkpointed, because a checkpoint is a normal operating state
-      # and restarting on one fixes nothing. The real detector lives one layer
-      # up — the bridge emits SSE heartbeats, Nora's /health publishes the
-      # per-platform last_event_age_seconds, and deploy/watchdog.sh alerts on
-      # it aging.
-      test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18082/health || exit 1"]
+      # Whether Nora can ask. It says nothing of Instagram: a checkpoint is a normal state that no
+      # restart ends, and is told by the bridge's health.
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18082/ready"]
       interval: 60s
       timeout: 10s
       start_period: 60s

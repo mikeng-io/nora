@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"instagram-bridge/internal/app"
+	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
 )
 
@@ -53,7 +54,7 @@ func (f searchOnlyPorts) SearchAccounts(_ context.Context, query string) ([]doma
 
 func searchHandler(snap domain.Session, social searchOnlyPorts) http.Handler {
 	messaging := failingPorts{err: errors.New("unused in these tests")}
-	return New(app.New(fakeSession{snap}, messaging, social), noEvents{}, time.Now()).Routes()
+	return New(app.New(fakeSession{snap}, messaging, social), bridge.NewMetrics(), time.Now()).Routes()
 }
 
 func getSearch(h http.Handler, rawQuery string) *httptest.ResponseRecorder {

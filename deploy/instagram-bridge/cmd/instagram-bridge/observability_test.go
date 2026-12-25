@@ -1,21 +1,11 @@
 package main
 
-// Tracing and logging, tested for the properties a green dashboard would hide:
-//
-//  1. a request CONTINUES Nora's trace when she sends a `traceparent`, and its
-//     span is named by route pattern, never the raw path;
-//  2. a GraphQL document that fails inside an HTTP 200 marks its upstream span
-//     ERROR (the shape that hid a real bug for a day on 2026-09-22);
-//  3. a message's TEXT never lands in a span, anywhere: attributes, events or
-//     status, nor in a log line or an error envelope, on every write route
-//     and on every failure path of a send (the negative, which a span that
-//     "looks fine" cannot show);
-//  4. the healthcheck and the SSE stream are not traced;
-//  5. a log line carries the trace id of the context it was logged in.
+// A request continues Nora's trace, in a span named by its route and never the raw path; a GraphQL
+// document that fails inside an HTTP 200 marks its span ERROR; a log line carries its trace id; and
+// what somebody asked for or wrote is in no span, log line or answer.
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -23,11 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"instagram-bridge/internal/domain"
-
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
-	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -148,124 +135,8 @@ func TestUpstreamSpanIsAChildAndClassifiesAChallenge(t *testing.T) {
 	}
 }
 
-// A room the bridge has not resolved yet costs an Instagram round trip inside
-// the request, and that round trip must be a span. It is wired here the way
-// `main` wires it (`newThreadIndex(b.fetchThreadID)`) rather than the way
-// newTestBridge does (straight to the fake), because the bug this pins lived
-// exactly in that difference: production resolved through the raw session
-// client, bypassing the tracing decorator, and every test passed.
-func TestAColdRoomsThreadLookupIsASpanUnderTheRequest(t *testing.T) {
-	rec := recordSpans(t)
-	b := newTestBridge(t, &fakeIG{})
-
-	w := sendMessage(t, b, threadShort, map[string]any{"text": "hi"})
-	if w.Code != http.StatusOK {
-		t.Fatalf("send answered %d: %s", w.Code, w.Body.String())
-	}
-	server := spanNamed(t, rec, "POST /threads/{thread_fbid}/messages")
-	lookup := spanNamed(t, rec, "instagram.FetchThreadID")
-	if lookup.Parent().SpanID() != server.SpanContext().SpanID() {
-		t.Error("the thread lookup is not a child of the request's server span")
-	}
-}
-
-// writeCase is one write route, called on a COLD room (a fresh bridge), with
-// the server span it must produce and the upstream spans beneath it: exactly
-// one per instameow call (), the room's route lookup first.
-type writeCase struct {
-	name     string
-	pattern  string
-	call     func(t *testing.T, b *testBridge) *httptest.ResponseRecorder
-	upstream []string
-}
-
-func writeCases() []writeCase {
-	return []writeCase{
-		{
-			name: "send text", pattern: "POST /threads/{thread_fbid}/messages",
-			call: func(t *testing.T, b *testBridge) *httptest.ResponseRecorder {
-				return sendMessage(t, b, threadShort, map[string]any{"text": "hi"})
-			},
-			upstream: []string{"instagram.FetchThreadID", "instagram.SendMessage"},
-		},
-		{
-			name: "send media", pattern: "POST /threads/{thread_fbid}/messages",
-			call: func(t *testing.T, b *testBridge) *httptest.ResponseRecorder {
-				return sendMessage(t, b, threadShort, mediaOf([]byte("x"), "x.png", "image/png"))
-			},
-			upstream: []string{"instagram.FetchThreadID", "instagram.Upload", "instagram.SendMedia"},
-		},
-		{
-			name: "unsend", pattern: "DELETE /threads/{thread_fbid}/messages/{message_id}",
-			call: func(t *testing.T, b *testBridge) *httptest.ResponseRecorder {
-				return unsendMessage(t, b, threadShort, "mid.$x")
-			},
-			upstream: []string{"instagram.FetchThreadID", "instagram.UnsendMessage"},
-		},
-		{
-			name: "reaction", pattern: "PUT /threads/{thread_fbid}/messages/{message_id}/reaction",
-			call: func(t *testing.T, b *testBridge) *httptest.ResponseRecorder {
-				return putReaction(t, b, threadShort, "mid.$x", map[string]any{"emoji": "👍"})
-			},
-			upstream: []string{"instagram.FetchThreadID", "instagram.SendReaction"},
-		},
-		{
-			name: "typing", pattern: "PUT /threads/{thread_fbid}/typing",
-			call: func(t *testing.T, b *testBridge) *httptest.ResponseRecorder {
-				return putTyping(t, b, threadShort, map[string]any{"typing": true})
-			},
-			upstream: []string{"instagram.FetchThreadID", "instagram.SetTyping"},
-		},
-	}
-}
-
-// Every write route: its server span is named by its PATTERN, continues the
-// caller's trace (Nora sends `traceparent` on every write), carries
-// `http.route`, and has exactly one upstream span per instameow call as its
-// children. A raw-path span name would put a thread and message id into the
-// NAME, where Jaeger indexes it, and split one route into a series per room.
-func TestEveryWriteRouteIsOneTracedRequestWithOneSpanPerUpstreamCall(t *testing.T) {
-	for _, wc := range writeCases() {
-		t.Run(wc.name, func(t *testing.T) {
-			rec := recordSpans(t)
-			b := newTestBridge(t, &fakeIG{})
-
-			w := wc.call(t, withTraceparent(b))
-			if w.Code != http.StatusOK {
-				t.Fatalf("answered %d: %s", w.Code, w.Body.String())
-			}
-			server := spanNamed(t, rec, wc.pattern)
-			if got := server.SpanContext().TraceID().String(); got != incomingTraceID {
-				t.Errorf("server span trace id = %s, want the caller's %s", got, incomingTraceID)
-			}
-			if server.SpanKind() != trace.SpanKindServer {
-				t.Errorf("span kind = %v, want server", server.SpanKind())
-			}
-			_, path, _ := strings.Cut(wc.pattern, " ")
-			if v, ok := attrOf(server, "http.route"); !ok || v.AsString() != path {
-				t.Errorf("http.route = %q (present=%v), want %q", v.AsString(), ok, path)
-			}
-			var children []string
-			for _, s := range rec.Ended() {
-				if s.Parent().SpanID() == server.SpanContext().SpanID() {
-					children = append(children, s.Name())
-					if s.SpanKind() != trace.SpanKindClient {
-						t.Errorf("upstream span %q kind = %v, want client", s.Name(), s.SpanKind())
-					}
-				}
-			}
-			if strings.Join(children, ",") != strings.Join(wc.upstream, ",") {
-				t.Errorf("upstream spans = %v, want exactly %v", children, wc.upstream)
-			}
-			if n := len(rec.Ended()); n != 1+len(wc.upstream) {
-				t.Errorf("%d spans in all, want %d: one server span and one per upstream call", n, 1+len(wc.upstream))
-			}
-		})
-	}
-}
-
 // tracedBridge wraps a test bridge so every request it serves carries Nora's
-// `traceparent`, the header her adapter sends on every write.
+// `traceparent`.
 type tracedBridge struct{ inner http.Handler }
 
 func (h tracedBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -274,7 +145,7 @@ func (h tracedBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func withTraceparent(b *testBridge) *testBridge {
-	return &testBridge{gw: b.gw, hub: b.hub, h: tracedBridge{inner: b.h}}
+	return &testBridge{gw: b.gw, h: tracedBridge{inner: b.h}}
 }
 
 // assertNothingCarries fails if `secret` is in any span (attribute, event name
@@ -307,77 +178,6 @@ func assertNothingCarries(t *testing.T, rec *tracetest.SpanRecorder, logs *bytes
 	}
 	if strings.Contains(body, secret) {
 		t.Errorf("the response body carries the %s: %s", what, body)
-	}
-}
-
-// The negative: what people write never enters a span, a log line or an
-// envelope. Checked across every place a span carries text, on the success
-// path of EVERY write route in one conversation (the text is sent, then the
-// message is reacted to, unsent, and the room shown typing), because a span
-// that "looks fine" in Jaeger cannot show what it should not contain.
-func TestMessageTextNeverEntersASpan(t *testing.T) {
-	rec := recordSpans(t)
-	logs := captureLogs(t)
-	b := newTestBridge(t, &fakeIG{})
-	const secret = "the-words-somebody-wrote-3f9c1"
-
-	var bodies strings.Builder
-	for name, w := range map[string]*httptest.ResponseRecorder{
-		"send text":  sendMessage(t, b, threadShort, map[string]any{"text": secret}),
-		"send media": sendMessage(t, b, threadShort, mediaOf([]byte(secret), secret+".png", "image/png")),
-		"reaction":   putReaction(t, b, threadShort, "mid.$sent", map[string]any{"emoji": "👍"}),
-		"unsend":     unsendMessage(t, b, threadShort, "mid.$sent"),
-		"typing":     putTyping(t, b, threadShort, map[string]any{"typing": false}),
-	} {
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s answered %d: %s", name, w.Code, w.Body.String())
-		}
-		bodies.WriteString(w.Body.String())
-	}
-	if len(rec.Ended()) < 10 {
-		t.Fatalf("expected server and upstream spans for five routes, got %d", len(rec.Ended()))
-	}
-	assertNothingCarries(t, rec, logs, bodies.String(), secret, "message text")
-}
-
-// The harder half: every FAILURE path of a text send. An upstream refusal can
-// quote what it refused (the fake's error text carries the words, standing in
-// for that), and span.RecordError writes err.Error() into the span, the
-// envelope's message is the error's text, and the failure is logged. Each
-// failure here is a different path through the gateway's classification: too
-// long (413), a checkpoint found during the send (409), a GraphQL refusal
-// (502), an unnamed failure (500), a checkpoint in the room lookup (409 at the
-// lookup stage), and a checkpointed session (409 at the gate).
-func TestMessageTextNeverLeaksOnFailure(t *testing.T) {
-	const secret = "the-words-somebody-wrote-8a2d4"
-	for _, tc := range []struct {
-		name string
-		fake *fakeIG
-		opts []bridgeOpt
-		want int
-	}{
-		{"too long", &fakeIG{SendErr: fmt.Errorf("Message Too Long: %s", secret)}, nil, http.StatusRequestEntityTooLarge},
-		{"checkpoint during the send", &fakeIG{SendErr: fmt.Errorf("%w: %s", httpclient.ErrCheckpointRequired, secret)}, nil, http.StatusConflict},
-		{"graphql refusal", &fakeIG{SendErr: (&types.ErrorResponse{Errors: []*types.GraphQLError{
-			{Message: "refused " + secret, Summary: "Query error", Code: 1675030},
-		}}).AsError()}, nil, http.StatusBadGateway},
-		{"unnamed", &fakeIG{SendErr: fmt.Errorf("upstream said %q", secret)}, nil, http.StatusInternalServerError},
-		{"no message id", &fakeIG{EmptySend: true}, nil, http.StatusBadGateway},
-		{"room lookup", &fakeIG{FetchErr: httpclient.ErrCheckpointRequired}, nil, http.StatusConflict},
-		{"checkpointed session", &fakeIG{}, []bridgeOpt{withState(domain.StateCheckpointed, "captcha")}, http.StatusConflict},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rec := recordSpans(t)
-			logs := captureLogs(t)
-			b := newTestBridge(t, tc.fake, tc.opts...)
-
-			w := sendMessage(t, b, threadShort, map[string]any{"text": secret})
-			if w.Code != tc.want {
-				t.Fatalf("answered %d, want %d: %s", w.Code, tc.want, w.Body.String())
-			}
-			decodeEnvelope(t, w)
-			assertNothingCarries(t, rec, logs, w.Body.String(), secret, "message text")
-		})
 	}
 }
 
@@ -555,9 +355,8 @@ func TestUsernameLookupNeverLeaksOnFailure(t *testing.T) {
 	}
 }
 
-// The healthcheck is polled continuously and /events is a stream that stays
-// open for hours; neither is a unit of work worth a span.
-func TestHealthAndEventsAreNotTraced(t *testing.T) {
+// The health is polled continuously: it is no unit of work worth a span.
+func TestHealthIsNotTraced(t *testing.T) {
 	rec := recordSpans(t)
 	b := newTestBridge(t, &fakeIG{})
 
@@ -568,14 +367,5 @@ func TestHealthAndEventsAreNotTraced(t *testing.T) {
 	}
 	if n := len(rec.Ended()); n != 0 {
 		t.Errorf("/health produced %d span(s), want none", n)
-	}
-
-	// An already-cancelled context makes the SSE handler return at once.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	w = httptest.NewRecorder()
-	b.routes().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/events", nil).WithContext(ctx))
-	if n := len(rec.Ended()); n != 0 {
-		t.Errorf("/events produced %d span(s), want none", n)
 	}
 }

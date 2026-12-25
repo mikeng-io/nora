@@ -20,10 +20,12 @@ from nora.web.v1 import (
 )
 from scripts.api_contract import (
     BRIDGES,
+    COPIES,
     DisagreementError,
     put_together,
     read_part,
     read_parts,
+    rendered,
 )
 from tests.web.api_part_example import NORA, MemberItem, MembersQuery
 
@@ -95,6 +97,11 @@ def test_the_bridges_are_one_entry_that_says_what_each_lacks() -> None:
     assert submit["x-nora-servers"] == list(BRIDGES)
     assert submit["x-nora-unsupported"] == {
         server: own["unsupported"] for server, own in BRIDGES.items()}
+
+
+def test_an_image_is_built_with_the_document_that_is_committed_for_its_server() -> None:
+    for server, copy_of in COPIES.items():
+        assert copy_of.read_text() == rendered(read_part(server)), "run `make api-contract`"
 
 
 def test_two_servers_of_one_part_are_one_entry_that_says_what_each_lacks() -> None:

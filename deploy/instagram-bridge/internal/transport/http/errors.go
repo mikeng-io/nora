@@ -72,25 +72,14 @@ import (
 
 // errorBody is the ONE failure shape every route answers: `code` from the
 // closed domain set, `message` for an operator.
-//
-// `stage` is present on exactly one failure: a thread route whose ROOM
-// LOOKUP against Instagram failed, as distinct from the verb that would have
-// followed it (`thread_lookup`). It was the old body's
-// `"error": "thread_lookup_failed"`, kept as a field because `code` is drawn
-// from the closed set and a lookup failure has a kind of its own (a
-// checkpoint discovered there is still `needs_human`, 409).
 type errorBody struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
-	Stage   string `json:"stage,omitempty"`
 }
 
 type errorEnvelope struct {
 	Error errorBody `json:"error"`
 }
-
-// stageThreadLookup marks a failed room lookup (errorBody.Stage).
-const stageThreadLookup = "thread_lookup"
 
 func writeErrorEnvelope(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: message}})
@@ -200,30 +189,9 @@ func errorCode(err error) string {
 	}
 }
 
-// failEnvelope writes a use case's error in the envelope, and logs the
-// STATUS and CODE (plus whatever ids the caller passes in `logAttrs`), never
-// `err.Error()`. By the time an error reaches here its text is either fixed
-// (the gateway replaces an upstream message that could echo a query, a
-// caption or message text before it reaches a span), a session state, or
-// an id; but this function does not rely on every error source keeping that
-// promise forever. It logs the classification, not the message, so a future
-// error source cannot put message text into a log line by surprise. The
-// envelope's `message` is the error's text, which is what an operator reads
-// on a curl; the gateway is what keeps that text free of people's words.
-//
-// Two stage errors keep their meaning:
-//
-//   - the session gate (app.NotReadyError): 409 `needs_human`, the message
-//     naming the session state and its detail, because what the caller needs
-//     is which human action is due;
-//   - a room's route lookup failing against Instagram
-//     (app.ThreadLookupError): the kind's own status and code, plus
-//     `"stage": "thread_lookup"`, so a checkpoint discovered there reads 409
-//     and not a 500 the adapter would retry. A lookup that failed only
-//     because the socket is down is a plain 503, with no stage: nothing
-//     about the room was learned.
-//
-// `route` names the log line.
+// failEnvelope writes a use case's error in the envelope, and logs its status and code with the ids
+// the caller passes, never the error's text: a new source of errors could put somebody's words in
+// it. A session that waits for a person (app.NotReadyError) says which human action is due.
 func failEnvelope(ctx context.Context, w http.ResponseWriter, route string, err error, logAttrs ...any) {
 	var notReady *app.NotReadyError
 	if errors.As(err, &notReady) {
@@ -237,14 +205,9 @@ func failEnvelope(ctx context.Context, w http.ResponseWriter, route string, err 
 		return
 	}
 	status, code := statusForDomainError(err), errorCode(err)
-	body := errorBody{Code: code, Message: err.Error()}
-	var lookup *app.ThreadLookupError
-	if errors.As(err, &lookup) && !errors.Is(err, domain.ErrUnavailable) {
-		body.Stage = stageThreadLookup
-	}
 	slog.WarnContext(ctx, route+" failed",
-		append([]any{"status", status, "code", code, "stage", body.Stage}, logAttrs...)...)
-	writeJSON(w, status, errorEnvelope{Error: body})
+		append([]any{"status", status, "code", code}, logAttrs...)...)
+	writeErrorEnvelope(w, status, code, err.Error())
 }
 
 // The limits on reading a request body, in time and in number. The route's
@@ -254,8 +217,7 @@ func failEnvelope(ctx context.Context, w http.ResponseWriter, route string, err 
 var (
 	// bodyReadTimeout is how long one request body may take to arrive. A
 	// deadline on this request's connection only, set when its body read
-	// starts. It is not a server WriteTimeout: /events is a stream that must
-	// outlive any body deadline.
+	// starts.
 	bodyReadTimeout = 30 * time.Second
 	// maxBodyReaders bounds the bodies read at once. A full set answers 503
 	// `unavailable` at once: the request is retryable, and a queue of stalled
@@ -267,12 +229,10 @@ var (
 	bodySlots        = make(chan struct{}, maxBodyReaders)
 )
 
-// readJSON decodes a request body of at most `limit` bytes into `into`,
-// answering 413 `too_large` over the limit and 400 for anything that is not
-// one JSON value. It returns the raw bytes too, for the one route whose limit
-// depends on what the body turned out to be (a text message is bounded
-// tighter than a media one).
-func readJSON(w http.ResponseWriter, r *http.Request, limit int64, into any) ([]byte, bool) {
+// readBody reads a request body of at most `limit` bytes. It returns 200 with
+// them, 503 when too many bodies are being read, 413 over the limit, and 400
+// when the body did not come whole.
+func readBody(w http.ResponseWriter, r *http.Request, limit int64, within time.Duration) ([]byte, int) {
 	select {
 	case bodySlots <- struct{}{}:
 		defer func() { <-bodySlots }()
@@ -282,26 +242,43 @@ func readJSON(w http.ResponseWriter, r *http.Request, limit int64, into any) ([]
 		// slot and no deadline until its body arrives.
 		w.Header().Set("Connection", "close")
 		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(refusedBodyDrain))
-		writeErrorEnvelope(w, http.StatusServiceUnavailable, "unavailable", "too many request bodies are being read; retry")
-		return nil, false
+		return nil, http.StatusServiceUnavailable
 	}
 	// A writer that cannot set deadlines (a test recorder) is read without one.
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyReadTimeout))
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(within))
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			writeErrorEnvelope(w, http.StatusRequestEntityTooLarge, "too_large", "payload too large")
-			return nil, false
+			return nil, http.StatusRequestEntityTooLarge
 		}
+		return nil, http.StatusBadRequest
+	}
+	return raw, http.StatusOK
+}
+
+// readJSON decodes a request body of at most `limit` bytes into `into`,
+// answering 413 `too_large` over the limit and 400 for anything that is not
+// one JSON value.
+func readJSON(w http.ResponseWriter, r *http.Request, limit int64, into any) bool {
+	raw, status := readBody(w, r, limit, bodyReadTimeout)
+	switch status {
+	case http.StatusOK:
+	case http.StatusServiceUnavailable:
+		writeErrorEnvelope(w, status, "unavailable", "too many request bodies are being read; retry")
+		return false
+	case http.StatusRequestEntityTooLarge:
+		writeErrorEnvelope(w, status, "too_large", "payload too large")
+		return false
+	default:
 		invalidRequest(w, "the request body could not be read")
-		return nil, false
+		return false
 	}
 	if err := json.Unmarshal(raw, into); err != nil {
 		invalidRequest(w, "invalid json body")
-		return nil, false
+		return false
 	}
-	return raw, true
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

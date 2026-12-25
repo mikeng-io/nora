@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,15 +45,6 @@ const (
 	ActionUncertain = "uncertain"
 )
 
-// Action outcomes the API derives (unsupported is stored as state=rejected
-// with error.kind="unsupported" — the table has no outcome column).
-const (
-	OutcomeConfirmed   = "confirmed"
-	OutcomeRejected    = "rejected"
-	OutcomeUnsupported = "unsupported"
-	OutcomeUncertain   = "uncertain"
-)
-
 // ActionRow is one bridge_action row as the API and the app read it.
 type ActionRow struct {
 	ActionID        string
@@ -68,6 +60,7 @@ type ActionRow struct {
 	PlatformMS      *int64
 	Error           json.RawMessage // {"kind","message"} or NULL
 	MessageID       *int64          // bound pending outbound audit row, if any
+	CreatedAt       time.Time
 }
 
 // ReserveOutcome is what Reserve decided for one action_id.
@@ -77,6 +70,28 @@ const (
 	ReserveExecute  ReserveOutcome = iota // fresh reservation, or resume a `prepared`
 	ReserveReplay                         // same request_hash: return the row, no call
 	ReserveConflict                       // same action_id, different request_hash
+)
+
+// Act is one operation somebody asks for, as the ledger keeps it.
+type Act struct {
+	ID              string
+	OwnerKind       string
+	OwnerID         string
+	OwnerGeneration *int
+	Op              string
+	// TargetID is the room, which the owner's authority is bound to.
+	TargetID string
+	Request  map[string]any
+}
+
+// BeginOutcome is what Begin decided for one act.
+type BeginOutcome int
+
+const (
+	BeginExecute  BeginOutcome = iota // written down and started: do it now, once
+	BeginReplay                       // begun before: return the row, no call
+	BeginConflict                     // the identity was spent on something else
+	BeginDenied                       // whoever asks has no authority for it; nothing is written
 )
 
 // OwnerVerdict is the authority answer: OK plus the pending outbound audit
@@ -203,13 +218,9 @@ func validOwnerKind(k string) bool {
 	return false
 }
 
-// Reserve inserts the row or decides replay/conflict for a resubmission —
-// ONE atomic statement (INSERT … ON CONFLICT DO NOTHING), so two racing
-// callers cannot both land a fresh reservation. A colliding row is then
-// bound to the full identity tuple: platform + account + typed owner + op +
-// request hash; ANY divergence is a conflict, never a silent resume.
-// ownerGeneration is required for kind=work (the caller passes the app's
-// claim; execution then fences it through ValidateOwner).
+// Reserve inserts the row or decides replay or conflict, in ONE statement, so two racing callers
+// cannot both land a fresh reservation. A colliding row is held to the whole identity: platform,
+// account, typed owner, op and request hash.
 func (s *ActionStore) Reserve(ctx context.Context, actionID, ownerKind, ownerID string, ownerGeneration *int, op string, request json.RawMessage, requestHash string) (ReserveOutcome, *ActionRow, error) {
 	if !validOwnerKind(ownerKind) || ownerID == "" {
 		return ReserveConflict, nil, errValidOwner
@@ -251,19 +262,94 @@ func (s *ActionStore) Reserve(ctx context.Context, actionID, ownerKind, ownerID 
 	return ReserveReplay, row, nil
 }
 
+// Begin checks whose work the act is and writes it down as started, in ONE transaction, as the
+// Python bridges do (nora/platform/bridge/service.py): only one caller is told to execute, and an
+// act whose authority ended since still reads as what became of it.
+func (s *ActionStore) Begin(ctx context.Context, a Act) (outcome BeginOutcome, row *ActionRow, err error) {
+	if !validOwnerKind(a.OwnerKind) || a.OwnerID == "" {
+		return BeginDenied, nil, nil
+	}
+	_, request, err := RequestHash(a.Request)
+	if err != nil {
+		return 0, nil, err
+	}
+	hash, err := StoredRequestHash(a.OwnerKind, request)
+	if err != nil {
+		return 0, nil, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		verdict, err := s.validateOwner(ctx, tx, a.OwnerKind, a.OwnerID, a.OwnerGeneration, a.TargetID)
+		if err != nil {
+			return err
+		}
+		if verdict.OK {
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO bridge_action
+				 (action_id, platform, account_key, owner_kind, owner_id, owner_generation, op, request, request_hash)
+				 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+				 ON CONFLICT (action_id) DO NOTHING`,
+				a.ID, s.platform, s.accountKey, a.OwnerKind, a.OwnerID, a.OwnerGeneration, a.Op,
+				storedRequest(a.OwnerKind, request), hash); err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx,
+				`UPDATE bridge_action SET state='started', started_at=now(), message_id=$9
+				 WHERE action_id=$1 AND platform=$2 AND account_key=$3 AND state='prepared'
+				   AND owner_kind=$4 AND owner_id=$5 AND owner_generation IS NOT DISTINCT FROM $6
+				   AND op=$7 AND request_hash=$8`,
+				a.ID, s.platform, s.accountKey, a.OwnerKind, a.OwnerID, a.OwnerGeneration, a.Op, hash,
+				verdict.MessageID)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 1 {
+				outcome = BeginExecute
+				return nil
+			}
+		}
+		if row, err = s.get(ctx, tx, a.ID); err != nil {
+			return err
+		}
+		same := row != nil && row.RequestHash == hash && row.OwnerKind == a.OwnerKind &&
+			row.OwnerID == a.OwnerID && row.Op == a.Op
+		switch {
+		case same && (verdict.OK || row.State != ActionPrepared):
+			outcome = BeginReplay
+		case verdict.OK:
+			outcome, row = BeginConflict, nil
+		default:
+			outcome, row = BeginDenied, nil
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	return outcome, row, nil
+}
+
+// querier is what a read needs, whether of the pool or inside a transaction.
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 // Get reads one row OF THIS TENANT (platform + account), or nil. The action
 // id alone is not an identity: a row another bridge owns must not be
 // readable or finishable through this store.
 func (s *ActionStore) Get(ctx context.Context, actionID string) (*ActionRow, error) {
+	return s.get(ctx, s.pool, actionID)
+}
+
+func (s *ActionStore) get(ctx context.Context, q querier, actionID string) (*ActionRow, error) {
 	var r ActionRow
-	err := s.pool.QueryRow(ctx,
+	err := q.QueryRow(ctx,
 		`SELECT action_id, owner_kind, owner_id, owner_generation, op, request, request_hash,
-		        state, platform_ref, platform_refs, platform_ms, error, message_id
+		        state, platform_ref, platform_refs, platform_ms, error, message_id, created_at
 		 FROM bridge_action WHERE action_id=$1 AND platform=$2 AND account_key=$3`,
 		actionID, s.platform, s.accountKey).
 		Scan(&r.ActionID, &r.OwnerKind, &r.OwnerID, &r.OwnerGeneration, &r.Op,
 			&r.Request, &r.RequestHash, &r.State, &r.PlatformRef, &r.PlatformRefs,
-			&r.PlatformMS, &r.Error, &r.MessageID)
+			&r.PlatformMS, &r.Error, &r.MessageID, &r.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -286,9 +372,9 @@ func (s *ActionStore) MarkStarted(ctx context.Context, actionID string, messageI
 	return tag.RowsAffected() == 1, err
 }
 
-// Finish writes the terminal result (tenant-scoped). `uncertain` is a
-// stored terminal too: the platform call may have landed and nobody may
-// blind-retry it.
+// Finish writes how a started act ended (tenant-scoped); one that has ended
+// already keeps its end. `uncertain` is a stored terminal too: the platform
+// call may have landed and nobody may blind-retry it.
 func (s *ActionStore) Finish(ctx context.Context, actionID, state, platformRef string, platformRefs []string, platformMS *int64, errKind, errMsg string) error {
 	var errJSON any
 	if errKind != "" {
@@ -306,34 +392,27 @@ func (s *ActionStore) Finish(ctx context.Context, actionID, state, platformRef s
 	_, err := s.pool.Exec(ctx,
 		`UPDATE bridge_action SET state=$2, platform_ref=$3, platform_refs=$4,
 		        platform_ms=$5, error=$6, completed_at=now()
-		 WHERE action_id=$1 AND platform=$7 AND account_key=$8`,
+		 WHERE action_id=$1 AND platform=$7 AND account_key=$8 AND state='started'`,
 		actionID, state, ref, refs, platformMS, errJSON, s.platform, s.accountKey)
 	return err
 }
 
-// ValidateOwner binds an action owner to its ACTUAL authority reference —
-// the Go port of `nora/platform/bridge/actions.py::validate_owner`, the
-// shared check behind every op:
-//
-//   - work: a real bridge_work row FOR THIS PLATFORM+ACCOUNT whose claim is
-//     CURRENT — state='running' with an unexpired leased_until on the DB
-//     clock — conversation-scoped to the action's target, generation
-//     required and equal to the row's. pending/retryable_failure are
-//     live-but-unclaimed: a lease-dead or re-parked work must not keep
-//     signing actions.
-//   - event_receipt: the owner names an event THIS bridge's journal holds
-//     with a frozen receipt intent (the injected intents set covers the
-//     journaled id AND the canonical alias/digest), and no terminal
-//     bridge_event row later revoked it.
-//   - otp_challenge: a real, unexpired otp_challenge row for this platform
-//     plus the committed pending outbound messages row tagged `otp-{id}` —
-//     its id becomes bridge_action.message_id.
-//   - live_invocation: the owner names the pending outbound messages row
-//     itself, scoped to platform + conversation.
-//
-// A denied owner answers OK=false, never an error — store failures still
-// return err so the route can answer unavailable.
-func (s *ActionStore) ValidateOwner(ctx context.Context, kind, id string, generation *int, targetID string) (*OwnerVerdict, error) {
+// The authority each kind of owner has, as nora/platform/bridge/actions.py::validate_owner reads it.
+// What is denied answers OK=false; only a store that failed is an error.
+
+// work: a row of this platform and account that is running, with its lease unexpired on the
+// database's clock, the generation the caller names, and the conversation the act goes to. Pending
+// or parked work is live and unclaimed, so it signs nothing.
+
+// event_receipt: an event this bridge's journal holds with a frozen receipt intent, under any of its
+// ids, that no terminal bridge_event row has revoked.
+
+// otp_challenge: a real unexpired challenge of this platform and the pending outbound message tagged
+// `otp-{id}`, whose id becomes bridge_action.message_id. live_invocation: the pending outbound
+// message itself, of this platform and conversation.
+
+// validateOwner binds an act's owner to its actual authority.
+func (s *ActionStore) validateOwner(ctx context.Context, q querier, kind, id string, generation *int, targetID string) (*OwnerVerdict, error) {
 	switch kind {
 	case OwnerWork:
 		if generation == nil {
@@ -348,7 +427,7 @@ func (s *ActionStore) ValidateOwner(ctx context.Context, kind, id string, genera
 			payload    json.RawMessage
 			leaseLive  *bool
 		)
-		err := s.pool.QueryRow(ctx,
+		err := q.QueryRow(ctx,
 			`SELECT generation, state, platform, account_key, conversation_id,
 			        payload, (leased_until > now()) AS lease_live
 			 FROM bridge_work
@@ -380,7 +459,7 @@ func (s *ActionStore) ValidateOwner(ctx context.Context, kind, id string, genera
 		var p map[string]any
 		if err := json.Unmarshal(payload, &p); err == nil {
 			if tag, ok := p["tag_id"].(string); ok && tag != "" {
-				mid, err := s.pendingOutbound(ctx, targetID, tag, nil)
+				mid, err := s.pendingOutbound(ctx, q, targetID, tag, nil)
 				if err != nil {
 					return nil, err
 				}
@@ -406,7 +485,7 @@ func (s *ActionStore) ValidateOwner(ctx context.Context, kind, id string, genera
 		// Later-phase revocation: an event row that already closed cannot
 		// collect another receipt (canonical digest, direct id or live alias).
 		var st string
-		err := s.pool.QueryRow(ctx,
+		err := q.QueryRow(ctx,
 			`SELECT e.state FROM bridge_event e
 			 LEFT JOIN bridge_event_alias a ON a.event_ref = e.id
 			 WHERE (e.source_digest = $1 OR e.id = $1 OR a.event_id = $1)
@@ -426,7 +505,7 @@ func (s *ActionStore) ValidateOwner(ctx context.Context, kind, id string, genera
 			return &OwnerVerdict{Reason: "malformed otp challenge owner id"}, nil
 		}
 		// The code must exist: a sender's otp_claim hash, or one recorded with the challenge.
-		err := s.pool.QueryRow(ctx,
+		err := q.QueryRow(ctx,
 			`SELECT c.challenge_id::text FROM otp_challenge c
 			 WHERE c.challenge_id = $1::uuid AND c.platform = $2
 			   AND c.expires_at > now()
@@ -440,7 +519,7 @@ func (s *ActionStore) ValidateOwner(ctx context.Context, kind, id string, genera
 		if err != nil {
 			return nil, err
 		}
-		mid, err := s.pendingOutbound(ctx, targetID, "otp-"+id, nil)
+		mid, err := s.pendingOutbound(ctx, q, targetID, "otp-"+id, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -457,7 +536,7 @@ func (s *ActionStore) ValidateOwner(ctx context.Context, kind, id string, genera
 		if _, err := fmt.Sscan(id, &rowID); err != nil {
 			return &OwnerVerdict{Reason: "malformed live invocation owner id"}, nil
 		}
-		mid, err := s.pendingOutbound(ctx, targetID, "", &rowID)
+		mid, err := s.pendingOutbound(ctx, q, targetID, "", &rowID)
 		if err != nil {
 			return nil, err
 		}
@@ -472,11 +551,11 @@ func (s *ActionStore) ValidateOwner(ctx context.Context, kind, id string, genera
 // pendingOutbound is the committed pending outbound audit row an action
 // confirms — by `otp-{challenge}`/payload tag or by direct row id — scoped
 // to this platform and the action's target conversation.
-func (s *ActionStore) pendingOutbound(ctx context.Context, conversationID, tagID string, rowID *int64) (*int64, error) {
+func (s *ActionStore) pendingOutbound(ctx context.Context, q querier, conversationID, tagID string, rowID *int64) (*int64, error) {
 	var id int64
 	switch {
 	case rowID != nil:
-		err := s.pool.QueryRow(ctx,
+		err := q.QueryRow(ctx,
 			`SELECT id FROM messages
 			 WHERE is_nora = 1 AND delivery_status = 'pending'
 			   AND platform = $1 AND conversation_id = $2 AND id = $3`,
@@ -489,7 +568,7 @@ func (s *ActionStore) pendingOutbound(ctx context.Context, conversationID, tagID
 		}
 		return &id, nil
 	case tagID != "":
-		err := s.pool.QueryRow(ctx,
+		err := q.QueryRow(ctx,
 			`SELECT id FROM messages
 			 WHERE is_nora = 1 AND delivery_status = 'pending'
 			   AND platform = $1 AND conversation_id = $2
@@ -559,7 +638,7 @@ func isDigits(s string) bool {
 }
 
 // WorkGeneration reads bridge_work.generation for this tenant — kept for
-// diagnostics; the authority check is ValidateOwner.
+// diagnostics; the authority check is validateOwner.
 func (s *ActionStore) WorkGeneration(ctx context.Context, workID string) (int, bool, error) {
 	var gen int
 	err := s.pool.QueryRow(ctx,

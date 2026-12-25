@@ -20,10 +20,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/gateway/instameow/fakeig"
 	"instagram-bridge/internal/session"
 
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
@@ -198,25 +198,11 @@ func TestPlatformObservationSemanticsSurvive(t *testing.T) {
 // emits the typed observation — the two are different claims and only the
 // second one means the data reaches the durable pipeline.
 
-// recordingSink is an EventSink that keeps everything emitted.
-type recordingSink struct {
-	mu      sync.Mutex
-	emitted []any
-}
-
-func (r *recordingSink) Emit(ev any) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.emitted = append(r.emitted, ev)
-}
-
-func (r *recordingSink) HasClients() bool { return true }
-
 // obsTestBridge is a Bridge wired to a recording sink, self-bound like
-// eventBridge but with capture instead of the hub.
-func obsTestBridge(t *testing.T) (*Bridge, *recordingSink) {
+// eventBridge.
+func obsTestBridge(t *testing.T) (*Bridge, *fakeig.Events) {
 	t.Helper()
-	sink := &recordingSink{}
+	sink := &fakeig.Events{}
 	b := NewBridge(Options{
 		Store: session.Store{Dir: t.TempDir()},
 		Sink:  sink,
@@ -234,9 +220,7 @@ func emitFixture(t *testing.T, name string) []any {
 	for _, d := range decodePayloads(t, loadObsFixture(t, name)) {
 		b.emitDelta(d)
 	}
-	sink.mu.Lock()
-	defer sink.mu.Unlock()
-	return append([]any(nil), sink.emitted...)
+	return sink.All()
 }
 
 // observationsOf filters the emitted set to observation events.
@@ -457,7 +441,7 @@ func TestSelfLeaveReadsLeft(t *testing.T) {
 	lv.ActorFBID = lv.LeftParticipantFBID // self-departure
 	b, sink := obsTestBridge(t)
 	b.emitDelta(d)
-	obs := observationsOf(sink.emitted)
+	obs := observationsOf(sink.All())
 	if len(obs) != 1 {
 		t.Fatalf("expected one observation, got %d", len(obs))
 	}

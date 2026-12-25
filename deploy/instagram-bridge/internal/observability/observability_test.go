@@ -23,15 +23,18 @@ func TestPollingDoesNotHideBusinessTraces(t *testing.T) {
 	handler := TraceHTTP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	for _, path := range []string{"/health", "/v1/health", "/v1/self", "/metrics", "/events"} {
+	for _, path := range []string{"/health", "/live", "/ready", "/metrics", "/v1/system/health"} {
 		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 	}
 	if got := len(recorder.Ended()); got != 0 {
 		t.Fatalf("polling exported %d spans", got)
 	}
-	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/actions", nil))
-	if got := len(recorder.Ended()); got != 1 {
-		t.Fatalf("business request exported %d spans, want one", got)
+	asked := httptest.NewRequest(http.MethodPost, "/v1/platform/operations", nil)
+	asked.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+	handler.ServeHTTP(httptest.NewRecorder(), asked)
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/accounts/1", nil))
+	if got := len(recorder.Ended()); got != 2 {
+		t.Fatalf("two business requests exported %d spans", got)
 	}
 }
 

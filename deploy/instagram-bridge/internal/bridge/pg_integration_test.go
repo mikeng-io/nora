@@ -240,6 +240,102 @@ func TestPGReserveCAS(t *testing.T) {
 	}
 }
 
+// Begin is the fence of an operation: whatever number of callers come at once, one of them is told
+// to do it, and nobody after it.
+func TestPGBeginLetsOneCallerDoIt(t *testing.T) {
+	store, pool := testPG(t)
+	ctx := context.Background()
+	seedWork(t, pool, "running", 3, true)
+	act := Act{ID: "w-1:send:0", OwnerKind: OwnerWork, OwnerID: "w-1", OwnerGeneration: intPtr(3),
+		Op: "send", TargetID: "room-1", Request: map[string]any{"text": "hi"}}
+	const many = 8
+	var wg sync.WaitGroup
+	outcomes := make(chan BeginOutcome, many)
+	for range many {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			outcome, _, err := store.Begin(ctx, act)
+			if err != nil {
+				t.Error(err)
+			}
+			outcomes <- outcome
+		}()
+	}
+	wg.Wait()
+	close(outcomes)
+	told := map[BeginOutcome]int{}
+	for outcome := range outcomes {
+		told[outcome]++
+	}
+	if told[BeginExecute] != 1 || told[BeginReplay] != many-1 {
+		t.Fatalf("outcomes = %v, want one to do it and the rest to read it", told)
+	}
+	// Begun and never ended, as a bridge that was killed leaves it: read, never done again.
+	outcome, row, err := store.Begin(ctx, act)
+	if err != nil || outcome != BeginReplay || row.State != ActionStarted || row.CreatedAt.IsZero() {
+		t.Fatalf("begun before: %v %+v %v", outcome, row, err)
+	}
+}
+
+func TestPGBeginAnswersWhatBecameOfAnAct(t *testing.T) {
+	store, pool := testPG(t)
+	ctx := context.Background()
+	seedWork(t, pool, "running", 3, true)
+	act := Act{ID: "w-1:send:0", OwnerKind: OwnerWork, OwnerID: "w-1", OwnerGeneration: intPtr(3),
+		Op: "send", TargetID: "room-1", Request: map[string]any{"text": "hi"}}
+	begin := func(what string, a Act, want BeginOutcome) *ActionRow {
+		t.Helper()
+		outcome, row, err := store.Begin(ctx, a)
+		if err != nil || outcome != want {
+			t.Fatalf("%s: %v %v, want %v", what, outcome, err, want)
+		}
+		return row
+	}
+	elsewhere, unknown, nobody := act, act, act
+	elsewhere.TargetID, unknown.OwnerID, nobody.OwnerKind = "room-2", "w-9", "somebody"
+	begin("another room", elsewhere, BeginDenied)
+	begin("work that is not there", unknown, BeginDenied)
+	begin("no kind of owner", nobody, BeginDenied)
+	if row, err := store.Get(ctx, act.ID); err != nil || row != nil {
+		t.Fatalf("what was denied is written down: %+v %v", row, err)
+	}
+	begin("the first time", act, BeginExecute)
+	if err := store.Finish(ctx, act.ID, ActionConfirmed, "mid.1", []string{"mid.1"}, nil, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	other := act
+	other.Request = map[string]any{"text": "something else"}
+	begin("the identity for something else", other, BeginConflict)
+	// The work ended since; what became of the act is still told, and an end is never overwritten.
+	if _, err := pool.Exec(ctx, `UPDATE bridge_work SET state='done'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(ctx, act.ID, ActionUncertain, "", nil, nil, "late", ""); err != nil {
+		t.Fatal(err)
+	}
+	if row := begin("after its work ended", act, BeginReplay); row.State != ActionConfirmed || len(row.PlatformRefs) != 1 {
+		t.Fatalf("row = %+v", row)
+	}
+	begin("something else, without authority", other, BeginDenied)
+	// A row the bridge before this one reserved and never started is begun, once, while its work lasts.
+	hash, request, err := RequestHash(act.Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := act
+	old.ID = "w-1:send:1"
+	if _, _, err := store.Reserve(ctx, old.ID, OwnerWork, "w-1", intPtr(3), "send", request, hash); err != nil {
+		t.Fatal(err)
+	}
+	begin("reserved, and its work ended", old, BeginDenied)
+	if _, err := pool.Exec(ctx, `UPDATE bridge_work SET state='running'`); err != nil {
+		t.Fatal(err)
+	}
+	begin("reserved and never started", old, BeginExecute)
+	begin("and once more", old, BeginReplay)
+}
+
 // Same id + different request hash → conflict, and a FOREIGN tenant's row
 // is never readable or resumable through this store.
 func TestPGConflictAndTenancy(t *testing.T) {
@@ -281,39 +377,39 @@ func TestPGWorkOwnerFence(t *testing.T) {
 	store, pool := testPG(t)
 	ctx := context.Background()
 	seedWork(t, pool, "running", 7, true)
-	v, err := store.ValidateOwner(ctx, OwnerWork, "w-1", intPtr(7), "room-1")
+	v, err := store.validateOwner(ctx, store.pool, OwnerWork, "w-1", intPtr(7), "room-1")
 	if err != nil || !v.OK {
 		t.Fatalf("claimed work+gen must validate: %v/%v", v, err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerWork, "w-1", intPtr(6), "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerWork, "w-1", intPtr(6), "room-1"); v.OK {
 		t.Fatal("stale generation must deny")
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerWork, "w-1", intPtr(7), "room-2"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerWork, "w-1", intPtr(7), "room-2"); v.OK {
 		t.Fatal("foreign target conversation must deny")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE bridge_work SET leased_until = now() - interval '1 minute'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerWork, "w-1", intPtr(7), "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerWork, "w-1", intPtr(7), "room-1"); v.OK {
 		t.Fatal("expired lease must deny")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE bridge_work SET leased_until = now() + interval '5 minutes', state='done'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerWork, "w-1", intPtr(7), "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerWork, "w-1", intPtr(7), "room-1"); v.OK {
 		t.Fatal("terminal work must deny")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE bridge_work SET state='pending'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerWork, "w-1", intPtr(7), "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerWork, "w-1", intPtr(7), "room-1"); v.OK {
 		t.Fatal("reparked work must deny")
 	}
 	// Foreign tenancy: same work id in another platform's rows.
 	if _, err := pool.Exec(ctx, `UPDATE bridge_work SET state='running', platform='signal'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerWork, "w-1", intPtr(7), "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerWork, "w-1", intPtr(7), "room-1"); v.OK {
 		t.Fatal("foreign work row must deny")
 	}
 }
@@ -328,22 +424,22 @@ func TestPGReceiptOwnerScope(t *testing.T) {
 	intents := map[string]bool{"digest-1": true, "v1:orig": true, "v2:rot": true}
 	store.SetReceiptIntents(func(context.Context) (map[string]bool, error) { return intents, nil })
 	seedEvent(t, pool, "v1:orig", "digest-1", "open")
-	if v, _ := store.ValidateOwner(ctx, OwnerEventReceipt, "digest-1", nil, "room-1"); !v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerEventReceipt, "digest-1", nil, "room-1"); !v.OK {
 		t.Fatal("digest owner must validate")
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerEventReceipt, "v1:orig", nil, "room-1"); !v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerEventReceipt, "v1:orig", nil, "room-1"); !v.OK {
 		t.Fatal("direct id must validate")
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerEventReceipt, "v2:rot", nil, "room-1"); !v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerEventReceipt, "v2:rot", nil, "room-1"); !v.OK {
 		t.Fatal("live alias must validate")
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerEventReceipt, "v1:http-minted", nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerEventReceipt, "v1:http-minted", nil, "room-1"); v.OK {
 		t.Fatal("an owner the journal never intented must deny")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE bridge_event SET state='done'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerEventReceipt, "digest-1", nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerEventReceipt, "digest-1", nil, "room-1"); v.OK {
 		t.Fatal("terminal event must deny")
 	}
 }
@@ -368,51 +464,51 @@ func TestPGOTPOwnerParity(t *testing.T) {
 		 VALUES ('instagram', 'acct-1', 'room-1', 'out', 'nora', '{"tag_id": "otp-`+cid+`"}', 1, 'pending')`); err != nil {
 		t.Fatal(err)
 	}
-	v, err := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1")
+	v, err := store.validateOwner(ctx, store.pool, OwnerOTPChallenge, cid, nil, "room-1")
 	if err != nil || !v.OK || v.MessageID == nil {
 		t.Fatalf("valid otp owner must validate with message_id: %v/%v", v, err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, "not-a-uuid", nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerOTPChallenge, "not-a-uuid", nil, "room-1"); v.OK {
 		t.Fatal("malformed challenge id must deny")
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-2"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerOTPChallenge, cid, nil, "room-2"); v.OK {
 		t.Fatal("wrong target conversation must deny")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE otp_challenge SET expires_at = now() - interval '1 minute'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
 		t.Fatal("expired challenge must deny")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE otp_challenge SET expires_at = now() + interval '5 minutes', platform='signal'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
 		t.Fatal("foreign-platform challenge must deny")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE otp_challenge SET platform='instagram', code_hash=NULL`); err != nil {
 		t.Fatal(err)
 	}
 	// A challenge with no code yet, or closed without one, denies too.
-	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
 		t.Fatal("a challenge no sender has made a code for must deny")
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO otp_claim (challenge_id, code_hash) VALUES ($1::uuid, NULL)`, cid); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
 		t.Fatal("a challenge closed without a code must deny")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE otp_claim SET code_hash = 'h'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); err != nil || !v.OK {
+	if v, err := store.validateOwner(ctx, store.pool, OwnerOTPChallenge, cid, nil, "room-1"); err != nil || !v.OK {
 		t.Fatalf("a claimed code must validate: %v/%v", v, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE messages SET delivery_status='sent'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
 		t.Fatal("resolved outbound row must deny")
 	}
 }
@@ -428,20 +524,20 @@ func TestPGLiveOwnerParity(t *testing.T) {
 		 VALUES ('instagram', 'acct-1', 'room-1', 'out', 'nora', '{}', 1, 'pending')`); err != nil {
 		t.Fatal(err)
 	}
-	v, err := store.ValidateOwner(ctx, OwnerLiveInvocation, "1", nil, "room-1")
+	v, err := store.validateOwner(ctx, store.pool, OwnerLiveInvocation, "1", nil, "room-1")
 	if err != nil || !v.OK || v.MessageID == nil || *v.MessageID != 1 {
 		t.Fatalf("valid live owner must bind message 1: %v/%v", v, err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerLiveInvocation, "app", nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerLiveInvocation, "app", nil, "room-1"); v.OK {
 		t.Fatal("non-numeric owner id must deny")
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerLiveInvocation, "1", nil, "room-2"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerLiveInvocation, "1", nil, "room-2"); v.OK {
 		t.Fatal("foreign target must deny")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE messages SET delivery_status='failed'`); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := store.ValidateOwner(ctx, OwnerLiveInvocation, "1", nil, "room-1"); v.OK {
+	if v, _ := store.validateOwner(ctx, store.pool, OwnerLiveInvocation, "1", nil, "room-1"); v.OK {
 		t.Fatal("resolved row must deny")
 	}
 }

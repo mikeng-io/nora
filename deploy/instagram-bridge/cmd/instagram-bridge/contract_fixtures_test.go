@@ -1,40 +1,16 @@
 package main
 
-// Every response body Nora reads, pinned as files BOTH sides read
-// (docs/design/platform/instagram.md).
-//
-// Nora's Python side is tested against `tests/fixtures/instagram_bridge/*.json`:
-// the social client (`nora/infra/social/instagram_client.py`) for the account,
-// story, items and search routes, and the platform adapter (`nora/platform/instagram/`:
-// send, react, roster) for the thread routes, whose fake bridge serves exactly
-// the routes these fixtures name. This file is what makes those bytes the
-// bridge's: each fixture is GENERATED here by the real handler, through the
-// real router, over the same fakes the rest of this package's tests use. A
-// change to a body, a status mapping or the error envelope therefore fails
-// here first, and the committed fixture it forces is what the Python tests
-// then read. Neither side can drift alone.
-//
-// A write route's fixture also carries the REQUEST it was generated from
-// (`request`), and what that request made the bridge hand INSTAGRAM
-// (`upstream`: the calls the fake Instagram client received, with the fields
-// the bridge read out of the request, and never the message text). The Python
-// adapter's tests assert the adapter sends exactly `request`; this file
-// asserts the handler turns `request` into exactly `upstream`. A renamed
-// request field therefore fails here even when the response is unchanged: a
-// `remove` the handler no longer reads still answers 200 {"confirmed": true},
-// but places a reaction where one was meant to be retracted, and `upstream`
-// says `created` instead of `deleted`.
-//
-// Every value is SYNTHETIC — made-up igids, usernames, bios and CDN paths in
-// the placeholder ranges `identity.example.toml` uses. Nothing is copied
-// from the live account (AGENTS.md: fixtures are generated, never pasted).
-//
-// Regenerate after an intended contract change, then review the diff:
+// Every body Nora's social client reads, pinned as files BOTH sides read. Each fixture is GENERATED
+// by the real handler over the fakes of this package, so a changed body, status or envelope fails
+// here first, and the committed fixture it forces is what the Python tests then read.
+
+// Messaging has no fixture here: the one examination (tests/README.md) holds the bridge to Nora's
+// `platform` contract. Every value is SYNTHETIC, in the ranges `identity.example.toml` uses, never
+// copied from a live account.
+
+// After an intended change, from deploy/instagram-bridge, and then review the diff:
 //
 //	go test ./cmd/instagram-bridge -run TestContractFixtures -update
-//
-// (from deploy/instagram-bridge; the package goes BEFORE -update, which only
-// this package defines)
 
 import (
 	"bytes"
@@ -83,114 +59,18 @@ func skipOutsideTheRepo(t *testing.T) {
 // write route's JSON body, absent on a read) document what was asked;
 // `status` and `body` are what the bridge answered.
 type contractFixture struct {
-	Route    string          `json:"route"`
-	Path     string          `json:"path"`
-	Request  json.RawMessage `json:"request,omitempty"`
-	Upstream json.RawMessage `json:"upstream,omitempty"`
-	Status   int             `json:"status"`
-	Body     json.RawMessage `json:"body"`
-}
-
-// upstreamCall is one call the fake Instagram client received, with the
-// fields the bridge filled from the caller's request. Text is recorded only as
-// its length: message text never enters a fixture any more than a span.
-type upstreamCall struct {
-	Call           string            `json:"call"`
-	ThreadID       string            `json:"thread_id,omitempty"`
-	TextLength     *int              `json:"text_length,omitempty"`
-	Mentions       []upstreamMention `json:"mentions,omitempty"`
-	ReplyTo        string            `json:"reply_to_message_id,omitempty"`
-	MessageID      string            `json:"message_id,omitempty"`
-	Emoji          string            `json:"emoji,omitempty"`
-	ReactionStatus string            `json:"reaction_status,omitempty"`
-	Filename       string            `json:"filename,omitempty"`
-	MimeType       string            `json:"mimetype,omitempty"`
-	Bytes          *int              `json:"bytes,omitempty"`
-	VoiceClip      *bool             `json:"voice_clip,omitempty"`
-	Typing         *bool             `json:"typing,omitempty"`
-}
-
-type upstreamMention struct {
-	FBID   int64 `json:"fbid"`
-	Offset int   `json:"offset"`
-	Length int   `json:"length"`
-}
-
-// upstreamOf is what a request made the bridge send Instagram, in a FIXED
-// call order (the fake records per call kind, not a timeline). An empty list
-// is a fact too: nothing reached Instagram, which is what every refusal
-// before the session gate, and the gate itself, must produce.
-func upstreamOf(f *fakeIG) []upstreamCall {
-	calls := []upstreamCall{}
-	for _, id := range f.GetThreadIDs {
-		calls = append(calls, upstreamCall{Call: "GetThread", ThreadID: id})
-	}
-	if f.TextReq != nil {
-		n := len([]rune(f.TextReq.Text.Value))
-		c := upstreamCall{Call: "SendMessage", TextLength: &n}
-		if f.TextReq.IGThreadIGID != nil {
-			c.ThreadID = *f.TextReq.IGThreadIGID
-		}
-		for _, m := range f.TextReq.Mentions {
-			c.Mentions = append(c.Mentions, upstreamMention{FBID: m.FBID, Offset: m.Offset, Length: m.Length})
-		}
-		if f.TextReq.ReplyToMessageID != nil {
-			c.ReplyTo = *f.TextReq.ReplyToMessageID
-		}
-		calls = append(calls, c)
-	}
-	for _, u := range f.Uploads {
-		n, voice := len(u.MediaData), u.IsVoiceClip
-		calls = append(calls, upstreamCall{
-			Call: "Upload", Filename: u.Filename, MimeType: u.MimeType, Bytes: &n, VoiceClip: &voice,
-		})
-	}
-	if f.MediaReq != nil {
-		c := upstreamCall{Call: "SendMedia", ThreadID: f.MediaReq.ThreadID}
-		if f.MediaReq.ReplyToMessageID != nil {
-			c.ReplyTo = *f.MediaReq.ReplyToMessageID
-		}
-		calls = append(calls, c)
-	}
-	if f.ReactReq != nil {
-		in := f.ReactReq.Input
-		calls = append(calls, upstreamCall{
-			Call: "SendReaction", ThreadID: in.ThreadID, MessageID: in.MessageID,
-			Emoji: in.Emoji, ReactionStatus: string(in.ReactionStatus),
-		})
-	}
-	if f.Unsend != nil {
-		calls = append(calls, upstreamCall{
-			Call: "UnsendMessage", ThreadID: f.Unsend.SendData.ThreadID, MessageID: f.Unsend.MessageID,
-		})
-	}
-	for i, id := range f.Typing {
-		typing := f.TypingValues[i]
-		calls = append(calls, upstreamCall{Call: "SetTyping", ThreadID: id, Typing: &typing})
-	}
-	return calls
+	Route   string          `json:"route"`
+	Path    string          `json:"path"`
+	Request json.RawMessage `json:"request,omitempty"`
+	Status  int             `json:"status"`
+	Body    json.RawMessage `json:"body"`
 }
 
 const (
 	synthIGID     = "10000001"
 	synthFBID     = 100000000000001
 	synthUsername = "example_friend"
-	// The thread routes' synthetic room and message (fakeig treats this
-	// thread exactly like the measured one).
-	synthThread  = fakeig.SynthThreadShort
-	synthMessage = "mid.$synthetic0001"
-	synthSentMS  = 1700000000123
 )
-
-// synthMembers is the synthetic room's two other accounts, in both id spaces.
-func synthMembers() []*slidetypes.User {
-	return []*slidetypes.User{
-		{InteropMessagingUserFBID: synthFBID, ID: synthIGID, Username: synthUsername, FullName: "Example Friend"},
-		{InteropMessagingUserFBID: 100000000000002, ID: "10000002", Username: "example_second_member"},
-	}
-}
-
-func threadPath(suffix string) string { return "/threads/" + synthThread + suffix }
 
 func synthProfileUser() *slidetypes.User {
 	return &slidetypes.User{
@@ -341,167 +221,15 @@ type contractCase struct {
 	path    string
 	method  string
 	request any
-	// upstream records what reached the fake Instagram client into the
-	// fixture. Set for every thread route (writeContractCases).
-	upstream bool
-	fake     func() *fakeIG
-	social   func() gateway.GraphQLIssuer // nil: the default issuer resolution
-	opts     []bridgeOpt                  // optional session adjustments
+	fake    func() *fakeIG
+	social  func() gateway.GraphQLIssuer // nil: the default issuer resolution
+	opts    []bridgeOpt                  // optional session adjustments
 	// rest is what Instagram's web API answers; set, the case asks the write bearer's surface.
 	rest func() *fakeig.REST
 }
 
-// The request bodies the write fixtures are generated from. The Python
-// adapter's tests build the same message and assert it sends exactly these.
-var (
-	synthTextRequest = map[string]any{
-		"text":     "@example_friend synthetic message text",
-		"mentions": []map[string]any{{"fbid": "100000000000001", "offset": 0, "length": 15}},
-		"reply_to": "mid.$syntheticparent",
-	}
-	synthMediaRequest = map[string]any{
-		"media": map[string]any{
-			"data_base64": "c3ludGhldGljIGJ5dGVz", // "synthetic bytes"
-			"filename":    "synthetic.png",
-			"mimetype":    "image/png",
-		},
-	}
-	synthReactionRequest = map[string]any{"emoji": "❤️", "remove": false}
-	synthRemoveRequest   = map[string]any{"emoji": "❤️", "remove": true}
-	synthTypingRequest   = map[string]any{"typing": true}
-)
-
-// writeContractCases are the thread routes (): members, and the four
-// writes, each with the success shapes and the failure envelopes Nora's
-// adapter decides on.
-func writeContractCases() []contractCase {
-	sendOK := func() *fakeIG { return &fakeIG{SentTimestampMS: synthSentMS} }
-	return []contractCase{
-		// --- GET /threads/{thread_fbid}/members ---
-		{
-			file: "members_ok.json", route: "GET /threads/{thread_fbid}/members", path: threadPath("/members"),
-			fake: func() *fakeIG { return &fakeIG{ThreadUsersSet: true, ThreadUsers: synthMembers()} },
-		},
-		{
-			file: "members_checkpointed_409.json", route: "GET /threads/{thread_fbid}/members", path: threadPath("/members"),
-			fake: func() *fakeIG { return &fakeIG{} },
-			opts: []bridgeOpt{withState("checkpointed", "challenge required")},
-		},
-		{
-			// The room's route lookup failed against Instagram: the kind's
-			// status and code, and `stage: thread_lookup`.
-			file: "members_thread_lookup_failed_409.json", route: "GET /threads/{thread_fbid}/members", path: threadPath("/members"),
-			fake: func() *fakeIG { return &fakeIG{FetchErr: httpclient.ErrCheckpointRequired} },
-		},
-		{
-			file: "members_bad_thread_400.json", route: "GET /threads/{thread_fbid}/members", path: "/threads/not-a-thread/members",
-			fake: func() *fakeIG { return &fakeIG{} },
-		},
-		// --- POST /threads/{thread_fbid}/messages ---
-		{
-			file: "messages_text_ok.json", route: "POST /threads/{thread_fbid}/messages", path: threadPath("/messages"),
-			method: http.MethodPost, request: synthTextRequest, fake: sendOK,
-		},
-		{
-			file: "messages_media_ok.json", route: "POST /threads/{thread_fbid}/messages", path: threadPath("/messages"),
-			method: http.MethodPost, request: synthMediaRequest, fake: sendOK,
-		},
-		{
-			// Instagram refused the text as too long: 413, never retried.
-			file: "messages_too_long_413.json", route: "POST /threads/{thread_fbid}/messages", path: threadPath("/messages"),
-			method: http.MethodPost, request: synthTextRequest,
-			fake: func() *fakeIG { return &fakeIG{SendErr: errorString("Message Too Long")} },
-		},
-		{
-			file: "messages_checkpointed_409.json", route: "POST /threads/{thread_fbid}/messages", path: threadPath("/messages"),
-			method: http.MethodPost, request: synthTextRequest, fake: sendOK,
-			opts: []bridgeOpt{withState("checkpointed", "challenge required")},
-		},
-		{
-			file: "messages_thread_lookup_failed_409.json", route: "POST /threads/{thread_fbid}/messages", path: threadPath("/messages"),
-			method: http.MethodPost, request: synthTextRequest,
-			fake: func() *fakeIG { return &fakeIG{FetchErr: httpclient.ErrCheckpointRequired} },
-		},
-		{
-			file: "messages_reconnecting_503.json", route: "POST /threads/{thread_fbid}/messages", path: threadPath("/messages"),
-			method: http.MethodPost, request: synthTextRequest, fake: sendOK,
-			opts: []bridgeOpt{withNoClient()},
-		},
-		{
-			// Accepted without a message id: 502, never a 200 Nora cannot name.
-			file: "messages_no_message_id_502.json", route: "POST /threads/{thread_fbid}/messages", path: threadPath("/messages"),
-			method: http.MethodPost, request: synthTextRequest,
-			fake: func() *fakeIG { return &fakeIG{EmptySend: true} },
-		},
-		{
-			file: "messages_internal_500.json", route: "POST /threads/{thread_fbid}/messages", path: threadPath("/messages"),
-			method: http.MethodPost, request: synthTextRequest,
-			fake: func() *fakeIG { return &fakeIG{SendErr: errorString("synthetic unnamed failure")} },
-		},
-		{
-			file: "messages_bad_thread_400.json", route: "POST /threads/{thread_fbid}/messages", path: "/threads/not-a-thread/messages",
-			method: http.MethodPost, request: synthTextRequest, fake: sendOK,
-		},
-		// --- PUT /threads/{thread_fbid}/messages/{message_id}/reaction ---
-		{
-			file: "reaction_ok.json", route: "PUT /threads/{thread_fbid}/messages/{message_id}/reaction",
-			path: threadPath("/messages/" + synthMessage + "/reaction"), method: http.MethodPut,
-			request: synthReactionRequest, fake: func() *fakeIG { return &fakeIG{} },
-		},
-		{
-			file: "reaction_remove_ok.json", route: "PUT /threads/{thread_fbid}/messages/{message_id}/reaction",
-			path: threadPath("/messages/" + synthMessage + "/reaction"), method: http.MethodPut,
-			request: synthRemoveRequest, fake: func() *fakeIG { return &fakeIG{} },
-		},
-		{
-			// Accepted, and this response's post-state silent about it: the
-			// production shape. 200, reported, not failed.
-			file: "reaction_unconfirmed.json", route: "PUT /threads/{thread_fbid}/messages/{message_id}/reaction",
-			path: threadPath("/messages/" + synthMessage + "/reaction"), method: http.MethodPut,
-			request: synthReactionRequest, fake: func() *fakeIG { return &fakeIG{ReactPostStateSilent: true} },
-		},
-		{
-			file: "reaction_checkpointed_409.json", route: "PUT /threads/{thread_fbid}/messages/{message_id}/reaction",
-			path: threadPath("/messages/" + synthMessage + "/reaction"), method: http.MethodPut,
-			request: synthReactionRequest, fake: func() *fakeIG { return &fakeIG{} },
-			opts: []bridgeOpt{withState("checkpointed", "challenge required")},
-		},
-		{
-			file: "reaction_no_emoji_400.json", route: "PUT /threads/{thread_fbid}/messages/{message_id}/reaction",
-			path: threadPath("/messages/" + synthMessage + "/reaction"), method: http.MethodPut,
-			request: map[string]any{"remove": true}, fake: func() *fakeIG { return &fakeIG{} },
-		},
-		// --- DELETE /threads/{thread_fbid}/messages/{message_id} ---
-		{
-			file: "unsend_ok.json", route: "DELETE /threads/{thread_fbid}/messages/{message_id}",
-			path: threadPath("/messages/" + synthMessage), method: http.MethodDelete,
-			fake: func() *fakeIG { return &fakeIG{} },
-		},
-		{
-			file: "unsend_unconfirmed.json", route: "DELETE /threads/{thread_fbid}/messages/{message_id}",
-			path: threadPath("/messages/" + synthMessage), method: http.MethodDelete,
-			fake: func() *fakeIG { return &fakeIG{UnconfirmedUnsend: true} },
-		},
-		// --- PUT /threads/{thread_fbid}/typing ---
-		{
-			file: "typing_ok.json", route: "PUT /threads/{thread_fbid}/typing", path: threadPath("/typing"),
-			method: http.MethodPut, request: synthTypingRequest, fake: func() *fakeIG { return &fakeIG{} },
-		},
-		{
-			// The one route that needs the realtime socket.
-			file: "typing_socket_down_503.json", route: "PUT /threads/{thread_fbid}/typing", path: threadPath("/typing"),
-			method: http.MethodPut, request: synthTypingRequest, fake: func() *fakeIG { return &fakeIG{} },
-			opts: []bridgeOpt{withConnected(false)},
-		},
-	}
-}
-
 func contractCases() []contractCase {
-	writes := writeContractCases()
-	for i := range writes {
-		writes[i].upstream = true
-	}
-	return append(append(readContractCases(), writes...), socialContractCases()...)
+	return append(readContractCases(), socialContractCases()...)
 }
 
 // socialContractCases are the write bearer's routes, which the social write bridge calls.
@@ -764,16 +492,8 @@ func runContractCase(t *testing.T, tc contractCase) contractFixture {
 		surface = b.social
 	}
 	surface.ServeHTTP(rec, req)
-	var upstream json.RawMessage
-	if tc.upstream {
-		blob, err := json.Marshal(upstreamOf(f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		upstream = blob
-	}
 	return contractFixture{
-		Route: tc.route, Path: tc.path, Request: reqBody, Upstream: upstream, Status: rec.Code,
+		Route: tc.route, Path: tc.path, Request: reqBody, Status: rec.Code,
 		Body: json.RawMessage(bytes.TrimSpace(rec.Body.Bytes())),
 	}
 }
@@ -814,11 +534,6 @@ func TestContractFixtures(t *testing.T) {
 			if !jsonEqual(t, got.Request, want.Request) {
 				t.Errorf("%s: the request no longer matches the fixture's: got %s, want %s",
 					tc.file, got.Request, want.Request)
-			}
-			if !jsonEqual(t, got.Upstream, want.Upstream) {
-				t.Errorf("%s: the request no longer reaches Instagram as the fixture says — "+
-					"the handler reads the request differently (a renamed field?).\n got: %s\nwant: %s",
-					tc.file, got.Upstream, want.Upstream)
 			}
 			// Compared as decoded JSON, not bytes: indentation is the
 			// fixture's, key order and spacing are the encoder's.
@@ -873,32 +588,6 @@ func TestNoContractFixtureCarriesOk(t *testing.T) {
 			if len(body) != 1 || env["code"] == nil || env["message"] == nil {
 				t.Errorf("%s: a %d is not the error envelope: %s", tc.file, got.Status, got.Body)
 			}
-		}
-	}
-}
-
-// Every write route has a fixture, success and failure both, so the Python
-// adapter can be tested against every route it calls.
-func TestEveryThreadRouteHasAFixture(t *testing.T) {
-	have := map[string]map[bool]bool{}
-	for _, tc := range writeContractCases() {
-		if have[tc.route] == nil {
-			have[tc.route] = map[bool]bool{}
-		}
-		have[tc.route][runContractCase(t, tc).Status == http.StatusOK] = true
-	}
-	for _, route := range []string{
-		"GET /threads/{thread_fbid}/members",
-		"POST /threads/{thread_fbid}/messages",
-		"DELETE /threads/{thread_fbid}/messages/{message_id}",
-		"PUT /threads/{thread_fbid}/messages/{message_id}/reaction",
-		"PUT /threads/{thread_fbid}/typing",
-	} {
-		if !have[route][true] {
-			t.Errorf("%s has no success fixture", route)
-		}
-		if route != "DELETE /threads/{thread_fbid}/messages/{message_id}" && !have[route][false] {
-			t.Errorf("%s has no failure fixture", route)
 		}
 	}
 }

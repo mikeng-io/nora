@@ -160,17 +160,10 @@ func offlineThreadingID() string {
 	return strconv.FormatInt(methods.GenerateEpochID(), 10)
 }
 
-// errNoMessageID is what a send that Instagram accepted without naming the
-// message becomes. It is an ERROR rather than a degraded success on purpose:
-// slidetypes.SentMessage is a VALUE field on the response, so a null or absent
-// `…_send_with_slide_messaging_response` unmarshals to a zero struct with
-// err == nil. Reporting that as 200 would answer `{"ok":true}` against a
-// contract that promises `{ok,id,timestamp_ms}`, and an adapter that cannot
-// name the message it just sent can neither react to it, unsend it, nor quote
-// it — the same class of "accepted, invisible" failure the two-id trap
-// produces, arriving through the response instead of the request.
-var errNoMessageID = domain.Classify(domain.ErrUpstreamRejected,
-	errors.New("send was accepted but returned no message id"))
+// errNoMessageID is a send that Instagram accepted without naming the message: a null response
+// unmarshals to a zero SentMessage with no error. It has no kind of the closed set, because each of
+// them says that nothing was sent, and this one may have arrived.
+var errNoMessageID = errors.New("send was accepted but returned no message id")
 
 // messageIDOf reads the id out of a send response.
 //
@@ -367,15 +360,6 @@ func resultOf(msg slidetypes.SentMessage) (domain.Sent, error) {
 	return domain.Sent{ID: id, TimestampMS: unixMilliOrZero(msg)}, nil
 }
 
-// errReactionNotApplied is the read-back failing, not the request failing.
-//
-// MEASURED 2026-09-22: a reaction addressed with the long thread id is
-// accepted — HTTP 200, no error value, nothing in the body that reads as a
-// refusal — and is simply not in the thread afterwards. The ONLY signal that
-// separates that from a real reaction is the post-state list the mutation
-// returns, which is why it is read here instead of discarded.
-var errReactionNotApplied = domain.Classify(domain.ErrUpstreamRejected, errors.New("reaction mutation was accepted but the reaction is not on the message"))
-
 // errReactionUnverifiable is the fail-closed half: with no own fbid there is
 // nothing to look for in the post-state list, so the mutation cannot be
 // confirmed. That is an ERROR and never a PASS — reporting 200 for an
@@ -417,8 +401,8 @@ func sendReaction(
 	if err != nil {
 		return err
 	}
-	if resp == nil {
-		return errReactionNotApplied
+	if resp == nil { // accepted, and nothing said of what became of it
+		return errReactionUnconfirmed
 	}
 	if ownFBID == 0 {
 		return errReactionUnverifiable
