@@ -111,7 +111,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     const event = w.events.find((c) => c.event.thread === v.event)?.event;
     const there = track && spotOf(track);
     const route = track ? whole(track, Math.min(at, knownUntil(track.person.id))) : [];
-    missing = (!!v.event && !event && w.coming === "waits") || (!!v.place && !w.placeOf(v.place) && w.places === "waits") || (v.day < 0 && w.day(v.day).part === "waits");
+    missing = (!!v.event && !event && w.coming === "waits") || (!!event && w.places === "waits" && event.places.some((p) => p.id)) || (!!v.place && !w.placeOf(v.place) && w.places === "waits") || (v.day < 0 && w.day(v.day).part === "waits");
     if (v.adding || missing) return;
     const all = everywhere(everyone);
     missing = !all.length;
@@ -351,7 +351,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
       lifts.set(f.el, lift + (rise - lift) * glide);
       f.el.style.transform = `translate(${xy[0]}px,${xy[1]}px)`;
       f.body.style.transform = `translate(calc(-50% + ${shift}px),${-lifts.get(f.el)! - 28}px)`;
-      f.stem.style.height = `${lifts.get(f.el)! - (v.hidden.includes("places") ? 0 : 13)}px`;
+      f.stem.style.height = `${lifts.get(f.el)! - (v.hidden.includes("places") || !week().placeOf(f.el.dataset.event!) ? 0 : 13)}px`;
       // The taller one stands behind, so that its stem crosses nobody's words.
       f.el.style.zIndex = String(Math.max(2, 100 - i));
       f.el.classList.toggle("dim", (!!v.event && f.el.ariaPressed !== "true") || !!v.adding || !!v.who);

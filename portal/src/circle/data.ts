@@ -116,10 +116,10 @@ export function weekOf(read: Reads, sharers: Sharer[] | null, parts: Pick<Week, 
     ...parts,
     read: { places: read.places },
     placeOf,
-    spotsOf: ({ places }) => places.flatMap(({ id, name, point }): Spot[] => {
+    spotsOf: ({ places }) => places.flatMap(({ id, name, point }, i): Spot[] => {
       const place = id ? placeOf(id) : undefined;
       if (id) return place ? [{ key: id, name: place.name, at: place.at, saved: true }] : [];
-      return point ? [{ key: `${point.lng},${point.lat}`, name: name ?? t("event.unnamedPlace"), at: [point.lng, point.lat], saved: false }] : [];
+      return point ? [{ key: `${i}:${point.lng},${point.lat}`, name: name ?? t("event.unnamedPlace"), at: [point.lng, point.lat], saved: false }] : [];
     }),
     placeNow: ({ where }) => where && { id: where.id, name: (where.id && placeOf(where.id)?.name) || where.name },
     day: dayOn,

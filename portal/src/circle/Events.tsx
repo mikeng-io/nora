@@ -87,7 +87,7 @@ export function EventPeople({ event }: { event: Event }) {
 
 /** The way to a place that nobody saved, on a map elsewhere. Nothing is told to it before somebody goes there. */
 export const Elsewhere = ({ words, name }: { words?: string | null; name: string | null }) => words && (
-  <a className="b sm" href={`https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: words })}`} target="_blank" rel="noreferrer noopener" aria-label={t("event.googleMapsOf", { place: name ?? words })}>
+  <a className="b sm" href={`https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: words })}`} target="_blank" rel="noreferrer noopener" aria-label={`${t("event.googleMapsOf", { place: name ?? words })}, ${t("nav.newTab")}`}>
     {t("event.googleMaps")}<ExternalLink className="i" aria-hidden="true" />
   </a>
 );

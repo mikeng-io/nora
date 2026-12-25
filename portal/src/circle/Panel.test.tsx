@@ -109,8 +109,9 @@ test("with only what Nora serves today, the page shows people, Nora, the rooms, 
 });
 
 test("an event at a place that Nora found has its flag there, and its card says whose data that is and has a way there", async () => {
-  // Its city goes on opening: one that cannot be drawn takes the flags away again.
-  vi.doMock("../map/city", () => ({ City: { open: () => new Promise(() => {}) } }));
+  // A city that draws nothing: one that cannot be opened takes the flags away again.
+  const credited = vi.fn(), own = { credited, free: { left: 0, top: 0, right: 0, bottom: 0 }, project: () => [0, 0], toward: () => null };
+  vi.doMock("../map/city", () => ({ City: { open: async () => new Proxy(own, { get: (all, name) => (name === "then" ? undefined : all[name as keyof typeof all] ?? (() => undefined)) }) } }));
   onTestFinished(() => void vi.doUnmock("../map/city"));
   vi.resetModules();
   const page = await load();
@@ -127,6 +128,7 @@ test("an event at a place that Nora found has its flag there, and its card says 
   await at([hall]);
   await says("Cedar Hall");
   await vi.waitFor(() => onceDone(() => expect([flags(), ways(), words().includes("CSDI Portal")]).toEqual([["[3,4]"], 1, true])), 5_000);
+  await vi.waitFor(() => expect(credited.mock.lastCall![0]).toContain("CSDI Portal"));
   await at([{ ...hall, point: null }]);
   await vi.waitFor(() => onceDone(() => expect([flags(), ways(), words().includes("CSDI Portal")]).toEqual([[], 1, false])), 5_000);
 });

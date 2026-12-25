@@ -352,6 +352,17 @@ test("a place that nobody saved has a small map where Nora found it, says whose 
   expect(await told([{ ...bare, words: null }])).toMatchObject({ map: null, ways: [] });
 });
 
+test("the list says whose data a found place is, and shows neither of two places before the saved ones are read", async () => {
+  const { event, ...dinner } = sample("thread-dinner"), found = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, words: "Cedar Hall" };
+  let read: () => void = () => {};
+  const waits = new Promise<void>((done) => (read = done)), list = (places: object[]) => page([{ ...dinner, event: { ...event!, places } } as ThreadDetail]);
+  answers((path) => (path === LIST ? ok(list([event!.places[0]!, found])) : path === "/v1/presence/places" ? waits.then(() => ok(page([]))) : undefined));
+  await show(() => <ThreadsPage />);
+  await sees(() => expect([box.querySelectorAll("a.thumb").length, box.querySelectorAll(".thumb.waits").length, box.textContent!.includes("CSDI Portal")]).toEqual([0, 1, true]));
+  await act(async () => read());
+  await sees(() => expect(box.querySelectorAll("a.thumb")).toHaveLength(1));
+});
+
 test("a thread that is open after its event ended leads to the place, for the map has the event no more", async () => {
   const dinner = sample("thread-dinner"), leads = (link: string) => box.querySelector(link)?.getAttribute("href");
   const pages = async (coming: ThreadDetail[]) => {
