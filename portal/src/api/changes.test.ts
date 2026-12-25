@@ -147,12 +147,13 @@ test("when less may be seen of anything, what somebody looks after is read again
   expect([stale(["managed", "places"]), client.getQueryData(["managed", "places"])]).toEqual([true, "held"]);
 });
 
-test("when what is given to somebody changes, what the one who looks after it reads of it is read again, and nothing else of theirs", () => {
+test("when what is given to somebody changes, what the one who looks after it reads of it is read again, and nothing else of theirs", async () => {
   const all = [["managed", "standing", "r"], ["managed", "holders", "u", ""], ["managed", "keepers", "u"], ["managed", "changes", "u", "p"], ["managed", "setup"]];
   for (const key of all) client.setQueryData(key, "held");
   for (const collection of ["changes", "people", "statements", "subjects"]) Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "management", collection, kind: "content_changed" }) });
   expect(all.map(stale)).toEqual([true, true, true, true, false]);
   // They name people, so a new name is read there as well.
+  await vi.advanceTimersByTimeAsync(5_000);
   for (const key of all) client.setQueryData(key, "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"management","collection":"identities","kind":"content_changed"}' });
   expect(all.map(stale)).toEqual([true, true, true, true, false]);
