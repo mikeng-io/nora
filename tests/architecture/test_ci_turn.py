@@ -80,6 +80,16 @@ WAITING = ("queued", None, False)
 DONE = ("completed", "success", True)
 
 
+@pytest.mark.parametrize("push", [0, 1, 3])
+def test_of_merges_within_a_minute_the_oldest_and_the_newest_run_stay(master, monkeypatch, push):
+    repo, shas = master
+    _github(monkeypatch, dict.fromkeys((shas[0], shas[1], shas[3]), WAITING))
+    current = {0: 2, 1: 3, 3: 4}[push]  # In the order they started.
+    leaves = ci_turn.yields(repo, shas[push], current, lambda *refs: ci_plan._needs_full_run(
+        repo, *refs))
+    assert leaves == (push == 1)
+
+
 @pytest.mark.parametrize(("push", "other", "leaves"), [
     (0, BUSY, True), (0, WAITING, False), (0, DONE, False), (0, None, False),
     (1, BUSY, True), (3, BUSY, False),

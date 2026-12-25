@@ -31,7 +31,7 @@ def _reports(repo: Path) -> ci_ledger.GitHubReports:
 
 
 def _at_work(reports: ci_ledger.GitHubReports, current: int) -> int | None:
-    """Another push's full run that has begun its tests and not ended."""
+    """Another push's full run, not ended, that has begun its tests or came before this one."""
     runs = reports._api(
         "actions/workflows/complete.yml/runs?branch=master&event=push&per_page=20",
     )["workflow_runs"]
@@ -39,7 +39,8 @@ def _at_work(reports: ci_ledger.GitHubReports, current: int) -> int | None:
     return next((run["id"] for run in runs if (
         run["id"] != current and run["status"] != "completed"
         and datetime.fromisoformat(run["created_at"]) > since
-        and reports.shards_requested(run["id"])
+        # Merges within a minute see no tests begun. The oldest has none before it and stays.
+        and (run["id"] < current or reports.shards_requested(run["id"]))
     )), None)
 
 
