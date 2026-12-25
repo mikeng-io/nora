@@ -37,7 +37,7 @@ from nora.domain.actions import ActionOwner
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import Envelope
-from nora.platform.bridge.journal import Journal, JournalError
+from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.service import (
     ActionReply,
     DurableActionService,
@@ -404,11 +404,10 @@ class TestTransitionIdentity:
         assert len(envs) == 2
         assert envs[1].event_id != first
 
-    async def test_a_failed_journal_append_allocates_no_sequence(
+    async def test_a_failed_journal_write_loses_neither_the_event_nor_its_step(
             self, tmp_path, monkeypatch):
-        """The ledger step commits ON the event's fsync — a failed append
-        leaves the recorded state untouched, so the NEXT provenanced
-        dispatch does not skip a sequence over the phantom."""
+        """The event waits in memory with its ledger step, so the next dispatch goes on from it,
+        and both are on disk once the disk writes again."""
         bridge, journal, _, _ = _bridge(tmp_path)
         await _sequenced_touch(bridge, "reaction_add", 41)
 
@@ -416,20 +415,15 @@ class TestTransitionIdentity:
             raise OSError("generated disk failure")
 
         monkeypatch.setattr(os, "fsync", flaky)
-        with pytest.raises(JournalError):
-            await _sequenced_touch(bridge, "reaction_remove", 42)
-        monkeypatch.undo()
-        # The IN-MEMORY ledger never advanced past the failed fsync — the
-        # recorded state is still the committed `add`.
+        await _sequenced_touch(bridge, "reaction_remove", 42)
         ledger_key = f"r:{CONV}:{TARGET}:{MEMBER}:" + "\U0001F44D:0"
-        assert journal.transition_ledger()[ledger_key] == ("add", 1, "g:sess-1:41")
-        # The next provenanced dispatch derives its step from the SAME
-        # recorded state — seq 2, not a phantom-skip 3.
-        await _sequenced_touch(bridge, "reaction_remove", 43)
-        recs = [r["transition"] for r in journal.recover()
+        assert journal.transition_ledger()[ledger_key] == ("remove", 2, "g:sess-1:42")
+        monkeypatch.undo()
+        await _sequenced_touch(bridge, "reaction_add", 43)
+        recs = [r["transition"] for r in Journal(tmp_path / "journal.jsonl").recover()
                 if "transition" in r]
-        assert recs[-1]["seq"] == 2
-        assert recs[-1]["upstream"] == "g:sess-1:43"
+        assert [(r["state"], r["seq"], r["upstream"]) for r in recs] == [
+            ("add", 1, "g:sess-1:41"), ("remove", 2, "g:sess-1:42"), ("add", 3, "g:sess-1:43")]
 
     async def test_a_wire_dispatch_sequence_is_a_real_upstream_identity(
             self, tmp_path):

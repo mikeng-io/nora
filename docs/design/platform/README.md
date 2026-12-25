@@ -80,9 +80,16 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    identity.
 3. **Capture commit point.** The bridge appends the event to its journal and
    syncs it before anything else. The journal is a retry spool for the
-   hand-over, not a second record. If it cannot hold the event, the bridge stops
-   receiving from the platform rather than dropping the oldest input and
-   continuing as though capture were complete.
+   hand-over, not a second record. One owner keeps its end in order: nothing is
+   written behind what a crash or a failed write left of a line, because there it
+   would become damage that no reading passes. While the disk refuses the journal,
+   the bridge says so in its health and tries again by itself. What it has taken
+   already waits in memory, goes on to Nora from there, and is written first. It
+   takes no more where the platform keeps the rest: Signal's and WhatsApp's
+   bridges close the connection, Telegram's confirms nothing. Discord's and
+   Instagram's stay connected, and only a process that ends meanwhile loses what
+   its memory held. Beyond a bound in memory an event is refused, never the oldest
+   dropped.
 4. **Hand-over and receipt.** The journal hands its events over in order,
    one at a time, to the queue or to `intake`. An event is *handed over* when
    Nora owns it durably: `intake` answers only once her record of the event and

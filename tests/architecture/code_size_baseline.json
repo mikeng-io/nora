@@ -244,6 +244,12 @@
  "nora/obs/metric_specs.py": {
   "file_lines": 1507
  },
+ "nora/platform/bridge/journal.py": {
+  "internal_docstrings": 2
+ },
+ "nora/platform/bridge/service.py": {
+  "internal_docstrings": 2
+ },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1374,
   "functions": {
@@ -1006,7 +1012,7 @@
   "comment_blocks": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
-  "file_lines": 969,
+  "file_lines": 963,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_identity_startup_wait.py": {
