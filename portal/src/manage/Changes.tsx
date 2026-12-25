@@ -14,7 +14,7 @@ import { inWords } from "./parts";
 
 /** So many are shown at first. */
 const FEW = 5;
-/** What was taken back at once has times a little apart, in ms. */
+/** Where it is not recorded what was one act, what was taken back at once has times a little apart, in ms. */
 const APART = 2_000;
 const DID: Record<`${Change["kind"]} ${Change["effect"]}`, MessageKey> = { "given allow": "manage.change.given", "taken_back allow": "manage.change.taken", "given deny": "manage.change.shut", "taken_back deny": "manage.change.back" };
 
@@ -26,8 +26,8 @@ type Act = { change: Change; actions: Action[] };
 export function acts(changes: Change[]): Act[] {
   const all: Act[] = [], last = new Map<string, Act>();
   for (const change of changes) {
-    const key = [change.kind, change.effect, change.resource, change.source.kind, change.changed_by?.id].join(" "), one = last.get(key);
-    if (one && !one.actions.includes(change.action) && Date.parse(one.change.changed_at) - Date.parse(change.changed_at) <= APART) one.actions.push(change.action);
+    const key = [change.kind, change.effect, change.resource, change.source.kind, change.changed_by?.id, change.act].join(" "), one = last.get(key);
+    if (one && !one.actions.includes(change.action) && (change.act || Date.parse(one.change.changed_at) - Date.parse(change.changed_at) <= APART)) one.actions.push(change.action);
     else {
       const act = { change, actions: [change.action] };
       all.push(act);
