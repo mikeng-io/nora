@@ -481,3 +481,12 @@ async def test_server_and_channel_have_distinct_ids_and_labels_only_in_rooms():
     assert "700/41" not in text and "discord:700" not in text
     assert "room:b010310e4a8e" in before + after
     assert "room:e43937ddc26a\"" not in before + after
+
+
+def test_the_web_app_does_not_say_groups_stay_out_of_the_conversation() -> None:
+    """The room rule lets a person hear there what is known about them from groups they share."""
+    web = render_presence(Presence("portal", direct=True, other_groups=True)).render()
+    signal = render_presence(Presence("signal", direct=True, other_groups=True)).render()
+
+    assert "one person alone in the web app" in web and "group chats" not in web
+    assert "You are also in group chats, which you do not discuss here." in signal

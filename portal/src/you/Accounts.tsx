@@ -119,7 +119,7 @@ function OneAccount({ account, others, opened }: { account: Account; others: Acc
   const why = can === null || (reason === "account_not_proved" && !ways.data && ways.error) ? t("link.unknown") : reason === "account_not_proved" ? ways.data && t(opens(platform, ways.data) ? "link.why.account_not_proved" : "link.why.noSignIn") : reason && !FOR_ALL.some((r) => r === reason) ? t(`link.why.${reason}`) : null;
   return (
     <>
-      <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{label && why && <br />}{why}{reason === "account_not_proved" && door && <><br />{t("provider.whose")}</>}</>}>
+      <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{label && why && <br />}{why}{reason === "account_not_proved" && door && <><br />{t("provider.whose", { platform: name })}</>}</>}>
         {reason === "account_not_proved" && door && <Provider of={door} go="link.signIn" next="/you?view=control" inside small about={`c-${id} c-${id}-line`} />}
         {!!can?.length && <span className="ways">
           {can.includes("link") && <button className="b sm" aria-describedby={`c-${id} c-${id}-line`} aria-expanded={bringing} onClick={() => setBringing(!bringing)}>{t("link.begin")}</button>}

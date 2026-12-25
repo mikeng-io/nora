@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from sys import maxsize
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -90,6 +90,29 @@ def decode_time_trigger(value: object) -> TimeTrigger | None:
         return TimeTrigger(at, zone, rule, start, offset, stops)
     except (ValueError, ZoneInfoNotFoundError):
         return None
+
+
+#: She reads the clock to the minute, and her call takes a moment to arrive.
+_JUST_NOW = timedelta(minutes=2)
+
+
+def starts_anew(value: object, held: object) -> bool:
+    """Whether this is a time trigger that does not start at the instant `held` starts at."""
+    trigger, base = decode_time_trigger(value), decode_time_trigger(held)
+    return trigger is not None and (base is None or trigger.at != base.at)
+
+
+def missed_field(value: object, now: datetime, held: object = None) -> str | None:
+    """Name the leaf that makes a time trigger come due late or never. A revision keeps the start
+    of the trigger `held`, however it writes that instant."""
+    trigger, base = decode_time_trigger(value), decode_time_trigger(held)
+    if trigger is None or trigger == base:
+        return None
+    if trigger.occurrence(0) is None:
+        return "trigger.recurrence.until"
+    if not starts_anew(value, held):
+        return None
+    return "trigger.at" if trigger.at < now - _JUST_NOW else None
 
 
 def time_trigger_field(value: Mapping[str, object]) -> str | None:

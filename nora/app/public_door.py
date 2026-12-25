@@ -109,6 +109,7 @@ from nora.people import (
     RecognitionOperations,
     SocialChoiceOperations,
     SqlStatementReads,
+    app_sign_in,
     managed_services,
     named_viewable_rooms,
     ory_session,
@@ -451,6 +452,9 @@ def _parts(
         content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
         canary=cfg.doctrine.canary)
 
+    telegram = wires["people"].telegram_session(cfg)
+    if telegram is not None:
+        owned.append(telegram.close)
     names = RoomNames(policy, SqlRoomNames(engine))
     thread_graph = _graph_reads(cfg, memory, engine, access, lineage)
     return DoorParts(
@@ -485,7 +489,7 @@ def _parts(
             included=included_members(cfg, access), settings=cfg.media.recognition),
         providers=wires["people"].provider_sign_in(
             shared.managed, cfg=cfg, session=shared.ory, sessions=sessions, opener=opener,
-            admin_key=admin_key),
+            admin_key=admin_key, telegram=telegram),
         links=wires["people"].portal_links(
             shared.managed, sessions,
             code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
@@ -632,6 +636,9 @@ def public_door(parts: DoorParts) -> web.Application:
         if parts.page_visits else None,
         issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url, apps=parts.apps,
         in_a_unit=access.in_a_unit,
+        app_sign_in=None if parts.issuer is None or not parts.issuer_url else app_sign_in(
+            managed, parts.issuer, apps=parts.apps, issuer_url=parts.issuer_url,
+            portal_origin=parts.portal_origin),
         statements=managed.statements,
         fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,
     )

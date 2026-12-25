@@ -37,6 +37,7 @@ from nora.memory.domain.retrieval import (
     RETRIEVAL_TIMEOUT_SECONDS,
     Candidates,
     FreshCandidates,
+    ReaderAuthority,
     ReadingRoom,
     RetrievalAnchors,
     RetrievalBounds,
@@ -72,6 +73,8 @@ class SqlRetrieval:
         as_of: datetime | None,
         bounds: RetrievalBounds,
         now: datetime,
+        *,
+        held: ReaderAuthority | None = None,
     ) -> AsyncIterator[ScopedGraph]:
         time = GraphReadTime(
             bounds.ceiling or now, bounds.ceiling, as_of if bounds.ceiling is None else None,
@@ -87,7 +90,7 @@ class SqlRetrieval:
             seconds=RETRIEVAL_TIMEOUT_SECONDS,
         )
         async with self._engine.open_audience(
-            room, concerns, time, budget, consume_request_snapshot=True,
+            room, concerns, time, budget, consume_request_snapshot=True, held=held,
         ) as read:
             yield _EngineRetrieval(read, bounds, self._model, self._titles)
 

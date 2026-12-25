@@ -252,11 +252,12 @@ the sign-in service answer too. When she cannot start, the page still opens, and
 is there in one to two seconds, and what Nora answers follows after 7 to 9, because she is loaded for the
 first call of her API. While several people use it at once, one of them can meet that wait again.
 
-**What works:** its sign-in page, the privacy page and the terms open. **What does not: nobody can sign in
-yet**, so nobody sees more than those. A sign-in code goes only by Signal or WhatsApp, which this stack does
-not run, and the web app takes no code that you make in the sign-in service yourself. The sign-in service is
-ready for passkeys at this address, but somebody can add one only once they are signed in. Telegram is not
-affected.
+**What works:** its sign-in page, the privacy page and the terms open. **What is not tried yet: signing in.**
+The way for this stack is [Telegram's own page](../../docs/operations/ory.md#signing-in-with-telegram), with
+the two values in the same `secret.toml` and this address under **Allowed URLs**. Nobody has signed in here
+that way so far. A sign-in code goes only by Signal or WhatsApp, which this stack does not run, and the web
+app takes no code that you make in the sign-in service yourself. The sign-in service is ready for passkeys at
+this address, but somebody can add one only once they are signed in.
 
 **The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
 or the stack is deleted and made again, the address is another one and every passkey is lost.

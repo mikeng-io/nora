@@ -42,7 +42,7 @@ from nora.domain.asked_about import AboutReads, AboutReference, AskedAbout
 from nora.domain.documents import RevisionIn
 from nora.domain.framing import TAG_HEADER
 from nora.domain.identity import Identifier
-from nora.domain.lineage import PORTAL, ROW, Lineage, message
+from nora.domain.lineage import PORTAL, PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -69,7 +69,7 @@ from nora.testing.memory_index import FakeQueryEmbedder
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_graph_holdings import claim, intention
-from tests.infra.test_retrieval_scope import Scenario
+from tests.infra.test_retrieval_scope import Scenario, write_edge
 from tests.integration.portal_world import (
     GROUP,
     OTHER,
@@ -361,6 +361,25 @@ async def test_a_row_revised_since_is_read_at_its_current_revision(about):
     assert name == "Quayside supper on Sunday" and name in _block(prompt) and SAID not in prompt
 
 
+async def _assembled(about: About) -> tuple[str, frozenset[str]]:
+    """The owed turn through the real pass assembler: its context, and the rows it was shown."""
+    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
+    now, reads = datetime.now(UTC), about.reads
+    floor = engagement_floor(ctx, display_name="Nora", tagger_name="", context_window=40, now=now,
+                             catalogue="")
+
+    messages, _, shown = await EngagementGraph(
+        reads.access, memory_wire.message_graph_ids(about.world.engine, *reads),
+        memory_wire.pass_assembler(about.world.engine, *reads, FakeQueryEmbedder(), None),
+    ).prompt("called", ctx, floor=floor, unit=UNIT, display_name="Nora", now=now,
+             header=TAG_HEADER, room=Room(
+                 platform=PORTAL, conversation_id=PERSON, roster_source=None,
+                 access=reads.access, tagger=ctx.tagger, self_ids=frozenset(),
+                 trigger_message_ids=()))
+    context = "\n".join(part["text"] for part in messages[0]["content"] if "text" in part)
+    return context, shown
+
+
 @pytest.mark.parametrize("asked", [True, False])
 async def test_the_pass_walks_the_graph_from_what_it_was_asked_about(about, asked):
     """The real pass assembler: a matter of a room Ada is in, and what it rests on, are shown to
@@ -369,19 +388,7 @@ async def test_the_pass_walks_the_graph_from_what_it_was_asked_about(about, aske
     basis = await _belief(about, "claim:about-basis", content={"text": "Another generated line"})
     await _edge(about, anchor, basis, "rests_on")
     await about.send({"kind": "thread", "id": thread_address(UNIT, anchor)} if asked else None)
-    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
-    now, reads = datetime.now(UTC), about.reads
-    floor = engagement_floor(ctx, display_name="Nora", tagger_name="", context_window=40, now=now,
-                             catalogue="")
-
-    _, _, shown = await EngagementGraph(
-        reads.access, memory_wire.message_graph_ids(about.world.engine, *reads),
-        memory_wire.pass_assembler(about.world.engine, *reads, FakeQueryEmbedder(), None),
-    ).prompt("called", ctx, floor=floor, unit=UNIT, display_name="Nora", now=now,
-             header=TAG_HEADER, room=Room(
-                 platform=PORTAL, conversation_id=PERSON, roster_source=None,
-                 access=reads.access, tagger=ctx.tagger, self_ids=frozenset(),
-                 trigger_message_ids=()))
+    _, shown = await _assembled(about)
 
     assert ({anchor, basis} <= shown) is asked and ({anchor, basis} & shown != set()) is asked
 
@@ -401,6 +408,22 @@ async def test_a_belief_from_anothers_direct_room_is_not_shown(about):
         about, room=DM[OTHER], identities=[PERSON])})
 
     assert SAID not in _block(await about.prompt())
+
+
+@pytest.mark.parametrize(("whose", "shown"), [(PERSON, True), (OTHER, False)])
+async def test_a_profile_holds_what_rests_on_the_readers_own_presence_alone(about, whose, shown):
+    """The note and the link that says whom it is about rest on the same presence."""
+    rests = Lineage.of({ROW: (LineageEntry(PRESENCE, subject=whose),)}).to_json()
+    await about.scenario.entity("entity:reader", unit=UNIT, pointer_kind="identity",
+                                pointer_ref=PERSON)
+    key = await _belief(about, room=None, origin_room=None, part="fact", lineage=rests)
+    await write_edge(about.scenario, key, "entity:reader", "about", unit=UNIT, lineage=rests)
+    await about.send()
+
+    context, _ = await _assembled(about)
+    profiles = context[context.index("<profiles"):context.index("</profiles>")]
+
+    assert (SAID in profiles) is shown
 
 
 async def test_a_document_of_the_portal_room_is_shown_by_its_title(about):

@@ -68,8 +68,8 @@ def _check_reserved_fields(
 
 @dataclass(frozen=True)
 class SignInStepResult:
-    """Typed outcome of one sign-in step handler. Refused is 401 before anyone is signed in,
-    and 403 after, where `needs` says which fresh proof is missing."""
+    """Typed outcome of one sign-in step handler. Refused is 401 before anyone is signed in, and
+    403 to another site's server or after, where `needs` says which fresh proof is missing."""
 
     status: Literal[200, 202, 401, 403, 503]
     payload: BaseModel | None = None
@@ -113,6 +113,8 @@ class SignInStep(Generic[ReqT, RespT]):
     handler: SignInHandler[ReqT] | SessionStepHandler[ReqT]
     sets_session_cookie: bool = False
     needs_session: bool = False
+    #: Asked by another site's own server, so a request that names an origin is refused.
+    from_server: bool = False
     #: What the step does, in one sentence of the contract document.
     summary: str = field(kw_only=True)
 
@@ -128,6 +130,8 @@ class SignInStep(Generic[ReqT, RespT]):
             raise ValueError(f"unsupported sign-in success status: {self.success_status!r}")
         if not callable(self.handler):
             raise TypeError("SignInStep.handler must be callable")
+        if self.from_server and (self.needs_session or self.sets_session_cookie):
+            raise ValueError("a server has no browser's session")
 
     @property
     def path(self) -> str:

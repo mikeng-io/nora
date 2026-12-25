@@ -46,7 +46,7 @@ from tests.infra.test_retrieval_scope import AT, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import claim_store, stimulus
 
-NOON = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+NOON = datetime(2098, 1, 1, 12, 0, tzinfo=UTC)
 #: Whether what records the work says so.
 SAID = pytest.mark.parametrize("said", [True, False], ids=["nudged", "not nudged"])
 
@@ -75,6 +75,18 @@ class _Counted(LoopNudges):
 
         pause.sleep = counted
         return pause
+
+
+async def _looked(scenario, held: HeldLoopTime, nudges: _Counted) -> None:
+    """The one loop has done what it was woken for: each read lets it start, however slow it is."""
+    for _ in range(20):
+        await SqlGraphStimuli(scenario.engine).read("any")
+
+    async def waits():
+        return nudges.waiting == 1
+
+    await held.until(waits)
+    await SqlGraphStimuli(scenario.engine).read("any")  # What that look started has run by now.
 
 
 @asynccontextmanager
@@ -210,16 +222,12 @@ async def test_a_failing_reminder_is_tried_when_its_rest_ends_and_no_nudge_makes
         store, ConversationSlots(maxlen=1, spawn=asyncio.ensure_future), _Nowhere(), turn, clock,
         tick_seconds=36000, timeout_seconds=30, nudges=nudges)
 
-    async def looked():
-        for _ in range(20):
-            await SqlGraphStimuli(scenario.engine).read("any")
-
     await seed_due(scenario)
     async with _running(held, nudges, poller.run()):
         for _ in range(8):
-            await looked()
+            await _looked(scenario, held, nudges)
             nudges.send(WorkKind.REMINDER, UNIT)
-            await looked()
+            await _looked(scenario, held, nudges)
             held.advance(60)
     assert turn.began == [DUE + timedelta(minutes=minute) for minute in (0, 1, 3, 7)]
 
@@ -253,11 +261,9 @@ async def test_a_reflection_starts_when_its_unit_has_been_quiet_and_not_before(s
 
     async with _running(held, nudges, _reflecting(scenario, held, nudges, passes).run()):
         await stimulus(scenario, "generated-line", age=0)
-        for _ in range(20):  # the nudged look finds the unit not ready and asks for the moment
-            await SqlGraphStimuli(scenario.engine).read("any")
+        await _looked(scenario, held, nudges)  # not ready: it asks for the moment
         held.advance(99)
-        for _ in range(20):
-            await SqlGraphStimuli(scenario.engine).read("any")
+        await _looked(scenario, held, nudges)
         assert not passes
         held.advance(1.01)
         await held.until(passes.any)

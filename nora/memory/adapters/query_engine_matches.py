@@ -389,7 +389,7 @@ def _claims_about(
     read: SqlGraphRead, subjects: tuple[str, ...], parts: tuple[ClaimPart, ...], *,
     rooms_only: bool,
 ) -> sa.Select[Any]:
-    """The newest claims, a turn for each subject and part, so none crowds out another."""
+    """The newest claims by turns, so no subject or part crowds out another."""
     c, e = CLAIM.c, EDGE.c
     about = sa.select(e.src_id, e.dst_id).where(
         e.unit == read.unit, e.dst_id.in_(subjects), e.type == "about",
@@ -408,7 +408,9 @@ def _claims_about(
         partition_by=(about.c.dst_id, claim.c.part),
         order_by=(claim.c.asserted_at.desc(), claim.c.id),
     )
-    turns = sa.select(claim.c.id, claim.c.asserted_at, turn.label("turn")).select_from(
+    # A fact holds however old it is: it comes round twice as often as newer habits.
+    waits = turn * sa.case((claim.c.part == "fact", 1), else_=2)
+    turns = sa.select(claim.c.id, claim.c.asserted_at, waits.label("turn")).select_from(
         about.join(claim, sa.true()),
     ).subquery()
     return sa.select(turns.c.id).group_by(turns.c.id, turns.c.asserted_at).order_by(
