@@ -170,6 +170,7 @@ def test_the_declared_constants_and_the_literal_cannot_drift() -> None:
         audience_names.TAG, audience_names.HEARTBEAT,
         audience_names.PROACTIVE,
         audience_names.SUMMONS,
+        audience_names.COMMENT,
     }
     assert constants == set(audience_names.SPEAKING_AUDIENCES), (
         "the named constants and the `SpeakingAudience` Literal disagree: "

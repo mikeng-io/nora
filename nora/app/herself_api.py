@@ -85,6 +85,8 @@ _SWITCHES: tuple[tuple[frozenset[str], Callable[[Config], bool]], ...] = (
     (frozenset({"social_engage"}), lambda c: _acts_socially(c) and c.social.actions.tier1_enabled),
     (frozenset({"social_relation"}),
      lambda c: _acts_socially(c) and c.social.actions.tier2_enabled),
+    (frozenset({"social_publish"}),
+     lambda c: _acts_socially(c) and c.social.actions.proactive_comment_enabled),
     (MUSIC_TOOLS, lambda c: c.api.public.enabled or (
         c.music.enabled and c.platforms.discord.enabled)),
 )

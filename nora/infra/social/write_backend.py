@@ -69,13 +69,14 @@ class InstagramSessionWriteBackend:
 
     async def perform(
         self, *, network: str, account: str, operation: str, canonical_target_id: str,
-        idempotency_key: str | None = None,
+        idempotency_key: str | None = None, text: str = "",
     ) -> UpstreamWriteResult:
         if network != "instagram":
             return UpstreamWriteResult(ok=False, code="unsupported", http_status=501)
         status, body = await self._call("POST", "/social/actions", payload={
             "account": account, "operation": operation,
             "canonical_target_id": canonical_target_id,
+            **({"text": text} if text else {}),
         })
         if isinstance(body, dict) and status == 200 and body.get("ok") is True:
             return UpstreamWriteResult(ok=True)

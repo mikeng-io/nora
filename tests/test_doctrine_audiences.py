@@ -22,6 +22,7 @@ HER_AUDIENCES: dict[str, tuple[str, ...]] = {
     "summons": (
         "identity", "public-voice", "public-conduct", "constraints", "public-constraints",
     ),
+    "comment": ("identity", "public-comment", "constraints", "public-constraints"),
 }
 
 # A heading alone must fail even if the version and digest have been updated.

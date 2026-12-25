@@ -188,7 +188,7 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
         "computer_cancel", "document_list", "document_revise", "draft_create", "graph_commit",
         "graph_dispute", "graph_read", "graph_search", "member_update", "offer_create", "poll_vote",
         "recognition_cancel",
-        "social_engage", "social_read",
+        "social_engage", "social_publish", "social_read",
         "social_relation", "subagent_cancel", "subagent_create", "subagent_list",
         "subagent_read", "video_create",
     }),
@@ -197,8 +197,8 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
         "document_set_status", "draft_create", "graph_dispute", "member_update", "music_cancel",
         "music_play", "music_read", "music_update", "offer_create", "poll_vote",
         "recognition_cancel", "skills",
-        "social_engage", "social_read", "social_relation", "subagent_cancel", "subagent_create",
-        "subagent_list", "subagent_read", "tool_load", "video_create",
+        "social_engage", "social_publish", "social_read", "social_relation", "subagent_cancel",
+        "subagent_create", "subagent_list", "subagent_read", "tool_load", "video_create",
     }),
 ], ids=["called", "worker", "proactive, relay and finished job"])
 def test_each_engagement_pass_holds_the_whole_catalogue_but_these(
@@ -539,7 +539,7 @@ async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> Non
         adapters={"instagram": FakeSocialActionAdapter(write_caps=frozenset({WriteCap.LIKE}))},
         subjects=None, accounts=None, envelope=envelope, signing_secret=b"test-secret",
         enabled_tiers={"instagram": frozenset({1})},
-        proactive_like_enabled=True, proactive_like_daily_budget=1,
+        proactive={WriteCap.LIKE: 1},
         permitted_rooms=frozenset({"room-1", "room-2", "room-4"}),
         permitted_callers=frozenset({ALICE}), clock=lambda: NOW,
     )
@@ -591,7 +591,7 @@ async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> Non
 
     # Spend the daily proactive budget (1 of 1) and verify social_engage drops everywhere.
     spent_act = declare_act(
-        "social.action", "instagram:post:1", event="p1",
+        "social.action", "instagram:primary:like:post:1", event="p1",
         authority=ActAuthority(
             UNIT, None, "int-1", "signal:room-1",
             PassContext(UNIT, "signal:room-1", False, "proactive", "engagement", "p1", "", "", "",

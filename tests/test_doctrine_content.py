@@ -12,7 +12,7 @@ from nora.obs.metrics import Metrics
 DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 
 EXPECTED = {
-    "identity": ("identity", 10, ("tag", "heartbeat", "proactive", "summons")),
+    "identity": ("identity", 10, ("tag", "heartbeat", "proactive", "summons", "comment")),
     "voice": ("identity", 20, ("tag", "heartbeat", "proactive")),
     "conduct": ("conduct", 30, ("tag", "heartbeat", "proactive")),
     # NOT hers: the gate's system prompt, isolated on its own audience.
@@ -24,13 +24,15 @@ EXPECTED = {
     # copy only.
     "speech-format": ("instrument", 7, ("speech_format",)),
     "constraints": (
-        "constraint", 40, ("tag", "heartbeat", "proactive", "summons"),
+        "constraint", 40, ("tag", "heartbeat", "proactive", "summons", "comment"),
     ),
-    # The public surface: a summons under an Instagram post, read by strangers.
-    # Exactly `summons` and nothing else, so none of it reaches a room.
+    # The public surface: under an Instagram post, read by strangers. Only public turns load
+    # it, so none of it reaches a room.
     "public-voice": ("identity", 21, ("summons",)),
     "public-conduct": ("conduct", 31, ("summons",)),
-    "public-constraints": ("constraint", 41, ("summons",)),
+    "public-constraints": ("constraint", 41, ("summons", "comment")),
+    # A comment nobody asked for, written without a summoner.
+    "public-comment": ("conduct", 32, ("comment",)),
     # The room law, kept apart from practice and character so a later cut of
     # those cannot take a rule with it. Every room occasion, and order 42 puts it
     # right after constraints, last in each of them.
@@ -49,6 +51,7 @@ _SCOPE_FOLDER = {
     "public-voice": ("public", "voice"),
     "public-conduct": ("public", "conduct"),
     "public-constraints": ("public", "constraints"),
+    "public-comment": ("public", "comment"),
 }
 
 

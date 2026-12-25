@@ -434,7 +434,7 @@ def test_an_unmapped_caller_holds_neither_tool() -> None:
 
 @pytest.mark.parametrize("surface", [{"dream_adaptor": "wake"}, {"subagent_job": "job-1"}])
 def test_a_reflection_or_worker_holds_neither_tool(surface: dict[str, str]) -> None:
-    world = _World(proactive_like_enabled=True)
+    world = _World(proactive={WriteCap.LIKE: 5})
     assert world.turn(surface=surface).surface.admitted.isdisjoint(_TOOLS)
 
 
@@ -446,18 +446,18 @@ _SHOWN = frozenset({"graph-alice", "graph-bob", "graph-dana", "graph-far"})
 
 def test_the_proactive_grant_offers_engage_only_when_configured() -> None:
     scope = ToolScope(platform="signal", tag_turn=False, engagement=True,
-                      proactive_social_engage=True)
+                      proactive_social=frozenset({"social_engage"}))
     assert scope.admits("social_engage")
     assert not scope.admits("social_relation")
     assert _World().turn(proactive=True).surface.admitted.isdisjoint(_TOOLS)
-    on = _World(proactive_like_enabled=True)
+    on = _World(proactive={WriteCap.LIKE: 5})
     assert on.turn(proactive=True).surface.admitted & _TOOLS == {"social_engage"}
     off_room = on.turn(proactive=True, room="room-2")
     assert off_room.surface.admitted.isdisjoint(_TOOLS)
 
 
 async def test_a_proactive_like_takes_only_a_members_recorded_item() -> None:
-    world = _World(proactive_like_enabled=True)
+    world = _World(proactive={WriteCap.LIKE: 5})
     turn = world.turn(proactive=True)
 
     async def engage(action: str = "like", shown: frozenset[str] = _SHOWN, **args: str) -> Any:
@@ -492,7 +492,7 @@ class _SlowAdapter(FakeSocialActionAdapter):
 async def test_the_daily_allowance_holds_under_concurrent_passes() -> None:
     slow = _SlowAdapter()
     world = _World(
-        proactive_like_enabled=True, proactive_like_daily_budget=1, adapters={"instagram": slow})
+        proactive={WriteCap.LIKE: 1}, adapters={"instagram": slow})
 
     def like(handle: str) -> Any:
         return world.turn(proactive=True)(
@@ -510,12 +510,12 @@ async def test_the_daily_allowance_holds_under_concurrent_passes() -> None:
 
 
 async def test_the_allowance_survives_a_restart_because_the_acts_are_its_ledger() -> None:
-    world = _World(proactive_like_enabled=True, proactive_like_daily_budget=1)
+    world = _World(proactive={WriteCap.LIKE: 1})
     first = world.turn(proactive=True)
     args = {"action": "like", "shown": _SHOWN}
     assert (await first("social_engage", item_handle="graph-alice", **args))["status"] == "ok"
     restarted = _World(
-        proactive_like_enabled=True, proactive_like_daily_budget=1, envelope=world.envelope)
+        proactive={WriteCap.LIKE: 1}, envelope=world.envelope)
     restarted.passes = world.passes
     answer = await restarted.turn(proactive=True)(
         "social_engage", item_handle="graph-bob", **args)
@@ -544,7 +544,7 @@ async def test_one_pass_reserves_and_sends_an_act_once_even_when_it_times_out() 
 
 
 async def test_a_rebuilt_pass_tells_its_acts_apart_in_any_order() -> None:
-    world = _World(proactive_like_enabled=True)
+    world = _World(proactive={WriteCap.LIKE: 5})
     world.adapter.scripted_outcomes[(WriteCap.LIKE, "post:ALICE1")] = ActionOutcome(
         ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout")
 
@@ -553,7 +553,7 @@ async def test_a_rebuilt_pass_tells_its_acts_apart_in_any_order() -> None:
         return await turn("social_engage", action="like", item_handle=name, shown=_SHOWN)
 
     assert (await like("graph-alice", world))["reason"] == "uncertain_timeout"
-    rebuilt = _World(proactive_like_enabled=True, envelope=world.envelope,
+    rebuilt = _World(proactive={WriteCap.LIKE: 5}, envelope=world.envelope,
                      adapters={"instagram": world.adapter})
     assert (await like("graph-bob", rebuilt))["status"] == "ok"
     assert (await like("graph-alice", rebuilt))["reason"] == "duplicate_act"
@@ -568,7 +568,7 @@ async def test_a_rebuilt_pass_tells_its_acts_apart_in_any_order() -> None:
 async def test_by_herself_she_likes_no_post_a_second_time(
     first: str, ended: ActionFailureKind | None,
 ) -> None:
-    world = _World(proactive_like_enabled=True)
+    world = _World(proactive={WriteCap.LIKE: 5})
     if ended is not None:
         world.adapter.scripted_outcomes[(WriteCap.LIKE, "post:ALICE1")] = ActionOutcome(
             ok=False, failure=ended, detail="generated")
@@ -587,7 +587,7 @@ async def test_by_herself_she_likes_no_post_a_second_time(
 
 async def test_a_pass_of_her_own_tells_only_a_member_who_asked() -> None:
     """A like a member asked for earlier runs in such a pass too, and its failure is theirs."""
-    world = _World(proactive_like_enabled=True)
+    world = _World(proactive={WriteCap.LIKE: 5})
     turn = world.turn(proactive=True)
     args = {"action": "like", "shown": _SHOWN}
     answers = {

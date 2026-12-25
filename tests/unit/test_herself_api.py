@@ -79,6 +79,7 @@ SWITCHES: list[tuple[dict[str, Any], set[str]]] = [
     ({"social.instagram.enabled": True}, {"social_fetch", "social_search", "social_read"}),
     ({**SOCIAL_ACTS, "social.actions.tier1_enabled": True}, {"social_engage"}),
     ({**SOCIAL_ACTS, "social.actions.tier2_enabled": True}, {"social_relation"}),
+    ({**SOCIAL_ACTS, "social.actions.proactive_comment_enabled": True}, {"social_publish"}),
     ({"music.enabled": True}, set()),
     ({"music.enabled": True, "platforms.discord.enabled": True}, {
         "music_play", "music_cancel", "music_update", "music_read",

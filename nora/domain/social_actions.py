@@ -1,4 +1,4 @@
-"""Domain contracts for capability-declared mutative social acts (Tier 1 + Tier 2)."""
+"""Domain contracts for capability-declared mutative social acts."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import hmac
 import json
 import re
 import secrets
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Awaitable, Callable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -32,7 +32,7 @@ ActionOccasion = Literal["called", "proactive", "reflection", "subagent", "publi
 
 
 class WriteCap(StrEnum):
-    """Supported social action verbs for Phase 1 (Tier 1 engagement + Tier 2 relation)."""
+    """Supported social action verbs: engagement, relationship and publication."""
 
     LIKE = "like"
     UNLIKE = "unlike"
@@ -44,6 +44,8 @@ class WriteCap(StrEnum):
     REJECT_REQUEST = "reject_request"
     #: Authorised account-scoped read hosted on `social_relation`; never an act.
     LIST_REQUESTS = "list_requests"
+    #: A top-level comment on a post or reel.
+    COMMENT = "comment"
 
 
 TIER1_CAPS: frozenset[WriteCap] = frozenset(
@@ -58,7 +60,10 @@ TIER2_MUTATIVE_CAPS: frozenset[WriteCap] = frozenset(
     }
 )
 TIER2_CAPS: frozenset[WriteCap] = TIER2_MUTATIVE_CAPS | frozenset({WriteCap.LIST_REQUESTS})
-MUTATIVE_CAPS: frozenset[WriteCap] = TIER1_CAPS | TIER2_MUTATIVE_CAPS
+TIER3_CAPS: frozenset[WriteCap] = frozenset({WriteCap.COMMENT})
+MUTATIVE_CAPS: frozenset[WriteCap] = TIER1_CAPS | TIER2_MUTATIVE_CAPS | TIER3_CAPS
+#: Whom she may act on by herself: the unit's listed members with social reading on.
+ProactiveAudience = Literal["members"]
 #: What a story takes; only a post can be saved.
 STORY_CAPS: frozenset[WriteCap] = frozenset({WriteCap.LIKE, WriteCap.UNLIKE})
 #: A story frame as Instagram writes its id, `<media id>_<owner's account id>`.
@@ -88,7 +93,7 @@ HALT_CODES: frozenset[str] = frozenset({
 REFUSAL_CODES: frozenset[str] = frozenset({
     "unauthorized", "bad_json", "bad_body", "missing_fields", "invalid_account",
     "invalid_params", "verb_not_allowed", "invalid_target", "missing_token", "missing_secret",
-    "expired", "binding_mismatch", "bad_signature", "replayed_nonce", "refused",
+    "expired", "binding_mismatch", "bad_signature", "replayed_nonce", "refused", "invalid_text",
 })
 
 #: The closed vocabulary that may be logged, stored or shown. Other text never leaves a bridge.
@@ -124,7 +129,8 @@ class RateLimit:
             raise ValueError("spacing and jitter must be non-negative")
 
 
-#: Instagram accepts no idempotency key. A like and a follow leave a state to read back.
+#: Instagram accepts no idempotency key. A like and a follow leave a state to read back; a comment
+#: whose answer was lost is never told apart from one that was not posted.
 INSTAGRAM_ACT_GUARANTEES: MappingProxyType[WriteCap, ActGuarantee] = MappingProxyType({
     WriteCap.LIKE: "read_back",
     WriteCap.UNLIKE: "read_back",
@@ -134,6 +140,7 @@ INSTAGRAM_ACT_GUARANTEES: MappingProxyType[WriteCap, ActGuarantee] = MappingProx
     WriteCap.UNFOLLOW: "read_back",
     WriteCap.APPROVE_REQUEST: "unknown",
     WriteCap.REJECT_REQUEST: "unknown",
+    WriteCap.COMMENT: "unknown",
 })
 INSTAGRAM_WRITE_CAPS: frozenset[WriteCap] = frozenset(WriteCap)
 
@@ -148,6 +155,8 @@ INSTAGRAM_RATE_LIMITS: MappingProxyType[WriteCap, RateLimit] = MappingProxyType(
     **dict.fromkeys(
         (WriteCap.APPROVE_REQUEST, WriteCap.REJECT_REQUEST),
         RateLimit(10, 3600.0, min_spacing_seconds=5.0, jitter_seconds=3.0)),
+    WriteCap.COMMENT: RateLimit(
+        2, 3600.0, min_spacing_seconds=15.0, jitter_seconds=5.0, max_per_day=5),
 })
 
 
@@ -284,9 +293,12 @@ def _canonical_token_payload(
     act_id: str,
     expires_at: int,
     nonce: str,
+    text: str = "",
 ) -> bytes:
+    # A publication's token is good for its exact words alone.
+    words = (hashlib.sha256(text.encode("utf-8")).hexdigest(),) if text else ()
     return json.dumps(
-        (account, network, verb, canonical_target_id, occasion, act_id, expires_at, nonce),
+        (account, network, verb, canonical_target_id, occasion, act_id, expires_at, nonce, *words),
         separators=(",", ":"),
         ensure_ascii=True,
     ).encode("utf-8")
@@ -303,6 +315,7 @@ def sign_action_token(
     act_id: str,
     expires_at: int,
     nonce: str | None = None,
+    text: str = "",
 ) -> ActionToken:
     """Mint an HMAC-SHA256-signed, non-replayable per-action authorisation envelope."""
     if not secret:
@@ -321,6 +334,7 @@ def sign_action_token(
         act_id=act_id,
         expires_at=expires_at,
         nonce=chosen_nonce,
+        text=text,
     )
     signature = hmac.new(secret, payload, hashlib.sha256).hexdigest()
     return ActionToken(
@@ -347,6 +361,7 @@ def verify_action_token(
     expected_target_id: str,
     expected_occasion: str,
     expected_act_id: str,
+    expected_text: str = "",
     seen_nonces: MutableMapping[str, int] | None = None,
 ) -> tuple[bool, str]:
     """Independently verify signature, expiry, nonce replay and exact tuple binding."""
@@ -374,6 +389,7 @@ def verify_action_token(
             act_id=token.act_id,
             expires_at=token.expires_at,
             nonce=token.nonce,
+            text=expected_text,
         ),
         hashlib.sha256,
     ).hexdigest()
@@ -442,6 +458,24 @@ class RecordedSocialItems(Protocol):
     ) -> ResolvedSocialItem | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class PublicWords:
+    """What the public occasion made of one post: the words to post, or why there are none.
+    `silent` is Nora's own choice; `unwritten` is a post or a turn that failed."""
+
+    text: str = ""
+    missing: Literal["silent", "unwritten"] | None = None
+
+    def __post_init__(self) -> None:
+        if bool(self.text) is (self.missing is not None):
+            raise ValueError("public words are either there or missing for a reason")
+
+
+#: Writes a comment of Nora's own. It is told the post's code and nothing else, so nothing the unit
+#: knows can reach the words.
+PublicWriter = Callable[[str], Awaitable[PublicWords]]
+
+
 @runtime_checkable
 class SocialActionAdapter(Protocol):
     """Capability-declared mutative social adapter behind an isolated write boundary."""
@@ -459,7 +493,10 @@ class SocialActionAdapter(Protocol):
         canonical_target_id: str,
         token: ActionToken,
         idempotency_key: str | None = None,
-    ) -> ActionOutcome: ...
+        words: str = "",
+    ) -> ActionOutcome:
+        """`words` is what a publication says, and empty for every other verb."""
+        ...
 
     async def verify_state(
         self, *, verb: WriteCap, canonical_target_id: str
@@ -487,6 +524,7 @@ __all__ = [
     "TIER1_CAPS",
     "TIER2_CAPS",
     "TIER2_MUTATIVE_CAPS",
+    "TIER3_CAPS",
     "ActGuarantee",
     "ActProgress",
     "ActionAuthority",
@@ -496,6 +534,9 @@ __all__ = [
     "ActionToken",
     "HaltState",
     "PendingFollowRequest",
+    "ProactiveAudience",
+    "PublicWords",
+    "PublicWriter",
     "RateLimit",
     "RecordedSocialItems",
     "RequestsReadResult",

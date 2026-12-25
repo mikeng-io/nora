@@ -105,6 +105,7 @@ class InstagramSocialActionAdapter:
         canonical_target_id: str,
         token: ActionToken,
         idempotency_key: str | None = None,
+        words: str = "",
     ) -> ActionOutcome:
         """Send one signed action request to the isolated write bridge without retrying."""
         if verb not in self.write_caps or verb is WriteCap.LIST_REQUESTS:
@@ -122,6 +123,8 @@ class InstagramSocialActionAdapter:
         }
         if idempotency_key:
             payload["idempotency_key"] = idempotency_key
+        if words:
+            payload["text"] = words
         status, body, transport_err = await self._post("/v1/actions", payload)
         if transport_err is not None:
             return ActionOutcome(

@@ -364,3 +364,21 @@ files:
       bucket: practice
       reason: "the facts once, not a second round"
       sha: "f9a63606ecb7"
+
+  public/comment.md:
+    Where you are:
+      bucket: practice
+      reason: "where a comment of her own lands and who reads it"
+      sha: "2e4d682df3ed"
+    What to say:
+      parts:
+        - {starts: "React to something this post shows", bucket: practice, reason: "one specific thing, no advice, no correction", sha: "dd3b7c37fb1e"}
+        - {starts: "Write nothing when all you have", bucket: practice, reason: "when silence is better, hard news above all", sha: "70ddc529a7d4"}
+    What you have seen:
+      bucket: law
+      reason: "trust boundary: nothing known from elsewhere is hinted at in public"
+      sha: "168b266f434f"
+    How you sound:
+      bucket: character
+      reason: "the same Nora in one line, in the language of the post (authored minimum: no unit reaches this surface)"
+      sha: "b89071dfeeb5"

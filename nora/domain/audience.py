@@ -15,7 +15,11 @@ PROACTIVE = "proactive"
 #: once.
 SUMMONS = "summons"
 
-SpeakingAudience = Literal["tag", "heartbeat", "proactive", "summons"]
+#: A public comment of Nora's own under a post, held like a summons' reply and published by the
+#: act that asked for it.
+COMMENT = "comment"
+
+SpeakingAudience = Literal["tag", "heartbeat", "proactive", "summons", "comment"]
 
 #: Every audience that runs a model loop, and therefore every `path` value
 #: `reasoning_strip_log` can carry that is not a Dreamer adaptor. DERIVED from

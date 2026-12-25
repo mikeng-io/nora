@@ -398,6 +398,7 @@ def _render_deed_text(
 
     act_counts: Counter[tuple[str, str]] = Counter()
     executors_present: set[str] = set()
+    said: list[str] = []
     # A document tool names what happened to the document; its act says only that it was written.
     wrote_document = any(call.get("tool") in _DOCUMENT_WRITES for call in non_reply_tools)
     used_outside = any(not call.get("native") for call in non_reply_tools)
@@ -414,6 +415,10 @@ def _render_deed_text(
         if info["executor"] == "mcp.invoke" and used_outside and verdict != "uncertain":
             continue
         label = _act_label(info["kind"], info["executor"])
+        if isinstance(result, dict) and isinstance(words := result.get("words"), str):
+            # What she said in public stands here in full, because no room keeps it.
+            said.append(f"{label} ({verdict}), posting “{words}” in public")
+            continue
         act_counts[(label, _act_outcome_label(info["kind"], verdict, result))] += 1
 
     for call in non_reply_tools:
@@ -429,7 +434,7 @@ def _render_deed_text(
     clauses = [
         f"{count} {label} ({status})"
         for (label, status), count in sorted(act_counts.items())
-    ]
+    ] + [f"1 {clause}" for clause in said]
 
     end_label = "cut off" if outcome == "cut_off" else outcome
     if end_reason and end_reason in _KNOWN_END_REASONS and outcome in ("failed", "cut_off"):

@@ -27,6 +27,7 @@ from nora.domain.social_actions import (
     INSTAGRAM_RATE_LIMITS,
     STORY_CAPS,
     STORY_ID_RE,
+    TIER3_CAPS,
     ActionToken,
     ActProgress,
     RateLimit,
@@ -34,6 +35,7 @@ from nora.domain.social_actions import (
     closed_code,
     verify_action_token,
 )
+from nora.domain.summons import PUBLIC_REPLY_MAX_CHARS
 from nora.infra.social.write_state import (
     ActionRateLimiter,
     DurableHaltStore,
@@ -55,12 +57,14 @@ WRITE_ALLOWLIST: MappingProxyType[tuple[str, str], str] = MappingProxyType(
         ("instagram", WriteCap.UNFOLLOW.value): "user_unfollow",
         ("instagram", WriteCap.APPROVE_REQUEST.value): "request_approve",
         ("instagram", WriteCap.REJECT_REQUEST.value): "request_reject",
+        ("instagram", WriteCap.COMMENT.value): "media_comment",
     }
 )
 
 _ENGAGE_VERBS: frozenset[str] = frozenset(
     {WriteCap.LIKE.value, WriteCap.UNLIKE.value, WriteCap.SAVE.value, WriteCap.UNSAVE.value}
 )
+_PUBLISH_VERBS: frozenset[str] = frozenset(verb.value for verb in TIER3_CAPS)
 _RELATION_VERBS: frozenset[str] = frozenset(
     {
         WriteCap.FOLLOW.value,
@@ -111,7 +115,7 @@ class WriteBackend(Protocol):
 
     async def perform(
         self, *, network: str, account: str, operation: str, canonical_target_id: str,
-        idempotency_key: str | None = None,
+        idempotency_key: str | None = None, text: str = "",
     ) -> UpstreamWriteResult: ...
 
     async def verify_state(
@@ -133,6 +137,7 @@ class _Action(NamedTuple):
     token: ActionToken
     idempotency_key: str | None
     operation: str
+    text: str
 
 
 def validate_canonical_target(network: str, verb: str, canonical_target_id: str) -> bool:
@@ -146,11 +151,18 @@ def validate_canonical_target(network: str, verb: str, canonical_target_id: str)
         return False
     if prefix == "story":
         return verb in STORY_CAPS and STORY_ID_RE.fullmatch(value) is not None
-    if verb in _ENGAGE_VERBS:
+    if verb in _ENGAGE_VERBS | _PUBLISH_VERBS:
         return prefix == "post" and SHORTCODE_RE.fullmatch(value) is not None
     if verb in _RELATION_VERBS:
         return prefix == "account" and _IGID_RE.fullmatch(value) is not None
     return False
+
+
+def _valid_text(verb: str, text: object) -> bool:
+    """A publication carries its words, one short comment; no other verb carries any."""
+    if verb not in _PUBLISH_VERBS:
+        return text == ""
+    return isinstance(text, str) and bool(text.strip()) and len(text) <= PUBLIC_REPLY_MAX_CHARS
 
 
 def _handles(rows: object) -> list[str] | None:
@@ -403,6 +415,7 @@ class SocialWriteBridge:
             expected_target_id=action.target,
             expected_occasion=action.occasion,
             expected_act_id=action.act_id,
+            expected_text=action.text,
         )
         if not ok:
             log.warning("write bridge refused action token reason=%s", reason)
@@ -423,6 +436,7 @@ class SocialWriteBridge:
                 operation=action.operation,
                 canonical_target_id=action.target,
                 idempotency_key=action.idempotency_key,
+                text=action.text,
             ),
             # It may have reached the platform first, so nothing here may say it failed.
             lost=UpstreamWriteResult(ok=False, code="uncertain", http_status=502), halts=halts,
@@ -464,13 +478,16 @@ class SocialWriteBridge:
             return self._error(403, "verb_not_allowed")
         if not validate_canonical_target(network, verb, target):
             return self._error(400, "invalid_target")
+        text = body.get("text", "")
+        if not _valid_text(verb, text):
+            return self._error(400, "invalid_text")
         token = ActionToken.from_dict(body.get("token"))
         if token is None:
             return self._error(403, "missing_token")
         raw_idem = body.get("idempotency_key")
         idem_key = raw_idem if isinstance(raw_idem, str) and raw_idem else None
         return _Action(
-            account, network, verb, target, occasion, act_id, token, idem_key, operation
+            account, network, verb, target, occasion, act_id, token, idem_key, operation, text
         )
 
     def _activate_halt(self, account: str, reason: str) -> None:

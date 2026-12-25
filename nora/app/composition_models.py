@@ -146,9 +146,9 @@ def runners(
         "[proactive] reasoning_effort",
         max_tokens=cfg.proactive.max_tokens,
     )
-    # Allow silence on public summons because required tool choice would force a call.
+    # Allow silence on the public occasion because required tool choice would force a call.
     summons_runner: LiveAgentRunner | None = None
-    if summons_wired:
+    if summons_wired or cfg.social.actions.proactive_comment_enabled:
         summons_runner = LiveAgentRunner(
             models=factory.ModelSource(
                 client=model_client_for("summons"),

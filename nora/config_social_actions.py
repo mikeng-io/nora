@@ -1,8 +1,10 @@
-"""Fail-closed configuration for Tier 1 (`social_engage`) and Tier 2 (`social_relation`) acts."""
+"""Fail-closed configuration for what Nora does on a social network."""
 
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from nora.domain.social_actions import ProactiveAudience
 
 
 class SocialActionsConfig(BaseModel):
@@ -20,9 +22,14 @@ class SocialActionsConfig(BaseModel):
     enabled_networks: tuple[str, ...] = ()
     tier1_enabled: bool = False
     tier2_enabled: bool = False
-    # Off by default; when enabled, restricted strictly to `like` on listed members' recorded items.
+    # Whom Nora's own likes, follows and comments may reach; each verb is switched on alone.
+    proactive_audience: ProactiveAudience = "members"
     proactive_like_enabled: bool = False
     proactive_like_daily_budget: int = Field(default=5, ge=0, le=50)
+    proactive_follow_enabled: bool = False
+    proactive_follow_daily_budget: int = Field(default=2, ge=0, le=5)
+    proactive_comment_enabled: bool = False
+    proactive_comment_daily_budget: int = Field(default=1, ge=0, le=5)
     # Conversation ids and person ids. An empty list permits nobody.
     permitted_rooms: tuple[str, ...] = ()
     permitted_callers: tuple[str, ...] = ()
@@ -37,6 +44,15 @@ class SocialActionsConfig(BaseModel):
             raise ValueError(
                 "[social.actions] proactive_like_enabled requires enabled = true "
                 "and tier1_enabled = true"
+            )
+        if self.proactive_follow_enabled and not (self.enabled and self.tier2_enabled):
+            raise ValueError(
+                "[social.actions] proactive_follow_enabled requires enabled = true "
+                "and tier2_enabled = true"
+            )
+        if self.proactive_comment_enabled and not self.enabled:
+            raise ValueError(
+                "[social.actions] proactive_comment_enabled requires enabled = true"
             )
         return self
 

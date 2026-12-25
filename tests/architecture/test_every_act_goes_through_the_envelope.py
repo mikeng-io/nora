@@ -281,6 +281,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'app/computer_task_acts.py': {'ComputerTaskActs._publish self._redis.xadd': 1},
  # A nudge says where recorded work waits, and nobody outside hears of it.
  'app/loop_nudges.py': {'LoopNudges.send self._queue.send': 1},
+ 'app/own_comment.py': {'OwnComments._occasion self._client.post shortcode': 1},
  'app/page_faults_api.py': {'page_faults_route._take sender.send': 1},
  'app/social_custody.py': {'SocialCustody.keep self._blobs.put': 1},
  'app/social_expiry.py': {'StoryMediaExpiry._delete self._blobs.delete': 1},
@@ -550,6 +551,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                   'WhatsAppAdapter.send self._sender.send': 1},
  'platform/whatsapp/react.py': {"WhatsAppReactor._post session.post f'{self._base_url}/react'": 1},
  'platform/whatsapp/send.py': {"WhatsAppSender._post session.post f'{self._base_url}{path}'": 1},
+ # The social act executor opens the envelope itself.
+ 'social/adapters/tools/actions.py': {'_make_social_publish.social_publish executor.publish': 1},
  'social/adapters/tools/web.py': {'_web_fetch__guards c.blob_store.delete': 1,
                                   '_web_fetch__guards c.blob_store.put': 1,
                                   '_web_fetch__guards c.fetched_pages.put': 1},

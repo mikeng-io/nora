@@ -544,8 +544,16 @@ enabled = false                                   # one Instagram login: a check
 # tier1_enabled = false                           # social_engage: on Instagram like and unlike only
 # tier2_enabled = false                           # social_relation: performed on no network yet
 
-# proactive_like_enabled = false                  # opt-in proactive like only on listed members' recorded items
+# What Nora does by herself, each switched on alone. The audience is listed members with social reading on.
+# proactive_audience = "members"
+# proactive_like_enabled = false                  # under their recorded posts and stories
+
 # proactive_like_daily_budget = 5
+# proactive_follow_enabled = false                # their account, once ever; needs tier2_enabled and [social.poll]
+# proactive_follow_daily_budget = 2
+
+# proactive_comment_enabled = false               # one public text under a recorded post, written from the post alone
+# proactive_comment_daily_budget = 1              # needs [social.instagram], and its summons.handle as her username
 
 # permitted_rooms = []                            # conversation ids; empty denies every room
 # permitted_callers = []                          # person ids; empty denies every caller

@@ -48,6 +48,7 @@ _SECRET = b"bridge-test-hmac-secret-32-bytes"
 _RECOVERY = "operator-recovery-token-xyz"
 _HEADERS = {"Authorization": f"Bearer {_AUTH}"}
 _NOW = 1_750_000_000
+_WORDS = "Generated words."
 _FAST = {cap.value: RateLimit(50, 3600.0) for cap in MUTATIVE_CAPS}
 _TARGETS = {
     cap: "post:ABC123" if operation.startswith("media_") else "account:1001"
@@ -79,6 +80,7 @@ class _Backend:
     def __init__(self, *expected: tuple[str, str]) -> None:
         self.expected = set(expected or (("media_like", "post:ABC123"),))
         self.calls: list[tuple[str, str]] = []
+        self.texts: list[str] = []
         self.at: list[float] = []
         self.result = UpstreamWriteResult(ok=True)
         self.rows: Any = [{"username": "alice.ig", "full_name": "Generated", "igid": "1001"}]
@@ -87,9 +89,10 @@ class _Backend:
 
     async def perform(
         self, *, network: str, account: str, operation: str, canonical_target_id: str,
-        idempotency_key: str | None = None,
+        idempotency_key: str | None = None, text: str = "",
     ) -> UpstreamWriteResult:
         self.calls.append((operation, canonical_target_id))
+        self.texts.append(text)
         self.at.append(self.clock())
         if (network, account) != ("instagram", "primary"):
             return UpstreamWriteResult(ok=False, code="invalid_account", http_status=400)
@@ -135,8 +138,9 @@ def _body(
         "account": "primary", "network": "instagram", "verb": verb,
         "canonical_target_id": target, "occasion": "called", "act_id": act_id,
     }
-    signed = sign_action_token(secret=_SECRET, expires_at=expires_at, **fields)
-    return {**fields, "token": {**signed.to_dict(), **token}}
+    text = _WORDS if verb == "comment" else ""
+    signed = sign_action_token(secret=_SECRET, expires_at=expires_at, text=text, **fields)
+    return {**fields, **({"text": text} if text else {}), "token": {**signed.to_dict(), **token}}
 
 
 async def _act(client: TestClient, body: dict[str, Any]) -> tuple[int, str]:
@@ -193,6 +197,25 @@ async def test_each_verb_reaches_the_backend_as_its_own_operation(tmp_path: Path
         # The positive answers mean something only if a wrong target does not get one.
         assert (await _act(client, _body("like", "post:WRONG1", "act:x")))[0] == 502
     assert backend.calls == [*expected, ("media_like", "post:WRONG1")]
+    # Only the comment carries words, and they arrive as they were signed.
+    assert {op: text for (op, _), text in zip(backend.calls, backend.texts, strict=True)} == {
+        operation: _WORDS if operation == "media_comment" else ""
+        for operation in WRITE_ALLOWLIST.values()}
+
+
+async def test_a_comment_is_posted_only_in_the_exact_words_it_was_signed_with(
+    tmp_path: Path,
+) -> None:
+    backend = _Backend(("media_comment", "post:ABC123"))
+    comment = _body("comment")
+    async with _client(_bridge(tmp_path, backend)) as client:
+        assert await _act(client, {**comment, "text": "Other words."}) == (403, "bad_signature")
+        for text in ("", "  ", "x" * 321, 7, None):
+            assert await _act(client, {**comment, "text": text}) == (400, "invalid_text")
+        assert await _act(client, {**_body(), "text": _WORDS}) == (400, "invalid_text")
+        assert await _act(client, _body("comment", "story:64_1001")) == (400, "invalid_target")
+        assert backend.calls == []
+        assert await _act(client, comment) == (200, "ok")
 
 
 async def test_a_token_is_bound_signed_and_unexpired(tmp_path: Path) -> None:
@@ -210,7 +233,7 @@ async def test_a_token_is_bound_signed_and_unexpired(tmp_path: Path) -> None:
         for verb, target in (("save", "story:64_1001"), ("follow", "story:64_1001"),
                              ("like", "story:64"), ("like", "story:64_1001_5")):
             assert await _act(client, _body(verb, target)) == (400, "invalid_target")
-        assert await _act(client, _body("comment")) == (403, "verb_not_allowed")
+        assert await _act(client, _body("repost")) == (403, "verb_not_allowed")
         assert backend.calls == []
         assert await _act(client, _body()) == (200, "ok")
 

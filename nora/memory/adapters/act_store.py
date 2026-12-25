@@ -69,11 +69,14 @@ class SqlActStore:
     async def by_destination(self, executor: str, destination: str) -> Act | None:
         return await self._find(executor, ACT.c.destination == destination)
 
-    async def count_since(self, executor: str, occasion: str, since: datetime) -> int:
+    async def count_since(
+        self, executor: str, occasion: str, since: datetime, destinations: str,
+    ) -> int:
         async with self._engine.connect() as conn:
             return (await conn.execute(sa.select(sa.func.count()).select_from(ACT).where(
                 ACT.c.executor == executor, ACT.c.occasion == occasion,
                 ACT.c.asserted_at >= since,
+                ACT.c.destination.startswith(destinations, autoescape=True),
             ))).scalar_one()
 
     async def _find(self, executor: str, predicate: sa.ColumnElement[bool]) -> Act | None:

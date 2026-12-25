@@ -14,7 +14,7 @@ from uuid import UUID
 
 from nora.domain.blocks import BlockKey, ContextBlock, assemble
 from nora.domain.composed import compose_body
-from nora.domain.framing import SummonsHead
+from nora.domain.framing import OwnCommentHead, SummonsHead
 from nora.domain.prompt import escape
 
 #: Staging ends dry runs. Fail expired claims and mark interrupted flushes ambiguous because
@@ -69,6 +69,9 @@ READING_MAX_CHARS = 1500
 
 #: How many comments beside the summons are kept, nearest first.
 NEAREST_COMMENTS = 3
+
+#: How many comments she sees, newest first, before one of her own.
+NEWEST_COMMENTS = 10
 
 
 @dataclass(frozen=True)
@@ -164,15 +167,15 @@ class ThreadRow:
 
 @dataclass(frozen=True)
 class SummonsContext:
-    """An empty question refers to the post itself. Keep the username because public threads
-    must not expose private identity mappings. Count omitted comments and items explicitly.
-    """
+    """An empty question refers to the post itself, and `summoned_at` None means that nobody
+    tagged her. Keep the username because public threads must not expose private identity
+    mappings. Count omitted comments and items explicitly."""
 
     summons_id: str
     now: datetime
     question: str
     summoner: str | None
-    summoned_at: datetime
+    summoned_at: datetime | None
     post_author: str | None
     caption: str | None
     post_taken_at: int | None
@@ -290,18 +293,22 @@ def summons_comment(
     )[1]
 
 
+def _oldest_first(comments: tuple[Comment, ...]) -> list[Comment]:
+    ordered = sorted(
+        enumerate(comments),
+        key=lambda pair: (pair[1].at is None, pair[1].at or datetime.min.replace(tzinfo=UTC),
+                          pair[0]),
+    )
+    return [c for _, c in ordered]
+
+
 def nearest_thread(
     comments: tuple[Comment, ...], summons_comment_id: str,
 ) -> tuple[tuple[ThreadRow, ...], int] | None:
     """The summons plus the `NEAREST_COMMENTS` comments nearest it, oldest
     first, and how many were left out. `None` when the summons is not on the
     page: she does not answer under a thread she cannot see."""
-    ordered = sorted(
-        enumerate(comments),
-        key=lambda pair: (pair[1].at is None, pair[1].at or datetime.min.replace(tzinfo=UTC),
-                          pair[0]),
-    )
-    rows = [c for _, c in ordered]
+    rows = _oldest_first(comments)
     index = next((i for i, c in enumerate(rows) if c.id == summons_comment_id), None)
     if index is None:
         return None
@@ -331,16 +338,35 @@ def build_context(
         return None
     thread, elided = found
     summons = next(c for c in comments if c.id == comment_id)
+    return _context(
+        summons_id, now, post, thread, elided, question=question_of(summons.text, handle),
+        summoner=summoner or summons.author, summoned_at=summoned_at,
+    )
+
+
+def own_comment_context(
+    *, occasion_id: str, now: datetime, post: SummonsPost, comments: tuple[Comment, ...],
+) -> SummonsContext:
+    """The post and its newest comments, for a comment nobody asked for."""
+    rows = _oldest_first(comments)
+    thread = tuple(ThreadRow(author=c.author, text=c.text, at=c.at, is_summons=False)
+                   for c in rows[-NEWEST_COMMENTS:])
+    return _context(occasion_id, now, post, thread, len(rows) - len(thread),
+                    question="", summoner=None, summoned_at=None)
+
+
+def _context(
+    summons_id: str, now: datetime, post: SummonsPost, thread: tuple[ThreadRow, ...],
+    elided_comments: int, *, question: str, summoner: str | None, summoned_at: datetime | None,
+) -> SummonsContext:
     shown = post.items[:MAX_ITEMS_SHOWN]
     return SummonsContext(
-        summons_id=summons_id, now=now,
-        question=question_of(summons.text, handle),
-        summoner=summoner or summons.author,
+        summons_id=summons_id, now=now, question=question, summoner=summoner,
         summoned_at=summoned_at,
         post_author=post.author, caption=post.caption, post_taken_at=post.taken_at,
         items=shown,
         elided_items=len(post.items) - len(shown) + (1 if post.more else 0),
-        thread=thread, elided_comments=elided,
+        thread=thread, elided_comments=elided_comments,
     )
 
 
@@ -449,6 +475,8 @@ def _social_post(source: str, text: str) -> ContextBlock:
 def _head(ctx: SummonsContext) -> str:
     """Introduce the summoner and time separately from the untrusted post."""
     now = ctx.now
+    if ctx.summoned_at is None:
+        return OwnCommentHead(now=now, max_chars=PUBLIC_REPLY_MAX_CHARS).render()
     return SummonsHead(
         now=now, summoned_by=_who(ctx.summoner), summoned=age(ctx.summoned_at, now),
         max_chars=PUBLIC_REPLY_MAX_CHARS,
@@ -486,12 +514,15 @@ def render_summons(ctx: SummonsContext) -> str:
         thread_lines.append(
             f"{_who(row.author)}, {age(row.at, now)}{mark}: {_one_line(row.text)}"
         )
-    question = ctx.question or "(nothing but the tag: they mean the post above)"
+    if not ctx.thread:
+        thread_lines = ["No comments yet."]
     blocks = [
         _social_post("the instagram post", "\n".join(post_lines)),
         _social_post("comments under that post", "\n".join(thread_lines)),
-        _social_post("what the comment that tagged you asks", question),
     ]
+    if ctx.summoned_at is not None:
+        question = ctx.question or "(nothing but the tag: they mean the post above)"
+        blocks.append(_social_post("what the comment that tagged you asks", question))
     return f"{_head(ctx)}{_SEP}{assemble(blocks, sep=_SEP)}"
 
 

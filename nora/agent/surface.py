@@ -12,7 +12,7 @@ from typing import Any, Literal
 from opentelemetry import baggage
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
-from nora.agent.catalog.groups import CARD_TOOLS, COMPUTER_TOOLS
+from nora.agent.catalog.groups import CARD_TOOLS, COMPUTER_TOOLS, SOCIAL_ACTION_TOOLS
 from nora.agent.catalog.model import ToolClass
 from nora.obs.tracing import record_eval_event
 
@@ -53,7 +53,8 @@ class ToolScope:
     tag_turn: bool = True
     worker: bool = False
     engagement: bool = False
-    proactive_social_engage: bool = False
+    #: The social action tools a pass of her own may hold.
+    proactive_social: frozenset[str] = frozenset()
     group_music: bool = False
 
     @property
@@ -75,12 +76,11 @@ class ToolScope:
         kind = self.pass_kind
         if spec.tool_class not in PASS_CLASSES[kind]:
             return False
-        if name == "social_engage":
-            if kind not in ("called", "proactive"):
-                return False
-            if kind == "proactive" and not self.proactive_social_engage:
-                return False
-        if name in ("social_relation", "poll_vote", *CARD_TOOLS) and kind != "called":
+        if name in SOCIAL_ACTION_TOOLS and not (
+            kind == "called" or (kind == "proactive" and name in self.proactive_social)
+        ):
+            return False
+        if name in ("poll_vote", *CARD_TOOLS) and kind != "called":
             return False
         if name in MUSIC_TOOLS and kind == "proactive":
             return False
@@ -124,7 +124,7 @@ async def proactive_room_tools(
     extra_classes = PASS_CLASSES["proactive"] - PASS_CLASSES["wake"]
     scope = ToolScope(
         platform=platform, dreamer=False, tag_turn=False, worker=False, engagement=True,
-        proactive_social_engage=bool(getattr(social_actions, "proactive_like_enabled", False)),
+        proactive_social=getattr(social_actions, "proactive_tools", frozenset()),
     )
     candidates = {
         name for name, spec in NATIVE_TOOLS.items()
@@ -138,10 +138,10 @@ async def proactive_room_tools(
         social_actions, subagent_job="", dream_adaptor="", fire_turn=True,
         conversation_id=conversation_id, room=None, names=social_action_tools,
     )
-    if "social_engage" in candidates and social_actions is not None:
-        check_budget = getattr(social_actions, "proactive_budget_available", None)
-        if callable(check_budget) and not await check_budget(now):
-            candidates.discard("social_engage")
+    if social_actions is not None:
+        for name in candidates & social_action_tools:
+            if not await social_actions.proactive_budget_available(name, now):
+                candidates.discard(name)
     return tuple(sorted(candidates))
 
 

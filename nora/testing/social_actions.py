@@ -53,6 +53,8 @@ class FakeSocialActionAdapter:
         self.halted = False
         self.halt_reason = ""
         self.calls: list[tuple[WriteCap, str, ActionToken, str | None]] = []
+        #: The words each target was given in public.
+        self.said: dict[str, str] = {}
         self.verify_calls: list[tuple[WriteCap, str]] = []
         self.list_requests_calls: list[int] = []
         self.pending_requests: list[PendingFollowRequest] = []
@@ -69,6 +71,7 @@ class FakeSocialActionAdapter:
         canonical_target_id: str,
         token: ActionToken,
         idempotency_key: str | None = None,
+        words: str = "",
     ) -> ActionOutcome:
         if verb not in self.write_caps or verb is WriteCap.LIST_REQUESTS:
             return ActionOutcome(
@@ -85,6 +88,7 @@ class FakeSocialActionAdapter:
                 expected_target_id=canonical_target_id,
                 expected_occasion=token.occasion,
                 expected_act_id=token.act_id,
+                expected_text=words,
                 seen_nonces=self._seen_nonces,
             )
             if not ok:
@@ -96,6 +100,8 @@ class FakeSocialActionAdapter:
                 ok=False, failure=ActionFailureKind.HALT, detail="account_halted"
             )
         self.calls.append((verb, canonical_target_id, token, idempotency_key))
+        if words:
+            self.said[canonical_target_id] = words
         outcome = self.scripted_outcomes.get((verb, canonical_target_id), self.default_outcome)
         if outcome.failure is ActionFailureKind.HALT:
             self.halted = True
@@ -176,9 +182,11 @@ class InMemoryActStore:
     async def by_destination(self, executor: str, destination: str) -> Act | None:
         return self._find(executor, lambda act: act.destination == destination)
 
-    async def count_since(self, executor: str, occasion: str, since: datetime) -> int:
+    async def count_since(
+        self, executor: str, occasion: str, since: datetime, destinations: str,
+    ) -> int:
         return sum(
-            act.identity.executor == executor
+            act.identity.executor == executor and act.destination.startswith(destinations)
             and act.authority.pass_context is not None
             and act.authority.pass_context.occasion == occasion
             and self.reserved_at[act_id] >= since

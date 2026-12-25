@@ -54,7 +54,7 @@ class _Platform:
 
     async def perform(
         self, *, network: str, account: str, operation: str, canonical_target_id: str,
-        idempotency_key: str | None = None,
+        idempotency_key: str | None = None, text: str = "",
     ) -> UpstreamWriteResult:
         if operation != "media_like":
             return UpstreamWriteResult(ok=False, code="unsupported", http_status=501)

@@ -777,7 +777,7 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
 
     from nora.agent import factory
     from nora.agent.registry import ToolRegistry
-    from nora.app.summons import PUBLIC_GRANT
+    from nora.app.public_turn import PUBLIC_GRANT
     from nora.doctrine.loader import DoctrineStore, identity_name
     from nora.domain.summons import SummonsContext, ThreadRow
     from nora.obs.metrics import Metrics

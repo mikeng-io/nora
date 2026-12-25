@@ -112,6 +112,7 @@ _ORDER = [
     "social_search",
     "social_engage",
     "social_relation",
+    "social_publish",
     "music_play",
     "music_cancel",
     "music_update",

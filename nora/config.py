@@ -715,6 +715,15 @@ class SocialConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _a_comment_needs_the_post_read(self) -> SocialConfig:
+        if self.actions.proactive_comment_enabled and not self.instagram.enabled:
+            raise ValueError(
+                "[social.actions] proactive_comment_enabled needs [social.instagram] enabled: "
+                "the post is read again before anything is written under it"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _the_story_bounds_are_ordered(self) -> SocialConfig:
         if self.story_media_keep_days > self.story_media_keep_max_days:
             raise ValueError(

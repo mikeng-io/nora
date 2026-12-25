@@ -384,6 +384,13 @@ class ToolRegistry:
                 scope, self._computer, self._computer_events, self._blobs),
         )
 
+    async def members_to_follow(self, unit: str) -> tuple[str, ...]:
+        """The members of a unit whose account she does not follow and may follow by herself."""
+        if self._social_actions is None:
+            return ()
+        found: tuple[str, ...] = await self._social_actions.members_to_follow(unit)
+        return found
+
     def read_only_tools(self) -> frozenset[str]:
         """Derive the read-only ceiling from tool effects because configuration must never let
         unattended research act."""
@@ -696,9 +703,7 @@ class ToolRegistry:
             dreamer=bool(dream_adaptor), grant=grant,
             tag_turn=not (fire_turn or dream_adaptor or subagent_job),
             worker=bool(subagent_job), engagement=engagement,
-            proactive_social_engage=bool(
-                getattr(self._social_actions, "proactive_like_enabled", False)
-            ),
+            proactive_social=getattr(self._social_actions, "proactive_tools", frozenset()),
             group_music=self._music is not None and self._music.group is not None,
         )
         shelf = ToolShelf()

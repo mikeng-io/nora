@@ -443,7 +443,7 @@ verbatim — without the path it POSTs to the collector root and 404s.
   never truncated.
 * **Loop and pass kind.** Roots declare `nora.loop` (`engagement`, `reflection`,
   `delegated`, `ingest`) and `nora.pass_kind` (`tag`, `proactive`, `wake`,
-  `review`, `claim_reviser`, `summons`, `subagent`, `comprehend`, `compute`, `relay`) alongside
+  `review`, `claim_reviser`, `summons`, `comment`, `subagent`, `comprehend`, `compute`, `relay`) alongside
   `nora.trace_kind`. `TraceIdentityProcessor` inherits all three onto child
   spans so Strands model-leaf `chat` spans carry their loop and pass kind for
   SigNoz usage breakdowns without double counting.

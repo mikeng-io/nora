@@ -14,7 +14,7 @@ from nora.testing import InMemorySummonsLedger
 
 
 async def turn(subject: Subject, context: SummonsContext) -> tuple[tuple[str, ...], str | None]:
-    """The public grant and no-room guard are owned by SummonsOccasion._turn.
+    """The public grant and no-room guard are owned by PublicTurn.run.
 
     Bridge discovery/publication are outside this generated resolved-input case.
     No room reader or private registry is passed into the occasion.

@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 NORA = ROOT / "nora"
 OCCASION = NORA / "app" / "summons.py"
+TURN = NORA / "app" / "public_turn.py"
 
 
 def _calls_named(tree: ast.AST, attr: str) -> list[ast.Call]:
@@ -96,8 +97,12 @@ def test_the_flush_is_handed_the_first_held_reply_or_its_stored_row():
         )
     ]
     assert len(held) == 1 and "self._turn(" in ast.unparse(held[0].value)
-    turn = _function(tree, "_turn")
-    returns = _own_returns(turn)
-    assert [ast.unparse(r.value) for r in returns if r.value is not None] == [
-        "(handle.deliverer.held_texts, follow_up_end)",
+    turned = _own_returns(_function(tree, "_turn"))
+    assert [ast.unparse(r.value) for r in turned if r.value is not None] == [
+        "(turned.held_texts, turned.follow_up_end)",
     ]
+    ran = _own_returns(_function(ast.parse(TURN.read_text()), "run"))
+    assert [ast.unparse(r.value.args[0]) for r in ran if isinstance(r.value, ast.Call)] == [
+        "handle.deliverer.held_texts",
+    ]
+    assert len(ran) == 1

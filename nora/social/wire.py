@@ -1,9 +1,12 @@
 import logging
 import os
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
+from nora.config_social_actions import SocialActionsConfig
 from nora.domain.ports import SocialProvider
+from nora.domain.social_actions import WriteCap
 from nora.social.adapters.tools import build as _build
 
 """Compose this area's tool adapters from shared dependencies."""
@@ -24,7 +27,7 @@ class ClientsWiring:
 
 def clients(
     allowlist, cfg, persons, *, act_envelope=None, recorded_items=None, metrics=None, clock=None,
-    access=None,
+    access=None, public_writer=lambda: None, not_followed=tuple,
 ) -> ClientsWiring:
     # Share one router across social tools so the registry need not distinguish independently wired
     # backends.
@@ -82,7 +85,7 @@ def clients(
         act_envelope=act_envelope,
         recorded_items=recorded_items,
         metrics=metrics,
-        clock=clock,
+        clock=clock, public_writer=public_writer, not_followed=not_followed,
     )
     return ClientsWiring(
         social_client=social_client,
@@ -94,6 +97,7 @@ def clients(
 def _build_social_actions(
     *, cfg: Any, social_subjects: Any, instagram_social: Any,
     act_envelope: Any, recorded_items: Any, metrics: Any, clock: Any,
+    public_writer: Callable[[], Any], not_followed: Callable[[], Collection[str]],
 ) -> Any:
     actions_cfg = getattr(cfg.social, "actions", None)
     if actions_cfg is None or not actions_cfg.enabled:
@@ -103,9 +107,11 @@ def _build_social_actions(
     if not auth_token or not signing_secret:
         log.warning("social.actions enabled without auth token or signing secret env; disabled")
         return None
+    own = _by_herself(actions_cfg)
     tiers = frozenset(
         tier
-        for tier, on in ((1, actions_cfg.tier1_enabled), (2, actions_cfg.tier2_enabled))
+        for tier, on in ((1, actions_cfg.tier1_enabled), (2, actions_cfg.tier2_enabled),
+                         (3, WriteCap.COMMENT in own))
         if on
     )
     if not tiers:
@@ -136,12 +142,24 @@ def _build_social_actions(
         signing_secret=signing_secret,
         enabled_tiers=enabled_tiers,
         token_ttl_seconds=actions_cfg.token_ttl_seconds,
-        proactive_like_enabled=actions_cfg.proactive_like_enabled,
-        proactive_like_daily_budget=actions_cfg.proactive_like_daily_budget,
+        proactive=own,
+        proactive_audience=actions_cfg.proactive_audience,
         # An empty list stays empty, and empty denies everybody.
         permitted_rooms=frozenset(actions_cfg.permitted_rooms),
         permitted_callers=frozenset(actions_cfg.permitted_callers),
         recorded_items=recorded_items,
+        public_writer=public_writer,
+        not_followed=not_followed,
         metrics=metrics,
         **kwargs,
     )
+
+
+def _by_herself(actions: SocialActionsConfig) -> dict[WriteCap, int]:
+    """Each verb she may use by herself, with its number a day."""
+    return {verb: number for verb, on, number in (
+        (WriteCap.LIKE, actions.proactive_like_enabled, actions.proactive_like_daily_budget),
+        (WriteCap.FOLLOW, actions.proactive_follow_enabled, actions.proactive_follow_daily_budget),
+        (WriteCap.COMMENT, actions.proactive_comment_enabled,
+         actions.proactive_comment_daily_budget),
+    ) if on}

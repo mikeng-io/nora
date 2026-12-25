@@ -31,7 +31,9 @@ class ActStore(Protocol):
 
     async def by_destination(self, executor: str, destination: str) -> Act | None: ...
 
-    async def count_since(self, executor: str, occasion: str, since: datetime) -> int: ...
+    async def count_since(
+        self, executor: str, occasion: str, since: datetime, destinations: str,
+    ) -> int: ...
 
     async def append_pass(
         self, authority: ActAuthority, kind: str, content: list[str] | dict[str, Any] | None,
@@ -86,9 +88,12 @@ class ActEnvelope:
     async def by_destination(self, executor: str, destination: str) -> Act | None:
         return await self._store.by_destination(executor, destination)
 
-    async def count_since(self, executor: str, occasion: str, since: datetime) -> int:
-        """Acts reserved since then, whatever their outcome: the ledger a daily budget reads."""
-        return await self._store.count_since(executor, occasion, since)
+    async def count_since(
+        self, executor: str, occasion: str, since: datetime, destinations: str,
+    ) -> int:
+        """Acts reserved since then, whatever their outcome, on a destination that begins with
+        `destinations`: the ledger a daily budget reads."""
+        return await self._store.count_since(executor, occasion, since, destinations)
 
     async def record_act_outcome(self, act: Act, outcome: Outcome) -> None:
         await self._store.observe(act, outcome)

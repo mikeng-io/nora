@@ -75,7 +75,9 @@ DOCUMENT_TOOLS: frozenset[str] = frozenset(
     {"document_publish", "document_read", "document_set_status", "document_list", "document_revise"}
 )
 
-SOCIAL_ACTION_TOOLS: frozenset[str] = frozenset({"social_engage", "social_relation"})
+SOCIAL_ACTION_TOOLS: frozenset[str] = frozenset(
+    {"social_engage", "social_relation", "social_publish"}
+)
 
 GRAPH_TOOLS: frozenset[str] = frozenset({"graph_search", "graph_read", "graph_dispute"})
 

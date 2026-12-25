@@ -83,6 +83,7 @@ def test_every_declared_tool_is_built(wiring):
         "social_search",
         "social_engage",
         "social_relation",
+        "social_publish",
         # The six music verbs are built here too. The Discord-only cut
         # is `ToolScope`'s, pinned by
         # `test_non_discord_catalog_omits_music_tools`.

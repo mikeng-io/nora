@@ -190,6 +190,7 @@ def test_budgets_match_todays_table():
         "social_search": 10,
         "social_engage": 4,
         "social_relation": 4,
+        "social_publish": 1,
         "music_play": 4, "music_cancel": 4, "music_update": 4, "music_read": 4,
         "version_list": 2, "version_read": 4,
         "graph_dispute": 2,

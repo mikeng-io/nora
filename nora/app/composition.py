@@ -596,6 +596,8 @@ async def _compose_dependencies(
         allowlist=allowlist, cfg=cfg, persons=persons_view, metrics=metrics, clock=clock,
         act_envelope=_memory_wire.act_envelope(engine), access=access,
         recorded_items=_memory_wire.recorded_social_items(engine, clock, access),
+        public_writer=lambda: _social_summons.own_comments,
+        not_followed=lambda: social_poller.not_followed() if social_poller else (),
     )
     social_client, social_subjects = _sc.social_client, _sc.social_subjects
     _people_steam = _people_wire.steam(cfg=cfg)
@@ -850,9 +852,7 @@ async def _compose_dependencies(
         access=access, persons=persons_view, nudges=nudges_of(engine),
     )
     _social_summons = summons(
-        background=background,
-        cfg=cfg,
-        clock=clock,
+        background=background, cfg=cfg, clock=clock,
         content_checks=content_checks,
         doctrine_store=doctrine_store,
         engine=engine,

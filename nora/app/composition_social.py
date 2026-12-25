@@ -14,11 +14,14 @@ from nora.app.composition_readers import (
     social_unit_rooms,
 )
 from nora.app.composition_recognition import RecognitionWiring, recognition
+from nora.app.own_comment import OwnComments
+from nora.app.public_turn import PublicTurn
 from nora.app.social_expiry import StoryMediaExpiry
 from nora.app.social_perception import SocialPerception
 from nora.app.social_poller import SocialPoller
 from nora.app.summons_inbox import SummonsInbox
 from nora.domain.live import LiveMapping
+from nora.infra.social.summons_client import InstagramSummonsClient
 from nora.infra.sql.social_choice_store import social_store
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
@@ -48,7 +51,8 @@ def inbox(cfg: Any, metrics: Any)-> InboxWiring:
 
 @dataclass(frozen=True)
 class SummonsWiring:
-    pass
+    #: Writes a comment of Nora's own; None unless that is switched on.
+    own_comments: OwnComments | None = None
 
 
 def summons(
@@ -58,13 +62,15 @@ def summons(
     summons_runner: Any, summons_wired: Any, tier: Any, tool_registry: Any,
 ) -> SummonsWiring:
 
+    own_comments = _own_comments(
+        cfg, clock, content_checks, doctrine_store, limits, metrics, persons, summons_runner,
+        tier, tool_registry)
     # The public Instagram summons consumer, gated on BOTH `[social.instagram] enabled` and
     # its own `summons.enabled` (the config refuses the second without the first) — the same
     # `summons_wired` that enabled the inbox above, so a queued card always has a consumer.…
     if summons_wired and summons_runner is not None and social_subjects is not None:
         from nora.app.summons import SummonsOccasion
         from nora.app.summons_consumer import SummonsConsumer
-        from nora.infra.social.summons_client import InstagramSummonsClient
         from nora.infra.sql.summons import SqlSummonsLedger
 
         summons_cfg = cfg.social.instagram.summons
@@ -108,7 +114,25 @@ def summons(
                 "is not: summons cards arrive on the Instagram adapter's event "
                 "stream, so no summons will ever be received",
             )
-    return SummonsWiring()
+    return SummonsWiring(own_comments=own_comments)
+
+
+def _own_comments(
+    cfg: Any, clock: Any, content_checks: Any, doctrine_store: Any, limits: Any, metrics: Any,
+    persons: Any, runner: Any, tier: Any, tool_registry: Any,
+) -> OwnComments | None:
+    if not (cfg.social.actions.enabled and cfg.social.actions.proactive_comment_enabled):
+        return None
+    return OwnComments(
+        client=InstagramSummonsClient(
+            base_url=cfg.social.instagram.base_url,
+            timeout_seconds=cfg.social.instagram.timeout_seconds),
+        turn=PublicTurn(
+            persons=persons, doctrine_store=doctrine_store, registry=tool_registry, runner=runner,
+            metrics=metrics, canary=cfg.doctrine.canary, limits=limits,
+            timeout_seconds=tier.timeout_seconds, clock=clock, content_checks=content_checks),
+        handle=cfg.social.instagram.summons.handle, clock=clock,
+    )
 
 
 @dataclass(frozen=True)

@@ -216,6 +216,7 @@ ACT_VERBS = frozenset({"document_revise", "graph_commit",
     # Discord-only music — every verb
     # but `music_read` mutates the voice session or its queue.
     "music_play", "music_cancel", "music_update", "social_engage", "social_relation",
+    "social_publish",
 })
 
 # The full read-only set as declared today. Pinned so that ADDING a tool is a

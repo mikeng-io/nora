@@ -59,6 +59,8 @@ class SocialActionResult:
     #: Set only with `confirmation_required`: the code, and the exact words to ask for.
     confirmation_id: str | None = None
     confirmation_words: str | None = None
+    #: What a publication said.
+    words: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

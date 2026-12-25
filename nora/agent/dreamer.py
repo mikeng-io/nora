@@ -85,6 +85,8 @@ class DreamToolSource(Protocol):
         proactive: bool, now: datetime,
     ) -> tuple[str, ...]: ...
 
+    async def members_to_follow(self, unit: str) -> tuple[str, ...]: ...
+
     def tool_param_names(self) -> Mapping[str, frozenset[str]]: ...
 
 
@@ -195,6 +197,9 @@ class RegistryToolSource:
             platform=platform, conversation_id=conversation_id,
             conversation_type=conversation_type, proactive=proactive, now=now,
         )
+
+    async def members_to_follow(self, unit: str) -> tuple[str, ...]:
+        return await self._registry.members_to_follow(unit)
 
 
 class DreamerRuntime:

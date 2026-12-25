@@ -12,7 +12,7 @@ from aiohttp.test_utils import TestServer
 
 from nora.domain.social_actions import (
     MUTATIVE_CAPS,
-    TIER1_CAPS,
+    TIER2_MUTATIVE_CAPS,
     ActGuarantee,
     ActionFailureKind,
     ActionOutcome,
@@ -47,13 +47,14 @@ class _PlatformBackend:
 
     def __init__(self) -> None:
         self.performed: list[tuple[str, str]] = []
+        self.said: dict[str, str] = {}
         self.checkpoint = False
         self.state_map: dict[tuple[str, str], bool | None] = {}
         self.requests: list[dict[str, Any]] = []
 
     async def perform(
         self, *, network: str, account: str, operation: str, canonical_target_id: str,
-        idempotency_key: str | None = None,
+        idempotency_key: str | None = None, text: str = "",
     ) -> UpstreamWriteResult:
         if self.checkpoint:
             return UpstreamWriteResult(ok=False, code="checkpoint", http_status=400)
@@ -64,6 +65,8 @@ class _PlatformBackend:
                 or not canonical_target_id.startswith(prefix):
             return UpstreamWriteResult(ok=False, code="invalid_target", http_status=400)
         self.performed.append((operation, canonical_target_id))
+        if text:
+            self.said[canonical_target_id] = text
         return UpstreamWriteResult(ok=True)
 
     async def verify_state(
@@ -86,6 +89,7 @@ class _Harness:
     set_state: Any
     trigger_halt: Any
     performed: Callable[[], list[tuple[str, str]]]
+    said: Callable[[], dict[str, str]]
 
 
 @pytest_asyncio.fixture(params=["fake", "http"])
@@ -111,7 +115,7 @@ async def harness(request: pytest.FixtureRequest, tmp_path) -> AsyncIterator[_Ha
 
         yield _Harness(fake, _set_requests, _set_state, _trigger_halt, lambda: [
             (WRITE_ALLOWLIST[("instagram", call[0].value)], call[1]) for call in fake.calls
-        ])
+        ], lambda: fake.said)
         return
 
     backend = _PlatformBackend()
@@ -150,7 +154,8 @@ async def harness(request: pytest.FixtureRequest, tmp_path) -> AsyncIterator[_Ha
             backend.checkpoint = True
 
         yield _Harness(
-            adapter, _set_requests, _set_state, _trigger_halt, lambda: list(backend.performed))
+            adapter, _set_requests, _set_state, _trigger_halt, lambda: list(backend.performed),
+            lambda: backend.said)
     finally:
         await server.close()
 
@@ -197,18 +202,20 @@ async def test_valid_signed_token_executes_and_replay_is_refused(harness: _Harne
 async def test_each_verb_performs_its_own_operation_on_its_own_target(harness: _Harness) -> None:
     expected = []
     for n, verb in enumerate(sorted(MUTATIVE_CAPS)):
-        target = f"post:CODE{n}" if verb in TIER1_CAPS else f"account:{1000 + n}"
+        target = f"account:{1000 + n}" if verb in TIER2_MUTATIVE_CAPS else f"post:CODE{n}"
+        text = "Generated words." if verb is WriteCap.COMMENT else ""
         outcome = await harness.adapter.execute(
-            verb=verb, canonical_target_id=target,
+            verb=verb, canonical_target_id=target, words=text,
             token=sign_action_token(
                 secret=_SECRET, account="primary", network="instagram", verb=verb.value,
                 canonical_target_id=target, occasion="called", act_id=f"act:{n}",
-                expires_at=_NOW + 60,
+                expires_at=_NOW + 60, text=text,
             ),
         )
         assert outcome.ok, verb
         expected.append((WRITE_ALLOWLIST[("instagram", verb.value)], target))
     assert harness.performed() == expected
+    assert list(harness.said().values()) == ["Generated words."]
 
 
 @pytest.mark.asyncio

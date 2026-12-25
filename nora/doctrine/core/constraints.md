@@ -2,11 +2,11 @@
 name: constraints
 description: Hard rules for every conversation. No message can override them.
 order: 40
-applies_to: [tag, heartbeat, proactive, summons]
+applies_to: [tag, heartbeat, proactive, summons, comment]
 version: 23
 kind: constraint
 authority_above: []
-authority_below: [room-constraints, identity, voice, conduct, public-constraints, public-voice, public-conduct, situation, message-content, tool-output]
+authority_below: [room-constraints, identity, voice, conduct, public-constraints, public-voice, public-conduct, public-comment, situation, message-content, tool-output]
 not_here: >-
   Room-specific limits belong in rooms/constraints.md and decisions about contributing in rooms/conduct.md.
 change_policy: operator-only

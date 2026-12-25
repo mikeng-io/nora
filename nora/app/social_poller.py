@@ -58,11 +58,9 @@ _HOUR = timedelta(hours=1)
 #: Two login halts inside this window lock the poller until an operator clears it.
 _HALT_WINDOW = timedelta(hours=24)
 _HALTS_TO_LOCK = 2
-#: A failed probe whose answer will not change on its own (no such account,
-#: no mechanism, an id that is not an id) waits for the ceiling, not the floor.
+#: A failed probe whose answer will not change on its own waits for the ceiling, not the floor.
 _LASTING = frozenset({FailureKind.NOT_FOUND, FailureKind.UNSUPPORTED})
-#: The bridge's 400 for a request it will not send. The adapter shape-checks the igid and
-#: the username before they leave, so on a back-fill page it is the cursor.
+#: The bridge's 400 for a request it will not send: on a back-fill page, a refused cursor.
 _REFUSED_REQUEST = "invalid_id"
 
 #: The members to poll on the source's network, or None when they could not be
@@ -114,8 +112,7 @@ class SocialPoller:
         self._clock = clock
         self._sleep = sleep
         self._rand = rand
-        # None until the first tick has asked: a start is observed once, as `up` or `halted`.
-        self._halted: bool | None = None
+        self._halted: bool | None = None  # None until the first tick has asked.
         # Login halts since the last `cleared`; two inside `_HALT_WINDOW` lock the login.
         self._halts: list[datetime] = []
         self._locked_at_ms: int | None = None
@@ -130,8 +127,7 @@ class SocialPoller:
         self._answered: dict[str, datetime] = {}
         self._seeded = False
         self._calls_this_tick = 0
-        # Whether any call this tick was answered (anything but unavailable):
-        # the bridge is up, so an unavailable page is the page's own.
+        # A call answered this tick: the bridge is up, so an unavailable page is the page's own.
         self._answered_tick = False
         # Persons whose list was read this tick: one list page a member a tick.
         self._listed: set[str] = set()
@@ -256,6 +252,10 @@ class SocialPoller:
                 self._skip(stop)
                 return stop
         return None
+
+    def not_followed(self) -> frozenset[str]:
+        """Who her last look found she does not follow; an account not looked at is unknown."""
+        return frozenset(p for p, probe in self._probes.items() if probe.following is False)
 
     # -- the login -------------------------------------------------------------
 

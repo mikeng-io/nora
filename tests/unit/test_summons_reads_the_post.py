@@ -18,7 +18,8 @@ import pytest
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.registry import ToolRegistry
-from nora.app.summons import SUMMONS_WEB_SEARCHES, SummonsOccasion
+from nora.app.public_turn import SUMMONS_WEB_SEARCHES
+from nora.app.summons import SummonsOccasion
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.summons import MAX_ITEMS_SHOWN, SummonsCard
 from nora.infra.social import PersonsSubjectIndex

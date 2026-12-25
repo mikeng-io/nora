@@ -24,13 +24,10 @@ CALLERS = {
     "nora/engagement/stages/command.py",
     "nora/app/fire.py",
     "nora/app/proactive_fire.py",
-    # DEC-212 amends R-1b: a public summons is a third sending path,
-    # delivering only through the instagram-bridge's guarded comment write.
-    # Its deliverer is a STAGING one (`send_permitted=False`): every guard
-    # runs, the text is held, no adapter and no audit store is ever reached,
-    # and `tests/architecture/test_the_summons_writes_in_one_place.py` pins
-    # the one call that publishes what it held.
-    "nora/app/summons.py",
+    # The public turn, amending R-1b. Its deliverer is a STAGING one: every guard runs and the
+    # text is held, for the summons flush (`test_the_summons_writes_in_one_place.py`) or for the
+    # social act envelope to publish.
+    "nora/app/public_turn.py",
     # DEC-287 amends R-1b: a one-time code is a
     # fourth sending path. A fixed template, no model, into a direct message
     # to somebody in identity.toml only; it goes through `deliver.build` so

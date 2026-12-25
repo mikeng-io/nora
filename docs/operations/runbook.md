@@ -1262,9 +1262,11 @@ The host social bridge remains outside the Komodo release path.
 ### The social write bridge
 
 `social_engage` and `social_relation` (off by default, `[social.actions]`) act only through
-a second, authenticated bridge, the container `nora-social-write`. **It likes and unlikes.** Every
-other action (save, follow, requests, comment, post) is refused as `unsupported` before Instagram
-is asked, so leave `tier2_enabled` off.
+a second, authenticated bridge, the container `nora-social-write`. **It likes and unlikes.** A
+follow and a comment of Nora's own (`media_comment`, with its `text`) go as far as
+`instagram-bridge`, which performs neither yet and answers `unsupported`, so leave `tier2_enabled`,
+`proactive_follow_enabled` and `proactive_comment_enabled` off. Every other action is refused
+before Instagram is asked.
 
 **One login carries her messages, her reading and this.** The write bridge isolates who may ask
 for a write, not what the session can do. A checkpoint earned by a like also stops her Instagram
@@ -1323,10 +1325,17 @@ behave, and nobody has confirmed them.
 4. An hour later send `unlike` with the same link, and look again.
 
 **Limits**, for each account, for likes and unlikes separately: 10 in an hour, 30 in a day, at
-least 10 s apart with up to 4 s of chance. A call that would have to stand in line is refused
+least 10 s apart with up to 4 s of chance; for comments 2 in an hour and 5 in a day. A call that would have to stand in line is refused
 (`rate_limited`), never queued. They are constants in `nora/domain/social_actions.py`, counted in
-`nonces.sqlite3`, so a restart or a release opens no fresh hour or day. Her own likes have a
-smaller allowance besides, `proactive_like_daily_budget`.
+`nonces.sqlite3`, so a restart or a release opens no fresh hour or day. What she does by herself
+has a smaller number a day besides, one for each verb (`proactive_*_daily_budget`), counted from the
+record of her acts.
+
+**A comment of her own** is written while its proactive pass waits: the post is read, looked at and
+answered, and the last 40 s of the pass are kept for posting. With `[heartbeat] timeout_seconds` at
+its default of 120 a post with several pictures runs out of time and she stays silent, so give it
+360 before switching comments on. Her words are in the act record and in the trace of the pass kind
+`comment`.
 
 **What `instagram-bridge` answers.** It serves `/social` to the write bearer and nothing else to
 it; the shared bearer gets 404 there.

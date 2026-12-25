@@ -275,10 +275,42 @@ async def test_the_summons_consumer_is_spawned_with_both_flags_on_and_no_poller_
         assert consumer._inbox.enabled is True
         occasion = consumer._occasion
         assert occasion.mode == "dry_run"
-        spec = occasion._runner._models._spec
+        spec = occasion._public._runner._models._spec
         assert spec.tool_choice == tool_choice.AFTER_SPEAKING
         assert not _spawned(deps, "SummonsPoller.run")
         assert importlib.util.find_spec("nora.app.summons_poller") is None
+    finally:
+        await deps.background.cancel_all()
+
+
+async def test_a_comment_of_her_own_is_wired_without_any_summons(cfg, monkeypatch):
+    """The act gets a writer of its own and the poller's word on whom she does not follow, and
+    neither turns the summons on."""
+    from nora.app.own_comment import OwnComments
+    from nora.domain.social_stream import Probe
+
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.setenv("NORA_SOCIAL_WRITE_TOKEN", "generated-token")
+    monkeypatch.setenv("NORA_SOCIAL_ACTION_SECRET", "generated-secret")
+    deps = await build_dependencies(override_config(cfg, {
+        "social.instagram.enabled": True, "social.poll.enabled": True,
+        "social.actions.enabled": True, "social.actions.enabled_networks": ("instagram",),
+        "social.actions.proactive_comment_enabled": True,
+    }))
+    try:
+        acts = deps.engagement._tool_registry._social_actions
+        assert acts.proactive_tools == {"social_publish"}
+        writer = acts._public_writer()
+        assert isinstance(writer, OwnComments)
+        spec = writer._turn._runner._models._spec
+        assert spec.tool_choice == tool_choice.AFTER_SPEAKING
+        assert not _spawned(deps, "SummonsConsumer.run")
+        assert acts._not_followed() == frozenset()
+        for person, following in (("ada", False), ("bea", True), ("cy", None)):
+            deps.social_poller._probes[person] = Probe(
+                latest_reel_media=0, media_count=1, total_clips_count=0, counts_available=True,
+                rate_limited=False, is_private=True, following=following)
+        assert acts._not_followed() == {"ada"}
     finally:
         await deps.background.cancel_all()
 

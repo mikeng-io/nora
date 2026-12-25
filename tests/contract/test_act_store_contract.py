@@ -114,12 +114,15 @@ async def test_a_destination_acted_on_twice_gives_its_newest_act(store: ActStore
     assert newest is not None and newest.identity == _act(1).identity
 
 
+_HERE = "generated-destination-"
+
+
 async def test_the_count_takes_one_executors_acts_of_one_occasion_since_a_time(
     store: ActStore,
 ) -> None:
     """Reserved acts count whatever came of them: a failed like still used the allowance."""
     before = datetime.now(UTC) - timedelta(minutes=5)
-    assert await store.count_since("social.action", "proactive", before) == 0
+    assert await store.count_since("social.action", "proactive", before, _HERE) == 0
     await store.reserve(_act(0))
     await store.reserve(_act(1))
     await store.observe(_act(1), Outcome("failed"))
@@ -128,10 +131,16 @@ async def test_the_count_takes_one_executors_acts_of_one_occasion_since_a_time(
     called = replace(_PASS, occasion="called", pass_id="pass-2")  # noqa: S106 - a pass name
     await store.reserve(_act(0, context=called))
     await store.reserve(_act(0, context=None))
-    assert await store.count_since("social.action", "proactive", before) == 2
-    assert await store.count_since("social.action", "called", before) == 1
+    assert await store.count_since("social.action", "proactive", before, _HERE) == 2
+    assert await store.count_since("social.action", "called", before, _HERE) == 1
+    await store.reserve(_act(3, destination="generated_x:like:post"))
+    # The beginning is matched as it is written, and `_` is no wildcard.
+    for begins, counted in (
+        ("generated_x:like:", 1), ("generated_x:follow:", 0), ("generated_", 1),
+    ):
+        assert await store.count_since("social.action", "proactive", before, begins) == counted
     later = datetime.now(UTC) + timedelta(minutes=5)
-    assert await store.count_since("social.action", "proactive", later) == 0
+    assert await store.count_since("social.action", "proactive", later, _HERE) == 0
 
 
 async def test_pass_output_keeps_the_first_row_of_a_kind(store: ActStore) -> None:

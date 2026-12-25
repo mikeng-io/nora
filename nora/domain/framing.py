@@ -346,6 +346,24 @@ class SummonsHead:
         )
 
 
+@dataclass(frozen=True)
+class OwnCommentHead:
+    """Frame a comment nobody asked for. Supply UTC because the head labels the instant as UTC."""
+
+    now: datetime
+    max_chars: int
+
+    def render(self) -> str:
+        return (
+            "You are looking at a public Instagram post, and you may leave a comment of your own "
+            "under it. Nobody asked you to. Whatever you send is posted once, under the post, "
+            f"where strangers read it. A comment longer than {_figure(self.max_chars)} characters "
+            "is not posted at all. Saying nothing is a complete answer. It is now "
+            f"{_utc_minute(self.now)} UTC. Under each item of the post is what a reading of it "
+            "before this turn found, or that it was not read."
+        )
+
+
 #: Every typed builder this module declares, by name. The architecture test holds
 #: it equal to the classes the module defines, so a builder cannot exist outside
 #: the table and a table row cannot outlive its builder.
@@ -354,5 +372,6 @@ FRAMING: Mapping[str, type] = {
         ProactiveHeader, ComputeHeader,
         RelayHeader, LostJobHeader,
         RequestBody, ComputeBody, LostJobBody, ContextHeader, ClockLine, SummonsHead,
+        OwnCommentHead,
     )
 }

@@ -4,11 +4,11 @@ display_name: Nora
 source_repository: https://github.com/mikeng-io/nora
 description: Who you are, where you come from and what you can access.
 order: 10
-applies_to: [tag, heartbeat, proactive, summons]
+applies_to: [tag, heartbeat, proactive, summons, comment]
 version: 22
 kind: identity
 authority_above: [constraints, public-constraints]
-authority_below: [conduct, public-conduct, situation, message-content, tool-output]
+authority_below: [conduct, public-conduct, public-comment, situation, message-content, tool-output]
 not_here: >-
   Room relationships and register belong in rooms/voice.md. Private deployment details stay outside doctrine.
 change_policy: operator-only

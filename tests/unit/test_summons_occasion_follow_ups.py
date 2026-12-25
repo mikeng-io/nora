@@ -9,7 +9,7 @@ import pytest
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.registry import ToolRegistry
-from nora.app.summons import PUBLIC_GRANT, UNSENT_REPLY_FOLLOW_UP
+from nora.app.public_turn import PUBLIC_GRANT, UNSENT_REPLY_FOLLOW_UP
 from nora.infra.social.summons_client import InstagramSummonsClient
 from nora.testing import FakeAgentRunner, InMemorySummonsLedger, ScriptedTurn
 from tests.unit.summons_bridge import (
@@ -449,7 +449,7 @@ async def test_the_summons_turn_reads_the_public_doctrine_and_the_public_tools(w
     seen: dict[str, Any] = {}
     runner = FakeAgentRunner(_replies(REPLY), on_call=seen.update)
     occasion = world.occasion(mode="dry_run")
-    occasion._runner = runner
+    occasion._public._runner = runner
     await occasion.run(_card())
     names = [s.name for s in seen["doctrine"].sections]
     assert names == [

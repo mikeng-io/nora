@@ -135,4 +135,22 @@ TOOLS = {
         output_contract="three_state",
         level=3,
     ),
+    "social_publish": NativeTool(
+        1,
+        tool_class="noticed",
+        for_people=ForPeople(
+            "social", "Comment on a post",
+            "Leaves a public comment under a member's post on a social network.",
+        ),
+        # Its one argument is a handle that is resolved here and sent nowhere.
+        time_shiftable=False,
+        source_tier="web",
+        cacheable=False,
+        read_only=False,
+        side_effect_state="unknown",
+        idempotency="non_idempotent",
+        retry="never",
+        output_contract="three_state",
+        level=3,
+    ),
 }

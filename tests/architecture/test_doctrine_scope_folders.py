@@ -1,5 +1,5 @@
 """Match each authored audience to its folder. Core reaches every surface, rooms
-reach private and shared conversations, public reaches summons, and instruments
+reach private and shared conversations, public reaches public turns, and instruments
 serve only their own models."""
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ _HER_AUDIENCES = frozenset({"tag", "heartbeat", "proactive"})
 _INSTRUMENT_AUDIENCES = frozenset({"reaction", "dreamer", "speech_format"})
 # The public surface: a turn of hers, but one strangers read. Its own set, so
 # `rooms/` can never draw from it.
-_PUBLIC_AUDIENCES = frozenset({"summons"})
+_PUBLIC_AUDIENCES = frozenset({"summons", "comment"})
 
 # folder -> ("exact" | "subset", the allowed/required audience set).
 # "exact": every file in the folder must declare EXACTLY this set.
@@ -31,7 +31,7 @@ _SCOPE_FOLDERS: dict[str, tuple[str, frozenset[str]]] = {
     "core": ("exact", _HER_AUDIENCES | _PUBLIC_AUDIENCES),
     "rooms": ("subset", _HER_AUDIENCES),
     "instruments": ("subset", _INSTRUMENT_AUDIENCES),
-    "public": ("exact", _PUBLIC_AUDIENCES),
+    "public": ("subset", _PUBLIC_AUDIENCES),
 }
 
 

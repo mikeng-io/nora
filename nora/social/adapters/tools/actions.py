@@ -1,4 +1,4 @@
-"""Tier 1 (`social_engage`) and Tier 2 (`social_relation`) mutative social tool adapters."""
+"""Mutative social tool adapters: `social_engage`, `social_relation` and `social_publish`."""
 
 from __future__ import annotations
 
@@ -105,11 +105,15 @@ _BY_HERSELF_NOTES = {
     "not_done": f"It was not done, or that is not known. Do not try again. {_END}",
     "duplicate_act": f"You tried exactly this earlier in this turn, and that answer stands. {_END}",
     "proactive_done_before": f"You acted on this before, so nothing was done now. {_END}",
-    # Nothing was sent, so naming the item rightly is no second try.
+    "stayed_silent": f"You read the post again and chose to write nothing, so nothing was posted. "
+                     f"Do not try again. {_END}",
+    # Nothing was sent, so naming the item or the member rightly is no second try.
     "unknown_item_handle": f"Nothing was done: that is not the handle of a post or story you can "
                            f"act on. Call once more with the handle of the post or story that the "
                            f"intention cites, not the intention's own. After that second try: "
                            f"{_END}",
+    "unknown_person": f"Nothing was done: `person` names no one member here. Call once more with "
+                      f"the member's name as this room knows them. After that second try: {_END}",
 }
 
 
@@ -159,6 +163,20 @@ async def _resolve_room_person(
     names = {name.casefold() for name in (person.strip(), matches[0].name)
              if len(view.find(name)) == 1}
     return matches[0], frozenset(names), None
+
+
+async def _follow_by_herself(
+    executor: Any, ctx: TurnActionContext, network: str, verb: WriteCap, room: Any,
+    person: str | None,
+) -> tuple[str, str]:
+    """A follow of her own takes a member of this room, and never a handle she read."""
+    found, names, err = await _resolve_room_person(room, person)
+    if found is None:
+        return ("refused" if err is None else err[0]), "unknown_person"
+    out = await executor.relation(
+        network=network, verb=verb, ctx=ctx, person_id=found.person_id,
+        person_label=found.name, person_names=names)
+    return out.status, out.reason
 
 
 def _resolve_network(executor: Any, network: str | None, tier: int) -> str:
@@ -248,8 +266,8 @@ def _make_social_relation(deps: Any):
         limit: int = 20,
         confirmation_id: str | None = None,
     ) -> dict:
-        """Follow or unfollow an account, manage follow requests, or list pending requests.
-        Call this when someone explicitly asks to change or inspect account relationships.
+        """Follow or unfollow an account, or list and answer follow requests. Call this when
+        someone explicitly asks you to, or when a follow is the action that came due.
 
         SHOULD: for `list_requests`, leave `person` and `handle` out. For other actions,
         give exactly one of `person` (in this room) or `handle` (never a raw account id).
@@ -292,6 +310,11 @@ def _make_social_relation(deps: Any):
             return dict(_PRIVATE_TARGET)
         ctx = _build_turn_context(deps)
         resolved_network = _resolve_network(executor, network, tier=2)
+        if ctx.occasion == "proactive":
+            status, reason = await _follow_by_herself(
+                executor, ctx, resolved_network, verb, room, person)
+            _record(metrics, "social_relation", status, verb=action, reason=reason)
+            return _by_herself(status, reason)
         if verb is WriteCap.LIST_REQUESTS:
             out = await executor.list_requests(network=resolved_network, ctx=ctx, limit=limit)
         else:
@@ -336,4 +359,41 @@ def _make_social_relation(deps: Any):
     return social_relation
 
 
-__all__ = ["_make_social_engage", "_make_social_relation"]
+def _make_social_publish(deps: Any):
+    metrics, executor = deps.metrics, deps.social_actions
+
+    async def social_publish(action: Literal["comment"], item_handle: str) -> dict:
+        """Comment in public under a member's recorded post or reel. Call this when a comment is
+        the action that came due.
+
+        You name the post and nothing else. The words are written apart from here, with only the
+        post and its comments in view, so nothing you know from this conversation gets out. That
+        can end without a comment. MUST be called at most once for a post.
+
+        `status` is `ok`, `nothing_found`, `refused` or `unavailable`. Every result
+        carries a `note` saying how to report it.
+
+        Args:
+            action: Always `comment`.
+            item_handle: Graph handle of the recorded post or reel, shown to you in this turn.
+        """
+        if executor is None:
+            _record(metrics, "social_publish", "unavailable", reason="unwired")
+            return {"status": "unavailable", "note": "Social actions are not enabled here."}
+        try:
+            verb = WriteCap(action)
+        except ValueError:
+            _record(metrics, "social_publish", "unavailable", reason="invalid_verb")
+            return {"status": "unavailable", "note": "That publication is not supported."}
+        out = await executor.publish(
+            network=_resolve_network(executor, None, tier=3), verb=verb,
+            ctx=_build_turn_context(deps), item_handle=item_handle)
+        _record(metrics, "social_publish", out.status, verb=action, reason=out.reason)
+        if out.status == "ok":
+            return {"status": "ok", "comment": out.words, "note": f"Posted. {_END}"}
+        return _by_herself(out.status, out.reason)
+
+    return social_publish
+
+
+__all__ = ["_make_social_engage", "_make_social_publish", "_make_social_relation"]

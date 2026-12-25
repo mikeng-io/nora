@@ -36,19 +36,19 @@ AUTHORED_KINDS = ("constraint", "identity", "conduct", "instrument")
 DERIVED_KINDS = ("situation",)
 KINDS = (*AUTHORED_KINDS, *DERIVED_KINDS)
 
-# Register each new audience here. A typo silently excludes rules on live reload. Public summons see
+# Register each new audience here. A typo silently excludes rules on live reload. Public turns see
 # only core and public files. Speech formatting sees no personal doctrine.
 AUDIENCES = (
     "tag", "heartbeat", "proactive",
-    "dreamer", "reaction", "summons", "speech_format",
+    "dreamer", "reaction", "summons", "comment", "speech_format",
 )
 
 # The authority order ends at tool output. Fileless sinks need no reciprocal declaration and cannot
 # participate in cycles.
 AUTHORITY_TERMINALS = ("situation", "message-content", "tool-output")
 
-# Public replies follow the comment language, so omit the configured group default.
-_LANGUAGE_FOLLOWS_THE_TEXT = frozenset({"summons"})
+# Public words follow the language of the post or comment, so omit the configured group default.
+_LANGUAGE_FOLLOWS_THE_TEXT = frozenset({"summons", "comment"})
 
 # Who may edit a file without asking. `voice.md` is the operator's — her
 # register, her teasing rules, her language policy — and this field is
@@ -374,7 +374,7 @@ SEED = "seed"
 # Audiences with no unit behind them: the `self` block (Character) and Lessons are
 # per unit, so neither reaches these, and what the doctrine says there about
 # character or practice stays as an authored minimum.
-_NO_UNIT_AUDIENCES = frozenset({"summons"})
+_NO_UNIT_AUDIENCES = frozenset({"summons", "comment"})
 
 _HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 

@@ -34,7 +34,8 @@ PINNED: dict[str, tuple[int, str]] = {
     "room-constraints": (13, "76093c24f793c157bbe343ac816fd628cb8b328aba055982695974a016b0a4dd"),
     "reaction": (8, "0b1621395101e5f27f54b38d1bcd6943aa4e4236c54b0ada53b3ab65210c005e"),
     "speech-format": (4, "f42ae8158fdd5ebc3827f63d6040dd5966fd1081b244100489538a72ae8b3713"),
-    # The public summons files: loaded only on `applies_to="summons"`.
+    # The public files: loaded only by a public turn.
+    "public-comment": (1, "894c83718fe5ad165a8e745f4f6de5180647d3e3920a31d050c708b8308d331b"),
     "public-voice": (6, "c755f56a332581eea885db69e312429977990a5e639f450c167fa04ad92ae0c0"),
     "public-conduct": (13, "76895173d0f2bc093fa0dc6afb896fed4a64f619ac9c706a1054dcc5aa3336f2"),
     "public-constraints": (5, "fc7ae6dee582e3504198f1a202810179885d2fb13c6b8137fe9097261b34ff2a",

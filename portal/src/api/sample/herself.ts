@@ -53,6 +53,7 @@ const TOOLS: Row[] = [
   ["routine_read", "places", "Usual whereabouts", "Tells where somebody who shares their location usually is at a given hour."],
   ["social_engage", "social", "Like or save a post", "Likes or saves a post on a social network."],
   ["social_fetch", "social", "Open a post or an account", "Opens a post or an account on a social network."],
+  ["social_publish", "social", "Comment on a post", "Leaves a public comment under a member's post on a social network."],
   ["social_read", "social", "Recorded stories and posts", "Reads the recorded stories and posts of people who let her follow them."],
   ["social_relation", "social", "Follow an account", "Follows or unfollows an account on a social network."],
   ["social_search", "social", "Search a social network", "Searches a social network for accounts or posts."],
