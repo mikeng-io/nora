@@ -87,3 +87,15 @@ async def test_area_within_reads_the_nearest_row_that_names_an_area(store):
     assert await store.area_within(lat=1.0, lng=2.0, radius_m=20_000.0) == area
     assert await store.area_within(lat=1.0, lng=2.0, radius_m=10.0) is None
     assert await store.nearest_within(lat=1.0, lng=2.0, radius_m=20_000.0) == "no area"
+
+
+async def test_a_held_cache_answers_like_the_cache_it_was_read_from(store):
+    area = PlaceArea(district="旺角 / Mong Kok", city="九龍 / Kowloon")
+    await store.put(lat_rounded=1.0, lng_rounded=2.0, address="no area")
+    await store.put(lat_rounded=1.1, lng_rounded=2.0, address="with area", area=area)
+    held = await store.held()
+    for radius_m in (10.0, 20_000.0):
+        at = {"lat": 1.001, "lng": 2.0, "radius_m": radius_m}
+        assert await held.nearest_within(**at) == await store.nearest_within(**at)
+        assert await held.area_within(**at) == await store.area_within(**at)
+    assert await held.area_within(lat=1.001, lng=2.0, radius_m=20_000.0) == area

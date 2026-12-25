@@ -17,6 +17,7 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from nora.app.social_custody import SocialCustody
+from nora.app.source_health import written_in_time
 from nora.config import SocialPollConfig
 from nora.domain.ports import (
     BlobStore,
@@ -50,8 +51,7 @@ from nora.obs.tracing import failed, poll_span
 log = logging.getLogger("nora.app.social_poller")
 
 _HOUR = timedelta(hours=1)
-#: Two login halts inside this window lock the poller until an operator
-#: clears it.
+#: Two login halts inside this window lock the poller until an operator clears it.
 _HALT_WINDOW = timedelta(hours=24)
 _HALTS_TO_LOCK = 2
 #: A failed probe whose answer will not change on its own (no such account,
@@ -268,12 +268,10 @@ class SocialPoller:
 
     async def _restore(self, now: datetime) -> None:
         """Restore probe times, hourly spend and login restrictions across restarts."""
-        # Read all three before publishing state so a failed read leaves the entire snapshot
-        # retryable.
+        # Read all three before publishing any, so that a failed read leaves all to try again.
         probes = await self._store.last_probes(network=self._network)
         calls = await self._store.calls_since(network=self._network, since=now - _HOUR)
-        # ponytail: replays every transition the login ever had; they are a
-        # handful a day, so a bound is not worth a second query.
+        # ponytail: replays every transition there was; a handful a day needs no bound.
         rows = await self._health.transitions(source=self._health_source, since_ms=0)
         if rows is None:
             raise RuntimeError("social poller: login transitions unreadable")
@@ -290,9 +288,12 @@ class SocialPoller:
             self._spent.append((at, self._source.probe_cost if stage == "probe" else 1))
         halted = False
         for row in rows:
-            if row.scope:
-                continue
             at = datetime.fromtimestamp(row.at_ms / 1000, UTC)
+            if row.scope:
+                self._stale.pop(row.scope, None)
+                if row.outcome == "stale_query":
+                    self._stale[row.scope] = at
+                continue
             if row.outcome == "cleared":
                 halted, self._halts, self._locked_at_ms = False, [], None
                 self._back_off = self._back_off_until = None
@@ -946,11 +947,10 @@ class SocialPoller:
             self._metrics.inc("nora_errors_total", stage="social_poller")
 
     async def _transition(self, scope: str, outcome: str, detail: str = "") -> None:
-        written = await self._health.record(
+        if not await written_in_time(self._health.record(
             source=self._health_source, scope=scope, event="transition", outcome=outcome,
             at_ms=int(self._clock().timestamp() * 1000), detail=detail,
-        )
-        if not written:
+        ), self._health_source):
             self._metrics.inc("nora_errors_total", stage="source_health")
 
     def _went_wrong(self, reason: str) -> None:

@@ -126,6 +126,29 @@ async def test_it_tells_how_each_way_in_is_since_when_and_when_somebody_last_wro
         assert secret not in json.dumps(found), secret
 
 
+async def test_the_newest_message_of_a_platform_is_found_over_all_its_rooms(door: Door) -> None:
+    async def write(platform: str, room: str, ago: int, **more: Any) -> None:
+        async with door.engine.begin() as conn:
+            await conn.execute(sa.insert(MESSAGES).values(**{
+                "platform": platform, "conversation_id": room, "conversation_type": "group",
+                "sender_id": "+15550100", "ts": NOW_MS - ago * MINUTE, "body": "hello",
+                "is_nora": 0, **more}))
+
+    await write("signal", "one", 30)
+    await write("signal", "one", 25)
+    await write("signal", "two", 20)
+    await write("signal", "two", 15, is_nora=1)
+    await write("signal", "two", 14, hidden_at=NOW_MS)
+    await write("signal", "elsewhere", 5)
+    # Another platform may name a room of its own alike.
+    await write("discord", "two", 10)
+    reads = SqlSetupReads(door.engine)
+    rooms = {"signal": {"one", "two"}, "discord": {"two"}, "whatsapp": {"one"}}
+    assert await reads.last_messages(rooms) == {
+        "signal": NOW_MS - 20 * MINUTE, "discord": NOW_MS - 10 * MINUTE}
+    assert await reads.last_messages({"signal": frozenset()}) == {}
+
+
 async def test_a_record_that_cannot_be_read_is_unavailable_and_never_off(door: Door) -> None:
     async with door.engine.begin() as conn:
         await conn.execute(sa.text("DROP TABLE source_health CASCADE"))

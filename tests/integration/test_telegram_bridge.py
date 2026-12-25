@@ -42,6 +42,7 @@ from nora.platform.telegram.parser import BotSelf, Captured, parse_update
 from nora.platform.telegram.roster import TelegramRoster
 from nora.testing.telegram_bot_api import FakeBotApi
 from nora.web.v1.services import issue_service_credential
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 pytestmark = pytest.mark.integration
 

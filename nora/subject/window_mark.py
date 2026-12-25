@@ -55,7 +55,7 @@ from nora.infra.sql.schema import (
     SOCIAL_PERCEPTION,
     SOCIAL_POLL,
 )
-from nora.infra.sql.social_item_writes import SocialItemWrites
+from nora.infra.sql.social_item_writes import SocialItemWrites, read_something
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import Subject
 from nora.subject.window_presence import at_clock, mark_presence_events
@@ -303,11 +303,11 @@ async def _mark_social_items(
             event_kind=row.source_kind, emission=registration.emission,
         ):
             count += 1
-    # First ok media reading per post landing inside the window raises `occurrence="media_reading"`.
+    # The first reading of any medium of a post inside the window raises `media_reading`.
     p = SOCIAL_PERCEPTION.c
     first_ok = (
         sa.select(p.network, p.item_id, sa.func.min(p.recorded_at).label("landed"))
-        .where(p.outcome == "ok")
+        .where(read_something())
         .group_by(p.network, p.item_id)
         .subquery()
     )

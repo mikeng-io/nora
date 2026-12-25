@@ -15,6 +15,7 @@ from nora.domain.changes import media_changed, media_lost
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.social_stream import (
+    PARTLY_READ,
     PLACE_STATE,
     BackfillEnd,
     ItemState,
@@ -24,6 +25,7 @@ from nora.domain.social_stream import (
     RecordedCounts,
     SocialItem,
     counts_changed,
+    has_read,
 )
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import sql_clock
@@ -70,6 +72,13 @@ def held_place(item: sa.FromClause) -> sa.ColumnElement[bool]:
             sa.func.coalesce(st.c.place, "") != "",
         ).correlate_except(st),
     )
+
+
+def read_something() -> sa.ColumnElement[bool]:
+    """`has_read` of a stored attempt."""
+    p = SOCIAL_PERCEPTION.c
+    return sa.or_(p.outcome == "ok", sa.func.coalesce(p.reason, "").startswith(
+        PARTLY_READ, autoescape=True))
 
 
 _NO_FILE = sa.func.coalesce(SOCIAL_ITEM.c.media_ref, "") == ""
@@ -243,11 +252,12 @@ class SocialItemWrites:
         origin: Origin, outcome: PerceptionOutcome, calls: int, at: datetime,
         reason: str | None = None, faces: str | None = None,
     ) -> None:
-        """Append an attempt and raise the visible copies at its first successful read."""
+        """Append an attempt and raise the visible copies at the first that read any of it."""
         p = SOCIAL_PERCEPTION.c
+        read = has_read(outcome, reason)
         async with self._engine.begin() as conn:
             first_read = False
-            if outcome == "ok":
+            if read:
                 # Concurrent completions must agree which recorded attempt was first.
                 key = sa.cast(sa.func.jsonb_build_array("social perception", network, item_id),
                               sa.Text)
@@ -255,13 +265,13 @@ class SocialItemWrites:
                     sa.func.hashtextextended(key, 0),
                 )))
                 first_read = not await conn.scalar(sa.select(sa.exists().where(
-                    p.network == network, p.item_id == item_id, p.outcome == "ok",
+                    p.network == network, p.item_id == item_id, read_something(),
                 )))
             landed = (await conn.execute(sa.insert(SOCIAL_PERCEPTION).values(
                 network=network, item_id=item_id, person=person, units=list(units),
                 origin=origin, outcome=outcome, calls=calls, at=at, reason=reason, faces=faces,
             ).returning(p.recorded_at))).scalar_one()
-            if outcome == "ok":
+            if read:
                 await tell_media(conn, media_changed, *_the_item(network, item_id))
             if first_read:
                 await self._raise_reading(conn, network, item_id, landed)

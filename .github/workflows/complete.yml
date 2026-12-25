@@ -65,22 +65,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          # Every commit, and an old file's text only when a test asks for it.
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup-ci-images
-      - name: Configure baseline apt indexes
-        run: bash scripts/ci-apt-baseline.sh
       - uses: ./.github/actions/setup-python-env
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.1'
-      - name: Install backend test dependencies
-        run: |
-          bash scripts/install-redis.sh
-          npm ci --prefix app
-          # The runner image has Chromium's libraries; --with-deps only re-fetches them through a slow mirror.
-          npm exec --prefix app -- playwright install chromium
-      - name: Start disposable pinned Ory services
-        run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90
+      - name: Install backend test dependencies and start Ory
+        run: bash scripts/ci-backend-services.sh
       - name: Run assigned test files
         env:
           SHARDS: ${{ needs.complete-plan.outputs.shards }}

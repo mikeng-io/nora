@@ -175,7 +175,7 @@
   }
  },
  "nora/domain/ports.py": {
-  "file_lines": 1404
+  "file_lines": 1403
  },
  "nora/domain/profile.py": {
   "file_lines": 1543,
@@ -243,7 +243,7 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1506
+  "file_lines": 1507
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1549,
@@ -270,7 +270,7 @@
   }
  },
  "nora/testing/fakes.py": {
-  "file_lines": 2125
+  "file_lines": 2128
  },
  "nora/web/api.py": {
   "functions": {
@@ -718,7 +718,7 @@
  },
  "tests/integration/test_public_download.py": {
   "functions": {
-   "test_real_downloader_boundary": 159
+   "test_real_downloader_boundary": 146
   }
  },
  "tests/integration/test_redis_acl_roles.py": {

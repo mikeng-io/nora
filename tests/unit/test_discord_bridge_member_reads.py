@@ -27,6 +27,7 @@ from nora.platform.discord.voice_presence import DiscordVoicePresence
 from nora.subject.platform_bridge import StandInBridge
 from nora.web.v1.services import issue_service_credential
 from tests.fakes import FakeDiscordClient, FakeDiscordGuild, FakeDiscordMember
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 CREDENTIAL, RECOGNISER = issue_service_credential()
 GUILD = "100000000000000001"

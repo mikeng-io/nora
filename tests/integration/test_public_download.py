@@ -22,25 +22,37 @@ ROOT = Path(__file__).resolve().parents[2]
 CGNAT = ipaddress.IPv4Network((0x64404D00, 24))
 
 
-@pytest.mark.parametrize("short_idle", [False, True], ids=["production", "idle-1s"])
-def test_real_downloader_boundary(tmp_path, short_idle):
-    shutil.copytree(Path(yt_dlp.__file__).parent, tmp_path / "yt_dlp")
+@pytest.fixture(scope="module")
+def downloader_image(tmp_path_factory):
+    """Both cases probe from the same image, so it is built once."""
+    context = tmp_path_factory.mktemp("downloader")
+    shutil.copytree(Path(yt_dlp.__file__).parent, context / "yt_dlp")
     for source in [
         ROOT / "tests/fixtures/download-egress/Dockerfile",
         ROOT / "app/scripts/public-download.py",
         ROOT / "tests/integration/probe_public_download.py",
     ]:
-        shutil.copy(source, tmp_path / source.name)
+        shutil.copy(source, context / source.name)
+    client = docker.from_env()
+    try:
+        image, _ = client.images.build(
+            path=str(context), network_mode="host", rm=True,
+            buildargs={"NORA_CI_IMAGE_PREFIX": os.environ.get("NORA_CI_IMAGE_PREFIX", "")},
+        )
+        yield image
+        client.images.remove(image.id)
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize("short_idle", [False, True], ids=["production", "idle-1s"])
+def test_real_downloader_boundary(tmp_path, downloader_image, short_idle):
     client = docker.from_env()
     range_networks = []
     ipv6_network = None
-    image = container = gateway = network = private_network = None
+    container = gateway = network = private_network = None
     try:
         prefix = os.environ.get("NORA_CI_IMAGE_PREFIX", "")
-        image, _ = client.images.build(
-            path=str(tmp_path), network_mode="host", rm=True,
-            buildargs={"NORA_CI_IMAGE_PREFIX": prefix},
-        )
         gateway_context = ROOT / "deploy/http-egress"
         if short_idle:
             gateway_context = tmp_path / "gateway"
@@ -120,7 +132,7 @@ def test_real_downloader_boundary(tmp_path, short_idle):
         ipv6_network.connect(gateway, ipv6_address="fd00:77::3")
         gateway.start()
         container = client.containers.create(
-            image.id,
+            downloader_image.id,
             environment={"FIXTURE_SHORT_IDLE": "1" if short_idle else ""},
             network_mode=network.name,
             security_opt=["seccomp=unconfined"],
@@ -179,8 +191,6 @@ def test_real_downloader_boundary(tmp_path, short_idle):
             private_network.remove()
         if network is not None:
             network.remove()
-        if image is not None:
-            client.images.remove(image.id)
         client.close()
 
 
