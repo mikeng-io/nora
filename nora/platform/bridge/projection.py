@@ -267,7 +267,7 @@ class _LastGood:
     def forget(self) -> None:
         self._path.unlink(missing_ok=True)
 
-    def standing(self, account_key: str) -> dict[str, Any] | None:
+    def confirmed_list(self, account_key: str) -> dict[str, Any] | None:
         """The list as it stands on disk, None when it is not confirmed or no longer."""
         try:
             held = json.loads(self._target.read_bytes())
@@ -445,7 +445,7 @@ class ProjectionPublisher:
 
     def _still_says(self, semantic: Mapping[str, Any], unread: Set[str]) -> bool:
         """Whether the confirmed list says of all but these servers what the settings say now."""
-        held = None if self._managed else self._last_good.standing(self.account_key)
+        held = None if self._managed else self._last_good.confirmed_list(self.account_key)
         if held is None or _beside(held, unread) != _beside(
                 {**semantic, "revision": 0, "generated_ms": 0}, unread):
             return False
@@ -556,7 +556,7 @@ class ProjectionPublisher:
                 return
         else:
             self._key_mismatch = False
-            if not self._managed and self._last_good.standing(self.account_key) is not None:
+            if not self._managed and self._last_good.confirmed_list(self.account_key) is not None:
                 self._settings_are("kept")
                 return
             self._settings_are("withheld")
