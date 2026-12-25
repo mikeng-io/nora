@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import replace
@@ -9,7 +10,6 @@ from time import monotonic
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.agent.lineage import LineagePolicy
 from nora.agent.ports import ToolSpec
 from nora.agent.room import Room, RoomView, find_by_name
 from nora.agent.security import scan_identifiers
@@ -29,7 +29,6 @@ from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import exact_matches
-from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.app.act_scope import (
     active_act_authority,
     pass_shown,
@@ -61,11 +60,10 @@ MAX_MEMORY_RESULT_CHARS = 4000
 class GraphReadTools:
     def __init__(
         self, retrieval: RetrievalService, engine: SqlGraphQueryEngine, access: IdentityAccess,
-        lineage: LineagePolicy,
     ) -> None:
         self._retrieval = retrieval
         self._engine = engine
-        self._access = RetrievalAccess(access, lineage)
+        self._access = access
 
     async def read(
         self, room: Room | None, conversation_id: str, scope: PassScope | None, now: datetime, *,
@@ -107,9 +105,12 @@ class GraphReadTools:
         try:
             shown = pass_shown()
             async with self._engine.request_snapshot():
-                held = await self._reader(reading, scope, context, historical)
-                if (name := sender or identity) is not None:
-                    matches = await self._named(name, held, room, view, conversation_id)
+                async with asyncio.timeout(RETRIEVAL_TIMEOUT_SECONDS):
+                    held, here = await self._reader(reading, scope, context, historical)
+                    matches = None
+                    if (name := sender or identity) is not None:
+                        matches = await self._named(name, held, room, view, conversation_id)
+                if matches is not None:
                     if not matches:
                         return {
                             "status": "nothing_found", "note": "No one by that name is known here.",
@@ -142,7 +143,7 @@ class GraphReadTools:
                 if result.status == "unavailable":
                     raise RetrievalUnavailableError(result.cause or "read_unavailable")
             selected, payload = _read_page(
-                result, now=now, room=held.target.room, dm_rooms=held.dm_rooms, shown=shown,
+                result, now=now, room=here, dm_rooms=held.dm_rooms, shown=shown,
                 start=start, end=end, search=search, subject_note=subject_note, kind=anchors.kind,
                 cap=occasion in ("wake", "review"),
             )
@@ -162,9 +163,9 @@ class GraphReadTools:
     async def _reader(
         self, reading: ReadingRoom, scope: PassScope | None, context: PassContext | None,
         historical: datetime | None,
-    ) -> ReaderAuthority:
-        """The one determination of a search's reader, made inside its request snapshot."""
-        held = await self._access.determine(reading, historical)
+    ) -> tuple[ReaderAuthority, RoomFacts]:
+        """The one determination of a search's reader, and the room it reads in."""
+        held = await self._engine.determine(reading, historical)
         room, resolved = held.target.room, held.scope
         if room is None or (scope is not None and resolved.unit != scope.unit) or (
             context is not None and (
@@ -175,10 +176,10 @@ class GraphReadTools:
             raise RetrievalUnavailableError("reading_room_unavailable")
         if (
             not resolved.whole_unit and room.persons is None
-            and not self._access.access.is_file_backend
+            and not self._access.is_file_backend
         ):
             raise RetrievalUnavailableError("access_view_unavailable")
-        return held
+        return held, room
 
     async def _named(
         self, name: str, held: ReaderAuthority, room: Room | None, view: RoomView | None,
@@ -204,7 +205,7 @@ class GraphReadTools:
         for facts in rooms:
             if room_key(facts.platform, facts.primary_id) not in (allowed or ()):
                 continue
-            people = await self._access.access.room_refs(facts.platform, facts.primary_id)
+            people = await self._access.room_refs(facts.platform, facts.primary_id)
             for person in people:
                 if person.person_id == name:
                     return (person,)
@@ -243,7 +244,8 @@ class GraphReadTools:
                 seconds=RETRIEVAL_TIMEOUT_SECONDS,
             )
             async with self._engine.request_snapshot():
-                held = await self._reader(reading, scope, context, historical)
+                async with asyncio.timeout(RETRIEVAL_TIMEOUT_SECONDS):
+                    held, _ = await self._reader(reading, scope, context, historical)
                 async with self._engine.open_audience(
                     reading, concerns, time, budget, consume_request_snapshot=True, held=held,
                 ) as read:

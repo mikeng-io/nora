@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
+from datetime import datetime
 from time import monotonic
 
 import sqlalchemy as sa
@@ -73,6 +74,14 @@ class SqlGraphQueryEngine:
             cause = statement_failure("request_snapshot", exc, started)
             raise RetrievalUnavailableError(cause) from exc
 
+    async def determine(self, room: ReadingRoom, as_of: datetime | None) -> ReaderAuthority:
+        """The reader of a whole search, asked once inside its request snapshot, so that no row
+        is newer than the answer that admits it. It serves reads of that snapshot alone."""
+        if (snapshot := _held_snapshot(self._engine)) is None:
+            raise RetrievalUnavailableError("request_snapshot_unavailable")
+        return ReaderAuthority(
+            room, *await self._access.authority(room, frozenset(), as_of), snapshot)
+
     @asynccontextmanager
     async def open_audience(
         self,
@@ -90,8 +99,9 @@ class SqlGraphQueryEngine:
         started = monotonic()
         try:
             if held is not None:
-                if _held_snapshot(self._engine) is None:
-                    # A snapshot opened now could hold rows newer than the answer.
+                snapshot = _held_snapshot(self._engine)
+                if snapshot is None or snapshot is not held.snapshot:
+                    # Another snapshot could hold rows newer than the answer.
                     raise RetrievalUnavailableError("request_snapshot_unavailable")
                 target, scope, dm_rooms = self._access.reuse(held, room, concerns, time.system_at)
             else:

@@ -120,8 +120,9 @@ revisions or sources unrelated to the request.
   before admitting it to a ranked slot, a frontier or a load. A search score
   orders candidates; it is not admission. A set of everything visible is never
   built first. One snapshot of policy and authority may be reused within a
-  request. It is asked for after the request's data snapshot has begun, so no
-  row is newer than the answer that admits it, and it ends with that request.
+  request. A reused one is asked for after the request's data snapshot has
+  begun, so no row is newer than the answer that admits it, and it serves reads
+  of that snapshot alone.
   Rows are read under one read's snapshot and are never carried into another
   read.
 

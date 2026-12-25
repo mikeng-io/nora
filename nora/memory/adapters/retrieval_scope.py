@@ -127,11 +127,6 @@ class RetrievalAccess:
             alias for alias in target.aliases if target.canonical(alias) in audience
         )
 
-    async def determine(self, room: ReadingRoom, as_of: datetime | None) -> ReaderAuthority:
-        """One answer for a whole search. Ask inside its request snapshot, so that no row is
-        newer than the answer that admits it."""
-        return ReaderAuthority(room, *await self.authority(room, frozenset(), as_of))
-
     def reuse(
         self, held: ReaderAuthority, room: ReadingRoom, concerns: frozenset[str],
         as_of: datetime | None,

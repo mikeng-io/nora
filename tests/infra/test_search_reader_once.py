@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
+import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -22,8 +23,10 @@ from nora.domain.resource_registry import room_address
 from nora.memory import wire
 from nora.memory.adapters import query_engine
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
+from nora.memory.adapters.tools import search as search_adapter
+from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
-from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
+from nora.memory.domain.retrieval import ReaderAuthority, ReadingRoom, RetrievalUnavailableError
 from nora.obs.metrics import Metrics
 from nora.people.app.managed_authority import AuthorityService
 from nora.testing import FakeRosterSource
@@ -55,9 +58,12 @@ class _CountedGrants(FakeGrantStore):
     def __init__(self) -> None:
         super().__init__()
         self.asked = 0
+        self.hang = None  # called, then waited on for ever
 
     async def ask(self, questions, registry):
         self.asked += 1
+        if self.hang is not None:
+            await self.hang()
         return await super().ask(questions, registry)
 
 
@@ -91,7 +97,7 @@ class _World:
             exposure="external",
         )
 
-    def tools(self):
+    def tools(self, scope: PassScope | None = None):
         room = Room(
             platform="signal", conversation_id=ROOM, access=self.access,
             persons=self.access.persons_view(), tagger=None, self_ids=frozenset(),
@@ -101,7 +107,7 @@ class _World:
         return {spec.name: spec.call for spec in build_tool_specs(
             store=None, conversation_id=ROOM, conversation_type="group", room=room,
             persons=self.access.persons_view(), deliverer=SinkSender(), metrics=Metrics(),
-            clock=lambda: NOW, graph_retrieval=wire.graph_read_tools(
+            clock=lambda: NOW, pass_scope=scope, graph_retrieval=wire.graph_read_tools(
                 self.scenario.engine, self.access, _LINEAGE, FakeQueryEmbedder(), None),
         )}
 
@@ -164,14 +170,21 @@ SEARCHES = [
 ]
 
 
-@pytest.mark.parametrize(("tool", "asked"), SEARCHES)
-async def test_a_search_asks_who_may_see_once(world, tool, asked):
+WHOLE_UNIT = PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT)
+
+
+@pytest.mark.parametrize(("tool", "asked", "scope"), [
+    *(pytest.param(*case.values, None, id=case.id) for case in SEARCHES),
+    pytest.param("graph_search", {"query": WORDS}, WHOLE_UNIT, id="unit-words"),
+    pytest.param("graph_search", {"query": WORDS, "person": STAYS}, WHOLE_UNIT, id="unit-person"),
+])
+async def test_a_search_asks_who_may_see_once(world, tool, asked, scope):
     await world.scenario.claim("claim:here", content={"text": WORDS}, identities=[STAYS])
     await world.scenario.entity("person-stays", pointer_kind="identity", pointer_ref=STAYS)
     await write_edge(world.scenario, "claim:here", "person-stays", "about")
     await world.scenario.item("item:here", WORDS, person=STAYS)
     world.grants.asked = 0
-    found = await world.tools()[tool](**asked)
+    found = await world.tools(scope)[tool](**asked)
     assert found["status"] in ("ok", "partial"), found
     assert world.grants.asked == 1
 
@@ -244,12 +257,76 @@ async def test_an_unavailable_answer_makes_the_search_unavailable(world, tool, a
     assert (await call(**asked))["status"] in ("ok", "partial")
 
 
-async def test_an_answer_serves_only_the_room_instant_and_snapshot_it_was_made_for(world):
-    engine = wire.graph_query_engine(world.scenario.engine, world.access, _LINEAGE)
-    here = ReadingRoom("signal", ROOM, LiveRoom(frozenset({STAYS, LEAVES})))
+@pytest.mark.parametrize("waits", ["room", "transcript", "name"])
+async def test_a_search_gives_up_on_an_answer_that_never_comes(world, monkeypatch, waits):
+    """It holds a connection while it waits, so the wait has an end and gives it back."""
+    pool = world.scenario.engine.sync_engine.pool
+    held = []
+
+    async def never(*_args, **_kwargs):
+        held.append(pool.checkedout())
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(search_adapter, "RETRIEVAL_TIMEOUT_SECONDS", 0.2)
+    if waits == "name":
+        monkeypatch.setattr(world.access, "room_refs", never)
+    else:
+        world.grants.hang = never
+    async with asyncio.timeout(10):
+        if waits == "transcript":
+            result = await world.tools()["transcript_search"](words=WORDS)
+        else:
+            result = await world.tools(WHOLE_UNIT if waits == "name" else None)["graph_search"](
+                WORDS, person=STAYS)
+    assert result["status"] == "unavailable", result
+    assert held == [1] and pool.checkedout() == 0
+
+
+@pytest.fixture
+def engine(world):
+    return wire.graph_query_engine(world.scenario.engine, world.access, _LINEAGE)
+
+
+HERE = ReadingRoom("signal", ROOM, LiveRoom(frozenset({STAYS, LEAVES})))
+
+
+async def test_who_may_see_is_not_determined_before_a_snapshot(engine):
+    with pytest.raises(RetrievalUnavailableError, match="request_snapshot_unavailable"):
+        await engine.determine(HERE, None)
+
+
+@pytest.mark.parametrize("made_in", ["closed", "spent"])
+async def test_an_answer_does_not_serve_a_newer_snapshot(world, engine, made_in):
+    await world.say_beside()
+
+    async def shown(held, key):
+        async with engine.open_audience(
+            HERE, frozenset(), GraphReadTime(NOW), _BUDGET, consume_request_snapshot=True,
+            held=held,
+        ) as read:
+            return [row.graph_id for row in (await read.resolve_rows((key,))).values]
+
+    async def refused_in_a_newer_one(held):
+        await world.take_away()
+        await world.say_beside("claim:beside-later")
+        async with engine.request_snapshot():
+            with pytest.raises(RetrievalUnavailableError, match="request_snapshot_unavailable"):
+                await shown(held, "claim:beside-later")
+            assert await shown(await engine.determine(HERE, None), "claim:beside-later") == []
+
+    async with engine.request_snapshot():
+        held = await engine.determine(HERE, None)
+        assert await shown(held, "claim:beside") == ["claim:beside"]
+        if made_in == "spent":
+            await refused_in_a_newer_one(held)
+    if made_in == "closed":
+        await refused_in_a_newer_one(held)
+
+
+async def test_an_answer_serves_only_the_room_and_instant_it_was_made_for(world, engine):
+    here = HERE
     beside = replace(here, conversation_id=OTHER_ROOM)
     now, past = GraphReadTime(NOW), GraphReadTime(NOW, system_at=AT)
-    reader = RetrievalAccess(world.access, _LINEAGE)
 
     async def opened(room, time, held):
         async with engine.open_audience(
@@ -258,7 +335,7 @@ async def test_an_answer_serves_only_the_room_instant_and_snapshot_it_was_made_f
             return read.unit
 
     async with engine.request_snapshot():
-        held = await reader.determine(here, None)
+        held = await engine.determine(here, None)
         world.grants.asked = 0
         for room, time in ((beside, now), (here, past)):
             with pytest.raises(RetrievalUnavailableError, match="reading_authority_mismatch"):
@@ -283,7 +360,7 @@ async def test_an_answer_serves_concerns_that_grew_as_a_new_one_would(world, bac
         reader = RetrievalAccess(access, LineagePolicy.from_policy(data.policy, access=access))
     here = ReadingRoom("signal", ROOM, LiveRoom(frozenset({STAYS})))
     grown = frozenset({"fixture-other-member"})
-    held = await reader.determine(here, None)
+    held = ReaderAuthority(here, *await reader.authority(here, frozenset(), None), None)
     assert not grown & held.scope.audience
     rebuilt = reader.reuse(held, here, grown, None)
     assert rebuilt == await reader.authority(here, grown, None)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal, Protocol
 
@@ -77,6 +77,8 @@ class ReaderAuthority:
     target: RenderRoom
     scope: RetrievalScope
     dm_rooms: frozenset[str]
+    #: Which snapshot it was determined in: only ever compared by identity.
+    snapshot: object = field(repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
