@@ -71,8 +71,8 @@ def tool_specs(deps):
 
 log = logging.getLogger("nora.app.composition")
 
-#: A sign-in asks Telegram twice, and one that finds none free waits within its own time limit.
-_TELEGRAM_CONNECTIONS = 8
+#: Enough that a crowd with invented codes keeps nobody out while Telegram is slow.
+_TELEGRAM_CONNECTIONS = 64
 
 
 @dataclass(frozen=True)
@@ -484,7 +484,7 @@ def provider_sign_in(
 
 
 def telegram_session(cfg: Any) -> ClientSession | None:
-    """The few connections on which the door asks Telegram who signed in, so that a Telegram that
+    """The connections on which the door asks Telegram who signed in, so that a Telegram that
     does not answer takes none of Ory's. None where nobody can sign in there; the caller closes it.
     """
     import aiohttp
