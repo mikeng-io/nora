@@ -340,11 +340,11 @@ svg.i.out { width: 13px; height: 13px; margin-left: 5px; vertical-align: -1px; o
 /* the shape of a page while the app is on its way (index.html), where the frame below puts the real one */
 #opening { position: fixed; z-index: -1; inset: 0; overflow: hidden; padding-left: var(--rail); }
 :root:not([data-opening]) #opening { display: none; } :root[data-dock] #opening { padding-right: var(--dock); }
-#opening :is(.rail, .dock) { position: absolute; top: 0; left: 0; width: calc(var(--rail) - 10px); background: color-mix(in oklab, var(--raised) 62%, transparent); view-transition-name: none; }
-#opening .dock { display: none; inset: 10px 10px 10px auto; width: calc(var(--dock) - 10px); border-radius: 24px; } [data-dock] #opening .dock { display: block; }
-#opening .top { height: 32px; } #opening .tacked { --since: -400ms; }
-[data-opening=map] #opening .in { display: none; }
-@media (max-width: 1099px) { #opening .rail { width: var(--rail); } }
+.o-menu, .o-talk { position: absolute; inset: 10px auto 10px 10px; width: calc(var(--rail) - 10px); border-radius: 24px; background: color-mix(in oklab, var(--raised) 62%, transparent); }
+.o-talk { inset: 10px 10px 10px auto; width: calc(var(--dock) - 10px); } :root:not([data-dock]) .o-talk, [data-opening=map] .o-page { display: none; }
+.o-page { max-width: 960px; margin: 0 auto; padding: 32px; } .o-top { height: 32px; margin-bottom: 24px; } #opening .tacked { --since: -400ms; }
+@media (min-width: 1100px) and (max-width: 1330px) { :root:not([data-dock]) .o-page { padding-top: 72px; } }
+@media (max-width: 1099px) { .o-menu { inset: 0 auto 0 0; width: var(--rail); border-radius: 0; } .o-page { padding: 24px; } }
 /* the frame: rail, page and the conversation */
 .frame { overflow-x: clip; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr) var(--dock); min-height: 100dvh; }
 .frame.solo { grid-template-columns: var(--rail) minmax(0, 1fr) 0; }
@@ -2001,7 +2001,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
   .rail { position: fixed; inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }
   .rail > * { pointer-events: auto; }
-  #opening { padding-left: 0; } #opening .top { height: 38px; } #opening .rail { top: auto; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); left: auto; width: 54px; height: 54px; border-radius: 99px; background: var(--raised); box-shadow: var(--shadow); }
+  #opening { padding-left: 0; } .o-top { height: 38px; } .o-page { padding-inline: max(24px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-right)); }
+  .o-menu { inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; width: 54px; height: 54px; border-radius: 99px; background: var(--raised); box-shadow: var(--shadow); }
   /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
   .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
   .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--p2) 94%, transparent); }
@@ -2024,7 +2025,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 @media (max-width: 639px) {
   .convo { top: 40px; left: 0; width: 100%; border: 0; border-radius: 24px 24px 0 0; transform: translateY(102%); }
   .log { padding-left: max(16px, env(safe-area-inset-left)); } .comp { padding-left: max(12px, env(safe-area-inset-left)); }
-  .in { padding-inline: 16px; }
+  .in, .o-page { padding-inline: 16px; }
   .offline { --off: 64px; }
   .world { height: 100dvh; }
   .panel .in { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }

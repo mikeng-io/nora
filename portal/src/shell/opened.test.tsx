@@ -1,6 +1,8 @@
 // The shape of a page that stands before the app is here: for whom, on which pages, and until when.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Waiting } from "./states";
@@ -11,7 +13,7 @@ const of = document.documentElement.dataset;
 function opens(address: string, width = 390) {
   delete of.opening; delete of.dock;
   history.replaceState(null, "", address);
-  vi.stubGlobal("matchMedia", (query: string) => ({ matches: width >= Number(/min-width: (\d+)px/.exec(query)?.[1] ?? Infinity) }));
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: width >= Number(/min-width: (\d+)px/.exec(query)?.[1] ?? Infinity), addEventListener() {}, removeEventListener() {} }));
   new Function(at("opening.js"))();
   return [of.opening, "dock" in of];
 }
@@ -34,4 +36,27 @@ test("its rows are the ones that the app draws while it reads, so nothing change
   const apps = rows(renderToStaticMarkup(<Waiting like="rows" />));
   expect(apps).toHaveLength(3);
   expect(rows(at("index.html"))).toEqual(apps);
+});
+
+test("nothing in it has a name that the app looks for in the page, or the app would measure the shape instead", () => {
+  const shape = new DOMParser().parseFromString(at("index.html"), "text/html").querySelector("#opening")!;
+  const names = new Set([...shape.querySelectorAll("[class]")].flatMap((e) => [...e.classList]));
+  expect([...names].filter((name) => !name.startsWith("o-")).sort()).toEqual(["fc", "ln", "react-loading-skeleton", "tacked"]);
+});
+
+test("it goes on every page outside the frame too, whichever address led there", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("scrollTo", () => {});
+  for (const to of ["/en/privacy", "/login", "/Privacy"]) {
+    vi.resetModules();
+    // The page where one signs in forgets who was here.
+    localStorage.setItem("nora/last", "person-you");
+    opens(to);
+    expect(of.opening).toBe("list");
+    const [{ router }, { RouterProvider }, { QueryClient, QueryClientProvider }] = await Promise.all([import("../router"), import("@tanstack/react-router"), import("@tanstack/react-query")]);
+    const box = document.createElement("div"), root = createRoot(box);
+    await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>));
+    await vi.waitFor(() => act(async () => expect([to, of.opening]).toEqual([to, undefined])), { timeout: 4_000 });
+    await act(async () => root.unmount());
+  }
 });

@@ -102,7 +102,7 @@ function ToSignIn({ ended, left }: { ended: boolean; left: boolean }) {
     const next = left ? undefined : wanted(router.state.location.href);
     void router.navigate({ to: "/sign-in", search: next ? { next } : {}, state: { ended }, replace: true });
   }, []);
-  return <Opened />;
+  return null;
 }
 
 /** One person's portal, with what Nora answers them and no one else. */
