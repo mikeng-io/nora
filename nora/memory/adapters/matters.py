@@ -17,8 +17,8 @@ from nora.domain.time_text import ZONE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.query_engine_ranges import (
+    listed,
     matter_at,
-    not_over,
     recorded_room_kinds,
     ties,
 )
@@ -97,7 +97,7 @@ async def open_matters(
         _C.id, _C.sort, sa.case((known, _C.title)).label("title"),
         sa.case((known, _C.summary)).label("summary"), _C.content, _C.valid_to,
         _C.origin_room,
-    ).where(*_open(unit, at, tied), not_over(_C, at, tied), ~_hangs(at)).order_by(
+    ).where(*_open(unit, at, tied), listed(_C, at, tied), ~_hangs(at)).order_by(
         _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id).limit(limit))
     return tuple(OpenMatter(row.id, row.sort, row.title, row.summary, _content_text(row.content),
                             row.valid_to, row.origin_room) for row in rows)
