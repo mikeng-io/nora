@@ -166,8 +166,8 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
 The issuer is on the portal's origin, or has an `https` origin of its own on another host. The
 portal's address is the web app, Nora's pages and her API; the issuer's own is the issuer alone.
 
-- **Neither answers for the other.** The issuer's host gives what an [app's](#apps) sign-in uses and
-  nothing else, no page and nothing of the API. The portal's host then gives nothing of the issuer's.
+- **Neither answers for the other.** The issuer's host gives what a client's and an [app's](#apps)
+  sign-in use and nothing else, no page and nothing of the API. The portal's host then gives nothing of the issuer's.
 - **A person's session stays at the portal.** Its cookie belongs to the portal's host. So the two never
   differ by a port alone, because a browser gives a cookie to every port of a host.
 - **Nora says where the issuer is, and only she.** The portal's pages lead on where her answer says, and

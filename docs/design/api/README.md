@@ -4,7 +4,8 @@ subject: "Nora's API: the one interface everything outside a process uses to rea
 owns:
   - Nora's API: "the one interface through which every caller, the portal and the command line included, reads Nora or tells her something"
   - contract: "one namespace of Nora's API, named for what it holds, with one set of implementers and a stated set of callers"
-  - contract document: "the machine-readable description of every contract, generated from the types Nora serves and served by Nora herself"
+  - contract document: "the machine-readable description of what one process serves, generated from the types it serves, and the one description put together from all of them"
+  - federation: "one standard for every interface of Nora's, served by many processes, with nothing in front of them"
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
@@ -15,9 +16,34 @@ links:
 
 # Nora's API
 
-Nora has one API. The [portal](../web/README.md), the command line, an MCP client,
-a platform bridge and anything built later are all callers of it, under the same
-rules. None of them has an interface of its own, and none reads Nora's stores.
+Nora has one API: one standard, served by many processes. The [portal](../web/README.md),
+the command line, an MCP client, a platform bridge and anything built later are all callers
+of it, under the same rules. None of them has an interface of its own, and none reads
+Nora's stores.
+
+## One standard, many servers
+
+The API is a **federation**. What is one is the standard; what is many is who serves it.
+
+| the same everywhere | each process's own |
+|---|---|
+| the [conventions](conventions.md): paths, names, outcomes, operations and their read-back, paging, versions | the [contracts](contracts.md) it serves, and the work behind them |
+| how a [caller](callers.md) proves who it is, and that nothing in a request may name another | which callers it admits |
+| the shape of the contract document | its own contract document, generated from the types it serves |
+| one suite that holds any server to all of this, in whatever language it is written | when it starts, stops and fails |
+
+- **A process serves its own contracts**, at its own address in Nora's network: a bridge its
+  platform, a controller its sound, the computer its commands. Nora serves the contracts
+  people call.
+- **Nothing stands in front of them.** A caller goes to the process that does the work, so one
+  that is down takes only its own contract with it.
+- **A name means one thing in all of them.** Two processes that serve the same contract, as
+  the bridges do, serve the same document, but for what each says it does not offer. What one
+  cannot do is *unsupported*, said beforehand in its document and again when it is asked.
+- **One description is put together from the parts** when Nora is built, and the build fails
+  where two parts disagree on a name or a shape. Clients in Nora's own code are generated from
+  it or checked against it. The public door serves the part of it that its callers may call,
+  so it tells nobody outside what runs inside.
 
 ## Parts
 
@@ -45,8 +71,11 @@ rules. None of them has an interface of its own, and none reads Nora's stores.
   write route: understanding is written by the loops.
 - **Absence and failure never look alike.** A read that cannot be made is
   unavailable, never empty.
-- **One contract document.** Every client is generated from it or checked against it,
-  so a drift fails the build.
+- **One contract document, put together from every server's.** Every client is generated from
+  it or checked against it, so a drift fails the build.
+- **No dialect.** A process of Nora's that is asked over a network answers by the standard. What
+  she runs but did not write keeps its own protocol [behind an
+  adapter](contracts.md#between-noras-own-parts).
 - **No private shortcut.** Something a caller needs and cannot get is an addition to a
   contract, available to every caller allowed to call it.
 
@@ -69,7 +98,10 @@ Areas and layers are [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depen
 
 - **One API, not one per app.** An interface made for one screen is rebuilt for the
   next caller, and each copy decides access again.
-- **Contracts, not a gateway.** Each contract is served by the process that does the
-  work. A gateway would be a second hop and a second owner of every access decision.
+- **A federation, not a gateway.** A gateway would be a second hop, a second owner of every
+  access decision and one place whose failure takes everything. A standard without a gateway
+  gives a caller the same thing, one way to ask, and leaves each part to stand alone.
+- **A federation, not separate interfaces.** Left to itself each process grows its own words for
+  an outcome, a repeat and a failure, and every caller learns all of them.
 - **The command line proves it.** A second caller with no screens shows at once when an
   answer was shaped for a page.
