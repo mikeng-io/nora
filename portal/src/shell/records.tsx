@@ -41,7 +41,7 @@ function useAll() {
       to: week?.tracks(0).some((tr) => tr.person.id === p.id) ? { to: "/circle", search: { who: p.id } } : { to: "/people/$id", params: { id: p.id } },
     })),
     ...threads.map((th): Known => ({ kind: "thread", id: th.id, name: threadName(th), note: t("jump.thread"), mark: <Spool />, to: { to: "/threads/$id", params: { id: th.id } }, asks: asks(th) && askable.thread(th) })),
-    ...(week?.read.places ?? []).map((p): Known => ({ kind: "place", id: p.id, name: p.name, note: t("jump.place"), mark: <PlaceIcon place={p} />, to: { to: "/circle", search: { place: p.id } }, asks: asks(p) })),
+    ...(week?.read.places ?? []).map((p): Known => ({ kind: "place", id: p.id, name: p.name, note: t("jump.place"), mark: <PlaceIcon place={p} />, to: { to: "/circle", search: { place: p.id } }, asks: p.unit_primary })),
     ...(rooms ?? []).map((r): Known => ({ kind: "room", id: r.id, name: r.name ?? t("room.unnamed"), note: roomNote(r), mark: <Brand of={r.platform} />, to: { to: "/rooms/$id", params: { id: r.id } }, asks: false })),
     ...(documents ?? []).map((d): Known => ({ kind: "document", id: d.id, name: d.title, note: t("jump.document"), mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: { id: d.id } }, asks: askable.document(d) })),
   ], [threads, persons, week, rooms, documents, names, asks]);

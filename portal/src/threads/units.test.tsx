@@ -126,14 +126,14 @@ test("the group chosen on one page is the one every other shows for as long as t
 });
 
 test("Nora is asked about what is of the primary group alone, and nothing is said against it while the rooms do not tell", async () => {
-  const Asks = () => { const asks = useAsks(); return <p id="asks">{[{ unit: "unit-sample" }, { unit: "unit-flat" }, { unit: null, room: { id: "r2" } }, { unit: null, room: { id: "gone" } }, { unit: "unknown" }].map((of) => (asks(of) ? "yes" : "no")).join(" ")}</p>; };
+  const Asks = () => { const asks = useAsks(); return <p id="asks">{[{ unit: "unit-sample" }, { unit: "unit-flat" }, { unit: null }, { unit: "unknown" }].map((of) => (asks(of) ? "yes" : "no")).join(" ")}</p>; };
   let answer = () => {};
   late = new Promise((go) => { answer = go; });
   await show(() => <Asks />);
   const said = () => box.querySelector("#asks")!.textContent;
-  expect(said()).toBe("yes yes yes yes yes");
+  expect(said()).toBe("yes yes yes yes");
   answer();
-  await sees(() => expect(said()).toBe("yes no no yes yes"));
+  await sees(() => expect(said()).toBe("yes no yes yes"));
 });
 
 test("a thread offers to ask Nora about it only where it is of the primary group", async () => {

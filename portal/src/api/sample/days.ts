@@ -13,7 +13,7 @@ const { you, theo, mei } = people;
 const LINE = ["sheungwan", "central", "admiralty", "wanchai", "causeway"];
 
 const seeds: S["PlaceItem"][] = Object.entries(PLACES).map(([id, { name, kind = "saved" as const, people: living = [], room, saved_by, note = null, at: [longitude, latitude], radius_m }]) => ({
-  id: `place-${id}`, name, kind, people: living.map((k) => people[k]), room: room ? roomRef(rooms[room]) : null, unit: room ? null : UNIT, coordinate: { latitude, longitude }, radius_m, note,
+  id: `place-${id}`, name, kind, people: living.map((k) => people[k]), room: room ? roomRef(rooms[room]) : null, unit: room ? null : UNIT, unit_primary: true, coordinate: { latitude, longitude }, radius_m, note,
   saved_by: saved_by ? people[saved_by] : null, saved_at: saved_by ? ago(24 * 60) : null, revision: saved_by === "you" ? 1 : null,
 }));
 /** Every place, with what was added, renamed and removed while the page is open. */

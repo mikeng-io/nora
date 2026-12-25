@@ -23,11 +23,10 @@ export function useUnits(): { units: Unit[]; again: boolean; answered: boolean; 
   return { units, again: !read && units.length > 0, answered: !!read, complete: last.current.complete, error };
 }
 
-/** Whether Nora can be asked about something of a unit, or of a room of it: in the room of one person she reads what is of the primary unit alone. Nothing is said against it where
-    the rooms do not tell. */
-export function useAsks(): (of: { unit?: string | null; room?: { id: string } | null }) => boolean {
+/** Whether Nora can be asked about a thread or a row of a unit: in the room of one person she reads what is of the primary unit alone. Nothing is said against it where the rooms do not tell. */
+export function useAsks(): (of: { unit?: string | null }) => boolean {
   const rooms = useQuery(q.rooms).data?.payload?.items;
-  return useCallback(({ unit, room }) => rooms?.find((r) => (unit ? r.unit === unit : r.id === room?.id))?.unit_primary !== false, [rooms]);
+  return useCallback(({ unit }) => rooms?.find((r) => r.unit === unit)?.unit_primary !== false, [rooms]);
 }
 
 export const threadsQuery = (unit: string) =>

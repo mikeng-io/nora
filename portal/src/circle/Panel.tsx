@@ -25,7 +25,6 @@ import { Held, ReadNotice } from "../threads/ReadNotice";
 import { Statistics } from "../people/Statistics";
 import { known, knownTogether, metAt, useReach, useWeek, type Part, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
-import { useAsks } from "../threads/data";
 import { placesOf } from "../threads/event";
 import { instant, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
 import { legAt, type Leg, type Track } from "./movement";
@@ -300,7 +299,6 @@ function Rooms() {
 }
 
 function PersonDay({ week, track }: { week: Week; track: Track }) {
-  const asks = useAsks();
   const ms = useInstant();
   const { day, live } = view.use();
   signal.use();
@@ -336,7 +334,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
                   <div className="small soft">{detail}</div>
                   {guessesOf(l, until).map((guess) => <div key={guess} className="small soft">{guess}</div>)}
                 </button>
-                <button className="ib ask" onClick={() => askAbout(place && asks(place) ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
+                <button className="ib ask" onClick={() => askAbout(place?.unit_primary ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
                   <MessageCircle className="i" aria-hidden="true" />
                 </button>
               </div>
@@ -378,7 +376,7 @@ function HereLine({ week, place }: { week: Week; place: MapPlace }) {
 }
 
 function PlaceView({ place }: { place: MapPlace }) {
-  const roomName = useRoomName(), asks = useAsks();
+  const roomName = useRoomName();
   const { day: turned, hidden } = view.use();
   // The record of a day never names a place that somebody saved for their group, so that nobody came there cannot be said.
   const lately = place.unit ? NO_DAYS : LATELY;
@@ -433,7 +431,7 @@ function PlaceView({ place }: { place: MapPlace }) {
         </ul>
       </Block>}
       <p className="small soft" style={{ marginTop: 24 }}>{place.unit ? t("place.seenByGroup", { group: group(place.unit) }) : t("place.seenBy", { circle: place.room ? roomName(place.room) : t("room.unnamed") })}</p>
-      {asks(place) && <div className="acts">
+      {place.unit_primary && <div className="acts">
         <button className="b" onClick={() => askAbout({ kind: "place", id: place.id, label: place.name })}>
           <MessageCircle className="i" aria-hidden="true" />
           {t("circle.askThis")}

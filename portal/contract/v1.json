@@ -7222,6 +7222,11 @@
       ],
       "default": null,
       "title": "Unit"
+     },
+     "unit_primary": {
+      "description": "Whether the primary unit holds it, so that a message can be about it. The provider's may be held in several units.",
+      "title": "Unit Primary",
+      "type": "boolean"
      }
     },
     "required": [
@@ -7229,6 +7234,7 @@
      "name",
      "kind",
      "people",
+     "unit_primary",
      "coordinate"
     ],
     "title": "PlaceItem",
