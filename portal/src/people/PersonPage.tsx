@@ -9,7 +9,7 @@ import { known, useWeek, type Week } from "../circle/data";
 import { EventRow } from "../circle/Events";
 import { legAt, type Track } from "../circle/movement";
 import { PlaceRow, Unread } from "../circle/Panel";
-import { knownUntil, signal, whereNow } from "../circle/signal";
+import { knownUntil, signal, usePeople, whereNow } from "../circle/signal";
 import { WhereToCome } from "../circle/parts";
 import { legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
@@ -44,11 +44,13 @@ export function PersonPage({ id }: { id: string }) {
   const events = week.events.filter((c) => (c.event.by?.id === id || c.event.people.some((p) => p.person.id === id)) && (mine || !c.event.people.some((p) => p.person.id === id && p.answer === "no")));
   const places = week.read.places.filter((p) => [...p.people, p.saved_by].some((b) => b?.id === id));
   const shared = rooms.data?.payload?.items ?? [];
+  const placing = usePeople().isPending;
+  /** What is coming stands above the threads, so both come at once and neither moves the other. */
+  const waits = first(coming) || (!threads.all && !threads.error && theirs.length === 0);
   const about = (
     <section className="blk">
       <h2>{t("nav.threads")}</h2>
       <ReadNotice error={threads.error} what={t("read.threads")} />
-      {!threads.all && !threads.error && theirs.length === 0 && <Waiting what={t("read.threads")} many={2} />}
       {threads.all && !threads.partly && theirs.length === 0 && <p className="soft">{t(mine ? "person.noThreadsYou" : "person.noThreads")}</p>}
       <ThreadLinks threads={theirs} />
       {threads.partly && <p className="small soft">{t("read.partly")}</p>}
@@ -79,19 +81,19 @@ export function PersonPage({ id }: { id: string }) {
           <div className="cols of-person">
             <div>
               <Unread week={week} days={[0]} />
-              {events.length > 0 && (
+              {!waits && events.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.coming")}</h2>
                   <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} of={mine ? undefined : id} linked />)}</ul>
                 </section>
               )}
-              {/* What is coming stands above the threads, and there may be much of it. */}
-              {first(coming) ? <section className="blk" key="coming"><Waiting what={t("read.events")} many={3} /></section> : about}
+              {waits ? <section className="blk" key="coming"><Waiting what={t(first(coming) ? "read.events" : "read.threads")} many={3} /></section> : about}
               {galleryOpen && <Strip person={id} />}
             </div>
             <div className="side">
-              {track && <Today week={week} track={track} />}
-              {track && <Statistics person={id} />}
+              {/* On a phone the map stands above everything else, so its place is kept until it is known whether there is one. */}
+              {placing ? <div className="scene"><Waiting what={t("read.map")} like="map" /></div> : track && <Today week={week} track={track} />}
+              {(placing || track) && <Statistics person={id} />}
               {places.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.places")}</h2>
