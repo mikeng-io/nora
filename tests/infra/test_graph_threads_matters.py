@@ -132,6 +132,24 @@ async def test_a_quiet_matter_leaves_the_list_and_what_still_goes_on_under_it_do
     assert page is not None, "its address goes on to lead to it"
 
 
+async def test_what_goes_on_under_a_quiet_matter_is_told_to_a_pass_as_on_the_page(world):
+    now = datetime.now(UTC)
+    long_ago = {"asserted_at": now - timedelta(days=40)}
+    trip = await _note(world, "claim:trip", "The trip", "ongoing", **long_ago)
+    flight = await _note(world, "claim:flight", "The flight", "plan", valid_from=now,
+                         valid_to=DINNER, **long_ago)
+    await world.edge(flight, trip, "draws_on")
+
+    async def told() -> list[str | None]:
+        async with world.scenario.engine.connect() as conn:
+            return [one.title for one in await open_matters(conn, UNIT, now, 9)]
+
+    assert await told() == [t.title for t in await _listed(world)] == ["The flight"]
+    await _note(world, "claim:luggage", "The luggage", "question")
+    await world.edge("claim:luggage", trip, "draws_on")
+    assert await told() == [t.title for t in await _listed(world)] == ["The trip"]
+
+
 async def test_a_word_about_a_part_takes_up_a_matter_that_was_revised_since_it_was_hung(world):
     now = datetime.now(UTC)
     long_ago = {"asserted_at": now - timedelta(days=40)}
