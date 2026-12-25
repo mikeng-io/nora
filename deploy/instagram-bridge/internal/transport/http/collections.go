@@ -131,7 +131,7 @@ func (p *Part) query(w http.ResponseWriter, r *http.Request, caller Caller) {
 	}
 	thread, err := p.thread(r.Context(), room)
 	if err != nil {
-		slog.WarnContext(r.Context(), "chat not read", "collection", collection, "reason", failureOf(err))
+		slog.WarnContext(r.Context(), "chat not read", "reason", failureOf(err))
 		p.read(w, r, "platform", collection, outcomeUnavailable, nil)
 		return
 	}
