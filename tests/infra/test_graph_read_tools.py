@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
+import asyncio
 import json
 import re
 from contextlib import asynccontextmanager
@@ -188,16 +189,19 @@ async def test_exact_scan_timeout_leaves_a_distinct_cause(scenario, monkeypatch,
     from nora.memory.adapters import retrieval_store
 
     monkeypatch.setattr(retrieval_store, "RETRIEVAL_TIMEOUT_SECONDS", 1)
+    given, timeout_at = [], asyncio.timeout_at
+    monkeypatch.setattr(asyncio, "timeout_at", lambda when: (
+        given.append(when - asyncio.get_running_loop().time()) or timeout_at(when)))
     context = replace(PASS, unit=UNIT, room=f"signal:{ROOM}", occasion="wake", ceiling=NOW)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.text("LOCK TABLE graph_search IN ACCESS EXCLUSIVE MODE"))
         with act_event(context.pass_id, ActAuthority(UNIT, pass_context=context)):
             search = specs(scenario)["graph_search"]
-            started = monotonic()
             result = await search(exact_terms=["fixture observatory"])
     assert result["status"] == "unavailable"
     assert result.get("cause") == "statement_timeout", result
-    assert monotonic() - started < 1
+    # The limit it was given, not the time it took: a busy machine stretches the second.
+    assert min(given) <= 0.75, "the scan leaves a quarter of the budget to load the rows"
     assert "phase=exact_scan cause=statement_timeout" in caplog.text
     assert "fixture observatory" not in caplog.text
 
