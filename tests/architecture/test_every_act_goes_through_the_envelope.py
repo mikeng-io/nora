@@ -208,6 +208,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'urllib.error',
  'urllib.parse',
  'urllib.request',
+ 'urllib3',  # The errors that AWS's library lets through; nothing is sent with it.
  'uuid',
  'wave',  # The WAV container around Vertex TTS PCM; no I/O of its own.
  'weakref',

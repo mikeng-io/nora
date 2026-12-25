@@ -24,6 +24,7 @@ from uuid import uuid4
 
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
+from urllib3.exceptions import HTTPError
 
 from nora.domain.computer import BytesResult, ComputerCallObserver, SandboxStatus
 from nora.infra.aws import aws_session
@@ -111,8 +112,10 @@ class CodeInterpreterRuntime(ComputerClient):
                          observer=observer, effects=effects)
         self._interpreter, self._client, self._holds = interpreter, client, holds
         self._seconds, self._span = session_seconds, span
-        # AWS's library waits in the thread that calls it.
+        # AWS's library waits in the thread that calls it, also for a command that was given up. The
+        # end of a machine has threads of its own, because it is what stops such a command.
         self._threads = ThreadPoolExecutor(8, thread_name_prefix="code-interpreter")
+        self._ending = ThreadPoolExecutor(8, thread_name_prefix="code-interpreter-end")
         self._open: dict[str, asyncio.Task[_Machine]] = {}
         #: Scopes whose machine ended under the work that used it, which has to hear it once.
         self._ended: set[str] = set()
@@ -160,8 +163,8 @@ class CodeInterpreterRuntime(ComputerClient):
             told = json.loads(lines[-1]) if lines else None
         except ValueError:
             told = None
-        if not isinstance(told, dict):
-            raise UnavailableError("the computer gave no answer that can be read")
+        if not isinstance(told, dict):  # what was asked may have been done all the same
+            raise NoAnswerError("the computer gave no answer that can be read")
         return told
 
     async def _put_bytes(self, scope: str, path: str, data: bytes) -> dict[str, Any]:
@@ -215,18 +218,20 @@ class CodeInterpreterRuntime(ComputerClient):
                 raise NoAnswerError(f"AWS did not answer for the computer ({exc})") from None
             await self._end(scope, self._open.get(scope))
             raise UnavailableError(_ENDED) from None
-        if whole["failed"] is not False:  # an answer without one is none
-            raise UnavailableError(f"the computer could not do it ({tool})")
+        if whole["failed"] is not False:  # none came, or it broke off after it had begun
+            raise NoAnswerError(f"the computer did not say how it ended ({tool})")
         return whole
 
-    async def _aws(self, call: Callable[[], T], seconds: float) -> T:
+    async def _aws(
+        self, call: Callable[[], T], seconds: float, *, on: ThreadPoolExecutor | None = None,
+    ) -> T:
         # What AWS says about a failure may quote what was sent, so only its name is kept.
         try:
             return await asyncio.wait_for(
-                asyncio.get_running_loop().run_in_executor(self._threads, call), seconds)
+                asyncio.get_running_loop().run_in_executor(on or self._threads, call), seconds)
         except ClientError as exc:
             raise NoAnswerError(exc.response.get("Error", {}).get("Code", "unknown")) from None
-        except (BotoCoreError, TimeoutError) as exc:
+        except (BotoCoreError, HTTPError, OSError) as exc:  # the last two while an answer streams
             raise NoAnswerError(type(exc).__name__) from None
 
     # -- the machine of a scope --------------------------------------------
@@ -317,7 +322,8 @@ class CodeInterpreterRuntime(ComputerClient):
         with self._span("computer.end"):
             try:
                 await self._aws(lambda: self._client.stop_code_interpreter_session(
-                    codeInterpreterIdentifier=self._interpreter, sessionId=session), _CALL_SECONDS)
+                    codeInterpreterIdentifier=self._interpreter, sessionId=session),
+                    _CALL_SECONDS, on=self._ending)
             except NoAnswerError as exc:
                 if str(exc) == "ResourceNotFoundException":
                     return True  # it had ended already

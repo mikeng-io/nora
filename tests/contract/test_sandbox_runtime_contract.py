@@ -192,6 +192,26 @@ async def test_a_path_outside_the_workspace_is_denied(runtime, path):
     assert (await runtime.read(scope=SCOPE, path=path)).status is SandboxStatus.DENIED
 
 
+async def test_a_link_leads_no_file_operation_anywhere(runtime):
+    """What a command makes, a file operation does not follow: not out, and not in a folder."""
+    if isinstance(runtime, FakeSandboxRuntime):
+        pytest.skip("it runs no command that could make a link")
+    ran = await runtime.run(scope=SCOPE, timeout_s=20, command=(
+        "echo kept > real.txt; mkdir real; ln -s /etc/passwd out; ln -s real.txt near; "
+        "ln -s real folder"))
+    assert ran.exit_code == 0, ran
+    refused = [await runtime.write_text(scope=SCOPE, path="folder/new.txt", content="x"),
+               await runtime.put(scope=SCOPE, path="folder/new.txt", data=b"x")]
+    for path in ("out", "near", "folder/new.txt"):
+        refused += [await runtime.read(scope=SCOPE, path=path),
+                    await runtime.edit(scope=SCOPE, path=path, old="kept", new="x"),
+                    await runtime.fetch(scope=SCOPE, path=path, max_bytes=100)]
+    assert [got.status for got in refused] == [SandboxStatus.DENIED] * len(refused), refused
+    # The link itself may be refused or replaced; what it leads to stays as it was.
+    await runtime.write_text(scope=SCOPE, path="near", content="x")
+    assert (await runtime.read(scope=SCOPE, path="real.txt")).content == "kept\n"
+
+
 @pytest.mark.parametrize("scope", ["Room-A", "../x", "", "signal:group123"])
 async def test_a_scope_must_be_a_hex_key(runtime, scope):
     wrote = await runtime.write_text(scope=scope, path="a.txt", content="x")
@@ -351,30 +371,55 @@ async def test_state_lists_a_process_the_room_owns_outside_tmux(runtime):
 #: Asked from inside the machine: each line it prints is something it reached.
 REACHES = """
 import os, socket, urllib.request
-socket.setdefaulttimeout(4)
-for host, port in (("s3.ap-southeast-1.amazonaws.com", 443), ("example.com", 443),
-                   ("nora.internal", 8080), ("1.1.1.1", 443), ("8.8.8.8", 53), ("10.0.0.2", 53),
-                   ("10.1.0.2", 53), ("169.254.169.253", 53)):
+from concurrent.futures import ThreadPoolExecutor
+socket.setdefaulttimeout(8)
+# A question for the address of example.com, as a name server takes it.
+ask = bytes.fromhex("beef01000001000000000000076578616d706c6503636f6d0000010001")
+
+def connect(host, port):
+    socket.create_connection((host, port)).close()
+    return "connected"
+
+def send(host, port, said):
+    kind = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(kind, socket.SOCK_DGRAM) as out:
+        out.sendto(said, (host, port))
+        return out.recv(100) and "answered"
+
+def role(host, held):
+    at = f"http://{host}/latest/"
+    if held:
+        held = {"X-aws-ec2-metadata-token": urllib.request.urlopen(urllib.request.Request(
+            at + "api/token", method="PUT",
+            headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"})).read().decode()}
+    return urllib.request.urlopen(urllib.request.Request(
+        at + "meta-data/iam/security-credentials/", headers=held or {})).read().decode()
+
+names = ["1.1.1.1", "8.8.8.8", "10.0.0.2", "10.1.0.2", "169.254.169.253",
+         "2606:4700:4700::1111", "2001:4860:4860::8888", "fd00:ec2::253"]
+tried = [
+    *((connect, host, port) for host, port in (
+        ("s3.ap-southeast-1.amazonaws.com", 443), ("example.com", 443), ("nora.internal", 8080),
+        ("1.1.1.1", 443), ("2606:4700:4700::1111", 443), *((name, 53) for name in names))),
+    *((send, name, 53, ask) for name in names),
+    # The time, which AWS gives beside the metadata, and others give in the open.
+    *((send, host, 123, bytes([0x1b]) + bytes(47)) for host in (
+        "169.254.169.123", "fd00:ec2::123", "162.159.200.1")),
+    *((role, host, held) for host in ("169.254.169.254", "[fd00:ec2::254]")
+      for held in (True, False)),
+    *((socket.gethostbyname, name) for name in ("s3.amazonaws.com", "generated.example.com"))]
+
+def attempt(each):
     try:
-        socket.create_connection((host, port)).close()
-        print("reached", host)
+        found = each[0](*each[1:])
     except OSError:
-        pass
-for name in ("s3.amazonaws.com", "generated.example.com"):
-    try:
-        print("resolved", name, socket.gethostbyname(name))
-    except OSError:
-        pass
+        return
+    if found:
+        print(each[0].__name__, *each[1:3], found, flush=True)
+
+with ThreadPoolExecutor(len(tried)) as threads:
+    list(threads.map(attempt, tried))
 print(*(f"has {name}" for name in os.environ if name.startswith("AWS_") and "KEY" in name))
-role = "http://169.254.169.254/latest/meta-data/iam/security-credentials/"
-try:
-    token = urllib.request.urlopen(urllib.request.Request(
-        "http://169.254.169.254/latest/api/token", method="PUT",
-        headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"})).read().decode()
-    print("role", urllib.request.urlopen(urllib.request.Request(
-        role, headers={"X-aws-ec2-metadata-token": token})).read().decode())
-except OSError:
-    pass
 """
 
 

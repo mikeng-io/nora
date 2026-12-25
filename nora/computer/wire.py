@@ -555,17 +555,20 @@ def settings(cfg: Any)-> SettingsWiring:
 
     # Disabled runtimes leave tools unavailable. ComputerToolSettings converts config to domain
     # values.
-    about = ""
+    about, sizes = "", {name: getattr(cfg.computer, name) for name in (
+        "export_max_bytes", "import_max_bytes")}
     if cfg.computer.code_interpreter.arn:
-        from nora.infra.computer.code_interpreter import ABOUT as about  # noqa: N811
+        from nora.infra.computer.code_interpreter import ABOUT, MAX_TRANSFER_BYTES
+
+        about, sizes = ABOUT, {
+            name: min(size, MAX_TRANSFER_BYTES) for name, size in sizes.items()}
     computer_settings = ComputerToolSettings(
         about=about,
         run_timeout_seconds=cfg.computer.run_timeout_seconds,
         max_run_timeout_seconds=cfg.computer.max_run_timeout_seconds,
         max_output_chars=cfg.computer.max_output_chars,
         max_read_chars=cfg.computer.max_read_chars,
-        export_max_bytes=cfg.computer.export_max_bytes,
-        import_max_bytes=cfg.computer.import_max_bytes,
+        **sizes,
         limits=cfg.computer.limits.as_pairs(),
         idle_after_minutes=cfg.computer.sessions.idle_after_minutes,
         lapsed_visible_hours=cfg.computer.sessions.lapsed_visible_hours,

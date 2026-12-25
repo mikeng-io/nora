@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -140,6 +142,76 @@ async def test_a_failure_of_aws_is_unavailable_in_words_that_quote_nothing(aws, 
         assert aws.operations().count(operation) == 1  # a second try would run a command twice
         assert (await _run(runtime)).status is SandboxStatus.OK
     assert aws.live == {}
+
+
+@contextmanager
+def _listener(*, stays: bool):
+    """A real server that begins the answer to a command, and then goes or says no more."""
+    done = threading.Event()
+
+    class Begins(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["content-length"]))
+            self.send_response(200)
+            self.send_header("content-type", "application/vnd.amazon.eventstream")
+            self.send_header("transfer-encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"40\r\nhalf")
+            self.wfile.flush()
+            if stays:
+                done.wait(10)
+            self.close_connection = True
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Begins) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/"
+        finally:
+            done.set()
+            server.shutdown()
+
+
+@pytest.mark.parametrize("stays", [False, True])
+async def test_a_command_whose_answer_breaks_off_may_have_run(aws, stays):
+    runtime = aws.runtime(client=aws.client(seconds=0.5))
+    async with runtime.one_piece_of_work():
+        await _run(runtime)
+        with _listener(stays=stays) as aws.elsewhere:
+            got = await _run(runtime)
+    assert (got.status, got.answered) == (SandboxStatus.UNAVAILABLE, False), got
+    assert ("ReadTimeoutError" if stays else "ProtocolError") in got.reason
+
+
+@pytest.mark.parametrize("instead", [
+    [], [{"content": [], "isError": True}],
+    [{"content": [], "structuredContent": {"stdout": "no answer of hers"}, "isError": False}]])
+async def test_a_command_without_a_whole_answer_may_have_run(aws, instead):
+    aws.instead = instead
+    runtime = aws.runtime()
+    async with runtime.one_piece_of_work():
+        got = await _run(runtime)
+    assert (got.status, got.answered) == (SandboxStatus.UNAVAILABLE, False), got
+
+
+async def test_commands_that_were_given_up_do_not_hold_up_the_end(aws):
+    runtime = aws.runtime()
+    async with asyncio.timeout(10):
+        async with runtime.one_piece_of_work():
+            await _run(runtime)
+            aws.may_end.clear()
+            held = [asyncio.create_task(_run(runtime)) for _ in range(8)]
+            while aws.operations().count("executeCode") < 9:  # noqa: ASYNC110 — threads count them
+                await asyncio.sleep(0.01)
+            for each in held:
+                each.cancel()
+            await asyncio.gather(*held, return_exceptions=True)
+        assert aws.live == {}
+    aws.may_end.set()
 
 
 async def test_a_machine_that_could_not_be_ended_stays_named_for_the_next(aws):

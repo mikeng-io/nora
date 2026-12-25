@@ -61,13 +61,19 @@ class CodeInterpreterWire:
         #: The next answers to an operation, in place of the right one: `(status, code)`.
         self.refuse: dict[str, list[tuple[int, str]]] = {}
         self.garble = False
+        #: `executeCode` is answered with this one result, or with none, or by who listens there.
+        self.instead: list[dict[str, Any]] | None = None
+        self.elsewhere = ""
+        #: A command may end; until then it holds the thread that waits for it.
+        self.may_end = threading.Event()
+        self.may_end.set()
         #: A session is asked for, may be given, and has ended.
         self.asked_for, self.may_begin, self.has_ended = (threading.Event() for _ in range(3))
         self.may_begin.set()
 
-    def client(self) -> Any:
+    def client(self, seconds: float = 30) -> Any:
         """A client that speaks to this. Its caller has a made-up sign-in."""
-        client = interpreter_client(REGION, seconds=30)
+        client = interpreter_client(REGION, seconds=seconds)
         client.meta.events.register("before-send.bedrock-agentcore", self._answer)
         return client
 
@@ -79,7 +85,7 @@ class CodeInterpreterWire:
     def operations(self) -> list[str]:
         return [operation for operation, *_ in self.asked]
 
-    def _answer(self, request: Any, **_: Any) -> AWSResponse:
+    def _answer(self, request: Any, **_: Any) -> AWSResponse | None:
         url = urlsplit(request.url)
         assert url.hostname == f"bedrock-agentcore.{REGION}.amazonaws.com"
         assert url.path.startswith(f"/code-interpreters/{IDENTIFIER}/")
@@ -110,10 +116,15 @@ class CodeInterpreterWire:
         folder = self.live.get(session.decode() if isinstance(session, bytes) else session)
         if folder is None:
             return self._refused(request, 404, "ResourceNotFoundException")
-        result = getattr(self, f"_{operation}")(folder, body["arguments"])
+        if operation == "executeCode" and self.elsewhere:
+            request.url = self.elsewhere  # the library sends it itself, and reads what comes
+            return None
+        results = [getattr(self, f"_{operation}")(folder, body["arguments"])]
+        if operation == "executeCode" and self.instead is not None:
+            results = self.instead
         return AWSResponse(
             request.url, 200, {"content-type": "application/vnd.amazon.eventstream"},
-            _Raw([frame(("result", result))]))
+            _Raw([frame(("result", result)) for result in results]))
 
     def _json(self, request: Any, body: dict[str, Any], status: int = 200,
               **headers: str) -> AWSResponse:
@@ -126,6 +137,7 @@ class CodeInterpreterWire:
 
     def _executeCode(self, folder: Path, asked: dict[str, Any]) -> dict[str, Any]:
         assert asked["language"] == "python"
+        assert self.may_end.wait(20)
         ran = subprocess.run([sys.executable, "-"], input=asked["code"], cwd=folder,
                              capture_output=True, text=True)
         return {
