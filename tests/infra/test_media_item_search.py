@@ -247,24 +247,23 @@ class _Failing(_Blobs):
     """A store that raises `error` until it is None."""
 
     error: Exception | None = None
-    asked = 0
+    #: The one key it fails for, or every key.
+    only: str | None = None
 
     async def get(self, *, key: str) -> bytes | None:
-        self.asked += 1
-        if self.error is not None:
+        if self.error is not None and self.only in (None, key):
             raise self.error
         return await super().get(key=key)
 
 
 async def _tried_too_often(engine, url, blobs):
-    """The media row after more tries than a picture has, and a worker for the next one."""
+    """A media row after more tries than a picture has, and a worker for the next one."""
     clock = Clock()
     worker = _worker(engine, url, blobs, clock)
     for _ in range(EMBED_MAX_ATTEMPTS + 2):
         await worker.run_once()
         clock.now += 7 * 3600
-    [row] = await _media_index_rows(engine)
-    return row, worker
+    return (await _media_index_rows(engine))[0], worker
 
 
 async def test_a_picture_outlasts_a_store_that_is_away_for_longer_than_its_tries(engine, llama):
@@ -289,17 +288,21 @@ async def test_a_picture_outlasts_a_store_that_is_away_for_longer_than_its_tries
     assert row["embedding"] is not None and row["embed_error"] is None
 
 
-async def test_a_store_that_is_away_is_asked_for_one_picture_a_round(engine, llama):
+@pytest.mark.parametrize("newest", [True, False])
+async def test_a_picture_that_can_never_be_read_keeps_no_other_out(engine, llama, newest):
     _fake, url = llama
     registration = _registration(multiple=True)
-    await _append_visual(engine, registration, sha256="ab" * 32)
-    await _append_visual(engine, registration, sha256="cd" * 32, room="test-room-2")
-    blobs = _Failing({})
-    blobs.error = ConnectionError()
-    await _worker(engine, url, blobs).run_once()
-    assert blobs.asked == 1
-    assert [row["embed_attempts"] for row in await _media_index_rows(engine)] == [1, 1], (
-        "the one not asked for waits its turn too, behind the text")
+    data = png_bytes()
+    healthy, broken = hashlib.sha256(data).hexdigest(), "ab" * 32
+    for sha256, room in zip((healthy, broken) if newest else (broken, healthy),
+                            (_ROOM, "test-room-2"), strict=True):
+        await _append_visual(engine, registration, sha256=sha256, room=room)
+    blobs = _Failing({healthy: data})
+    blobs.error, blobs.only = OSError("unreadable"), broken
+
+    await _tried_too_often(engine, url, blobs)
+    assert sorted(row["embedding"] is not None for row in await _media_index_rows(engine)) == [
+        False, True]
 
 
 async def test_a_picture_whose_stored_bytes_are_damaged_is_given_up(engine, llama):

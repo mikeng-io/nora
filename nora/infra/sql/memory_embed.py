@@ -58,7 +58,6 @@ class MemoryEmbedWorker:
         self._clock = clock
         self._units = units
         self._ready = False
-        self._store_away = False
         self._blobs = blobs
         # The query engine's read of a live, visible media item's bytes key and type.
         self._media_inputs = media_inputs
@@ -94,7 +93,6 @@ class MemoryEmbedWorker:
                 conn, limit=self._batch, now_ms=int(now * 1000), units=units,
             )
         tried = 0
-        self._store_away = False
         for item in picked:
             outcome = await self._one(item)
             if outcome is None:
@@ -148,9 +146,7 @@ class MemoryEmbedWorker:
             return "rejected"
         except _StoreAwayError as exc:
             # It says nothing of this picture, so it never counts.
-            if not self._store_away:
-                log.warning("memory embed: the media store is away (%s)", exc)
-            self._store_away = True
+            log.warning("memory embed: the media store is away (%s)", exc)
             await self._failed(item, f"unavailable:media store ({exc})", counts=False)
             return "error"
         except Exception as exc:  # noqa: BLE001 — recorded on that row, never re-raised
@@ -167,8 +163,6 @@ class MemoryEmbedWorker:
         if found is None:
             raise EmbedderUnavailableError("media item unavailable")
         sha256, media_type = found
-        if self._store_away:  # Each would wait for it in turn, and the text behind them all.
-            raise _StoreAwayError("not asked again")
         try:
             data = await self._blobs.get(key=sha256)
         except (InvalidTag, ValueError, EmbedderUnavailableError):
