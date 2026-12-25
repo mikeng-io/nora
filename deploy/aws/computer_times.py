@@ -19,10 +19,12 @@ MOST_VCPU, MOST_GB = 2, 8
 
 
 def by_trace(spans: Iterable[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """Each trace in which a computer was opened, its spans in order."""
+    """Each trace in which a computer was opened, its spans in order. AWS writes its own sums of
+    them into the same log group, and those belong to no trace."""
     traces: dict[str, list[dict[str, Any]]] = {}
     for span in spans:
-        traces.setdefault(span["traceId"], []).append(span)
+        if "traceId" in span:
+            traces.setdefault(span["traceId"], []).append(span)
     return {trace: sorted(held, key=lambda span: int(span["startTimeUnixNano"]))
             for trace, held in traces.items()
             if any(span["name"] == "computer.open" for span in held)}

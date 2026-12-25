@@ -72,7 +72,8 @@ def test_a_trace_tells_the_times_and_the_cents_of_machine_and_model_apart():
     spans = [
         _span("computer.call", 6, 2, **{"computer.op": "run"}), _span("work", 0, 45),
         _span("chat", 1, 2, **usage), _span("computer.open", 5, 0.8), _span("chat", 9, 3, **usage),
-        _span("computer.end", 40, 1), _span("work", 0, 9, trace="without")]
+        _span("computer.end", 40, 1), _span("work", 0, 9, trace="without"),
+        {"_aws": {}, "Service": "nora", "Operation": "a sum that AWS adds itself"}]
     [(trace, held)] = by_trace(spans).items()
     told = summary(held, (0.3, 0.1, 2.5))
     assert (trace, told["whole_seconds"], told["open_seconds"], told["calls"]) == (

@@ -386,7 +386,13 @@ the machine took to open, how long each command took, and the cents of machine a
 cd deploy/aws && uv run python computer_times.py --region ap-southeast-1 --stack Nora --hours 1
 ```
 
-AWS's own meter, which it prints last, can be an hour late. This runs on yours the tests that every computer of
+AWS's own meter, which it prints last, can be an hour late. On 2026-12-26 in Singapore, seven pieces of work
+with Nova 2 Lite took 9 to 16 seconds each. A machine opened in 0.7 to 1.4 of them and cost less than 0.05 cents;
+the model cost 4 to 7 cents at most. Of the ten sums Nova had 3 right with her computer and none without it. The
+wrong ones were not the machine's: she often did not get to it, although she was asked to use it, and Nova is
+the only model on Bedrock that can hold her conversations. So try yours on the ten sums before you show it.
+
+This runs on yours the tests that every computer of
 hers has to pass, for a few cents, and one that tries to reach something from it:
 
 ```bash
