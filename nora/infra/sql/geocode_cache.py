@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Sequence
 from typing import Any
 
 import sqlalchemy as sa
@@ -29,6 +30,16 @@ class SqlGeocodeCacheStore:
     def __init__(self, engine: AsyncEngine, *, connection: AsyncConnection | None = None) -> None:
         self._engine = engine
         self._connection = connection
+        self._held: Sequence[Any] | None = None
+
+    async def held(self) -> SqlGeocodeCacheStore:
+        """This cache as it is now, read once, for a round that asks about hundreds of places.
+        Its radius reads answer from memory. A failed read raises: an empty cache would store
+        every one of those places without its name."""
+        held = SqlGeocodeCacheStore(self._engine, connection=self._connection)
+        async with self._engine.connect() as conn:
+            held._held = (await conn.execute(sa.select(GEOCODE_CACHE))).all()
+        return held
 
     async def get(self, *, lat_rounded: float, lng_rounded: float) -> str | None:
         stmt = sa.select(GEOCODE_CACHE.c.address).where(
@@ -118,6 +129,8 @@ class SqlGeocodeCacheStore:
 
     async def _near(self, *, lat: float, lng: float, radius_m: float) -> list[Any]:
         """Rows within `radius_m`, nearest first; empty on a read failure."""
+        if self._held is not None:
+            return _nearest(self._held, lat=lat, lng=lng, radius_m=radius_m)
         dlat = radius_m / _M_PER_DEG_LAT
         cos_lat = math.cos(math.radians(lat)) or 1e-9
         dlng = radius_m / (_M_PER_DEG_LAT * cos_lat)
@@ -140,8 +153,12 @@ class SqlGeocodeCacheStore:
             else:
                 log.warning("held geocode_cache radius read failed (%s)", type(exc).__name__)
             return []
-        near = [
-            (haversine_distance_m(lat, lng, r.lat_rounded, r.lng_rounded), i, r)
-            for i, r in enumerate(rows)
-        ]
-        return [r for d, _, r in sorted(near, key=lambda t: (t[0], t[1])) if d <= radius_m]
+        return _nearest(rows, lat=lat, lng=lng, radius_m=radius_m)
+
+
+def _nearest(rows: Sequence[Any], *, lat: float, lng: float, radius_m: float) -> list[Any]:
+    near = [
+        (haversine_distance_m(lat, lng, r.lat_rounded, r.lng_rounded), i, r)
+        for i, r in enumerate(rows)
+    ]
+    return [r for d, _, r in sorted(near, key=lambda t: (t[0], t[1])) if d <= radius_m]

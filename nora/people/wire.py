@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
     from nora.config_identity import ManagedOryConfig
+    from nora.domain.authentication import App
     from nora.domain.changes import ChangeAudience
     from nora.domain.managed import ObservationFreshness
     from nora.domain.managed_ports import (
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     )
     from nora.domain.management import Scope
     from nora.infra.ory import HydraClient, KratosClient, OrySession
+    from nora.people.app.app_sign_in import AppSignIn
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.link_notices import LinkNoticeDelivery, LinkNotices
     from nora.people.app.managed import ManagedServices
@@ -191,6 +193,25 @@ def sign_in_routes(
 
     return (sessions_route(bindings=bindings, sessions=sessions, issuer=issuer),
             client_sign_ins_route(bindings=bindings, sessions=sessions, issuer=issuer))
+
+
+def app_sign_in(
+    services: ManagedServices, issuer: Issuer, *, apps: Sequence[App], issuer_url: str,
+    portal_origin: str,
+) -> AppSignIn:
+    """Signing in to an app that Discord shows, through the issuer's own public address: the door
+    reaches it as the app's server does."""
+    from nora.infra.ory import hydra_walk
+    from nora.people.adapters.discord_note import read_discord_note
+    from nora.people.app.app_sign_in import AppSignIn
+    from nora.people.app.authentication import AccountSessions
+
+    return AppSignIn(
+        apps=apps, read_note=read_discord_note, issuer=issuer, bindings=services.bindings,
+        accounts=AccountSessions(services.bindings, services.registry),
+        open_walk=functools.partial(
+            hydra_walk, issuer_url=issuer_url, portal_origin=portal_origin),
+        in_a_unit=services.access.in_a_unit)
 
 
 def managed_services(

@@ -44,6 +44,9 @@ _LIFETIME_GRACE = timedelta(minutes=1)
 # The only scope an approval grants: it lets the command line renew its own token.
 GRANTED_SCOPES = frozenset({"offline_access"})
 
+#: The detail of a refusal because what the issuer holds is neither an app's entry nor approvable.
+NOT_THE_ENTRY = "client-not-the-entry"
+
 #: Whether a person is a member of any unit now; raises when that cannot be told.
 InAUnit = Callable[[str], Awaitable[bool]]
 
@@ -195,7 +198,7 @@ async def describe_consent(
         return HandOff(*await issuer.accept_app(
             challenge=challenge, name=person.display_name.strip()))
     if not approvable(found.asked):
-        return HandOff(denied("refused"))
+        return HandOff(denied(NOT_THE_ENTRY))
     return found
 
 

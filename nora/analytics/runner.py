@@ -93,9 +93,10 @@ class RollupRunner:
     async def run(
         self, *, build_id: int, through_ms: int, raise_stimuli: bool = True,
     ) -> RunReport:
+        cache = self._geocode_cache
         rollup = MobilityRollup(
             store=self._mobility.scoped(build_id, raise_stimuli=raise_stimuli), config=self._cfg,
-            metrics=self._metrics, geocode_cache=self._geocode_cache,
+            metrics=self._metrics, geocode_cache=await cache.held() if cache is not None else None,
         )
         folds: dict[str, FoldRun] = {}
         failed: list[str] = []

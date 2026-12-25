@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
@@ -48,7 +49,7 @@ from nora.infra.ory import HydraClient, KratosClient, KratosPublicClient
 from nora.infra.ory.hydra import APPROVAL_MARK
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import KratosSessionAuthority
+from nora.people import KratosSessionAuthority, wire
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.people.app.managed import ManagedServices
 from nora.people.app.managed_authority import AuthorityService
@@ -201,6 +202,9 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                 authority=AuthorityService(
                     bindings, FakeStatementRecord(), FakeGrantStore(), topology))
 
+            issuer_url = (told or {}).get("URLS_SELF_ISSUER", hydra.public_url)
+            people: Any = SimpleNamespace(bindings=bindings, registry=registry, access=access)
+
             def door(fresh_seconds: float) -> Any:
                 return build_public_door(
                     routes=public_routes(bindings=bindings, sessions=sessions, issuer=issuer),
@@ -210,8 +214,9 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                     portal_origin=portal, issuer=issuer, apps=apps,
                     in_a_unit=access.in_a_unit,
-                    issuer_url=(told or {}).get("URLS_SELF_ISSUER", hydra.public_url),
-                    resource_url=server,
+                    issuer_url=issuer_url, resource_url=server,
+                    app_sign_in=wire.app_sign_in(people, issuer, apps=apps, issuer_url=issuer_url,
+                                                 portal_origin=portal),
                     fresh_proof_seconds=fresh_seconds, statements=FakeStatementRecord())
 
             runners = [await serve(door(300), port, host="127.0.0.1"),

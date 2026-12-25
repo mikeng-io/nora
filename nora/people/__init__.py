@@ -1,5 +1,6 @@
 from nora.people import wire as wire
 from nora.people.adapters.admitted_senders import ManagedSenders as ManagedSenders
+from nora.people.adapters.app_sign_in_api import app_sign_in_steps as app_sign_in_steps
 from nora.people.adapters.client_sign_ins_api import ClientSignInItem as ClientSignInItem
 from nora.people.adapters.issuer_api import (
     register_issuer_hand_offs as register_issuer_hand_offs,
@@ -61,6 +62,7 @@ from nora.people.adapters.sign_in_api import (
     unavailable_sign_in_steps as unavailable_sign_in_steps,
 )
 from nora.people.adapters.statement_reads import SqlStatementReads as SqlStatementReads
+from nora.people.app.app_sign_in import AppSignIn as AppSignIn
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (
     PersonAuthenticationError as PersonAuthenticationError,
@@ -138,6 +140,7 @@ from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
 from nora.people.wire import DoorPeople as DoorPeople
+from nora.people.wire import app_sign_in as app_sign_in
 from nora.people.wire import link_notices as link_notices
 from nora.people.wire import manage_people_routes as manage_people_routes
 from nora.people.wire import managed_services as managed_services
