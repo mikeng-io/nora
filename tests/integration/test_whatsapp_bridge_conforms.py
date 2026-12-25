@@ -35,6 +35,8 @@ TARGET = ConversationTarget("whatsapp", ROOM, "group")
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.skipif(bool(os.environ.get("CI")) and not os.environ.get("NORA_TEST_WHATSAPP"),
+                       reason="the `whatsapp-bridge` job runs it, where its packages are"),
     pytest.mark.skipif(
         shutil.which("node") is None or not (BRIDGE / "node_modules").is_dir(),
         reason="needs node and `npm ci --prefix deploy/whatsapp-bridge`"),

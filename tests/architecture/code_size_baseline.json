@@ -564,7 +564,7 @@
  },
  "tests/contract/test_stimulus_store_contract.py": {
   "comment_blocks": 2,
-  "file_lines": 854
+  "file_lines": 851
  },
  "tests/contract/test_voice_presence_contract.py": {
   "internal_docstrings": 1

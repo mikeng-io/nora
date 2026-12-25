@@ -14,6 +14,8 @@ LISTED = (
     # Has a job of its own, or a server that only its measurement starts.
     "requires the explicit released Ory Docker acceptance lane",
     "requires AGE 1.8.0/PG18 container",
+    "the `go` job runs it",
+    "the `whatsapp-bridge` job runs it",
     # Compares the host's own file, which is never in the repository.
     "no config.toml in this checkout",
     # One contract, two stores: the property belongs to the other one.

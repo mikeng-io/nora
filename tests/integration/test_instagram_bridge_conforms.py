@@ -33,9 +33,9 @@ from tests.web.api_conformance import File, Narrow, Sample, Server, examine, sai
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(shutil.which("go") is None, reason="needs Go, to build the bridge"),
     pytest.mark.skipif(bool(os.environ.get("CI")) and not os.environ.get("NORA_TEST_GO"),
                        reason="the `go` job runs it, where Go's build is kept"),
+    pytest.mark.skipif(shutil.which("go") is None, reason="needs Go, to build the bridge"),
 ]
 
 STREAM = "nq:in:instagram:acct-1"

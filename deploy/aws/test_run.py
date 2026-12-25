@@ -768,8 +768,7 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
     assert json.loads(events.told("queue")) == []
     assert calls("/telegram", **secret) == 200, events.log()
     # All that it asked of AWS and the sign-in service since its start, which its role allows.
-    asked = docker("logs", f"{events.name}-gateway")[before:]
-    assert "/keto-read/" in asked
+    assert "/keto-read/" in (asked := docker("logs", f"{events.name}-gateway")[before:])
     assert not [call for call in re.findall(r'"([A-Z]+ /\S*) HTTP', asked) if not re.match(
         r"(GET|POST) /keto-read/|POST /$|"
         r"POST /bot|POST /v1/traces", call)], asked

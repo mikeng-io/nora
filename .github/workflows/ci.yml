@@ -234,7 +234,9 @@ jobs:
       - uses: ./.github/actions/setup-ci-images
       - uses: ./.github/actions/setup-python-env
       - name: The API suite against the running bridge
-        run: uv run pytest -q tests/integration/test_whatsapp_bridge_conforms.py
+        env:
+          NORA_TEST_WHATSAPP: '1'
+        run: uv run python -m scripts.pytest_gate --listed-skips tests/integration/test_whatsapp_bridge_conforms.py
 
   portal-browser:
     needs: classify
@@ -310,7 +312,7 @@ jobs:
         if: matrix.module == 'deploy/instagram-bridge'
         env:
           NORA_TEST_GO: '1'
-        run: uv run python -m scripts.pytest_gate tests/integration/test_instagram_bridge_conforms.py
+        run: uv run python -m scripts.pytest_gate --listed-skips tests/integration/test_instagram_bridge_conforms.py
 
   aws:
     needs: classify
