@@ -97,17 +97,13 @@ def tested_before(repo: Path, before: str) -> str:
     return before
 
 
-def passed_ci(repo: Path, sha: str) -> bool:
-    """Whether master's own CI run, which runs every job, passed on this commit.
-
-    A release changes only the version of such a commit, so its pull request runs no job again.
-    """
+def holds(verdict: Callable[[], int]) -> bool:
+    """Whether a release verdict says yes. Without an answer it does not."""
     try:
-        run = _reports(repo).base_push_runs(sha)[ci_ledger.CI_WORKFLOW]
-    except Exception as error:  # noqa: BLE001 - a run that cannot tell runs every job
-        print(f"master's CI run unavailable: {type(error).__name__}")
+        return verdict() == 0
+    except Exception as error:  # noqa: BLE001 - what cannot be told is not passed
+        print(f"release verdict unavailable: {type(error).__name__}")
         return False
-    return run.get("status") == "completed" and run.get("conclusion") == "success"
 
 
 def carried_by_a_newer_push(repo: Path, source: str, complete: dict) -> bool:

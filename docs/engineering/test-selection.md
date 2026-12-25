@@ -34,8 +34,8 @@ published a record, tests at those levels without a record, and the plumbing
 guards. It fails if no qualifying record exists or it collects fewer than 90%
 of the recorded fast IDs that still exist; IDs a deletion is proven to remove
 leave the denominator. A release PR changes only the version, so when
-master's own CI run passed on its base it runs the text checks alone; otherwise it uses the
-automatic baseline. It never waits for a full run. Automatic success does not attest to complete acceptance.
+CI and Complete passed on the code under it, by the rule that starts a release, it runs the text
+checks alone; otherwise it uses the automatic baseline. It never waits for a full run. Automatic success does not attest to complete acceptance.
 
 The automatic baseline targets three minutes with a five-minute upper bound
 ([ADR 0038](../adr/0038-bound-automatic-validation-and-run-full-tests-on-demand.md)).

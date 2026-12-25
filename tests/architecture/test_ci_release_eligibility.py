@@ -73,31 +73,29 @@ def test_a_real_release_diff_is_eligible(tmp_path, monkeypatch):
     assert ci_plan.release_eligible(tmp_path, event)
 
 
-def _run(sha, conclusion="success", status="completed"):
-    return {"id": 1, "head_sha": sha, "status": status, "conclusion": conclusion}
+def _unavailable(repo, sha):
+    raise RuntimeError("no answer from GitHub")
 
 
-@pytest.mark.parametrize(("edits", "master", "short"), [
-    ({}, _run("base"), True),
-    ({}, _run("base", "failure"), False),
-    ({}, _run("base", None, "in_progress"), False),
-    ({}, None, False),
-    ({"nora/feature.py": "VALUE = 1\n"}, _run("base"), False),
-], ids=["passed", "failed", "still running", "no run known", "more than a version"])
+@pytest.mark.parametrize(("edits", "verdict", "short"), [
+    ({}, lambda repo, sha: 0, True),
+    ({}, lambda repo, sha: 1, False),
+    ({}, lambda repo, sha: ci_plan.ci_turn.LATER, False),
+    ({}, _unavailable, False),
+    ({"nora/feature.py": "VALUE = 1\n"}, lambda repo, sha: 0, False),
+], ids=["passed", "failed", "not over", "no answer", "more than a version"])
 def test_a_release_repeats_no_job_that_passed_on_the_same_code(
-    tmp_path, monkeypatch, edits, master, short,
+    tmp_path, monkeypatch, edits, verdict, short,
 ):
     repo = tmp_path / "repo"
     event = _release_repo(repo, {**_RELEASE_BUMP, **edits})
-    base = event["pull_request"]["base"]["sha"]
     asked = []
 
-    class Reports:
-        def base_push_runs(self, sha):
-            asked.append(sha)
-            return {} if master is None else {ci_plan.ci_ledger.CI_WORKFLOW: master}
+    def release_verdict(repo, sha):
+        asked.append(sha)
+        return verdict(repo, sha)
 
-    monkeypatch.setattr(ci_plan.ci_turn, "_reports", lambda repo: Reports())
+    monkeypatch.setattr(ci_plan, "_release_verdict", release_verdict)
     (tmp_path / "event.json").write_text(json.dumps(event))
     for name, value in {
         "GITHUB_REPOSITORY": "mikeng-io/nora", "GITHUB_EVENT_NAME": "pull_request",
@@ -112,7 +110,7 @@ def test_a_release_repeats_no_job_that_passed_on_the_same_code(
     planned = {job for job, runs in json.loads(values["plan"]).items() if runs}
     assert values["text_only"] == str(short).lower()
     assert (planned == {"contracts"}) is short
-    assert asked == ([] if edits else [base])
+    assert asked == ([] if edits else [event["pull_request"]["base"]["sha"]])
 
 
 @pytest.mark.parametrize("extra", [
