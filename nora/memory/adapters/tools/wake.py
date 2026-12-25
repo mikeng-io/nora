@@ -339,19 +339,19 @@ class WakeToolSurface:
             a maintain needs a drop_when of form deadline.
             Condition, awaiting a person's answer (achieve, with a deadline):
             {form: identity_event, value: {identity_id, platform, room}}. Their
-            answer is the closing_evidence.
+            answer is closing_evidence.
             To speak at a moment, use delivery choose_moment, rooms containing one
             shown room ID (a condition's room is that room), and a trigger.
             Time trigger: {kind: time, at, zone}. For recurrence, give every,
-            optional interval, and inclusive until or count. Speech trigger:
-            {kind: condition, form: identity_event, value: {identity_id, platform,
-            room, text}}, text being their exact message.
+            optional interval, day of the month (31: its last), inclusive until or
+            count. Speech trigger: {kind: condition, form: identity_event, value: {identity_id,
+            platform, room, text}}, text their exact message.
             A reminder or recurring achieve is done when sent: act_event {own_delivery: true}.
             For when_it_comes_up, omit trigger and rooms. To look again yourself,
             set review_time.
             Use about to link an inferred subject, or a sibling entity by its ref.
-            Cite evidence when you move a trigger or deadline. Close and drop name the base.
-            Put message items in citations. Use rests_on only for shown claims or aggregates
+            Cite evidence to move a trigger or deadline. Close and drop name the base.
+            Put messages in citations. Use rests_on only for shown claims or aggregates
             and serves only for parent intentions.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
