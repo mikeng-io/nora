@@ -21,7 +21,8 @@ workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required
 A pull request of text alone, Markdown that neither Nora nor a service reads, runs no
 code tests: `contracts` runs only the text checks (`TEXT_CHECKS` in
 `scripts/affected_tests.py`), and Affected runs a test only when the record shows it
-opened a changed page.
+opened a changed page or listed the folder of a new one. A test newer than the record
+goes by what it names.
 
 The fast backend baseline runs unit and domain tests recorded under 0.1
 seconds of total JUnit time, setup included, on the newest qualifying master Complete run that

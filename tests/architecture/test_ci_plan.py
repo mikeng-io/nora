@@ -575,6 +575,14 @@ def test_affected_plan_runs_every_file_in_twelve_shards_for_all(tmp_path):
     assert len(plan["shards"]) == 12 and _planned(plan) == SUITE
 
 
+def _record_pages(monkeypatch, opened: dict[str, set[str]], current=frozenset(SUITE)) -> None:
+    state = SimpleNamespace(
+        open_readers=opened, current=set(current), tree_checks=set(),
+        readers=lambda paths, entries: set().union(*(opened.get(path, set()) for path in paths)),
+    )
+    monkeypatch.setattr(affected_tests, "_fixture_state", lambda repo: state)
+
+
 @pytest.mark.parametrize(("edits", "expected"), [
     ({"docs/notes.md": "# Notes\n"}, []),
     ({"docs/page.md": "# Page\n"}, SUITE[:1]),
@@ -583,11 +591,26 @@ def test_affected_plan_runs_every_file_in_twelve_shards_for_all(tmp_path):
 def test_a_text_only_diff_plans_only_the_tests_that_open_its_pages(
     tmp_path, monkeypatch, edits, expected,
 ):
-    readers = {"docs/page.md": {SUITE[0], affected_tests.TEXT_CHECKS[0]}}
-    monkeypatch.setattr(affected_tests, "_fixture_state",
-                        lambda repo: SimpleNamespace(open_readers=readers))
+    _record_pages(monkeypatch, {"docs/page.md": {SUITE[0], affected_tests.TEXT_CHECKS[0]}})
     plan, _ = _affected_plan(tmp_path, SUITE, edits=edits)
     assert _planned(plan) == expected and plan["cause"] is None
+
+
+def test_a_text_only_diff_plans_what_the_selector_finds_newer_than_the_record(
+    tmp_path, monkeypatch,
+):
+    _record_pages(monkeypatch, {}, current=SUITE[1:])
+    plan, _ = _affected_plan(tmp_path, SUITE[:2], edits={"docs/notes.md": "# Notes\n"})
+    assert _planned(plan) == SUITE[:1]
+
+
+def test_the_escape_report_counts_the_text_checks_as_run_for_text_alone(tmp_path, monkeypatch):
+    from scripts import ci_affected
+
+    monkeypatch.setattr(ci_affected, "_select", lambda *_: ([], None))
+    text, _ = ci_affected.selection_before(tmp_path, ["docs/notes.md"], "base")
+    code, _ = ci_affected.selection_before(tmp_path, ["nora/feature.py"], "base")
+    assert text == sorted(affected_tests.TEXT_CHECKS) and code == []
 
 
 def test_a_text_only_diff_without_a_record_goes_by_the_selector(tmp_path):

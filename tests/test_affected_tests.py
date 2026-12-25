@@ -313,6 +313,7 @@ def test_a_document_named_in_a_test_does_not_reach_the_tests_that_borrow_its_hel
     ([".agents/skills/nora-land/SKILL.md", ".github/pull_request_template.md",
       "docs/engineering/orchestration.md", "README.md"], True),
     (["nora/skills/navigation/SKILL.md"], False),
+    (["plugins/hk/nora_hk/skills/transit/SKILL.md"], False),
     (["docs/operations/runbook.md", "nora/config.py"], False),
     (["docs/operations/identity-preview.toml"], False),
     ([], False),

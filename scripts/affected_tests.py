@@ -452,15 +452,20 @@ def _is_doc_or_data(path: str, repo: Path = ROOT) -> bool:
 def text_only(paths: list[str], repo: Path = ROOT) -> bool:
     """Whether a change is text for people and agents, which no running code reads."""
     return bool(paths) and all(
-        path.endswith(".md") and _is_doc_or_data(path, repo) for path in paths
+        path.endswith(".md") and not path.startswith("plugins/") and _is_doc_or_data(path, repo)
+        for path in paths
     )
 
 
-def page_tests(paths: list[str], repo: Path = ROOT) -> list[str]:
-    """The tests recorded opening one of these pages, besides the text checks."""
-    readers = _fixture_state(repo).open_readers
-    opened = {test for path in paths for test in readers.get(path, ())}
-    return sorted(test for test in opened - set(TEXT_CHECKS) if (repo / test).is_file())
+def page_tests(selected: list[str], paths: list[str], repo: Path = ROOT) -> list[str]:
+    """The tests recorded opening one of these pages or listing the folder of a new one, and
+    those `selected` that the record does not know. Never a text check."""
+    state = _fixture_state(repo)
+    changes = paths if isinstance(paths, ChangedPaths) else ChangedPaths(paths)
+    readers = state.readers(paths, changes.entries) - state.tree_checks
+    readers |= {test for path in paths for test in state.open_readers.get(path, ())}
+    found = readers | (set(selected) - state.current)
+    return sorted(test for test in found - set(TEXT_CHECKS) if (repo / test).exists())
 
 
 def _importable(path: str) -> bool:
@@ -535,9 +540,12 @@ def _reached(
             if reader != path and (
                 reads_migration_directory or _reads(facts, path, loose=not path.endswith(".py"))
             ):
-                # A test that borrows a helper from another test does not read its documents.
-                own = document and reader in dependencies.tests
-                targets.update(({reader} if own else dependencies.readers_of(reader)) - answered)
+                reached = dependencies.readers_of(reader)
+                if document and reader in dependencies.tests:
+                    # A test that borrows a helper from another test does not read its documents.
+                    # One the record does not know yet may.
+                    reached = {reader} | (reached - state.current if state else set())
+                targets.update(reached - answered)
     return targets
 
 
