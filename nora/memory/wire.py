@@ -55,6 +55,7 @@ from nora.memory.adapters.open_events import EventsToday as EventsToday
 from nora.memory.adapters.open_events import open_events as open_events
 from nora.memory.adapters.pass_anchors import SqlPassAnchors
 from nora.memory.adapters.pass_assembly import PassAssembler
+from nora.memory.adapters.plan_places import SqlPlansToPlace as SqlPlansToPlace
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.proactive_claims import free_at as reminder_free_at  # noqa: F401
 from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_METADATA

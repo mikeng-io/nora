@@ -62,6 +62,11 @@ class SkillInput(TypedDict):
     tools: list[str]
 
 
+class PlaceInput(TypedDict):
+    name: str
+    town: NotRequired[str]
+
+
 class ClaimFields(EvidenceInput):
     part: Literal["fact", "trait", "guess", "situation", "lesson", "skill"]
     content: str
@@ -76,6 +81,7 @@ class ClaimFields(EvidenceInput):
     valid_from: NotRequired[str]
     valid_to: NotRequired[str]
     part_of_day: NotRequired[PartOfDay]
+    places: NotRequired[list[PlaceInput]]
     about: NotRequired[list[AboutInput]]
 
 
@@ -218,6 +224,7 @@ def parse_graph_operation(
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
             title=said.title, summary=said.summary, attribute=said.attribute,
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,
+            places=said.places,
             apart="apart" in raw and bool(_string(raw, "apart")), unnamed=unnamed,
         )
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim

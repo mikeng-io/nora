@@ -591,6 +591,10 @@ enabled = false
 # url = ""                   # the reverseGeocode URL the portal issued this account
 # token_env = "HKGOV_MAPS_TOKEN"   # lang_zh and lang_en default to "zh" and "en"
 
+# [plugins.hk.places]        # finds where a plan takes place, by its name and town, for the map
+# enabled = true
+# url = "https://www.map.gov.hk/gs/api/v1.0.0/locationSearch"
+
 # [plugins.hk.street_parking]
 # spaces_url = "https://resource.data.one.gov.hk/td/psiparkingspaces/spaceinfo/parkingspaces.csv"
 # occupancy_url = "https://resource.data.one.gov.hk/td/psiparkingspaces/occupancystatus/occupancystatus.csv"
