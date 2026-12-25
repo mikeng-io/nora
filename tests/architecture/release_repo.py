@@ -137,9 +137,12 @@ elif a[:2] == ['pr', 'create']:
     s['body'] = pathlib.Path(a[a.index('--body-file') + 1]).read_text()
     print('https://example.invalid/pull/1')
 elif a[:3] == ['pr', 'edit', '1']:
+    s.setdefault('edits', []).append({
+        'head': git('ls-remote', 'origin', os.environ['PR_HEAD']).split()[0],
+        'auto': bool(s.get('auto')), 'title': a[a.index('--title') + 1]})
     s['body'] = pathlib.Path(a[a.index('--body-file') + 1]).read_text()
-elif a[3:] == ['--json', 'autoMergeRequest', '--jq', '.autoMergeRequest != null']:
-    print('true' if s.get('auto') else 'false')
+elif a[:5] == ['pr', 'view', '1', '--json', 'state,autoMergeRequest']:
+    print(s.get('state', 'OPEN'), 'true' if s.get('auto') else 'false')
 elif a == ['pr', 'merge', '1', '--disable-auto']:
     assert s.pop('auto')
 elif a[:3] == ['pr', 'view', '1']:

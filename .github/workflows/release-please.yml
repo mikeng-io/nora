@@ -1,5 +1,5 @@
-# A patch is prepared when CI and Complete have both passed on the newest tested source commit:
-# each of them starts this workflow as it ends, so no machine stands waiting for them.
+# A patch's PR opens with the push and merges when CI and Complete have both passed on the newest
+# tested source commit: each of them starts this workflow as it ends, so no machine waits for them.
 # release-please alone publishes, independently of preparation.
 # Publication feeds the existing release-images -> deployments -> Komodo lane.
 name: release-please
@@ -154,17 +154,23 @@ jobs:
           grep -qx 'eligible=true' "$RUNNER_TEMP/plan.txt" || exit 0
           lease=$(git ls-remote origin "refs/heads/$PR_HEAD" | cut -f1)
           number=$(gh pr list --head "$PR_HEAD" --base master --state open --json number --jq '.[0].number // empty')
-          if [ "$EVENT" != workflow_dispatch ] && [ -n "$number" ] &&
-             ! git diff --quiet "$lease" -- .release-please-manifest.json; then
-            # Only the owner selects a minor or major, so another version is that choice.
-            echo '::notice::The owner prepared another version; it stays.'
-            exit 0
+          if [ "$EVENT" != workflow_dispatch ] && [ -n "$number" ]; then
+            open=$(git show "$lease:.release-please-manifest.json" | sed -n 's/.*"\.": "\(.*\)".*/\1/p')
+            # Only the owner selects a minor or major, and only those end in .0.
+            if [[ "$open" == *.0 ]]; then
+              echo "::notice::The owner prepared $open; it stays."
+              exit 0
+            fi
           fi
-          if [ -n "$number" ] && [ "$(git rev-parse "$lease^")" != "$source" ] &&
-             [ "$(gh pr view "$number" --json autoMergeRequest --jq '.autoMergeRequest != null')" != false ]; then
-            # Master moved. The merge was switched on for the commit before.
-            gh pr merge "$number" --disable-auto
-          fi
+          switch_off() {
+            case "$(gh pr view "$number" --json state,autoMergeRequest --jq '"\(.state) \(.autoMergeRequest != null)"')" in
+              'OPEN false') ;;
+              'OPEN true') gh pr merge "$number" --disable-auto ;;
+              *) echo "::error::Release PR $number is no longer open. Its own push goes on from here."; exit 1 ;;
+            esac
+          }
+          # Master moved: the merge was switched on for the commit before.
+          if [ -n "$number" ] && [ "$(git rev-parse "$lease^")" != "$source" ]; then switch_off; fi
           # Only the owner goes past the verdict. The job token reads Actions for this command.
           verdict=0
           if [ "$EVENT" != workflow_dispatch ]; then
@@ -192,8 +198,12 @@ jobs:
              [ "$prepared $(git rev-parse "$lease^")" = "$(git rev-parse "HEAD^{tree}") $source" ]; then
             head=$lease
           else
-            # The text first: the push starts the checks, and they read it.
-            [ -z "$number" ] || gh pr edit "$number" --title "$title" --body-file "$body"
+            if [ -n "$number" ]; then
+              # The published version is read from the title, so nothing may merge the old commit
+              # under the new one. The text goes first: the push starts the checks, which read it.
+              switch_off
+              gh pr edit "$number" --title "$title" --body-file "$body"
+            fi
             git push --force-with-lease="refs/heads/$PR_HEAD:$lease" origin "HEAD:$PR_HEAD"
             if [ -z "$number" ]; then
               number=$(gh pr create --base master --head "$PR_HEAD" --label 'autorelease: pending' \

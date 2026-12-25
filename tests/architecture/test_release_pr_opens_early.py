@@ -22,14 +22,22 @@ from tests.architecture.release_repo import (  # noqa: F401 — fixtures are use
 )
 
 
-def _look(state, **runs) -> dict:
+def _look(path, **runs) -> dict:
     """One run of the release workflow while master's own runs stand as given."""
-    known = {k: v for k, v in json.loads(state.read_text()).items() if k not in ("red", "later")}
-    state.write_text(json.dumps({**known, "pr_calls": [], **runs}))
+    known = {k: v for k, v in json.loads(path.read_text()).items() if k not in ("red", "later")}
+    path.write_text(json.dumps({**known, "pr_calls": [], **runs}))
     run("reset", "-q", "--hard")  # Each run has a machine of its own.
     result = run_plan_shell()
-    assert result.returncode == (1 if runs.get("red") else 0), result.stderr
-    return json.loads(state.read_text())
+    assert result.returncode == (1 if runs.get("red") else 0), result.stdout + result.stderr
+    return json.loads(path.read_text())
+
+
+def _owner(known, monkeypatch, bump: str, source: str, **runs) -> dict:
+    with monkeypatch.context() as owner:
+        for name, value in {"EVENT": "workflow_dispatch", "RELEASE_BUMP": bump,
+                            "RELEASE_CANDIDATE": source}.items():
+            owner.setenv(name, value)
+        return _look(known, **runs)
 
 
 def _prepared() -> str:
@@ -82,7 +90,7 @@ def test_master_moving_on_takes_back_the_merge_before_anything_else(repo, workfl
         assert state["pr_calls"] == ["list", "view", "disable"]
         assert _prepared() == old
         return
-    assert state["pr_calls"] == ["list", "view", "disable", "edit"]
+    assert state["pr_calls"] == ["list", "view", "disable", "view", "edit"]
     assert run("rev-parse", f"{_prepared()}^").strip() == newer
     assert ci_turn.EARLY in state["body"]
     assert _look(workflow_repo)["queued"][-1] == {"head": _prepared(), "source": newer}
@@ -95,11 +103,7 @@ def test_an_owners_minor_or_major_stays_whatever_master_does(
 ):
     source = _push(repo, "nora/a.py")
     _look(workflow_repo, later=True)
-    with monkeypatch.context() as owner:
-        for name, value in {"EVENT": "workflow_dispatch", "RELEASE_BUMP": bump,
-                            "RELEASE_CANDIDATE": source}.items():
-            owner.setenv(name, value)
-        chosen = _look(workflow_repo)
+    chosen = _owner(workflow_repo, monkeypatch, bump, source)
     assert ci_turn.EARLY not in chosen["body"]
     head = _prepared()
     for moved in (False, True):
@@ -126,13 +130,66 @@ def test_an_owners_patch_on_an_early_release_runs_its_checks_anew(
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
     _look(workflow_repo, later=True)
     head = _prepared()
-    for name, value in {"EVENT": "workflow_dispatch", "RELEASE_BUMP": "patch",
-                        "RELEASE_CANDIDATE": source,
-                        "GIT_COMMITTER_DATE": "2026-01-01T00:05:00Z"}.items():
-        monkeypatch.setenv(name, value)
-    state = _look(workflow_repo)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:05:00Z")
+    state = _owner(workflow_repo, monkeypatch, "patch", source)
+    # The push starts the checks, and by then the text no longer says «early».
+    assert state["edits"][-1]["head"] == head
     assert _prepared() != head
     assert ci_turn.EARLY not in state["body"]
+
+
+def test_no_merge_is_on_while_the_owner_renames_the_release(repo, workflow_repo, monkeypatch):
+    """The tag is read from the title: the old commit may not merge under the new one."""
+    source = _push(repo, "nora/a.py")
+    patch = _look(workflow_repo)["auto"]
+    state = _owner(workflow_repo, monkeypatch, "minor", source)
+    assert state["edits"] == [
+        {"head": patch, "auto": False, "title": "chore(master): release 1.1.0"}]
+    assert state["auto"] == _prepared() != patch
+
+
+def test_a_release_that_merged_meanwhile_is_not_renamed(repo, workflow_repo, monkeypatch):
+    source = _push(repo, "nora/a.py")
+    _look(workflow_repo)
+    head = _prepared()
+    with pytest.raises(AssertionError, match="no longer open"):
+        _owner(workflow_repo, monkeypatch, "minor", source, state="MERGED")
+    assert "edits" not in json.loads(workflow_repo.read_text())
+    assert _prepared() == head
+
+
+def test_a_new_day_does_not_carry_an_owners_merge_to_an_early_release(
+    repo, workflow_repo, monkeypatch,
+):
+    """The changelog has the day, so the next look prepares another commit from the same master."""
+    source = _push(repo, "nora/a.py")
+    head = _owner(workflow_repo, monkeypatch, "patch", source)["auto"]
+    planner = repo / "scripts/release_plan.py"
+    planner.write_text(planner.read_text().replace(
+        'datetime.now(UTC).strftime("%Y-%m-%d")', '"2099-01-01"'))
+    state = _look(workflow_repo, later=True)
+    assert _prepared() != head
+    assert ci_turn.EARLY in state["body"]
+    assert "auto" not in state
+
+
+def test_a_leftover_patch_holds_no_later_release_back(repo, workflow_repo):
+    _push(repo, "nora/a.py")
+    _look(workflow_repo, later=True)
+    run("reset", "-q", "--hard")
+    run("switch", "-q", "--detach", "origin/master")
+    for name in (".release-please-manifest.json", "nora/__init__.py", "pyproject.toml", "uv.lock",
+                 "CHANGELOG.md"):
+        path = repo / name
+        path.write_text(path.read_text().replace('"nora"\nversion = "1.0.0"',
+                                                 '"nora"\nversion = "1.0.5"')
+                        if name == "uv.lock" else path.read_text().replace("1.0.0", "1.0.5"))
+    run("commit", "-qam", "chore(master): release 1.0.5")
+    run("tag", "v1.0.5")
+    run("push", "-q", "origin", "HEAD:master", "v1.0.5")
+    _push(repo, "nora/b.py")
+    assert _look(workflow_repo)["auto"] == _prepared()
+    assert '"1.0.6"' in run("show", f"{_prepared()}:.release-please-manifest.json")
 
 
 def test_the_workflow_writes_the_words_its_checks_look_for():

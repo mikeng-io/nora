@@ -144,7 +144,7 @@ releases nothing: the newer push's own run does. On master one CI run works and 
 waits; for a push whose CI run was cancelled between them, the source's own CI run counts. A failed CI run stops preparation even when
 Complete passed. Minor and major
 are owner milestones, selected by owner dispatch at an
-exact full master SHA. While the owner's PR is open, no push and no run replaces it. `!` / `BREAKING CHANGE:` markers list a host change under
+exact full master SHA. While such a PR is open, no push and no run replaces it, and nothing else is released. `!` / `BREAKING CHANGE:` markers list a host change under
 ⚠ BREAKING CHANGES and never stop automatic processing; the deploy refuses a
 host that is not ready (`nora-release` «The version convention»).
 
@@ -163,7 +163,8 @@ a merged-but-unpublished PR before planning another version. A manifest/tag mism
 closed. Never merge application/implementation PRs through this authority.
 
 Owner prepare dispatch skips the verdict and can recover from a red
-verdict caused by a flaky test. Owner dispatch also selects milestones and
+verdict caused by a flaky test. A patch prepared so counts for its commit alone: when master moves
+before it merges, the verdict decides again. Owner dispatch also selects milestones and
 recovers publication. Both actor identities and the exact current master SHA
 are checked:
 
