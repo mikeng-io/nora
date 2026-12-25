@@ -107,6 +107,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
         "claim slots and citation refs; evidence source rows own blob custody"
     ),
     ("claim", "lineage"): _LINEAGE,
+    ("claim", "places"): "where a plan takes place: names, a town and a point on the map",
     ("edge", "lineage"): _LINEAGE,
     ("entity", "lineage"): _LINEAGE,
     ("watch_result", "lineage"): _LINEAGE,

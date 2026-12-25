@@ -179,7 +179,7 @@ class ThreadPlace(BaseModel):
     point: PlacePoint | None = Field(None, description=(
         "Where a public place is that nobody saved, as Nora found it by its name and town; null "
         "when she found none, or more than one."))
-    search: str | None = Field(None, description=(
+    words: str | None = Field(None, description=(
         "What to search a map for: the place and its town. Null for a saved place, and for one "
         "that no map would know."))
 
@@ -265,7 +265,7 @@ def _event(event: ShownEvent) -> ThreadEvent:
     return ThreadEvent(
         since=event.since, until=event.until, date=event.day, part_of_day=event.part_of_day,
         places=[ThreadPlace(
-            id=place.id, name=place.name, search=place.search,
+            id=place.id, name=place.name, words=place.words,
             point=PlacePoint(lat=place.point[0], lng=place.point[1]) if place.point else None,
         ) for place in event.places],
         created_by=PersonRef(id=by.id, name=by.name) if by else None,
