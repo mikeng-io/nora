@@ -188,6 +188,15 @@ async def _world(app: App = APP) -> AsyncIterator[World]:
             yield World(asked, hydra, bindings, registry, topology)
 
 
+async def test_a_door_without_an_issuer_has_the_step_and_refuses() -> None:
+    door = build_public_door(
+        routes=(), metrics=Metrics(), bindings=FakeBindingStore(),
+        sessions=FakeSessionAuthority(), portal_origin=PORTAL)
+    async with TestClient(TestServer(door)) as asked:
+        answer = await asked.post("/v1/sign-in/app", json=request())
+        assert (answer.status, await answer.json()) == (403, {"error": "refused"})
+
+
 async def test_the_holder_of_the_account_is_signed_in_with_the_apps_own_request() -> None:
     async with _world() as world:
         assert await world.ask() == (200, {"code": "ory_ac_1.2"})

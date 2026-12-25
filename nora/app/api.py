@@ -207,9 +207,9 @@ def build_public_door(
     in_a_unit: Callable[[str], Awaitable[bool]] | None = None,
     app_sign_in: AppSignIn | None = None,
 ) -> web.Application:
-    """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
-    of `sign_in` (or each unavailable), `providers`, `proofs` and `app_sign_in` for `portal_origin`;
-    an `issuer` adds its tokens for `resource_url`, metadata of `issuer_url` and its hand-offs."""
+    """The instrumented door for person routes: a session (cookie or bearer, never both), and the
+    sign-in steps for `portal_origin`, of which one without its part is unavailable or refuses; an
+    `issuer` adds its tokens for `resource_url`, metadata of `issuer_url` and its hand-offs."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
@@ -249,7 +249,7 @@ def build_public_door(
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
     steps += () if providers is None else provider_sign_in_steps(providers)
     steps += () if proofs is None else proof_steps(proofs, codes=sign_in)
-    steps += () if app_sign_in is None else app_sign_in_steps(app_sign_in)
+    steps += () if portal_origin is None else app_sign_in_steps(app_sign_in)
     close_hooks = tuple(part.close for part in (sign_in, providers) if part is not None)
 
     app = build_door(

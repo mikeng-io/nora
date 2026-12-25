@@ -41,10 +41,13 @@ class AppSignInResponse(BaseModel):
         "verifier and the same `redirect_uri`, as after a sign-in in the browser.")
 
 
-def app_sign_in_steps(sign_in: AppSignIn) -> tuple[SignInStep[Any, Any], ...]:
-    """Declare the one step. It answers an app's server and never a browser."""
+def app_sign_in_steps(sign_in: AppSignIn | None) -> tuple[SignInStep[Any, Any], ...]:
+    """Declare the one step. It answers an app's server and never a browser. Without an issuer there
+    is no app, and it refuses as for any it does not know."""
 
     async def _code(req: AppSignInRequest) -> SignInStepResult:
+        if sign_in is None:
+            return SignInStepResult(status=403)
         outcome, code = await sign_in.code(
             AppRequest(client_id=req.client_id, redirect_url=req.redirect_uri, nonce=req.nonce,
                        code_challenge=req.code_challenge),
