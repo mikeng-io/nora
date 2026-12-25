@@ -66,7 +66,19 @@ jobs:
         run: |
           echo '::error::Configure the release App before preparing or publishing. See docs/operations/github.md.'
           exit 1
+      # It takes 20 seconds. One that hangs holds every later run in the line, so it gets
+      # a minute and one more try.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
         with:
           ref: master
           fetch-depth: 0
