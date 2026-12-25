@@ -11,6 +11,7 @@ from typing import Literal
 from nora.domain.memory_index import QueryEmbedder
 from nora.memory.domain.retrieval import (
     Candidates,
+    ReaderAuthority,
     ReadingRoom,
     RetrievalAnchors,
     RetrievalBounds,
@@ -87,7 +88,7 @@ class RetrievalService:
         *, concerns: frozenset[str] = frozenset(), as_of: datetime | None = None,
         already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
         embedding_deadline: float | None = None,
-        claim_subjects: tuple[str, ...] = (),
+        claim_subjects: tuple[str, ...] = (), held: ReaderAuthority | None = None,
     ) -> RetrievalResult:
         """Return the bounded subgraph that the reading room may see."""
         started = monotonic()
@@ -95,7 +96,7 @@ class RetrievalService:
             result = await self._retrieve(
                 room, anchors, bounds, concerns=concerns, as_of=as_of,
                 already_shown=already_shown, now=now,
-                embedding_deadline=embedding_deadline, claim_subjects=claim_subjects,
+                embedding_deadline=embedding_deadline, claim_subjects=claim_subjects, held=held,
             )
             annotate(**{
                 "nora.outcome": result.status,
@@ -111,13 +112,14 @@ class RetrievalService:
         *, concerns: frozenset[str] = frozenset(), as_of: datetime | None = None,
         already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
         embedding_deadline: float | None = None,
-        claim_subjects: tuple[str, ...] = (),
+        claim_subjects: tuple[str, ...] = (), held: ReaderAuthority | None = None,
     ) -> RetrievalResult:
         walk = _Walk(bounds)
         claims = None
         try:
             async with self._reader.open_retrieval(
                 room, concerns, as_of, bounds, now if now is not None else datetime.now(UTC),
+                held=held,
             ) as graph:
                 if claim_subjects:
                     claims = await _load_claims(graph, claim_subjects, bounds)
@@ -167,15 +169,17 @@ class RetrievalService:
     async def search(
         self, room: ReadingRoom, request: RetrievalAnchors, bounds: RetrievalBounds,
         *, concerns: frozenset[str], as_of: datetime | None, already_shown: frozenset[str],
-        now: datetime,
+        now: datetime, held: ReaderAuthority | None = None,
     ) -> RetrievalResult:
         if not (request.query or request.exact_terms or request.kind or request.sender_ids):
             return await self.retrieve(
                 room, request, bounds, concerns=concerns, as_of=as_of,
-                already_shown=already_shown, now=now,
+                already_shown=already_shown, now=now, held=held,
             )
         try:
-            async with self._reader.open_retrieval(room, concerns, as_of, bounds, now) as graph:
+            async with self._reader.open_retrieval(
+                room, concerns, as_of, bounds, now, held=held,
+            ) as graph:
                 matches = await graph.search_matches(request, None)
                 if not matches.ids and matches.exact_complete and request.query and self._embedder:
                     try:
