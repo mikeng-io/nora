@@ -334,9 +334,19 @@ RULE_TESTS = {
     "R-131": "test_the_retired_write_is_absent_from_general_specs",
 }
 
-def _collected() -> tuple[set[str], list[str], list[str]]:
-    """The collected test names, the files that failed to collect, and why."""
-    out = subprocess.run(["uv", "run", "pytest", "--collect-only", "-q"],
+def _defining_files(names: set[str]) -> list[str]:
+    """The test files that define one of the names: pytest can find a rule's test nowhere else."""
+    defined = re.compile(r"^\s*(?:async )?def (test_\w+)\(", re.M)
+    # The plugin's conftest imports `tests`, so its files come last, as in `testpaths`.
+    return [
+        str(path.relative_to(ROOT)) for folder in ("tests", "plugins/hk/tests")
+        for path in sorted((ROOT / folder).rglob("test_*.py"))
+        if names & set(defined.findall(path.read_text(encoding="utf-8")))]
+
+
+def _collected(files: list[str]) -> tuple[set[str], list[str], list[str]]:
+    """The test names pytest collects from the files, those that failed to collect, and why."""
+    out = subprocess.run(["uv", "run", "pytest", "--collect-only", "-q", *files],  # noqa: S603 -- this checkout's own test files
                          cwd=ROOT, capture_output=True, text=True).stdout
     lines = out.splitlines()
     names = {line.split("::")[-1].split("[")[0] for line in lines if "::" in line}
@@ -351,7 +361,9 @@ def _collected() -> tuple[set[str], list[str], list[str]]:
 
 
 def test_every_enforced_rule_has_a_named_test():
-    collected, failed, causes = _collected()
+    files = _defining_files(set(RULE_TESTS.values()))
+    assert files, "no test file defines a rule's test"
+    collected, failed, causes = _collected(files)
     missing = {rule: name for rule, name in RULE_TESTS.items() if name not in collected}
     # A file that cannot be imported hides its tests; that is not a rule losing its test.
     shown = ", ".join(failed[:5]) + (f" and {len(failed) - 5} more" if len(failed) > 5 else "")

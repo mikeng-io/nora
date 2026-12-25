@@ -5,6 +5,7 @@ import ast
 from nora.infra.sql import cognitive_graph_schema
 from nora.infra.sql.cognitive_graph_store import GRAPH_READERS
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES, NON_GRAPH_TABLES
+from tests.architecture.graph_sql_literal_bindings import walked
 from tests.architecture.test_every_indexed_kind_is_projected import ROOT, _callee
 
 _GRAPH_TABLES = ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys() | {
@@ -25,7 +26,7 @@ def applies_visibility(
 ) -> bool:
     return any(
         isinstance(call, ast.Call) and _callee(call) in helpers
-        for expr in clauses for call in ast.walk(expr)
+        for expr in clauses for call in walked(expr)
     )
 
 

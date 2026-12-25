@@ -32,6 +32,7 @@ from tests.architecture.graph_sql_literal_bindings import (
     is_text_call,
     local_literal_parameters,
     local_typed_parameters,
+    parents_of,
     raw_sql_boundary,
     reads_graph_sql,
     reads_named_relation,
@@ -40,6 +41,7 @@ from tests.architecture.graph_sql_literal_bindings import (
     sql_object_builders,
     sqlalchemy_constructors,
     tuple_bindings,
+    walked,
     wrapped_graph_sql,
 )
 from tests.architecture.test_graph_reads_apply_visibility import (
@@ -368,8 +370,7 @@ def _scan(
     unresolved_sql: Counter[Site] | None = None, external_uses: set[str] | None = None,
     catalogs: dict[str, _Catalog] | None = None,
 ) -> Counter[Site]:
-    nodes = list(ast.walk(tree))
-    parents = {child: node for node in nodes for child in ast.iter_child_nodes(node)}
+    nodes, parents = walked(tree), parents_of(tree)
     require_static_schema_access(module, parents)
     module_nodes, scopes = _binding_scopes(module, tree, summaries)
     symbols = dict(_symbols(tree))
@@ -501,10 +502,10 @@ def _guard_clause(
         isinstance(part, ast.UnaryOp) and isinstance(part.op, ast.Invert)
         and isinstance(part.operand, ast.Call)
         and _callee(part.operand.func) == "nora_graph_revoked"
-        for part in ast.walk(clause)
+        for part in walked(clause)
     ):
         return True
-    for part in ast.walk(clause):
+    for part in walked(clause):
         if not isinstance(part, ast.Name):
             continue
         assigned = [value for value in binding.values.get(part.id, ())
