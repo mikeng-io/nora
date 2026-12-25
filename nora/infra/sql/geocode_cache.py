@@ -34,14 +34,11 @@ class SqlGeocodeCacheStore:
 
     async def held(self) -> SqlGeocodeCacheStore:
         """This cache as it is now, read once, for a round that asks about hundreds of places.
-        Its radius reads answer from memory; empty when the read fails, as each of them would be."""
+        Its radius reads answer from memory. A failed read raises: an empty cache would store
+        every one of those places without its name."""
         held = SqlGeocodeCacheStore(self._engine, connection=self._connection)
-        try:
-            async with self._engine.connect() as conn:
-                held._held = (await conn.execute(sa.select(GEOCODE_CACHE))).all()
-        except Exception:
-            log.exception("geocode_cache read failed; treating as empty")
-            held._held = ()
+        async with self._engine.connect() as conn:
+            held._held = (await conn.execute(sa.select(GEOCODE_CACHE))).all()
         return held
 
     async def get(self, *, lat_rounded: float, lng_rounded: float) -> str | None:
