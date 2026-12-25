@@ -122,6 +122,13 @@ occasion and never enters the room pipeline: pushed through it, a stranger's
 words would reach the graph and its prefill would show some room's private
 context.
 
+The same occasion has a second entry without a summoner: a
+[comment of Nora's own](actions.md#2-occasion-permits), which her proactive pass
+asks for by naming a recorded post. It is told the post and nothing of who asked
+or why, reads the post and its thread, and looks nothing else up. It hands one
+guarded text back, or silence, and the pass publishes it through the act
+envelope, which records it.
+
 - **No room, no memory.** The occasion builds no room, roster, transcript or
   graph read or write. Its authored minimum is seed and practice plus a public
   doctrine; its record is its own ledger ([boundaries](../cognition/boundaries.md)).
