@@ -162,6 +162,14 @@ class ConsentRequest:
 
 
 @dataclass(frozen=True)
+class DiscordApplication:
+    """The Discord application that shows an app, and the Ed25519 key it signs its notes with."""
+
+    application_id: str
+    public_key: bytes
+
+
+@dataclass(frozen=True)
 class App:
     """An app the installation names: it learns from the issuer who somebody is, and no more."""
 
@@ -171,6 +179,27 @@ class App:
     redirect_url: str
     #: How long the app lets somebody stay, which is how long its token lives.
     stay: timedelta = timedelta(hours=1)
+    #: As which application Discord shows it; None where it does not.
+    discord: DiscordApplication | None = None
+
+
+@dataclass(frozen=True)
+class AppRequest:
+    """What an app asks the issuer to sign somebody in with, as far as it is its own to say."""
+
+    client_id: str
+    redirect_url: str
+    nonce: str = field(repr=False)
+    code_challenge: str = field(repr=False)  # by PKCE's S256
+
+
+@dataclass(frozen=True)
+class SignedNote:
+    """What Discord says of who sent an app a request, as the app passed it on: unchecked."""
+
+    payload: str = field(repr=False)
+    signature: str = field(repr=False)
+    timestamp: str = field(repr=False)
 
 
 @dataclass(frozen=True)
