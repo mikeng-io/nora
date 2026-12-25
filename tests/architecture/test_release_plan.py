@@ -705,7 +705,7 @@ def test_prepare_shell_gates_only_eligible_pushes(repo, workflow_repo, monkeypat
     result = run_plan_shell()
     state = json.loads(workflow_repo.read_text())
     assert result.returncode == (1 if case == "red" else 0), result.stderr
-    assert state.get("judged", []) == ([source] if case in ("red", "green", "a run ended", "later") else [])
+    assert state.get("judged", []) == ([] if case in ("ineligible", "owner") else [source])
     eligible = str(case != "ineligible").lower()
     assert f"eligible={eligible}" in Path(os.environ["GITHUB_OUTPUT"]).read_text().splitlines()
     branch = run("ls-remote", "origin", os.environ["PR_HEAD"])
