@@ -67,4 +67,6 @@ async def test_a_service_that_hangs_holds_a_sign_in_only_for_a_moment(
     waiting = tuple(replaced._later)
     await replaced.close()
     assert len(waiting) == 1 and waiting[0].cancelled()
+    await replaced.end("a-token-nobody-may-read")
+    assert not replaced._later  # a door that is going down starts nothing
     assert "a-token-nobody-may-read" not in caplog.text

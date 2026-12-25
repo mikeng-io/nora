@@ -23,14 +23,10 @@ import jwt
 import pytest
 
 from nora.domain.authentication import App
-from nora.domain.managed import (
-    OperationJournalState,
-    OperationRecord,
-    OutcomeStatus,
-    PersonLifecycle,
-)
+from nora.domain.managed import OperationJournalState, OperationRecord, PersonLifecycle
 from nora.domain.management import Scope
-from nora.infra.ory import HydraClient, KratosPublicClient
+from nora.infra.ory import HydraClient
+from nora.people import ReplacedSessions
 from nora.people.app.client_sign_in_cleanup import YES_HELD_BACK, ClientSignInCleanup
 from nora.people.domain.sessions import CLEAR_CLIENT_SIGN_INS
 from nora.testing.managed import RECORDED_AT
@@ -392,8 +388,7 @@ async def test_an_app_asks_whether_somebody_is_still_in_until_nora_ends_it(tmp_p
             late["access_token"], somebody)] == [401, 200]
 
         # An app keeps a sign-in of its own: the end of the browser's session is nothing to it.
-        ended = await KratosPublicClient(world.http, world.kratos_url).logout(world.beta.token)
-        assert ended.status is OutcomeStatus.COMPLETE
+        await ReplacedSessions(world.sessions).end(world.beta.token)
         assert await world.status_with(world.beta.token) == 401
         assert (await _still_in(world, somebody))[0] == 200
 
