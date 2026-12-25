@@ -10,6 +10,7 @@ import re
 import sys
 import tempfile
 import time
+from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -17,17 +18,19 @@ from typing import TYPE_CHECKING, Any
 from aiohttp import web
 
 from nora.instructions.dreamer import OBJECTIVE_TAG
-from nora.platform.bridge.service import DurableActionService, action_http_status, action_response
+from nora.platform.bridge.operations import BridgeActionRecords, Execute
+from nora.platform.bridge.service import ActionReply, DurableActionService
 from nora.platform.signal.react import SignalReactor
 from nora.platform.signal.send import SignalSender
 from nora.subject.case_world import CaseWorld
 from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
-from nora.subject.eval_evidence import current
+from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec, build_config
+from nora.subject.platform_bridge import READ_PATHS, LateRecords, signal_bridge
 from nora.subject.recorded_services import RecordedServices
 from nora.testing.causal_protocol import CausalProtocol, texts
-from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
+from nora.testing.signal_daemon import FakeSignalDaemon
 
 if TYPE_CHECKING:
     from nora.config import Config
@@ -95,14 +98,33 @@ def _wrapper() -> Any:
     return module
 
 
-def action_service(runtime: Any, environment: IsolatedServices) -> DurableActionService:
-    """Signal's durable action executor against the case-owned daemon address."""
+def action_records(
+    runtime: Any, environment: IsolatedServices,
+) -> tuple[BridgeActionRecords, Execute]:
+    """Signal's action ledger, and its real executor against the case-owned daemon address."""
     address = environment.urls["platforms.signal.base_url"]
     executor = _wrapper()._SignalExecutor(SignalSender(address), SignalReactor(address))
-    return DurableActionService(
+    return BridgeActionRecords(DurableActionService(
         store=runtime.store, platform="signal",
         account_key=runtime.readers[0]._account_key, execute=executor,
-        receipt_intents=frozenset)
+        receipt_intents=frozenset), source="signal-bridge"), executor
+
+
+def signal_actions(owners: Mapping[str, Any], before: Callable[[], None] = lambda: None) -> Any:
+    """The Signal bridge whose acts `owners["actions"]`, as `action_records` gives it once the
+    runtime is composed, records and does; `before` runs ahead of each."""
+    def _wired(which: int) -> Any:
+        wired = owners.get("actions")
+        if wired is None:
+            raise EvidenceError("actions not wired")
+        return wired[which]
+
+    async def _do(action: Mapping[str, Any]) -> ActionReply:
+        before()
+        reply: ActionReply = await _wired(1)(action)
+        return reply
+
+    return signal_bridge(records=LateRecords(lambda: _wired(0)), reply=_do)
 
 
 class GeneratedJudge:
@@ -284,30 +306,24 @@ class JourneyServices:
             environment=environment, start=start)
 
     def wire_actions(self, runtime: Any, environment: IsolatedServices) -> None:
-        """Bind the real `DurableActionService` once the composed runtime exists."""
-        self.owners["actions"] = action_service(runtime, environment)
+        """Bind the real action ledger once the composed runtime exists."""
+        self.owners["actions"] = action_records(runtime, environment)
 
-    async def _actions(self, request: web.Request) -> web.Response:
-        body = await request.json()
+    def _sent_now(self) -> None:
         if self.daemon is not None:
             self.daemon.sent_at_ms = int(time.time() * 1000)
-        actions = self.owners.get("actions")
-        if actions is None:
-            return web.json_response({"error": "actions not wired"}, status=422)
-        result = await actions.run(body)
-        return web.json_response(action_response(body["action_id"], result),
-                                 status=action_http_status(result))
 
-    def _action_routes(self, application: web.Application) -> None:
-        """The bridge's live action/RPC routes, ahead of any recorded catch-all."""
+    def _action_routes(self, application: web.Application, *, reads: bool = False) -> None:
+        """The live operations and the daemon's RPC, ahead of any recorded catch-all."""
         if self.daemon is None:
             raise RuntimeError("journey world bridge is unbound")
-        application.router.add_post("/v1/actions", self._actions)
+        signal_actions(self.owners, self._sent_now).serve_on(
+            application, without=frozenset() if reads else READ_PATHS)
         application.router.add_post("/api/v1/rpc", self.daemon.rpc)
 
     def _bridge_app(self) -> web.Application:
-        application = signal_bridge_reads()
-        self._action_routes(application)
+        application = web.Application()
+        self._action_routes(application, reads=True)
         return application
 
     def _declared_config(self, database_url: str, workdir: Path) -> Any:

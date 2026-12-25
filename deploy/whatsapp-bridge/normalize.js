@@ -1,19 +1,6 @@
-/**
- * Bridge event → normalized payload — the JS port of
- * `nora/platform/whatsapp/parser.py:parse_event`, relocated to the bridge
- * boundary per the platform-bridge design (comprehend once at the edge; the
- * app rehydrates, never reparses).
- *
- * Returns `{ kind, upstream, msg }` or `null`. `msg` is the serialized
- * `NormalizedMessage` (the same dict `nora.platform.bridge.rehydrate.
- * message_to_dict` produces and `message_from_dict` consumes); `kind` and
- * `upstream` are the envelope's transition routing fields — distinct
- * message/edit/delete/reaction identities, never one mutable state.
- *
- * The drop list is identical to the app's parser: non-`message`/`reaction`/
- * `delete` types, `from_me` (R-12), broadcast/newsletter JIDs, and turns with
- * neither text nor media.
- */
+/** Bridge event → `{ kind, upstream, msg }` or null, once, here at the edge. `msg` is what
+ * `nora.platform.bridge.rehydrate.message_from_dict` takes; `kind` and `upstream` name the
+ * transition. Her own, broadcasts, newsletters and turns without text or media are dropped. */
 import {
   conversationIdFor, isBroadcast, isGroupJid, isNewsletter, isPhoneJid,
   isLidJid, lidForm, parseJid, phoneForm, senderForm,

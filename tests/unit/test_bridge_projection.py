@@ -20,11 +20,15 @@ from aiohttp import web
 
 from nora import config
 from nora.persons import load_persons
+from nora.platform.bridge import contract
+from nora.platform.bridge.calls import Listed
+from nora.platform.bridge.contract import OwnAccountItem, PlatformRoomItem, PlatformServer
 from nora.platform.bridge.projection import (
     BridgeChannelDirectory,
     ProjectionPublisher,
 )
 from nora.policy import load_policy
+from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 
 # ── generated fixtures (synthetic; same shape family as identity.example.toml)
 
@@ -211,35 +215,33 @@ def _enable_whatsapp(path: Path) -> None:
     )
 
 
-async def _bridge_server(state: dict) -> tuple[web.AppRunner, str]:
-    """A REAL bridge subset — `POST /v1/reads` + `GET /v1/self` — answered
-    from `state` at request time so a test can mutate upstream truth between
-    ticks (a channel appears, the bridge goes unavailable), exactly as the
-    discord control worker's endpoints behave. Returns (runner, base_url)."""
+class _Upstream(SaidByPlatform):
+    """What the bridge knows, read from `state` at request time, so a test can change it between
+    ticks: a channel appears, the bridge goes unavailable."""
 
-    async def reads(request: web.Request) -> web.Response:
-        body = await request.json()
-        assert body["op"] == "channels"
-        gid = body["params"]["guild_id"]
+    def __init__(self, state: dict) -> None:
+        super().__init__()
+        self._state = state
+
+    async def own_accounts(self):
+        state = self._state
+        if not state.get("self_available", True) or not state.get("primary"):
+            return None
+        return [OwnAccountItem(id=state["primary"], name=None,
+                               accounts=[state["primary"], *state.get("aliases", ())])]
+
+    async def rooms(self, query):
+        state, guild = self._state, query.within
         if not state.get("available", True):
-            return web.json_response({"available": False})
-        return web.json_response({"available": True, "value": {
-            "channels": dict(state.get("channels", {}).get(gid, {})),
-            "threads": dict(state.get("threads", {})),
-        }})
+            return None
+        return [PlatformRoomItem(id=f"{guild}/{channel}", name=name, threads=[
+                    thread for thread, of in state.get("threads", {}).items() if of == channel])
+                for channel, name in state.get("channels", {}).get(guild, {}).items()]
 
-    async def self_ep(request: web.Request) -> web.Response:
-        if not state.get("self_available", True):
-            return web.Response(status=503)
-        return web.json_response({
-            "primary": state.get("primary"),
-            "aliases": list(state.get("aliases", [])),
-        })
 
-    app = web.Application()
-    app.router.add_post("/v1/reads", reads)
-    app.router.add_get("/v1/self", self_ep)
-    runner = web.AppRunner(app)
+async def _bridge_server(state: dict) -> tuple[web.AppRunner, str]:
+    """A bridge at a real address over `state`: its runner and its address."""
+    runner = web.AppRunner(StandInBridge("discord", _Upstream(state)).app())
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1", 0).start()
     host, port = runner.addresses[0][:2]
@@ -259,7 +261,8 @@ def _publisher(
         config_loader=kw.pop(
             "config_loader", lambda p: config.load(p, require_secrets=False),
         ),
-        ack_emoji="👀", **kw,
+        ack_emoji="👀", credential=kw.pop(
+            "credential", "the-publishers-own" if kw.get("bridge_url") else ""), **kw,
     )
 
 
@@ -297,7 +300,7 @@ async def test_publishes_exactly_the_admitted_scope(example_config_path: Path):
     }
     # No guild carries a music route in this policy; the map exists anyway.
     assert proj["music_channels"] == {}
-    # No bridge to answer /v1/self: the config-floor account is the whole set.
+    # No bridge to say who she is: the config-floor account is the whole set.
     assert proj["self_aliases"] == [NORA_ACCOUNT]
     assert proj["deterministic_triggers"] == ["nora"]
     assert proj["receipt_emoji"] == "👀"
@@ -683,7 +686,7 @@ async def test_revision_is_content_addressed(example_config_path: Path):
 async def test_self_aliases_union_config_floor_and_bridge_self(
     example_config_path: Path,
 ):
-    """The platform's configured account is the floor; the bridge's /v1/self
+    """The platform's configured account is the floor; the bridge's own
     answer unions on top. A VARYING answer replaces, never accretes — an old
     identity must not keep granting self-reply eligibility."""
     _sources(example_config_path.parent)
@@ -695,7 +698,7 @@ async def test_self_aliases_union_config_floor_and_bridge_self(
     runner, base = await _bridge_server(state)
     try:
         pub = _publisher(
-            example_config_path.parent, self_url=f"{base}/v1/self",
+            example_config_path.parent, bridge_url=base,
         )
         await pub.tick()
         assert set(_read(pub)["self_aliases"]) == {
@@ -717,22 +720,20 @@ async def test_self_aliases_union_config_floor_and_bridge_self(
 async def test_self_fetch_failure_fails_closed_and_marks_stale(
     example_config_path: Path,
 ):
-    """A failed /v1/self EMPTIES the fetched alias set — self-reply receipt
-    eligibility must never be granted against a possibly-rotated identity.
-    The config floor survives (Signal), rooms still publish, and staleness
-    is reported honestly."""
+    """A failed read of her accounts empties the aliases, so no receipt is granted to an account
+    that may have changed. The configured one stays, and the rooms are still published."""
     _sources(example_config_path.parent)
     _enable_account(example_config_path)
     state = {"primary": "a85290000108-0000-4000-8000-85290000109"}
     runner, base = await _bridge_server(state)
     try:
         pub = _publisher(
-            example_config_path.parent, self_url=f"{base}/v1/self",
+            example_config_path.parent, bridge_url=base,
         )
         await pub.tick()
         assert "a85290000108-0000-4000-8000-85290000109" in _read(pub)["self_aliases"]
 
-        # The bridge stops answering /v1/self: fetched aliases DROP to empty —
+        # The bridge no longer knows: fetched aliases DROP to empty —
         # a possibly-rotated identity grants no self-reply eligibility.
         state["self_available"] = False
         await pub.tick()
@@ -748,10 +749,26 @@ async def test_self_fetch_failure_fails_closed_and_marks_stale(
         await runner.cleanup()
 
 
+async def test_without_a_credential_of_its_own_the_bridge_is_not_asked(example_config_path: Path):
+    _sources(example_config_path.parent, policy=_POLICY_GUILD)
+    _enable_discord(example_config_path)
+    runner, base = await _bridge_server(
+        {"primary": "1", "channels": {GUILD_ID: {GUILD_CHAN_A: "general"}}})
+    try:
+        pub = _publisher(example_config_path.parent, platform="discord", bridge_url=base,
+                         credential="")
+        await pub.tick()
+        assert (_read(pub)["rooms"], pub.status()["directory"]["stale"]) == ([], True)
+        assert _read(pub)["self_aliases"] == [] and pub.status()["self_stale"] is True
+    finally:
+        await pub.close()
+        await runner.cleanup()
+
+
 async def test_no_self_source_and_no_floor_is_stale_but_publishes_scope(
     example_config_path: Path,
 ):
-    """A platform with neither a bridge /v1/self nor a configured account
+    """A platform with neither a bridge to ask nor a configured account
     floor publishes room grants (capture is authorized) while self-reply
     eligibility fails closed on an empty alias set and health says stale."""
     _sources(example_config_path.parent)
@@ -782,7 +799,7 @@ async def test_guild_scope_expands_through_live_directory(
     try:
         pub = _publisher(
             example_config_path.parent, platform="discord",
-            reads_url=f"{base}/v1/reads", self_url=f"{base}/v1/self",
+            bridge_url=base,
         )
         await pub.tick()
         proj = _read(pub)
@@ -825,16 +842,16 @@ async def test_guild_scope_expands_through_live_directory(
         await runner.cleanup()
 
 
-async def test_guild_policy_denies_scope_when_directory_never_available(
+async def test_a_whole_server_that_was_never_read_is_unknown_not_empty(
     example_config_path: Path,
 ):
-    """First-boot with no reachable directory: the guild expands to nothing —
-    unknown scope denied, honest stale, file still carries the deny posture."""
+    """First boot with no reachable bridge: nothing is granted, and the list says that nobody
+    knows, so the bridge counts what it drops."""
     _sources(example_config_path.parent, policy=_POLICY_GUILD)
     _enable_discord(example_config_path)
     pub = _publisher(
         example_config_path.parent, platform="discord",
-        reads_url="http://127.0.0.1:1/v1/reads",
+        bridge_url="http://127.0.0.1:1",
     )
     await pub.tick()
     proj = _read(pub)
@@ -848,37 +865,19 @@ async def test_directory_threads_and_ttl_expiry():
     """`parent_channel` answers thread→room from the same snapshot; a snapshot
     past its TTL reads `None` — unavailable, never a stale half-answer."""
     now = [1000.0]
-    channels = {GUILD_ID: {GUILD_CHAN_A: "general"}}
-    threads = {"700000000000000201": GUILD_CHAN_A}
+    thread = "700000000000000201"
+    said = SaidByPlatform(rooms_there=[PlatformRoomItem(
+        id=f"{GUILD_ID}/{GUILD_CHAN_A}", name="general",
+        server=PlatformServer(id=GUILD_ID, name=None), threads=[thread])])
 
-    class _Resp:
-        def __init__(self, body):
-            self._body = body
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        def raise_for_status(self):
-            pass
-
-        async def json(self):
-            return self._body
-
-    class _Session:
-        def post(self, _url, **kw):
-            gid = kw["json"]["params"]["guild_id"]
-            return _Resp({"available": True, "value": {
-                "channels": channels.get(gid, {}), "threads": threads,
-            }})
+    class _Calls:
+        async def all_of(self, _collection, *, within):
+            told = await said.rooms(contract.PlatformRoomsQuery(within=within))
+            return Listed(tuple(room.model_dump() for room in told))
 
     directory = BridgeChannelDirectory(
-        reads_url="http://bridge/v1/reads", ttl_seconds=30.0,
-        clock=lambda: now[0],
-    )
-    await directory.refresh(_Session(), {GUILD_ID})
+        calls=_Calls(), ttl_seconds=30.0, clock=lambda: now[0])
+    await directory.refresh({GUILD_ID})
     assert directory.guild_channels(guild_id=GUILD_ID) == {
         GUILD_CHAN_A: "general",
     }
@@ -893,7 +892,7 @@ async def test_directory_threads_and_ttl_expiry():
     assert directory.stale is True
 
     now[0] += 1.0
-    await directory.refresh(_Session(), {GUILD_ID})
+    await directory.refresh({GUILD_ID})
     assert directory.guild_channels(guild_id=GUILD_ID) == {
         GUILD_CHAN_A: "general",
     }

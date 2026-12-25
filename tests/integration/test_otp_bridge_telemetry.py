@@ -17,11 +17,11 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import request_hash
 from nora.infra.sql.schema import BRIDGE_ACTION
 from nora.obs.metrics import Metrics
-from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from tests.infra.test_otp_sender import every_row
 from tests.integration.test_signal_bridge_routes import (  # noqa: F401 — fixtures
     OWN,
     ROOM,
+    _adapter,
     _otp_owner,
     bridge_app,
     daemon,
@@ -33,9 +33,7 @@ _TEXT = "{} is your Nora sign-in code."
 async def _send_code(bridge, client, code: str) -> str:
     """Deliver one code through the real bridge, bound to a real challenge; its id."""
     _owner, cid = await _otp_owner(bridge, with_pending=False)
-    adapter = BridgeAdapter(
-        "signal", BridgeEndpoint(base_url=str(client.make_url("")).rstrip("/"),
-                                 token="test-token"))  # noqa: S106
+    adapter = _adapter(client)
     handle = deliver.build(
         store=SqlRecordStore(bridge.store._engine),
         adapter=adapter.bind_owner(ActionOwner(kind="otp_challenge", id=cid)),

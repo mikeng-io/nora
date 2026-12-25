@@ -13,7 +13,7 @@ import (
 	"instagram-bridge/internal/domain"
 )
 
-// storyReadTimeout leaves the like itself most of likeTimeout.
+// storyReadTimeout leaves the like itself most of actTimeout.
 const storyReadTimeout = 4 * time.Second
 
 func storyLikeDoc(docID string) webDoc {

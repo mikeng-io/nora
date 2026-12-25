@@ -213,7 +213,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -223,6 +223,13 @@ jobs:
           node-version: '24.22.1'
       - run: npm ci --prefix deploy/whatsapp-bridge
       - run: npm test --prefix deploy/whatsapp-bridge
+      # The other Node service of the backend: the audio controller.
+      - run: npm ci --prefix deploy/voice-sidecar
+      - run: npm test --prefix deploy/voice-sidecar
+      - uses: ./.github/actions/setup-ci-images
+      - uses: ./.github/actions/setup-python-env
+      - name: The API suite against the running bridge
+        run: uv run pytest -q tests/integration/test_whatsapp_bridge_conforms.py
 
   portal-browser:
     needs: classify
@@ -290,6 +297,15 @@ jobs:
         working-directory: ${{ matrix.module }}
       - run: go test ./...
         working-directory: ${{ matrix.module }}
+      - uses: ./.github/actions/setup-ci-images
+        if: matrix.module == 'deploy/instagram-bridge'
+      - uses: ./.github/actions/setup-python-env
+        if: matrix.module == 'deploy/instagram-bridge'
+      - name: The platform contract, over the running bridge
+        if: matrix.module == 'deploy/instagram-bridge'
+        env:
+          NORA_TEST_GO: '1'
+        run: uv run python -m scripts.pytest_gate tests/integration/test_instagram_bridge_conforms.py
 
   aws:
     needs: classify

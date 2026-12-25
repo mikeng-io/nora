@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import logging
 import math
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterator
 from typing import Any
 
 import discord
 from discord import app_commands
 
 from nora.infra.voice.http_controller import (
-    GenerationConflict,
     VoiceControllerError,
+    VoiceControllerRefused,
     VoiceControllerUnavailable,
+    VoiceControllerUncertain,
 )
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.platform.discord import music_messages as m
@@ -29,6 +31,7 @@ from nora.platform.discord.music_notify import (
     no_music_channel,
 )
 from nora.platform.discord.music_player import PlayerStatus, PlayOutcome, VoiceSession
+from nora.platform.discord.music_watch import PeopleIn
 from nora.platform.discord.voice_gate import voice_join_decision
 
 log = logging.getLogger("nora.music")
@@ -245,6 +248,12 @@ class MusicCommands(app_commands.Group):
                 voice_channel_id=voice_channel_id,
                 notify_channel_id=notify_channel_id,
             )
+        except VoiceControllerUncertain:
+            log.warning("music play for guild %s has no known end", guild_id)
+            await self._command_acts.respond(interaction, "followup",
+                m.controller_unavailable_line(), ephemeral=True, silent=True,
+            )
+            return
         except Exception:
             # Resolve deferred interactions even when controller connection raises.
             log.exception("music play failed for guild %s", guild_id)
@@ -353,7 +362,7 @@ class MusicCommands(app_commands.Group):
         await self._command_acts.respond(interaction, "defer")
         try:
             ok = await self._manager.pause(guild_id)
-        except GenerationConflict:
+        except VoiceControllerRefused:
             # Speech holds the connection (controller's `pause_during_speech`)
             # — a refusal, not a crash.
             await self._command_acts.respond(
@@ -380,7 +389,7 @@ class MusicCommands(app_commands.Group):
         await self._command_acts.respond(interaction, "defer")
         try:
             ok = await self._manager.resume(guild_id)
-        except GenerationConflict:
+        except VoiceControllerRefused:
             await self._command_acts.respond(
                 interaction, "followup", m.cannot_pause_now_line(), silent=True
             )
@@ -494,6 +503,29 @@ async def register(
         log.error("discord command sync refused: %s", exc)
 
 
+@contextlib.contextmanager
+def ready_step(name: str) -> Iterator[None]:
+    """One step of what follows when Discord is there: it fails alone, and the next ones go on."""
+    try:
+        yield
+    except Exception:
+        log.exception("discord is ready, and one step of the start failed: %s", name)
+
+
+def _anybody_in(channel: Any) -> bool:
+    return any(not member.bot for member in channel.members)
+
+
+def people_in_voice(client_getter: ClientGetter) -> PeopleIn:
+    """Whether a voice channel has anybody but bots in it, None when that cannot be told."""
+    def _people_in(channel_id: str) -> bool | None:
+        client = client_getter()
+        channel = None if client is None else client.get_channel(int(channel_id))
+        return _anybody_in(channel) if is_voice_channel(channel) else None
+
+    return _people_in
+
+
 async def resume_persisted_sessions(
     client: discord.Client,
     manager: MusicPlayerManager,
@@ -506,15 +538,17 @@ async def resume_persisted_sessions(
     """Resume only with a human present to avoid playing into an empty room. Adopt a surviving
     controller connection. Repeated ready events are safe because the manager skips live players."""
     for session in await manager.persisted_sessions():
+        held = None if hub is None else await hub.found(session.guild_id)
+        if held is not None and held.room is not None:
+            # The controller has kept her where she was, also when somebody moved her there.
+            session = dataclasses.replace(session, voice_channel_id=held.room)
         channel = client.get_channel(int(session.voice_channel_id))
         if channel is None:
             try:
                 channel = await client.fetch_channel(int(session.voice_channel_id))
             except discord.HTTPException:
                 channel = None
-        if not is_voice_channel(channel) or not any(
-            not member.bot for member in channel.members
-        ):
+        if not is_voice_channel(channel) or not _anybody_in(channel):
             log.info(
                 "not resuming music session for guild %s (channel gone or empty)",
                 session.guild_id,

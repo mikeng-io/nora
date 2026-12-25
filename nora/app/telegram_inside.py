@@ -1,5 +1,5 @@
-"""The Telegram bridge inside Nora's own process, for `[platforms.telegram] webhook`: its action
-API, where her replies leave as from any bridge, and the address that Telegram calls."""
+"""The Telegram bridge inside Nora's own process, for `[platforms.telegram] webhook`: its part of
+her API, where her replies leave as from any bridge, and the address that Telegram calls."""
 
 from __future__ import annotations
 
@@ -24,9 +24,11 @@ from nora.obs.health import serve
 from nora.people import ManagedSenders, ory_session
 from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.projection import ProjectionPublisher
+from nora.platform.bridge.serving import bridge_services
 from nora.platform.telegram.bot_api import DEFAULT_BASE_URL, BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.platform.telegram.webhook import TelegramWebhook
+from nora.web.v1.services import recogniser_of
 
 HOST, WEBHOOK_PORT = "127.0.0.1", 9113
 #: How long a start or a call waits for Telegram to say who the bot is; until then it is refused.
@@ -94,11 +96,14 @@ class TelegramInside:
                 f"[platforms.telegram] webhook needs base_url = \"http://{HOST}:<port>\", "
                 "where its own bridge answers her")
         names = (settings.bot_token_env, settings.webhook_secret_env,
-                 settings.correlation_key_env, cfg.bridges.token_env, cfg.store.database_url_env)
+                 settings.correlation_key_env, cfg.store.database_url_env)
         values = [cfg.credentials.get(name, "") for name in names]
         if missing := [name for name, value in zip(names, values, strict=True) if not value]:
             raise StartupError(f"[platforms.telegram] webhook needs {', '.join(missing)}")
-        token, self._secret, key, bearer, database_url = values
+        token, self._secret, key, database_url = values
+        # Only Nora in this process asks this bridge. One that is not set admits nobody, and she
+        # says so when she looks for her bridges.
+        credential = cfg.credentials.get(settings.credential_env, "")
         kept = Path(cfg.store.data_dir) / "bridge-projection"
         kept.mkdir(parents=True, exist_ok=True)
         self._engine = engine = create_sql_engine(
@@ -112,7 +117,8 @@ class TelegramInside:
         try:
             self._bridge = TelegramBridge(
                 TelegramBridgeConfig(
-                    account_key=settings.account_key, api_token=bearer, bot_token=token,
+                    account_key=settings.account_key, bot_token=token,
+                    services=bridge_services(recogniser_of(credential) if credential else ""),
                     api_base=self._api_base, port=address.port, redis_url="",
                     database_url=database_url, projection_dir=kept,
                     correlation_key=bytes.fromhex(key), key_version=1,

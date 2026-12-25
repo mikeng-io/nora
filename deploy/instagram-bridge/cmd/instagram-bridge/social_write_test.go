@@ -128,13 +128,11 @@ func TestEverythingButALikeIsRefusedWithoutARequest(t *testing.T) {
 	b := newTestBridge(t, &fakeIG{}, withLikes(likes), withREST(rest))
 	post := "post:" + fakeig.CarouselShortcode
 	for _, operation := range []string{
-		"media_save", "media_unsave", "user_follow", "user_unfollow", "request_approve",
-		"request_reject", "comment", "post", "like", "",
+		"media_save", "media_unsave", "user_unfollow", "request_approve",
+		"request_reject", "comment", "follow", "post", "like", "",
 	} {
 		wantFailure(t, act(b, operation, post), http.StatusNotImplemented, "unsupported")
 	}
-	wantFailure(t, social(b, http.MethodGet, "/social/state?canonical_target_id=account:1001", ""),
-		http.StatusNotImplemented, "unsupported")
 	// The slug of a private account's post is longer, and no media id can be read from it.
 	wantFailure(t, act(b, "media_like", "post:"+strings.Repeat("A", 39)), http.StatusNotImplemented, "unsupported")
 	for _, target := range []string{"", "post:", fakeig.CarouselShortcode, "account:1001", "post:a/b", "post:A",

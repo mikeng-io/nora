@@ -13,55 +13,21 @@ const generatedChallenge3 = randomUUID();
  */
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createServer } from 'node:http';
-import { sendJson } from './http_util.js';
 
 import { AttachmentStore, validAttachmentKey } from './media.js';
-import { ActionStore, actionResponse, requestHash } from './store.js';
-import { ActionRejected, createV1, executors, recipientToJid, runAction } from './actions.js';
+import { ActionStore, requestHash } from './store.js';
+import { ActionRejected, executors, recipientToJid, runAction } from './actions.js';
 import { createPipeline } from './pipeline.js';
-import { invertLidMap } from './bridge_helpers.js';
 import { Projection } from './projection.js';
 import { Journal } from './journal.js';
 import { StreamProducer } from './queue.js';
 import { Metrics } from './obs.js';
-import { canonicalJson } from './canon.js';
+import { REQ, fakeCtx, fakePg, workRow } from './testing/fakes.mjs';
 
 const tmpDir = () => mkdtempSync(path.join(tmpdir(), 'wa-bridge-'));
-
-test('handled v1 JSON routes do not fall through to the legacy 404', async (t) => {
-  const handleV1 = createV1({ health: () => ({ ok: true }), self: () => ({ platform: 'whatsapp' }) });
-  let fallbacks = 0;
-  let errors = 0;
-  const server = createServer(async (req, res) => {
-    try {
-      if (await handleV1(req, res, new URL(req.url, 'http://bridge'))) return;
-      fallbacks++;
-      sendJson(res, 404, { error: 'not_found' });
-    } catch {
-      errors++;
-      res.end();
-    }
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  for (const route of ['/v1/health', '/v1/self']) {
-    const response = await fetch(base + route);
-    assert.equal(response.status, 200);
-    assert.ok(await response.json());
-  }
-  assert.equal(fallbacks, 0);
-  assert.equal(errors, 0);
-  const missing = await fetch(base + '/v1/unknown');
-  assert.equal(missing.status, 404);
-  assert.deepEqual(await missing.json(), { error: 'not_found' });
-  assert.equal(fallbacks, 1);
-  assert.equal(errors, 0);
-});
 
 // -- attachment custody ---------------------------------------------------------
 
@@ -108,6 +74,16 @@ test('inbound custody keys are sha256[:32] content addresses', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('only a file is a key, and what was left half taken in goes at the start', () => {
+  const dir = tmpDir();
+  writeFileSync(path.join(dir, 'whole'), 'a');
+  writeFileSync(path.join(dir, `whole#1-abc`), 'b');
+  mkdirSync(path.join(dir, 'folder'));
+  const store = new AttachmentStore(dir);
+  assert.deepEqual([store.has('whole'), store.has('.'), store.has('folder')], [true, false, false]);
+  assert.deepEqual(readdirSync(dir).sort(), ['folder', 'whole']);
+});
+
 test('oversized inbound/outbound bodies are refused', () => {
   const dir = tmpDir();
   try {
@@ -117,108 +93,7 @@ test('oversized inbound/outbound bodies are refused', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// -- bridge_action store (fake pg behaving like Postgres) -------------------------
-
-function fakePg() {
-  const actions = new Map();
-  const works = new Map();   // id (string) → work row
-  const events = new Map();  // id/digest/alias → {state, platform, account_key}
-  const otps = new Map();    // challenge_id → {platform, expired, coded}
-  const messages = new Map(); // id → pending-outbound row
-  function handle(sql, params = []) {
-    if (/^INSERT INTO bridge_action/.test(sql)) {
-      const [action_id, platform, account_key, owner_kind, owner_id, owner_generation, op, request, request_hash] = params;
-      if (!actions.has(action_id)) {
-        actions.set(action_id, {
-          action_id, platform, account_key, owner_kind, owner_id, owner_generation,
-          op, request, request_hash, state: 'prepared',
-          platform_ref: null, platform_refs: null,
-          platform_ms: null, error: null, message_id: null,
-        });
-      }
-      return { rows: [], rowCount: 0 };
-    }
-    if (/^SELECT \* FROM bridge_action WHERE action_id = \$1( FOR UPDATE)?$/.test(sql)) {
-      return { rows: actions.has(params[0]) ? [{ ...actions.get(params[0]) }] : [] };
-    }
-    if (/^SELECT \* FROM bridge_action\n?\s*WHERE action_id = \$1 AND platform = \$2 AND account_key = \$3/.test(sql)
-        || /^SELECT \* FROM bridge_action WHERE action_id = \$1 AND platform = \$2 AND account_key = \$3/.test(sql)) {
-      const row = actions.get(params[0]);
-      const scoped = row && row.platform === params[1] && row.account_key === params[2];
-      return { rows: scoped ? [{ ...row }] : [] };
-    }
-    if (/^SELECT state, generation, platform, account_key, conversation_id,\n?\s*payload, \(leased_until > now\(\)\) AS lease_live\n?\s*FROM bridge_work/.test(sql)) {
-      const w = works.get(String(params[0]));
-      return { rows: w ? [{ ...w }] : [] };
-    }
-    if (/^SELECT e\.state FROM bridge_event/.test(sql)) {
-      // Any spelling — digest, direct id, live alias — resolves one row.
-      const ev = events.get(params[0]);
-      const scoped = ev && ev.platform === params[1] && ev.account_key === params[2];
-      return { rows: scoped ? [{ state: ev.state }] : [] };
-    }
-    if (/^SELECT platform FROM otp_challenge/.test(sql)) {
-      const ch = otps.get(params[0]);
-      // A challenge whose code no sender has made yet is not an owner (`coded: false`).
-      return { rows: ch && !ch.expired && ch.coded !== false ? [{ platform: ch.platform }] : [] };
-    }
-    if (/^SELECT id FROM messages/.test(sql)) {
-      const tagId = /tag_id' = \$\d/.test(sql) ? params[2] : null;
-      const rowId = /AND id = \$\d/.test(sql) ? params[params.length - 1] : null;
-      const rows = [...messages.values()].filter((m) =>
-        m.is_nora === 1 && m.delivery_status === 'pending'
-        && m.platform === params[0] && m.conversation_id === params[1]
-        && (tagId == null || m.tag_id === tagId)
-        && (rowId == null || String(m.id) === String(rowId)));
-      return { rows: rows.map((m) => ({ id: m.id })) };
-    }
-    if (/SET state='rejected', error=\$2/.test(sql)) {
-      const row = actions.get(params[0]);
-      row.state = 'rejected';
-      row.error = JSON.parse(params[1]);
-      return { rows: [], rowCount: 1 };
-    }
-    if (/SET state='started', started_at=now\(\), message_id=\$2/.test(sql)) {
-      const row = actions.get(params[0]);
-      row.state = 'started';
-      row.message_id = params[1] ?? null;
-      return { rows: [], rowCount: 1 };
-    }
-    if (/^UPDATE bridge_action\n?\s*SET state=\$4/.test(sql)) {
-      const [id, platform, account, state, ref, ms, error, refs] = params;
-      const row = actions.get(id);
-      const ok = row && row.platform === platform && row.account_key === account
-        && (row.state === 'prepared' || row.state === 'started');
-      if (ok) {
-        row.state = state;
-        row.platform_ref = ref;
-        row.platform_ms = ms;
-        row.error = error ? JSON.parse(error) : null;
-        if (refs != null) row.platform_refs = JSON.parse(refs);
-      }
-      return { rows: [], rowCount: ok ? 1 : 0 };
-    }
-    if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [] };
-    throw new Error(`fake pg unhandled: ${sql.slice(0, 80)}`);
-  }
-  return {
-    actions, works, events, otps, messages,
-    query: handle,
-    connect: async () => ({ query: handle, release() {} }),
-  };
-}
-
-/** A running bridge_work row matching REQ's target on acct `accountKey`. */
-function workRow(generation, { accountKey = 'a', conversationId = null, tagId = null } = {}) {
-  return {
-    state: 'running', generation, platform: 'whatsapp', account_key: accountKey,
-    conversation_id: conversationId ?? REQ.target.id,
-    payload: tagId ? { tag_id: tagId } : {},
-    lease_live: true,
-  };
-}
-
-const REQ = { target: { kind: 'dm', id: '85290000100@s.whatsapp.net' }, text: 'hi' };
+// -- bridge_action store -------------------------------------------------------------
 
 test('reserve: fresh id executes, same request replays, different request conflicts', async () => {
   const pg = fakePg();
@@ -241,31 +116,39 @@ test('reserve: fresh id executes, same request replays, different request confli
 test('reserve: identical request under a DIFFERENT immutable context conflicts', async () => {
   const pg = fakePg();
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'acct-1',
-    receiptIntents: () => new Set(['e1']) });
+    receiptIntents: () => new Set(['e1', 'e2']) });
   const owner = { kind: 'event_receipt', id: 'e1', generation: null };
   await store.reserve({ actionId: 'a2', owner, op: 'send', request: REQ });
   // Same action_id, same request bytes, different op → NOT a replay.
   const v = await store.reserve({ actionId: 'a2', owner, op: 'typing', request: REQ });
   assert.equal(v.verdict, 'conflict');
   const v2 = await store.reserve({ actionId: 'a2',
-    owner: { kind: 'live_invocation', id: 'e1', generation: null }, op: 'send', request: REQ });
+    owner: { ...owner, id: 'e2' }, op: 'send', request: REQ });
   assert.equal(v2.verdict, 'conflict');
 });
 
-test('work fence is inside reserve: stale generation rejects durably, no effect', async () => {
+test('work fence is inside reserve: a stale generation is denied and nothing is written', async () => {
   const pg = fakePg();
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
   pg.works.set('1', workRow(5));                         // claimer bumped to 5
   const v = await store.reserve({ actionId: 'a3',
     owner: { kind: 'work', id: 'w-1', generation: 3 }, op: 'send', request: REQ });
-  assert.equal(v.verdict, 'replay');                     // recorded verdict
-  assert.equal(v.row.state, 'rejected');
-  assert.equal(v.row.error.kind, 'fenced');
-  // And a retry of the same action replays the recorded verdict again.
-  const v2 = await store.reserve({ actionId: 'a3',
-    owner: { kind: 'work', id: 'w-1', generation: 3 }, op: 'send', request: REQ });
-  assert.equal(v2.verdict, 'replay');
-  assert.equal(v2.row.state, 'rejected');
+  assert.equal(v.verdict, 'denied');
+  assert.equal(pg.actions.size, 0);
+});
+
+test('what was done stands when its work is claimed anew or has ended', async () => {
+  const pg = fakePg();
+  const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
+  pg.works.set('1', workRow(3));
+  const asked = { actionId: 'w1:send:0', op: 'send', request: REQ };
+  await store.reserve({ ...asked, owner: { kind: 'work', id: 'w-1', generation: 3 } });
+  await store.finish('w1:send:0', 'confirmed', { platformRef: 'S1' });
+  pg.works.set('1', workRow(4));
+  const claimed = await store.reserve({ ...asked, owner: { kind: 'work', id: 'w-1', generation: 4 } });
+  pg.works.set('1', { ...workRow(4), state: 'done' });
+  const ended = await store.reserve({ ...asked, owner: { kind: 'work', id: 'w-1', generation: 4 } });
+  assert.deepEqual([claimed, ended].map((v) => [v.verdict, v.row?.state]), [['replay', 'confirmed'], ['replay', 'confirmed']]);
 });
 
 test('work owner not in running state is fenced', async () => {
@@ -274,8 +157,7 @@ test('work owner not in running state is fenced', async () => {
   pg.works.set('1', { ...workRow(3), state: 'pending' });
   const v = await store.reserve({ actionId: 'a4',
     owner: { kind: 'work', id: 'w-1', generation: 3 }, op: 'send', request: REQ });
-  assert.equal(v.row.state, 'rejected');
-  assert.equal(v.row.error.kind, 'fenced');
+  assert.equal(v.verdict, 'denied');
 });
 
 test('work target mismatch fences — the action cannot leave its work context', async () => {
@@ -284,8 +166,7 @@ test('work target mismatch fences — the action cannot leave its work context',
   pg.works.set('1', workRow(3, { conversationId: 'OTHER@g.us' }));
   const v = await store.reserve({ actionId: 'a5',
     owner: { kind: 'work', id: 'w-1', generation: 3 }, op: 'send', request: REQ });
-  assert.equal(v.row.state, 'rejected');
-  assert.equal(v.row.error.kind, 'fenced');
+  assert.equal(v.verdict, 'denied');
 });
 
 test('unmappable work owner id fences honestly', async () => {
@@ -293,8 +174,7 @@ test('unmappable work owner id fences honestly', async () => {
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
   const v = await store.reserve({ actionId: 'a6',
     owner: { kind: 'work', id: 'not-a-work-id', generation: 1 }, op: 'send', request: REQ });
-  assert.equal(v.row.state, 'rejected');
-  assert.equal(v.row.error.kind, 'fenced');
+  assert.equal(v.verdict, 'denied');
 });
 
 test('a lease-dead running work owner is fenced — the sweep need not have run', async () => {
@@ -303,10 +183,7 @@ test('a lease-dead running work owner is fenced — the sweep need not have run'
   pg.works.set('1', { ...workRow(3), lease_live: false });
   const v = await store.reserve({ actionId: 'a7',
     owner: { kind: 'work', id: 'w-1', generation: 3 }, op: 'send', request: REQ });
-  assert.equal(v.verdict, 'replay');
-  assert.equal(v.row.state, 'rejected');
-  assert.equal(v.row.error.kind, 'fenced');
-  assert.equal(v.row.error.reason, 'lease_expired');
+  assert.deepEqual(v, { verdict: 'denied', reason: 'lease_expired' });
 });
 
 test('event_receipt needs a JOURNALED intent — a minted id denies, a terminal event revokes', async () => {
@@ -316,8 +193,7 @@ test('event_receipt needs a JOURNALED intent — a minted id denies, a terminal 
   // No journaled intent for 'ghost' — an HTTP caller cannot mint authority.
   const ghost = await store.reserve({ actionId: 'er-1',
     owner: { kind: 'event_receipt', id: 'ghost', generation: null }, op: 'react', request: REQ });
-  assert.equal(ghost.row.state, 'rejected');
-  assert.equal(ghost.row.error.reason, 'no_journaled_receipt_intent');
+  assert.deepEqual(ghost, { verdict: 'denied', reason: 'no_journaled_receipt_intent' });
   // A real intent executes…
   const ok = await store.reserve({ actionId: 'er-2',
     owner: { kind: 'event_receipt', id: 'v1:abc', generation: null }, op: 'react', request: REQ });
@@ -326,8 +202,7 @@ test('event_receipt needs a JOURNALED intent — a minted id denies, a terminal 
   pg.events.set('v1:abc', { state: 'done', platform: 'whatsapp', account_key: 'a' });
   const dead = await store.reserve({ actionId: 'er-3',
     owner: { kind: 'event_receipt', id: 'v1:abc', generation: null }, op: 'react', request: REQ });
-  assert.equal(dead.row.state, 'rejected');
-  assert.equal(dead.row.error.reason, 'receipt_event_terminal');
+  assert.deepEqual(dead, { verdict: 'denied', reason: 'receipt_event_terminal' });
 });
 
 test('event_receipt without an intents collaborator denies, never fabricates', async () => {
@@ -335,8 +210,7 @@ test('event_receipt without an intents collaborator denies, never fabricates', a
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
   const v = await store.reserve({ actionId: 'er-4',
     owner: { kind: 'event_receipt', id: 'v1:abc', generation: null }, op: 'react', request: REQ });
-  assert.equal(v.row.state, 'rejected');
-  assert.equal(v.row.error.reason, 'no_journaled_receipt_intent');
+  assert.deepEqual(v, { verdict: 'denied', reason: 'no_journaled_receipt_intent' });
 });
 
 const CID = generatedChallenge0;
@@ -376,8 +250,7 @@ test('otp_challenge deny matrix: malformed, expired, foreign, missing pending ro
   cases[3][1].id = generatedChallenge2;
   for (const [i, [name, owner]] of cases.entries()) {
     const v = await store.reserve({ actionId: `otp-d-${i}`, owner, op: 'send', request: REQ });
-    assert.equal(v.row.state, 'rejected', name);
-    assert.equal(v.row.error.kind, 'fenced', name);
+    assert.equal(v.verdict, 'denied', name);
   }
 });
 
@@ -392,7 +265,7 @@ test('an otp_challenge send rests REDACTED, and its hash gives no code back', as
     owner, op: 'send', request: { ...REQ, text: 'code 123456' } });
   // What rests is the redacted form — the live code never lands in JSONB.
   const row = pg.actions.get('otp-red');
-  assert.equal(JSON.parse(row.request).text, '[redacted]');
+  assert.equal(row.request.text, '[redacted]');
   // The hash is over the redacted form, so trying every code finds none.
   assert.equal(row.request_hash, requestHash({ ...REQ, text: '[redacted]' }));
   for (let n = 0; n < 1_000_000; n += 1) {
@@ -419,10 +292,10 @@ test('live_invocation binds the named pending row, scoped platform+conversation'
     platform: 'whatsapp', conversation_id: REQ.target.id });
   const done = await store.reserve({ actionId: 'li-2',
     owner: { kind: 'live_invocation', id: '8', generation: null }, op: 'send', request: REQ });
-  assert.equal(done.row.error.reason, 'live_no_pending_outbound');
+  assert.equal(done.reason, 'live_no_pending_outbound');
   const malformed = await store.reserve({ actionId: 'li-3',
     owner: { kind: 'live_invocation', id: 'app', generation: null }, op: 'send', request: REQ });
-  assert.equal(malformed.row.error.reason, 'malformed_live_id');
+  assert.equal(malformed.reason, 'malformed_live_id');
 });
 
 test('GET and finish are scoped to platform+account — foreign rows invisible', async () => {
@@ -448,33 +321,6 @@ test('GET and finish are scoped to platform+account — foreign rows invisible',
 
 // -- runAction ------------------------------------------------------------------
 
-function fakeCtx() {
-  const calls = [];
-  const custody = new Map();
-  const recent = new Map();
-  return {
-    calls, custody,
-    sock: { sendPresenceUpdate: async (state, jid) => calls.push(['presence', state, jid]) },
-    connected: () => true,
-    sendWithTimeout: async (jid, payload, opts) => {
-      calls.push(['send', jid, payload, opts]);
-      return { key: { id: `S${calls.length}`, remoteJid: jid, fromMe: true },
-        messageTimestamp: 1730300005 };
-    },
-    attachments: {
-      read: (k) => custody.get(k) ?? null,
-      maxBytes: 1 << 20,
-    },
-    // The cache's real interface is get/remember — a plain Map lies about it.
-    recentMessages: {
-      get: (k) => recent.get(k) ?? null,
-      set: (k, v) => recent.set(k, v),
-      remember(msg) { recent.set(msg?.key?.id, { raw: msg, key: msg?.key }); },
-    },
-    selfAliases: new Set(['+999']),
-  };
-}
-
 test('runAction executes once and answers confirmed with the stanza ref', async () => {
   const pg = fakePg();
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
@@ -484,7 +330,6 @@ test('runAction executes once and answers confirmed with the stanza ref', async 
   const res = await runAction({ store, ctx, actionId: 'a1',
     owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'send', request: REQ });
   assert.equal(res.state, 'confirmed');
-  assert.equal(res.outcome, 'confirmed');
   assert.equal(res.platform_ref, 'S1');
   assert.equal(res.platform_ms, 1730300005000);
   assert.equal(ctx.calls.length, 1);
@@ -492,7 +337,7 @@ test('runAction executes once and answers confirmed with the stanza ref', async 
   assert.deepEqual(ctx.calls[0][2], { text: 'hi' });
 });
 
-test('multi-post send keeps every stanza ref — initial, replay and GET agree', async () => {
+test('multi-post send keeps every stanza ref, also when it is asked again', async () => {
   const pg = fakePg();
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
   const ctx = fakeCtx();
@@ -508,21 +353,13 @@ test('multi-post send keeps every stanza ref — initial, replay and GET agree',
   assert.equal(res.state, 'confirmed');
   assert.equal(ctx.calls.length, 2);
   assert.deepEqual(res.platform_refs, ['S1', 'S2']);
-  assert.equal(res.platform_ref, 'S2');              // last stanza, compat field
+  assert.equal(res.platform_ref, 'S1');              // the first one names them all
 
   const replay = await runAction({ store, ctx, actionId: 'm1',
     owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'send', request: req });
   assert.equal(replay.state, 'confirmed');
   assert.deepEqual(replay.platform_refs, ['S1', 'S2']);
   assert.equal(ctx.calls.length, 2);                 // replayed, not re-sent
-
-  const v1 = createV1({ store, ctx, attachments: null,
-    self: () => null, health: () => ({}), metrics: null });
-  const hit = fakeRes();
-  await v1(fakeReq('GET', '/v1/actions/m1'), hit, new URL('http://b/v1/actions/m1'));
-  assert.equal(hit.json.state, 'confirmed');
-  assert.deepEqual(hit.json.platform_refs, ['S1', 'S2']);
-  assert.equal(hit.json.platform_ref, 'S2');
 });
 
 test('a stalemated generation fence rejects before any upstream bytes', async () => {
@@ -534,7 +371,7 @@ test('a stalemated generation fence rejects before any upstream bytes', async ()
   const res = await runAction({ store, ctx, actionId: 'a2',
     owner: { kind: 'work', id: 'w-1', generation: 3 }, op: 'send', request: REQ });
   assert.equal(res.state, 'rejected');
-  assert.equal(res.error.kind, 'fenced');
+  assert.equal(res.error.kind, 'owner');
   assert.equal(ctx.calls.length, 0);
 });
 
@@ -544,7 +381,7 @@ test('unknown work id fences the same as a mismatch — never guessed', async ()
   const res = await runAction({ store, ctx: fakeCtx(), actionId: 'a3',
     owner: { kind: 'work', id: 'ghost', generation: 1 }, op: 'send', request: REQ });
   assert.equal(res.state, 'rejected');
-  assert.equal(res.error.kind, 'fenced');
+  assert.equal(res.error.kind, 'owner');
 });
 
 test('a started row is NEVER blindly retried — the replay answers uncertain', async () => {
@@ -558,12 +395,10 @@ test('a started row is NEVER blindly retried — the replay answers uncertain', 
   const first = await runAction({ store, ctx, actionId: 'a4',
     owner: { kind: 'work', id: 'w-1', generation: 1 }, op: 'send', request: REQ });
   assert.equal(first.state, 'uncertain');      // may have gone out
-  assert.equal(first.outcome, 'uncertain');
 
   const second = await runAction({ store, ctx, actionId: 'a4',
     owner: { kind: 'work', id: 'w-1', generation: 1 }, op: 'send', request: REQ });
   assert.equal(second.state, 'uncertain');     // recorded state replayed
-  assert.equal(second.outcome, 'uncertain');
   assert.equal(JSON.stringify([first, second]).includes('generated-private-sdk-detail'), false);
   assert.equal(effects, 1);
 });
@@ -583,16 +418,33 @@ test('same id + different request conflicts without an upstream call', async () 
   assert.equal(ctx.calls.length, 1);
 });
 
-test('a disconnected socket answers unavailable BEFORE reserving a row', async () => {
+test('while WhatsApp is away a new act is not begun, and one that was done is told as it ended', async () => {
   const pg = fakePg();
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
   const ctx = fakeCtx();
+  pg.works.set('1', workRow(1));
+  const owner = { kind: 'work', id: 'w-1', generation: 1 };
+  await runAction({ store, ctx, actionId: 'done', owner, op: 'send', request: REQ });
   ctx.connected = () => false;
-  const res = await runAction({ store, ctx, actionId: 'a6',
-    owner: { kind: 'event_receipt', id: 'e1', generation: null }, op: 'send', request: REQ });
-  assert.equal(res.state, 'unavailable');
-  assert.equal(res._status, 503);
-  assert.equal(pg.actions.size, 0);             // no 'started' row pretending
+  const fresh = await runAction({ store, ctx, actionId: 'new', owner, op: 'send', request: REQ });
+  const again = await runAction({ store, ctx, actionId: 'done', owner, op: 'send', request: REQ });
+  assert.deepEqual([fresh.state, again.state, again.platform_ref], ['unavailable', 'confirmed', 'S1']);
+  assert.deepEqual([...pg.actions.keys()], ['done']);     // no row pretends that it was begun
+  assert.equal(ctx.calls.length, 1);
+});
+
+test('an act whose end cannot be written down is uncertain, and is not done again', async () => {
+  const pg = fakePg();
+  const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
+  const ctx = fakeCtx();
+  pg.works.set('1', workRow(1));
+  const { query } = pg;
+  pg.query = async () => { throw new Error('the database is gone'); };
+  const asked = { store, ctx, actionId: 'a1', owner: { kind: 'work', id: 'w-1', generation: 1 }, op: 'send', request: REQ };
+  assert.equal((await runAction(asked)).state, 'uncertain');
+  pg.query = query;
+  assert.equal((await runAction(asked)).state, 'started');
+  assert.equal(ctx.calls.length, 1);
 });
 
 test('a missing store answers unavailable, never an unreserved effect', async () => {
@@ -647,22 +499,56 @@ test('react builds Baileys {react:{text,key}} — removal sends empty text', asy
   assert.equal(ctx.calls[1][2].react.text, '');
 });
 
-test('react reuses the cached stanza key when the target is still warm', async () => {
+test('an act about a message is for the room it was said in, and is refused for another\'s', async () => {
+  const ROOM = '90000180@g.us', LID = '99000000000001@lid', PHONE = '85290000111@s.whatsapp.net';
+  const said = (remoteJid, text, more = {}) => ({ key: { id: '3EB0F0', remoteJid, fromMe: false, ...more },
+    message: { conversation: text }, messageTimestamp: 1 });
+  const done = async (id, ...messages) => {
+    const ctx = { ...fakeCtx(), lidToPhone: { 99000000000001: '85290000111' }, phoneToLid: {} };
+    messages.forEach((one) => ctx.recentMessages.remember(one));
+    const target = { kind: id.endsWith('@g.us') ? 'group' : 'dm', id };
+    const ends = [];
+    for (const [op, request] of [['send', { text: 'hi', quote: { platform_message_id: '3EB0F0' } }],
+      ['react', { to_message_id: '3EB0F0', to_author: '+85290000111', emoji: '\u{1f44d}' }],
+      ['edit', { message_id: '3EB0F0', text: 'ho' }]]) {
+      ends.push(await executors[op]({ target, ...request }, ctx).then(() => 'done', (err) => err.kind));
+    }
+    return { ends, quoted: ctx.calls[0]?.[3].quoted?.message.conversation, key: ctx.calls[1]?.[2].react.key };
+  };
+  const all = ['done', 'done', 'done'];
+  const here = said(ROOM, 'here', { participant: 'x@lid' });
+  assert.deepEqual(await done(ROOM, here, said('90000181@g.us', 'elsewhere'), said(PHONE, 'private')),
+    { ends: all, quoted: 'here', key: here.key });
+  for (const other of [said('90000181@g.us', 'elsewhere'), said(PHONE, 'private'), said(LID, 'private')]) {
+    assert.deepEqual(await done(ROOM, other),
+      { ends: ['other_room', 'other_room', 'other_room'], quoted: undefined, key: undefined });
+  }
+  // One the bridge no longer remembers: the reply goes without its quote, the reaction by its id.
+  assert.deepEqual(await done(ROOM), { ends: all, quoted: undefined,
+    key: { remoteJid: ROOM, id: '3EB0F0', fromMe: false, participant: PHONE } });
+  // One person's chat, whichever of its two addresses WhatsApp used.
+  assert.deepEqual(await done(PHONE, said(LID, 'theirs')), { ends: all, quoted: 'theirs', key: said(LID).key });
+  assert.equal((await done(PHONE, said('99000000000002@lid', 'a stranger\'s'))).ends[0], 'other_room');
+});
+
+test('the files of a send are all looked for before one is read, and bounded together', async () => {
   const ctx = fakeCtx();
-  const cachedKey = { remoteJid: '90000180@g.us', id: '3EB0F0', fromMe: false, participant: 'x@lid' };
-  ctx.recentMessages.set('3EB0F0', { key: cachedKey });
-  await executors.react({
-    target: { kind: 'group', id: '90000180@g.us' },
-    to_message_id: '3EB0F0', emoji: '👍',
-  }, ctx);
-  assert.equal(ctx.calls[0][2].react.key, cachedKey);   // object identity — the true key
+  ctx.attachments.maxBytes = 5;
+  ctx.custody.set('a', Buffer.from('123')).set('b', Buffer.from('45')).set('c', Buffer.from('678'));
+  const read = ctx.attachments.read;
+  let reads = 0;
+  ctx.attachments.read = (key) => { reads += 1; return read(key); };
+  const send = (...keys) => executors.send({ target: { kind: 'group', id: '90000180@g.us' }, text: 'hi',
+    attachments: keys.map((key) => ({ key, media_type: 'image/png' })) }, ctx).then(() => 'done', (err) => err.kind);
+  assert.deepEqual([await send('a', 'gone'), await send('a', 'c'), reads, ctx.calls.length], ['attachment', 'files_too_large', 0, 0]);
+  assert.deepEqual([await send('a', 'b'), ctx.calls.length], ['done', 2]);
 });
 
 test('edit builds Baileys {text, edit:{id,fromMe:true,remoteJid}}', async () => {
   const ctx = fakeCtx();
   await executors.edit({
     target: { kind: 'dm', id: '85290000100@s.whatsapp.net' },
-    message_ref: '3EB0F0', text: 'corrected',
+    message_id: '3EB0F0', text: 'corrected',
   }, ctx);
   const [, jid, payload] = ctx.calls[0];
   assert.equal(jid, '85290000100@s.whatsapp.net');
@@ -833,189 +719,7 @@ test('a missing projection file leaves last-good applied, marked stale', () => {
 
 // -- /v1 HTTP surface ------------------------------------------------------------
 
-function fakeReq(method, pathname, body = null) {
-  const buf = body === null ? Buffer.alloc(0) : (Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)));
-  return {
-    method, url: `http://b${pathname}`,
-    on(ev, cb) {
-      if (ev === 'data') setImmediate(() => cb(buf));
-      if (ev === 'end') setImmediate(() => setImmediate(cb));
-      return this;
-    },
-  };
-}
-
-function fakeRes() {
-  return {
-    status: null, json: null, body: null,
-    writeHead(s) { this.status = s; return this; },
-    end(b) { this.body = b; try { this.json = JSON.parse(b); } catch { this.json = null; } },
-    get headersSent() { return this.status !== null; },
-  };
-}
-
-test('HTTP errors retain outcomes without exposing exception details', async () => {
-  const privateDetail = 'generated-private-detail\n at sdk (/private/generated/file.js:10)';
-  const broken = () => { throw new Error(privateDetail); };
-  const deps = {
-    store: { reserve: broken, get: broken }, ctx: fakeCtx(),
-    attachments: { put: broken }, health: () => ({}), self: () => null,
-  };
-  const v1 = createV1(deps);
-  const cases = [
-    ['POST', '/v1/actions', { action_id: 'error-case', owner: { kind: 'live_invocation', id: 'i1' },
-      op: 'send', request: REQ }, 503],
-    ['GET', '/v1/actions/error-case', null, 500],
-    ['PUT', '/v1/attachments/key', Buffer.from('body'), 500],
-    ['POST', '/v1/actions', Buffer.from('{"generated-private-detail":'), 400],
-  ];
-  for (const [method, pathname, body, status] of cases) {
-    const res = fakeRes();
-    await v1(fakeReq(method, pathname, body), res, new URL(`http://b${pathname}`));
-    assert.equal(res.status, status);
-    assert.ok(res.json.error);
-    assert.equal(res.body.includes('generated-private-detail'), false);
-    assert.equal(res.body.includes('/private/generated'), false);
-    if (status === 503) assert.equal(res.json.state, 'unavailable');
-  }
-});
-
-test('POST /v1/actions validates owner kinds before touching the store', async () => {
-  const pg = fakePg();
-  const v1 = createV1({
-    store: new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' }),
-    ctx: fakeCtx(), attachments: null, self: () => null, health: () => ({}), metrics: null,
-  });
-  const res = fakeRes();
-  const url = new URL('http://b/v1/actions');
-  await v1(fakeReq('POST', '/v1/actions', {
-    action_id: 'a1', owner: { kind: 'bogus', id: 'x' }, op: 'send', request: REQ,
-  }), res, url);
-  assert.equal(res.status, 400);
-  assert.equal(pg.actions.size, 0);
-});
-
-test('unsupported ops are honest rejections, never 500s', async () => {
-  const v1 = createV1({
-    store: new ActionStore(fakePg(), { platform: 'whatsapp', accountKey: 'a' }),
-    ctx: fakeCtx(), attachments: null, self: () => null, health: () => ({}), metrics: null,
-  });
-  const res = fakeRes();
-  await v1(fakeReq('POST', '/v1/actions', {
-    action_id: 'a1', owner: { kind: 'live_invocation', id: 'i1' }, op: 'teleport', request: {},
-  }), res, new URL('http://b/v1/actions'));
-  assert.equal(res.status, 200);
-  assert.equal(res.json.outcome, 'unsupported');
-});
-
-test('GET /v1/actions/{id} returns the recorded row or 404', async () => {
-  const pg = fakePg();
-  const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a',
-    receiptIntents: () => new Set(['e1']) });
-  const ctx = fakeCtx();
-  await runAction({ store, ctx, actionId: 'a9',
-    owner: { kind: 'event_receipt', id: 'e1', generation: null }, op: 'send', request: REQ });
-  const v1 = createV1({ store, ctx, attachments: null, self: () => null, health: () => ({}), metrics: null });
-  const hit = fakeRes();
-  await v1(fakeReq('GET', '/v1/actions/a9'), hit, new URL('http://b/v1/actions/a9'));
-  assert.equal(hit.json.state, 'confirmed');
-  const miss = fakeRes();
-  await v1(fakeReq('GET', '/v1/actions/zzz'), miss, new URL('http://b/v1/actions/zzz'));
-  assert.equal(miss.status, 404);
-});
-
-test('PUT/GET /v1/attachments round-trips bytes; conflict answers 409', async () => {
-  const dir = tmpDir();
-  try {
-    const v1 = createV1({
-      store: null, ctx: fakeCtx(), attachments: new AttachmentStore(dir),
-      self: () => null, health: () => ({}), metrics: null,
-    });
-    const put = fakeRes();
-    await v1(fakeReq('PUT', '/v1/attachments/out-a-0', Buffer.from('png-bytes')),
-      put, new URL('http://b/v1/attachments/out-a-0'));
-    assert.equal(put.status, 201);
-    const get = fakeRes();
-    await v1(fakeReq('GET', '/v1/attachments/out-a-0'), get, new URL('http://b/v1/attachments/out-a-0'));
-    assert.deepEqual(get.body, Buffer.from('png-bytes'));
-    const conflict = fakeRes();
-    await v1(fakeReq('PUT', '/v1/attachments/out-a-0', Buffer.from('other')),
-      conflict, new URL('http://b/v1/attachments/out-a-0'));
-    assert.equal(conflict.status, 409);
-    const bad = fakeRes();
-    // `..` must be percent-encoded or the URL parser collapses it pre-route.
-    await v1(fakeReq('GET', '/v1/attachments/..%2F..'), bad, new URL('http://b/v1/attachments/..%2F..'));
-    assert.equal(bad.status, 404);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
 // -- capture pipeline end-to-end -------------------------------------------------
-
-test('large attachment uploads reach the same send executor unchanged', async (t) => {
-  for (const [mime, filename, field] of [
-    ['image/png', 'generated.png', 'image'],
-    ['video/mp4', 'generated.mp4', 'video'],
-    ['audio/mpeg', 'generated.mp3', 'audio'],
-    ['audio/ogg', 'generated.ogg', 'audio'],
-    ['application/pdf', 'generated.pdf', 'document'],
-    ['application/octet-stream', 'generated.bin', 'document'],
-  ]) {
-    await t.test(mime, async (t) => {
-      const dir = tmpDir();
-      t.after(() => rmSync(dir, { recursive: true, force: true }));
-      const attachments = new AttachmentStore(dir);
-      const pg = fakePg();
-      pg.works.set('1', workRow(1));
-      const ctx = fakeCtx();
-      ctx.attachments = attachments;
-      const handle = createV1({
-        store: new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' }),
-        ctx, attachments, self: () => null, health: () => ({}), metrics: null,
-      });
-      const server = createServer(async (req, res) => {
-        if (!await handle(req, res, new URL(req.url, 'http://bridge'))) {
-          sendJson(res, 404, { error: 'not_found' });
-        }
-      });
-      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-      t.after(() => new Promise((resolve) => server.close(resolve)));
-      const base = `http://127.0.0.1:${server.address().port}`;
-      const bytes = Buffer.alloc(1319325, 0x5a);
-      const put = await fetch(base + '/v1/attachments/generated-large', {
-        method: 'PUT', body: bytes,
-      });
-      assert.equal(put.status, 201);
-      await put.arrayBuffer();
-      for (const [body, expected] of [[bytes, 201], [Buffer.from('different bytes'), 409]]) {
-        const repeat = await fetch(base + '/v1/attachments/generated-large', { method: 'PUT', body });
-        assert.equal(repeat.status, expected);
-        await repeat.arrayBuffer();
-      }
-      const get = await fetch(base + '/v1/attachments/generated-large');
-      assert.equal(get.status, 200);
-      assert.deepEqual(Buffer.from(await get.arrayBuffer()), bytes);
-      const action = {
-        action_id: 'large-send', owner: { kind: 'work', id: 'w-1', generation: 1 },
-        op: 'send', request: { ...REQ, text: '', attachments: [
-          { key: 'generated-large', media_type: mime, file_name: filename },
-        ] },
-      };
-      for (let i = 0; i < 2; i++) {
-        const response = await fetch(base + '/v1/actions', {
-          method: 'POST', body: JSON.stringify(action),
-          headers: { 'content-type': 'application/json' },
-        });
-        assert.equal(response.status, 200);
-        assert.equal((await response.json()).state, 'confirmed');
-      }
-      assert.equal(ctx.calls.length, 1);
-      assert.equal(ctx.calls[0][0], 'send');
-      assert.deepEqual(ctx.calls[0][2][field], bytes);
-      assert.equal(ctx.calls[0][2].mimetype, mime);
-      if (field === 'document') assert.equal(ctx.calls[0][2].fileName, filename);
-    });
-  }
-});
 
 function fakeProjection() {
   return {
@@ -1427,65 +1131,6 @@ test('metrics accumulate low-cardinality counters and render text', () => {
   assert.match(text, /bridge_journal_pending\{[^}]*platform="whatsapp"[^}]*\} 3/);
 });
 
-// -- action trace parent ------------------------------------------------------------
-
-test('POST /v1/actions runs under the caller traceparent; an invalid one makes a root', async () => {
-  const { InMemorySpanExporter } = await import('@opentelemetry/sdk-trace');
-  const { initTracing } = await import('./tracing.js');
-  const exporter = new InMemorySpanExporter();
-  const tracer = initTracing({ exporter, serviceName: 'wa-test' });
-  try {
-    const pg = fakePg();
-    const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'acct-1' });
-    pg.works.set('1', workRow(3, { accountKey: 'acct-1' }));
-    const ctx = fakeCtx();
-    const v1 = createV1({ store, ctx, attachments: null, self: () => null,
-      health: () => ({}), metrics: null, tracer });
-
-    const tp = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
-    const body = { action_id: 'tl-1', owner: { kind: 'work', id: '1', generation: 3 },
-      op: 'send', request: REQ };
-    const req = fakeReq('POST', '/v1/actions', body);
-    req.headers = { traceparent: tp };
-    const res = fakeRes();
-    await v1(req, res, new URL('http://b/v1/actions'));
-    assert.equal(res.json.state, 'confirmed');
-
-    const bad = fakeReq('POST', '/v1/actions', { ...body, action_id: 'tl-2' });
-    bad.headers = { traceparent: 'not-a-traceparent' };
-    const res2 = fakeRes();
-    await v1(bad, res2, new URL('http://b/v1/actions'));
-    assert.equal(res2.json.state, 'confirmed');   // invalid context never blocks
-
-    await tracer.flush();
-    const spans = exporter.getFinishedSpans().filter((s) => s.name === 'bridge.action.attempt');
-    assert.equal(spans.length, 2);
-    assert.equal(spans[0].spanContext().traceId, '4bf92f3577b34da6a3ce929d0e0e4736');
-    assert.equal(spans[0].parentSpanContext.spanId, '00f067aa0ba902b7');
-    assert.equal(spans[0].attributes['nora.trace_kind'], 'queue');
-    assert.equal(spans[1].parentSpanContext, undefined);
-  } finally { await tracer.shutdown().catch(() => {}); }
-});
-
-test('POST /v1/reads roster answers the shape Nora decodes (testdata/roster_read.json)', async () => {
-  const fixture = JSON.parse(readFileSync(new URL('./testdata/roster_read.json', import.meta.url)));
-  const ctx = fakeCtx();
-  ctx.sock.groupMetadata = async (jid) => {
-    assert.equal(jid, fixture.conversation_id);
-    return { subject: fixture.subject, participants: fixture.participants };
-  };
-  const lidToPhone = fixture.lid_to_phone;
-  const v1 = createV1({ store: null, ctx, attachments: null, self: () => null,
-    health: () => ({}), metrics: null,
-    identityMaps: () => ({ lidToPhone, phoneToLid: invertLidMap(lidToPhone) }) });
-  const res = fakeRes();
-  await v1(fakeReq('POST', '/v1/reads', {
-    op: 'roster', params: { conversation_id: fixture.conversation_id },
-  }), res, new URL('http://b/v1/reads'));
-  assert.equal(res.status, 200);
-  assert.deepEqual(res.json, fixture.response);
-});
-
 test('a poll goes out as Baileys poll content, caches its secret and records her definition', async () => {
   const pg = fakePg();
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
@@ -1501,7 +1146,7 @@ test('a poll goes out as Baileys poll content, caches its secret and records her
   assert.equal(res.state, 'confirmed');
   assert.equal(res.platform_ref, 'S1');
   assert.deepEqual(ctx.calls[0][2], { poll: { name: 'Dinner?', values: ['Ramen', 'Sushi'], selectableCount: 2 } });
-  assert.equal(ctx.recentMessages.get('S1')?.key?.id, 'S1');
+  assert.equal(ctx.recentMessages.getBound('S1', () => true)?.key?.id, 'S1');
   assert.deepEqual(captured.map((m) => m.key.id), ['S1']);
 
   const replay = await runAction({ store, ctx, actionId: 'p1',
@@ -1511,7 +1156,7 @@ test('a poll goes out as Baileys poll content, caches its secret and records her
   assert.equal(captured.length, 1);
 });
 
-test('a poll past WhatsApp limits is rejected before any bytes, and a vote is unsupported', async () => {
+test('a poll past WhatsApp limits is rejected before any bytes', async () => {
   const pg = fakePg();
   const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
   const ctx = fakeCtx();
@@ -1521,14 +1166,5 @@ test('a poll past WhatsApp limits is rejected before any bytes, and a vote is un
   const res = await runAction({ store, ctx, actionId: 'p2',
     owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'poll', request });
   assert.equal(res.state, 'rejected');
-  assert.equal(ctx.calls.length, 0);
-
-  const v1 = createV1({ store, ctx, attachments: null, self: () => null, health: () => ({}), metrics: null });
-  const hit = fakeRes();
-  await v1(fakeReq('POST', '/v1/actions', { action_id: 'v1', op: 'vote',
-    owner: { kind: 'work', id: 'w-1', generation: 4 },
-    request: { target: { kind: 'group', id: '120363000000000001@g.us' }, poll: 'poll:S1', options: ['x'] } }),
-  hit, new URL('http://b/v1/actions'));
-  assert.equal(hit.json.outcome, 'unsupported');
   assert.equal(ctx.calls.length, 0);
 });

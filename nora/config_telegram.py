@@ -17,6 +17,7 @@ class TelegramPlatformConfig(BaseModel):
     base_url: str = "http://telegram-bridge:18094"
     mode: Literal["bridge"] = "bridge"
     account_key: str = "default"
+    credential_env: str = "TELEGRAM_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
     webhook: bool = False
     bot_token_env: str = "TELEGRAM_BOT_TOKEN"  # noqa: S105 — names a variable, not a secret
     webhook_secret_env: str = "TELEGRAM_WEBHOOK_SECRET"  # noqa: S105 — names a variable

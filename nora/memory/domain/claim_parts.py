@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import time
+from dataclasses import dataclass, replace
+from datetime import datetime, time
 from typing import cast, get_args
 
 from nora.domain.prompt import HKT
@@ -44,17 +44,26 @@ class ClaimParts:
 
 def claim_parts(raw: Mapping[str, object], part: str) -> ClaimParts:
     """The parts among a writer's fields: each only where it fits, else None."""
+    said = stated_parts(raw, part)
+    if said.value is None or said.attribute is None:
+        said = replace(said, attribute=None, value=None)
+    if not is_a_day(aware_instant(raw.get("valid_from"))):
+        said = replace(said, part_of_day=None)
+    return said
+
+
+def stated_parts(raw: Mapping[str, object], part: str) -> ClaimParts:
+    """Each part by itself, for a revision that may name one of two that belong together."""
     if part not in WITH_PARTS:
         return ClaimParts()
     title, summary = _line(raw.get("title"), TITLE_MAX), _line(raw.get("summary"), SUMMARY_MAX)
     if part == "situation":
         return ClaimParts(title, summary, sort=stated_sort(raw.get("sort")),
-                          part_of_day=_part_of_day(raw))
-    value = _line(raw.get("value"), VALUE_MAX) if part == "fact" else None
-    attribute = known_attribute(raw.get("attribute"))
-    if value is None or attribute is None:
+                          part_of_day=_part_of_day(raw.get("part_of_day")))
+    if part != "fact":
         return ClaimParts(title, summary)
-    return ClaimParts(title, summary, attribute, value)
+    return ClaimParts(title, summary, known_attribute(raw.get("attribute")),
+                      _line(raw.get("value"), VALUE_MAX))
 
 
 def left_the_language(summary: str | None, language: str) -> bool:
@@ -64,12 +73,13 @@ def left_the_language(summary: str | None, language: str) -> bool:
             and _HAN.search(summary) is None)
 
 
-def _part_of_day(raw: Mapping[str, object]) -> PartOfDay | None:
-    """The part of the day it begins on, only where no hour was given with that day."""
-    begins, word = aware_instant(raw.get("valid_from")), raw.get("part_of_day")
-    if begins is None or begins.astimezone(HKT).time() != time.min or not isinstance(word, str):
-        return None
-    word = word.strip().lower()
+def is_a_day(begins: datetime | None) -> bool:
+    """Whether a beginning is a day alone, whose part can be told, and not an hour of it."""
+    return begins is not None and begins.astimezone(HKT).time() == time.min
+
+
+def _part_of_day(said: object) -> PartOfDay | None:
+    word = said.strip().lower() if isinstance(said, str) else ""
     return cast("PartOfDay", word) if word in get_args(PartOfDay) else None
 
 

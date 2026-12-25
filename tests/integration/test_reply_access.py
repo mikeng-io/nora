@@ -26,13 +26,11 @@ from nora.engagement.stages import indicate
 from nora.infra.sql.cognitive_graph_schema import NORA_PASS_OUTPUT
 from nora.people.app.managed import ManagedServices
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
-from nora.platform.bridge.service import (
-    ActionReply,
-    DurableActionService,
-    action_http_status,
-    action_response,
-)
+from nora.platform.bridge.contract import OwnAccountItem
+from nora.platform.bridge.operations import BridgeActionRecords
+from nora.platform.bridge.service import ActionReply, DurableActionService
 from nora.policy import Conversation, Policy
+from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 from nora.testing import FakeAgentRunner, ScriptedTurn
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
@@ -162,19 +160,11 @@ class _Bridge:
         return ActionReply("confirmed", platform_ref=f"m-{len(self.seen)}", platform_ms=MS)
 
     def app(self) -> web.Application:
-        async def post(request: web.Request) -> web.Response:
-            body = await request.json()
-            reply = await self.actions.run(body)
-            return web.json_response(action_response(body["action_id"], reply),
-                                     status=action_http_status(reply))
-
-        async def self_(_: web.Request) -> web.Response:
-            return web.json_response({"primary": "generated-nora", "aliases": []})
-
-        app = web.Application()
-        app.router.add_post("/v1/actions", post)
-        app.router.add_get("/v1/self", self_)
-        return app
+        return StandInBridge(
+            "signal", SaidByPlatform(OwnAccountItem(
+                id="generated-nora", name=None, accounts=["generated-nora"])),
+            reply=self._execute,
+            records=BridgeActionRecords(self.actions, source="signal-bridge")).app()
 
 
 @dataclass

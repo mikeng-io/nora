@@ -13,7 +13,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"instagram-bridge/internal/domain"
@@ -34,7 +33,6 @@ type Messaging interface {
 	SendMedia(ctx context.Context, thread domain.ThreadRef, media domain.Upload, replyTo string) (domain.Sent, error)
 	React(ctx context.Context, thread domain.ThreadRef, messageID, emoji string, remove bool) (confirmed bool, err error)
 	Typing(ctx context.Context, thread domain.ThreadRef, typing bool) error
-	Unsend(ctx context.Context, thread domain.ThreadRef, messageID string) (confirmed bool, err error)
 	Members(ctx context.Context, thread domain.ThreadRef) (domain.Thread, error)
 }
 
@@ -103,7 +101,7 @@ type Service struct {
 	policy   CommentPolicy
 	now      func() time.Time
 
-	likes Likes // set by WithLikes
+	acts OwnActs // set by WithOwnActs
 }
 
 // New wires the use cases to their ports.
@@ -203,26 +201,6 @@ func (s *Service) Typing(ctx context.Context, room domain.ThreadFBID, typing boo
 		return err
 	}
 	return s.messaging.Typing(ctx, thread, typing)
-}
-
-// Unsend retracts a message and REPORTS, rather than decides, what the
-// mutation said: `direct_unsend_message` has never been observed against an
-// unsend known to have failed, and a false failure strands probe messages in
-// a real group.
-func (s *Service) Unsend(ctx context.Context, room domain.ThreadFBID, messageID domain.MessageID) (bool, error) {
-	if _, err := s.ready(); err != nil {
-		return false, err
-	}
-	thread, err := s.thread(ctx, room)
-	if err != nil {
-		return false, err
-	}
-	confirmed, err := s.messaging.Unsend(ctx, thread, messageID.String())
-	if err == nil && !confirmed {
-		slog.WarnContext(ctx, "unsend returned direct_unsend_message=false; "+
-			"the message may still be in the thread", "room", room.String())
-	}
-	return confirmed, err
 }
 
 // Members reads who is in one thread, never short and never empty. The room

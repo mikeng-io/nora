@@ -1,7 +1,8 @@
 """Tagging everyone wakes Nora: Instagram's THREAD range, the bridge wire and reflection's cue.
 
-Discord, WhatsApp and the policy are pinned beside their parsers (`test_discord_parser`,
-`test_whatsapp_parser`, `test_ingest_policy`); edits are in `test_tag_everyone_edits`.
+Discord and the policy are pinned beside their parsers (`test_discord_parser`,
+`test_ingest_policy`), WhatsApp in its bridge (`bridge.test.mjs`); edits are in
+`test_tag_everyone_edits`.
 """
 
 from __future__ import annotations
@@ -17,33 +18,13 @@ from nora.infra.sql.item_registration import message_graph_cues
 from nora.ingest.policy import MentionPolicy
 from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict
 from nora.platform.discord.parser import parse_discord_message
-from nora.platform.instagram.parser import parse_event
-from nora.platform.whatsapp.parser import parse_event as parse_whatsapp_event
 
 ROOM = "1183780976338188"
 NORA_FBID = "18247361241432477"
 OTHER_FBID = "186217604552756"
 
 
-def _instagram(mentions: list[dict]) -> dict:
-    return {
-        "kind": "message", "room_id": ROOM, "message_id": "mid.$m",
-        "sender": {"fbid": OTHER_FBID, "igid": "246967358", "username": "example_handle"},
-        "from_me": False, "timestamp_ms": 1789985625166, "text": "@everyone hi",
-        "mentions": mentions, "reply_to": None, "media": None,
-    }
-
-
-def _everyone_of_a_room_without_nora() -> list[dict]:
-    # The recorded shape: one THREAD entry whose fbid is the chat, a zero-length PROFILE entry
-    # per member, and her own id absent from the list.
-    return [
-        {"fbid": ROOM, "offset": 0, "length": 9, "range_type": "THREAD"},
-        {"fbid": OTHER_FBID, "offset": 0, "length": 0, "range_type": "PROFILE"},
-    ]
-
-
-# ── Discord and WhatsApp, from the platform's signal to the engage decision ──
+# ── Discord, from the platform's signal to the engage decision ───────────────
 
 
 def _discord(*, everyone: bool, content: str = "@everyone hi") -> SimpleNamespace:
@@ -68,60 +49,7 @@ async def test_a_discord_everyone_or_here_wakes_her_and_the_same_words_without_t
     assert (await policy.should_engage(message=untagged)).engage is False
 
 
-def _whatsapp(**over) -> dict:
-    event = {
-        "type": "message", "id": "3EB0F1A2B3C4", "chat_jid": "152099000000000000@g.us",
-        "is_group": True, "from_me": False, "sender_jid": "85290000100@s.whatsapp.net",
-        "sender_phone": "85290000100", "sender_lid": "60000000000001", "push_name": "Alice",
-        "text": "@all lunch?", "timestamp_ms": 1756963200000, "mentioned": [], "quoted": None,
-        "media": [], "edit_of": None,
-    }
-    return {**event, **over}
-
-
-async def test_a_whatsapp_tag_all_wakes_her_and_the_same_words_without_the_flag_do_not():
-    policy = MentionPolicy(frozenset({"self-account-1"}))
-    tagged = parse_whatsapp_event(_whatsapp(tags_everyone=True))
-    untagged = parse_whatsapp_event(_whatsapp())
-
-    assert tagged is not None and untagged is not None
-    assert (await policy.should_engage(message=tagged)).reason == "everyone"
-    assert (await policy.should_engage(message=untagged)).engage is False
-
-
 # ── Instagram ────────────────────────────────────────────────────────────────
-
-
-async def test_the_thread_range_wakes_her_even_when_her_own_id_is_missing():
-    message = parse_event(_instagram(_everyone_of_a_room_without_nora()))
-
-    assert message is not None and NORA_FBID not in message.mentions
-    decision = await MentionPolicy(frozenset({NORA_FBID})).should_engage(message=message)
-    assert (decision.engage, decision.reason) == (True, "everyone")
-
-
-def test_the_thread_range_sets_the_flag_and_its_chat_id_stays_out_of_the_people():
-    message = parse_event(_instagram(_everyone_of_a_room_without_nora()))
-
-    assert message is not None
-    assert message.tags_everyone is True
-    assert ROOM not in message.mentions
-
-
-async def test_a_one_person_tag_does_not_tag_everyone():
-    """A real tag has a length and no THREAD entry: the flag stays down, her own tag still works."""
-    someone = [{"fbid": OTHER_FBID, "offset": 0, "length": 15, "range_type": "PROFILE"}]
-    message = parse_event(_instagram(someone))
-
-    assert message is not None and message.tags_everyone is False
-    decision = await MentionPolicy(frozenset({NORA_FBID})).should_engage(message=message)
-    assert decision.engage is False
-
-
-def test_the_words_everyone_with_no_thread_range_tag_nobody():
-    message = parse_event(_instagram([]))
-
-    assert message is not None and message.tags_everyone is False
 
 
 # ── the bridge wire ──────────────────────────────────────────────────────────

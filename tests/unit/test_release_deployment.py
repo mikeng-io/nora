@@ -323,6 +323,61 @@ def test_preflight_failure_can_retry_the_identical_release(
     assert not (tmp_path / 'release-attempt.json').exists()
 
 
+def test_a_bridge_without_its_credentials_stops_a_release_that_can_be_tried_again(
+        release_runtime, tmp_path, monkeypatch):
+    wrapper, manifest, calls, _fault = release_runtime
+    config = tmp_path / 'config.toml'
+    config.write_text('[platforms.signal]\naccount = ""\n')
+    given, plain = {}, wrapper.subprocess.run
+
+    def execute(command, **kwargs):
+        done = plain(command, **kwargs)
+        if 'config' in command[:3]:
+            model = json.loads(done.stdout)
+            for service, names in {
+                    'nora': ['SIGNAL_BRIDGE_CREDENTIAL'],
+                    'bridge-projection': ['SIGNAL_BRIDGE_PROJECTION_CREDENTIAL'],
+                    'signal-bridge': [
+                        'NORA_BRIDGE_RECOGNISER', 'NORA_BRIDGE_PROJECTION_RECOGNISER'],
+            }.items():
+                model['services'][service]['environment'] = {n: given.get('all', '') for n in names}
+            done.stdout = json.dumps(model).encode()
+        return done
+
+    monkeypatch.setattr(wrapper.subprocess, 'run', execute)
+    with pytest.raises(ValueError, match='lacks a credential'):
+        wrapper.apply_release(['docker', 'compose'], manifest, tmp_path, 'nora')
+    assert calls == ['compose-config']
+    assert not (tmp_path / 'release-attempt.json').exists()
+    given['all'] = 'set'
+    wrapper.apply_release(['docker', 'compose'], manifest, tmp_path, 'nora')
+    assert calls.count('recreate') == 1
+
+
+def test_a_voice_without_its_credentials_stops_a_release_before_anything_is_pulled(
+        release_runtime, tmp_path, monkeypatch, capsys):
+    wrapper, manifest, calls, _fault = release_runtime
+    (tmp_path / 'config.toml').write_text('[[speech.tts.sidecars]]\nguild = "1"\n')
+    plain = wrapper.subprocess.run
+
+    def execute(command, **kwargs):
+        done = plain(command, **kwargs)
+        if 'config' in command[:3]:
+            model = json.loads(done.stdout)
+            for service in ('nora', 'voice-wake'):
+                model['services'][service]['environment'] = {}
+            model['services']['voice-sidecar']['environment'] = {'VOICE_CONTROLLER_RECOGNISER': ''}
+            done.stdout = json.dumps(model).encode()
+        return done
+
+    monkeypatch.setattr(wrapper.subprocess, 'run', execute)
+    with pytest.raises(ValueError, match='voice is in use and lacks a credential'):
+        wrapper.apply_release(['docker', 'compose'], manifest, tmp_path, 'nora')
+    assert 'VOICE_WAKE_CREDENTIAL' in capsys.readouterr().out
+    assert not {'pull', 'recreate'} & set(calls)
+    assert not (tmp_path / 'release-attempt.json').exists()
+
+
 @pytest.mark.parametrize('stage', ['recreate', 'readback', 'stamp-readback'])
 @pytest.mark.parametrize('failure', [None, SystemExit, KeyboardInterrupt])
 def test_failed_or_interrupted_candidate_cannot_be_applied_again(

@@ -1,0 +1,14 @@
+{
+  "route": "POST /social/actions",
+  "path": "/social/actions",
+  "request": {
+    "account": "primary",
+    "canonical_target_id": "post:CmiJBr2LAAB",
+    "operation": "media_comment",
+    "text": "synthetic comment"
+  },
+  "status": 200,
+  "body": {
+    "ok": true
+  }
+}

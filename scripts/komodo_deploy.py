@@ -566,6 +566,59 @@ def validate_social_write(service: dict, config: Path) -> None:
         'build_bridge(os.environ)', 'social-write-validation')
 
 
+def validate_bridge_credentials(model: dict, settings: dict) -> None:
+    """Each bridge in use has its two pairs, or their names are printed: without one it stays
+    unhealthy, and a release that has begun cannot be tried again. An older bridge knows none."""
+    def said(service: str, name: str) -> str:
+        return (model['services'].get(service, {}).get('environment') or {}).get(name) or ''
+
+    missing = []
+    for platform, config in (settings.get('platforms') or {}).items():
+        bridge = f'{platform}-bridge'
+        environment = model['services'].get(bridge, {}).get('environment') or {}
+        if ('NORA_BRIDGE_RECOGNISER' not in environment
+                or not config.get('enabled', platform == 'signal')):
+            continue
+        for kind, caller in (('', 'nora'), ('PROJECTION_', 'bridge-projection')):
+            name = f'{platform.upper()}_BRIDGE_{kind}'
+            missing += [] if said(caller, f'{name}CREDENTIAL') else [f'{name}CREDENTIAL']
+            missing += [] if said(bridge, f'NORA_BRIDGE_{kind}RECOGNISER') else [
+                f'{name}RECOGNISER']
+    if missing:
+        print(f'BRIDGES: not set, so nothing was replaced: {", ".join(missing)}', flush=True)
+        raise ValueError('a bridge in use lacks a credential')
+
+
+def validate_voice_credentials(model: dict, settings: dict) -> None:
+    """The same for the audio controller and the wake gate, where a server has a voice. The
+    recogniser of whoever calls Nora's own door is the one its entry in [api.services] names."""
+    def environment(service: str) -> dict:
+        return model['services'].get(service, {}).get('environment') or {}
+
+    tts = (settings.get('speech') or {}).get('tts') or {}
+    if not tts.get('sidecars') or 'VOICE_CONTROLLER_RECOGNISER' not in environment('voice-sidecar'):
+        return
+    discord = (settings.get('platforms') or {}).get('discord') or {}
+    bridge = discord.get('mode', 'direct') == 'bridge'
+    shown = tts.get('controller_credential_env') or 'VOICE_CONTROLLER_CREDENTIAL'
+    wanted = [('discord-bridge' if bridge else 'nora', shown, shown)] + [
+        (service, name, name) for service, name in (
+            ('voice-sidecar', 'VOICE_CONTROLLER_RECOGNISER'),
+            ('voice-sidecar', 'VOICE_OWNER_CREDENTIAL'), ('voice-wake', 'VOICE_WAKE_CREDENTIAL'))]
+    if bridge:
+        wanted.append(
+            ('discord-bridge', 'NORA_BRIDGE_CONTROLLER_RECOGNISER', 'VOICE_OWNER_RECOGNISER'))
+    callers = ((settings.get('api') or {}).get('services') or {}).values()
+    for kind in ('intake.woken_utterance', *(() if bridge else ('voice.playback_event',))):
+        names = [one.get('recogniser_env', '') for one in callers if kind in one.get('kinds', [])]
+        wanted += [('nora', name, name) for name in names] or [
+            ('nora', '', f'an entry in [api.services] with {kind}')]
+    missing = [told for service, name, told in wanted if not environment(service).get(name)]
+    if missing:
+        print(f'VOICE: not set, so nothing was replaced: {", ".join(missing)}', flush=True)
+        raise ValueError('voice is in use and lacks a credential')
+
+
 def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str) -> None:
     """Under the shared lock, allow preflight retries but never repeat a failed recreation."""
     with tempfile.TemporaryDirectory(prefix='nora-release-', dir=Path(__file__).parent) as private:
@@ -611,6 +664,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='compose-config', output=True))
     validate_final_compose(resolved, images, runtime, project)
+    validate_bridge_credentials(resolved, settings)
+    validate_voice_credentials(resolved, settings)
     request = Path(__file__).with_name('config-reload.json')
     reload = reload_services(resolved, images, request)
     nora = resolved['services']['nora']

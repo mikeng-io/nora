@@ -129,7 +129,7 @@ func (s *Server) handlePostComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req postCommentRequest
-	if _, ok := readJSON(w, r, commentBodyLimit, &req); !ok {
+	if ok := readJSON(w, r, commentBodyLimit, &req); !ok {
 		return
 	}
 	posted, err := s.app.PostComment(r.Context(), code, req.Text, req.ReplyToCommentID)

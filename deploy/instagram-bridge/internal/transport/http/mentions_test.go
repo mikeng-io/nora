@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"instagram-bridge/internal/app"
+	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
 
 	"go.opentelemetry.io/otel"
@@ -41,7 +42,7 @@ func (f *mentionsOnlyPorts) Mentions(context.Context) ([]domain.CommentMention, 
 
 func mentionsHandler(snap domain.Session, social *mentionsOnlyPorts) http.Handler {
 	messaging := failingPorts{err: errors.New("unused in these tests")}
-	return New(app.New(fakeSession{snap}, messaging, social), noEvents{}, time.Now()).Routes()
+	return New(app.New(fakeSession{snap}, messaging, social), bridge.NewMetrics(), time.Now()).Routes()
 }
 
 var oneMention = domain.CommentMention{

@@ -21,6 +21,7 @@ from nora.domain.music import (
 )
 from nora.domain.ports import ResolvedTrack, TrackSource
 from nora.domain.prompt import one_line
+from nora.infra.voice.http_controller import VoiceControllerUncertain
 
 log = logging.getLogger("nora.music")
 
@@ -33,6 +34,9 @@ class VoiceSession(Protocol):
         self, stream_url: str, *,
         duration_seconds: float | None = None, resumable: bool | None = None,
     ) -> None: ...
+    # The playback now expected of the controller, None when there is none or nobody knows it.
+    playback_id: str | None
+
     async def pause(self) -> None: ...
     async def resume(self) -> None: ...
     async def stop(self) -> None: ...
@@ -67,6 +71,25 @@ class _PendingPlay:
     schedule_prewarm: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _Committed:
+    """How a play request ended. `uncertain` is why nobody knows whether the track plays."""
+
+    ok: bool
+    teardown_count: int
+    playback_id: str | None = None
+    uncertain: VoiceControllerUncertain | None = None
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Started:
+    """The playback the current track was started as, and since when the connection was there that
+    it was started on, each None when not known."""
+
+    since: datetime | None
+    playback: str | None
+
+
 class MusicPlayer:
     def __init__(
         self, *, guild_id: str, queue: MusicQueueStore, source: TrackSource, voice: VoiceSession,
@@ -90,6 +113,8 @@ class MusicPlayer:
         self._autoplay_prewarm_seconds = autoplay_prewarm_seconds
         self._loop = loop
         self._now_playing: QueuedTrack | None = None
+        # What the controller was told of that track, None until it was asked to play it.
+        self.started: Started | None = None
         # Retain the last started track as an autoplay seed even when current playback clears.
         self._last_played: QueuedTrack | None = None
         self._paused = False
@@ -119,7 +144,7 @@ class MusicPlayer:
         now_playing = self._now_playing
         last_played = self._last_played
         await self._session.upsert(MusicSession(
-            guild_id=self._guild_id, voice_channel_id=self._voice_channel_id,
+            guild_id=self._guild_id, voice_channel_id=self.voice_channel_id,
             notify_channel_id=self._notify_channel_id,
             now_playing_source=now_playing.source if now_playing else None,
             now_playing_locator=now_playing.url if now_playing else None,
@@ -138,10 +163,7 @@ class MusicPlayer:
             query_or_url=query_or_url, requested_by=requested_by, added_at=added_at,
         )
         if pending is not None:
-            ok, playback_id, teardown_count = await self.commit_pending(pending)
-            await self.finish_pending(
-                pending, ok=ok, playback_id=playback_id, teardown_count_before=teardown_count,
-            )
+            await self.finish_pending(pending, await self.commit_pending(pending))
         return self.play_outcome(queued=queued, was_idle=was_idle)
 
     async def play_prepare(
@@ -180,10 +202,7 @@ class MusicPlayer:
         explicitly only when the queue runs out."""
         skipped, pending, stop_audio = await self.skip_prepare()
         if pending is not None:
-            ok, playback_id, teardown_count = await self.commit_pending(pending)
-            await self.finish_pending(
-                pending, ok=ok, playback_id=playback_id, teardown_count_before=teardown_count,
-            )
+            await self.finish_pending(pending, await self.commit_pending(pending))
         elif stop_audio:
             await self._voice.stop()
         return skipped
@@ -207,10 +226,7 @@ class MusicPlayer:
         pending = await self._advance_prepare()
         if pending is None:
             return
-        ok, playback_id, teardown_count = await self.commit_pending(pending)
-        await self.finish_pending(
-            pending, ok=ok, playback_id=playback_id, teardown_count_before=teardown_count,
-        )
+        await self.finish_pending(pending, await self.commit_pending(pending))
 
     async def prepare_advance(self) -> _PendingPlay | None:
         """`on_track_finished`'s prepare phase, public for the manager's
@@ -245,6 +261,13 @@ class MusicPlayer:
             duration_seconds=resolved[0].duration_seconds,
             schedule_prewarm=False,
         )
+
+    async def begin_again(self) -> _PendingPlay | None:
+        """Go on with a paused track the controller has lost, from its start and for the one who
+        asked. The next one takes its place when it no longer resolves."""
+        pending = await self.retry_current_prepare()
+        self._paused = False
+        return pending or await self._advance_prepare()
 
     async def pause(self) -> bool:
         if self._now_playing is None or self._paused:
@@ -286,7 +309,7 @@ class MusicPlayer:
         return True
 
     async def resume_from_persisted(
-        self, *, source: str, locator: str, title: str, paused: bool, volume: float,
+        self, *, source: str, locator: str, title: str, volume: float,
     ) -> bool:
         """Restart from zero because mid-frame recovery is unsupported. Return False for a stale
         track so the caller resumes the actual queue."""
@@ -327,15 +350,22 @@ class MusicPlayer:
             self._now_playing = None
             self._session_dead = True
             return False
-        if paused:
-            await self._voice.pause()
-            self._paused = True
+        self._note_started(getattr(self._voice, "playback_id", None))
         await self._persist_session()
         return True
 
     @property
+    def paused(self) -> bool:
+        return self._paused
+
+    @property
     def voice_channel_id(self) -> str:
-        return self._voice_channel_id
+        """The room its connection is in, as somebody may have moved her."""
+        return getattr(self._voice, "room", None) or self._voice_channel_id
+
+    @property
+    def run(self) -> str | None:
+        return getattr(self._voice, "run", None)
 
     def seed_last_played(self, *, source: str, locator: str, title: str) -> None:
         """Restore the autoplay seed at boot without playing it. Leave it eligible for a fresh pick
@@ -345,15 +375,27 @@ class MusicPlayer:
             url=locator, title=title, added_by_person_id="", added_at=self._clock(),
         )
 
-    def adopt_persisted_now_playing(self, *, source: str, locator: str, title: str) -> None:
-        """Adopt a surviving controller's current track after restart without replaying it."""
+    def adopt_persisted_now_playing(
+        self, *, source: str, locator: str, title: str, paused: bool, volume: float,
+    ) -> None:
+        """Take the persisted track as the current one without playing it: the controller still
+        has it, or it was paused and waits to be resumed."""
         self._now_playing = QueuedTrack(
             id=uuid4(), guild_id=self._guild_id, position=-1, source=source,
             url=locator, title=title, added_by_person_id="", added_at=self._clock(),
         )
         self._played_locators.add(locator)
         self._last_played = self._now_playing
-        self._paused = False
+        self._paused, self._volume = paused, volume
+        self._note_started(getattr(self._voice, "playback_id", None))
+
+    def _note_started(self, playback_id: str | None) -> None:
+        self.started = Started(getattr(self._voice, "since", None), playback_id)
+
+    def learn_playback(self, playback_id: str) -> None:
+        """The controller tells the playback whose start had no known end, so its end will count."""
+        self._voice.playback_id = playback_id
+        self._note_started(playback_id)
 
     async def stop(self) -> None:
         """Stop music without leaving voice so the wake path survives. Delete the persisted session
@@ -389,10 +431,7 @@ class MusicPlayer:
         pending = await self._advance_prepare()
         if pending is None:
             return
-        ok, playback_id, teardown_count = await self.commit_pending(pending)
-        await self.finish_pending(
-            pending, ok=ok, playback_id=playback_id, teardown_count_before=teardown_count,
-        )
+        await self.finish_pending(pending, await self.commit_pending(pending))
 
     async def _advance_prepare(self) -> _PendingPlay | None:
         """Decide under the guild lock and defer the play request until release."""
@@ -406,7 +445,7 @@ class MusicPlayer:
             if lookahead:
                 upcoming_count = len(await self._queue.queue_for(self._guild_id))
             self._now_playing = await self._queue.pop_next(self._guild_id)
-            self._paused = False
+            self._paused, self.started = False, None
             if self._now_playing is None:
                 # Without this line, a queue that empties and stays empty has
                 # nothing distinguishing WHY: disabled, no seed, or a pick
@@ -451,7 +490,7 @@ class MusicPlayer:
                 one_line(self._now_playing.title), one_line(self._now_playing.url),
             )
 
-    async def commit_pending(self, pending: _PendingPlay) -> tuple[bool, str | None, int]:
+    async def commit_pending(self, pending: _PendingPlay) -> _Committed:
         """Send outside the guild lock because controller HTTP can stall. Serialize per player so
         the last request wins in decision order. Defer teardown of a dead connection until back
         under the guild lock."""
@@ -464,28 +503,27 @@ class MusicPlayer:
                     # interruption and would restart from zero.
                     resumable=pending.duration_seconds is not None,
                 )
+            except VoiceControllerUncertain as exc:
+                log.warning("nobody knows whether guild %s hears its track; its queue is kept",
+                            self._guild_id)
+                return _Committed(True, teardown_count, uncertain=exc)
             except Exception:
                 # A dead voice connection needs a fresh connection before playback can resume.
                 log.exception(
                     "voice connection dead for guild %s; tearing down the session",
                     self._guild_id,
                 )
-                return False, None, teardown_count
-        return True, getattr(self._voice, "playback_id", None), teardown_count
+                return _Committed(False, teardown_count)
+        return _Committed(True, teardown_count, getattr(self._voice, "playback_id", None))
 
-    async def finish_pending(
-        self, pending: _PendingPlay, *, ok: bool,
-        playback_id: str | None = None, teardown_count_before: int | None = None,
-    ) -> None:
+    async def finish_pending(self, pending: _PendingPlay, committed: _Committed) -> None:
         """Recheck under lock after HTTP because skip or stop can supersede the pending track. Stop
         orphaned audio only when no newer play supersedes it."""
-        if not ok:
+        playback_id = committed.playback_id
+        if not committed.ok:
             # An explicit stop or leave already cleaned up while the play was in flight; the guild's
             # rows may now belong to a newer session, so skip rather than clear them.
-            if (
-                teardown_count_before is not None
-                and self._teardown_count != teardown_count_before
-            ):
+            if self._teardown_count != committed.teardown_count:
                 log.info(
                     "guild %s: a stale play failure landed after an explicit "
                     "stop/leave already ran — skipping its redundant (and "
@@ -528,6 +566,7 @@ class MusicPlayer:
                         self._guild_id, exc_info=True,
                     )
             return
+        self._note_started(playback_id)
         await self._persist_session()
         if pending.schedule_prewarm:
             self._schedule_prewarm(pending.duration_seconds)

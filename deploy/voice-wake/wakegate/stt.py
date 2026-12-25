@@ -1,17 +1,6 @@
-"""STT + Nora forwarding for completed utterances.
-
-One POST against the local `stt` service's OpenAI-compatible
-`/v1/audio/transcriptions` (private `nora` network — audio never leaves the
-box), multipart built by hand exactly like `nora/infra/speech.py`'s
-`SenseVoiceTranscriber`: the OpenAI contract wants the audio under a `file`
-part with a filename. `model` names the engine in `deploy/stt/server.py`'s
-`MODEL_CONFIGS` (`noise-detection`, the primary).
-
-Failure posture is the wake gate's own: **no wake, no cost** — an STT
-failure retries ONCE with `language` unset (auto-LID instead of the pinned
-`yue`, in case the pin is what the engine choked on) and then drops the
-utterance silently. Nothing is queued and nothing is retried later: audio
-is transient by design.
+"""The transcript of a completed utterance, from the local `stt` service's OpenAI-compatible
+endpoint: the sound never leaves the box. A failure is tried once more with `language` unset, in
+case the pinned one is what the engine choked on, and then the utterance is dropped.
 """
 
 from __future__ import annotations
@@ -69,10 +58,11 @@ async def transcribe(
                     continue
                 payload = await response.json(content_type=None)
                 text = (payload or {}).get("text") or ""
+                text = str(text).strip()
                 if not text:
                     log.info("stt returned an empty transcript (language=%r)", attempt_language)
                     continue
-                return str(text)
+                return text
         except asyncio.CancelledError:
             raise  # shutdown is not a transcription failure
         except (TimeoutError, aiohttp.ClientError) as exc:
@@ -80,45 +70,3 @@ async def transcribe(
         except Exception:
             log.exception("transcribe failed (language=%r)", attempt_language)
     return None
-
-
-async def forward_utterance(
-    session: aiohttp.ClientSession,
-    *,
-    nora_url: str,
-    user_id: str,
-    text: str,
-    guild_id: str,
-    token: str,
-    voice_channel_id: str | None = None,
-) -> bool:
-    """The transcript -> Nora's `/app/v1/voice/utterance` as JSON. Text only —
-    audio never crosses this boundary. Never raises; a refused forward drops
-    the utterance (transient by design) and is visible in the log.
-
-    `token` is the shared service bearer; Nora refuses the utterance without it.
-
-    The GUILD is what is sent, not a conversation id: nora resolves it to the
-    room the operator marked `voice = true`, so this service never has to know
-    — or be reconfigured when — a guild's rooms change.
-
-    `voice_channel_id` is provenance and OPTIONAL. It is whatever the
-    controller reports it is CURRENTLY connected to; omitted when that could
-    not be read, because a stale channel id in a trace is worse than none."""
-    url = nora_url.rstrip("/") + "/app/v1/voice/utterance"
-    payload: dict[str, str] = {"user_id": user_id, "text": text, "guild_id": guild_id}
-    if voice_channel_id:
-        payload["voice_channel_id"] = voice_channel_id
-    try:
-        async with session.post(
-            url, json=payload, headers={"Authorization": f"Bearer {token}"},
-        ) as response:
-            if response.status != 202:
-                log.warning("nora refused the utterance (http %s)", response.status)
-                return False
-            return True
-    except asyncio.CancelledError:
-        raise
-    except (TimeoutError, aiohttp.ClientError) as exc:
-        log.warning("nora unreachable (%s)", type(exc).__name__)
-        return False

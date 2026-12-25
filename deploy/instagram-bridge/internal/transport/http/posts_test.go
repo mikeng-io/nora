@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"instagram-bridge/internal/app"
+	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
 )
 
@@ -36,7 +37,7 @@ func (f postOnlyPorts) Post(_ context.Context, code domain.Shortcode) (domain.Po
 
 func postHandler(snap domain.Session, social postOnlyPorts) http.Handler {
 	messaging := failingPorts{err: errors.New("unused in these tests")}
-	return New(app.New(fakeSession{snap}, messaging, social), noEvents{}, time.Now()).Routes()
+	return New(app.New(fakeSession{snap}, messaging, social), bridge.NewMetrics(), time.Now()).Routes()
 }
 
 func seconds(f float64) *float64 { return &f }

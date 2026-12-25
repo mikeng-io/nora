@@ -1,7 +1,7 @@
 """Write backend that performs admitted acts through the Instagram session bridge.
 
 That bridge holds the only logged-in session. It serves its `/social` routes to a bearer of their
-own, performs `like` and `unlike`, and answers every other operation `unsupported`.
+own, likes, unlikes, follows and comments, and answers every other operation `unsupported`.
 """
 
 from __future__ import annotations

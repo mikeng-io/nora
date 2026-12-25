@@ -10,10 +10,10 @@ from nora.platform.bridge.client import BridgeEndpoint, BridgeRoster
 from nora.platform.signal.discovery import SignalDiscovery
 from nora.testing.signal_daemon import FakeSignalDaemon
 from tests.integration.test_signal_bridge_routes import (
-    AUTH,
     OWN,
     ROOM,
     _cfg,
+    _endpoint,
     _projection,
     _redis_url,
     _spawn,
@@ -42,8 +42,7 @@ async def roster_bridge(clean_pg_url, redis_client, tmp_path, aiohttp_server):
 
 async def test_roster_route_produces_and_discovery_preserves_source_time(roster_bridge):
     client, daemon = roster_bridge
-    endpoint = BridgeEndpoint(base_url=str(client.make_url("")).rstrip("/"),
-                              token=AUTH["Authorization"].removeprefix("Bearer "))
+    endpoint = _endpoint(client)
     read = _signal_bridge_fetch(endpoint)
     observed = []
 
@@ -64,9 +63,8 @@ async def test_roster_route_produces_and_discovery_preserves_source_time(roster_
 
     missing = await SignalDiscovery(fetch=fetch, own_account=OWN).members(collection="absent")
     assert not missing.available and not missing.members
-    denied = await client.post("/v1/reads", json={"op": "roster",
-        "params": {"conversation_id": ROOM}}, headers={"Authorization": "Bearer wrong"})
-    assert denied.status == 401
+    denied = await _signal_bridge_fetch(BridgeEndpoint(endpoint.base_url, "wrong"))(ROOM)
+    assert denied is None
     assert daemon.rpc_calls == ["listGroups", "listGroups"]
 
     daemon.rpc_errors.add("listGroups")
@@ -77,9 +75,7 @@ async def test_roster_route_produces_and_discovery_preserves_source_time(roster_
 
 async def test_bridge_roster_reads_the_real_bridge_route(roster_bridge):
     client, daemon = roster_bridge
-    endpoint = BridgeEndpoint(base_url=str(client.make_url("")).rstrip("/"),
-                              token=AUTH["Authorization"].removeprefix("Bearer "))
-    roster = BridgeRoster("signal", endpoint)
+    roster = BridgeRoster("signal", _endpoint(client))
     known = await roster.roster(conversation_id=ROOM)
     assert known.available
     assert known.members == (frozenset({PHONE, ACI}),)

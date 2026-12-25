@@ -146,9 +146,10 @@ def begin(
     delivery_acts: Any = None,
     again: bool = False,
 ) -> Indicator | None:
-    """Return None without a sender or timestamp to target. Signal accepts a phone number or bare
-    ACI, so a sender who hides their number can still receive a reaction."""
-    if not message.sender_id or not message.timestamp:
+    """Return None without a sender or timestamp to target, and for a sentence said in a voice
+    room, which nobody can react to. Signal accepts a phone number or bare ACI, so a sender who
+    hides their number can still receive a reaction."""
+    if message.voice or not message.sender_id or not message.timestamp:
         log.debug("no reaction target for tag=%s; skipping the indicator", tag_id)
         return None
     indicator = Indicator(

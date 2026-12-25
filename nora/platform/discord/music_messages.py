@@ -157,3 +157,19 @@ def disconnected_note() -> str:
 def join_failed_note() -> str:
     """Model-facing note: the voice join itself failed."""
     return "Couldn't join the voice channel."
+
+
+#: Why the player did not do what it was asked, in the API's words, each with the note Nora reads.
+#: A bridge gives the word and the app the note, so both tell her the same.
+MUSIC_REASONS = {
+    "not_connected": disconnected_note(),
+    "nobody_in_voice": not_in_voice_note(),
+    "server_not_allowed": not_in_allowed_guild_note(),
+    "join_failed": join_failed_note(),
+    "nothing_found": nothing_found_line(),
+    "nothing_playing": nothing_playing_line(),
+    "nothing_there": nothing_queued_at_position_line(),
+    "out_of_range": volume_out_of_range_line(),
+}
+#: Those that say there is nothing, rather than that it could not be done.
+NOTHING_REASONS = frozenset({"nothing_found", "nothing_playing", "nothing_there"})

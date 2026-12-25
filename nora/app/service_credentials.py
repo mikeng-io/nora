@@ -60,5 +60,8 @@ async def cmd_auth_service(_args: argparse.Namespace) -> int:
         "Give the credential to the service alone; Nora does not keep it and it is not shown "
         "again. Put the recogniser in secret.toml under the name the service's "
         "[api.services.<name>] recogniser_env gives, then restart both.\n"
+        "For one of the platform bridges it is the other way round: the credential is Nora's, as "
+        "<PLATFORM>_BRIDGE_CREDENTIAL, and the recogniser the bridge's, as "
+        "<PLATFORM>_BRIDGE_RECOGNISER. Make a pair of its own for each bridge.\n"
     )
     return 0

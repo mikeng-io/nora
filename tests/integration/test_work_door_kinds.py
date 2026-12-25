@@ -23,6 +23,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.intake import IntakeSettings
+from nora.platform.bridge.serving import bridge_services
 from nora.platform.telegram.bot_api import BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.platform.telegram.parser import BotSelf
@@ -31,10 +32,10 @@ from tests.infra.test_retrieval_scope import claim_values
 from tests.integration.test_work_door import make as make
 from tests.integration.work_door_world import (
     ACCOUNT,
+    HERS_RECOGNISED,
     KEY,
     ROOM,
     SELF,
-    TOKEN,
     UNIT,
     Model,
     SqlBridgeStore,
@@ -86,7 +87,7 @@ async def test_a_due_reminder_is_published_and_said_once(make, model, by):
             else:
                 assert await door.work("due_time", UNIT) == {"state": "done"}
                 assert await door.work("reminder", UNIT) == {"state": "done"}
-            assert world.bridge.said == ["generated reply"]
+            assert world.bridge.spoken == ["generated reply"]
 
 
 async def test_a_reminder_that_failed_rests_as_at_home_whichever_process_is_asked_next(make, model):
@@ -101,11 +102,11 @@ async def test_a_reminder_that_failed_rests_as_at_home_whichever_process_is_aske
     model.refuses = False
     async with world.door() as door:  # the next process, which remembers nothing
         assert _at(await door.work("reminder", UNIT)) == again
-        assert (len(model.calls), world.bridge.said) == (tried, [])
+        assert (len(model.calls), world.bridge.spoken) == (tried, [])
         await change(door.deps.bridge_runtime.store,
                      "UPDATE graph_stimulus_claim SET settled = settled - interval '60 seconds'")
         assert await door.work("reminder", UNIT) == {"state": "done"}
-        assert world.bridge.said == ["generated reply"]
+        assert world.bridge.spoken == ["generated reply"]
 
 
 async def test_a_failing_review_is_tried_by_the_sweep_and_by_no_other_ask(make, model):
@@ -157,7 +158,7 @@ async def test_what_was_said_is_reflected_on_once(make, model):
         assert await door.work("reflection", UNIT) == {"state": "done"}
         assert (calls := len(model.calls)) > 0
         assert await door.work("reflection", UNIT) == {"state": "done"}
-        assert len(model.calls) == calls and world.bridge.said == []
+        assert len(model.calls) == calls and world.bridge.spoken == []
         async with store._engine.connect() as conn:
             assert set((await conn.scalars(sa.select(GRAPH_STIMULUS_CLAIM.c.state))).all()) == {
                 "closed"}
@@ -187,7 +188,7 @@ async def test_of_two_asks_for_one_room_one_works_and_the_other_says_when(make, 
         assert _at(await door.work("room", KEY)) >= turn["leased_until"]
         model.answers.set()
         assert await first == {"state": "done"}
-        assert world.bridge.said == ["generated reply"]
+        assert world.bridge.spoken == ["generated reply"]
 
 
 async def test_work_that_is_soon_due_is_waited_for_and_later_work_is_named(make, model):
@@ -200,7 +201,7 @@ async def test_work_that_is_soon_due_is_waited_for_and_later_work_is_named(make,
         assert _at(await door.work("room", KEY)) == row["due_at"]
         await change(store, "UPDATE bridge_work SET due_at = now() + interval '1 second'")
         assert await door.work("room", KEY) == {"state": "done"}
-        assert world.bridge.said == ["generated reply"]
+        assert world.bridge.spoken == ["generated reply"]
 
 
 async def test_a_busy_rooms_turn_waits_unspent_for_its_next_try(make, model):
@@ -216,7 +217,7 @@ async def test_a_busy_rooms_turn_waits_unspent_for_its_next_try(make, model):
         assert (turn["state"], turn["attempts"], model.calls) == ("pending", 0, [])
         await holds.release(KEY, "another pass")
         assert await door.work("room", KEY) == {"state": "done"}
-        assert world.bridge.said == ["generated reply"]
+        assert world.bridge.spoken == ["generated reply"]
 
 
 async def test_work_a_dead_process_left_is_free_when_its_lease_and_the_hold_have_ended(make):
@@ -321,7 +322,8 @@ async def test_a_turn_whose_process_was_killed_is_taken_up_once_its_hold_has_end
     api = str((await aiohttp_server(telegram.app())).make_url("")).rstrip("/")
     store = SqlBridgeStore(create_sql_engine(clean_pg_url))
     bridge = TelegramBridge(TelegramBridgeConfig(
-        account_key=ACCOUNT, api_token=TOKEN, bot_token=telegram.token, api_base=api, port=0,
+        account_key=ACCOUNT, services=bridge_services(HERS_RECOGNISED),
+        bot_token=telegram.token, api_base=api, port=0,
         redis_url="", database_url=clean_pg_url, journal_path=tmp_path / "journal" / "t.jsonl",
         projection_dir=tmp_path, correlation_key=b"generated", key_version=1,
         intake=IntakeSettings("http://127.0.0.1:1", "unused")),

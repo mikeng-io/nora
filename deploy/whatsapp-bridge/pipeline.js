@@ -1,25 +1,19 @@
 /**
- * The durable capture pipeline: admission → media custody → envelope →
- * fsync'd journal → (async) ordered drain → Redis enqueue (deduped) →
- * queued receipt. This is the correctness path the SSE/buffer pair used to
- * fake; the legacy emit stays wired alongside for the app's migration, but
- * nothing here depends on it.
- *
- * Ordering is the contract:
- *   1. admission — denied rooms produce NO journal row, no bytes, nothing
- *   2. custody   — admitted media downloads into the spool BEFORE the
- *      envelope is written, so the journaled record already names the keys
- *   3. journal   — append+fsync is the capture's commit point; capture
- *      returns here and NEVER waits on Redis. A journal failure means
- *      capture is broken and upstream must stop (the caller kills the socket)
- *   4. drain     — a single-flight loop replays the journal head-first:
- *      publish order is journal order, so a later event can never overtake
- *      an older journaled head while Redis is down. Each enqueue attempt is
- *      time-bounded so a hung connection cannot stall the loop.
- *   5. receipt   — {emoji} means "queued", sent only after enqueue success
- *      and only for deterministically addressed events, under the ORIGINAL
- *      event alias the stream entry was queued with (survives key rotation)
+ * The durable capture pipeline: admission → media custody → envelope → fsync'd journal → (async)
+ * ordered drain → Redis enqueue (deduped) → queued receipt. Ordering is the contract.
  */
+
+// A denied room leaves no journal row and no bytes. Admitted media is in custody BEFORE the
+// envelope is written, so the journaled record names keys that exist.
+
+// The journal's append+fsync is the commit point: capture returns there and never waits on Redis.
+// A journal failure means capture is broken, and the caller ends the socket.
+
+// The drain is one loop that replays the journal head-first, so a later event never overtakes an
+// older one while Redis is down. Each attempt is time-bounded, or a hung connection stalls it.
+
+// A receipt means "queued": only after the enqueue, only for deterministically addressed events,
+// under the ORIGINAL alias the stream entry was queued with, which survives key rotation.
 import { buildEnvelope } from './envelope.js';
 import { JournalError } from './journal.js';
 import { parseEvent } from './normalize.js';
@@ -48,7 +42,6 @@ export function createPipeline({
   attachments,
   downloadMedia = null,    // async (rawMsg, descriptor) => Buffer | null
   runReceipt = null,       // async ({ event_id, request }) => {state,...}
-  emitLegacy = null,       // (event) => void — compat SSE fan-out
   tracer = null,           // tracing.initTracing() surface (null = no spans)
   metrics = null,
   jlog = () => {},
@@ -235,11 +228,6 @@ export function createPipeline({
         return;
       }
     }
-
-    // Admitted only: the compat SSE emit IS a capture surface — a denied
-    // room's body must reach no consumer at all. Pure observations carry no
-    // utterance, so they never feed the legacy (message-shaped) emit.
-    if (msg) emitLegacy?.(event);
 
     // The capture span is the queue producer: started before custody, its
     // exported context becomes env.trace, and it ends right after the fsync —

@@ -6,8 +6,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from aiohttp import web
-
 from nora.domain.api import Caller, CallerKind, ReadRequest
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import AdapterHealth
@@ -17,7 +15,9 @@ from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_
 from nora.platform.bridge.intake import IntakeSettings, IntakeSpool
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.rehydrate import message_to_dict
-from nora.platform.bridge.service import JournalPublisher, hand_over_health
+from nora.platform.bridge.service import JournalPublisher
+from nora.platform.bridge.serving import health_parts
+from nora.subject.platform_bridge import StandInBridge
 
 PRIVATE_LINE = "a line nobody should read in health"
 
@@ -51,12 +51,8 @@ async def test_system_health_shows_the_set_aside_count_and_age_without_content(
     producer.spool.set_aside(_envelope(), "broken", at_ms=0)
     publisher = JournalPublisher(journal=Journal(tmp_path / "journal.log"), producer=producer)
 
-    async def _health(_request: web.Request) -> web.Response:
-        return web.json_response(hand_over_health({"ok": True, "detail": None}, publisher))
-
-    app = web.Application()
-    app.router.add_get("/v1/health", _health)
-    bridge = await aiohttp_client(app)
+    bridge = await aiohttp_client(StandInBridge("discord", health=health_parts(
+        session=None, hand_over=publisher.report())).app())
     adapter = BridgeAdapter("discord", BridgeEndpoint(str(bridge.server.make_url("")), "t"))
     try:
         route = health_route(adapters={"discord": adapter}, store=_Store(),

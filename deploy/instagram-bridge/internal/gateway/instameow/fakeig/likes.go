@@ -9,7 +9,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 )
 
-// The web client's like documents, and a clean answer to each, as its own code declares them.
+// The web client's documents for an act, and a clean answer to each, as its own code declares them.
 const (
 	LikeDocument   = "usePolarisLikeMediaXIGLikeMutation"
 	UnlikeDocument = "usePolarisLikeMediaXIGUnlikeMutation"
@@ -22,9 +22,18 @@ const (
 
 	StoryLikedJSON   = `{"data":{"xig_send_story_like":{"status":true}},"extensions":{"is_final":true}}`
 	StoryUnlikedJSON = `{"data":{"xig_unsend_story_like":{"status":true}},"extensions":{"is_final":true}}`
+
+	FollowDocument  = "usePolarisFollowMutation"
+	CommentDocument = "PolarisPostCommentInputRevampedMutation"
+
+	FollowedJSON = `{"data":{"xdt_create_friendship":{"username":"synth.account","friendship_status":` +
+		`{"following":true,"outgoing_request":false}}},"extensions":{"is_final":true}}`
+	CommentedJSON = `{"data":{"xig_comment_create":{"__typename":"XIGCommentCreateMutationSuccessResponse",` +
+		`"comment":{"created_at":1790000000,"pk":"7001","text":"synthetic comment","user":{"pk":"18247361241432477"}}}},` +
+		`"extensions":{"is_final":true}}`
 )
 
-// Likes is a gateway's DocIssuer that takes likes and unlikes, shows MeasuredStoryJSON and records
+// Likes is a gateway's DocIssuer that takes every act, shows MeasuredStoryJSON and records
 // every request. Any other document is answered 400, as IG answers one it does not know.
 type Likes struct {
 	mu     sync.Mutex
@@ -40,7 +49,7 @@ func (f *Likes) Story(a RESTAnswer) {
 	f.story = &a
 }
 
-// Answer replaces the clean answer to every like and unlike.
+// Answer replaces the clean answer to every act.
 func (f *Likes) Answer(a RESTAnswer) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -66,7 +75,7 @@ func (f *Likes) MakeDocRequest(
 	clean, known := map[string]string{
 		LikeDocument: LikedJSON, UnlikeDocument: UnlikedJSON,
 		StoryLikeDocument: StoryLikedJSON, StoryUnlikeDocument: StoryUnlikedJSON,
-		StoryDocument: MeasuredStoryJSON,
+		StoryDocument: MeasuredStoryJSON, FollowDocument: FollowedJSON, CommentDocument: CommentedJSON,
 	}[friendlyName]
 	a := RESTAnswer{Body: clean}
 	switch {

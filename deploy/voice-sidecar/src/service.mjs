@@ -1,25 +1,6 @@
-// Production entry for the audio-controller (the voice sidecar, phase 1 of
-// docs/design/voice/README.md).
-//
-//   node src/service.mjs
-//
-// This file is deliberately thin: it reads env, builds the REAL seams
-// (discord.js join, @discordjs/voice player, ffmpeg spawn, fetch, timers),
-// wires them through createCore, applies the boot decision, and serves the
-// HTTP control plane. All logic lives in the injectable modules:
-// controller.mjs (routes), lifecycle.mjs (connection/generation/desired
-// state), arbiter.mjs (music/speech arbitration), outbox.mjs (events),
-// state_store.mjs (durable desired-state), recv.js (wake PCM seam).
-//
-// The controller is the SOLE owner of the Discord voice connection; nora
-// decides everything and drives join/exit/music/speech over HTTP.
-//
-// Health semantics: /health is LIVENESS, and it is deliberately 200 while
-// the service is healthy-but-idle. A missing token is a configuration
-// posture (voice not enabled on this deployment), not a process failure.
-//
-// Privacy posture: audio is transient. PCM is forwarded over the TCP seam
-// and music flows CDN -> ffmpeg -> Discord; nothing is written to disk.
+// Entry of the voice controller: reads the environment, builds the real seams (discord.js, @discordjs/voice,
+// ffmpeg, fetch, timers), rejoins what was joined, and serves its part of Nora's API. All rules live in the
+// modules it wires. No sound is written to disk.
 
 import { spawn, execFileSync } from 'node:child_process';
 import { Readable } from 'node:stream';
@@ -36,9 +17,12 @@ import { readdir } from 'node:fs/promises';
 import { appendFileSync, renameSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import { buildCore, createCoreRegistry, createFrontDoor } from './controller.mjs';
+import { createCallers } from './auth.mjs';
+import { createController, createCore } from './controller.mjs';
+import { createDoor } from './door.mjs';
 import { bootChannel } from './lifecycle.mjs';
 import { realClock } from './outbox.mjs';
+import { createRecords } from './records.mjs';
 import { join, createPump } from './recv.js';
 import { containedFile, createStateStore, guildsFromStateFiles } from './state_store.mjs';
 
@@ -46,10 +30,17 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 4600);
 const PUMP_HOST = process.env.PUMP_HOST ?? '127.0.0.1';
 const PUMP_PORT = Number(process.env.PUMP_PORT ?? 4599);
-// In bridge mode the discord-bridge owns the VoiceEventConsumer
-// (/v1/voice/event, bearer-authed like every /v1 route there) — the app
-// relinquished it, so the shipped default targets the bridge.
-const NORA_EVENT_URL = process.env.NORA_EVENT_URL ?? 'http://discord-bridge:18093/v1/voice/event';
+// The process that owns the connections and the player on them, and what it knows this one by. With
+// `[platforms.discord] mode = "bridge"` that is the Discord bridge, else Nora's private door.
+const OWNER = {
+  url: (process.env.VOICE_OWNER_URL ?? 'http://discord-bridge:18093').replace(/\/+$/, ''),
+  credential: process.env.VOICE_OWNER_CREDENTIAL ?? '',
+};
+// What recognises that process here, and the operator. Never the credentials themselves.
+const RECOGNISER_ENV = 'VOICE_CONTROLLER_RECOGNISER';
+const OPERATOR_RECOGNISER_ENV = 'VOICE_CONTROLLER_OPERATOR_RECOGNISER';
+// Where Discord's own API is, for a run against a stand-in for it.
+const DISCORD_API = (process.env.DISCORD_API_BASE ?? 'https://discord.com/api/v10').replace(/\/+$/, '');
 // A DIRECTORY now, one `<guild_id>.json` inside it (multi-guild 2026-09-17).
 // Configured guilds come from Nora's existing [speech.tts].sidecars list,
 // mounted read-only at /app/config.toml. State records desired connections,
@@ -58,9 +49,8 @@ const STATE_DIR = process.env.STATE_DIR ?? '/var/lib/audio-controller';
 
 // The Discord bot credential is separate from the shared service bearer.
 const TOKEN = process.env.DISCORD_BOT_TOKEN;
-// The shared service bearer (NORA_BRIDGE_TOKEN), the same value nora and the
-// bridges hold. Required: it guards every route here and the wake-gate seam
-// hello, so a process without it refuses to start rather than serve open.
+// The shared word of the wake-gate seam, which its hello carries. Required, so a
+// process without it refuses to start rather than send audio nobody takes.
 const BRIDGE_TOKEN = process.env.NORA_BRIDGE_TOKEN || '';
 
 // Mirror of the log into the state VOLUME, which survives what stdout does
@@ -128,12 +118,13 @@ function log(event, fields = {}) {
 // working pump. Exported with injected seams so these rules are testable;
 // main() passes the real implementations.
 export function createJoinVoice({ joinImpl, createPumpImpl, createPlayerImpl, log: logFn }) {
-  const perUser = new Map(); // userId -> {frames, bytes} since process start
+  let frames = 0; // of anybody's sound, since the process started
   let currentPump = null;
 
   async function joinVoice(channelId) {
-    const pump = createPumpImpl();
+    const pump = createPumpImpl(channelId);
     let joined = null;
+    let session = { pump };
     try {
       joined = await joinImpl(channelId);
       const player = createPlayerImpl();
@@ -154,11 +145,8 @@ export function createJoinVoice({ joinImpl, createPumpImpl, createPlayerImpl, lo
         logFn('listening', { user_id: userId, channel_id: channelId });
       });
       joined.bus.on('pcm', (userId, pcm) => {
-        const s = perUser.get(userId) ?? { frames: 0, bytes: 0 };
-        s.frames += 1;
-        s.bytes += pcm.length;
-        perUser.set(userId, s);
-        pump(pcm, userId);
+        frames += 1;
+        session.pump(pcm, userId);
       });
       joined.bus.on('streamError', (userId, err) => {
         logFn('error', { event: 'receive_stream_error', user_id: userId, error: String(err?.message ?? err) });
@@ -173,7 +161,12 @@ export function createJoinVoice({ joinImpl, createPumpImpl, createPlayerImpl, lo
         }
       }
       currentPump = pump;
-      return { ...joined, pump, player };
+      // The gate is told the room as its connection begins, so another room is another one.
+      session = { ...joined, pump, player, moved: (to) => {
+        session.pump.close();
+        session.pump = currentPump = createPumpImpl(to);
+      } };
+      return session;
     } catch (err) {
       try {
         pump.close();
@@ -191,7 +184,7 @@ export function createJoinVoice({ joinImpl, createPumpImpl, createPlayerImpl, lo
     }
   }
 
-  return { joinVoice, perUser, currentPump: () => currentPump };
+  return { joinVoice, framesHeard: () => frames, currentPump: () => currentPump };
 }
 
 // python3 is already installed in the sidecar image; use its stdlib TOML
@@ -215,38 +208,96 @@ print(json.dumps(guilds))
   }
 }
 
+/** Why this process cannot do its work, or null. `callers` is how many it knows. */
+export function notReady({ guilds, callers, owner, token }) {
+  if (!guilds) return null; // voice is off here: there is nothing to do
+  if (!callers) return `${RECOGNISER_ENV} is not set, so nobody can be told from anybody else`;
+  if (!owner.credential) return 'VOICE_OWNER_CREDENTIAL is not set, so what happens can be told to nobody';
+  if (!token) return 'DISCORD_BOT_TOKEN is not set, so no server can be joined';
+  return null;
+}
+
+/** The process's own health, in the parts the contract tells. */
+export function healthOf({ cores, token, pumps }) {
+  const part = (id, reason, state = 'degraded') => ({
+    id, state: reason ? state : 'ok', reason: reason ?? null, last_event_age_seconds: null, set_aside: null, set_aside_oldest_seconds: null,
+  });
+  const any = (test) => cores.some(test);
+  return [
+    part('discord', token ? null : 'no_token', 'unavailable'),
+    part('kept-state', any((c) => !c.lifecycle.stateWriteOk()) ? 'not_written' : null),
+    part('events', any((c) => c.outbox.dropped()) ? 'some_were_lost' : any((c) => c.outbox.stuck()) ? 'owner_does_not_take_them' : null),
+    part('playback', any((c) => c.arbiter.lastError()) ? 'last_stream_failed' : null),
+    part('wake-gate', pumps.some((p) => p.away()) ? 'not_reached' : null),
+  ];
+}
+
+/** The numbers of the process, naming no server and nobody. */
+export function metricsOf({ controller, pumps, frames }) {
+  const lines = [];
+  const metric = (name, kind, samples) => {
+    lines.push(`# TYPE ${name} ${kind}`);
+    for (const [labels, value] of samples) {
+      const said = Object.entries(labels).map(([k, v]) => `${k}="${v}"`).join(',');
+      lines.push(`${name}${said ? `{${said}}` : ''} ${value}`);
+    }
+  };
+  const cores = controller.cores();
+  const sum = (of) => cores.reduce((n, core) => n + of(core), 0);
+  const states = controller.connections().map((c) => c.state);
+  metric('nora_voice_connections', 'gauge', ['idle', 'connecting', 'connected'].map((state) => [{ state }, states.filter((s) => s === state).length]));
+  metric('nora_voice_operations_total', 'counter', controller.outcomes().map(([kind, outcome, n]) => [{ kind, outcome }, n]));
+  metric('nora_voice_events_total', 'counter', [[{}, sum((c) => c.outbox.count())]]);
+  metric('nora_voice_events_waiting', 'gauge', [[{}, sum((c) => c.outbox.pendingCount())]]);
+  metric('nora_voice_events_dropped_total', 'counter', [[{}, sum((c) => c.outbox.dropped())]]);
+  // Kills that never reaped while nothing plays: every later start waits behind them.
+  metric('nora_voice_pending_reaps', 'gauge', [[{}, sum((c) => c.arbiter.statusSnapshot().pending_reaps)]]);
+  metric('nora_voice_frames_heard_total', 'counter', [[{}, frames()]]);
+  const stats = pumps.map((p) => p.stats());
+  metric('nora_voice_frames_dropped_total', 'counter', [
+    [{ reason: 'backlog' }, stats.reduce((n, s) => n + s.backlog_dropped, 0)],
+    [{ reason: 'no_listener' }, stats.reduce((n, s) => n + s.no_listener_dropped, 0)],
+  ]);
+  return `${lines.join('\n')}\n`;
+}
+
+/** Who may ask here: the process that owns the connections all of it, the operator how it is. */
+export function callersFromEnv(env) {
+  const callers = [];
+  const add = (name, recogniser, caller) => {
+    if (recogniser?.trim()) callers.push({ name, recogniser: recogniser.trim(), kinds: null, collections: null, ...caller });
+  };
+  add('nora', env[RECOGNISER_ENV], { service: true });
+  add('operator', env[OPERATOR_RECOGNISER_ENV], { service: false });
+  return callers;
+}
+
 async function main() {
   const configuredGuilds = loadConfiguredGuilds();
-  // ONE CORE PER GUILD, in one process (multi-guild, 2026-09-17). Each is the
-  // same single-connection state machine docs/design/voice/README.md «Connection lifecycle» describes — a generation
-  // counter, an outbox, a desired-state file — instantiated per guild rather
-  // than keyed by one. Nothing is shared between them but the bot token and
-  // the socket out front.
-  //
-  // The map itself, and the mint-vs-reuse-vs-prune decision every lookup
-  // makes, live in controller.mjs's createCoreRegistry (#345); the
-  // forward-ref + `onJoinFailed` wiring THE FIX depends on lives in
-  // controller.mjs's `buildCore` (shared with test/core_registry.test.mjs's
-  // end-to-end test, so a break here — dropping this call, or the registry/
-  // guildId it's given — cannot pass silently: that test drives this exact
-  // function, not a copy of its wiring). This file only supplies the
-  // discord.js-dependent seams `buildCore` needs to build one core.
+  const callers = callersFromEnv(process.env);
+  const identify = createCallers(callers);
+  const joins = [];
+
+  // One core for each configured guild from the start, because an idle connection has a run too, which a join
+  // is made for. They share the bot token and the socket out front, and nothing else.
   function makeCore(guildId) {
+    const say = (event, fields = {}) => log(event, { guild_id: guildId, ...fields });
     // Each guild gets its OWN pump, so its own wake-seam connection: the
-    // hello frame on that connection is what tells the gate which guild the
-    // audio is from, and one pump serving two guilds could not say.
-    const { joinVoice, perUser, currentPump } = createJoinVoice({
-      joinImpl: (channelId) => join(guildId, channelId, TOKEN),
-      createPumpImpl: () => createPump({ guildId, token: BRIDGE_TOKEN, host: PUMP_HOST, port: PUMP_PORT }),
+    // hello frame on that connection is what tells the gate which guild and
+    // which room the audio is from.
+    const seam = createJoinVoice({
+      joinImpl: (channelId) => join(guildId, channelId, TOKEN, { api: DISCORD_API }),
+      createPumpImpl: (channelId) => createPump({ guildId, channelId, token: BRIDGE_TOKEN, host: PUMP_HOST, port: PUMP_PORT }),
       createPlayerImpl: () =>
         createAudioPlayer({
           behaviors: { noSubscriber: NoSubscriberBehavior.Pause },
         }),
-      log: (event, fields = {}) => log(event, { guild_id: guildId, ...fields }),
+      log: say,
     });
-
-    return buildCore(registry, guildId, {
-      joinVoice,
+    joins.push(seam);
+    return createCore({
+      guildId,
+      joinVoice: seam.joinVoice,
       entersStateFn: (connection, status, timeoutMs) => entersState(connection, status, timeoutMs),
       stateStore: createStateStore({ path: containedFile(STATE_DIR, `${guildId}.json`) }),
       spawn: (args) => spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] }),
@@ -256,62 +307,38 @@ async function main() {
         // Arbitrary: the demuxer probes mp3/wav itself (ffmpeg is in the image).
         createAudioResource(Readable.from([audio]), { inputType: StreamType.Arbitrary }),
       fetchImpl: (...args) => fetch(...args),
-      eventUrl: NORA_EVENT_URL,
-      eventHeaders: { authorization: `Bearer ${BRIDGE_TOKEN}` },
-      clock: realClock,
-      getWakeStats: () => {
-        const users = {};
-        for (const [userId, st] of perUser) users[userId] = st;
-        return users;
+      owner: OWNER,
+      isMember: async () => {
+        if (!TOKEN) return false;
+        const response = await fetch(`${DISCORD_API}/guilds/${guildId}`, {
+          headers: { Authorization: `Bot ${TOKEN}` },
+          signal: AbortSignal.timeout(5000),
+        });
+        await response.body?.cancel();
+        return response.ok;
       },
-      pumpInfo: () => ({
-        host: PUMP_HOST,
-        port: PUMP_PORT,
-        ...(currentPump() ? { drops: currentPump().stats() } : {}),
-      }),
-      log: (event, fields = {}) => log(event, { guild_id: guildId, ...fields }),
+      clock: realClock,
+      log: say,
     });
   }
 
-  // Without a token there is nothing to join with, so nothing is created —
-  // same posture as before this was `!TOKEN` inline in `controllerFor`.
-  const registry = createCoreRegistry({ makeCore, canCreate: () => Boolean(TOKEN), log });
-
-  const server = createFrontDoor({
-    authToken: BRIDGE_TOKEN,
-    // Configuration is the admission boundary, including for existing cores.
-    // New cores also require Discord bot membership; generation is replay control.
-    authorizeGuild: async (guildId) => {
-      if (!configuredGuilds.has(guildId)) return false;
-      if (registry.guildIds().includes(guildId)) return true;
-      if (!TOKEN) return false;
-      const response = await fetch(`https://discord.com/api/v10/guilds/${guildId}`, {
-        headers: { Authorization: `Bot ${TOKEN}` },
-        signal: AbortSignal.timeout(5000),
-      });
-      await response.body?.cancel();
-      return response.ok;
-    },
-    controllerFor: registry.controllerFor,
-    // Process-level liveness, not a guild's. The compose HEALTHCHECK curls
-    // this and it must answer 200 while idle with no guild at all.
-    health: () => ({
-      status: 'ok',
-      guilds: registry.guildIds(),
-      connections: registry.entries().map(([guildId, c]) => ({
-        guild_id: guildId,
-        voice: c.lifecycle.voice(),
-        channel_id: c.lifecycle.channelId(),
-      })),
-    }),
+  const controller = createController({ guildIds: configuredGuilds, makeCore, records: createRecords({ log }), log });
+  const pumps = () => joins.map((seam) => seam.currentPump()).filter(Boolean);
+  const server = createDoor({
+    identify,
+    connections: controller.connections,
+    submit: controller.submit,
+    recorded: controller.recorded,
+    health: () => healthOf({ cores: controller.cores(), token: TOKEN, pumps: pumps() }),
+    ready: () => notReady({ guilds: configuredGuilds.size, callers: callers.length, owner: OWNER, token: TOKEN }),
+    metrics: () => metricsOf({ controller, pumps: pumps(), frames: () => joins.reduce((n, seam) => n + seam.framesHeard(), 0) }),
     log,
   });
 
   server.on('error', (err) => {
-    // The health endpoint IS the liveness contract (HEALTHCHECK curls it); if
-    // it cannot bind, liveness is genuinely unavailable — die with a clear
+    // Nobody can ask it anything if it cannot bind — die with a clear
     // log line and let the container's restart policy retry.
-    log('error', { event: 'health_endpoint_failed', error: `${HOST}:${PORT}: ${err.message}` });
+    log('error', { event: 'door_failed', error: `${HOST}:${PORT}: ${err.message}` });
     process.exit(1);
   });
   server.listen(PORT, HOST, () => {
@@ -363,11 +390,8 @@ async function main() {
         log('boot_idle', { guild_id: guildId, reason: stored.state?.desired === 'idle' ? 'desired_state_idle' : 'no_channel' });
         continue;
       }
-      registry.mint(guildId).lifecycle.join(channel).catch(() => {
-        // Join failed: already logged by the lifecycle, and its own
-        // `onJoinFailed` hook (wired in `makeCore`, above) has already
-        // dropped this core from the registry — /health does not carry it.
-        // Nothing left to do here; compose's restart policy gives the retry.
+      controller.core(guildId).lifecycle.join(channel).catch(() => {
+        // Logged by the lifecycle. The connection stays idle and can be joined again.
       });
     }
     if (!guilds.length) log('boot_idle', { reason: 'no_persisted_guilds' });
@@ -377,7 +401,7 @@ async function main() {
 
   async function shutdown(signal) {
     log('shutdown', { signal });
-    await Promise.allSettled(registry.values().map((c) => c.lifecycle.shutdown()));
+    await Promise.allSettled(controller.cores().map((c) => c.lifecycle.shutdown()));
     server.close(() => process.exit(0));
     // Don't hang on a half-open voice socket.
     setTimeout(() => process.exit(0), 3000).unref();

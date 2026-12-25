@@ -20,8 +20,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from nora.app.bridge_endpoints import bridge_endpoint
 from nora.infra.sql.relinks import RelinkState, SqlRelinks
-from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeUnavailableError
+from nora.platform.bridge.client import BridgeAdapter, BridgeUnavailableError
 
 log = logging.getLogger("nora.app.relink")
 
@@ -100,5 +101,5 @@ def relinking(cfg: Any, engine: Any) -> Relinking | None:
     """The loop where WhatsApp is on, else None."""
     if not cfg.platforms.whatsapp.enabled:
         return None
-    return Relinking(SqlRelinks(engine), BridgeAdapter("whatsapp", BridgeEndpoint(
-        cfg.platforms.whatsapp.base_url, cfg.credentials.get(cfg.bridges.token_env, ""))))
+    return Relinking(SqlRelinks(engine), BridgeAdapter(
+        "whatsapp", bridge_endpoint(cfg, "whatsapp")))

@@ -1,6 +1,7 @@
 package httptransport
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,11 +11,12 @@ import (
 	"instagram-bridge/internal/observability"
 )
 
-// socialBodyLimit bounds a social write's request body: three short fields.
+// socialBodyLimit bounds a social write's request body: three short fields, and a comment of 320
+// characters even when each arrives as twelve bytes of JSON escapes.
 const socialBodyLimit = 4 << 10
 
 // WriteRoutes is the surface for Nora's social write bridge, and nothing else. RequireTokens
-// serves it to the write bearer alone. It performs `like` and `unlike`.
+// serves it to the write bearer alone. It likes, unlikes, follows and comments.
 func (s *Server) WriteRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /social/actions", observability.PatternOnlyRoute("POST /social/actions", s.handleSocialAction))
@@ -27,11 +29,12 @@ type socialAction struct {
 	Account           string `json:"account"`
 	Operation         string `json:"operation"`
 	CanonicalTargetID string `json:"canonical_target_id"`
+	Text              string `json:"text"` // a comment's words
 }
 
 func (s *Server) handleSocialAction(w http.ResponseWriter, r *http.Request) {
 	var req socialAction
-	if _, ok := readJSON(w, r, socialBodyLimit, &req); !ok {
+	if ok := readJSON(w, r, socialBodyLimit, &req); !ok {
 		return
 	}
 	// Named again here, so that the log never holds a word of the caller's.
@@ -41,37 +44,74 @@ func (s *Server) handleSocialAction(w http.ResponseWriter, r *http.Request) {
 		operation = "media_like"
 	case "media_unlike":
 		operation = "media_unlike"
+	case "media_comment":
+		operation = "media_comment"
+	case "user_follow":
+		operation = "user_follow"
 	default:
-		writeErrorEnvelope(w, http.StatusNotImplemented, "unsupported", "this bridge likes and unlikes, nothing else")
+		writeErrorEnvelope(w, http.StatusNotImplemented, "unsupported",
+			"this bridge likes, unlikes, follows and comments, nothing else")
 		return
 	}
-	target, err := domain.ParseLikeTarget(req.CanonicalTargetID)
-	if err == nil {
-		err = s.app.SetLiked(r.Context(), target, operation == "media_like")
-	}
-	if err != nil {
+	if err := s.perform(r.Context(), operation, req); err != nil {
 		failSocial(w, r, operation, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (s *Server) handleSocialState(w http.ResponseWriter, r *http.Request) {
-	raw := r.URL.Query().Get("canonical_target_id")
+// perform parses what the operation takes and does it.
+func (s *Server) perform(ctx context.Context, operation string, req socialAction) error {
+	switch operation {
+	case "user_follow":
+		account, err := domain.ParseFollowTarget(req.CanonicalTargetID)
+		if err != nil {
+			return err
+		}
+		return s.app.Follow(ctx, account)
+	case "media_comment":
+		media, err := domain.ParseCommentTarget(req.CanonicalTargetID)
+		if err != nil {
+			return err
+		}
+		text, err := domain.ParseOwnComment(req.Text)
+		if err != nil {
+			return err
+		}
+		return s.app.CommentOn(ctx, media, text)
+	}
+	target, err := domain.ParseLikeTarget(req.CanonicalTargetID)
+	if err != nil {
+		return err
+	}
+	return s.app.SetLiked(ctx, target, operation == "media_like")
+}
+
+// state is what holds of a target now: a like, or a follow and a request to follow.
+func (s *Server) state(ctx context.Context, raw string) (map[string]bool, error) {
 	if strings.HasPrefix(raw, "account:") {
-		writeErrorEnvelope(w, http.StatusNotImplemented, "unsupported", "this bridge reads the state of a like, nothing else")
-		return
+		account, err := domain.ParseFollowTarget(raw)
+		if err != nil {
+			return nil, err
+		}
+		following, requested, err := s.app.Following(ctx, account)
+		return map[string]bool{"following": following, "requested": requested}, err
 	}
-	var liked bool
 	target, err := domain.ParseLikeTarget(raw)
-	if err == nil {
-		liked, err = s.app.Liked(r.Context(), target)
+	if err != nil {
+		return nil, err
 	}
+	liked, err := s.app.Liked(ctx, target)
+	return map[string]bool{"liked": liked}, err
+}
+
+func (s *Server) handleSocialState(w http.ResponseWriter, r *http.Request) {
+	state, err := s.state(r.Context(), r.URL.Query().Get("canonical_target_id"))
 	if err != nil {
 		failSocial(w, r, "state", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"liked": liked})
+	writeJSON(w, http.StatusOK, state)
 }
 
 // socialFailure names a failure in the write bridge's own words, not in this bridge's table: a
@@ -86,6 +126,8 @@ func socialFailure(err error) (int, string) {
 		return http.StatusTooManyRequests, "http_429"
 	case blocked != nil, errors.Is(err, domain.ErrWritesBlocked):
 		return http.StatusForbidden, "writes_blocked"
+	case errors.Is(err, domain.ErrInvalidOwnComment):
+		return http.StatusBadRequest, "invalid_text"
 	case errors.Is(err, domain.ErrInvalidID):
 		return http.StatusBadRequest, "invalid_target"
 	case errors.Is(err, domain.ErrNotFound):

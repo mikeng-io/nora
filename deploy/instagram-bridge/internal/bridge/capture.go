@@ -1,28 +1,17 @@
 package bridge
 
-// The capture pipeline: the durable path every inbound delta takes before
-// the compatibility SSE fan-out sees it.
-//
-//	admit (projection) → journal append+fsync → enqueue (Redis Lua) →
-//	confirm → optional receipt (event_receipt action) → SSE emit
-//
-// Ordering guarantees the contract needs:
-//   - A delta is NEVER emitted to /events before it is fsynced in the
-//     journal: a client reading the stream can never see something a crash
-//     would lose.
-//   - Journal append failure HALTS upstream receive (the gate the
-//     supervisor consults): broken durable capture stops the source rather
-//     than draining unboundedly.
-//   - Account sequencing is ONE critical section: normalize/transition
-//     identity, journal append, and the pending-list append all run under
-//     captureMu, so journal order IS capture order for every Emit caller.
-//   - The drainer walks the pending list head-first and retries the head
-//     until Redis takes it: a Redis outage of ANY length loses nothing —
-//     accepted events drain in order when Redis recovers, no restart
-//     required. The journal is the crash boundary; the list is its in-flight
-//     mirror (bounded by the same journal capacity).
-//   - One goroutine (the drainer) is the single publisher per account;
-//     ordering lives in exactly one place.
+// The durable path every inbound delta takes before Nora can see it: admit (projection) → journal
+// append and fsync → enqueue (Redis Lua) → confirm → optional receipt (event_receipt action).
+
+// A journal that cannot be appended to HALTS upstream receive, by the gate the supervisor consults:
+// broken capture stops the source rather than draining it.
+
+// Transition identity, journal append and the pending append run under captureMu, so journal order
+// IS capture order for every caller of Emit.
+
+// The drainer is the one publisher of the account. It retries the head until Redis takes it, so an
+// outage of any length loses nothing and needs no restart: the journal is the crash boundary, and
+// the pending list its mirror, bounded by the same capacity.
 
 import (
 	"context"
@@ -71,8 +60,7 @@ type ActionWriter interface {
 	Finish(ctx context.Context, actionID, state, platformRef string, platformRefs []string, platformMS *int64, errKind, errMsg string) error
 }
 
-// Sink is the EventSink the gateway emits into; it also fans the confirmed
-// event to the compatibility hub after the durable chain completes.
+// Sink is the EventSink the gateway emits into.
 type Sink struct {
 	accountKey string
 	key        []byte
@@ -85,12 +73,8 @@ type Sink struct {
 	actions    ActionWriter
 	httpClient *http.Client
 	metrics    *Metrics
-	compat     interface {
-		Emit(event any)
-		HasClients() bool
-	}
-	receipt func(ctx context.Context, room, messageID, emoji string) error
-	onHalt  func(reason string)
+	receipt    func(ctx context.Context, room, messageID, emoji string) error
+	onHalt     func(reason string)
 
 	// captureMu serializes admit → normalize → transitions → journal →
 	// pending append: account sequencing in exactly one place. Upstream
@@ -151,7 +135,6 @@ type transitionState struct {
 // on it so a rotated replay still resolves the same reservation.
 type captureItem struct {
 	env         *Envelope
-	raw         any
 	receiptOnly bool
 	canonicalID string
 	nextAttempt time.Time // receipt-lane retry backoff (zero = ready now)
@@ -172,12 +155,6 @@ type SinkConfig struct {
 	Actions    ActionWriter
 	HTTPClient *http.Client
 	Metrics    *Metrics
-	// Compat is the SSE hub — served AFTER durable capture, never the
-	// correctness boundary.
-	Compat interface {
-		Emit(event any)
-		HasClients() bool
-	}
 	// Receipt sends the configured receipt reaction post-enqueue; nil
 	// disables receipts entirely.
 	Receipt func(ctx context.Context, room, messageID, emoji string) error
@@ -200,7 +177,6 @@ func NewSink(cfg SinkConfig) *Sink {
 		actions:     cfg.Actions,
 		httpClient:  cfg.HTTPClient,
 		metrics:     cfg.Metrics,
-		compat:      cfg.Compat,
 		receipt:     cfg.Receipt,
 		onHalt:      cfg.OnHalt,
 		wake:        make(chan struct{}, 1),
@@ -227,13 +203,27 @@ func (s *Sink) Healthy() bool { return s.healthy.Load() }
 // durable capture works AND a valid projection has been seen (a bridge that
 // has never loaded one cannot admit anything, so it must not drain the
 // source at all).
-func (s *Sink) UpstreamOK() bool {
-	return s.healthy.Load() && s.projection != nil && s.projection.SeenValid()
+func (s *Sink) UpstreamOK() bool { return s.NotCapturing() == "" }
+
+// Why nothing can be kept, in the words of the bridge's health.
+const (
+	JournalBroken   = "journal_broken"
+	NoAdmissionList = "no_admission_list"
+)
+
+// NotCapturing is the one word for why nothing can be kept, "" while it can.
+func (s *Sink) NotCapturing() string {
+	switch {
+	case !s.healthy.Load():
+		return JournalBroken
+	case s.projection == nil || !s.projection.SeenValid():
+		return NoAdmissionList
+	}
+	return ""
 }
 
 // Emit implements instameow's EventSink. The hot path, serialized per
 // account: normalize → admit → journal (fsync) → in-order pending append.
-// The compat hub fires only after the event is durable AND enqueued.
 func (s *Sink) Emit(ev any) {
 	if !s.healthy.Load() {
 		return // halted; nothing drains a broken journal into Redis
@@ -250,7 +240,7 @@ func (s *Sink) Emit(ev any) {
 		return
 	}
 	if norm == nil || norm.Env == nil {
-		return // dropped kinds (heartbeat, typing, self echo, empty turn)
+		return // dropped kinds (typing, self echo, empty turn)
 	}
 	env := norm.Env
 	// ADMISSION FIRST: a denied room means NO body and NO attachment capture
@@ -337,7 +327,7 @@ func (s *Sink) Emit(ev any) {
 	s.seenSources[env.SourceKey] = true
 	s.commitTransitions(norm.Transitions)
 	s.metrics.Count("captured")
-	s.push(&captureItem{env: env, raw: ev})
+	s.push(&captureItem{env: env})
 }
 
 // push appends to the pending list and wakes the drainer. Nothing is ever
@@ -481,9 +471,6 @@ func (s *Sink) halt(reason string) {
 	}
 }
 
-// HasClients mirrors the hub for the gateway's heartbeat check.
-func (s *Sink) HasClients() bool { return s.compat.HasClients() }
-
 // SetReceipt installs the post-enqueue receipt sender after the gateway and
 // use cases exist (construction order: sink → bridge → service → receipt).
 func (s *Sink) SetReceipt(fn func(ctx context.Context, room, messageID, emoji string) error) {
@@ -597,11 +584,9 @@ func (s *Sink) Start(ctx context.Context) error {
 	return nil
 }
 
-// drain is the single publisher: pending items → custody → enqueue →
-// confirm → compat emit, strictly in journal order. A Redis outage blocks
-// the head (retry inside enqueue) — later events wait in the list rather
-// than overtaking or being dropped. Receipts are a SECOND lane: a pending
-// or retrying receipt never holds the enqueue head.
+// drain is the single publisher: custody → enqueue → confirm, strictly in journal order. An outage
+// of Redis blocks the head, so later events wait and never overtake it. Receipts are a SECOND lane,
+// which never holds the enqueue head.
 func (s *Sink) drain(ctx context.Context) {
 	for {
 		item := s.takeHead()
@@ -743,8 +728,8 @@ func mediaFetches(env *Envelope) []mediaFetch {
 	return keep
 }
 
-// enqueue runs one event through custody → Redis → confirm → receipt →
-// compat emit. Redis-down retries head-first (bounded by ctx): a later
+// enqueue runs one event through custody → Redis → confirm → receipt.
+// Redis-down retries head-first (bounded by ctx): a later
 // event never overtakes the head of the journal.
 func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 	env := item.env
@@ -814,16 +799,11 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 	// Replay suppression at the enqueue seam: the canonical alias differs
 	// from this envelope's submitted id only when the source already
 	// reached the stream under an earlier alias (a rotated-key replay).
-	// That fact already fanned out — do not emit it to compat again.
-	replayed := canonicalID != "" && canonicalID != env.EventID
-	if replayed {
+	if canonicalID != "" && canonicalID != env.EventID {
 		s.metrics.Count("replay_suppressed")
 	}
 	if env.Receipt != nil && s.receipt != nil {
 		s.pushReceipt(&captureItem{env: env, receiptOnly: true, canonicalID: canonicalID})
-	}
-	if item.raw != nil && s.compat != nil && !replayed {
-		s.compat.Emit(item.raw)
 	}
 }
 

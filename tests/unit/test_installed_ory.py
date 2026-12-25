@@ -270,7 +270,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Eleven changes independent of Ory are allowed only forward, from a base that predates them.
+    # Fourteen changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -307,9 +307,8 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
             "NORA_PRESENCE_DIRECTORY_KEY") == ""
     old_bridge, new_bridge = (model["services"]["instagram-bridge"]["environment"]
                               for model in (old_model, new_model))
-    for name in ("INSTAGRAM_LIKE_DOC_ID", "INSTAGRAM_UNLIKE_DOC_ID",
-                 "INSTAGRAM_STORY_LIKE_DOC_ID", "INSTAGRAM_STORY_UNLIKE_DOC_ID"):
-        if name not in old_bridge:
+    for kind in ("LIKE", "UNLIKE", "STORY_LIKE", "STORY_UNLIKE", "FOLLOW", "COMMENT"):
+        if (name := f"INSTAGRAM_{kind}_DOC_ID") not in old_bridge:
             assert new_bridge.pop(name) == ""
     old_db, new_db = old_model["services"]["db"], new_model["services"]["db"]
     if not old_db.get("command"):
@@ -326,6 +325,57 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
                             for model in (old_model, new_model))
     if "/ready" not in " ".join(old_check["test"]):
         new_check["test"] = [part.replace("/ready", "/live") for part in new_check["test"]]
+    if "SIGNAL_BRIDGE_CREDENTIAL" not in old_nora["environment"]:
+        # Each bridge's own credentials, empty until they are set, in place of the shared bearer.
+        for name in ("nora", "signal-bridge", "discord-bridge", "bridge-projection"):
+            before, after = old_model["services"][name], new_model["services"][name]
+            for setting in [n for n in after["environment"] if n.endswith(
+                    ("_RECOGNISER", "_BRIDGE_CREDENTIAL", "_PROJECTION_CREDENTIAL"))]:
+                assert after["environment"].pop(setting) == ""
+            if name in ("signal-bridge", "bridge-projection"):
+                before["environment"].pop("NORA_BRIDGE_API_TOKEN")
+            if name in ("signal-bridge", "discord-bridge"):
+                assert after["healthcheck"]["test"][-1].endswith("/ready")
+                before["healthcheck"]["test"] = after["healthcheck"]["test"]
+    before, after = (model["services"]["whatsapp-bridge"] for model in (old_model, new_model))
+    if "NORA_BRIDGE_RECOGNISER" not in before["environment"]:
+        # The same for WhatsApp's, whose own addresses took the shared bearer until then.
+        for caller in ("", "PROJECTION_", "OPERATOR_"):
+            assert after["environment"].pop(f"NORA_BRIDGE_{caller}RECOGNISER") == ""
+        for setting in ("NORA_BRIDGE_TOKEN", "NORA_BRIDGE_API_TOKEN"):
+            before["environment"].pop(setting)
+        assert after["healthcheck"]["test"] == [
+            "CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18081/ready"]
+        before["healthcheck"]["test"] = after["healthcheck"]["test"]
+    # Nora starts after the bridges that are replaced with her; one that stays ill never holds her.
+    for name in ("discord-bridge", "whatsapp-bridge", "instagram-bridge"):
+        if name not in old_nora["depends_on"]:
+            assert new_nora["depends_on"].pop(name) == {
+                "condition": "service_healthy", "required": False}
+    if "VOICE_WAKE_CREDENTIAL" not in old_model["services"]["voice-wake"]["environment"]:
+        # The voice contract: a credential for each caller, empty until set, and new addresses.
+        for name, gone, come in (
+            ("discord-bridge", ["NORA_BRIDGE_API_TOKEN"], {"VOICE_CONTROLLER_CREDENTIAL": ""}),
+            ("voice-sidecar", ["NORA_EVENT_URL"], {
+                "VOICE_CONTROLLER_RECOGNISER": "", "VOICE_CONTROLLER_OPERATOR_RECOGNISER": "",
+                "VOICE_OWNER_CREDENTIAL": "", "VOICE_OWNER_URL": "http://discord-bridge:18093"}),
+            ("voice-wake", ["NORA_INGEST_URL"], {
+                "VOICE_WAKE_CREDENTIAL": "", "NORA_INTAKE_URL": "http://nora:9110"})):
+            before, after = old_model["services"][name], new_model["services"][name]
+            for setting in gone:
+                before["environment"].pop(setting)
+            assert {setting: after["environment"].pop(setting, None) for setting in come} == come
+            if name != "discord-bridge":
+                assert "/ready" in after["healthcheck"]["test"][-1]
+                before["healthcheck"]["test"] = after["healthcheck"]["test"]
+    before, after = (model["services"]["instagram-bridge"] for model in (old_model, new_model))
+    if "NORA_BRIDGE_RECOGNISER" not in before["environment"]:
+        # Instagram's own credentials too; the shared bearer stays, for its social addresses.
+        for caller in ("", "PROJECTION_", "OPERATOR_"):
+            assert after["environment"].pop(f"NORA_BRIDGE_{caller}RECOGNISER") == ""
+        assert after["healthcheck"]["test"] == [
+            "CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18082/ready"]
+        before["healthcheck"]["test"] = after["healthcheck"]["test"]
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "

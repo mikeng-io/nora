@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"instagram-bridge/internal/app"
+	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
 )
 
@@ -68,7 +69,7 @@ func commentsHandler(snap domain.Session, port *fakeCommentsPort, ledger app.Led
 	svc := app.New(fakeSession{snap}, failingPorts{err: errors.New("unused")}, social).WithComments(app.CommentOptions{
 		Port: port, Ledger: ledger, Policy: policy,
 	})
-	return New(svc, noEvents{}, time.Now()).Routes()
+	return New(svc, bridge.NewMetrics(), time.Now()).Routes()
 }
 
 var readySnap = domain.Session{State: domain.StateAuthenticated, HasClient: true, Self: domain.Self{Username: "not_____nora"}}

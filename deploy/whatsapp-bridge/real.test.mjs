@@ -440,9 +440,12 @@ test('real pg: immutable context conflicts and no-blind-retry replay', { skip: !
     // Same id, different op → conflict (not a replay of the started row).
     const c1 = await h.store.reserve({ ...base, op: 'react' });
     assert.equal(c1.verdict, 'conflict');
-    // Same id, different owner generation → conflict.
+    // The same act asked for by a later claim of the work → replay, and so once the work ended.
+    await h.pool.query('UPDATE bridge_work SET generation=4 WHERE id=7');
     const c2 = await h.store.reserve({ ...base, owner: { ...OWNER_WORK, generation: 4 } });
-    assert.equal(c2.verdict, 'conflict');
+    assert.equal(c2.verdict, 'replay');
+    assert.equal((await h.store.reserve(base)).verdict, 'replay');
+    await h.pool.query('UPDATE bridge_work SET generation=3 WHERE id=7');
     // Same id, different request body → conflict.
     const c3 = await h.store.reserve({ ...base, request: { ...REQ, text: 'other' } });
     assert.equal(c3.verdict, 'conflict');
@@ -459,7 +462,7 @@ test('real pg: immutable context conflicts and no-blind-retry replay', { skip: !
   } finally { await h.stop(); }
 });
 
-test('real pg: work-owner fence — stale/unknown/wrong-target owners rejected durably', { skip: !havePg, timeout: 90000 }, async () => {
+test('real pg: work-owner fence — stale/unknown/wrong-target owners denied, and nothing is written', { skip: !havePg, timeout: 90000 }, async () => {
   const h = await pgHarness();
   try {
     await h.pool.query(
@@ -468,9 +471,11 @@ test('real pg: work-owner fence — stale/unknown/wrong-target owners rejected d
     // Current generation ≠ claimed → fenced.
     const stale = await h.store.reserve({
       actionId: 'w-7:send:1', owner: { ...OWNER_WORK, generation: 2 }, op: 'send', request: REQ });
-    assert.equal(stale.verdict, 'replay');
-    assert.equal(stale.row.state, 'rejected');
-    assert.equal(stale.row.error.kind, 'fenced');
+    assert.deepEqual(stale, { verdict: 'denied', reason: 'stale_generation' });
+    // New, and WhatsApp away: nothing is written either, so it can still be done later.
+    const away = await h.store.reserve({
+      actionId: 'w-7:send:2', owner: OWNER_WORK, op: 'send', request: REQ, ready: () => false });
+    assert.equal(away.verdict, 'not_ready');
     // Sanity mid-sequence: a current running owner still executes.
     const live = await h.store.reserve({
       actionId: 'w-7:send:2', owner: OWNER_WORK, op: 'send', request: REQ });
@@ -479,22 +484,19 @@ test('real pg: work-owner fence — stale/unknown/wrong-target owners rejected d
     await h.pool.query(`UPDATE bridge_work SET state='done' WHERE id=7`);
     const notRunning = await h.store.reserve({
       actionId: 'w-7:send:3', owner: OWNER_WORK, op: 'send', request: REQ });
-    assert.equal(notRunning.row.state, 'rejected');
+    assert.equal(notRunning.verdict, 'denied');
     // Unknown work id → fenced, never guessed.
     const ghost = await h.store.reserve({
       actionId: 'w-99:send:0', owner: { kind: 'work', id: 'w-99', generation: 0 }, op: 'send', request: REQ });
-    assert.equal(ghost.row.state, 'rejected');
+    assert.equal(ghost.verdict, 'denied');
     // Different target conversation than the work row's → fenced.
     await h.pool.query(`UPDATE bridge_work SET state='running' WHERE id=7`);
     const wrongConv = await h.store.reserve({
       actionId: 'w-7:send:4', owner: OWNER_WORK, op: 'send',
       request: { ...REQ, target: { kind: 'dm', id: 'conv-OTHER' } } });
-    assert.equal(wrongConv.row.state, 'rejected');
-    // A fenced verdict replays forever — never re-executes.
-    const again = await h.store.reserve({
-      actionId: 'w-7:send:1', owner: { ...OWNER_WORK, generation: 2 }, op: 'send', request: REQ });
-    assert.equal(again.verdict, 'replay');
-    assert.equal(again.row.state, 'rejected');
+    assert.equal(wrongConv.verdict, 'denied');
+    const { rows } = await h.pool.query('SELECT action_id FROM bridge_action');
+    assert.deepEqual(rows.map((row) => row.action_id), ['w-7:send:2']);
   } finally { await h.stop(); }
 });
 
@@ -509,9 +511,8 @@ test('real pg: scoped get/finish + CAS — one bridge cannot see or overwrite an
     // The OTHER account's store sees nothing and writes nothing.
     assert.equal(await h.other.get('w-7:send:0'), null);
     assert.equal(await h.other.finish('w-7:send:0', 'confirmed', { platformRef: 'x' }), 0);
-    // Its reserve of the same id is a conflict, not a takeover.
-    const foreign = await h.other.reserve(args);
-    assert.equal(foreign.verdict, 'conflict');
+    // The work is not the other account's, so the same id is denied to it, never taken over.
+    assert.equal((await h.other.reserve(args)).verdict, 'denied');
     // CAS: a late finish cannot overwrite the terminal verdict.
     assert.equal(await h.store.finish('w-7:send:0', 'confirmed', { platformRef: '3EB0', platformMs: 5 }), 1);
     assert.equal(await h.store.finish('w-7:send:0', 'rejected', { error: { kind: 'late' } }), 0);
@@ -569,7 +570,7 @@ test('real pg: non-work owner parity — otp/live/receipt/lease against real row
        VALUES ('whatsapp', 'conv-1', 1, 'pending', $1)`, [JSON.stringify({ tag_id: `otp-${UNCODED}` })]);
     const early = await h.store.reserve({ actionId: 'otp-r3',
       owner: { kind: 'otp_challenge', id: UNCODED, generation: null }, op: 'send', request: REQ });
-    assert.equal(early.row.state, 'rejected');
+    assert.equal(early.verdict, 'denied');
     await h.pool.query(`INSERT INTO otp_claim (challenge_id, code_hash) VALUES ($1, $2)`,
       [UNCODED, 'a'.repeat(64)]);
     const claimed = await h.store.reserve({ actionId: 'otp-r4',
@@ -586,12 +587,12 @@ test('real pg: non-work owner parity — otp/live/receipt/lease against real row
     await h.pool.query(`INSERT INTO otp_claim (challenge_id, code_hash) VALUES ($1, NULL)`, [CLOSED]);
     const shut = await h.store.reserve({ actionId: 'otp-r5',
       owner: { kind: 'otp_challenge', id: CLOSED, generation: null }, op: 'send', request: REQ });
-    assert.equal(shut.row.state, 'rejected');
+    assert.equal(shut.verdict, 'denied');
     // Expired challenge → fenced.
     await h.pool.query(`UPDATE otp_challenge SET expires_at = now() - interval '1 minute' WHERE challenge_id = $1`, [CID]);
     const dead = await h.store.reserve({ actionId: 'otp-r2',
       owner: { kind: 'otp_challenge', id: CID, generation: null }, op: 'send', request: REQ });
-    assert.equal(dead.row.state, 'rejected');
+    assert.equal(dead.verdict, 'denied');
 
     // live_invocation → the named pending row, scoped by platform+conversation.
     const li = await h.store.reserve({ actionId: 'li-r1',
@@ -606,14 +607,14 @@ test('real pg: non-work owner parity — otp/live/receipt/lease against real row
     const alien = await h.store.reserve({ actionId: 'li-r2',
       owner: { kind: 'live_invocation', id: String(foreign.rows[0].id), generation: null },
       op: 'send', request: REQ });
-    assert.equal(alien.row.state, 'rejected');
+    assert.equal(alien.verdict, 'denied');
 
     // event_receipt → journal intents injected; terminal event revokes.
     const recStore = new ActionStore(h.pool, { platform: 'whatsapp', accountKey: 'acct-real',
       receiptIntents: () => new Set(['v1:zzz']) });
     const minted = await recStore.reserve({ actionId: 'er-r1',
       owner: { kind: 'event_receipt', id: 'v1:ghost', generation: null }, op: 'react', request: REQ });
-    assert.equal(minted.row.error.reason, 'no_journaled_receipt_intent');
+    assert.equal(minted.reason, 'no_journaled_receipt_intent');
     const ok = await recStore.reserve({ actionId: 'er-r2',
       owner: { kind: 'event_receipt', id: 'v1:zzz', generation: null }, op: 'react', request: REQ });
     assert.equal(ok.verdict, 'execute');
@@ -622,7 +623,7 @@ test('real pg: non-work owner parity — otp/live/receipt/lease against real row
        VALUES ('e-real', 'whatsapp', 'acct-real', 'conv-1', 'v1:zzz', 'done')`);
     const revoked = await recStore.reserve({ actionId: 'er-r3',
       owner: { kind: 'event_receipt', id: 'v1:zzz', generation: null }, op: 'react', request: REQ });
-    assert.equal(revoked.row.error.reason, 'receipt_event_terminal');
+    assert.equal(revoked.reason, 'receipt_event_terminal');
 
     // Lease-dead running work → fenced on the DB clock, sweep or no sweep.
     await h.pool.query(
@@ -630,7 +631,6 @@ test('real pg: non-work owner parity — otp/live/receipt/lease against real row
        VALUES (8, 'send', 0, 'whatsapp', 'acct-real', 'conv-1', 'running', 3, '{}', 'w-dead', now() - interval '1 minute')`);
     const lapsed = await h.store.reserve({ actionId: 'w-8:send:0',
       owner: { kind: 'work', id: 'w-8', generation: 3 }, op: 'send', request: REQ });
-    assert.equal(lapsed.row.state, 'rejected');
-    assert.equal(lapsed.row.error.reason, 'lease_expired');
+    assert.deepEqual(lapsed, { verdict: 'denied', reason: 'lease_expired' });
   } finally { await h.stop(); }
 });

@@ -659,15 +659,6 @@ func (f *fakeActions) Finish(_ context.Context, id, state, ref string, refs []st
 	return nil
 }
 
-type fakeCompat struct {
-	mu      sync.Mutex
-	emitted []any
-}
-
-func (f *fakeCompat) Emit(e any)       { f.mu.Lock(); f.emitted = append(f.emitted, e); f.mu.Unlock() }
-func (f *fakeCompat) HasClients() bool { return true }
-func (f *fakeCompat) count() int       { f.mu.Lock(); defer f.mu.Unlock(); return len(f.emitted) }
-
 // stopSink ends a started sink and waits for both its lanes: one may still write
 // to the journal, whose directory the test removes.
 func stopSink(cancel context.CancelFunc, s *Sink) {
@@ -683,7 +674,7 @@ func startSink(t *testing.T, ctx context.Context, s *Sink) {
 	}
 }
 
-func newTestSink(t *testing.T, q *fakeQueue, compat *fakeCompat, projDir string) *Sink {
+func newTestSink(t *testing.T, q *fakeQueue, projDir string) *Sink {
 	t.Helper()
 	j, err := OpenJournal(filepath.Join(t.TempDir(), "j.log"), 0)
 	if err != nil {
@@ -693,7 +684,7 @@ func newTestSink(t *testing.T, q *fakeQueue, compat *fakeCompat, projDir string)
 	proj.Poll(context.Background())
 	return NewSink(SinkConfig{
 		AccountKey: "acct", Key: testKey, KeyVersion: 1,
-		Journal: j, Queue: q, Projection: proj, Compat: compat,
+		Journal: j, Queue: q, Projection: proj,
 		Actions: newFakeActions(),
 	})
 }
@@ -728,14 +719,14 @@ func writeProjectionDoc(t *testing.T, dir string, doc map[string]any) {
 	os.Chtimes(filepath.Join(dir, "instagram.json"), time.Now(), time.Now().Add(time.Second))
 }
 
-// The end-to-end order: emit → journal → enqueue → compat, and the stream
+// The end-to-end order: emit → journal → enqueue, and the stream
 // payload is the exact v1 envelope.
-func TestSinkEmitEnqueuesThenCompat(t *testing.T) {
+func TestSinkEmitEnqueuesThenReceipts(t *testing.T) {
 	dir := t.TempDir()
 	emoji := "👀"
 	writeProjection(t, dir, []string{"room-1"}, &emoji)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	var receiptCalls []string
 	var mu sync.Mutex
 	s.SetReceipt(func(_ context.Context, room, mid, em string) error {
@@ -758,13 +749,6 @@ func TestSinkEmitEnqueuesThenCompat(t *testing.T) {
 	if q.count() != 1 {
 		t.Fatal("event never enqueued")
 	}
-	// compat fires after durable enqueue.
-	for compat.count() == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if compat.count() != 1 {
-		t.Fatal("compat hub never emitted")
-	}
 	// The stream payload is the exact v1 envelope with admission_rev.
 	var env map[string]any
 	if err := json.Unmarshal(q.envs[0], &env); err != nil {
@@ -774,7 +758,12 @@ func TestSinkEmitEnqueuesThenCompat(t *testing.T) {
 		t.Fatalf("admission_rev = %v", env["admission_rev"])
 	}
 	// Receipt after enqueue, once.
-	for i := 0; i < 50 && len(receiptCalls) == 0; i++ {
+	receipts := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(receiptCalls)
+	}
+	for i := 0; i < 50 && receipts() == 0; i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
 	mu.Lock()
@@ -788,14 +777,14 @@ func TestSinkEmitEnqueuesThenCompat(t *testing.T) {
 func TestSinkAdmissionDenied(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"other-room"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
 	s.Emit(msgEvent())
 	time.Sleep(200 * time.Millisecond)
-	if q.count() != 0 || compat.count() != 0 {
+	if q.count() != 0 {
 		t.Fatal("denied event must not enqueue or fan out")
 	}
 	recs, _, _ := s.journal.Recover()
@@ -834,7 +823,7 @@ func TestSinkRestartReplay(t *testing.T) {
 	q := &fakeQueue{}
 	s := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
 		Journal: j2, Queue: q, Projection: NewProjectionSource(dir, "instagram"),
-		Compat: &fakeCompat{}})
+	})
 	s.projection.Poll(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
@@ -857,8 +846,8 @@ func TestSinkRestartReplay(t *testing.T) {
 func TestSinkJournalFailureHalts(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"room-1"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	halted := make(chan string, 1)
 	s.onHalt = func(r string) { halted <- r }
 	ctx, cancel := context.WithCancel(context.Background())
@@ -890,8 +879,8 @@ func TestSinkJournalFailureHalts(t *testing.T) {
 func TestTransitionSeqGrounded(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"r"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
@@ -945,7 +934,7 @@ func TestTransitionLedgerSurvivesRestart(t *testing.T) {
 	q1 := &fakeQueue{}
 	s1 := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
 		Journal: j1, Queue: q1, Projection: NewProjectionSource(dir, "instagram"),
-		Compat: &fakeCompat{}, Actions: newFakeActions()})
+		Actions: newFakeActions()})
 	s1.projection.Poll(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s1)
@@ -969,7 +958,7 @@ func TestTransitionLedgerSurvivesRestart(t *testing.T) {
 	q2 := &fakeQueue{}
 	s2 := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
 		Journal: j2, Queue: q2, Projection: NewProjectionSource(dir, "instagram"),
-		Compat: &fakeCompat{}, Actions: newFakeActions()})
+		Actions: newFakeActions()})
 	s2.projection.Poll(context.Background())
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	startSink(t, ctx2, s2)
@@ -993,8 +982,8 @@ func TestTransitionLedgerSurvivesRestart(t *testing.T) {
 func TestClocklessAmbiguousTransition(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"r"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
@@ -1037,10 +1026,10 @@ func TestClocklessAmbiguousTransition(t *testing.T) {
 func TestSinkDrainsAllAfterOutage(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"room-1"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
+	q := &fakeQueue{}
 	const total = 1200 // deliberately > the old 1024 channel capacity
 	q.down.Store(true) // redis down for the whole emit burst
-	s := newTestSink(t, q, compat, dir)
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
@@ -1100,7 +1089,7 @@ func TestSinkReceiptRecoveryAfterKill(t *testing.T) {
 	q := &fakeQueue{}
 	s := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
 		Journal: j2, Queue: q, Projection: NewProjectionSource(dir, "instagram"),
-		Compat: &fakeCompat{}, Actions: newFakeActions()})
+		Actions: newFakeActions()})
 	s.projection.Poll(context.Background())
 	var calls int
 	var mu sync.Mutex
@@ -1153,8 +1142,8 @@ func TestReceiptSuppressedAcrossRotation(t *testing.T) {
 	dir := t.TempDir()
 	emoji := "👀"
 	writeProjection(t, dir, []string{"room-1"}, &emoji)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	var calls int
 	var mu sync.Mutex
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error {
@@ -1214,7 +1203,7 @@ func TestCustodyReusedAcrossKill(t *testing.T) {
 	j, _ := OpenJournal(filepath.Join(t.TempDir(), "j.log"), 0)
 	s := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
 		Journal: j, Queue: &fakeQueue{}, Projection: NewProjectionSource(dir, "instagram"),
-		Compat: &fakeCompat{}, Custody: cust,
+		Custody:    cust,
 		HTTPClient: &http.Client{Transport: trip}})
 	env := &Envelope{V: 1, Platform: "instagram", AccountKey: "acct", Kind: KindMessage,
 		SourceKey: "sk", EventID: "v1:media", ConversationID: "room-1",
@@ -1248,8 +1237,8 @@ func TestReceiptLaneRetriesReserveFailure(t *testing.T) {
 	dir := t.TempDir()
 	emoji := "👀"
 	writeProjection(t, dir, []string{"room-1"}, &emoji)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	acts := s.actions.(*fakeActions)
 	acts.failReserve = 1
 	var mu sync.Mutex
@@ -1307,7 +1296,7 @@ func TestReceiptFinishFailureResolvesUncertain(t *testing.T) {
 	acts.failFinish = 1
 	s := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
 		Journal: j, Queue: &fakeQueue{}, Projection: NewProjectionSource(dir, "instagram"),
-		Compat: &fakeCompat{}, Actions: acts})
+		Actions: acts})
 	s.projection.Poll(context.Background())
 	var calls int
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error { calls++; return nil })
@@ -1386,8 +1375,8 @@ func TestTraceExportedMatchesEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	s.custody = cust
 	s.httpClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200,
@@ -1520,8 +1509,8 @@ func TestReceiptDeniedSenderMentioningNora(t *testing.T) {
 		"self_aliases":         []any{"fb-1"},
 		"room_receipt_senders": map[string]any{"room-1": []any{"other-9"}},
 	})
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	var calls int
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error { calls++; return nil })
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1557,8 +1546,8 @@ func TestReceiptRoomMemberNoDMGrant(t *testing.T) {
 		"self_aliases":         []any{"fb-1"},
 		"room_receipt_senders": map[string]any{"room-1": []any{"fb-9"}},
 	})
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	var mu sync.Mutex
 	var calls int
 	s.SetReceipt(func(_ context.Context, _, mid, _ string) error {
@@ -1599,8 +1588,8 @@ func TestReceiptWildcardUnmappedAddressed(t *testing.T) {
 		"self_aliases":         []any{"fb-1"},
 		"room_receipt_senders": map[string]any{"room-1": []any{"*"}},
 	})
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	var mu sync.Mutex
 	var calls int
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error { mu.Lock(); calls++; mu.Unlock(); return nil })
@@ -1634,8 +1623,8 @@ func TestReceiptGrantedButUnaddressed(t *testing.T) {
 	dir := t.TempDir()
 	emoji := "👀"
 	writeProjection(t, dir, []string{"room-1"}, &emoji) // wildcard grant, fb-1 self alias
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	var calls int
 	s.SetReceipt(func(_ context.Context, _, _, _ string) error { calls++; return nil })
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1670,8 +1659,8 @@ func TestReceiptRevokedBeforeEffect(t *testing.T) {
 	dir := t.TempDir()
 	emoji := "👀"
 	writeProjection(t, dir, []string{"room-1"}, &emoji)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	// One transient Reserve failure forces the receipt into lane backoff —
 	// the revocation lands deterministically inside that window.
 	s.actions.(*fakeActions).failReserve = 1
@@ -1726,7 +1715,7 @@ func TestLegacyEnvelopeNoTraceNoPanic(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"room-1"}, nil)
 	q := &fakeQueue{}
-	s := newTestSink(t, q, &fakeCompat{}, dir)
+	s := newTestSink(t, q, dir)
 	env := &Envelope{V: 1, Platform: "instagram", AccountKey: "acct", Kind: KindMessage,
 		SourceKey: "sk", EventID: "v1:legacy", ConversationID: "room-1",
 		ConversationType: "group", Message: map[string]any{"message_id": "m1"},
@@ -1901,8 +1890,8 @@ func countAmbiguous(s *Sink) int {
 func TestObservationRoomReviseABA(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"r"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
@@ -1930,8 +1919,8 @@ func TestObservationRoomReviseABA(t *testing.T) {
 func TestObservationRoomReviseSeqWatermark(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"r"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
@@ -1960,8 +1949,8 @@ func TestObservationRoomReviseSeqWatermark(t *testing.T) {
 func TestObservationMemberSnapshotABA(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"r"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
@@ -1990,8 +1979,8 @@ func TestObservationMemberSnapshotABA(t *testing.T) {
 func TestObservationMemberLeaveRejoinLeave(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"r"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
@@ -2017,8 +2006,8 @@ func TestObservationMemberLeaveRejoinLeave(t *testing.T) {
 func TestObservationAdminSnapshotABA(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"r"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
@@ -2052,7 +2041,7 @@ func TestObservationTransitionsSurviveRestart(t *testing.T) {
 	q1 := &fakeQueue{}
 	s1 := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
 		Journal: j1, Queue: q1, Projection: NewProjectionSource(dir, "instagram"),
-		Compat: &fakeCompat{}, Actions: newFakeActions()})
+		Actions: newFakeActions()})
 	s1.projection.Poll(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s1)
@@ -2072,7 +2061,7 @@ func TestObservationTransitionsSurviveRestart(t *testing.T) {
 	q2 := &fakeQueue{}
 	s2 := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
 		Journal: j2, Queue: q2, Projection: NewProjectionSource(dir, "instagram"),
-		Compat: &fakeCompat{}, Actions: newFakeActions()})
+		Actions: newFakeActions()})
 	s2.projection.Poll(context.Background())
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	startSink(t, ctx2, s2)
@@ -2105,8 +2094,8 @@ func TestMultiMediaTwoAttachmentsSpoolInOrder(t *testing.T) {
 	}
 	one, two := "https://cdn.example/one.jpg", "https://cdn.example/two.mp4"
 	var fetches []string
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	s.custody = cust
 	s.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		fetches = append(fetches, r.URL.String())
@@ -2193,8 +2182,8 @@ func TestMultiMediaPartialCustodyFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	one, two := "https://cdn.example/one.jpg", "https://cdn.example/two.mp4"
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	s.custody = cust
 	s.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() == two {

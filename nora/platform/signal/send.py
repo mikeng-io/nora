@@ -22,6 +22,7 @@ from ...domain.ports import (
     TextStyle,
 )
 from ...domain.utf16 import utf16_len
+from ..refusal import refused
 
 log = logging.getLogger("nora.signal.send")
 
@@ -98,6 +99,18 @@ def __getattr__(name: str):
 # Keep decoration keys aligned with construction so the plain retry removes them all.
 _DECORATION_KEYS = ("mention", "textStyle", "previewUrl", "previewTitle",
                     "previewDescription", "previewImage")
+#: signal-cli's codes for a fault of the network and for one it did not expect.
+_FAULT_CODES = (-3, -32603)
+
+
+def _had_begun(error: object) -> bool:
+    """Whether signal-cli failed at the sending itself, which may have reached somebody."""
+    if not isinstance(error, Mapping):
+        return False
+    said = str(error.get("message") or "")
+    # A picture it cannot read has the same code, and is found before anything is sent.
+    return "AttachmentInvalidException" not in said and (
+        error.get("code") in _FAULT_CODES or said.startswith("Failed to send message"))
 
 
 # Allow 60 s for attachment sends because base64 transfer and upload can exceed the 10 s text
@@ -211,7 +224,7 @@ class SignalSender:
             if status != 200:
                 log.error("send failed: HTTP %s (conversation=%s, id=%s)",
                           status, where, request_id)
-                return SendResult(ok=False)
+                return SendResult(ok=False, uncertain=not refused(status))
         except TimeoutError:
             # A timeout ends the wait without establishing whether delivery occurred.
             log.error(
@@ -221,11 +234,12 @@ class SignalSender:
                 (timeout.total if timeout else None),
                 where, request_id, len(attachments),
             )
-            return SendResult(ok=False)
+            return SendResult(ok=False, uncertain=True)
         except Exception as exc:               # noqa: BLE001 — a send failure is never fatal
             log.error("send failed: %s (conversation=%s, id=%s)",
                       type(exc).__name__, where, request_id)
-            return SendResult(ok=False)
+            return SendResult(
+                ok=False, uncertain=not isinstance(exc, aiohttp.ClientConnectorError))
         if isinstance(body, dict) and body.get("error"):
             # Retry a rejected decorated call once without decoration because invalid preview data
             # can reject the whole message. Never repeat a plain rejection.
@@ -234,6 +248,8 @@ class SignalSender:
                 "send rejected by signal-cli (conversation=%s, id=%s, decorated=%s)",
                 where, request_id, decorated,
             )
+            if _had_begun(body["error"]):
+                return SendResult(ok=False, uncertain=True)
             if not decorated:
                 return SendResult(ok=False)
             log.warning(

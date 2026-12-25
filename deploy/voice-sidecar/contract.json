@@ -1,0 +1,1886 @@
+{
+ "components": {
+  "schemas": {
+   "HealthPart": {
+    "description": "Sanitized status of one installation part: no account, handle, path or free text.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_event_age_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Last Event Age Seconds"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why it is not well, in one word of the part's own.",
+      "title": "Reason"
+     },
+     "set_aside": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Set Aside"
+     },
+     "set_aside_oldest_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Set Aside Oldest Seconds"
+     },
+     "state": {
+      "$ref": "#/components/schemas/PartState"
+     }
+    },
+    "required": [
+     "id",
+     "state"
+    ],
+    "title": "HealthPart",
+    "type": "object"
+   },
+   "OperationOutcome": {
+    "description": "Closed set of outcomes for every API operation.",
+    "enum": [
+     "complete",
+     "pending",
+     "denied",
+     "rejected",
+     "unsupported",
+     "incomplete",
+     "uncertain",
+     "unavailable"
+    ],
+    "title": "OperationOutcome",
+    "type": "string"
+   },
+   "PagePayload_HealthPart_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/HealthPart"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[HealthPart]",
+    "type": "object"
+   },
+   "PagePayload_VoiceConnectionItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/VoiceConnectionItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[VoiceConnectionItem]",
+    "type": "object"
+   },
+   "PartState": {
+    "description": "Health state of one measured installation part.",
+    "enum": [
+     "ok",
+     "degraded",
+     "unavailable"
+    ],
+    "title": "PartState",
+    "type": "string"
+   },
+   "ReadOutcome": {
+    "description": "Closed three-state outcome for every API read.",
+    "enum": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ],
+    "title": "ReadOutcome",
+    "type": "string"
+   },
+   "ReadSourcePayload": {
+    "description": "Wire representation of the read's `from` provenance block.",
+    "properties": {
+     "complete": {
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "failed": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Failed",
+      "type": "array"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "complete"
+    ],
+    "title": "ReadSourcePayload",
+    "type": "object"
+   },
+   "RoomRef": {
+    "description": "A shared room the reader may view, under the id `management` `rooms` gives it; the name is\nnull when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "RoomRef",
+    "type": "object"
+   },
+   "ScopeKind": {
+    "description": "Boundary within which an API read was evaluated.",
+    "enum": [
+     "installation",
+     "self"
+    ],
+    "title": "ScopeKind",
+    "type": "string"
+   },
+   "ScopePayload": {
+    "description": "Wire representation of the read's `scope` block.",
+    "properties": {
+     "kind": {
+      "$ref": "#/components/schemas/ScopeKind"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "ScopePayload",
+    "type": "object"
+   },
+   "SongItem": {
+    "description": "A song on a player's list.",
+    "properties": {
+     "address": {
+      "title": "Address",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "address"
+    ],
+    "title": "SongItem",
+    "type": "object"
+   },
+   "SoundingItem": {
+    "description": "The one sound of music on a connection.",
+    "properties": {
+     "playback": {
+      "description": "Names this playing of it, in what is told of it later.",
+      "title": "Playback",
+      "type": "string"
+     },
+     "position_seconds": {
+      "description": "How far into the sound it is.",
+      "title": "Position Seconds",
+      "type": "number"
+     },
+     "state": {
+      "description": "`suspended` while Nora speaks.",
+      "enum": [
+       "starting",
+       "playing",
+       "paused",
+       "suspended",
+       "resuming"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "takers": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How many connections take its sound, null when it cannot be told.",
+      "title": "Takers"
+     },
+     "unheard": {
+      "description": "It plays, and nothing takes its sound to the room.",
+      "title": "Unheard",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "playback",
+     "state",
+     "position_seconds",
+     "unheard",
+     "takers"
+    ],
+    "title": "SoundingItem",
+    "type": "object"
+   },
+   "VoiceConnectionItem": {
+    "description": "A server's voice connection, idle or not. One is told for each server it may join.",
+    "properties": {
+     "events": {
+      "description": "How many `playback_event`s there were for this server.",
+      "title": "Events",
+      "type": "integer"
+     },
+     "id": {
+      "description": "The server, by the platform's own word.",
+      "title": "Id",
+      "type": "string"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The voice room it is in, by the platform's own word."
+     },
+     "run": {
+      "description": "Which connection it is and in which room, or which time without one: a new one with each join, each end and each time somebody moves her. An operation is made for one run.",
+      "title": "Run",
+      "type": "string"
+     },
+     "since": {
+      "description": "When this connection began, or the time without one. Being moved to another room does not change it.",
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "sounding": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SoundingItem"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "speaking": {
+      "description": "How many spoken replies are heard or wait their turn.",
+      "title": "Speaking",
+      "type": "integer"
+     },
+     "state": {
+      "enum": [
+       "idle",
+       "connecting",
+       "connected"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "run",
+     "since",
+     "state",
+     "room",
+     "sounding",
+     "speaking",
+     "events"
+    ],
+    "title": "VoiceConnectionItem",
+    "type": "object"
+   },
+   "VoiceOperationItem": {
+    "description": "What became of an operation.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "playback": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of a `play`: its playback.",
+      "title": "Playback"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why it was not done, or why nobody knows.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of a `join`: the run it began.",
+      "title": "Run"
+     },
+     "song": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SongItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The song it was about, where there was one."
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subject"
+     },
+     "waits": {
+      "default": false,
+      "description": "Of an `add`: another song still plays.",
+      "title": "Waits",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "VoiceOperationItem",
+    "type": "object"
+   },
+   "health.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HealthPart"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[HealthPart]",
+    "type": "object"
+   },
+   "health.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_HealthPart_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[HealthPart]]",
+    "type": "object"
+   },
+   "voice_connections.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_VoiceConnectionItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[VoiceConnectionItem]]",
+    "type": "object"
+   },
+   "voice_operations.join": {
+    "additionalProperties": false,
+    "description": "Connect to a voice room, from a run without a connection. Already being in that room is\nenough; being in another is not.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "join",
+      "title": "Kind",
+      "type": "string"
+     },
+     "room": {
+      "description": "The voice room, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Room",
+      "type": "string"
+     },
+     "run": {
+      "description": "The run it is made for, as `connections` or `lists` tells it. One made for an earlier run is `uncertain` and does nothing.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Run",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The server, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "run",
+     "kind",
+     "room"
+    ],
+    "title": "Join",
+    "type": "object"
+   },
+   "voice_operations.leave": {
+    "additionalProperties": false,
+    "description": "End the connection, and every sound on it.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "leave",
+      "title": "Kind",
+      "type": "string"
+     },
+     "run": {
+      "description": "The run it is made for, as `connections` or `lists` tells it. One made for an earlier run is `uncertain` and does nothing.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Run",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The server, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "run",
+     "kind"
+    ],
+    "title": "Leave",
+    "type": "object"
+   },
+   "voice_operations.pause": {
+    "additionalProperties": false,
+    "description": "Pause what sounds now.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pause",
+      "title": "Kind",
+      "type": "string"
+     },
+     "run": {
+      "description": "The run it is made for, as `connections` or `lists` tells it. One made for an earlier run is `uncertain` and does nothing.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Run",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The server, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "run",
+     "kind"
+    ],
+    "title": "Pause",
+    "type": "object"
+   },
+   "voice_operations.play": {
+    "additionalProperties": false,
+    "description": "Play one sound in place of the one there is.",
+    "properties": {
+     "address": {
+      "description": "Where the sound is read from. What follows its `?` is never logged.",
+      "maxLength": 16384,
+      "pattern": "^https://",
+      "title": "Address",
+      "type": "string"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "play",
+      "title": "Kind",
+      "type": "string"
+     },
+     "run": {
+      "description": "The run it is made for, as `connections` or `lists` tells it. One made for an earlier run is `uncertain` and does nothing.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Run",
+      "type": "string"
+     },
+     "seekable": {
+      "default": true,
+      "description": "Whether it goes on from where it was after Nora spoke over it.",
+      "title": "Seekable",
+      "type": "boolean"
+     },
+     "subject": {
+      "description": "The server, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "run",
+     "kind",
+     "address"
+    ],
+    "title": "Play",
+    "type": "object"
+   },
+   "voice_operations.record": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VoiceOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[VoiceOperationItem]",
+    "type": "object"
+   },
+   "voice_operations.result": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VoiceOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "OperationEnvelope[VoiceOperationItem]",
+    "type": "object"
+   },
+   "voice_operations.resume": {
+    "additionalProperties": false,
+    "description": "Go on with what was paused.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "resume",
+      "title": "Kind",
+      "type": "string"
+     },
+     "run": {
+      "description": "The run it is made for, as `connections` or `lists` tells it. One made for an earlier run is `uncertain` and does nothing.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Run",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The server, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "run",
+     "kind"
+    ],
+    "title": "Resume",
+    "type": "object"
+   },
+   "voice_operations.say": {
+    "additionalProperties": false,
+    "description": "Say one reply aloud, before any music. Complete once it is in the line to be heard.",
+    "properties": {
+     "audio": {
+      "description": "The sound in base64.",
+      "maxLength": 11184812,
+      "minLength": 1,
+      "title": "Audio",
+      "type": "string"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "say",
+      "title": "Kind",
+      "type": "string"
+     },
+     "media_type": {
+      "pattern": "^audio/(mpeg|wav)$",
+      "title": "Media Type",
+      "type": "string"
+     },
+     "run": {
+      "description": "The run it is made for, as `connections` or `lists` tells it. One made for an earlier run is `uncertain` and does nothing.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Run",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The server, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "run",
+     "kind",
+     "media_type",
+     "audio"
+    ],
+    "title": "Say",
+    "type": "object"
+   },
+   "voice_operations.set_volume": {
+    "additionalProperties": false,
+    "description": "Set how loud the music is. Nora's voice keeps its own.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "set_volume",
+      "title": "Kind",
+      "type": "string"
+     },
+     "percent": {
+      "maximum": 200,
+      "minimum": 0,
+      "title": "Percent",
+      "type": "integer"
+     },
+     "run": {
+      "description": "The run it is made for, as `connections` or `lists` tells it. One made for an earlier run is `uncertain` and does nothing.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Run",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The server, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "run",
+     "kind",
+     "percent"
+    ],
+    "title": "SetVolume",
+    "type": "object"
+   },
+   "voice_operations.stop": {
+    "additionalProperties": false,
+    "description": "Stop the sound and stay connected. A sound that was stopped stays stopped.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "stop",
+      "title": "Kind",
+      "type": "string"
+     },
+     "run": {
+      "description": "The run it is made for, as `connections` or `lists` tells it. One made for an earlier run is `uncertain` and does nothing.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Run",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The server, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "run",
+     "kind"
+    ],
+    "title": "Stop",
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "operator": {
+    "description": "The operator's credential, at the host.",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "service": {
+    "description": "The credential of one registered service, which begins with `nora_service_`. It reaches only the contracts, collections and kinds that service is registered for; any other is not found.",
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "description": "The controller of Nora's voice connections, to the process that owns them. It plays what it is given and reports what happened; it decides nothing.",
+  "title": "Nora API",
+  "version": "1"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/v1/contract": {
+   "get": {
+    "operationId": "get_contract",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      },
+      "description": "OpenAPI 3.1 contract document."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The check of who is calling could not be made."
+     }
+    },
+    "summary": "Read this document: the routes of this door's contracts.",
+    "tags": [
+     "door"
+    ]
+   }
+  },
+  "/v1/system/health": {
+   "get": {
+    "operationId": "list_health",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/health.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/health.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List how each part of the process that is asked is doing.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "operator",
+     "service"
+    ],
+    "x-nora-collection": "health",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "health",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/system/health/{id}": {
+   "get": {
+    "operationId": "get_health",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/health.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/health.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Read one part of the process by its id.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "operator",
+     "service"
+    ],
+    "x-nora-collection": "health",
+    "x-nora-contract": "system",
+    "x-nora-kind": "item",
+    "x-nora-name": "health",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/voice/connections": {
+   "get": {
+    "operationId": "list_voice_connections",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/voice_connections.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/voice_connections.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "List the voice connections, each with the run it is in.",
+    "tags": [
+     "voice"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collection": "connections",
+    "x-nora-contract": "voice",
+    "x-nora-kind": "list",
+    "x-nora-name": "voice_connections",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/voice/operations": {
+   "post": {
+    "operationId": "submit_voice_operations",
+    "parameters": [
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "discriminator": {
+         "mapping": {
+          "join": "#/components/schemas/voice_operations.join",
+          "leave": "#/components/schemas/voice_operations.leave",
+          "pause": "#/components/schemas/voice_operations.pause",
+          "play": "#/components/schemas/voice_operations.play",
+          "resume": "#/components/schemas/voice_operations.resume",
+          "say": "#/components/schemas/voice_operations.say",
+          "set_volume": "#/components/schemas/voice_operations.set_volume",
+          "stop": "#/components/schemas/voice_operations.stop"
+         },
+         "propertyName": "kind"
+        },
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/voice_operations.join"
+         },
+         {
+          "$ref": "#/components/schemas/voice_operations.leave"
+         },
+         {
+          "$ref": "#/components/schemas/voice_operations.say"
+         },
+         {
+          "$ref": "#/components/schemas/voice_operations.play"
+         },
+         {
+          "$ref": "#/components/schemas/voice_operations.stop"
+         },
+         {
+          "$ref": "#/components/schemas/voice_operations.pause"
+         },
+         {
+          "$ref": "#/components/schemas/voice_operations.resume"
+         },
+         {
+          "$ref": "#/components/schemas/voice_operations.set_volume"
+         }
+        ]
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/voice_operations.result"
+        }
+       }
+      },
+      "description": "Operation ended in a final outcome."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed operation request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "enum": [
+            "forbidden",
+            "different_person",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
+           "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor",
+             "host_code"
+            ],
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/voice_operations.result"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable or uncertain."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Submit one voice operation of the kind in its body.",
+    "tags": [
+     "voice"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-contract": "voice",
+    "x-nora-fresh-proof": [],
+    "x-nora-kind": "operation",
+    "x-nora-name": "voice_operations",
+    "x-nora-operation-kinds": [
+     "join",
+     "leave",
+     "say",
+     "play",
+     "stop",
+     "pause",
+     "resume",
+     "set_volume"
+    ],
+    "x-nora-outcomes": [
+     "complete",
+     "pending",
+     "denied",
+     "rejected",
+     "unsupported",
+     "incomplete",
+     "uncertain",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/voice/operations/{id}": {
+   "get": {
+    "operationId": "get_voice_operations",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/voice_operations.record"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/voice_operations.record"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Read what became of one voice operation by its id.",
+    "tags": [
+     "voice"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collection": "operations",
+    "x-nora-contract": "voice",
+    "x-nora-kind": "operation_record",
+    "x-nora-name": "voice_operations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  }
+ },
+ "security": [
+  {
+   "operator": []
+  },
+  {
+   "service": []
+  }
+ ],
+ "servers": [
+  {
+   "description": "The origin this document was read from.",
+   "url": "/"
+  }
+ ],
+ "tags": [
+  {
+   "description": "A process's health, tools and skills; its queues, reload and pause.",
+   "name": "system"
+  },
+  {
+   "description": "A voice connection, what it plays and what it reports; the player on it; a venue session.",
+   "name": "voice"
+  },
+  {
+   "description": "What belongs to no contract: this document, and word of what changed.",
+   "name": "door"
+  }
+ ]
+}

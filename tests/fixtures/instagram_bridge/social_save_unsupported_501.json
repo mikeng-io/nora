@@ -10,7 +10,7 @@
   "body": {
     "error": {
       "code": "unsupported",
-      "message": "this bridge likes and unlikes, nothing else"
+      "message": "this bridge likes, unlikes, follows and comments, nothing else"
     }
   }
 }
