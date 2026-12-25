@@ -363,7 +363,7 @@ test("what a row is and whose stands there at once, and its words when they were
   expect(await seen(row("g", "item", "some new kind", 2))).toEqual(["Heard from outside", "…"]);
 });
 
-const came = (kind: Holding["attached"][number]["kind"], description: string | null = null) => [{ kind, description }];
+const came = (kind: Holding["attached"][number]["kind"], description: string | null = null) => [{ kind, description, picture: null }];
 const sent = (text: string, more: Partial<Holding> = {}) => ({ text, words: "sent" as const, ...more });
 test.each<[string, Holding, string[]]>([
   ["a conversation with a name", row("a", "aggregate", "exchange", 2, sent("who comes?", { title: "The harbour walk", lines: line("cites", "b", "c") })), ["A conversation of 2 messages", "The harbour walk"]],

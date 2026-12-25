@@ -28,6 +28,7 @@ import { Where } from "./Facts";
 import { useGroup } from "./group";
 import { holdOrder, type Order } from "./heldOrder";
 import { useOnMap, useThreadPlaces } from "./places";
+import { Copy, Length } from "./sent";
 import { ReadNotice } from "./ReadNotice";
 import { UnitChoice } from "./UnitChoice";
 import { threadTime } from "./when";
@@ -215,7 +216,7 @@ function ThreadRow({ thread: th, now, rooms, first, last }: { thread: ThreadItem
     <li className={`row${step?.at ? " will" : ""}`} data-id={th.id} style={{ "--row": `row-${titleName(th.id)}` } as CSSProperties}>
       <Pull first={first} last={last} />
       <div className="threadr">
-        <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
+        <Link className="open" data-pic={th.picture ? "" : undefined} to="/threads/$id" params={{ id: th.id }} viewTransition>
           <h3 className={th.title || !th.text ? undefined : "clause"} style={{ viewTransitionName: titleName(th.id) }}>{threadName(th)}</h3>
           {says && <p className="says">{says}</p>}
           <span className="meta">
@@ -229,6 +230,7 @@ function ThreadRow({ thread: th, now, rooms, first, last }: { thread: ThreadItem
             <time dateTime={th.changed_at}>{lately(th.changed_at, now)}</time>
             {!!th.items_since && <span className="since" title={tn("thread.newSince", th.items_since)}>{tn("threads.fresh", th.items_since)}</span>}
           </span>
+          {th.picture && <span className="row-pic" aria-hidden="true"><Copy picture={th.picture} /><Length picture={th.picture} /></span>}
         </Link>
         {places.length > 0 ? (
           <Link className="thumb" {...(onMap ? { to: "/circle", search: onMap } : { to: "/threads/$id", params: { id: th.id } })} aria-label={onMap ? t("threads.onMap", { place: listed(places.map((p) => p.name)) }) : threadName(th)} viewTransition>
