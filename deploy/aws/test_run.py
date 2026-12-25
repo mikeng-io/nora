@@ -308,7 +308,7 @@ def test_a_wrong_certificate_is_refused(start, wrong):
 HERE = Path(__file__).resolve().parent
 RIE = "public.ecr.aws/lambda/provided@sha256:87fa2d8d5dd053118eca3762b14764beb05847461b56e7b8eb4670b2ea365f0f"
 TELEGRAM = "api.telegram.org"
-PORTAL = "https://madeup.lambda-url.ap-southeast-1.on.aws"
+PORTAL = "https://madeup.cloudfront.net"
 GATEWAY = "madeup.execute-api.ap-southeast-1.amazonaws.com"
 MEDIA_KEY = b64encode(b"made-up media key, 32 bytes long").decode()
 
@@ -337,16 +337,16 @@ class Aws(BaseHTTPRequestHandler):
         elif self.path == "/v1/chat/completions":
             Aws.asked += json.dumps(asked).encode()
             return self.speak(asked)
-        elif asked["SecretId"] == "NoraFiles" and asked.get("VersionId") != "0" * 32:
+        elif asked.get("SecretId") == "NoraFiles" and asked.get("VersionId") != "0" * 32:
             return self.send_error(400)  # a snapshot keeps what it read: the version must be named
+        elif self.headers.get("X-Amz-Target") == "AmazonSSM.GetParameter":
+            said = {"Parameter": {"Name": asked["Name"], "Value": os.environ["OWN"]}}
         else:
             said = {"SecretString": json.loads(os.environ["HELD"])[asked["SecretId"]]}
         self.say(json.dumps(said).encode())
     def do_PUT(self):
         Aws.told = self.rfile.read(int(self.headers["Content-Length"])); self.say(b"")
     def do_GET(self):
-        if self.path == "/2021-10-31/functions/made-up-door/url?Qualifier=now":
-            return self.say(json.dumps({"FunctionUrl": os.environ["OWN"]}).encode())
         self.say({"/queue": json.dumps(Aws.queue).encode(),
                   "/asked": Aws.asked, "/traced": repr(Aws.traced).encode()}.get(self.path, Aws.told))
     def telegram(self, method, asked):
@@ -383,7 +383,6 @@ ssl_certificate_key /aws.key; location / { proxy_pass http://NAME-aws:9000; }
 location /FILES { return 200; } } }"""  # the bucket, which is there
 SERVICES = [f"{name}.ap-southeast-1.amazonaws.com" for name in ("s3", "sqs", "scheduler", "xray")]
 MADE = {"SignInApi": f"https://{GATEWAY}",  # what the stack fills in, once made
-        "PublicDoorUrl": f"{PORTAL}/",
         "Queue": f"arn:aws:sqs:ap-southeast-1:{'0' * 12}:made-up.fifo",
         "SchedulesRole": f"arn:aws:iam::{'0' * 12}:role/made-up"}
 # What AWS's library trusts, in place of the system's own.
@@ -434,7 +433,7 @@ def run(template, image, emulator, database):
         held = {"NoraFiles": json.dumps(files or _files()),
                 "DatabaseAddressSecret": address or OWNER.format(host="db.test")}
         docker("run", "-d", "--name", f"{name}-aws", "--network", network, "--network-alias",
-               f"{name}-aws", *(("--network-alias", friend) if friend else ()), "-e", f"HELD={json.dumps(held)}", "-e", f"OWN={PORTAL}/", "--entrypoint",
+               f"{name}-aws", *(("--network-alias", friend) if friend else ()), "-e", f"HELD={json.dumps(held)}", "-e", f"OWN={PORTAL}", "--entrypoint",
                "/app/.venv/bin/python", image, "-c", AWS)
         if router:
             if not (there / "gateway.pem").exists():
@@ -452,6 +451,7 @@ def run(template, image, emulator, database):
         [function] = [r["Properties"] for i, r in template["Resources"].items()
                       if r["Type"] == "AWS::Lambda::Function" and i == which]
         env = {key: value if isinstance(value, str) else
+               value["Fn::Sub"] if "Fn::Sub" in value else PORTAL if "Fn::Join" in value else
                MADE[re.sub(r"[0-9A-F]{8}$", "", value["Fn::GetAtt"][0])]
                if "Fn::GetAtt" in value else re.sub(r"[0-9A-F]{8}$", "", value["Ref"])
                for key, value in function["Environment"]["Variables"].items()}
@@ -459,8 +459,7 @@ def run(template, image, emulator, database):
                 "AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
                 "AWS_ACCESS_KEY_ID": "made-up", "AWS_SECRET_ACCESS_KEY": "made-up-role-key",
                 "AWS_ENDPOINT_URL_SECRETS_MANAGER": f"http://{name}-aws:9000",
-                "AWS_ENDPOINT_URL_LAMBDA": f"http://{name}-aws:9000",
-                "AWS_LAMBDA_FUNCTION_NAME": "made-up-door",
+                "AWS_ENDPOINT_URL_SSM": f"http://{name}-aws:9000",
                 "AWS_LAMBDA_FUNCTION_TIMEOUT": str(function["Timeout"]),
                 "AWS_LAMBDA_FUNCTION_MEMORY_SIZE": str(function["MemorySize"])}
         # Without a way to look up a name outside, nothing here can call AWS.
@@ -600,11 +599,13 @@ def test_the_function_serves_the_pages_as_home_does_and_nothing_beside_them(star
             status, _, said = ask(up + file)
             assert (status, said) == (200, page) or status in (400, 404), up
     held = [docker("exec", door.name, "ls", "/tmp")]  # no page needed Nora, so she is not loaded
-    # The door behind it knows its own address, and the sign-in service offers passkeys for it.
+    # The door behind it knows the web app's address, and the sign-in service offers passkeys for it.
+    # At the function's own, which stays open, nobody signs in.
     began = ("/v1/sign-in/passkey", "POST", "{}")
     status, _, said = ask(*began, origin=PORTAL)
     assert (status, json.loads(said)["options"]["rpId"]) == (200, PORTAL.partition("://")[2])
-    assert ask(*began, origin="https://other.example")[0] == 403
+    for other in ("https://other.example", "https://madeup.lambda-url.ap-southeast-1.on.aws"):
+        assert ask(*began, origin=other)[0] == 403
     assert [ask(path)[2] for path in ("/live", "/ready")] == [b'{"live": true}', b'{"ready": true}']
     assert ["nora" in each.split() for each in (*held, docker("exec", door.name, "ls", "/tmp"))] == [
         False, True]

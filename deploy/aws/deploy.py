@@ -575,7 +575,7 @@ class Installation:
 Nora is up. The web app: {page}
 
 Left for you, once; deploy/aws/README.md says how:
-- Telegram's Allowed URL: {page.rstrip('/')}/self-service/methods/oidc/callback
+- Telegram's Allowed URL: {page}/self-service/methods/oidc/callback
 - Telegram's webhook: {outputs['TelegramAddress']}
 - The first admin and their first passkey, with these values:
   --region {self.region}

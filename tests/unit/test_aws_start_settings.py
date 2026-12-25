@@ -21,7 +21,7 @@ def test_noras_own_settings_take_every_value_the_function_puts_in(
         "AWS_REGION": "ap-southeast-1", "BUCKET": "made-up-bucket", "QUEUE": QUEUE,
         "SCHEDULE_ROLE": "arn:aws:iam::000000000000:role/made-up", "SPANS": "made-up-spans",
         "SIGN_IN": "https://madeup.execute-api.ap-southeast-1.amazonaws.com",
-        "PORTAL": "https://madeup.lambda-url.ap-southeast-1.on.aws/",
+        "PORTAL": "https://madeup.cloudfront.net",
         "OMNIROUTE_API_KEY": "made-up", "MEDIA_ENCRYPTION_KEY": "made-up",
     }.items():
         monkeypatch.setenv(name, value)
@@ -33,5 +33,5 @@ def test_noras_own_settings_take_every_value_the_function_puts_in(
     cfg = load(example_config_path)
     assert cfg.obs.tracing.aws_log_group == "made-up-spans"
     assert cfg.work_queue.queue == QUEUE
-    assert cfg.api.public.portal_origin == "https://madeup.lambda-url.ap-southeast-1.on.aws"
+    assert cfg.api.public.portal_origin == "https://madeup.cloudfront.net"
     assert cfg.identity.backend == "managed" and cfg.media.rustfs.bucket == "made-up-bucket"

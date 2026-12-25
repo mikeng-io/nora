@@ -85,7 +85,7 @@ def test_the_first_up_makes_everything_in_order_and_says_what_is_left(desk, make
         "postgresql+asyncpg://owner:made-up-password@db.test/nora?sslmode=verify-full")
     said = capsys.readouterr().out
     assert said.index(ACCOUNT) < said.index(REGION) < said.index("from here on AWS is changed")
-    assert "https://made-up.lambda-url.on.aws/self-service/methods/oidc/callback" in said
+    assert "https://made-up.cloudfront.net/self-service/methods/oidc/callback" in said
     assert "https://events.lambda-url.on.aws/telegram" in said
 
 
