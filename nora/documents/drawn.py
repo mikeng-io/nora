@@ -23,11 +23,12 @@ def as_drawn(text: str, *, diagram: bool = True) -> str:
     """`text` with its character references and escapes resolved and its markup gone. Without
     `diagram` it is prose, where a number between `#` and `;` stays one."""
     text = _ESCAPED.sub(r"\1", text)
-    if diagram:
-        text = _DIAGRAM_ENTITY.sub(
-            lambda m: f"&{'#' if m[1].isdigit() else ''}{m[1]};", text)
-        text = html.unescape(_NO_CHARACTER.sub("\ufffd", _PADDED.sub("&#", text)))
-    else:
-        # A mark counts by what is written beside it, which a reference is not yet a letter in.
-        text = _PROSE_REFERENCE.sub(lambda m: html.unescape(m[0]), _MARKUP.sub("", text))
+    if not diagram:
+        # Markdown takes its marks first: what a reference then gives is only text.
+        return _PROSE_REFERENCE.sub(lambda m: html.unescape(m[0]), _unmarked(text))
+    text = _DIAGRAM_ENTITY.sub(lambda m: f"&{'#' if m[1].isdigit() else ''}{m[1]};", text)
+    return _unmarked(html.unescape(_NO_CHARACTER.sub("\ufffd", _PADDED.sub("&#", text))))
+
+
+def _unmarked(text: str) -> str:
     return _MARKUP.sub("", _LINE_MARK.sub("", _LABEL_TAG.sub("", text)))

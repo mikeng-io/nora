@@ -36,6 +36,15 @@ def test_prose_that_only_resembles_a_reference_stays_as_it_is() -> None:
     assert said in _text({"type": "Markdown", "props": {"text": said}})
 
 
+@pytest.mark.parametrize("written, shown", [
+    ("Below **>90%** humid", "Below >90% humid"), ("**>90%** humid", ">90% humid"),
+    ("&gt;90% humid", ">90% humid"), ("a &#42;star&#42; stays", "a *star* stays"),
+    ("_c&#97;b_&#105;net", "cabinet"), ("> - *quoted*", "quoted"),
+])
+def test_prose_takes_marks_first_and_then_reads_references(written: str, shown: str) -> None:
+    assert _text({"type": "Markdown", "props": {"text": written}}) == f"T\n{shown}"
+
+
 @pytest.mark.parametrize("written", [
     "b#108;ue", "b#000000108;ue", "b&#x000006C;ue", "b&#108ue", f"b&#{'0' * 5000}108;ue"])
 def test_a_diagram_reads_a_reference_however_its_number_is_written(written: str) -> None:
