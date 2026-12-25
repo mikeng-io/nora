@@ -56,6 +56,7 @@ from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore
+from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_reads import FakeStatementReads
 from nora.testing.statement_record import FakeStatementRecord
@@ -202,6 +203,7 @@ class World:
     sessions: FakeSessionAuthority = field(default_factory=FakeSessionAuthority)
     statements: FakeStatementRecord = field(default_factory=FakeStatementRecord)
     grants: _CountingGrants = field(default_factory=_CountingGrants)
+    proofs: FakeProofAuthority = field(default_factory=FakeProofAuthority)
     operations: list[str] = field(default_factory=list)
     metrics: Metrics = field(default_factory=Metrics)
 

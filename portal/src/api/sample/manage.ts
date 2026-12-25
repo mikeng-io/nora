@@ -168,7 +168,7 @@ export function changeList(within: string, { person, ...asked }: Asked & { perso
 
 const KEEPS: Action[] = ["manage_members", "manage_grants", "delegate"];
 type StatementOp = Schemas["management_operations.grant"] | Schemas["management_operations.retract"];
-type Said = Pick<Schemas["ManagementOperationItem"], "outcome"> & Partial<Pick<Schemas["ManagementOperationItem"], "reason" | "still" | "revision">>;
+type Said = Pick<Schemas["ManagementOperationItem"], "outcome"> & Partial<Pick<Schemas["ManagementOperationItem"], "reason" | "still" | "revision" | "proofs">>;
 /** What became of each change, by its id: the same id again is the same change. */
 const ended = new Map<string, Said>();
 
@@ -182,6 +182,10 @@ function carryOut(op: StatementOp): Said {
   const gives = (op.kind === "grant") === (op.effect === "allow"), own = op.subject === you.id;
   if (keeps && gives && own) return refused("own_management", "denied");
   if (keeps && gives && !(who as Schemas["PersonItem"]).ready) return refused("subject_without_second_factor");
+  // Before somebody looks after anything for the first time, they are asked what is theirs. Nora does not write such a request down.
+  if (keeps && op.kind === "grant" && gives && !statements.some((s) => idOf(s.subject) === op.subject && s.effect === "allow" && KEEPS.includes(s.action))) {
+    if (!op.their_proofs?.length) return { ...refused("subject_proofs_unconfirmed"), proofs: [{ id: "passkey:theirs", kind: "passkey", added_at: ago(24 * 40) }, { id: "passkey:lent", kind: "passkey", added_at: ago(24 * 3) }] };
+  }
   const is = (s: Statement) => idOf(s.subject) === op.subject && s.resource === op.resource && s.effect === op.effect && op.actions.includes(s.action);
   // Only what somebody gave can be taken back; a member list keeps its own hold.
   const without = statements.flatMap((s) => {
