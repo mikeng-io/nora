@@ -24,7 +24,7 @@ def build_service_door(
     trace_id: TraceId, operations: Sequence[OperationRoute] = (),
     record_operation: RecordOperation | None = None, blobs: Sequence[BlobRoute] = (),
     operator: Callable[[str | None], Caller | None] | None = None,
-    on_close: Sequence[CloseHook] = (),
+    on_close: Sequence[CloseHook] = (), about: str | None = None,
 ) -> web.Application:
     """A door for registered `services`, each within its registration, and for the operator, whom
     `services` knows by a recogniser or `operator` by another check."""
@@ -38,7 +38,8 @@ def build_service_door(
 
     app = build_door(
         routes=routes, identify=_identify, record=record, trace_id=trace_id,
-        operations=operations, record_operation=record_operation, blobs=blobs, on_close=on_close)
+        operations=operations, record_operation=record_operation, blobs=blobs, on_close=on_close,
+        about=about)
     app.middlewares.append(service_reach)
     return app
 
@@ -48,9 +49,11 @@ def build_part(
     routes: Sequence[CollectionRoute[Any]] = (), operations: Sequence[OperationRoute] = (),
     record_operation: RecordOperation | None = None, blobs: Sequence[BlobRoute] = (),
     root: Mapping[str, RootHandler] | None = None, on_close: Sequence[CloseHook] = (),
+    about: str | None = None,
 ) -> web.Application:
     """The part of a process beside Nora: its own `health` (`measured_health_route`) and what else
-    it serves. `root` holds its liveness, readiness and metrics, which ask for no caller."""
+    it serves. `root` holds its liveness, readiness and metrics, which ask for no caller; `about`
+    is what its document says the process is."""
     if (health.contract, health.collection) != (ContractName.SYSTEM, "health"):
         raise ValueError("a part serves `system` `health` for itself")
     at_root = dict(root or {})
@@ -58,7 +61,8 @@ def build_part(
         raise ValueError("only a path outside /v1 is open without a caller")
     app = build_service_door(
         services=services, routes=(health, *routes), operations=operations, blobs=blobs,
-        record=record, record_operation=record_operation, trace_id=trace_id, on_close=on_close)
+        record=record, record_operation=record_operation, trace_id=trace_id, on_close=on_close,
+        about=about)
 
     @web.middleware
     async def _open(request: web.Request, handler: RootHandler) -> web.StreamResponse:
