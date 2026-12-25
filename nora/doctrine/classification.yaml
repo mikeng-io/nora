@@ -286,12 +286,12 @@ files:
         reason: 'trust boundary: nothing crosses from a group to the public thread or back; moved in step 2 (node
           11 §6)'
         sha: bb5ab290c070
-    One answer, where you were tagged:
+    One text, in one place:
       parts:
-      - starts: You answer once, only under the tag
+      - starts: 'You write once: under the tag'
         bucket: law
-        reason: 'trust boundary: one answer under the tag, never start a thread, tag, or follow up'
-        sha: 150ba8e2c8b0
+        reason: 'trust boundary: one text, under the tag or the given post, never elsewhere, tag, or follow up'
+        sha: "3c0ece96852b"
       - starts: Write an account's name as a
         bucket: law
         reason: 'an @ tags a stranger and the comment is not posted: tagging crosses a boundary; moved in step 2
