@@ -1,5 +1,6 @@
 """The stored time trigger of a choose-moment intention."""
 
+from calendar import monthrange
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
@@ -77,6 +78,10 @@ class TimeTrigger:
             index += 1
 
 
+#: The rules that have a day of the month. For the others the start says it all.
+_BY_DAY = (Recurrence.MONTHLY, Recurrence.YEARLY)
+
+
 def decode_time_trigger(value: object) -> TimeTrigger | None:
     """Read the authoritative instant, IANA zone, and optional finite recurrence."""
     if not isinstance(value, Mapping) or value.get("kind") != "time":
@@ -91,9 +96,11 @@ def decode_time_trigger(value: object) -> TimeTrigger | None:
             return TimeTrigger(at, zone)
         if not isinstance(recurrence, Mapping):
             return None
-        rule = _rule(zone, recurrence)
         anchor, offset = recurrence.get("anchor"), recurrence.get("offset", 0)
         start, stops = aware_instant(anchor), recurrence.get("stop_after_delivery", False)
+        rule = _rule(zone, recurrence)
+        if rule.day is None and rule.every in _BY_DAY:
+            rule = replace(rule, day=(start or at).astimezone(ZoneInfo(zone)).day)
         if type(offset) is not int or offset < 0 or type(stops) is not bool:
             return None
         if start is None and (anchor is not None or offset):
@@ -142,9 +149,44 @@ def without_position(value: object) -> object:
     return {**value, "recurrence": {k: v for k, v in rule.items() if k not in _POSITION}}
 
 
+def with_day(value: object, held: object = None) -> object:
+    """A trigger whose monthly or yearly rule, and no other, says its day of the month. One left
+    out is the day `held` has, where the start still falls on it, or else the day it starts on."""
+    trigger = decode_time_trigger(value)
+    if trigger is None or trigger.recurrence is None:
+        return value
+    rule = {**cast(Mapping[str, object], cast(Mapping[str, object], value)["recurrence"])}
+    said = rule.pop("day", None)
+    if day := trigger.recurrence.day:
+        rule["day"] = said or _day_held(trigger, held) or day
+    return {**cast(Mapping[str, object], value), "recurrence": rule}
+
+
+def day_unclear(value: object, held: object = None) -> bool:
+    """Whether a trigger leaves out its day and starts at the end of a short month, so that it may
+    mean that day or the last of every month."""
+    trigger = decode_time_trigger(value)
+    if trigger is None or trigger.recurrence is None or trigger.recurrence.day in (None, 31):
+        return False
+    rule = cast(Mapping[str, object], cast(Mapping[str, object], value)["recurrence"])
+    return rule.get("day") is None and _falls_on(trigger, 31) and _day_held(trigger, held) is None
+
+
+def _day_held(trigger: TimeTrigger, held: object) -> int | None:
+    base = decode_time_trigger(held)
+    day = base.recurrence.day if base and base.recurrence else None
+    return day if day and _falls_on(trigger, day) else None
+
+
+def _falls_on(trigger: TimeTrigger, day: int) -> bool:
+    """Whether it starts on that day of the month, or on the last of a month without one."""
+    start = trigger.at.astimezone(ZoneInfo(trigger.zone))
+    return start.day == min(day, monthrange(start.year, start.month)[1])
+
+
 def same_schedule(value: object, held: object) -> bool:
     """Whether two triggers say the same, whatever offset their instants are written in."""
-    value, held = without_position(value), without_position(held)
+    value, held = without_position(with_day(value, held)), without_position(with_day(held))
     return (decode_time_trigger(value) or value) == (decode_time_trigger(held) or held)
 
 
@@ -207,16 +249,12 @@ def _slots(
     trigger: TimeTrigger, rule: RecurrenceRule, base: TimeTrigger, held: RecurrenceRule,
 ) -> tuple[TimeTrigger, bool]:
     """The days `trigger` has from its start on, and whether it starts at one that `base` had."""
-    zone, start = ZoneInfo(trigger.zone), base.series_anchor or base.at
+    start = base.series_anchor or base.at
     grid = TimeTrigger(start, base.zone, replace(held, count=maxsize, until=None))
     index = grid.index_of(trigger.at)
     resumes = index is not None or trigger.at == base.at
-    if (rule.every, rule.interval, rule.tz) != (held.every, held.interval, held.tz):
-        index = None
-    elif index is None:  # the same days at another hour, so the last of a month stays the last
-        start = datetime.combine(
-            start.astimezone(zone), trigger.at.astimezone(zone).time(), zone).astimezone(UTC)
-        index = replace(grid, at=start).index_of(trigger.at)
+    if replace(rule, count=held.count, until=held.until) != held:
+        index = None  # another step, day or zone counts from where it now starts
     return replace(
         trigger, recurrence=replace(rule, count=maxsize),
         series_anchor=None if index is None else start, series_offset=index or 0,
@@ -234,8 +272,9 @@ def _unsettled(
 
 def time_trigger_field(value: Mapping[str, object]) -> str | None:
     """Name the leaf that keeps a time trigger from decoding, or None when it decodes."""
-    if decode_time_trigger(value) is not None:
-        return None
+    if (trigger := decode_time_trigger(value)) is not None:
+        day = trigger.recurrence.day if trigger.recurrence else None
+        return None if day is None or _falls_on(trigger, day) else "trigger.recurrence.day"
     if aware_instant(value.get("at")) is None:
         return "trigger.at"
     zone = value.get("zone")
@@ -256,6 +295,11 @@ def time_trigger_field(value: Mapping[str, object]) -> str | None:
             return f"trigger.recurrence.{key}"
     if type(recurrence.get("stop_after_delivery", False)) is not bool:
         return "trigger.recurrence.stop_after_delivery"
+    if "day" in recurrence:
+        try:
+            _rule(zone, {**_SOUND, "every": recurrence["every"], "day": recurrence["day"]})
+        except ValueError:
+            return "trigger.recurrence.day"
     return "trigger.recurrence"
 
 
@@ -275,13 +319,13 @@ def _known_zone(zone: str) -> bool:
 
 def _rule(zone: str, value: Mapping) -> RecurrenceRule:
     every, count, interval = value.get("every"), value.get("count"), value.get("interval", 1)
-    until = value.get("until")
+    until, day = value.get("until"), value.get("day") if every in _BY_DAY else None
     end = aware_instant(until)
     if "count" not in value and end is not None:
         count = maxsize  # The stored end date bounds this series.
     if (
         not isinstance(every, str) or type(count) is not int or type(interval) is not int
-        or (until is not None and end is None)
+        or (until is not None and end is None) or type(day) not in (int, type(None))
     ):
         raise ValueError("invalid recurrence")
-    return RecurrenceRule(Recurrence(every), zone, count, until=end, interval=interval)
+    return RecurrenceRule(Recurrence(every), zone, count, until=end, interval=interval, day=day)

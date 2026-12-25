@@ -41,6 +41,7 @@ from nora.memory.domain.sightings import NOT_TOLD, SIGHTING_PART
 from nora.memory.domain.time_trigger import (
     aware_instant,
     decode_time_trigger,
+    with_day,
     without_position,
 )
 
@@ -205,7 +206,7 @@ def _condition(value: object, now: datetime) -> str:
             return "you deliver it"
         if value.get("kind") == "time":
             start = "at " + render_graph_content(value.get("at"), now)
-            if recurrence := without_position(value).get("recurrence"):
+            if recurrence := without_position(with_day(value)).get("recurrence"):
                 return f"{start}, repeating {render_graph_content(recurrence, now)}"
             return start
         if set(value) == {"at"}:

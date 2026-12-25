@@ -343,9 +343,9 @@ class WakeToolSurface:
             To speak at a moment, use delivery choose_moment, rooms containing one
             shown room ID (a condition's room is that room), and a trigger.
             Time trigger: {kind: time, at, zone}. For recurrence, give every,
-            optional interval, and inclusive until or count. Speech trigger:
-            {kind: condition, form: identity_event, value: {identity_id, platform,
-            room, text}}, text being their exact message.
+            optional interval, day of the month (31: its last), and inclusive until or
+            count. Speech trigger: {kind: condition, form: identity_event, value: {identity_id,
+            platform, room, text}}, text being their exact message.
             A reminder or recurring achieve is done when sent: act_event {own_delivery: true}.
             For when_it_comes_up, omit trigger and rooms. To look again yourself,
             set review_time.

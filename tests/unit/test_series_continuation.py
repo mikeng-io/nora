@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from nora.memory.domain.time_trigger import continue_series, decode_time_trigger
+from nora.memory.domain.time_trigger import continue_series, decode_time_trigger, with_day
 
 _START = datetime(2026, 11, 2, 13, tzinfo=UTC)
 _HOUR = timedelta(hours=1)
@@ -41,7 +41,7 @@ def test_a_series_changed_twice_keeps_the_last_day_of_the_month_it_began_on():
     held = _series("monthly", start)
     first = continue_series(held, held, {start: True}, start + timedelta(days=1))
     assert first is not None and first.trigger["at"] == months[1].isoformat()
-    restated = {**first.trigger, "recurrence": {"every": "monthly", "count": 5}}
+    restated = with_day({**first.trigger, "recurrence": {"every": "monthly", "count": 5}}, held)
     _, ahead = _sends(restated, first.trigger, {months[1]: True}, months[1] + _HOUR)
     assert ahead == months[2:]
 

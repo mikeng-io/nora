@@ -87,7 +87,13 @@ from nora.memory.domain.skill_admission import (
     skill_content,
     skill_inventory_refusal,
 )
-from nora.memory.domain.time_trigger import missed_field, repeats, starts_anew
+from nora.memory.domain.time_trigger import (
+    day_unclear,
+    missed_field,
+    repeats,
+    starts_anew,
+    with_day,
+)
 
 _stamp = PassContext.stamp
 
@@ -571,7 +577,7 @@ async def _dependency(
 
 
 def _refuse_missed(decision: Admitted, now: datetime) -> None:
-    """Refuse a newly set time that is past or lacks its weekday; a revision may restate one."""
+    """Refuse a new time that is past, lacks its weekday or leaves its day of the month unclear."""
     held = decision.base.trigger if decision.base is not None else None
     if field := missed_field(decision.row.trigger, now, held):
         raise AdmissionWriteRefusedError(Refusal("invalid_field", field))
@@ -579,6 +585,8 @@ def _refuse_missed(decision: Admitted, now: datetime) -> None:
     if (isinstance(data, CreateIntention) and data.without_weekday
             and starts_anew(decision.row.trigger, held)):
         raise AdmissionWriteRefusedError(Refusal("no_weekday", "trigger.at"))
+    if day_unclear(decision.row.trigger, held):
+        raise AdmissionWriteRefusedError(Refusal("no_day", "trigger.recurrence.day"))
 
 
 def _write_clock(engine: AsyncEngine, context: PassContext) -> datetime | None:
@@ -682,7 +690,8 @@ def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
         f"{guard}_form": condition.form,
         "drop_when": drop.value if drop else None,
         "drop_when_form": drop.form if drop else None,
-        "trigger": proposal.trigger,
+        "trigger": with_day(
+            proposal.trigger, decision.base.trigger if decision.base is not None else None),
         "delivery_mode": proposal.delivery_mode,
         "deadline": proposal.deadline,
         "review_time": proposal.review_time,

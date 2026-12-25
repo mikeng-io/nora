@@ -72,6 +72,8 @@ _REFUSALS = {
     "invalid_field": "Fix the named field and submit that operation again.",
     "series_over": "Nothing of that series is still to come. Drop it instead, or open a new one if "
         "they want more.",
+    "no_day": "at is the last day of its month. Add day to recurrence: that day's number, or 31 "
+        "for the last day of every month. If they did not say which, ask them.",
     "no_weekday": "Write at with its weekday, such as Fri 2025-10-03T15:00+08:00.",
     "citation_not_shown": "Cite only rows shown in this pass, each by its handle and never in "
         "words. Read a read-only handle before citing it.",
@@ -222,7 +224,7 @@ def _make_graph_commit(deps):
         is for, delivery: choose_moment, trigger: {kind: time, at}}, with no condition.
         at is weekday, date, hour and offset. Never choose a time they did not give: ask
         them. For every week, day or so on, add to trigger recurrence: every, optional
-        interval, and until or count.
+        interval, day of the month (31: its last), and until or count.
         On a call or an offered floor, commit only what your reply promises.
         On your own initiative, with no intention to deliver, you can record intentions
         for when the subject comes up and revise those you recorded this turn.
@@ -505,7 +507,8 @@ def _admitted_note(entry: Proposal, now: datetime, goes_on: object = None) -> st
         return f"{at.astimezone(zone):%A %Y-%m-%d at %H:%M} ({trigger.zone})"
 
     past, _ = trigger.occurrences_around(now)
-    _, future = (decode_time_trigger(goes_on) or trigger).occurrences_around(now)
+    ahead = decode_time_trigger(goes_on) or trigger
+    _, future = ahead.occurrences_around(now)
     if (rule := trigger.recurrence) is None:
         return (f"{note} It comes due once, on {day(future)}, and does not repeat." if future
                 else f"{note} It is due now.")
@@ -513,6 +516,8 @@ def _admitted_note(entry: Proposal, now: datetime, goes_on: object = None) -> st
         return f"{note} No time of it is still to come."
     end = f"until {day(rule.until)}" if rule.until else f"{rule.count} times in all"
     step = f"{rule.every.value}, every {rule.interval}," if rule.interval > 1 else rule.every.value
+    if ahead.recurrence and (on := ahead.recurrence.day):
+        step += f" on day {on}{' or the last of a shorter month' if on > 28 else ''},"
     return f"{note} It comes due {'next' if past else 'first'} on {day(future)}, then {step} {end}."
 
 
@@ -632,6 +637,8 @@ def _field_note(field: str, raw: dict) -> str:
                 "as Fri 2025-10-03T15:00:00+08:00.")
     if field == "trigger.recurrence.count":
         return _SERIES_END
+    if field == "trigger.recurrence.day":
+        return "Give day from 1 to 31 and start on that day, or on the last of a month without it."
     if field == "trigger.recurrence.until" and (early := _ends_early(trigger)):
         return early
     part, _, leaf = field.partition(".")

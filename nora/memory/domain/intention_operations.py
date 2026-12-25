@@ -105,6 +105,7 @@ class RecurrenceInput(TypedDict):
     every: RepeatUnit
     count: NotRequired[int]
     interval: NotRequired[int]
+    day: NotRequired[int]
     until: NotRequired[str]
     stop_after_delivery: NotRequired[bool]
 
