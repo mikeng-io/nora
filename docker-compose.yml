@@ -510,14 +510,9 @@ services:
       # for substitution; they never appear in the image or this file (DEC-8).
       #   GOOGLE_MAPS_API_KEY   — the `route_search` tool (Routes+Places+Geocoding)
       #   MEDIA_ENCRYPTION_KEY  — AES-256-GCM at rest for attachment custody
-      #   LIFE360_USERNAME/PASSWORD — the presence collector's observer account
-      #   LIFE360_AUTH_TOKEN  — its browser-issued bearer, when Life360 refuses the password
       - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY:-}
       - NORA_PRESENCE_DIRECTORY_KEY=${NORA_PRESENCE_DIRECTORY_KEY:-}
       - MEDIA_ENCRYPTION_KEY=${MEDIA_ENCRYPTION_KEY:-}
-      - LIFE360_USERNAME=${LIFE360_USERNAME:-}
-      - LIFE360_PASSWORD=${LIFE360_PASSWORD:-}
-      - LIFE360_AUTH_TOKEN=${LIFE360_AUTH_TOKEN:-}
       # [media.rustfs] (DEC-136), off by default. Same OPTIONAL posture and
       # the SAME two values `rustfs:`'s own environment below already
       # requires (`:?`) whenever this compose file runs at all — reusing them
