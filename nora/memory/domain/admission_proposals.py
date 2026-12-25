@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
 from nora.domain.lineage import PORTAL, Lineage, split_room
@@ -64,6 +64,11 @@ class PassContext:
             "rev_config": self.rev_config, "rev_identity": self.rev_identity,
             "rev_policy": self.rev_policy,
         }
+
+    def stamp(self) -> dict[str, Any]:
+        """What a row this pass writes holds of it, with the replay's time where it has one."""
+        at = {} if self.clock is None else {"asserted_at": self.clock, "occurred_at": self.clock}
+        return {**self.provenance(), **at}
 
 
 @dataclass(frozen=True, slots=True)

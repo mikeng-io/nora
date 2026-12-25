@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from sys import maxsize
 from typing import Any
 
 from sqlalchemy import text
@@ -15,6 +16,7 @@ from evals.frontdoor import Admitted, Settled
 from evals.graph_observation import GraphObservation, intentions, observed
 from nora.domain.rollup import room_key
 from nora.domain.ticks import TICK_SECONDS, due_tick_of_at, tick_start_ms
+from nora.subject import decode_time_trigger
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver, message_from_dict
 from nora.subject.obtain import SemanticClock, Subject
@@ -102,6 +104,18 @@ def _unique(rows: list[Mapping[str, Any]], label: str) -> Mapping[str, Any] | No
     if len(rows) > 1:
         raise EvidenceError(f"ambiguous {label}")
     return rows[0] if rows else None
+
+
+def _plan(value: object, at: datetime) -> object:
+    """The times a trigger plans from `at` on: a changed series is stored from its next day on."""
+    trigger = decode_time_trigger(value)
+    if trigger is None:
+        return value
+    rule = trigger.recurrence
+    last = rule.until if rule and rule.count == maxsize else trigger.occurrence(
+        rule.count - 1 if rule else 0)
+    return (rule and replace(rule, count=1), trigger.stop_after_delivery,
+            trigger.occurrence(trigger.elapsed(at)), last)
 
 
 class JourneyGraph:
@@ -646,11 +660,11 @@ class JourneyGraph:
         row = _unique(await _rows(conn, """
             SELECT intention.state, intention.ending, edge.dst_id AS witness,
                    replacement.state AS replacement_state,
-                   CASE WHEN :compare_trigger
+                   CASE WHEN :compare_trigger AND replacement.id IS NOT NULL
                          AND NOT nora_graph_revoked(intention.unit, intention.id)
                          AND NOT nora_graph_revoked(replacement.unit, replacement.id)
-                        THEN replacement.trigger IS DISTINCT FROM intention.trigger
-                   END AS trigger_changed
+                        THEN jsonb_build_array(intention.trigger, replacement.trigger)
+                   END AS triggers, replacement.asserted_at AS replaced_at
             FROM intention LEFT JOIN edge
               ON edge.unit = intention.unit AND edge.src_id = intention.id
               AND edge.type = 'closed_by' AND edge.state = 'live'
@@ -661,6 +675,10 @@ class JourneyGraph:
             compare_trigger=spec["state"] == "rescheduled"), "intention state")
         if row is None:
             return GraphObservation("nonempty")
+        triggers, at = row["triggers"], row["replaced_at"]
+        row = {**row, "trigger_changed": None if triggers is None
+               else _plan(triggers[0], at) != _plan(triggers[1], at)}
+        del row["triggers"], row["replaced_at"]
         rows = [{"id": intention_id, **row}]
         state = spec["state"]
         if row["state"] != ("superseded" if state == "rescheduled" else state):

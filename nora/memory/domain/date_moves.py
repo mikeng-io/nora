@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from nora.memory.domain.admission_proposals import CreateIntention, RowFacts
-from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
+from nora.memory.domain.time_trigger import aware_instant, same_schedule
 
 #: Moves without news an intention may make; the next one is refused.
 DATE_MOVE_BOUND = 3
@@ -47,11 +47,11 @@ def moves_after(
     """The revision's count of date moves without news since the last news."""
     drop = data.drop_when
     # Times compare as instants, whatever offset a restatement writes them in.
-    before = (decode_time_trigger(base.trigger) or base.trigger, base.deadline,
+    before = (base.deadline,
               _drop_deadline(base.drop_when_form, base.drop_when))
-    after = (decode_time_trigger(data.trigger) or data.trigger, data.deadline,
+    after = (data.deadline,
              _drop_deadline(drop.form, drop.value) if drop else None)
-    if before == after:
+    if before == after and same_schedule(data.trigger, base.trigger):
         return base.date_moves
     if any(is_news(row, base.asserted_at, ceiling) for row in evidence):
         return 0

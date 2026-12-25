@@ -402,10 +402,10 @@ class AdmissionService:
                 if isinstance(data, CreateClaim) and data.part == "grade":
                     await self._store.check_grade(context.unit, data)
                 return stored, related
-            await self._store.persist_admitted_proposal(
+            stored = replace(stored, trigger=await self._store.persist_admitted_proposal(
                 choice, context, stored, checked_law=checked_law,
                 skill_rules=self._rules_for(data),
-            )
+            ))
         except AdmissionWriteRefusedError as exc:
             return exc.refusal, ()
         except StaleBaseError:

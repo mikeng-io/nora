@@ -402,6 +402,29 @@ def test_delivery_applies_only_to_the_proven_occurrence(state):
     assert "Last scheduled 2026-11-02T21:20+08:00. Delivery unknown." in later
 
 
+def test_a_changed_series_shows_its_days_and_not_how_its_place_is_stored():
+    row = _scheduled(0)
+    trigger = row.close_when["trigger"]
+    stored = {**trigger["recurrence"], "anchor": "2026-10-31T21:10:00+08:00", "offset": 3}
+    changed = replace(row, close_when={
+        **row.close_when, "trigger": {**trigger, "recurrence": stored}})
+    shown = render_graph_row(changed, **RENDER)
+    assert "every minutely" in shown and "Next scheduled" in shown
+    assert "anchor" not in shown and "offset" not in shown and "2026-10-31" not in shown
+
+
+@pytest.mark.parametrize("said", [{"day": 31}, {}, {"anchor": "2026-10-31T21:10:00+08:00"}])
+def test_a_monthly_series_shows_the_day_of_the_month_it_runs_on(said):
+    row = _scheduled(0)
+    start = "2026-11-30T21:10:00+08:00" if said else "2026-10-31T21:10:00+08:00"
+    monthly = replace(row, close_when={**row.close_when, "trigger": {
+        **row.close_when["trigger"], "at": start,
+        "recurrence": {"every": "monthly", "count": 5, **said}}})
+    shown = render_graph_row(monthly, **RENDER)
+    assert "day 31, every monthly" in shown and "2026-10-31T21:10" not in shown.partition(
+        "repeating")[2].partition("Last scheduled")[0]
+
+
 def test_series_before_start_and_after_exhaustion_in_the_readers_zone():
     from zoneinfo import ZoneInfo
 
