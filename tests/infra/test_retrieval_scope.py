@@ -786,8 +786,7 @@ def test_the_web_app_shows_a_direct_rooms_claim_to_its_holder_alone(reader, hold
     ("portal", (PERSON,), "claim", True),
     ("portal", (OTHER,), "claim", False),
     ("portal", (PERSON, OTHER), "claim", False),
-    ("portal", (PERSON,), "edge", True),
-    ("portal", (OTHER,), "edge", False),
+    ("portal", (PERSON,), "edge", True), ("portal", (OTHER,), "edge", False),
     ("portal", (PERSON,), "presence_stays", False),
     ("signal", (PERSON,), "claim", False),
 ])
