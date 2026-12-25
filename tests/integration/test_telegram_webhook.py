@@ -76,6 +76,11 @@ async def _post(port: int, sent: dict[str, Any], secret: str | None = SECRET) ->
         return resp.status
 
 
+class _Queue(list):
+    def send(self, *nudge: Any) -> None:
+        self.append(nudge)
+
+
 def _said(telegram: FakeBotApi) -> list[tuple[int, str]]:
     return [(sent["params"]["chat_id"], sent["params"]["text"]) for sent in telegram.sent]
 
@@ -150,13 +155,9 @@ async def test_a_room_policy_does_not_name_leaves_nothing(called, telegram):
 
 async def test_the_receiver_records_an_update_and_the_main_process_answers_it(called, telegram):
     """Each is a process of its own on AWS: the first never answers, the second never receives."""
-    class Queue(list):
-        def send(self, *nudge: Any) -> None:
-            self.append(nudge)
-
     text = called.config.read_text()
     called.config.write_text(text.replace("[store]\n", "[store]\nkeep_connections = false\n"))
-    sent, inside = Queue(), TelegramInside(api_base=telegram.url, port=0)
+    sent, inside = _Queue(), TelegramInside(api_base=telegram.url, port=0)
     receiver = TelegramReceiver(load(called.config), nudges=sent, telegram=inside)
     try:
         await receiver.start()
@@ -179,6 +180,71 @@ async def test_the_receiver_records_an_update_and_the_main_process_answers_it(ca
 async def test_the_receiver_refuses_to_start_where_nothing_would_answer(called):
     with pytest.raises(StartupError, match=r"\[work_queue\] queue is unset"):
         TelegramReceiver(load(called.config))
+
+
+@pytest.mark.parametrize("off", ["enabled", "webhook"])
+async def test_the_receiver_refuses_to_start_where_telegram_does_not_call(make, off):
+    config = make(platforms={"telegram": {"enabled": True, "webhook": True, off: False}}).config
+    with pytest.raises(StartupError, match="enabled and webhook must both be true"):
+        TelegramReceiver(load(config))
+
+
+async def test_the_receiver_refuses_to_start_with_a_token_telegram_refuses(called, telegram):
+    telegram.token = "7000000001:ANOTHER"  # noqa: S105 — generated
+    receiver = TelegramReceiver(load(called.config), nudges=_Queue(), telegram=TelegramInside(
+        api_base=telegram.url, port=0))
+    try:
+        with pytest.raises(StartupError, match="refused the bot token"):
+            await receiver.start()
+    finally:
+        await receiver.shutdown()
+
+
+async def test_a_call_waits_for_telegram_to_say_who_the_bot_is(called, telegram, monkeypatch):
+    """A function is frozen between two calls, so what a start did not hear, a call must."""
+    who, may_say = telegram._m_getMe, asyncio.Event()
+
+    async def late(params: dict[str, Any]) -> Any:
+        await may_say.wait()
+        return await who(params)
+
+    monkeypatch.setattr(telegram, "_m_getMe", late)
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    receiver = TelegramReceiver(load(called.config), nudges=_Queue(), telegram=inside)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr("nora.app.telegram_inside.IDENTITY_SECONDS", 0.01)
+            await receiver.start()
+            assert await _post(inside.port, update(41, "@nora_test_bot hello")) == 503
+        posted = asyncio.ensure_future(_post(inside.port, update(41, "@nora_test_bot hello")))
+        asyncio.get_running_loop().call_later(0.1, may_say.set)
+        assert await posted == 200
+    finally:
+        await receiver.shutdown()
+
+
+async def test_the_receivers_command_reports_errors_and_ends_when_it_cannot_start(
+    make, monkeypatch, telegram,
+):
+    """An installer who asked for error reports gets them from here too: a message that cannot be
+    recorded is told nowhere else."""
+    monkeypatch.setenv("GENERATED_DSN", "http://generated@127.0.0.1:1/1")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", telegram.token)
+    monkeypatch.setenv("NORA_BRIDGE_CORRELATION_KEY", "ab" * 32)
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
+    world = make(
+        work_queue={"queue": f"arn:aws:sqs:ap-southeast-1:{'0' * 12}:made-up.fifo",
+                    "schedule_role": f"arn:aws:iam::{'0' * 12}:role/made-up"},
+        obs={"errors": {"enabled": True, "dsn_env": "GENERATED_DSN"}},
+        platforms={"telegram": {"enabled": True, "webhook": True, "account_key": ACCOUNT,
+                                "base_url": "http://127.0.0.1:18094"}})
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "nora.app.telegram_receiver", "--config", str(world.config),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    async with asyncio.timeout(40):
+        said = (await process.communicate())[0].decode()
+    assert process.returncode == 1 and "webhook needs TELEGRAM_WEBHOOK_SECRET" in said, said
+    assert "sentry: error reporting on" in said
 
 
 def test_the_receiver_loads_no_agent_model_or_other_platform():

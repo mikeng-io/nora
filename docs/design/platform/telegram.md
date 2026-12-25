@@ -33,9 +33,10 @@ keeps no process that could ask Telegram. There **Telegram calls**: it posts eac
 address, and that earns the one public entry point a bridge can have.
 
 - The bridge is the same one, and so is what admits, captures and sends. It runs inside the
-  process that uses it, in two places: the **Telegram receiver** admits and records and
-  loads nothing else of Nora, because a quiet room's first message waits for its start; the main
-  process sends. These two alone hold the bot's token.
+  process that uses it. The main process can do all of it. Where a quiet room's first message would
+  wait for its start, the **Telegram receiver** takes the calls instead: it admits and records and
+  loads nothing else of Nora, and the main process then only sends. No other process holds the
+  bot's token.
 - Each call carries a secret that was given to Telegram with the address. Without it nothing of
   the call is read, and the answer says nothing.
 - Telegram is the journal. An update is answered with success only once Nora's record of it is

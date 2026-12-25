@@ -21,6 +21,7 @@ from nora.infra.sql.work_nudges import send_after_commit
 from nora.infra.version import VersionManifest
 from nora.infra.work_queue import work_queue
 from nora.obs import bootstrap
+from nora.obs.errors import setup_errors
 from nora.obs.logging import setup_logging
 
 log = logging.getLogger("nora.app.telegram_receiver")
@@ -61,12 +62,16 @@ class TelegramReceiver:
         await self.telegram.close()
 
 
-def start_tracing(cfg: Config) -> None:
+def start_telling(cfg: Config) -> None:
+    """Its errors and its spans, to where the settings send them."""
     running = VersionManifest().current().entry
+    release = running.version if running is not None else ""
+    errors = cfg.obs.errors
+    setup_errors(enabled=errors.enabled, dsn_env=errors.dsn_env, credentials=cfg.credentials,
+                 environment=errors.environment, release=release)
     bootstrap.start_tracing(
-        cfg.obs.tracing, service_name=SERVICE,
-        service_version=running.version if running is not None else "",
-        environment=cfg.obs.errors.environment, credentials=cfg.credentials, strangers_call=True)
+        cfg.obs.tracing, service_name=SERVICE, service_version=release,
+        environment=errors.environment, credentials=cfg.credentials, strangers_call=True)
 
 
 async def receive(config_path: Path) -> int:
@@ -77,7 +82,7 @@ async def receive(config_path: Path) -> int:
         setup_logging(service=SERVICE, level=cfg.obs.logging.level, format=cfg.obs.logging.format,
                       secrets=cfg.redaction_values())
         process = TelegramReceiver(cfg)
-        start_tracing(cfg)
+        start_telling(cfg)
         await run_until_stopped(process)
     except (ConfigError, StartupError) as exc:
         log.error("telegram receiver not started: %s", exc)

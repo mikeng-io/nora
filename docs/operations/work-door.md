@@ -86,9 +86,10 @@ instead, and no bridge runs. She takes text and answers with text.
    can ask again. With `getWebhookInfo` it says what went wrong last.
 
 Where `[work_queue]` is set, `python -m nora.app.telegram_receiver --config config.toml`
-can take the calls in a process of its own, at the same `127.0.0.1:9113`. It starts
+can take the calls instead, in a process of its own at the same `127.0.0.1:9113`. It starts
 sooner than the work door, because it loads only what records a message, and the queue
-then starts the work door for the answer.
+then starts the work door for the answer. Run it on another machine or in another
+container than the work door, which holds that address too.
 
 She answers Telegram 200 once the message is recorded, or when it is not for
 her to keep, such as one from a room that policy does not name. With 503 she could
