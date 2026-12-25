@@ -27,9 +27,11 @@ makes:
   [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message. It
   records the message and starts her work, and loads nothing else of Nora.
 
-The last two begin [from a snapshot](https://docs.aws.amazon.com/lambda/latest/dg/snapstart.html): AWS
+The web API and the last two begin [from a snapshot](https://docs.aws.amazon.com/lambda/latest/dg/snapstart.html): AWS
 starts each once when you deploy, keeps its memory, and begins every run from that in about a second,
-where a whole start takes 6 to 10. A setting that keeps one from starting fails the deploy.
+where a whole start takes 6 to 10. A setting that keeps one of the last two from starting fails the deploy.
+The web API's snapshot holds her code alone: her files are read, and she is started, by the first call
+of her API in each copy, because the web app has no address before that snapshot is made.
 
 Signal and Discord need a bridge that always runs. The stack has none yet: it would be a second small
 task, at about $13 a month in Singapore.
@@ -50,16 +52,15 @@ At list price, a month of 730 hours, with nobody signing in:
 | the secret with Nora's files | $0.40 | $0.40 |
 | [her last two images](https://aws.amazon.com/ecr/pricing/), 0.5 GB each | $0.10 | $0.10 |
 | the hourly look for lost work, at about 10 seconds each | $0.17 | $0.17 |
-| [two snapshots](https://aws.amazon.com/lambda/pricing/), by the memory of their functions | about $9 | about $9 |
-| **together** | **about $24** | **about $22** |
+| [three snapshots](https://aws.amazon.com/lambda/pricing/), by the memory of their functions | about $16 | about $16 |
+| **together** | **about $31** | **about $29** |
 
 The registry keeps up to five images, and the three older ones add at most $0.16. The
 [functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
-thousand calls of the web API cost less than $0.01. A start of the web API is paid as well: a thousand of
-them, at 6 to 10 seconds each, cost $0.14 to $0.23. The first time a browser opens the web app it asks about
-50 times, for 2.2 MB in all, and later only for what changes, because it keeps the rest. A run that only sends
-files does not load Nora and starts in about a second, so a thousand first visits cost well under $1, their
-starts included. A thousand starts of her work from its snapshot cost
+thousand calls of the web API cost less than $0.01. A start of the web API from its snapshot is paid as
+well: a thousand of them cost about $0.24, and about $0.07 more where Nora is then started. The first time a browser opens the web app it asks about
+50 times, for 2.2 MB in all, and later only for what changes, because it keeps the rest. A browser asks for six
+at once, so a first visit can start six copies, and a thousand such visits cost about $1.50. A thousand starts of her work from its snapshot cost
 $0.24. A thousand messages that she answers in 10 seconds each cost
 about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/bedrock/pricing/) takes
 for them: 3 to 4 cents a message. She also reflects on what was said, for about 20 cents each time. That
@@ -249,8 +250,8 @@ the sign-in service answer too. When she cannot start, the page still opens, and
 `Runtime.ExitError`.
 
 **5. The web app.** Open the output `PublicDoorAddress` in a browser. After a quiet time the page
-is there in one to two seconds, and what Nora answers follows after 7 to 9, because she is loaded for the
-first call of her API. While several people use it at once, one of them can meet that wait again.
+is there in one to two seconds. What Nora answers follows an estimated 3 seconds later, because she is
+started for the first call of her API, and until then the sign-in page says that she is waking up. While several people use it at once, one of them can meet that wait again.
 
 People sign in at [Telegram's own page](../../docs/operations/ory.md#signing-in-with-telegram). Follow its
 steps with these differences:
