@@ -130,8 +130,11 @@ func run(args []string, instead *standIn) int {
 
 	libLog := observability.LibraryLog(os.Stdout, *verbose)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	asked, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// It receives until the acts under way have ended, for they need its session.
+	ctx, stopReceiving := context.WithCancel(context.Background())
+	defer stopReceiving()
 
 	shutdownTracing, err := observability.SetupTracing(ctx)
 	if err != nil {
@@ -202,19 +205,18 @@ func run(args []string, instead *standIn) int {
 		}
 	}()
 
-	<-ctx.Done()
+	<-asked.Done()
 	slog.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Docker kills the container 10 s after it asked, so each step has its own few seconds.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
-	// Its OWN budget. srv.Shutdown waits for what is still being answered, so it
-	// can spend its whole deadline; sharing it would leave the span flush
-	// nothing, dropping the traces from the moments before a restart.
-	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancelFlush()
-	_ = shutdownTracing(flushCtx)
+	stopReceiving()
 	gw.Shutdown()
 	wg.Wait()
+	flushCtx, cancelFlush := context.WithTimeout(context.Background(), time.Second)
+	defer cancelFlush()
+	_ = shutdownTracing(flushCtx)
 	return 0
 }
 

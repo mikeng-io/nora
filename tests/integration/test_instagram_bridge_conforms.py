@@ -187,6 +187,33 @@ async def test_a_journal_that_breaks_is_told_until_it_is_mended_and_costs_no_mes
             if f"message {n}" in entry] == ["one", "two", "three", "four"]
 
 
+async def test_a_bridge_that_is_asked_to_stop_ends_what_it_does_and_keeps_what_it_was_given(
+    world: InstagramWorld, redis_client: Any,
+) -> None:
+    """The collector is away, which must not hold the end either."""
+    _admits(world)
+    world.settings["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:1"
+    address = await world.start()
+    assert world.process is not None
+    async with _nora() as nora:
+        world.outside.effects, world.outside.loses_next = 0, True
+        sending = asyncio.create_task(nora.post(
+            f"{address}/v1/platform/operations", json=act("send", "instagram", world.line)))
+        async with asyncio.timeout(5):
+            while not world.outside.effects:  # noqa: ASYNC110 — another process tells nobody
+                await asyncio.sleep(0.02)
+        world.process.terminate()
+        await asyncio.sleep(0.3)
+        world.arrive("last", "while it ends")
+        await asyncio.sleep(0.5)
+        assert world.process.poll() is None
+        world.outside.ended.set()
+        assert (await (await sending).json())["payload"]["outcome"] == "complete"
+    assert await asyncio.to_thread(world.process.wait, 2.5) == 0
+    said = [str(fields) for _, fields in await redis_client.xrange(STREAM)]
+    assert len(said) == 1 and "while it ends" in said[0]
+
+
 async def test_a_message_of_another_room_is_refused_before_anything_is_sent(
     world: InstagramWorld,
 ) -> None:
