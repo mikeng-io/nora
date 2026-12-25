@@ -16,8 +16,9 @@ from nora.domain.api import NamedRoom, ReadOutcome
 from nora.domain.identity import room_handle
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_DEED, REGISTRY
 from nora.memory.app.threads import THREAD_BUDGET
+from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.threads import thread_address
-from tests.infra.test_graph_threads import DM_A, DM_B, GROUP_KEY, A, B, _Graph, _reads
+from tests.infra.test_graph_threads import DM_A, DM_B, GROUP_KEY, A, B, _Graph, _reads, _shared
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT
@@ -49,6 +50,34 @@ async def test_deeds_in_another_persons_direct_room_never_crowd_out_the_viewers(
     assert result.outcome is ReadOutcome.OK and result.complete
     assert [deed.text for deed in result.payload.happened] == [
         "Called pass deed:mine: ended answered."]
+
+
+async def test_a_list_asks_for_what_it_needs_once(world, scenario):
+    await _shared(world)
+    reads, asked = _reads(_Graph(scenario)), []
+
+    def _statement(_conn, _cursor, statement, *_):
+        asked.append(statement)
+
+    sa.event.listen(scenario.engine.sync_engine, "before_cursor_execute", _statement)
+    try:
+        assert (await reads.list_threads(A, unit=UNIT)).payload.items
+    finally:
+        sa.event.remove(scenario.engine.sync_engine, "before_cursor_execute", _statement)
+    assert len(asked) <= 22, [one[:60] for one in asked]
+
+
+async def test_a_deed_told_of_a_matter_is_still_no_row_to_open(world, scenario):
+    plan = await world.intention(ROOM, content="Shared plan")
+    await _deeds(scenario, plan, [("deed:mine", GROUP_KEY)])
+    async with _Graph(scenario).engine.open_member(
+        UNIT, A, GraphReadTime(datetime.now(UTC)), THREAD_BUDGET,
+    ) as read:
+        assert (await read.open_rows(("deed:mine",))).values == ()
+        for _ in range(2):
+            [told] = (await read.deed_accounts((plan,))).values
+            assert told.outcome == "answered"
+            assert (await read.open_rows(("deed:mine",))).values == ()
 
 
 async def test_internal_intentions_never_crowd_out_a_members_anchors(world, scenario):

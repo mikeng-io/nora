@@ -54,6 +54,7 @@ from nora.app.composition_platforms import (
     signal_link_delivery,
 )
 from nora.app.composition_proactive import build_proactive
+from nora.app.composition_recognition import room_picture_names, with_member_lists
 from nora.app.composition_runtime import build_slots, tasks
 from nora.app.composition_skills import skill_dirs
 from nora.app.composition_social import expiry, inbox, poller, summons
@@ -425,10 +426,9 @@ async def _compose_dependencies(
         cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service,
         metrics=metrics)
     subagents_context = _subagents_subjects.subagents_context
-    _media_join = _media_wire.join(cfg=cfg, media_objects=media_objects, metrics=metrics)
-    media_join = _media_join.media_join
-    _conversation_quote = _conversation_wire.quote(audit=audit, cfg=cfg, metrics=metrics)
-    quote_window = _conversation_quote.quote_window
+    media_join = _media_wire.join(cfg, media_objects, metrics, names=room_picture_names(
+        cfg, engine, access)).media_join
+    quote_window = _conversation_wire.quote(audit=audit, cfg=cfg, metrics=metrics).quote_window
     _stores_decision_log = build_decision_log(
         allowlist=allowlist, clock=clock, engine=engine, metrics=metrics
     )
@@ -490,7 +490,7 @@ async def _compose_dependencies(
     )
     policy = _platforms_policies.policy
     presence_reader = _platforms_policies.presence_reader
-    rosters = _platforms_policies.rosters
+    rosters = with_member_lists(access, _platforms_policies.rosters, registry)
     room_commands = _people_wire.room_management(_stores_managed.services, rosters=rosters)
     onboarding_runner = onboarding(
         cfg=cfg, managed_services=_stores_managed.services,
@@ -658,7 +658,8 @@ async def _compose_dependencies(
     subagent_desk = _agent_desk.subagent_desk
     graph_assembler, graph_reads = _memory_wire.configured_graph_context(
         engine, access, lineage, embed=cfg.memory.index.embed, metrics=metrics,
-        embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model)
+        embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model,
+        search_titles=cfg.memory.index.search_titles)
     revisions = engine.get_execution_options()["item_registration"].revisions
     graph_admission = build_graph_admission(
         _memory_wire, dreamer_instructions, cfg, engine, access, persons_view,
@@ -759,8 +760,7 @@ async def _compose_dependencies(
         presence_circles=presence_circles,
         presence_store=presence_store,
         registry=registry,
-        rosters=rosters,
-        access=access,
+        rosters=rosters, access=access,
     )
     _pipelines_engagement = build_engagement(
         access=access,
@@ -927,8 +927,9 @@ async def _compose_dependencies(
         graph_admission, graph_assembler, audit, presence_reader, documents_context,
         document_service,
         cognition_context_screen, graph_reads, metrics, clock, rosters, registry, content_checks,
-        media_join, review=_dreamer_wiring.review, lookup_source=_dreamer_wiring.dream_tools,
-        replaying=clock is not wall_clock, positions=presence_store,
+        media_join, review=_dreamer_wiring.review, reviser=_dreamer_wiring.reviser,
+        lookup_source=_dreamer_wiring.dream_tools, replaying=clock is not wall_clock,
+        positions=presence_store,
     )
     _stores_otp = build_otp(
         audit=audit, cfg=cfg, doctrine_store=doctrine_store, engine=engine, metrics=metrics,
@@ -1026,7 +1027,8 @@ async def _compose_dependencies(
         social_poller=social_poller,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry, owed_readings=comprehension,
-        area_loops=area_loops(cfg, engine, access, allowlist, _stores_managed, metrics, blobs),
+        area_loops=area_loops(
+            cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters),
         lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),

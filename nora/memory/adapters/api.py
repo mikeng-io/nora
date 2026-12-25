@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, TypeVar, cast
@@ -18,6 +18,7 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.domain.sent import SentKind, SentThing
 from nora.memory.app.api_reads import ActivePerson
 from nora.memory.app.subject_claims import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -33,6 +34,7 @@ from nora.memory.app.subject_claims import (
     TextScreen,
     ViewerAccess,
 )
+from nora.memory.domain.graph import Confidence
 from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
 
 T = TypeVar("T")
@@ -60,10 +62,23 @@ class ClaimListParams(BaseModel):
         return value
 
 
+class SentWith(BaseModel):
+    """A picture, a voice message or a file that came with a message."""
+
+    kind: SentKind
+    description: str | None = Field(None, description=(
+        "What it shows, in Nora's words; null while that is not known."))
+
+
+def sent_with(things: Iterable[SentThing]) -> list[SentWith]:
+    return [SentWith(kind=thing.kind, description=thing.description) for thing in things]
+
+
 class ClaimSource(BaseModel):
     """One visible message supporting a claim; never carries a room key or graph id."""
 
-    text: str
+    text: str | None = Field(description="Null for one that was sent without words.")
+    attached: list[SentWith] = Field(default=[], description="What it was sent with.")
     sent_at: datetime
     sent_by: PersonRef | None = None
 
@@ -75,14 +90,27 @@ class ClaimItem(BaseModel):
     unit: str
     part: ClaimPart
     text: str | None = None
+    title: str | None = Field(None, description=(
+        "What it is called, in a few words; null while it has no title."))
+    summary: str | None = Field(None, description=(
+        "What holds now, in a sentence or two; null while it has no summary."))
+    attribute: str | None = Field(None, description=(
+        "Which attribute a fact states, one word such as `home` or `status`; words may be added. "
+        "Null for any other claim and while it is not said."))
+    value: str | None = Field(None, description="The value of `attribute`; null without one.")
     state: ClaimState
     reasoning: ClaimReasoning | None = None
+    confidence: Confidence | None = Field(None, description="How sure Nora is.")
     asserted_at: datetime
     prediction: str | None = None
-    #: When what a guess expects should have happened by.
-    until: datetime | None = None
+    since: datetime | None = Field(None, description="When it begins to hold; null when not said.")
+    until: datetime | None = Field(None, description=(
+        "When it stops holding, or by when what a guess expects should have happened; null when "
+        "not said."))
     verdict: ClaimVerdict | None = None
     disputed_at: datetime | None = None
+    under: str | None = Field(None, description=(
+        "The matter it is a part of, by its `id` in this list; null for what stands by itself."))
     room: RoomRef | None = None
     from_direct_room: bool
     sources: list[ClaimSource]
@@ -102,18 +130,26 @@ def _to_item(shown: ShownClaim) -> ClaimItem:
         unit=shown.unit,
         part=shown.part,
         text=shown.text,
+        title=shown.title,
+        summary=shown.summary,
+        attribute=shown.attribute,
+        value=shown.value,
         state=shown.state,
         reasoning=shown.reasoning,
+        confidence=shown.confidence,
         asserted_at=shown.asserted_at,
         prediction=shown.prediction,
-        until=shown.window_end,
+        since=shown.since,
+        until=shown.until,
         verdict=shown.verdict,
         disputed_at=shown.disputed_at,
+        under=shown.under,
         room=room_ref(shown.room),
         from_direct_room=shown.from_direct_room,
         sources=[
             ClaimSource(
                 text=src.text,
+                attached=sent_with(src.attached),
                 sent_at=src.said_at,
                 sent_by=person_ref(src.said_by) if src.said_by is not None else None,
             )

@@ -4,7 +4,9 @@ import { readable, type Place, type Somebody, type Statement } from "../api/mana
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
 import { Avatar, hue, useNames } from "../shell/people";
-import { above, allows, denied, effective, given, looksAfter, states, type Given, type Stands, type Who } from "./access";
+import { calledRoom } from "../shell/rooms";
+import { above, allows, denied, effective, given, looksAfter, pending, states, type Given, type Stands, type Who } from "./access";
+import { letIn, spots } from "./there";
 
 export const GIVEN: Record<Given, MessageKey> = {
   talk: "manage.given.talk", speak: "manage.given.speak", look: "manage.given.look", mute: "manage.only.speak", blind: "manage.only.view", none: "manage.given.none", shut: "manage.given.shut",
@@ -13,12 +15,8 @@ export const GIVEN: Record<Given, MessageKey> = {
 export const nameOf = (place: Place) => place.name ?? t(place.kind === "room" ? "room.unnamed" : "manage.unnamedPlace");
 /** How a place is called where it stands for all that is in it. */
 export const called = (place: Place) => (place.kind === "room" ? nameOf(place) : t("manage.allOf", { place: nameOf(place) }));
-/** The same, with its server where another room has the same name. */
-export function told(places: Place[], place: Place) {
-  const server = places.find((p) => p.id === place.parent && p.kind === "space");
-  const twin = server && places.some((p) => p.id !== place.id && p.kind === "room" && !p.retired && p.name === place.name);
-  return twin ? t("manage.roomIn", { room: called(place), place: nameOf(server) }) : called(place);
-}
+/** The same, a room with the server it is in. */
+export const told = (places: Place[], place: Place) => (place.kind === "room" ? calledRoom({ name: place.name, server: places.find((p) => p.id === place.parent && p.kind === "space")?.name ?? null }) : called(place));
 /** The deny of one thing that stands beside an allow of the other, in words. */
 export function partly(own: Statement[]) {
   const [one] = denied(own);
@@ -30,13 +28,16 @@ const inWords = (own: Statement[]) => parts([given(own) !== "none" && t(GIVEN[gi
 export const around = (stands: Stands, who: Who, places: Place[], place: Place) =>
   above(places, place).flatMap((by) => {
     const own = talking(stands(who, by.id));
-    return own.length ? [parts([t("manage.over", { what: inWords(own), place: nameOf(by) }), waits(own) && t("manage.notYet")])] : [];
+    return own.length ? [parts([t("manage.over", { what: inWords(own), place: nameOf(by) }), notYet(own)])] : [];
   });
 
 /** Whether something was given here that is denied for all of a place around it: it stands and has no effect. */
 export const held = (own: Statement[], wide: Statement[]) => denied(wide).some((action) => states(own, action));
 const talking = (own: Statement[]) => own.filter((s) => s.action === "speak" || s.action === "view");
 const waits = (own: Statement[]) => own.some((s) => !s.in_force);
+/** That something here is not in force yet, in words. */
+export const notYet = (own: Statement[]) => { const what = pending(own); return !!what && t(NOT_YET[what]); };
+const NOT_YET = { all: "manage.notYet", speak: "manage.notYet.speak", view: "manage.notYet.view" } as const;
 /** What stands on the room itself, and what all that was given or denied for the places around it comes to. */
 type Cell = { own: Statement[]; here: Given; wide: Statement[]; over: Given; says: string };
 
@@ -108,10 +109,10 @@ const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpe
   const names = useNames(), who = member?.id ?? "anyone";
   const cells = rooms.map((room): Cell => {
     const own = talking(stands(who, room.id)), wide = above(places, room).flatMap((by) => talking(stands(who, by.id)));
-    return { own, here: given(own), wide, over: given(wide), says: parts([inWords(own), waits(own) && t("manage.notYet"), ...around(stands, who, places, room)]) || t("manage.given.none") };
+    return { own, here: given(own), wide, over: given(wide), says: parts([inWords(own), notYet(own), ...around(stands, who, places, room)]) || t("manage.given.none") };
   });
   // Opened, all of it is said in full right below.
-  const where = member && !member.suspended && rooms.length > 0 ? sum(stands, who, places) : null;
+  const where = member && !member.suspended && rooms.length > 0 ? sum(stands, member, places) : null;
   return (
     <tr className={member ? "soul" : "soul any"} data-open={open || undefined} style={member ? ({ "--h": hue(member.id) } as CSSProperties) : undefined} onClick={(e) => onOpen(open ? null : who, e.currentTarget)}>
       <th scope="row">
@@ -179,15 +180,16 @@ function groups(rooms: Place[], places: Place[]) {
   return all;
 }
 
-/** Where something was given to somebody: the widest place with how many more there are, and all of them by name. */
-function sum(stands: Stands, who: Who, places: Place[]) {
-  const there = places.filter((p) => !p.retired).map((p) => ({ p, own: effective(stands, who, places, p).own }));
-  // What is not in force yet has no effect, so it is not counted among what they have.
-  const where = there.map(({ p, own }) => ({ p, g: given(own.filter((s) => s.in_force)) }));
-  const out = where.find(({ p, g }) => p.kind !== "room" && g === "shut"), some = where.filter(({ g }) => allows(g)).map(({ p }) => p);
-  const [first, ...more] = [...some.filter((p) => p.kind !== "room"), ...some.filter((p) => p.kind === "room")].map((p) => told(places, p));
-  if (out) return { short: t("manage.shutFrom", { place: nameOf(out.p) }) };
+/** Where somebody is and was let in: the first place with how many more there are, and all of them by name. Of one who is in none of them it says that, and not what they would be let in to. */
+function sum(stands: Stands, member: Somebody, places: Place[]): { short: string; all?: string } {
+  const at = spots(stands, member, places), inside = letIn(at), named = (all: typeof at) => all.map(({ place }) => (place.kind === "room" ? told(places, place) : nameOf(place)));
+  const is = inside.filter((s) => s.there === "there" && s.own.some((o) => o.in_force)), wide = (s: (typeof at)[number]) => s.place.kind === "space";
+  const there = named([...is.filter(wide), ...is.filter((s) => !wide(s))]), [first, ...more] = there;
+  const out = places.find((p) => !p.retired && p.kind !== "room" && given(effective(stands, member.id, places, p).own.filter((s) => s.in_force)) === "shut");
+  if (out) return { short: t("manage.shutFrom", { place: nameOf(out) }) };
+  if (first) return more.length ? { short: t("manage.andMore", { place: first, count: more.length }), all: listed(there) } : { short: first };
+  const some = inside.filter((s) => s.own.some((o) => o.in_force)), unsure = some.some((s) => s.there === "unknown");
+  if (some.length) return { short: t(unsure ? "manage.unsure" : "manage.notThere"), all: listed(named(some)) };
   // Where some of it is not theirs to read, it is not said that there is nothing.
-  if (!first) return { short: there.some(({ own }) => waits(own)) ? t("manage.notYet") : places.every(readable) ? t("manage.nowhere") : "" };
-  return more.length ? { short: t("manage.andMore", { place: first, count: more.length }), all: listed([first, ...more]) } : { short: first };
+  return { short: at.some(({ own }) => waits(own)) ? t("manage.notYet") : places.every(readable) ? t("manage.nowhere") : "" };
 }

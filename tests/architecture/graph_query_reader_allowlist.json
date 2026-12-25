@@ -2336,11 +2336,13 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.places_for_subject",
-    "fingerprint": "9cf96c3a9aa4f294e122",
+    "fingerprint": "3a3ce96a153ff07d0aac",
     "count": 1,
     "tables": "presence_derived_places",
-    "purpose": "Place heads for one subject",
-    "guard": "guarded"
+    "purpose": "Place heads for the subjects one audience reads alike",
+    "guard": "guarded",
+    "replaces": "9cf96c3a9aa4f294e122",
+    "replacement_reason": "One statement reads the places of several subjects under the same audience guard, instead of one statement for each."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -4159,17 +4161,6 @@
   },
   {
     "module": "nora.memory.adapters.admission_store",
-    "symbol": "_carry_inferred_about",
-    "fingerprint": "4b9ac035c640fd6843c5",
-    "count": 1,
-    "tables": "E",
-    "purpose": "Read inferred subject edges before carrying them to successor",
-    "guard": "excused",
-    "excuse": "write-lock",
-    "proof": "Locks the exact inferred ABOUT edges copied to the newly admitted revision. This is the structural write base."
-  },
-  {
-    "module": "nora.memory.adapters.admission_store",
     "symbol": "_computed_about",
     "fingerprint": "0093e2e285c3bd93ae30",
     "replaces": "98356b8fe82e6d0b1735",
@@ -4793,7 +4784,7 @@
       "to": "excused",
       "reason": "Expiry scheduling checks whether this exact unit and claim already has an expiry publication.",
       "proof_kind": "structural-columns",
-      "owner": "312fa1b890e309aa31e2"
+      "owner": "57ed0805e1ed6ee570d2"
     },
     "excuse": "operational-metadata"
   },
@@ -5861,9 +5852,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "80b874ac4e8ed17fd075",
-    "replaces": "60f40eda2ac88b51f12f",
-    "replacement_reason": "The claim heads take their rows and predicate from the shared claim rule; can_act narrows them to one claim the actor may dispute or forget.",
+    "fingerprint": "162f7f63adc3e3c3fee6",
+    "replaces": "80b874ac4e8ed17fd075",
+    "replacement_reason": "The claim heads also carry the claim's own confidence, span, title, summary, attribute and value, and when it was told; the rows and predicate are unchanged.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
@@ -5947,14 +5938,52 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_is_dm_origin",
-    "fingerprint": "6cba305067df34541f08",
+    "fingerprint": "026bdfec7bd0d9661b48",
     "count": 1,
     "tables": "claim, messages",
     "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
     "guard": "guarded",
-    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded.",
-    "replaces": "a09de449f28c7366a52a",
-    "replacement_reason": "Read the unit's room kinds once to check both origin_room and lineage."
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
+  },
+  {
+    "module": "nora.memory.adapters.subject_claims",
+    "symbol": "_is_dm_origin",
+    "fingerprint": "10019175ee2e650dd56e",
+    "count": 1,
+    "tables": "claim, messages",
+    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
+    "guard": "guarded",
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
+  },
+  {
+    "module": "nora.memory.adapters.subject_claims",
+    "symbol": "_is_dm_origin",
+    "fingerprint": "262b41266a5b6c952505",
+    "count": 1,
+    "tables": "claim, messages",
+    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
+    "guard": "guarded",
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
+  },
+  {
+    "module": "nora.memory.adapters.subject_claims",
+    "symbol": "_is_dm_origin",
+    "fingerprint": "66208e4c46a78706dfb6",
+    "count": 1,
+    "tables": "claim, messages",
+    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
+    "guard": "guarded",
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
+  },
+  {
+    "module": "nora.memory.adapters.subject_claims",
+    "symbol": "_is_dm_origin",
+    "fingerprint": "d54afa8098271d7c2fa8",
+    "count": 1,
+    "tables": "claim, messages",
+    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
+    "guard": "guarded",
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
   },
   {
     "module": "nora.memory.adapters.verify",

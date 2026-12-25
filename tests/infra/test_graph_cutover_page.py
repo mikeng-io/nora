@@ -31,6 +31,8 @@ INSERT INTO intention_verdict (intention_id, ending, ended_at, form, owed_to, gr
     VALUES ('intention:i1', 'achieved', now(), 'achieve', 'nora', 'aggregate:v', 'u');
 INSERT INTO source_health (source, scope, event, outcome, detail, at_ms, graph_id, unit)
     VALUES ('presence', 'c', 'poll', 'ok', '', 1000, 'item:h', 'u');
+INSERT INTO presence_fixes (circle_id, person_id, ts, lat, lng, wire_state, recorded_at)
+    VALUES ('c', 'p', 1, 0, 0, 'fresh', 1);
 INSERT INTO presence_event (subject_id, person_id, circle_id, event, episode_ts, at_ts,
                             source_healthy, proof_from_ts, proof_to_ts)
     VALUES ('p', 'p', 'c', 'stay_began', 1, 1, true, 0, 2);

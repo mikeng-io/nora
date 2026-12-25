@@ -9,10 +9,11 @@ returns them; masking coordinates and screening text is the consumer's job.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import datetime
 from types import MappingProxyType
-from typing import Any, Protocol, TypeVar
+from typing import Any, Literal, Protocol, TypeVar
 
 import sqlalchemy as sa
 
@@ -25,6 +26,8 @@ from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_holdings import (
     holding_lines,
     message_facts,
+    message_media,
+    note_ids,
     open_rows_range,
     window_rows,
 )
@@ -37,11 +40,13 @@ from nora.memory.adapters.query_engine_ranges import (
     stop_ids,
     unsent_rows,
 )
-from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
+from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
+from nora.memory.adapters.query_engine_told import told_rows
 from nora.memory.adapters.retrieval_scope import opted_out_rows
+from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.holdings import Window, is_open_holding, sent_as
 from nora.memory.domain.member_scope import (
@@ -66,6 +71,7 @@ from nora.memory.domain.query_engine import (
     GraphReadTime,
     GraphRow,
     GraphStop,
+    MessageMedia,
     ReadProjection,
     SkillAccount,
 )
@@ -115,15 +121,11 @@ async def member_scope(
         raise RetrievalUnavailableError("member_access_unavailable")
     try:
         snapshot = await viewer_access(viewer)
-        family = await access.identity_ids(viewer)
-        if isinstance(snapshot, CheckResult) or family is None:
+        presented = await access.presented_by(viewer)
+        if isinstance(snapshot, CheckResult) or presented is None:
             raise RetrievalUnavailableError("member_access_unavailable")
+        family, mine = presented
         rooms, refs, direct_refs = await index.unit_room_index(unit)
-        mine: set[tuple[str, str]] = set()
-        for platform in sorted({room.platform for room in rooms}):
-            for person in dict.fromkeys((viewer, *family)):
-                values = await access.platform_ids(platform, person)
-                mine.update((platform, value) for value in values)
     except RetrievalUnavailableError:
         raise
     except Exception as exc:
@@ -176,6 +178,19 @@ class _MemberSession(SqlGraphRead):
         self._unsent: set[str] = set()
         self._accounts = False
         self._sightings = False
+        self.room_sightings = RoomSightings(conn, scope.unit, access)
+        self.reuse_retrieval_work()
+
+    @contextmanager
+    def _telling(self, what: Literal["_accounts", "_sightings"]) -> Iterator[None]:
+        """Rows admitted for what is told of them alone are never taken for rows to be shown."""
+        held, self._reuse = self._reuse, None
+        setattr(self, what, True)
+        try:
+            yield
+        finally:
+            setattr(self, what, False)
+            self._reuse = held
 
     def from_direct_room(self, row: GraphRow) -> bool:
         """Whether an admitted row was said in a direct room (its holder's own)."""
@@ -198,7 +213,9 @@ class _MemberSession(SqlGraphRead):
             blocked = await opted_out_rows(self._identity, versions, self._social)
         except Exception as exc:
             raise GraphReadError("access_view_unavailable") from exc
-        keys = tuple(key for key, (_, revoked) in versions.items() if not revoked)
+        # Only a message, or what is of one, can be unsent; most rows here are lines and claims.
+        keys = tuple(key for key, (image, revoked) in versions.items()
+                     if not revoked and image.get("kind") not in KIND_TABLES)
         self._unsent |= await unsent_rows(self._conn, self._unit, keys)
         for image, _ in versions.values():
             for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():
@@ -234,7 +251,7 @@ class _MemberSession(SqlGraphRead):
     ) -> GraphReadResult[GraphRow]:
         """The unit's open intentions and open situations the member may see, with content; with
         `room`, a room key, only those from that shared room, and `with_event`, only those that
-        hold an event."""
+        say when they take place."""
         cap = self._budget.candidates
         refs = stored_room_refs(self.scope) if room is None else (
             room_refs(self.scope, room) if room in self.scope.rooms else ())
@@ -246,6 +263,10 @@ class _MemberSession(SqlGraphRead):
                 )
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
+        if self._reuse is not None:
+            self._reuse.tables.update(
+                (key, table) for table, ids in zip(("intention", "claim"), kinds, strict=True)
+                for key in ids)
         rows: list[GraphRow] = []
         partial = False
         for ids in kinds:
@@ -286,11 +307,8 @@ class _MemberSession(SqlGraphRead):
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         ids = tuple(served)
-        self._accounts = True
-        try:
+        with self._telling("_accounts"):
             opened = await self.open_rows(ids[:cap], projection=projection)
-        finally:
-            self._accounts = False
         accounts = tuple(
             _account(row, served[row.graph_id]) for row in opened.values
             if row.source == "graph_deed" and not row.deleted_source
@@ -309,16 +327,15 @@ class _MemberSession(SqlGraphRead):
         opened = await self.open_rows(posts, projection="structure")
         if opened.status != "ok":
             return GraphReadResult("unavailable", cause=opened.cause or "posts_unread")
-        self._sightings = True
         try:
-            async with asyncio.timeout_at(self._deadline):
-                people = await sighted_people(self, {row.graph_id: row for row in opened.values})
+            with self._telling("_sightings"):
+                async with asyncio.timeout_at(self._deadline):
+                    people = await sighted_people(
+                        self, {row.graph_id: row for row in opened.values})
         except RetrievalUnavailableError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        finally:
-            self._sightings = False
         return GraphReadResult("ok", tuple(
             (post, found["sighted"]) for post, found in people.items()))
 
@@ -343,8 +360,11 @@ class _MemberSession(SqlGraphRead):
         be told the skill, every row it was learned from, and what counts for or against it."""
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
+        with self._telling("_accounts"):
+            return await self._learned_skills()
+
+    async def _learned_skills(self) -> GraphReadResult[SkillAccount]:
         cap, now = min(self._budget.candidates, self._budget.rows), self._time.clock
-        self._accounts = True
         try:
             async with asyncio.timeout_at(self._deadline):
                 if not await any_live_skill(self._conn, self._unit):
@@ -370,8 +390,6 @@ class _MemberSession(SqlGraphRead):
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        finally:
-            self._accounts = False
         return _capped(GraphReadResult("ok", tuple(accounts)), len(heads) > cap, "range")
 
     def _account_permitted(self, image: Mapping[str, Any]) -> bool:
@@ -421,8 +439,9 @@ class _MemberSession(SqlGraphRead):
 
     async def holding_messages(
         self, native_ids: tuple[int, ...],
-    ) -> GraphReadResult[tuple[int, bool, bool]]:
-        """Of each message an admitted row names: (id, whether it is Nora's, whether removed)."""
+    ) -> GraphReadResult[tuple[int, bool, bool, str | None]]:
+        """Of each message an admitted row names: (id, whether it is Nora's, whether removed,
+        its graph id)."""
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
         try:
@@ -431,6 +450,41 @@ class _MemberSession(SqlGraphRead):
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         return GraphReadResult("ok", tuple((key, *fact) for key, fact in facts.items()))
+
+    async def message_media(
+        self, native_ids: tuple[int, ...],
+    ) -> GraphReadResult[MessageMedia]:
+        """The pictures and films the messages of admitted rows carried, none admitted yet."""
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                found = await message_media(self._conn, self._unit, native_ids)
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        return GraphReadResult("ok", found)
+
+    async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
+        """Each visible id with the id of the row it is told as: its own, or the one row it only
+        holds. One that says nothing is missing."""
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        try:
+            async with asyncio.timeout_at(self._deadline):
+                rows = self._structural_rows(await self._read_structure(graph_ids))
+                told = await told_rows(self, rows)
+        except GraphReadError as exc:
+            return GraphReadResult("unavailable", cause=str(exc))
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        return GraphReadResult("ok", tuple(
+            (key, told[key].graph_id) for key in graph_ids if key in told))
+
+    async def holding_notes(
+        self, targets: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]:
+        """The live claims about each of `targets` the member may see, newest first."""
+        return await note_ids(self, targets)
 
     async def items_since(
         self, ref: str, since: tuple[datetime, ...],
@@ -450,13 +504,15 @@ class _MemberSession(SqlGraphRead):
                 items = await newest_room_items(
                     self._conn, self._unit, room, min(since), self._time.clock, cap + 1,
                 )
-                admitted = await self._open(tuple(key for key, _ in items[:cap]), "structure")
+                if self._reuse is not None:
+                    self._reuse.tables.update((key, table) for key, _, table in items[:cap])
+                admitted = await self._open(tuple(key for key, *_ in items[:cap]), "structure")
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         shown = {row.graph_id for row, _ in admitted if not row.deleted_source}
-        times = [at for key, at in items[:cap] if key in shown]
+        times = [at for key, at, _ in items[:cap] if key in shown]
         # Past the cap only what arrived after the oldest item read is counted whole.
         floor = items[cap - 1][1] if len(items) > cap else None
         totals = tuple(
@@ -531,8 +587,21 @@ class SqlMemberRead:
 
     async def holding_messages(
         self, native_ids: tuple[int, ...],
-    ) -> GraphReadResult[tuple[int, bool, bool]]:
+    ) -> GraphReadResult[tuple[int, bool, bool, str | None]]:
         return await self._session.holding_messages(native_ids)
+
+    async def message_media(
+        self, native_ids: tuple[int, ...],
+    ) -> GraphReadResult[MessageMedia]:
+        return await self._session.message_media(native_ids)
+
+    async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
+        return await self._session.told_as(graph_ids)
+
+    async def holding_notes(
+        self, targets: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, str]]:
+        return await self._session.holding_notes(targets)
 
     async def learned_skills(self) -> GraphReadResult[SkillAccount]:
         return await self._session.learned_skills()

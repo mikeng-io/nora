@@ -88,6 +88,9 @@ its trace is not evidence.
 - The trace context goes only to Nora's own services. A third party gets none, and
   baggage crosses no process. A process strangers call joins no trace a caller names,
   and no error of its spans keeps its words.
+- The requests of one [page visit](../web/README.md#how-long-a-page-takes) go together in a trace that
+  Nora chooses, under a key that never leaves the process. A page only says which of its requests belong
+  together, and only one of somebody signed in, on the portal's own origin, is heard.
 - Withholding content is a decision about fields: transcript, tool results and
   the doctrine are different disclosures, and a switch that cannot tell them
   apart removes the evidence along with the exposure.

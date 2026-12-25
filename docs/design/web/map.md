@@ -30,17 +30,21 @@ is not drawn, and neither is what would only act on it; one quiet line names wha
 
 | layer | read from | drawn as |
 |---|---|---|
-| **people now** | the current position of each person sharing with the viewer | their picture, with the age of the position; at the edge of the map, on the side they are on, when they are out of view |
+| **people now** | the current position of each person sharing with the viewer | their picture, with the age of the position; at the edge of the map, on the side they are on, when they are out of view: there the picture alone, without words |
 | **stays** | computed stays | a place, from when to when, and who of those visible was there too |
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
 | **together** | [times together](../location/README.md#the-map-read) among those visible | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
 | **events** | open threads whose [event](../agenda/README.md#an-event) is coming | a flag at the place, which opens who asked for it, when, and what each person answered; a place not settled yet has a flag at each candidate. One with no place the viewer may see on the map is in the list alone |
-| **places** | homes and other [saved places](../location/README.md#place-resolution) | a mark for what it is, which opens who saved it, who may see it and what happens there. Of one that a person saved it says who is there now, and nothing of the days gone by, which do not name it |
+| **places** | homes and other [saved places](../location/README.md#place-resolution) | a mark for what it is. While somebody is there it is lit: their pictures stand on it as one group, and under it are its name, theirs and how long each has been there. It opens who saved it, who may see it and what happens there. Of one that a person saved it says who is there now, and nothing of the days gone by, which do not name it |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
-**It opens near.** It opens on the area the installation chose, framed on the people in it
-from near enough to see streets and buildings, inside what the page leaves free. Whoever is
-too far off for that stands at the edge until everyone is asked for.
+**It opens on most of the people.** It opens on the area the installation chose, framed on the
+people in it inside what the page leaves free. A few who are far off, a third at most, stand at
+the edge until everyone is asked for, where the rest can be seen from much nearer then. The
+ground a place covers is drawn quietly, and more so the nearer one is.
+
+**Words give way to faces.** No card covers a face or another card, and none is cut off by the
+edge. Where there is no room for one the picture stands alone, and a press on it brings its words.
 
 **One time for everything.** The map shows one moment. Moving it through a past day
 moves every person at once, and the list says the same in words; a past day can also
@@ -48,18 +52,22 @@ be played. A day runs from midnight to midnight, and any day can be opened back 
 whose positions are all still kept; only the one opened is read. Choosing a day ahead shows only what is planned. The light on the city
 follows the same moment.
 
+**The page of a person sums their days**, a week or thirty: at home, at other places, on the way, where
+and with whom, over what the viewer may see of it. Where no home is known the time is told as at a
+place, never as out.
+
 **What was not observed stays empty.** Before the first record of a day, and between two
 that nothing joins, nobody stands anywhere, and the list says that they were not seen. On a
 trip a picture goes from one received position to the next; over a longer quiet than is usual
 on the way it stands at the last one, and that stretch of the route is not drawn unless one
 [train ride](#trains) fits it. Where
 somebody is now and since when is told with their position, because the record of a day runs
-behind it: the stay that the position is in goes on up to it, and any other has ended where the
+behind it: it says how long they have been there, counted up by the shared clock, or that it is at least so long where the beginning is not known. An old position counts up no more and says when it was last seen. The stay that the position is in goes on up to it, and any other has ended where the
 record ends it. Of one that could not be told the page says only when they were last seen
 there. Wherever the portal says where somebody is, it says how old that is.
 
 **One person's route at a time.** Choosing a person follows them while they move and
-opens their day, newest first. Only then is their route drawn, up to the moment shown.
+opens their day, newest first, and under it how they [spent the last days](../location/README.md#the-map-read). Only then is their route drawn, up to the moment shown.
 Everyone's routes are never drawn together: that is a rule of the page, which is given
 the lines of the whole day.
 
@@ -96,6 +104,8 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
+  What was read of it stays on the device, so that it is there at once the next time, and goes when
+  somebody signs out, since it shows where they looked.
 - A place somebody saved is shown to everybody in its unit. One the provider holds, and
   whose home it is, is shown to the people of its circle. Neither is shown to anybody else.
   What an event says of a place outside the viewer's reach is its name alone, as

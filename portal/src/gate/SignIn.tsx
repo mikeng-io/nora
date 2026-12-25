@@ -42,12 +42,14 @@ export function SignIn({ next = "/" }: { next?: string }) {
   const ways = useQuery(q.ways), to = codesTo(ways.data?.code_platforms ?? []);
   // What she names is drawn only where this browser can do it.
   const byPasskey = !!ways.data?.passkey && canPasskey(), providers = providersOf(ways.data?.providers), choice = byPasskey || providers.length > 0;
+  /** That she sends codes here, but not now, as no app works. The page asks again by itself. */
+  const held = !!ways.data?.codes_unavailable;
   /** How they came back from a platform's own page, and `answer` while Nora checks what it said. */
   const [back, setBack] = useState(() => { const it = cameBack(); return it && { inside: it.inside, again: !!it.again, why: it.why as keyof typeof CAME }; });
   const came = useRef<HTMLParagraphElement>(null);
   // It is there as the page opens, where a screen reader tells of it only if it has the focus.
   useEffect(() => { if (back && back.why !== "answer") came.current?.focus(); }, [back]);
-  const [chosen, setByCode] = useState(awaited), byCode = chosen || (!choice && to.length > 0);
+  const [chosen, setByCode] = useState(awaited), byCode = chosen || (!choice && (to.length > 0 || held));
   const { history } = useRouter();
   const ended = useRouterState({ select: (s) => s.location.state.ended });
   // Whoever was here before, the next person starts from nothing.
@@ -98,7 +100,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
               <p className="small soft">{t("signin.stays")}</p>
             </>
           )}
-          {byCode && <CodeSteps stays {...(ways.data && { to })} check={(body) => opened(api.POST("/v1/sign-in/session", { body }))} done={enter} leave={choice ? () => setByCode(false) : undefined} go={t("signin.go")} other={t("signin.otherWay")} />}
+          {byCode && <CodeSteps stays to={to} without={ways.data ? <p className="note" role="status">{t(held ? "signin.held" : "signin.noWay")}</p> : ways.error ? <ReadNotice error={ways.error} what={t("read.ways")} /> : <Waiting what={t("read.ways")} />} check={(body) => opened(api.POST("/v1/sign-in/session", { body }))} done={enter} leave={choice ? () => setByCode(false) : undefined} go={t("signin.go")} other={t("signin.otherWay")} />}
         </>}
         <LegalLinks />
       </div>

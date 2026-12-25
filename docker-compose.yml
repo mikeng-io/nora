@@ -399,6 +399,10 @@ services:
       options: {max-size: "10m", max-file: "3"}
 
   nora:
+    # Never swapped, like the door and the database: the first page after an idle hour took seconds
+    # while 85 % of the door was on the disk. Twice what each was seen to use at most.
+    mem_limit: 3g
+    memswap_limit: 3g
     build:
       context: .
       # network: host is REQUIRED, not a preference — BuildKit's default bridge
@@ -729,6 +733,8 @@ services:
   presence:
     image: nora:latest
     container_name: presence
+    mem_limit: 512m
+    memswap_limit: 512m
     restart: unless-stopped
     # The image's ENTRYPOINT is `uv run --no-sync python -m nora` (the daemon) —
     # a compose `command:` would be appended to THAT as subcommand args, so the
@@ -934,9 +940,9 @@ services:
       - "0.0.0.0"
       - "--port"
       - "8080"
-    cpus: 4
-    mem_limit: 4g
-    memswap_limit: 4g
+    cpus: 1.5  # it works through a backlog for hours, and people wait for the rest of the machine
+    mem_limit: 5500m  # it holds 4.5 GB while it works, 4.8 at most
+    memswap_limit: 5500m
     volumes:
       - ${EMBEDDER_MODELS_DIR:-./models/embedder}:/models:ro
     healthcheck:
@@ -1089,11 +1095,26 @@ services:
   # (migrations, the one-time load, backups, the `nora groups` CLI) in without
   # exposing it off the box.
   db:
+    mem_limit: 4g
+    memswap_limit: 4g  # a cache that was swapped out is read from the disk twice
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     init: true
     restart: unless-stopped
     networks: [nora]
     ports: ["127.0.0.1:5435:5432"]
+    # The image's own settings are for a very small machine. Cache and sort memory follow what was
+    # measured on a 5 GB database; one query cannot fill the disk; what is slow is counted and
+    # logged as its text alone, never with the values it was asked with.
+    shm_size: 256m
+    command:
+      - postgres
+      - -cshared_buffers=768MB
+      - -cwork_mem=16MB
+      - -ctemp_file_limit=10GB
+      - -cshared_preload_libraries=pg_stat_statements
+      - -clog_min_duration_statement=1000
+      - -clog_parameter_max_length=0
+      - -clog_lock_waits=on
     environment:
       POSTGRES_USER: nora
       POSTGRES_DB: nora
@@ -1426,6 +1447,7 @@ x-nora-portal:
       security_opt: [no-new-privileges:true]
       pids_limit: 512
       mem_limit: 2g  # it checks up to four files of 100 MB at once, and takes in four more
+      memswap_limit: 2g  # never swapped, like `nora`
       healthcheck:
         # Ready: its database has the schema, and Kratos and Keto answer.
         test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9111/ready"]

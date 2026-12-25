@@ -1,7 +1,5 @@
 import { attempt, store } from "../shell/store";
 import { en } from "./en";
-import { hans } from "./zh-Hans";
-import { hant } from "./zh-Hant";
 
 export type MessageKey = keyof typeof en;
 type PluralKey = MessageKey extends infer K ? (K extends `${infer B}.other` ? B : never) : never;
@@ -11,7 +9,12 @@ export type Catalogue = Record<Exclude<MessageKey, `${string}.one`>, string>;
 /** The languages by the tag the browser knows them by, each called what its readers call it. */
 export const LANGUAGES = { en: "English", "zh-Hant-HK": "繁體中文", "zh-Hans": "简体中文" };
 export type Language = keyof typeof LANGUAGES;
-const WORDS: Record<Language, Partial<Record<MessageKey, string>>> = { en, "zh-Hant-HK": hant, "zh-Hans": hans };
+type Words = Partial<Record<MessageKey, string>>;
+/** The words of each language that is here. English is always, for whatever another has none for; the others come when they are spoken. */
+const WORDS: Partial<Record<Language, Words>> = { en };
+const COME: Partial<Record<Language, () => Promise<Words>>> = { "zh-Hant-HK": () => import("./zh-Hant").then((m) => m.hant), "zh-Hans": () => import("./zh-Hans").then((m) => m.hans) };
+/** Has the words of a language here. Without them, as when they cannot be fetched, English stands in. */
+export const learn = async (of: Language): Promise<void> => { try { WORDS[of] ??= await COME[of]?.(); } catch { /* it is asked again the next time */ } };
 
 const KEY = "nora.language";
 
@@ -32,15 +35,22 @@ const chosen = () => {
 /** The language chosen on this device, or until then the device's own. */
 export const language = store(chosen());
 // Every open page of the device follows the choice made on one.
-addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) language.set(chosen()); });
+addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) speak(chosen()); });
 
 const tell = () => { document.documentElement.lang = language.get(); };
 language.subscribe(tell);
 tell();
 
+let asked = 0;
+/** Speaks a language, at once where its words are here. While they come the page goes on in the one before; of two that are asked for the last one counts. */
+function speak(next: Language) {
+  const mine = ++asked;
+  if (WORDS[next]) language.set(next);
+  else void learn(next).then(() => { if (mine === asked) language.set(next); });
+}
 export function setLanguage(next: Language) {
   attempt(() => localStorage.setItem(KEY, next), undefined);
-  language.set(next);
+  speak(next);
 }
 
 /** What writes dates, numbers or names, made once for each language it is asked in. */
@@ -57,7 +67,7 @@ const plurals = inLanguage((l) => new Intl.PluralRules(l));
 
 /** A message in the reader's language, with `{name}` filled from `vars`. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = WORDS[language.get()][key] ?? en[key];
+  const text = WORDS[language.get()]?.[key] ?? en[key];
   return vars ? text.replace(/\{(\w+)\}/g, (all, name: string) => String(vars[name] ?? all)) : text;
 }
 

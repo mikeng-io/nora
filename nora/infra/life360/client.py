@@ -24,7 +24,8 @@ log = logging.getLogger("nora.presence.life360")
 # are /v3, not v4.
 TOKEN_URL = "https://api-cloudfront.life360.com/v3/oauth2/token.json"  # noqa: S105 — a URL, not a secret
 MEMBERS_URL = "https://api-cloudfront.life360.com/v3/circles/{circle_id}/members"
-PLACES_URL = "https://api-cloudfront.life360.com/v3/circles/{circle_id}/places"
+# `/places` leaves out every place added in the newer Life360 app; `/allplaces` has them all.
+PLACES_URL = "https://api-cloudfront.life360.com/v3/circles/{circle_id}/allplaces"
 CIRCLES_URL = "https://api-cloudfront.life360.com/v3/circles"
 # Request a fresh report from the member's phone.
 REQUEST_URL = "https://api-cloudfront.life360.com/v3/circles/{circle_id}/members/{member_id}/request"

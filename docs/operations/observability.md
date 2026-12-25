@@ -410,7 +410,7 @@ of the migrations, have no span of their own.
 What these spans may hold is in `nora/obs/span_content.py`: a path segment that is
 not a known route word leaves as `*`, literals in a statement as `?`, and an error as
 its type. A new route word is added there; until then it reads `*`. Whose trace is
-joined, and who is sent ours, is in `nora/obs/trace_context.py`. To see a host's
+joined, and who is sent ours, is in `nora/obs/trace_context.py`, and which requests a page has in one trace in `nora/web/v1/page_traces.py`. To see a host's
 stable attribute names (`url.full`, `db.query.text`) instead of the older ones, add
 `http,database` to `OTEL_SEMCONV_STABILITY_OPT_IN`.
 
@@ -441,7 +441,7 @@ Nora's own spans alike:
   never truncated.
 * **Loop and pass kind.** Roots declare `nora.loop` (`engagement`, `reflection`,
   `delegated`, `ingest`) and `nora.pass_kind` (`tag`, `proactive`, `wake`,
-  `review`, `summons`, `subagent`, `comprehend`, `compute`, `relay`) alongside
+  `review`, `claim_reviser`, `summons`, `subagent`, `comprehend`, `compute`, `relay`) alongside
   `nora.trace_kind`. `TraceIdentityProcessor` inherits all three onto child
   spans so Strands model-leaf `chat` spans carry their loop and pass kind for
   SigNoz usage breakdowns without double counting.
@@ -553,7 +553,7 @@ below never send real content (see "What a raw call owes", above).
 | call | generation? | why |
 |---|---|---|
 | engagement, proactive, reflection (`wake`, `review`), summons, subagent (Strands) | yes | instrumented by the SDK itself (`invoke_agent` + leaf `chat` spans) under a root carrying `nora.loop` and `nora.pass_kind` |
-| the lesson check & web browse | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` |
+| the lesson check, the claim reviser & web browse | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` |
 | media comprehension (`comprehend`) | yes | `VisionSpanRecorder` emits a raw model span per vision/text call under `comprehend` |
 | the STT service (`deploy/stt`) | **no** | local ASR on Nora's own private network, not an LLM |
 
@@ -591,6 +591,34 @@ read-only SigNoz MCP server). Filter traces by `nora.loop`, `nora.pass_kind`,
 Read the counter first: it tells you whether the work is happening, which
 separates "not instrumented" from "not running" before you go looking for a
 span.
+
+---
+
+### A page visit of the web app
+
+With [`page_visits` on](configuration.md#the-public-api-door), filter by `service.name = portal` and a name that begins
+with `page `, such as `page /threads/$id`. One trace then holds:
+
+| span | service | says |
+|---|---|---|
+| `page /threads/$id` | `portal` | from the change of pages, or from opening the app, until the page was usable: the frame after the last answer, with nothing more asked for in the next 0.5 s |
+| `load html`, `load script` | `portal` | only when the app was just opened: until its HTML had come, and until its script ran |
+| `GET /v1/graph/threads/{id}` | `portal` | the request as the browser saw it; `nora.page.wait_ms` is until the first of the answer |
+| the same name below it | `public-door` | the door's own part, with its database, Keto and Kratos calls below |
+| `POST /v1/system/page-visits` | `public-door` | the report itself, after the page: no part of what the person waited for |
+
+- On the page's span, `nora.page.first_paint_ms`, `first_data_ms`, `drawn_ms`, `html_ms` and `script_ms` count from its start.
+  `nora.page.ended` is `settled`, `left` when the person went on before that, or `late` when it had not come to rest
+  in 30 s. Compare durations among the `settled` alone.
+- `nora.page.waited_for` names the request that ended at most 0.1 s before this one began, and `nora.page.step` its place
+  in that chain; `nora.page.steps` on the page's span is the longest chain. It is worked out from the times.
+- A gap between a `portal` request's start and the door's span below it is the way there, or the browser waiting for a
+  free connection.
+- The page's times are placed by when its report arrived, never by the device's clock, so its spans stand late by the
+  time a request takes to arrive.
+- The door joins a session's requests once it has seen it signed in. After a restart of the door the first request of
+  each session has a trace of its own, and only its `portal` span is in the visit.
+- What a page asks for after it came to rest, the live changes, files and pictures are not in it.
 
 ---
 

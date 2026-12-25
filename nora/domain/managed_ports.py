@@ -30,6 +30,7 @@ from nora.domain.managed import (
     OperationRecord,
     Outcome,
     PersonLifecycle,
+    PersonStanding,
     SourceObservation,
 )
 from nora.domain.management import LinkSide, Operation, Scope
@@ -57,8 +58,8 @@ class PersonDirectory(Protocol):
         unknown person, and aliases resolve before the read."""
         ...
 
-    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
-        """Every bound account on one platform whose person is active."""
+    async def accounts_on(self, *platforms: str) -> tuple[BoundAccount, ...]:
+        """Every bound account on these platforms whose person is active, by one read."""
         ...
 
     async def identifiers_of(
@@ -102,6 +103,16 @@ class PersonDirectory(Protocol):
 
     async def identity_held(self, person_id: str) -> bool:
         """An unfinished publication blocks the canonical identity across all scopes."""
+        ...
+
+    async def standings_of(self, person_ids: Collection[str]) -> dict[str, PersonStanding]:
+        """In one read, whom each of these ids names now; an id that names nobody is left out."""
+        ...
+
+    async def rosters_of(
+        self, scopes: Collection[Scope],
+    ) -> dict[Scope, tuple[ManagedMembership, ...]]:
+        """`members_of` for each of these scopes, in one read."""
         ...
 
     async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
@@ -355,6 +366,13 @@ class IdentityRegistry(Protocol):
         (state=inactive gates real session checks in v26.2.0), `unknown` —
         `CheckResult(UNKNOWN_SCOPE)` — when absent."""
         ...
+
+    async def identity_states(
+        self, people: Mapping[str, str | None],
+    ) -> dict[str, CheckResult]:
+        """`identity_state` of each person, named with the id the service gave their identity
+        where it is known, so that a service that can answers for all of them at once."""
+        return {person: await self.identity_state(external_id=person) for person in people}
 
     async def identity_traits(
         self, *, external_id: str

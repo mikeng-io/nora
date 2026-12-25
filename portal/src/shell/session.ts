@@ -8,7 +8,9 @@ import { startView, view } from "../circle/moment";
 import { asLeft } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
 import { undone } from "../gate/returned";
+import { forgetMaps } from "../map/pieces";
 import { group } from "../threads/group";
+import { useLater } from "./calm";
 import { hush } from "./push";
 import { attempt, store } from "./store";
 
@@ -28,8 +30,8 @@ export const useMe = (): Me | null => session.use().me;
 export const useManages = () => !!useQuery(q.places).data?.payload?.items.length;
 /** Whether the menu names it. A fault is no word of hers that there is nothing, so while she cannot say it stays, and the page tells what is wrong. */
 export function useManageNamed(): boolean {
-  const manages = useManages(), { data, error } = useQuery(q.places);
-  return manages || (!data && !!error && !(error instanceof Unserved));
+  const { data, error } = useQuery({ ...q.places, ...useLater() });
+  return !!data?.payload?.items.length || (!data && !!error && !(error instanceof Unserved));
 }
 
 /** Who was signed in here last. Signing out forgets it, and so does the page where one signs in. */
@@ -104,6 +106,7 @@ export function signedOut(ended = false) {
   attempt(() => localStorage.setItem(TURN, `${ended ? ENDED : ""}${crypto.randomUUID()}`), undefined);
   // Nora forgets the device with its session; the browser gives up its half, so nothing rings for somebody who left.
   void hush();
+  void forgetMaps();
   askAgain();
 }
 

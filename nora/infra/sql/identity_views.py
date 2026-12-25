@@ -1,8 +1,11 @@
 """Selected identity families and canonical transcript views; Record rows stay original."""
 
 from collections.abc import Awaitable, Callable, Collection, Sequence
+from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.identity import BoundAccount, Identifier
@@ -11,13 +14,15 @@ from nora.domain.managed import (
     ManagedAccount,
     OperationRecord,
     PersonLifecycle,
+    PersonStanding,
 )
 from nora.domain.management import Scope
-from nora.infra.sql.managed_rows import _accounts_from, _operation_from
+from nora.infra.sql.managed_rows import _accounts_from, _operation_from, _person_from
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
     MANAGED_IDENTIFIER,
+    MANAGED_IDENTITY_HOLD,
     MANAGED_OPERATION,
     MANAGED_PERSON,
 )
@@ -42,14 +47,50 @@ async def stored_identity_family(engine: AsyncEngine, person: str) -> tuple[str,
     return (rows[0].person_id, *(r.former_person_id for r in rows if r.former_person_id))
 
 
-async def stored_accounts_on(engine: AsyncEngine, platform: str) -> tuple[BoundAccount, ...]:
-    """Every bound account on one platform whose person is active, in one statement."""
+def _standings_query() -> sa.Select[Any]:
+    asked, former = MANAGED_ALIAS.alias("asked").c, MANAGED_ALIAS.alias("former").c
+    person, hold = MANAGED_PERSON.c, MANAGED_IDENTITY_HOLD.c
+    ids = sa.select(sa.func.unnest(
+        sa.bindparam("person_ids", type_=pg.ARRAY(sa.Text))).label("id")).subquery().c
+    named = sa.func.coalesce(
+        sa.select(asked.person_id).where(asked.former_person_id == ids.id).scalar_subquery(),
+        ids.id)
+    formers = sa.select(sa.func.array_agg(aggregate_order_by(
+        former.former_person_id, former.former_person_id))).where(
+            former.person_id == person.person_id).scalar_subquery()
+    held = sa.exists().where(hold.person_id.in_((person.person_id, ids.id)))
+    return sa.select(MANAGED_PERSON, ids.id.label("asked"), formers.label("formers"),
+                     held.label("held")).join_from(ids.id.table, MANAGED_PERSON,
+                                                   person.person_id == named)
+
+
+#: Built once: every check of a person asks it, and building it costs more than sending it.
+_STANDINGS = _standings_query()
+
+
+async def stored_standings(
+    engine: AsyncEngine, person_ids: Collection[str],
+) -> dict[str, PersonStanding]:
+    """Whom each of these ids names, with every former id and any hold, in one snapshot."""
+    if not person_ids:
+        return {}
+    async with engine.connect() as conn:
+        rows = await conn.execute(_STANDINGS, {"person_ids": sorted(set(person_ids))})
+        return {row.asked: PersonStanding(
+                    _person_from(row), (row.person_id, *(row.formers or ())), row.held)
+                for row in rows}
+
+
+async def stored_accounts_on(
+    engine: AsyncEngine, platforms: Collection[str],
+) -> tuple[BoundAccount, ...]:
+    """Every bound account on these platforms whose person is active, in one statement."""
     a, i, p = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c, MANAGED_PERSON.c
     stmt = (
-        sa.select(a.account_id, a.person_id, a.label, i.kind, i.value)
+        sa.select(a.account_id, a.person_id, a.platform, a.label, i.kind, i.value)
         .join(MANAGED_IDENTIFIER, i.account_id == a.account_id)
         .join(MANAGED_PERSON, p.person_id == a.person_id)
-        .where(a.platform == platform, a.state == AccountState.BOUND.value,
+        .where(a.platform.in_(sorted(platforms)), a.state == AccountState.BOUND.value,
                p.lifecycle == PersonLifecycle.ACTIVE.value)
         .order_by(a.account_id)
     )
@@ -57,11 +98,12 @@ async def stored_accounts_on(engine: AsyncEngine, platform: str) -> tuple[BoundA
         rows = (await conn.execute(stmt)).all()
     named: dict[str, set[Identifier]] = {}
     for row in rows:
-        named.setdefault(row.account_id, set()).add(Identifier(platform, row.kind, row.value))
+        named.setdefault(row.account_id, set()).add(
+            Identifier(row.platform, row.kind, row.value))
     owners = {row.account_id: row for row in rows}
     return tuple(
-        BoundAccount(owners[account_id].person_id, platform, frozenset(identifiers),
-                     label=owners[account_id].label)
+        BoundAccount(owners[account_id].person_id, owners[account_id].platform,
+                     frozenset(identifiers), label=owners[account_id].label)
         for account_id, identifiers in named.items())
 
 

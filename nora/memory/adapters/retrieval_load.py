@@ -74,6 +74,7 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
             "handle": sha256[:6],
             "media_fetch": sha256[:6],
             "message_id": image.get("message_id"),
+            **{key: image[key] for key in ("sighted", "faces") if image.get(key)},
         }
     if source == "social_item":
         return _social_content(image, target)

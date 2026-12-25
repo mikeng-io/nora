@@ -16,7 +16,7 @@ import { ThreadsPage } from "./ThreadsPage";
 
 vi.mock("../music/Dance", () => ({ Dance: () => null }));
 
-const HIKERS = { id: "r1", platform: "signal", unit: "unit-sample", name: "Sunday hikers" }, FLAT = { id: "r2", platform: "signal", unit: "unit-flat", name: "Flat 12" };
+const HIKERS = { id: "r1", platform: "signal", unit: "unit-sample", unit_name: "Hikers", name: "Sunday hikers" }, FLAT = { id: "r2", platform: "signal", unit: "unit-flat", unit_name: "The flat", name: "Flat 12" };
 let box: HTMLElement, root: Root, client: QueryClient, stop: () => void;
 let rooms: (typeof HIKERS)[], late: Promise<void> | null, stream: { onmessage: (e: { data: string }) => void };
 
@@ -42,12 +42,12 @@ async function lose() {
   return () => act(async () => { answer(); await new Promise((drawn) => setTimeout(drawn, 50)); });
 }
 /** The groups by their names, as the menu and You say them. */
-const Named = () => <p id="named">{useUnits().units.map((u) => u.rooms.join()).join(" ")}</p>;
+const Named = () => <p id="named">{useUnits().units.map((u) => u.name).join(" ")}</p>;
 const tabs = () => [...box.querySelectorAll("nav.groups a")].map((a) => a.textContent);
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  for (const seen of ["ResizeObserver", "IntersectionObserver"]) vi.stubGlobal(seen, class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("EventSource", class { static CLOSED = 2; onmessage = (_: { data: string }) => {}; constructor() { stream = this; } close() {} });
   askAgain();
   present({ person: people.you, operator: false });
@@ -66,17 +66,17 @@ afterEach(async () => {
 test("on Threads the rows and the keyboard stay while the rooms are read again, no group is named meanwhile, and one that is lost goes with the answer", async () => {
   await show(() => <><ThreadsPage /><Named /></>);
   const named = () => box.querySelector("#named")!.textContent!.trim();
-  await sees(() => expect([box.querySelectorAll(".threads .open").length > 1, tabs()]).toEqual([true, ["Sunday hikers", "Flat 12"]]));
+  await sees(() => expect([box.querySelectorAll(".threads .open").length > 1, tabs()]).toEqual([true, ["Hikers", "The flat"]]));
   const row = box.querySelectorAll<HTMLElement>(".threads .open")[1]!;
   row.focus();
   rooms = [HIKERS];
-  expect(named()).toBe("Sunday hikers Flat 12");
+  expect(named()).toBe("Hikers The flat");
   const answer = await lose();
   expect([document.activeElement, tabs(), named(), box.querySelectorAll(".tacked").length]).toEqual([row, [], "", 0]);
   expect(box.textContent).not.toContain("unit-");
   await answer();
   await sees(() => expect(client.getQueryData(["rooms"])).toBeDefined());
-  expect([document.activeElement, tabs(), named()]).toEqual([row, [], "Sunday hikers"]);
+  expect([document.activeElement, tabs(), named()]).toEqual([row, [], "Hikers"]);
 });
 
 test("on Music a half-typed search stays while the rooms are read again, and goes with its group only when that one is gone", async () => {
@@ -89,9 +89,9 @@ test("on Music a half-typed search stays while the rooms are read again, and goe
   const stays = () => { expect([document.activeElement, field(), field()?.value]).toEqual([typed, typed, "paper bo"]); };
   let answer = await lose();
   stays();
-  expect([tabs(), /Flat 12|unit-/.test(box.textContent!)]).toEqual([[], false]);
+  expect([tabs(), /Flat 12|The flat|unit-/.test(box.textContent!)]).toEqual([[], false]);
   await answer();
-  await sees(() => expect(tabs()).toEqual(["Sunday hikers", "Flat 12"]));
+  await sees(() => expect(tabs()).toEqual(["Hikers", "The flat"]));
   stays();
   rooms = [HIKERS];
   answer = await lose();
@@ -105,7 +105,7 @@ test("music that plays here opens its own group, and leaves the one that was cho
   group.set("unit-flat");
   here.set("unit-sample");
   await show(() => <MusicPage />);
-  await sees(() => expect(box.querySelector(".groups [aria-current]")?.textContent).toBe("Sunday hikers"));
+  await sees(() => expect(box.querySelector(".groups [aria-current]")?.textContent).toBe("Hikers"));
   expect(group.get()).toBe("unit-flat");
   await act(async () => here.set(null));
 });
@@ -113,12 +113,12 @@ test("music that plays here opens its own group, and leaves the one that was cho
 test("the group chosen on one page is the one every other shows for as long as this person is here", async () => {
   const chosen = () => box.querySelector(".groups [aria-current]")?.textContent;
   await show(() => <ThreadsPage unit="unit-flat" />);
-  await sees(() => expect(chosen()).toBe("Flat 12"));
+  await sees(() => expect(chosen()).toBe("The flat"));
   stop();
   await act(async () => root.unmount());
   await show(() => <MusicPage />);
-  await sees(() => expect(chosen()).toBe("Flat 12"));
-  const units = [{ id: "unit-sample", rooms: [] }, { id: "unit-flat", rooms: [] }];
+  await sees(() => expect(chosen()).toBe("The flat"));
+  const units = [{ id: "unit-sample", name: "" }, { id: "unit-flat", name: "" }];
   expect([pick(units, null, group.get())?.id, pick(units, "unit-sample", group.get())?.id, pick(units, "gone", "gone")?.id, pick([], null, null)]).toEqual(["unit-flat", "unit-sample", "unit-sample", undefined]);
   await act(async () => present({ person: people.theo, operator: false }));
   expect(group.get()).toBeNull();

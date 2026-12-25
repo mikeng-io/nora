@@ -38,6 +38,7 @@ from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.testing.standings import StandingsOneByOne
 from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_pass_leftovers import CONTEXT, opening, wiring
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, Scenario
@@ -92,7 +93,7 @@ def _screen():
     return lambda text: scan_reply(text, content_checks=False) or guard.check(text)
 
 
-class _Bindings:
+class _Bindings(StandingsOneByOne):
     """Names of active people, as the managed binding store answers them."""
 
     async def canonical_person(self, person: str) -> str | None:
@@ -206,11 +207,13 @@ class _World:
         assert type(result.outcomes[0]).__name__ == "Stored", result.outcomes
         return result.outcomes[0].id
 
-    async def situation(self, text: str, room: str, cites: tuple[str, ...]) -> str:
+    async def situation(
+        self, text: str, room: str, cites: tuple[str, ...], sort: str | None = "ongoing",
+    ) -> str:
         key = f"claim:{uuid5(NAMESPACE_DNS, text)}"
         claim = CreateClaim(
             id=key, basis="inferred", part="situation", content={"text": text},
-            reasoning="told", confidence="high", citations=cites,
+            reasoning="told", confidence="high", citations=cites, sort=sort,
             scope=Scope(UNIT, exposure=None),
         )
         return await self.admit(claim, room, cites, wake=True)
@@ -256,7 +259,8 @@ async def world(scenario: Scenario) -> _World:
 async def _shared(world: _World) -> dict[str, str]:
     """The group room's matter: a dinner plan resting on a situation, a child, a deed."""
     said = await world.message("msg-dinner", f"Dinner on Friday at {COORD}?")
-    situation = await world.situation(f"Dinner on Friday near {COORD}", ROOM, (said,))
+    situation = await world.situation(
+        f"Dinner on Friday near {COORD}", ROOM, (said,), "noticed")
     plan = await world.intention(ROOM, content="Plan the dinner", rests_on=[situation])
     child = await world.intention(
         ROOM, content="Book a table", serves=[plan], owed_to=B)
@@ -355,21 +359,6 @@ async def test_an_earlier_revision_reaches_the_same_thread(world, scenario):
     assert any(getattr(event, "outcome", None) for event in new.payload.happened)
 
 
-async def test_a_situation_is_an_anchor_only_where_no_visible_plan_rests_on_it(world, scenario):
-    said = await world.message("msg-trip", "Trip in May")
-    trip = await world.situation("Trip in May", ROOM, (said,))
-    private = await world.intention(DM_B, content="Book my flight", rests_on=[trip])
-    graph = _Graph(scenario)
-    reads = _reads(graph)
-    listed = (await reads.list_threads(A, unit=UNIT)).payload.items
-    assert [(t.kind, t.text) for t in listed] == [("situation", "Trip in May")]
-    assert (await reads.get_thread(A, thread_id=thread_address(UNIT, private))).outcome is (
-        ReadOutcome.NOTHING_FOUND)
-    plan = await world.intention(ROOM, content="Plan the trip", rests_on=[trip])
-    listed = (await reads.list_threads(A, unit=UNIT)).payload.items
-    assert [t.id for t in listed] == [thread_address(UNIT, plan)]
-
-
 async def test_an_anchor_only_another_may_see_does_not_exist_for_the_viewer(world, scenario):
     mine = await world.intention(DM_B, content="B's own errand")
     reads = _reads(_Graph(scenario))
@@ -420,7 +409,7 @@ async def test_each_row_a_thread_reaches_is_judged_on_its_own(world, scenario):
     }
     for name, fields in rows.items():
         await world.scenario.claim(f"claim-{name}", origin_room=GROUP_KEY,
-                                   content={"text": name}, **fields)
+                                   content={"text": name}, title=f"Title: {name}", **fields)
         await world.edge(plan, f"claim-{name}", "rests_on")
     for key in (said, forgotten):
         await world.edge(plan, key, "cites")
@@ -429,7 +418,24 @@ async def test_each_row_a_thread_reaches_is_judged_on_its_own(world, scenario):
             "UPDATE messages SET hidden_at = 1 WHERE graph_id = 'msg-forgotten'"))
     reads = _reads(_Graph(scenario))
     thread = (await reads.get_thread(A, thread_id=thread_address(UNIT, plan))).payload
-    assert sorted(row.text for row in thread.rests_on) == ["Group says hi", "own fact"]
+    assert sorted((row.text, row.title) for row in thread.rests_on) == [
+        ("Group says hi", None), ("own fact", "Title: own fact")]
+
+
+async def test_a_situation_says_what_it_is_called_and_when_it_holds(world, scenario):
+    ends = datetime.now(UTC) + timedelta(days=3)
+    shown = {"origin_room": GROUP_KEY, "part": "situation", "exposure": "external",
+             "sort": "plan"}
+    await scenario.claim("claim:named", **shown, content={"text": "A long careful note"},
+                         title="Trip in May", summary="Booked.", valid_from=AT, valid_to=ends)
+    await scenario.claim("claim:withheld", **shown, content={"text": f"Holds {CANARY}"},
+                         title="A name of what is withheld", summary="And a summary",
+                         asserted_at=datetime.now(UTC))
+    await world.intention(ROOM, content="Plan the party")
+    page = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload
+    glance = {t.text: (t.title, t.summary, t.since, t.until) for t in map(_to_item, page.items)}
+    assert glance == {"A long careful note": ("Trip in May", "Booked.", AT, ends),
+                      None: (None,) * 4, "Plan the party": (None,) * 4}
 
 
 async def test_a_settled_anchor_leaves_the_list_and_reads_settled(world, scenario):
@@ -478,7 +484,8 @@ async def test_an_ended_intention_shows_its_account_to_who_may_view_its_room(wor
     assert header.ended_at is not None
     assert await settled(A, hidden) is None
     assert (await settled(A, private), await settled(B, private)) == (None, "settled")
-    assert (await settled(A, elsewhere), await settled(B, elsewhere)) == (None, None)
+    # Only who may view both rooms is shown what was asked in one and answered in the other.
+    assert (await settled(A, elsewhere), await settled(B, elsewhere)) == (None, "settled")
 
 
 async def test_a_learned_skill_shows_where_its_room_may_be_viewed(world, scenario):
@@ -634,7 +641,8 @@ async def test_a_list_loads_content_only_for_what_orders_it(world, scenario):
     page = (await reads.list_threads(A, unit=UNIT)).payload
     assert [t.text for t in page.items] == ["Plan the dinner for four"]
     content = {key for how, ids in recorded.loads if how == "content" for key in ids}
-    assert content == {keys["child"]}
+    # And what the plan rests on, which says whether it is a matter that the plan is a step of.
+    assert content == {keys["child"], keys["situation"]}
     assert [how for how, _ in recorded.loads if how.startswith("deeds:")] == ["deeds:structure"]
     # What the store answers to those structure reads still orders the list as detail does.
     detail = (await reads.get_thread(A, thread_id=page.items[0].id)).payload
@@ -722,9 +730,9 @@ async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, sce
         held -= 1
 
     class _Access(IdentityAccess):
-        async def platform_ids(self, platform: str, person_id: str) -> frozenset[str]:
-            asked.append(("platform_ids", held))
-            return await super().platform_ids(platform, person_id)
+        async def presented_by(self, person_id: str) -> Any:
+            asked.append(("presented_by", held))
+            return await super().presented_by(person_id)
 
         async def direct_holder(self, platform: str, address: str) -> str | None:
             asked.append(("direct_holder", held))
@@ -746,7 +754,7 @@ async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, sce
     finally:
         sa.event.remove(scenario.engine.sync_engine, "checkout", checkout)
         sa.event.remove(scenario.engine.sync_engine, "checkin", checkin)
-    assert {name for name, _ in asked} >= {"platform_ids", "person"}
+    assert {name for name, _ in asked} >= {"presented_by", "person"}
     assert [(name, open_) for name, open_ in asked if open_] == []
 
 

@@ -34,8 +34,11 @@ export const sampleState = {
   link: null as { id: string; from: "asked" | "brought"; approved: boolean; opened: number } | null,
   socialReading: true,
   /** Not answered, so that the question can be seen. */
-  recognition: { state: "unanswered", since: null } as { state: "on" | "off" | "unanswered"; since: string | null },
+  recognition: { state: "unanswered", since: null } as { state: "on" | "off" | "included" | "unanswered"; since: string | null; told?: boolean },
   signedInAgain: false,
+  /** WhatsApp being linked again: how often the page looked, and how it ends. */
+  relink: null as { id: string; key: string; looks: number; ends: string } | null,
+  linkedAgain: false,
   /** By picture: which of its faces the signed-in person said is theirs, or that they are not in it. */
   faces: new Map<string, number | "no">(),
   /** The pictures they took away from what their face was learned from. */

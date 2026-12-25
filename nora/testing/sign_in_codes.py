@@ -12,6 +12,13 @@ from nora.domain.identity import Identifier
 from nora.domain.otp import OtpUnavailableError
 from nora.domain.otp_account import VerifiedAccountCode
 
+#: For a door over the fake, whose platforms always work.
+CODE_PLATFORMS = ("signal", "whatsapp")
+
+
+async def every_platform_well() -> tuple[str, ...]:
+    return CODE_PLATFORMS
+
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)

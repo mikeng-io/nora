@@ -154,9 +154,10 @@ def _threads(
     async def _rooms(_viewer: str) -> frozenset[tuple[str, str]]:
         return frozenset({("signal", ROOM)})
 
-    async def _members(scope: Any) -> tuple[Any, ...]:
-        assert scope.id == room_scope_id("signal", ROOM)
-        return tuple(SimpleNamespace(person_id=person) for person in (A, B))
+    async def _rosters(scopes: Any) -> dict[Any, tuple[Any, ...]]:
+        assert [scope.id for scope in scopes] == [room_scope_id("signal", ROOM)]
+        return {scope: tuple(SimpleNamespace(person_id=person) for person in (A, B))
+                for scope in scopes}
 
     async def _same(person: str) -> str:
         return person
@@ -169,7 +170,9 @@ def _threads(
 
     return _reads(_Graph(scenario), bindings=_Bindings(), place_ids=told_place_ids(door_places(
         scenario.engine, positions=SimpleNamespace(), named_rooms=_rooms, current_circles=_circles,
-        bindings=SimpleNamespace(members_of=_members, canonical_person=_same, person=_nobody),  # type: ignore[arg-type]
+        bindings=SimpleNamespace(
+            rosters_of=_rosters, standings_of=_Bindings().standings_of,
+            canonical_person=_same, person=_nobody),  # type: ignore[arg-type]
         member_units=_units, location_unit=lambda _platform, _room: UNIT).reads))
 
 

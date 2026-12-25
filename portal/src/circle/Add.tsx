@@ -1,16 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SegmentedControl } from "glisse";
 import { useEffect, useRef, useState } from "react";
-import type { Place } from "../api/managed";
 import type { MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { talk } from "../conversation/state";
-import { listed, t } from "../i18n";
+import { t } from "../i18n";
 import { useAct } from "../shell/act";
 import { Select } from "../shell/Select";
 import { Waiting } from "../shell/states";
 import { Avatar, platformName, useNames } from "../shell/people";
+import { calledRoom } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { hours, Length, type Minutes } from "../thread/Length";
 import { unitsOf } from "../threads/data";
@@ -25,17 +25,12 @@ import { NAME, NOTE, groupOf, plain, REFUSED } from "./parts";
 
 /** Whether a place may be named to a room: its group sees it, or the room's own circle keeps it. */
 const knownTo = (room: { id: string; unit: string } | undefined) => (p: MapPlace) => !!room && (p.unit === room.unit || p.room?.id === room.id);
-type Room = { id: string; unit: string; name?: string | null; platform: string };
-/** A room by its name. Where another has the same one, also its server if they may know that, else its platform, else the rooms of its group: whatever tells the two apart. */
-function called(room: Room, rooms: Room[], managed: Place[]) {
-  const plainly = (r: Room) => r.name ?? t("room.unnamed"), name = plainly(room);
-  const twins = rooms.filter((r) => r.id !== room.id && plainly(r) === name);
-  if (!twins.length) return name;
-  const server = (r: Room) => managed.find((p) => p.kind === "space" && p.id === managed.find((one) => one.id === r.id)?.parent)?.name;
-  const beside = (r: Room) => listed(rooms.filter((one) => one.unit === r.unit && one.name && one.name !== name).map((one) => one.name!));
-  const alone = (of: (r: Room) => string | null | undefined) => { const mine = of(room); return mine && twins.every((r) => of(r) !== mine) ? mine : null; };
-  const place = alone(server) ?? alone((r) => platformName(r.platform)), group = alone(beside);
-  return place ? t("manage.roomIn", { room: name, place }) : group ? t("add.roomAmong", { room: name, rooms: group }) : name;
+type Room = { id: string; unit: string; unit_name: string; name?: string | null; server?: string | null; platform: string };
+/** A room by its name. Where another has the same one, also by its platform, else by its group: whatever tells the two apart. */
+function called(room: Room, rooms: Room[]) {
+  const name = calledRoom(room), twins = rooms.filter((r) => r.id !== room.id && calledRoom(r) === name);
+  const beside = [(r: Room) => platformName(r.platform), (r: Room) => r.unit_name].find((of) => twins.every((r) => of(r) !== of(room)));
+  return twins.length && beside ? t("room.inServer", { room: name, server: beside(room) }) : name;
 }
 /** How near the pin a known place must be for an event to be at that place. */
 const NEAR = 70;
@@ -50,7 +45,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const [chosen, setChosen] = useState<string | null>(null), opened = useRef<string | null>(null);
   opened.current ??= rooms[0]?.id ?? null;
   const asksIn = chosen ?? opened.current, room = rooms.find((r) => r.id === asksIn), roomGone = !!inRooms && !!asksIn && !room;
-  const managed = useQuery(q.places).data?.payload?.items ?? [], roomName = (r: Room) => called(r, rooms, managed);
+  const roomName = (r: Room) => called(r, rooms);
   const members = useQuery({ ...q.roomPeople(room?.id ?? ""), enabled: !!room });
   const people = (members.data?.payload?.items ?? []).filter((p) => p.id !== me);
   const client = useQueryClient();
@@ -63,7 +58,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const [told, setTold] = useState(false);
   // Only a group whose member they are takes a place of theirs. None is known while the rooms are read again, and the one that was shown is never changed for another by itself.
   const inThem = useQuery({ ...q.roomsWith(me ?? ""), enabled: kind === "place" && !!me });
-  const groups = inThem.data && unitsOf((inThem.data.payload?.items ?? []).map((r) => ({ ...r, name: r.name ?? t("room.unnamed") })));
+  const groups = inThem.data && unitsOf(inThem.data.payload?.items ?? []);
   const [picked, setPicked] = useState<string | null>(null), first = useRef<string | null>(null);
   first.current ??= (groups && pick(groups, null, group.get())?.id) ?? null;
   const unit = groups?.find((u) => u.id === (picked ?? first.current)), gone = !!groups?.length && !unit;
@@ -158,7 +153,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
               <label htmlFor="add-group">{t("add.group")}</label>
               <Select id="add-group" value={unit?.id ?? ""} onChange={(e) => setPicked(e.target.value)}>
                 {!unit && <option value="" disabled>{t("add.chooseGroup")}</option>}
-                {groups.map((u) => <option key={u.id} value={u.id}>{listed(u.rooms)}</option>)}
+                {groups.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </Select>
             </div>
           )}
@@ -193,7 +188,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
           </div>}
         </>
       )}
-      {kind === "event" ? <p className="small soft">{t("add.eventNote")}</p> : unit ? <p className="small">{t("add.placeNote", { group: groupOf(unit.rooms) })}</p> : !groups ? !inThem.error && <Waiting what={t("read.rooms")} many={1} /> : !groups.length && <p className="small soft">{t("add.noGroup")}</p>}
+      {kind === "event" ? <p className="small soft">{t("add.eventNote")}</p> : unit ? <p className="small">{t("add.placeNote", { group: groupOf(groups!, unit.id) })}</p> : !groups ? !inThem.error && <Waiting what={t("read.rooms")} many={1} /> : !groups.length && <p className="small soft">{t("add.noGroup")}</p>}
       {failure}
       <div className="quickopts">
         {(kind === "event" || !groups || groups.length > 0) && <button className="b pri" disabled={busy || (pinned && !at) || !(kind === "place" ? unit : room)}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</button>}

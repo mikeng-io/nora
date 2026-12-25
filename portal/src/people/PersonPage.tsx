@@ -10,19 +10,22 @@ import { EventRow } from "../circle/Events";
 import { legAt, type Track } from "../circle/movement";
 import { PlaceRow, Unread } from "../circle/Panel";
 import { knownUntil, signal, whereNow } from "../circle/signal";
+import { WhereToCome } from "../circle/parts";
 import { legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
 import { useNow } from "../now";
-import { Avatar, hue, nameOf, platformName } from "../shell/people";
+import { Avatar, hue, nameOf } from "../shell/people";
+import { RoomLine } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { galleryOpen } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { useThreads } from "../threads/data";
-import { NotThere, Waiting } from "../shell/states";
+import { first, NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { noMap, NotYet } from "./parts";
+import { Statistics } from "./Statistics";
 
 /** One person as the viewer may know them: where they are, their day, and what the two share. */
 export function PersonPage({ id }: { id: string }) {
@@ -34,7 +37,8 @@ export function PersonPage({ id }: { id: string }) {
   const week = useWeek([0]);
   const track = week.tracks(0).find((tr) => tr.person.id === id);
   const threads = useThreads();
-  const person = read.data?.payload;
+  // Everybody was read with how they are drawn, which is as much as their own read says.
+  const listed = useQuery(q.people).data?.payload?.items.find((p) => p.id === id), person = read.isPending ? listed : read.data?.payload;
   const theirs = threads.items.filter((th) => th.people.some((p) => p.id === id));
   // On another's page a row says what they answered, so it asks the viewer nothing.
   const events = week.events.filter((c) => (c.event.by?.id === id || c.event.people.some((p) => p.person.id === id)) && (mine || !c.event.people.some((p) => p.person.id === id && p.answer === "no")));
@@ -57,7 +61,7 @@ export function PersonPage({ id }: { id: string }) {
         {t("nav.circle")}
       </Link>
       <ReadNotice error={read.error} what={t("read.people")} />
-      {read.isPending && <Waiting what={t("read.people")} like="page" many={4} />}
+      {read.isPending && !person && <Waiting what={t("read.people")} like="page" many={4} />}
       {read.data?.outcome === "nothing_found" && <NotThere>{t("person.notThere")}</NotThere>}
       {person && (
         <>
@@ -81,11 +85,13 @@ export function PersonPage({ id }: { id: string }) {
                   <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} of={mine ? undefined : id} linked />)}</ul>
                 </section>
               )}
-              {about}
+              {/* What is coming stands above the threads, and there may be much of it. */}
+              {first(coming) ? <section className="blk" key="coming"><Waiting what={t("read.events")} many={3} /></section> : about}
               {galleryOpen && <Strip person={id} />}
             </div>
             <div className="side">
               {track && <Today week={week} track={track} />}
+              {track && <Statistics person={id} />}
               {places.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.places")}</h2>
@@ -101,10 +107,7 @@ export function PersonPage({ id }: { id: string }) {
                   {shared.map((r) => (
                     <li key={r.id}>
                       <Link className="li" to="/rooms/$id" params={{ id: r.id }} viewTransition>
-                        <div>
-                          <b>{r.name ?? t("room.unnamed")}</b>
-                          <div className="small soft">{platformName(r.platform)}</div>
-                        </div>
+                        <RoomLine room={r} />
                       </Link>
                     </li>
                   ))}
@@ -123,12 +126,12 @@ function Whereabouts({ week, track }: { week: Week; track: Track }) {
   const now = useNow();
   signal.use();
   const w = whereabouts(week, track, now, true);
-  return <p className="soft swap" key={w.line}>{told(w)}</p>;
+  return w.line ? <p className="soft swap" key={w.line}>{told(w)}</p> : <div className="soft"><WhereToCome /></div>;
 }
 
 function NotOnMap({ id }: { id: string }) {
   const where = useWhereNow()(id, useNow());
-  return where && <p className="soft">{where}</p>;
+  return where ? <p className="soft">{where}</p> : <div className="soft"><WhereToCome /></div>;
 }
 
 /** Where they are, and today so far; each part opens the map at that moment. */

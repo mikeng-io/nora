@@ -92,10 +92,13 @@ test("every matter Threads lists is there and open, and leads to its thread by t
   }
 });
 
-test("only what was said, a picture and her own sentences have words, as Nora serves them", () => {
-  const worded = rows.filter((r) => r.words === "sent");
-  expect(new Set(worded.filter((r) => r.kind === "item" || r.kind === "aggregate").map((r) => r.form))).toEqual(new Set(["message", "media"]));
-  expect(worded.every((r) => r.text) && rows.every((r) => (r.text === null) === (r.words !== "sent"))).toBe(true);
+test("every row says something, as Nora serves them, and no conversation is of one message", () => {
+  expect(rows.every((r) => (r.text === null) === (r.words !== "sent"))).toBe(true);
+  // A voice message says what it is, and what was counted has its numbers.
+  expect(new Set(rows.filter((r) => r.words === "none" && !r.attached.length).map((r) => r.form))).toEqual(new Set(["count"]));
+  expect(rows.filter((r) => r.form === "count" && !r.replies && !r.reactions)).toEqual([]);
+  expect(rows.filter((r) => r.form === "exchange" && r.lines.length < 2)).toEqual([]);
+  expect(rows.filter((r) => r.of && of.get(r.of)?.text !== r.text)).toEqual([]);
   const known = { item: ["message", "media", "reaction", "edit", "removal", "page", "post", "change"], aggregate: ["exchange", "count", "object"], claim: ["fact", "trait", "guess", "situation"], intention: ["achieve", "maintain"] };
   expect(rows.filter((r) => !known[r.kind].includes(r.form!))).toEqual([]);
 });

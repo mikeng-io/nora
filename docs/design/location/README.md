@@ -65,11 +65,26 @@ carries its point, and the trips of one chosen day carry their lines, as one tri
   granted it, when the person shared with that circle, and when the circle was read. A stay is
   parted wherever one of them breaks off, a pause of sharing in its middle included. A trip is
   shown whole or not at all, since half of it would say where the rest led.
+- **Only a gap in Nora's own records leaves a stay whole.** Where up to two hours of them are
+  missing, because the circle was not read or its audience was not recorded, whoever stays at one
+  place before and after, may be seen at both times and is not known to have paused is said to
+  have stayed there. The answer is incomplete all the same. A time known to have been refused or
+  not shared is never bridged.
 - **A circle shows what it saw.** A person may share with two circles, and their episodes are
   computed from both. A viewer gets only the parts of a stay that a circle they share received
   positions for, and a trip only if that circle saw its beginning and its end.
 - **A place is named by the viewer's own circles.** One that only another circle saved has no
   name for them, which is not told apart from a place without one.
+- **Which place somebody is at has one rule.** It is the nearest saved place, of the circles and
+  the units the viewer sees, whose radius holds the position, as it is for Nora's own answer to
+  where somebody is; or else the place of the stay the position is in. Whoever drives is at none.
+  The portal draws what this says and measures nothing itself.
+- **Since when is a time or at least a time.** Where the time right before it cannot be told, for
+  whatever reason, the answer says that they may have been there already. It is read off what may
+  be told alone, so a stay that began while somebody did not share is not given away. The provider
+  tells with a position when its person came to that place. Where that is earlier than what Nora
+  saw, and she saw them stay nowhere else since, it is the beginning; it too goes back no further
+  than the last time that is known to have been refused or not shared.
 - **A point and a line follow their stay and their trip.** Whoever may see the stay or the
   trip could have seen the position then, so nothing else is asked. The place of a current
   position and since when it is there follow the rule of a stay too: without an audience
@@ -90,10 +105,17 @@ carries its point, and the trips of one chosen day carry their lines, as one tri
   for the unit, so that somebody hidden neither appears nor joins two others. It names only
   people who were all there for the whole of it and all near one another: whoever leaves ends
   it for themselves, not for the rest.
+- **Statistics are sums of what the viewer sees.** How long somebody was at each place, at home,
+  out and on the way, their trips, their longest stay, when they usually come and go, and whom they
+  were with are worked out for each answer from the same stays, trips and times together, each
+  counted once however many copies are kept. Nothing of it is stored. An hour is called usual from
+  three days on, and what is not known is left out, never told as nought.
 - **Unread is said.** A time whose audience or sharing is not known, that is not computed yet,
   whose inputs changed, in which the circle was not read for longer than a healthy source is
-  quiet, or from which positions are no longer kept is unread. That somebody paused is known. A window with nothing in it but such time is unavailable, and one with something is
-  incomplete.
+  quiet, or from which positions are no longer kept is unread. That somebody paused is known. A
+  window with such time in it is incomplete, also where nothing else is in it: one phone without
+  signal is ordinary and no fault. It is unavailable where nobody asked about could be told
+  anything of it.
 
 ## Place resolution
 
@@ -124,7 +146,8 @@ unit, without revealing that a guarded place exists.
 - **A person's place names a place and nothing more.** No stay is matched with it, so it is
   nobody's home and moves none. What Nora works out from positions stays behind the circles:
   that somebody lives there is not told with it, and nothing about it hints that more is known.
-- **A home** is a provider's place where the computed stays say a person lives. It is said to be
+- **A home** is a provider's place where the computed stays say a person lives. One they have not slept at
+  for two weeks is their home no more once they sleep at another. It is said to be
   somebody's only to a viewer they share with, and only while they share. An open map learns
   within seconds that somebody left the circle. That they only paused sharing it learns when it
   reads the places again, at the latest when its change stream is renewed, within the hour. A

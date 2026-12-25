@@ -37,7 +37,6 @@ from nora.domain.managed import (
     PersonLifecycle,
     SourceObservation,
     Verdict,
-    check_denied,
     check_unavailable,
     complete,
     denied,
@@ -76,6 +75,7 @@ from nora.people.app.managed_ops import (
     _unrecorded,
 )
 from nora.people.app.one_question import asked_together
+from nora.people.app.senders import current_senders
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 
@@ -171,14 +171,13 @@ class AuthorityService:
         blocked = await self._statements.blocked_subjects()
         if ANYONE in blocked:  # it may reach every asker
             return tuple(check_unavailable(AUTHORITY_BLOCKED) for _ in questions)
-        senders: dict[str, Identity | CheckResult] = {}
+        senders = await current_senders(
+            self._bindings, {q.person_id for q in questions if q.person_id is not None}, blocked)
         addresses: dict[Scope, ResourceAddress | None] = {}
         results: list[CheckResult] = []
         asked: dict[int, Question] = {}
         for index, question in enumerate(questions):
             person_id = question.person_id
-            if person_id is not None and person_id not in senders:
-                senders[person_id] = await self._sender(person_id, blocked)
             if question.scope not in addresses:
                 addresses[question.scope] = await self._topology.address_of(question.scope)
             sender = senders[person_id] if person_id is not None else None
@@ -194,22 +193,6 @@ class AuthorityService:
         for index, answer in zip(asked, answers, strict=True):
             results[index] = answer
         return tuple(results)
-
-    async def _sender(
-        self, person_id: str, blocked: frozenset[Subject]
-    ) -> Identity | CheckResult:
-        """The person's current identity, or the answer that stands in front of the contract."""
-        canonical = await self._bindings.canonical_person(person_id)
-        if await self._bindings.identity_held(canonical or person_id) is not False:
-            return check_unavailable("identity-publication-pending")
-        if blocked & {Identity(person_id), Identity(canonical or person_id)}:
-            return check_unavailable(AUTHORITY_BLOCKED)
-        lifecycle = await self._bindings.person_lifecycle(canonical) if canonical else None
-        if canonical is None or lifecycle is None:
-            return check_denied("unknown-person")
-        if lifecycle is PersonLifecycle.SUSPENDED:
-            return check_denied("person-suspended")
-        return Identity(canonical)
 
     async def apply(self, op: Operation) -> Outcome:
         try:

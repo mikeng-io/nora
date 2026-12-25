@@ -11,7 +11,7 @@ from typing import Any, TypeVar
 
 from nora.domain.api import Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.managed_ports import BindingStore
-from nora.domain.mobility import CHUNK_GAP_MS
+from nora.domain.mobility import CHUNK_GAP_MS, DWELL_CAP_MS
 from nora.domain.past_days import (
     AudienceSpan,
     EpisodeTarget,
@@ -37,6 +37,7 @@ from nora.location.domain.days import (
     ShownTrip,
     Told,
     allowed_times,
+    arrived_there,
     past_days,
     reaching,
     staying_now,
@@ -45,6 +46,7 @@ from nora.location.domain.days import (
 )
 from nora.location.domain.positions import AdmittedPerson, PersonPosition, StayingNow
 from nora.location.domain.rides import RideGuesser
+from nora.location.domain.statistics import Spent, spent
 
 log = logging.getLogger("nora.location.days")
 
@@ -87,6 +89,15 @@ def _now_utc() -> datetime:
 
 def _ms(at: datetime) -> int:
     return int(at.timestamp() * 1000)
+
+
+def _some_told(
+    days: PastDays, read: Mapping[str, PastPerson], unsure: frozenset[str], asked: str | None,
+) -> None:
+    """Refuse an empty answer only where nobody asked about could be told anything."""
+    hidden = days.blind | (unsure - read.keys())
+    if ({*read, *unsure} if asked is None else {asked}) <= hidden:
+        raise _Unsettled
 
 
 def _target_order(target: EpisodeTarget) -> tuple[str, str, str]:
@@ -143,6 +154,30 @@ class PastDayReads:
         return await self._page("presence.times-together", viewer, since, until, None, cursor,
                                 limit, met, asked_of=person)
 
+    async def statistics(
+        self, viewer: str, *, since: datetime, until: datetime, person: str | None,
+    ) -> Read[Page[Spent]]:
+        """How everybody the viewer may see spent the window, or `person` alone."""
+        async def work(now: datetime) -> tuple[Page[Spent] | None, bool]:
+            people, unsure = await self._people(viewer)
+            start, end = _ms(since), min(_ms(until), _ms(now))
+            # Everybody's stays are read here too, for whom they were with.
+            days = await self._days(people, viewer, people, start, end, now)
+            met = together(days.stays, radius_m=self._sources.together_radius_m,
+                           min_overlap_ms=self._sources.together_min_ms)
+            asked = [p for k, p in sorted(people.items()) if person is None or k == person]
+            items = tuple(found for one in asked if (found := spent(
+                one, days.stays, days.trips, met, from_ms=start, to_ms=end,
+                timezone=self._sources.timezone)) is not None)
+            partial = any(person in (None, one) for one in (*days.unread, *unsure))
+            if not items and partial:
+                _some_told(days, people, unsure, person)
+            await self._recheck(viewer, people, set(people))
+            return Page(items=items, order="person", next_cursor=None,
+                        complete=not partial), partial
+
+        return await self._answer("presence.statistics", work)
+
     async def trip(self, viewer: str, *, trip_id: str) -> Read[ShownTrip]:
         """One trip with its line. One the viewer may not see is not told from none."""
         async def work(now: datetime) -> tuple[ShownTrip | None, bool]:
@@ -187,16 +222,21 @@ class PastDayReads:
             for p in people.values() for circle in p.circles for _, unit in p.rooms
         }, key=_target_order)
         taken = {one: _ms(recent[one].taken_at) for one in people}
+        earliest = _ms(now - _SINCE_WITHIN)
+        came = {one: max(_ms(at), earliest) for one in people
+                if (at := recent[one].arrived_at) is not None}
         found = await self._sources.episodes.episodes(
-            asked, min(taken.values()) - CHUNK_GAP_MS - 1, _ms(now), trips=False)
+            asked, min((min(taken.values()) - CHUNK_GAP_MS - 1, *came.values())), _ms(now),
+            trips=False)
         reached = {one: reaching(
             (row for row in found.stays if row.person_id == one),
             (recent[one].latitude, recent[one].longitude), at) for one, at in taken.items()}
         # Each person's positions are read from the beginning of their own stay only.
-        begun = {one: max(min(row.started_ms for row in holding or ended),
-                          _ms(now - _SINCE_WITHIN))
+        begun = {one: max(min(row.started_ms for row in holding or ended), earliest)
                  for one, (holding, ended) in reached.items() if holding or ended}
-        start = min(*taken.values(), *begun.values(), _ms(now))
+        # A little further, to learn whether the time before a stay could have been told.
+        start = min(*taken.values(), *begun.values(), *came.values(),
+                    _ms(now)) - DWELL_CAP_MS
         spans = await self._sources.audiences(
             sorted({room for p in people.values() for room, _ in p.rooms}), start, _ms(now) + 1)
         asker = everyone.get(viewer) or await self._asker(viewer)
@@ -206,7 +246,11 @@ class PastDayReads:
         for person_id in people:
             staying, unknown = staying_now(
                 *reached[person_id], times[person_id], taken[person_id],
-                reached=found.reached.get(person_id))
+                reached=found.reached.get(person_id), from_ms=earliest,
+                arrived_ms=arrived_there(
+                    (row for row in found.stays if row.person_id == person_id),
+                    (recent[person_id].latitude, recent[person_id].longitude),
+                    came.get(person_id)))
             if staying is not None:
                 out[person_id] = staying
             elif unknown or person_id in unsure:
@@ -244,7 +288,7 @@ class PastDayReads:
                 (person or asked_of) in (None, one) for one in unsure)
             items = sorted(pick(days), key=lambda item: (-item.from_ms, item.id))
             if not items and partial:
-                raise _Unsettled
+                _some_told(days, chosen, unsure, person or asked_of)
             if after is not None:
                 items = [i for i in items if (-i.from_ms, i.id) > (-after.from_ms, after.id)]
             page: Sequence[AnyShown] = items[:limit]
@@ -318,7 +362,8 @@ class PastDayReads:
         readings = await self._sources.episodes.readings(
             _targets(people, allowed), from_ms, to_ms, now_ms=_ms(now),
             poll_gap_ms=self._sources.poll_gap_ms, seen_from=seen_from)
-        return {one: told(allowed[one], person, readings) for one, person in people.items()}
+        return {one: told(allowed[one], person, readings, (from_ms, to_ms))
+                for one, person in people.items()}
 
     async def _asker(self, viewer: str) -> PastPerson:
         family = await self._bindings.identity_ids(viewer)

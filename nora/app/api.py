@@ -15,9 +15,12 @@ from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.herself_api import Herself, herself_routes
-from nora.app.installation_api import InstallationItem, installations_route
+from nora.app.installation_api import InstallationItem
+from nora.app.management_routes import management_routes
 from nora.app.queues_api import queues_route
-from nora.app.status_api import RecordedHealth, recorded_health_route
+from nora.app.relink_api import relink_operations_route
+from nora.app.setup_api import Setup
+from nora.app.status_api import RecordedHealth
 from nora.computer import (
     computer_exports_route,
 )
@@ -54,9 +57,11 @@ from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.presence import PresencePositionsStore
+from nora.domain.resource_registry import readable_key
 from nora.domain.room_hold import RoomHolds
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import listen_dsn
+from nora.infra.sql.relinks import SqlRelinks
 from nora.location import (
     DaySources,
     DoorPlaces,
@@ -107,9 +112,8 @@ from nora.people import (
     identify_bearer,
     identify_operator,
     identify_person_token,
-    identities_route,
     links_route,
-    manage_people_routes,
+    looks_after_primary,
     management_operations_route,
     named_viewable_rooms,
     one_question,
@@ -119,12 +123,8 @@ from nora.people import (
     read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
-    resources_route,
-    rooms_route,
     sign_in_routes,
     sign_in_steps,
-    statements_route,
-    subjects_route,
     unavailable_sign_in_steps,
     viewer_scopes,
 )
@@ -136,6 +136,7 @@ from nora.web.v1 import (
     ChangeTimings,
     CollectionRoute,
     OperationRoute,
+    PageTraces,
     ReportRoute,
     build_door,
 )
@@ -150,10 +151,10 @@ PRIVATE_API_BASE_URL = f"http://{PRIVATE_API_HOST}:{PRIVATE_API_PORT}"
 
 # Keep-alives inside a proxy's 60 s idle limit; a check every 10 s answered within 5, so a lost
 # room is told, or an ended session closes the stream, within 15 s; an hour's life; a person's
-# few devices, well under the door.
+# devices and the pages they just left, which are told late, well under the door.
 LIVE_CHANGE_TIMINGS = ChangeTimings(
     keepalive=15.0, decide=1.0, check=10.0, check_timeout=5.0, life=3600.0,
-    per_person=4, total=256, slow_bound=32,
+    per_person=12, total=256, slow_bound=32,
 )
 
 
@@ -226,11 +227,10 @@ def build_public_door(
     changes: ChangesRoute | None = None,
     reports: Sequence[ReportRoute] = (),
     issuer: Issuer | None = None,
-    issuer_url: str | None = None,
-    resource_url: str | None = None,
+    issuer_url: str | None = None, resource_url: str | None = None,
     fresh_proof_seconds: float | None = None, statements: StatementRecord | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
-    identities: RoomHolds | None = None, apps: Sequence[App] = (),
+    identities: RoomHolds | None = None, apps: Sequence[App] = (), traces: PageTraces | None = None,
 ) -> web.Application:
     """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
     of `sign_in` (or each unavailable), `providers` and `proofs` bound to `portal_origin`; an
@@ -306,7 +306,7 @@ def build_public_door(
                 bindings=bindings, sessions=sessions, statements=statements,
                 window=timedelta(seconds=fresh_proof_seconds), codes=sign_in is not None))
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
-    instrument_aiohttp_app(app)
+    instrument_aiohttp_app(app, traces=traces)
     return app
 
 
@@ -319,14 +319,14 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
 
 
 def recognition(
-    *, engine: Any, bindings: BindingStore, running: bool,
+    *, engine: Any, bindings: BindingStore, settings: Any, included: Any = None,
+    units_of: Any = None,
 ) -> RecognitionOperations:
-    """People's recognition choice, erasing what the other areas learned. `running`: whether
-    this deployment recognises anyone."""
+    """People's recognition choice; `included`: who counts as yes until a no, in `units_of`."""
     return RecognitionOperations(
-        bindings=bindings, choices=SqlRecognitionChoice(engine),
-        erasers=recognition_erasers(), running=running,
-    )
+        bindings=bindings, choices=SqlRecognitionChoice(engine), erasers=recognition_erasers(),
+        running=settings.enabled, included=included, units_of=units_of,
+        group_pictures=settings.group_pictures)
 
 
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
@@ -359,12 +359,13 @@ def private_operations(deps: Any) -> tuple[OperationRoute, ...]:
 
 def public_routes(
     *,
-    bindings: BindingStore,
-    sessions: SessionAuthority,
+    bindings: BindingStore, sessions: SessionAuthority,
     documents: DocumentStore | None = None,
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
+    server_label: Callable[[str, str], str] | None = None,
+    unit_label: Callable[[str], str] = readable_key,
     primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
@@ -389,7 +390,7 @@ def public_routes(
     places: DoorPlaces | None = None, issuer: Issuer | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
-    drafts: Drafts | None = None,
+    drafts: Drafts | None = None, setup: Setup | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
@@ -428,10 +429,10 @@ def public_routes(
                 "must be provided together"
             )
         routes.extend(map_routes(
-            past_days=past_days, store=presence, bindings=bindings,
+            past_days=past_days, store=presence, bindings=bindings, location_unit=location_unit,
             named_rooms=functools.partial(
                 named_viewable_rooms, topology=topology, authority=authority),
-            current_circles=presence_circles, location_unit=location_unit,
+            current_circles=presence_circles, grounds=places.reads.grounds if places else None,
         ))
     if subject_claims is not None:
         if screen is None or topology is None or authority is None:
@@ -463,11 +464,12 @@ def public_routes(
         drafts=drafts, direct_access=direct_access, screen=screen, topology=topology,
         authority=authority, room_label=room_label, primary_room=primary_room,
     )
-    routes += _management_routes(
+    routes += management_routes(
         bindings=bindings, topology=topology, authority=authority, room_label=room_label,
-        statement_reads=statement_reads, statements=statements, roster_services=roster_services,
+        server_label=server_label, unit_label=unit_label, statement_reads=statement_reads,
+        statements=statements, roster_services=roster_services, people=people,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
-        people=people, recognition=recognition, social=social,
+        recognition=recognition, social=social, setup=setup,
     )
     routes += _music_and_places(music, places, room_label, primary_room)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
@@ -546,60 +548,6 @@ def _member_graph_routes(
     return routes
 
 
-def _management_routes(
-    *,
-    bindings: BindingStore,
-    topology: TopologySource | None,
-    authority: AuthorityService | None,
-    room_label: Callable[[str, str], str] | None,
-    statement_reads: StatementReads | None,
-    statements: StatementRecord | None,
-    roster_services: Mapping[str, frozenset[str]] | None,
-    recorded_health: RecordedHealth | None,
-    sessions: SessionAuthority,
-    installation: InstallationItem | None,
-    people: DoorPeople | None,
-    recognition: RecognitionOperations | None,
-    social: SocialChoiceOperations | None,
-) -> list[CollectionRoute[Any]]:
-    """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
-    reach = None if people is None else people.reach
-    routes: list[CollectionRoute[Any]] = [
-        identities_route(
-            bindings=bindings, recognition=recognition, social=social, people=reach)]
-    if topology is not None and authority is not None and room_label is not None:
-        routes.append(rooms_route(
-            bindings=bindings, topology=topology, authority=authority, room_label=room_label,
-            people=reach,
-        ))
-    if topology is not None and authority is not None:
-        routes.append(resources_route(topology=topology, authority=authority))
-    if recorded_health is not None:
-        if topology is None or authority is None:
-            raise ValueError("recorded_health, topology and authority go together")
-        routes.append(recorded_health_route(
-            health=recorded_health, by_management=functools.partial(
-                read_by_management, topology=topology, authority=authority)))
-    if installation is not None:
-        routes.append(installations_route(installation))
-    if statement_reads is not None or statements is not None:
-        if statement_reads is None or statements is None or topology is None or authority is None:
-            raise ValueError("statement_reads, statements, topology and authority go together")
-        routes.append(statements_route(
-            topology=topology, authority=authority, reads=statement_reads, record=statements,
-            bindings=bindings, services=roster_services,
-        ))
-        routes.append(subjects_route(
-            topology=topology, authority=authority, reads=statement_reads, record=statements,
-            bindings=bindings, services=roster_services,
-        ))
-        routes += manage_people_routes(
-            topology=topology, authority=authority, reads=statement_reads, sessions=sessions,
-            services=roster_services,
-        )
-    return routes
-
-
 def public_operations(
     *,
     documents: DocumentStore | None = None,
@@ -631,6 +579,7 @@ def public_operations(
     issuer: Issuer | None = None, sent_files: SentFiles | None = None,
     drafts: Drafts | None = None, cards_on: bool = False,
     offers: OfferReads | None = None, picks: Picks | None = None, gallery: Any = None,
+    relinks: SqlRelinks | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
     `statements`, `codes`; a message is unavailable until `portal_answered`, a reply also without
@@ -640,6 +589,10 @@ def public_operations(
         if (bindings is None or sessions is None or statements is None
                 or fresh_proof_seconds is None):
             raise ValueError("bindings, sessions, statements and fresh_proof_seconds go together")
+        # Areas that do not import people are handed its fresh-proof check.
+        fresh = FreshProof(
+            bindings=bindings, sessions=sessions, statements=statements, codes=codes,
+            window=timedelta(seconds=fresh_proof_seconds)).missing_step
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions, statements=statements, codes=codes,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
@@ -648,9 +601,11 @@ def public_operations(
             issuer=issuer,
         ))
         if notifications is not None:
-            routes.append(notified_device_operations_route(notifications, fresh_proof=FreshProof(
-                bindings=bindings, sessions=sessions, statements=statements, codes=codes,
-                window=timedelta(seconds=fresh_proof_seconds)).missing_step))
+            routes.append(notified_device_operations_route(notifications, fresh_proof=fresh))
+        if relinks is not None and topology is not None and authority is not None:
+            routes.append(relink_operations_route(relinks, fresh_proof=fresh, by_management=(
+                functools.partial(read_by_management, topology=topology, authority=authority,
+                                  manages=looks_after_primary))))
     elif notifications is not None:
         raise ValueError("notifications need bindings, sessions and fresh_proof_seconds")
     intake = (memory_operations, claims, thread_stops, thread_graph)
@@ -669,18 +624,13 @@ def public_operations(
                     or fresh_proof_seconds is None):
                 raise ValueError(
                     "intake needs bindings, sessions, statements and fresh_proof_seconds")
-            # Memory does not import people: its forget is handed people's fresh-proof check.
-            fresh_proof = FreshProof(
-                bindings=bindings, sessions=sessions, statements=statements,
-                window=timedelta(seconds=fresh_proof_seconds), codes=codes,
-            )
             access = functools.partial(viewer_scopes, topology=topology, authority=authority)
             routes.append(
                 intake_operations_route(
                     store=memory_operations,
                     claims=claims,
                     viewer_access=access,
-                    fresh_proof=fresh_proof.missing_step,
+                    fresh_proof=fresh,
                     stopping=thread_stops, graph=thread_graph(access), bindings=bindings,
                 )
             )

@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { useNow } from "../now";
 import { Avatars } from "../shell/people";
 import { clock } from "../time";
+import { threadName } from "./called";
 import { stepsOf } from "./data";
 
 /** Threads as short rows, on a page that is about something else. */
@@ -15,7 +16,7 @@ export function ThreadLinks({ threads }: { threads: ThreadItem[] }) {
         <li key={th.id}>
           <Link className="li" to="/threads/$id" params={{ id: th.id }} viewTransition>
             <div>
-              <b>{th.text ?? t("threads.untitled")}</b>
+              <b>{threadName(th)}</b>
               <div className="small">
                 <Next step={stepsOf(th, now)[0]} />
               </div>

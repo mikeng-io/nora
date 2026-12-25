@@ -84,6 +84,11 @@ lapses. Nora checks the code, and only then has Kratos open a session for that p
 
 - A request answers the same, at the same pace, whether or not the account is known, so
   the roster cannot be probed. The answer never waits for the sending.
+- **A platform is a way in only while it works.** The door offers a code on the platforms whose
+  newest [recorded reading](status.md#what-a-part-can-be) is good and not too old, which it reads
+  from the record both processes share, and it takes a request for no other. A platform that is
+  down, slow or not to be checked is none, and neither is any of them when the record cannot be
+  read. That is decided before the account is looked at, so it says nothing of whether it is known.
 - A code is short-lived, used once, limited in attempts and sent only to an account
   already bound, at its [permanent identifier](../identity/identity.md#identifiers). Sending one is a deterministic notification, and it never appears in a
   transcript a pass reads.
@@ -180,8 +185,16 @@ itself while a page was open says so on every open page of the device, and leads
 The page offers the ways that this installation names and the browser can do. Where that is a code alone,
 it begins with it. When the ways cannot be read it says so, and offers none.
 
+Where codes are sent here but no platform works, and nothing else is offered, the page says that,
+apart from an installation that has no way in, and asks again by itself until one works.
+
 While somebody looks for a code in their chat, the tab keeps which one was asked for, never the
-account. It goes once it is used.
+account. It goes once it is used, and stays good when the platform that brought it stops. Beside it
+the page says, to everybody alike, what to check when no code comes.
+
+A number is given as its country and the number as people write it there, and one that its country
+cannot have is refused by the page, before anything is sent. The device remembers the country, never
+the number.
 
 ## The session
 

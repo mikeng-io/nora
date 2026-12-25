@@ -145,8 +145,8 @@ class MediaItem(BaseModel):
     seconds: float | None = Field(
         None, description="A video's length; null for a picture or when unknown.")
     people: list[PersonRef] = Field(
-        description="The people Nora is sure are in it and who may be named; nobody in what was "
-                    "sent in a room.")
+        description="The people Nora is sure are in it and who may be named. In a list they are "
+                    "left out of what was sent in a room: open it for them.")
 
 
 class MediaDetail(MediaItem):
@@ -160,9 +160,10 @@ class MediaDetail(MediaItem):
     reading: str | None = None
     caption: str | None = None
     faces_sought: bool = Field(description=(
-        "Whether Nora looks for faces in a picture like this one when its `marks` are read. False "
-        "for a video and for what was sent in a room: marks that are then not complete are no "
-        "fault, and never say that nobody is there."))
+        "Whether Nora looks for faces in a picture like this one. False for a video, for what was "
+        "sent in a direct room or in one that just anyone may see or speak in, and for what was "
+        "sent in another while she names nobody there or from before she did: marks that are then "
+        "not complete are no fault, and never say that nobody is there."))
 
 
 def _person(found: Named) -> PersonRef:
@@ -184,7 +185,7 @@ def _fields(shown: ShownItem) -> dict[str, Any]:
         (shown.medium.key.encode(), shown.medium.shared_at, shown.medium.key.blob("small"),
          shown.people) if isinstance(shown, ShownMedium) else
         (shown.medium.file.key.encode(), shown.medium.file.sent_at,
-         blob_key(shown.medium.file.key, "small"), ()))
+         blob_key(shown.medium.file.key, "small"), shown.people))
     return {
         "id": key,
         "kind": "video" if medium.is_video else "picture",
@@ -223,7 +224,8 @@ def _to_detail(shown: ShownItem) -> MediaDetail:
     return MediaDetail(
         **_fields(shown), reading=shown.reading, full=full, withheld=withheld,
         caption=shown.caption if isinstance(shown, ShownMedium) else None,
-        faces_sought=isinstance(shown, ShownMedium) and not shown.medium.is_video)
+        faces_sought=not shown.medium.is_video if isinstance(shown, ShownMedium)
+        else shown.faces_sought)
 
 
 def mapped(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:

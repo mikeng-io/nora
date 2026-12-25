@@ -37,7 +37,7 @@ export function useKeepers(unit: Place, places: Place[]) {
 /** Everybody some statements name. No more is known of them, and maybe not even the name. */
 function known(statements: Statement[]): Somebody[] {
   const all = new Map<string, Somebody>();
-  for (const { subject } of statements) if (subject !== "anyone" && !all.has(subject.id)) all.set(subject.id, { ...subject, suspended: null, ready: null, accounts: [] });
+  for (const { subject } of statements) if (subject !== "anyone" && !all.has(subject.id)) all.set(subject.id, { ...subject, suspended: null, ready: null, accounts: [], member_lists: [] });
   return [...all.values()];
 }
 

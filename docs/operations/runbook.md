@@ -333,7 +333,14 @@ transport twin of signal-cli: same private network, same no-published-ports
 posture, session on `./state/whatsapp` (chmod 700, never commit). It is only
 relevant when `[platforms.whatsapp] enabled = true`.
 
-**Pairing (first run, and after any session invalidation):** the QR carries a
+**Linking again in the web app:** when WhatsApp signed the account out, whoever looks
+after the primary unit opens *Manage → This Nora* and presses *Link again*
+([how it works](../design/platform/whatsapp.md#linking-again)). The new session is kept in
+`state/whatsapp/linked-<number>/`, named by `state/whatsapp/link.json`, and the bridge
+restarts once with it. The first pairing, or an account whose earlier number the
+bridge does not know, is done on the host as below.
+
+**Pairing (first run, or by hand):** the QR carries a
 session secret, so the pairing container runs with its log driver off (a
 Compose one-off would send the QR to the container log, and from there to any
 log collector). Run from the runtime root; the `whatsapp-bridge` service must
@@ -357,7 +364,7 @@ Then install the new session at the mount root, with the bridge stopped:
 ```bash
 docker stop whatsapp-bridge
 [ -n "$(ls -A state/whatsapp)" ] && cp -a state/whatsapp state/whatsapp-backup   # a re-pair
-find state/whatsapp -maxdepth 1 -type f ! -name 'lid-mapping-*' -delete
+find state/whatsapp -maxdepth 1 -type f ! -name 'lid-mapping-*' -delete   # link.json too
 cp -a state/whatsapp-new/. state/whatsapp/
 rm -rf state/whatsapp-new
 chmod 700 state/whatsapp
@@ -797,6 +804,17 @@ asked for it, also after they had turned it off. Run it only when they asked: wi
 learned or named. It is refused where people sign in, because there only they may say yes, under You.
 What was learned of somebody before they turned it off stays erased.
 
+Before `members = "included"` or `group_pictures = true`, run `nora persons recognition-check` in
+Nora's container. It changes nothing and prints counts alone: how many group rooms hold an
+unregistered account, by platform, and how many members would be included. A room counts by its member
+list as Nora last recorded it, so one she never read says so. While such an account is there,
+she [tells no name](../design/media/consent.md#who-hears-a-name) in that room; a bot nobody
+registered is one too.
+
+Nora and the public door each read `[media.recognition]` when they start. When `members` changes,
+restart both together: until then one tells people that they are included while the other still asks
+them, or learns them while the web app has not told them.
+
 `nora config set/get/unset/validate/path --config <path>` is the WRITE surface (`path` prints the resolved config location):
 schema-validated, atomic (tmp + rename), prints the diff, and prints a Compose
 restart command without executing it. Do not run that command; apply the change
@@ -1005,8 +1023,9 @@ A restore rehearsal on isolated storage is the verification that the set works.
 **Restore:** stop the stack and use the matching image/configuration revision.
 Keep the current data until the restore is verified. Restore the archive in the
 installation directory, then copy the RustFS contents into its stopped service.
-Restore the database with `scripts/restore_database.sh`. It restores into a fresh
-`nora` and renames any current one aside. It never uses `pg_restore --clean`: when
+Restore the database with `scripts/restore_database.sh`. It makes the restored
+database ready as `nora_restoring` and only then, in one step, renames the current
+`nora` aside and the new one to `nora`. It never uses `pg_restore --clean`: when
 the database has been migrated past the dump, `--clean` fails on objects that
 migrations renamed and leaves the newer tables beside an `alembic_version` that
 names the old revision. The script has two modes, named on the command line:
@@ -1026,7 +1045,7 @@ any state, carries them, and that one is running. It resolves production and the
 target again right before its first write and refuses if either changed. Any read
 that exits non-zero refuses the run, whatever it printed.
 
-Every writer must be stopped first: a lingering connection makes the rename fail.
+Every writer must be stopped first: a lingering connection to `nora` refuses the run.
 The containers and volumes must already exist:
 
 ```bash
@@ -1040,9 +1059,30 @@ docker compose start db
 
 Both modes stop at the first failure and exit non-zero, never restore into a
 database that still exists, and compare the restored `alembic_version` with the
-dump's. Resume only after the script prints `RESTORED` with the dump's revision.
+dump's. A run that fails or is stopped before the renames leaves `nora` as it was; run it
+again, and it drops the unfinished `nora_restoring` itself. If there is no `nora` while a
+`nora_before_restore_*` exists, the script refuses and names it: rename the one that was live
+back to `nora` first. **If `RESTORED` was not printed but there is a new `nora_before_restore_*`,
+that one was the live database:** drop the `nora` beside it and rename it back before you run the
+script again, because what was answered during the run may be in it alone. The script never
+guesses, because the answers below come from there. Resume only after the script prints
+`RESTORED` with the dump's revision.
 The renamed database is the evidence of what was replaced; drop it once the
 restore is verified.
+
+What people answered to being [recognised](../design/media/consent.md#whose-yes-it-takes)
+is carried over from the replaced database, the later answer winning, so a no given after
+the dump stands. It is given to every id its person had by then: accounts linked after the
+dump are separate people in it.
+
+- **Somebody who said no is not in the dump:** the script refuses before it changes anything,
+  because they would be registered anew without their no. Set `[media.recognition] members =
+  "asked"`, keep it so, and run it again with `--members-asked`.
+- **The dump is older than these answers:** they wait in the table `person_consent_kept`, and a
+  migration takes them in when Nora of a later release first starts on that database.
+- **`production` with no database to replace:** the answers are lost, and everybody the dump knows
+  is turned off until they turn it on themselves. Nobody can tell who said no and is not in it, so
+  keep `members = "asked"` then.
 
 Replacing a pre-graph database with a finished backfill copy is not a restore: follow
 [the graph cutover](graph-cutover.md).

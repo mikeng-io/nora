@@ -7,6 +7,7 @@ from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.threads import (
     ThreadKey,
     is_anchor,
+    is_listed,
     owed_at,
     parse_address,
     thread_address,
@@ -23,31 +24,53 @@ def _intention(key: str, state: str = "open", **image: Any) -> GraphRow:
                     asserted_at=NOW, ended_at=datetime.fromisoformat(ended) if ended else None)
 
 
-def _situation(key: str, state: str = "live") -> GraphRow:
-    return GraphRow("u", key, "claim", "claim", state, NOW, part="situation", asserted_at=NOW)
+def _situation(key: str, state: str = "live", sort: str | None = "plan") -> GraphRow:
+    return GraphRow("u", key, "claim", "claim", state, NOW, part="situation", asserted_at=NOW,
+                    image={"sort": sort}, valid_to=None if state == "live" else NOW)
 
 
 def test_an_open_intention_serving_an_open_one_is_a_part_not_an_anchor():
-    assert not is_anchor(_intention("child"), [_intention("parent")], [])
-    assert is_anchor(_intention("child"), [_intention("parent", "ended")], [])
-    assert is_anchor(_intention("child"), [], [])
+    assert not is_anchor(_intention("child"), [_intention("parent")], [], NOW)
+    assert is_anchor(_intention("child"), [_intention("parent", "ended")], [], NOW)
+    assert is_anchor(_intention("child"), [], [], NOW)
 
 
-def test_a_situation_an_open_intention_rests_on_is_a_part_not_an_anchor():
-    assert not is_anchor(_situation("s"), [], [_intention("plan")])
-    assert is_anchor(_situation("s"), [], [_intention("plan", "ended")])
-    assert not is_anchor(_situation("s", "retired"), [], [])
+def test_only_a_situation_that_still_wants_something_is_an_anchor():
+    assert is_anchor(_situation("s"), [], [], NOW)
+    assert not is_anchor(_situation("s", "retired"), [], [], NOW)
+    assert not is_anchor(_situation("s", sort="noticed"), [], [_intention("next")], NOW)
+    # One without a sort is a matter only while an open intention rests on it.
+    assert not is_anchor(_situation("s", sort=None), [], [_intention("next", "ended")], NOW)
+    assert is_anchor(_situation("s", sort=None), [], [_intention("next")], NOW)
+
+
+def test_an_intention_is_listed_by_itself_only_without_a_matter_behind_it():
+    step = _intention("step")
+    assert not is_listed(step, [_situation("dinner")], [], {}, {}, NOW)
+    assert is_listed(step, [_situation("reels", sort="noticed")], [], {}, {}, NOW)
+    assert is_listed(step, [_situation("dinner", "retired")], [], {}, {}, NOW)
+
+
+def test_a_matter_is_listed_unless_it_hangs_under_an_open_one():
+    names, dinner = _situation("names"), _situation("dinner")
+    assert is_listed(dinner, [], [], {}, {}, NOW)
+    assert not is_listed(names, [], [dinner], {}, {}, NOW)
+    assert is_listed(names, [], [_situation("dinner", "retired")], {}, {}, NOW)
+    assert is_listed(names, [], [_situation("reels", sort="noticed")], {}, {}, NOW)
 
 
 def test_a_settled_row_is_a_thread_only_when_nothing_open_outlived_it():
     child = _intention("child", "ended", ended_at=NOW.isoformat())
     later = _intention("parent", "ended", ended_at=(NOW + timedelta(hours=1)).isoformat())
     earlier = _intention("parent", "ended", ended_at=(NOW - timedelta(hours=1)).isoformat())
-    assert was_anchor(child, [], [])
-    assert was_anchor(child, [earlier], [])
-    assert not was_anchor(child, [later], [])
-    assert not was_anchor(child, [_intention("parent")], [])
-    assert not was_anchor(_intention("open"), [], [])
+    assert was_anchor(child, [])
+    assert was_anchor(child, [earlier])
+    assert not was_anchor(child, [later])
+    assert not was_anchor(child, [_intention("parent")])
+    assert not was_anchor(_intention("open"), [])
+    assert was_anchor(_situation("s", "retired"), [])
+    assert was_anchor(_situation("s", "retired", None), []), "an old address still answers"
+    assert not was_anchor(_situation("s", "retired", "noticed"), [])
 
 
 def test_owed_is_the_earliest_delivery_or_window_deadline_past_ones_included():

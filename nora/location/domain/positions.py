@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, Protocol
 
-from nora.domain.presence import MemberPositionData, PresenceFix, WireState
+from nora.domain.presence import (
+    Ground,
+    MemberPositionData,
+    PresenceFix,
+    WireState,
+    haversine_distance_m,
+    within_place,
+)
 
 SharingState = Literal["sharing", "not_sharing", "unavailable"]
 RoomKey = tuple[str, str]
@@ -38,6 +45,8 @@ class CurrentPosition:
     age_seconds: int
     stale: bool
     driving: bool | None
+    #: When the provider says they came to where this is.
+    arrived_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +64,8 @@ class StayingNow:
 
     place: PlaceName | None
     since: datetime
+    #: Whether the time right before `since` cannot be told, so that they may have been there.
+    longer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +77,36 @@ class PersonPosition:
     sharing: SharingState
     position: CurrentPosition | None
     staying: StayingNow | None = None
+    #: Where they are, by `place_of`.
+    place: PlaceName | None = None
+
+
+class NamedGround(Ground, Protocol):
+    """A saved place the viewer may see."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def name(self) -> str: ...
+
+
+def place_of(
+    position: CurrentPosition | None, staying: StayingNow | None, places: Iterable[NamedGround],
+) -> PlaceName | None:
+    """The one rule for which place a position is at: the nearest whose radius holds it, or else
+    the one of the stay it is in. Whoever drives is at none."""
+    if position is None or position.driving:
+        return None
+    at = position.latitude, position.longitude
+    around = [(haversine_distance_m(*at, p.lat, p.lng), p.id, p) for p in places
+              if within_place(*at, p)]
+    known = staying.place if staying else None
+    if not around:
+        return known
+    _, _, nearest = min(around, key=lambda found: found[:2])
+    if known is not None and known.id == nearest.id:
+        return known
+    return PlaceName(nearest.id, nearest.name, None)
 
 
 def admitted_people(
@@ -148,6 +189,8 @@ def resolve_person_position(
                 age_seconds=max(0, age_ms // 1000),
                 stale=age_ms > stale_after_ms,
                 driving=best_fix.is_driving,
+                arrived_at=None if best_fix.arrived_ms is None
+                else datetime.fromtimestamp(best_fix.arrived_ms / 1000, tz=UTC),
             ),
         )
     if any(states.get(circle_id) in (None, WireState.UNAVAILABLE) for circle_id in circles):

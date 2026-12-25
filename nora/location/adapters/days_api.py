@@ -5,17 +5,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date as calendar_date
 from datetime import datetime
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from nora.domain.api import (
     CallerKind,
     ContractName,
-    InvalidQueryError,
     Page,
     Read,
     ReadRequest,
@@ -30,57 +28,25 @@ from nora.location.adapters.api import (
     place_ref,
     positions_route,
 )
+from nora.location.adapters.day_window import WINDOW, DayParams, person_ref
+from nora.location.adapters.statistics_api import statistics_route
 from nora.location.app.days import DaySources, PastDayReads
-from nora.location.app.positions import CurrentCircles, LocationUnit, NamedRooms, PositionReads
+from nora.location.app.positions import (
+    CurrentCircles,
+    Grounds,
+    LocationUnit,
+    NamedRooms,
+    PositionReads,
+)
 from nora.location.domain.days import (
-    MAX_WINDOW,
-    PastPerson,
     ShownStay,
     ShownTogether,
     ShownTrip,
-    day_bounds,
 )
 from nora.location.domain.rides import Guess
 from nora.web.v1 import CollectionRoute, PersonRef
 
 MAX_DAYS_PAGE = 200
-#: Years in which a day, its margins and any timezone can be counted.
-_COUNTED = range(1971, 9999)
-_WINDOW = (
-    " Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and "
-    "`until`; with none of them it is today. A day is one in the installation's timezone, whose "
-    "offset every time in the answer carries. `person` keeps one person. Only somebody the "
-    "signed-in person may see now and could see then, by the audience recorded for that time, is "
-    "in it; somebody else, somebody who does not share now and nobody at all answer the same. A "
-    "window that cannot be read is `unavailable`, never an empty list: one before the audience "
-    "was recorded, from which positions are no longer kept, or that is not computed yet. A list "
-    "with something in it whose `complete` is false lacks a part that could not be read; ask "
-    "with `person` to learn whose."
-)
-
-
-class DayParams(BaseModel):
-    """`date`, one day in the installation's timezone, or `since` and `until`, at most 31 days
-    apart; today with neither. `person` keeps one person by id."""
-
-    date: calendar_date | None = None
-    since: AwareDatetime | None = None
-    until: AwareDatetime | None = None
-    person: str | None = Field(None, min_length=1, max_length=128)
-
-    def window(self, now: datetime, timezone: str) -> tuple[datetime, datetime]:
-        if any(at is not None and at.year not in _COUNTED
-               for at in (self.date, self.since, self.until)):
-            raise InvalidQueryError("a time that no record can reach")
-        if self.since is None and self.until is None:
-            return day_bounds(self.date or now.astimezone(ZoneInfo(timezone)).date(), timezone)
-        if self.date is not None or self.since is None or self.until is None or not (
-            self.since < self.until and self.until - self.since <= MAX_WINDOW
-        ):
-            raise InvalidQueryError("a date, or a window that ends after it starts in 31 days")
-        return self.since, self.until
-
-
 _PREVIOUSLY_SEEN_AT = (
     "When the stay or trip before {what} ended, where half an hour or more lies between them. "
     "It follows from the two alone, whatever the reason was, and nothing says which. Null after a "
@@ -192,10 +158,6 @@ class TimeTogether(BaseModel):
     until: datetime
 
 
-def _person(person: PastPerson) -> PersonRef:
-    return PersonRef(id=person.person_id, name=person.name)
-
-
 def map_routes(
     *,
     past_days: DaySources | None,
@@ -204,16 +166,18 @@ def map_routes(
     named_rooms: NamedRooms,
     current_circles: CurrentCircles,
     location_unit: LocationUnit,
+    grounds: Grounds | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> tuple[CollectionRoute[Any], ...]:
-    """Declare the map read for a signed-in person: where people are now, and past days too,
-    with the stay each position is in, where `past_days` can be read."""
+    """Declare the map read for a signed-in person: where people are now, at which of the places
+    in `grounds`, and past days too, with the stay each position is in, where `past_days` can be
+    read."""
     shared: dict[str, Any] = {
         "store": store, "bindings": bindings, "named_rooms": named_rooms,
         "current_circles": current_circles, "location_unit": location_unit, "clock": clock,
     }
     if past_days is None:
-        return (positions_route(**shared),)
+        return (positions_route(**shared, grounds=grounds),)
     sources = past_days
     reads = PastDayReads(
         sources=sources, store=store, bindings=bindings, location_unit=location_unit, clock=clock,
@@ -226,7 +190,7 @@ def map_routes(
         return None if shown.unseen_from is None else at(shown.unseen_from)
 
     def stay(shown: ShownStay) -> Stay:
-        return Stay(id=shown.id, person=_person(shown.person), place=place_ref(shown.place),
+        return Stay(id=shown.id, person=person_ref(shown.person), place=place_ref(shown.place),
                     point=Coordinate(latitude=shown.row.lat, longitude=shown.row.lng,
                                      accuracy_m=shown.row.radius_m),
                     since=at(shown.from_ms), until=at(shown.to_ms),
@@ -244,7 +208,7 @@ def map_routes(
 
     def trip(shown: ShownTrip) -> Trip:
         return Trip(
-            id=shown.id, person=_person(shown.person), from_place=place_ref(shown.from_place),
+            id=shown.id, person=person_ref(shown.person), from_place=place_ref(shown.from_place),
             to_place=place_ref(shown.to_place), since=at(shown.from_ms), until=at(shown.to_ms),
             kind="unknown", previously_seen_at=previously_seen_at(shown),
             line=None if shown.line is None else [
@@ -255,7 +219,7 @@ def map_routes(
 
     def met(shown: ShownTogether) -> TimeTogether:
         return TimeTogether(
-            id=shown.id, people=[_person(p) for p in shown.people], place=place_ref(shown.place),
+            id=shown.id, people=[person_ref(p) for p in shown.people], place=place_ref(shown.place),
             since=at(shown.from_ms), until=at(shown.to_ms))
 
     def listed(read: Callable[..., Any], shape: Callable[[Any], BaseModel]) -> Any:
@@ -287,19 +251,20 @@ def map_routes(
         "query_type": DayParams, "paged": True, "max_limit": MAX_DAYS_PAGE,
     }
     return (
-        positions_route(**shared, staying=reads.staying),
+        positions_route(**shared, staying=reads.staying, grounds=grounds),
         CollectionRoute(
             collection="stays", stable_name="stays", item_type=Stay,
             list_handler=listed(reads.stays, stay),
             description="Where people stayed, newest first. Time between two stays that no trip "
-                        "covers was not observed." + _WINDOW, **common),
+                        "covers was not observed." + WINDOW, **common),
         CollectionRoute(
             collection="trips", stable_name="trips", item_type=Trip,
             list_handler=listed(reads.trips, trip), item_handler=_trip,
-            description="How people moved between stays, newest first." + _WINDOW, **common),
+            description="How people moved between stays, newest first." + WINDOW, **common),
         CollectionRoute(
             collection="times-together", stable_name="times-together", item_type=TimeTogether,
             list_handler=listed(reads.times_together, met),
             description="When two or more of the people one may see were at one place, newest "
-                        "first. `person` keeps the times they were part of." + _WINDOW, **common),
+                        "first. `person` keeps the times they were part of." + WINDOW, **common),
+        statistics_route(reads, clock=clock, timezone=sources.timezone),
     )

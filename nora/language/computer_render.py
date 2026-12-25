@@ -5,11 +5,11 @@ and objectives cannot forge entries."""
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from nora.domain.composed import compose_body
+from nora.domain.token_estimate import estimate_tokens
 
 from ..domain.blocks import ContextBlock, render_bullets
 from ..domain.computer_context import ComputerView, SessionLine
@@ -30,15 +30,6 @@ _WHY_STOPPED = {
     "jobs_ended": "its tmux jobs ended; files kept",
     "running_past_limit": "no activity for days while a job ran; the job was left running",
 }
-
-
-def estimate_tokens(text: str) -> int:
-    """A deliberately high token estimate: ASCII runs about four characters a
-    token (counted as three), anything else about one."""
-    ascii_chars = sum(1 for c in text if ord(c) < 128)
-    # Offset timestamps take about 15 tokens each, twice the plain ASCII estimate.
-    times = re.findall(r"\d{4}-\d\d-\d\dT\d\d:\d\d[+-]\d\d:\d\d", text)
-    return -(-ascii_chars // 3) + (len(text) - ascii_chars) + 7 * len(times)
 
 
 def _size(size: int) -> str:

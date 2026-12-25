@@ -28,7 +28,7 @@ from nora.domain.presence import (
 )
 from nora.infra.sql.changes import publish
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE
-from nora.infra.sql.engine import sql_clock
+from nora.infra.sql.engine import reading, sql_clock
 from nora.infra.sql.fix_admission import admitted_fix
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms
@@ -66,7 +66,7 @@ class PresenceStore:
         aggregate_graph: Any = None,
     ) -> None:
         """Inject metrics because storage cannot import observability. None disables counting."""
-        self._engine = engine
+        self._engine, self._reads = engine, reading(engine)
         self._retention_days = retention_days
         self._metrics = metrics
         self._registration = registration
@@ -77,7 +77,7 @@ class PresenceStore:
         stmt = sa.select(PRESENCE_FIXES.c.person_id, PRESENCE_FIXES.c.circle_id).where(
             PRESENCE_FIXES.c.person_id.in_(person_ids)).distinct().order_by(
                 PRESENCE_FIXES.c.person_id, PRESENCE_FIXES.c.circle_id)
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt.where(fixes_at_clock(conn)))).all()
         out: dict[str, list[str]] = {}
         for person, circle in rows:
@@ -103,6 +103,7 @@ class PresenceStore:
             battery=fix.battery,
             address=fix.address,
             speed_kmh=fix.speed_kmh,
+            arrived_ms=fix.arrived_ms,
             wire_state=fix.wire_state.value,
             recorded_at=fix.recorded_at,
         )
@@ -126,7 +127,7 @@ class PresenceStore:
         latest = sa.select(m.person_id, m.state).where(m.circle_id == circle_id).ext(
             distinct_on(m.person_id),
         ).order_by(m.person_id, m.at_ms.desc(), m.id.desc()).subquery()
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = await conn.scalars(sa.select(latest.c.person_id).where(
                 latest.c.state != "unavailable",
             ))
@@ -166,7 +167,7 @@ class PresenceStore:
         if as_of_ms is not None:
             stmt = stmt.where(PRESENCE_FIXES.c.ts <= as_of_ms,
                               PRESENCE_FIXES.c.recorded_at <= as_of_ms)
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             row = (await conn.execute(stmt.where(fixes_at_clock(conn)))).first()
         return _row_to_fix(row) if row is not None else None
 
@@ -191,7 +192,7 @@ class PresenceStore:
         ]
         states_by_person: dict[str, dict[str, WireState]] = {t.person_id: {} for t in targets}
         fixes_by_person: dict[str, dict[str, PresenceFix]] = {t.person_id: {} for t in targets}
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             if not state_keys and not fix_keys:
                 await conn.execute(sa.select(1))
             else:
@@ -227,7 +228,7 @@ class PresenceStore:
         )
         if as_of_ms is not None:
             stmt = stmt.where(PRESENCE_FIXES.c.recorded_at <= as_of_ms)
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(stmt.where(fixes_at_clock(conn)))).all()
         return [_row_to_fix(r) for r in rows]
 
@@ -430,6 +431,7 @@ def _select_fix() -> sa.Select[Any]:
         PRESENCE_FIXES.c.battery,
         PRESENCE_FIXES.c.address,
         PRESENCE_FIXES.c.speed_kmh,
+        PRESENCE_FIXES.c.arrived_ms,
         PRESENCE_FIXES.c.wire_state,
         PRESENCE_FIXES.c.recorded_at,
     )
@@ -449,6 +451,7 @@ def _row_to_fix(row: Any) -> PresenceFix:
         battery=row.battery,
         address=row.address,
         speed_kmh=row.speed_kmh,
+        arrived_ms=row.arrived_ms,
     )
 
 
@@ -511,6 +514,7 @@ async def _read_admitted_fixes(
         sa.select(
             f.id, f.circle_id, f.person_id, f.ts,
             f.lat, f.lng, f.accuracy_m, f.is_driving, f.wire_state, f.recorded_at,
+            f.arrived_ms,
         )
         .where(
             f.circle_id == f_in.c.circle_id,
@@ -529,7 +533,7 @@ async def _read_admitted_fixes(
         sa.select(
             f_in.c.canonical, latest.c.circle_id, latest.c.person_id, latest.c.ts,
             latest.c.lat, latest.c.lng, latest.c.accuracy_m, latest.c.is_driving,
-            latest.c.wire_state, latest.c.recorded_at,
+            latest.c.wire_state, latest.c.recorded_at, latest.c.arrived_ms,
         )
         .select_from(f_in.join(latest, sa.true()))
         .ext(distinct_on(f_in.c.canonical, latest.c.circle_id))
@@ -546,4 +550,5 @@ async def _read_admitted_fixes(
             recorded_at=row.recorded_at,
             accuracy_m=row.accuracy_m,
             is_driving=None if row.is_driving is None else bool(row.is_driving),
+            arrived_ms=row.arrived_ms,
         )

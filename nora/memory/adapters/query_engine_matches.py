@@ -23,7 +23,7 @@ from nora.memory.adapters.query_engine_clock import clock_search, join_held_epis
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, content_image
-from nora.memory.adapters.query_engine_search import _search_scope
+from nora.memory.adapters.query_engine_search import _search_scope, called_text
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
@@ -43,6 +43,7 @@ from nora.memory.domain.retrieval import (
 _BATCH_SIZE = 64
 # A weak vector neighbour should never turn a literal zero into a claimed answer.
 _SEMANTIC_DISTANCE = 0.30
+_LEXICAL_SIMILARITY = 0.45
 _INACTIVE = ("hidden", "retired", "superseded", "merged", "tombstoned")
 
 
@@ -248,9 +249,12 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
     end = read._time.seed_end
     ceiling = read._time.event_ceiling
     joined, held = place_at(table, ceiling) if kind == "presence_derived_places" else (table, {})
+    # A plan is found from when it was told, not only once its day has come.
+    begins = sa.func.least(c.valid_from, event) if kind == "claim" else held.get(
+        "valid_from", c.valid_from)
     statement = sa.select(key).where(
         c.unit == read.unit, c.state.not_in(_INACTIVE), key.is_not(None),
-        sa.func.coalesce(held.get("valid_from", c.valid_from), lower) <= end,
+        sa.func.coalesce(begins, lower) <= end,
         sa.func.coalesce(held.get("valid_to", c.valid_to), upper) >= start,
     )
     if joined is not table:
@@ -292,8 +296,10 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
 
 async def ranked_matches(
     read: SqlGraphRead, request: RetrievalAnchors, limit: int,
-    *, model: str | None = None, embedding: list[float] | None = None,
+    *, model: str | None = None, embedding: list[float] | None = None, titles: bool = False,
 ) -> tuple[GraphRow, ...]:
+    """The rows nearest to the query. With `titles`, a claim is also matched on what it is called
+    and the value it states, and one matched so ranks before one whose note mentions the words."""
     if read._time.system_at is not None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
     if request.kind == "message" or request.sender_ids:
@@ -311,14 +317,19 @@ async def ranked_matches(
             *(() if clock is None else (clock.stands,)),
         ).order_by(distance, s.graph_id)
     else:
-        if clock is not None:
-            query = query.select_from(clock.joined())
+        rows_at = GRAPH_SEARCH if clock is None else clock.joined()
         text = s.text if clock is None else clock.text
         similarity = sa.func.word_similarity(request.query, text)
-        query = query.where(similarity >= 0.45).order_by(
+        named: sa.ColumnElement[Any] = sa.literal(0.0)
+        if titles:
+            rows_at = rows_at.outerjoin(CLAIM, sa.and_(
+                s.table_name == "claim", CLAIM.c.unit == s.unit, CLAIM.c.id == s.graph_id))
+            named = sa.func.word_similarity(request.query, called_text(ceiling))
+            similarity = sa.func.greatest(similarity, named)
+        query = query.select_from(rows_at).where(similarity >= _LEXICAL_SIMILARITY).order_by(
             sa.case((s.table_name == "claim", 0), (s.table_name == "entity", 1),
                     (s.table_name == "graph_exchange", 2), else_=3),
-            similarity.desc(), s.graph_id,
+            (named >= _LEXICAL_SIMILARITY).desc(), similarity.desc(), s.graph_id,
         )
     async with asyncio.timeout_at(read._deadline):
         ids = tuple(await read._conn.scalars(query.limit(read._budget.candidates)))

@@ -11,6 +11,7 @@ import { routes } from "../api/sample/fetch";
 import { askAgain, present } from "../shell/session";
 import { stirred } from "../thread/mood";
 import { NoraPage } from "./NoraPage";
+import { onceDone } from "../testWait";
 
 vi.mock("../thread/Rosette", () => ({ Rosette: () => null }));
 const health = vi.hoisted(() => ({ of: undefined as unknown }));
@@ -49,7 +50,7 @@ const can = (tools: Partial<Tool>[]) => serves("tools", () => ok(page(tools.map(
 const skill = (id: string, more: Partial<Skill> = {}): Skill => ({ id, title: id.replaceAll("-", " "), kind: "learned", when: `When ${id}.`, unit: "a", learned_at: ago(24 * 3), rests_on: 2, state: "new", ...more });
 /** What she has in each unit, and what was written for her under no unit. */
 const knows = (by: Record<string, Skill[] | null>) => serves("skills", (unit) => { const all = by[unit ?? "written"]; return all ? ok(page(all, "kind,id")) : null; });
-const inRooms = (...of: [unit: string, name: string][]) => client.setQueryData(q.rooms.queryKey, ok(page(of.map(([unit, name], i) => ({ ...rooms.flat, id: `room-${i}`, unit, name })), "id")));
+const inRooms = (...of: [unit: string, name: string][]) => client.setQueryData(q.rooms.queryKey, ok(page(of.map(([unit, name], i) => ({ ...rooms.flat, id: `room-${i}`, unit, unit_name: `Group ${unit}`, name })), "id")));
 
 test("what she can do is told in a few groups, each with a line only where she has what it speaks of", async () => {
   can([{ group: "social" }, { group: "web", id: "web_search" }, { group: "web", id: "web_fetch" }, { group: "places", id: "location_read" }, { group: "jobs" }, { group: "tomorrow" as never }]);
@@ -85,11 +86,11 @@ test("opened, it says each thing in the words it is served with, by its title wh
   expect(web.getAttribute("aria-expanded")).toBe("false");
 });
 
-test("what she learned stands under the rooms it belongs to, by when she uses it, with what it rests on", async () => {
+test("what she learned stands under the group it belongs to, by when she uses it, with what it rests on", async () => {
   inRooms(["a", "Hikers"], ["b", "Flat"], ["b", "Garden"], ["c", "Work"]);
   knows({ a: [skill("ferry-times"), skill("navigation", { kind: "authored" })], b: [skill("split-bill", { when: null, title: "Split bill", state: "weakened", rests_on: 1 })], c: [], written: [skill("navigation", { kind: "authored", when: "Served." }), skill("rain-report", { kind: "authored", title: "Rain report", when: null })] });
   await show();
-  expect(said(".sec")).toEqual(["Hikers", "Flat · Garden"]);
+  expect(said(".sec")).toEqual(["Group a", "Group b"]);
   expect(said(".knotted li")).toEqual([
     "When ferry-times.ferry timesNewRests on 2 things she did or was told. Last changed 3 days ago.",
     "Split billFailed more than it workedRests on 1 thing she did or was told. Last changed 3 days ago.",
@@ -136,7 +137,7 @@ test("what she can do and her skills fail each for itself, and can be asked for 
   expect([said(".note.bad"), said(".hung button"), said(".knotted p")]).toEqual([["What she can do can't be read right now.Try again"], [], ["When ferry-times."]]);
   const tools = can([{ id: "math_run" }]), before = skills.length;
   await act(async () => box.querySelector<HTMLButtonElement>(".note.bad button")!.click());
-  await vi.waitFor(() => act(async () => expect([said(".note.bad"), said(".hung b")]).toEqual([[], ["Works things out"]])));
+  await vi.waitFor(() => onceDone(() => expect([said(".note.bad"), said(".hung b")]).toEqual([[], ["Works things out"]])));
   expect([tools.length, skills.length - before]).toEqual([1, 0]);
 });
 
@@ -173,7 +174,7 @@ test("what she learns while the page is open comes to it by itself", async () =>
   expect(said(".knotted p")).toEqual([]);
   knows({ a: [skill("ferry-times")], written: [] });
   await act(async () => void vi.advanceTimersByTime(5 * 60_000));
-  await vi.waitFor(() => act(async () => expect(said(".knotted p")).toEqual(["When ferry-times."])));
+  await vi.waitFor(() => onceDone(() => expect(said(".knotted p")).toEqual(["When ferry-times."])));
 });
 
 test("the thread is drawn anew in the very picture in which the page grows, so that it never leaves its knots", async () => {

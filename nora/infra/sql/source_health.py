@@ -38,6 +38,8 @@ class SqlSourceHealthLog:
             registration = self._registration
             units = await registration.scope.health_units(source, scope) if registration else None
             async with self._engine.begin() as conn:
+                if registration and not units and source == "presence" and outcome != "ok":
+                    units = await self._last_units(conn, source, scope)
                 await self.record_in(
                     conn, source=source, scope=scope, event=event, outcome=outcome,
                     at_ms=at_ms, detail=detail, units=units,
@@ -47,6 +49,15 @@ class SqlSourceHealthLog:
                       source, event, outcome, type(exc).__name__)
             return False
         return True
+
+    async def _last_units(
+        self, conn: AsyncConnection, source: str, scope: str,
+    ) -> tuple[str, ...]:
+        """The units of the newest placed reading, for a failed read cannot say its own."""
+        h = SOURCE_HEALTH.c
+        return tuple(await conn.scalar(sa.select(h.units).where(
+            h.source == source, h.scope == scope, sa.func.cardinality(h.units) > 0,
+        ).order_by(h.at_ms.desc(), h.id.desc()).limit(1)) or ())
 
     async def record_in(
         self, conn: AsyncConnection, *, source: str, scope: str, event: SourceHealthEvent,

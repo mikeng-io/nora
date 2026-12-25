@@ -10,7 +10,7 @@ from typing import Any
 from nora.access import IdentityAccess
 from nora.agent.catalog.groups import tool_names
 from nora.app.composition_notifications import forget_devices
-from nora.app.composition_recognition import recognition_erasers
+from nora.app.composition_recognition import names_in_rooms, recognition_erasers
 from nora.app.loop_nudges import LoopNudges
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
@@ -222,14 +222,16 @@ class DoctrineWiring:
     doctrine_store: Any
 
 
-def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring:
-
+def build_doctrine(
+    cfg: Any, content_checks: Any, metrics: Any, *, reload: str | None = None,
+) -> DoctrineWiring:
+    """The doctrine store; `reload` replaces the configured mode for a process of its own."""
     # Wire speech only with an enabled provider and a usable key.
     try:
         doctrine_store = DoctrineStore(
             cfg.doctrine.dir,
             strict=cfg.doctrine.strict,
-            reload=cfg.doctrine.reload,
+            reload=reload or cfg.doctrine.reload,
             canary=cfg.doctrine.canary,
             display_name=cfg.doctrine.display_name,
             trigger=cfg.engagement.trigger.text,
@@ -395,7 +397,7 @@ async def managed_identity(
     _people_wire = importlib.import_module("nora.people").wire
     if cfg.identity.backend == "file":
         return ManagedIdentityWiring(
-            services=_people_wire.file_services(persons, policy)
+            services=names_in_rooms(cfg, _people_wire.file_services(persons, policy))
         )
     import aiohttp
 
@@ -438,7 +440,8 @@ async def managed_identity(
             "managed identity: Keto read listener unreachable — refusing to "
             "run half-wired"
         )
-    return ManagedIdentityWiring(services=services, session=session, ory=ory)
+    return ManagedIdentityWiring(
+        services=names_in_rooms(cfg, services), session=session, ory=ory)
 
 
 def circle_observations(cfg: Any) -> Any:

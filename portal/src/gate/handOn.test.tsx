@@ -41,13 +41,14 @@ afterEach(async () => {
 async function load(to: string, spoken: Language = "en") {
   history.pushState(null, "", to);
   await import("../start");
-  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }, { onward }, { language }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./HandOn"), import("../i18n")]);
+  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }, { onward }, { language, learn }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./HandOn"), import("../i18n")]);
+  await learn(spoken);
   language.set(spoken);
   const left = vi.spyOn(onward, "to").mockImplementation(() => {});
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   return left;
 }
-const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 6_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 6_000 });
 const said = () => box.querySelector(".box .note")?.textContent;
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const press = (name: string) => act(async () => button(name)!.click());
@@ -70,7 +71,7 @@ test("whoever is not signed in signs in first, comes back to the same question a
   const left = await load("/sign-in/issuer/login?login_challenge=a-b_c%3D");
   await sees(() => expect([location.pathname, new URLSearchParams(location.search).get("next")]).toEqual(["/sign-in", "/sign-in/issuer/login?login_challenge=a-b_c%3D"]));
   await sees(() => expect(box.querySelector("#acct")).toBeTruthy());
-  await type("#acct", "+85200000000");
+  await type("#acct", "+12025550123");
   await press("Send me a code");
   await sees(() => expect(box.querySelector("#code")).toBeTruthy());
   await type("#code", "246810");

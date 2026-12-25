@@ -1,0 +1,93 @@
+"""A claim's title, summary, attribute and value: optional beside the content, never its price."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from nora.memory.domain.admission_proposals import CreateClaim, Revise
+from nora.memory.domain.attributes import ATTRIBUTES, CORE, OTHER
+from nora.memory.domain.claim_parts import unknown_attribute
+from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
+from tests.infra.test_pass_leftovers import CONTEXT
+
+WAKE = replace(CONTEXT, occasion="wake", writer="reflection")
+NOTE = "Generated note, long and careful."
+
+
+def _parsed(**fields):
+    raw = {"op": "create_claim", "part": "fact", "content": NOTE, "citations": ["seen"],
+           "reasoning": "told", "confidence": "high", **fields}
+    return parse_graph_operation(raw, WAKE, WAKE_OPERATIONS, {})
+
+
+@pytest.mark.parametrize("fields,kept", [
+    ({}, (None, None, None, None)),
+    ({"title": "  Works at\n a bakery ", "summary": "Bakes on weekdays.", "attribute": "work",
+      "value": "A bakery"}, ("Works at a bakery", "Bakes on weekdays.", "work", "A bakery")),
+    ({"title": "Release 8.0.3", "summary": "Built, not installed.", "attribute": "Status",
+      "value": "Installing"}, ("Release 8.0.3", "Built, not installed.", "status", "Installing")),
+    ({"title": "n" * 61, "summary": "s" * 281}, (None, None, None, None)),
+    ({"title": 7, "summary": [], "attribute": "work", "value": " "}, (None, None, None, None)),
+    ({"title": "Shoes", "attribute": "shoe size", "value": "42"}, ("Shoes", None, "other", "42")),
+    ({"title": "Works", "attribute": "work"}, ("Works", None, None, None)),
+    ({"part": "trait", "title": "Early riser", "attribute": "other", "value": "Early"},
+     ("Early riser", None, None, None)),
+], ids=["none given", "a person's", "a project's", "too long", "wrong types",
+        "a word the vocabulary lacks", "no value", "a trait has no attribute"])
+def test_a_part_that_does_not_fit_is_left_out_and_its_claim_is_kept(fields, kept):
+    claim = _parsed(**fields)
+    assert isinstance(claim, CreateClaim) and claim.content == NOTE
+    assert (claim.title, claim.summary, claim.attribute, claim.value) == kept
+
+
+@pytest.mark.parametrize("word,persons,projects", [
+    ("alias", "Kit", "Heron"),
+    ("location", "Near the harbour", "The client's office"),
+    ("role", "Keeps the goal", "The version clients get"),
+    ("date", "Wedding on 3 May", "14 January"),
+    ("status", "On parental leave", "Waiting for approval"),
+    ("constraint", "No meat", "Only after the client agrees"),
+    ("instruction", "No reminders before nine", "Report on Fridays, in English"),
+])
+def test_each_core_word_says_something_of_a_person_and_of_a_project(word, persons, projects):
+    assert word in CORE
+    for value in (persons, projects):
+        claim = _parsed(title="Generated", attribute=word, value=value)
+        assert (claim.attribute, claim.value) == (word, value)
+
+
+def test_only_a_word_the_vocabulary_lacks_is_counted_as_unknown():
+    words = ("shoe size", " Status ", "other", "", None, 7)
+    assert [unknown_attribute({"attribute": word}) for word in words] == [
+        True, False, False, False, False, False]
+
+
+def test_a_lesson_is_given_no_part_people_would_read():
+    lesson = _parsed(part="lesson", title="Be brief", summary="Short answers.")
+    assert (lesson.title, lesson.summary) == (None, None)
+
+
+def test_a_revision_without_parts_does_not_keep_the_old_ones():
+    revised = _parsed(op="revise", base="claim:old")
+    assert isinstance(revised, Revise)
+    assert (revised.replacement.title, revised.replacement.summary) == (None, None)
+
+
+@pytest.mark.parametrize("language", ["en", "zh-Hant", "zh-Hans"])
+def test_the_page_has_a_label_for_every_word_of_the_vocabulary(language):
+    labels = (Path(__file__).parents[2] / "portal/src/i18n" / f"{language}.ts").read_text("utf-8")
+    assert [word for word in ATTRIBUTES if word != OTHER
+            and f'"you.attribute.{word}": ' not in labels] == []
+
+
+@pytest.mark.parametrize("given,kept", [
+    ({"valid_from": "2026-12-27T00:00:00+08:00", "part_of_day": "Evening"}, "evening"),
+    ({"valid_from": "2026-12-27T19:30:00+08:00", "part_of_day": "evening"}, None),
+    ({"valid_from": "2026-12-27T00:00:00+08:00", "part_of_day": "noon"}, None),
+    ({"part_of_day": "evening"}, None),
+], ids=["a day alone", "an hour says more", "no such part", "no day"])
+def test_the_part_of_a_day_stands_only_beside_a_day_without_an_hour(given, kept):
+    assert _parsed(part="situation", sort="plan", **given).part_of_day == kept

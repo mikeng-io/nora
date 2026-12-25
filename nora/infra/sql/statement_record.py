@@ -25,6 +25,7 @@ from nora.domain.access_contract import (
 from nora.domain.changes import Change, management_notice
 from nora.domain.managed import Outcome, complete, denied
 from nora.infra.sql.changes import publish
+from nora.infra.sql.engine import reading
 from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_AUTHORITY_BLOCK
 
 _COLUMNS = ("subject_id", "resource_kind", "resource_key", "action", "effect", "source")
@@ -50,10 +51,10 @@ class SqlStatementRecord:
     """PostgreSQL `StatementRecord`; `FakeStatementRecord` is its contract-bound test double."""
 
     def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = engine
+        self._engine, self._reads = engine, reading(engine)
 
     async def all_statements(self) -> tuple[Statement, ...]:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(sa.select(*(ACCESS_STATEMENT.c[c] for c in _COLUMNS)))).all()
         held = (
             Statement(
@@ -113,7 +114,7 @@ class SqlStatementRecord:
             await publish(conn, _told(resource, actions))
 
     async def blocked_subjects(self) -> frozenset[Subject]:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (await conn.execute(sa.select(MANAGED_AUTHORITY_BLOCK.c.subject_id))).all()
         return frozenset(_subject(r.subject_id) for r in rows)
 

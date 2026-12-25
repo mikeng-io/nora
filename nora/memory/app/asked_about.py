@@ -55,7 +55,7 @@ class AskedAboutRows:
                      for key, thread in (named or {}).items()}
         if rows:
             found = _settled(await self._holdings.current_words(viewer, unit=unit, ids=rows))
-            said |= {AboutReference("row", key): (row.id, row.text)
+            said |= {AboutReference("row", key): (row.id, row.names.title or row.text)
                      for key, row in (found or {}).items()}
         if room is not None:
             shown = await self._room_shows(viewer, room, unit, {key for key, _ in said.values()})
@@ -93,7 +93,7 @@ class AskedAboutRows:
         if row is None or not _askable(row):
             return None
         form = row.kind if row.kind == "intention" else row.form
-        return AskedAbout(text=row.text, graph_id=row.id, at=row.at, by=row.by, form=form,
+        return AskedAbout(text=_said(row), graph_id=row.id, at=row.at, by=row.by, form=form,
                           state=row.state, due_at=row.due_at, owed_to=row.owed_to,
                           subjects=_subjects(row, "claim"))
 
@@ -123,9 +123,15 @@ class AskedAboutRows:
         return unit
 
 
+def _said(row: ShownHolding) -> str | None:
+    """A row's own words, as Nora keeps them; never those of a message it is only about."""
+    own = row.kind in ("claim", "intention") or row.form in _WORDED_FORMS
+    return (row.kept or row.text) if own else None
+
+
 def _askable(row: ShownHolding) -> bool:
     """Whether a row says anything here: a direct room's words stay in it, so it has none."""
-    return row.text is not None or (
+    return _said(row) is not None or (
         row.kind in ("item", "aggregate") and row.form not in _WORDED_FORMS)
 
 

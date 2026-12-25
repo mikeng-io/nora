@@ -429,6 +429,9 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
+);
+ADD CONSTRAINT account_relink_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -806,6 +809,7 @@ ADD CONSTRAINT rollup_tie_pkey PRIMARY KEY (id);
 ADD CONSTRAINT room_exchange_pkey PRIMARY KEY (scope_id, act, participants);
 ADD CONSTRAINT room_hold_pkey PRIMARY KEY (room);
 ADD CONSTRAINT room_lexeme_pkey PRIMARY KEY (scope_id, canonical_form, sense);
+ADD CONSTRAINT room_name_pkey PRIMARY KEY (platform, chat_id);
 ADD CONSTRAINT room_portrait_pkey PRIMARY KEY (scope_id);
 ADD CONSTRAINT room_roster_pkey PRIMARY KEY (id);
 ADD CONSTRAINT row_history_pkey PRIMARY KEY (id);
@@ -911,6 +915,7 @@ ADD CONSTRAINT watch_result_pkey PRIMARY KEY (id);
 ADD CONSTRAINT work_hold_pkey PRIMARY KEY (work);
 ALTER SEQUENCE public.relation_evidence_id_seq OWNED BY public.legacy_relation_evidence.id;
 ALTER TABLE ONLY public.access_statement
+ALTER TABLE ONLY public.account_relink
 ALTER TABLE ONLY public.activity_admission
 ALTER TABLE ONLY public.activity_event
 ALTER TABLE ONLY public.activity_event
@@ -1309,6 +1314,7 @@ ALTER TABLE ONLY public.rollup_tie
 ALTER TABLE ONLY public.room_exchange
 ALTER TABLE ONLY public.room_hold
 ALTER TABLE ONLY public.room_lexeme
+ALTER TABLE ONLY public.room_name
 ALTER TABLE ONLY public.room_portrait
 ALTER TABLE ONLY public.room_roster
 ALTER TABLE ONLY public.row_history
@@ -1679,6 +1685,9 @@ CASE WHEN nora_graph_notice_shown(%3$L, n.state, n.exposure, %5$s)
 CASE WHEN nora_graph_notice_shown(%3$L, o.state, o.exposure, %4$s)
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
+CONSTRAINT account_relink_platform_check CHECK ((platform = 'whatsapp'::text)),
+CONSTRAINT account_relink_sealed_check CHECK (((sealed IS NULL) OR (state = 'showing'::text))),
+CONSTRAINT account_relink_state_check CHECK ((state = ANY (ARRAY['asked'::text, 'showing'::text, 'joining'::text, 'linked'::text, 'other_number'::text, 'no_number'::text, 'working'::text, 'failed'::text, 'closed'::text])))
 CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'delegate'::text]))),
 CONSTRAINT ck_access_statement_anyone CHECK (((subject_id IS NOT NULL) OR ((effect = 'allow'::text) AND (action = ANY (ARRAY['speak'::text, 'view'::text]))))),
 CONSTRAINT ck_access_statement_direct_resource CHECK (((action <> 'direct'::text) OR ((effect = 'allow'::text) AND (resource_kind = 'unit'::text)) OR ((effect = 'deny'::text) AND (resource_kind = ANY (ARRAY['unit'::text, 'workspace'::text]))))),
@@ -1715,6 +1724,7 @@ CONSTRAINT ck_bridge_action_state CHECK ((state = ANY (ARRAY['prepared'::text, '
 CONSTRAINT ck_bridge_event_state CHECK ((state = ANY (ARRAY['open'::text, 'done'::text, 'intentional_skip'::text, 'failed_retained'::text, 'uncertain'::text])))
 CONSTRAINT ck_bridge_work_state CHECK ((state = ANY (ARRAY['pending'::text, 'running'::text, 'done'::text, 'intentional_skip'::text, 'retryable_failure'::text, 'failed_retained'::text, 'uncertain'::text, 'cancelled'::text])))
 CONSTRAINT ck_browser_tasks_status CHECK ((status = ANY (ARRAY['closed'::text, 'expired'::text, 'open'::text])))
+CONSTRAINT ck_claim_attribute CHECK ((((attribute IS NULL) = (value IS NULL)) AND ((attribute IS NULL) OR (part = 'fact'::text)))),
 CONSTRAINT ck_claim_basis CHECK ((basis = 'inferred'::text)),
 CONSTRAINT ck_claim_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_claim_content CHECK (((state = 'tombstoned'::text) OR (content IS NOT NULL))),
@@ -1725,7 +1735,9 @@ CONSTRAINT ck_claim_inferred_detail CHECK (((basis = 'inferred'::text) = ((reaso
 CONSTRAINT ck_claim_kind CHECK ((kind = 'claim'::text)),
 CONSTRAINT ck_claim_non_guess CHECK (((part = 'guess'::text) OR ((prediction IS NULL) AND (window_end IS NULL)))),
 CONSTRAINT ck_claim_part CHECK ((part = ANY (ARRAY['fact'::text, 'trait'::text, 'guess'::text, 'lesson'::text, 'situation'::text, 'grade'::text, 'skill'::text, 'sighting'::text]))),
+CONSTRAINT ck_claim_part_of_day CHECK (((part_of_day IS NULL) OR ((part = 'situation'::text) AND (valid_from IS NOT NULL) AND (part_of_day = ANY (ARRAY['morning'::text, 'afternoon'::text, 'evening'::text, 'night'::text]))))),
 CONSTRAINT ck_claim_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
+CONSTRAINT ck_claim_sort CHECK (((sort IS NULL) OR ((part = 'situation'::text) AND (sort = ANY (ARRAY['plan'::text, 'question'::text, 'ongoing'::text, 'noticed'::text]))))),
 CONSTRAINT ck_claim_state CHECK ((state = ANY (ARRAY['live'::text, 'superseded'::text, 'hidden'::text, 'awaiting_weighing'::text, 'retired'::text, 'tombstoned'::text])))
 CONSTRAINT ck_claim_support_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_claim_support_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -2424,6 +2436,7 @@ CONSTRAINT room_exchange_state_check CHECK ((state = ANY (ARRAY['live'::text, 'f
 CONSTRAINT room_lexeme_instruction_sha256_check CHECK (((instruction_sha256 IS NULL) OR (instruction_sha256 ~ '^[0-9a-f]{64}$'::text))),
 CONSTRAINT room_lexeme_model_check CHECK (((model IS NULL) OR (length(btrim(model)) > 0))),
 CONSTRAINT room_lexeme_state_check CHECK ((state = ANY (ARRAY['live'::text, 'fading'::text, 'stale'::text])))
+CONSTRAINT room_name_said_check CHECK ((btrim(name) <> ''::text))
 CONSTRAINT room_roster_member_names_check CHECK (((status = 'ok'::text) OR (member_names IS NULL))),
 CONSTRAINT room_roster_members_check CHECK (((status = 'ok'::text) = (members IS NOT NULL))),
 CONSTRAINT room_roster_status_check CHECK ((status = ANY (ARRAY['ok'::text, 'unreadable'::text])))
@@ -2824,6 +2837,7 @@ CREATE INDEX idx_turn_verdict_ungrounded ON public.turn_verdict USING btree (con
 CREATE INDEX idx_watch_result_latest ON public.watch_result USING btree (unit, watch_edge, id);
 CREATE SEQUENCE public.relation_evidence_id_seq
 CREATE TABLE public.access_statement (
+CREATE TABLE public.account_relink (
 CREATE TABLE public.activity_admission (
 CREATE TABLE public.activity_event (
 CREATE TABLE public.activity_head (
@@ -3008,6 +3022,7 @@ CREATE TABLE public.rollup_tie (
 CREATE TABLE public.room_exchange (
 CREATE TABLE public.room_hold (
 CREATE TABLE public.room_lexeme (
+CREATE TABLE public.room_name (
 CREATE TABLE public.room_portrait (
 CREATE TABLE public.room_roster (
 CREATE TABLE public.row_history (
@@ -4509,6 +4524,7 @@ applied integer DEFAULT 0 NOT NULL,
 approval_id uuid,
 approved_at timestamp with time zone,
 array_to_string(sent || digest, ','), true);
+arrived_ms bigint
 artifact_id text,
 artifact_id text,
 as_of bigint,
@@ -4533,6 +4549,7 @@ as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
+asked_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 asker text NOT NULL,
 assembled_sha256 text,
 asserted_at bigint NOT NULL,
@@ -4611,6 +4628,7 @@ attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 1 NOT NULL,
+attribute text,
 attribute text,
 attributes jsonb DEFAULT '{}'::jsonb CONSTRAINT entity_attributes_not_null NOT NULL,
 author text NOT NULL,
@@ -4746,6 +4764,7 @@ challenge_id uuid NOT NULL,
 challenge_id uuid NOT NULL,
 challenge_id uuid NOT NULL,
 channel_id text NOT NULL,
+chat_id text NOT NULL,
 check_model text,
 checkpoint jsonb,
 checkpoint_at timestamp with time zone,
@@ -5517,6 +5536,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5613,6 +5633,7 @@ items text[] DEFAULT '{}'::text[] NOT NULL,
 items_posted integer,
 job_id uuid NOT NULL,
 jsonb_build_array(p_unit, p_id)::text, 781507
+key text NOT NULL,
 key text NOT NULL,
 key text NOT NULL,
 key uuid NOT NULL,
@@ -5975,6 +5996,7 @@ mouth text,
 name text CONSTRAINT entity_name_not_null NOT NULL,
 name text NOT NULL,
 name text NOT NULL,
+name text NOT NULL,
 name text,
 name text,
 name_key text NOT NULL,
@@ -6310,11 +6332,13 @@ part text NOT NULL,
 part text NOT NULL,
 part text NOT NULL,
 part_id text CONSTRAINT graph_refusal_part_id_not_null NOT NULL,
+part_of_day text,
 part_of_speech text,
 participants text[] NOT NULL,
 participants text[] NOT NULL,
 parts := CASE p_source
 parts text[];
+parts_checked_at timestamp with time zone,
 pass text,
 pass text,
 pass text,
@@ -6412,6 +6436,7 @@ person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
+person_id text NOT NULL,
 person_id text,
 person_id text,
 person_id text,
@@ -6437,6 +6462,8 @@ place_label text,
 place_label text,
 platform text DEFAULT ''::text NOT NULL,
 platform text DEFAULT ''::text NOT NULL,
+platform text NOT NULL,
+platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
@@ -7160,8 +7187,11 @@ scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
+sealed text,
 seconds double precision,
 seconds integer NOT NULL,
+seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 seen_at timestamp with time zone DEFAULT now() NOT NULL,
 seen_at timestamp with time zone NOT NULL,
 sender_id text NOT NULL,
@@ -7231,6 +7261,7 @@ snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
 snapshot jsonb NOT NULL
 snapshot jsonb NOT NULL,
 song uuid NOT NULL,
+sort text,
 sounds_from double precision NOT NULL,
 sounds_to double precision NOT NULL,
 source := 'messages';
@@ -7312,6 +7343,7 @@ started_ts bigint NOT NULL,
 started_ts bigint NOT NULL,
 state jsonb NOT NULL,
 state text CONSTRAINT entity_state_not_null1 NOT NULL,
+state text DEFAULT 'asked'::text NOT NULL,
 state text DEFAULT 'bound'::text NOT NULL,
 state text DEFAULT 'live'::text CONSTRAINT entity_state_not_null NOT NULL,
 state text DEFAULT 'live'::text CONSTRAINT platform_object_state_state_not_null1 NOT NULL,
@@ -7450,6 +7482,7 @@ subject_id text,
 subject_id text,
 subject_ref text,
 subject_rows jsonb NOT NULL,
+summary text,
 supersede_reason text,
 supersede_source text,
 superseded_at bigint,
@@ -7533,6 +7566,7 @@ title text NOT NULL,
 title text NOT NULL,
 title text NOT NULL,
 title text,
+title text,
 told_by text,
 tombstoned_at timestamp with time zone,
 tool text NOT NULL,
@@ -7614,7 +7648,6 @@ turned_off boolean DEFAULT false NOT NULL,
 type text NOT NULL,
 unavailable_inputs jsonb NOT NULL
 uncertainty text NOT NULL,
-unit text
 unit text CONSTRAINT entity_unit_not_null NOT NULL,
 unit text CONSTRAINT entity_unit_not_null1 NOT NULL,
 unit text CONSTRAINT graph_arrival_unit_not_null NOT NULL,
@@ -7695,6 +7728,7 @@ unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
+unit text,
 unit text,
 unit text,
 unit text,
@@ -7872,6 +7906,7 @@ valid_to_ms bigint NOT NULL,
 valid_to_ms bigint NOT NULL,
 valid_until bigint,
 value text NOT NULL,
+value text,
 vector public.vector(128) NOT NULL,
 venue_address text,
 venue_address text,

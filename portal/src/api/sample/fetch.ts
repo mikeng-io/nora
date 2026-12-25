@@ -4,11 +4,13 @@ import { answered, demo } from "../demo";
 import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
 import { sampleDay } from "./days";
+import { sampleStatistics } from "./statistics";
 import { approve, draftItem, draftList } from "./drafts";
 import { attachmentItem, attachmentList, fileItem, files, takeFile } from "./files";
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
-import { access, changeList, holderList, peopleList, resourceList, statementList } from "./manage";
+import { askRelink, lookRelink } from "./relink";
+import { access, changeList, holderList, peopleList, resourceList, setupList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
 import { offerItem, pickOffer } from "./offers";
@@ -64,10 +66,10 @@ function unproven(strong = false): Response {
 const CODE = "246810";
 type S = components["schemas"];
 type Managed = S["management_operations.add_proof"] | S["management_operations.approve_link"] | S["management_operations.end_session"] | S["management_operations.link"] | S["management_operations.link_code"] | S["management_operations.refuse_link"]
-  | S["management_operations.remove_proof"] | S["management_operations.unlink"] | S["management_operations.turn_off_recognition"] | S["management_operations.turn_on_recognition"] | S["management_operations.turn_off_social_reading"] | S["management_operations.turn_on_social_reading"];
+  | S["management_operations.remove_proof"] | S["management_operations.unlink"] | S["management_operations.turn_off_recognition"] | S["management_operations.turn_on_recognition"] | S["management_operations.acknowledge_recognition"] | S["management_operations.turn_off_social_reading"] | S["management_operations.turn_on_social_reading"];
 
 function manage(op: Managed): Response {
-  if (!["end_session", "turn_off_recognition", "turn_off_social_reading"].includes(op.kind) && !sampleState.signedInAgain) return unproven();
+  if (!["end_session", "turn_off_recognition", "acknowledge_recognition", "turn_off_social_reading"].includes(op.kind) && !sampleState.signedInAgain) return unproven();
   const ended = (more: Partial<S["ManagementOperationItem"]> = {}) => {
     const outcome = more.reason ? "rejected" as const : "complete" as const;
     announce("you");
@@ -76,6 +78,9 @@ function manage(op: Managed): Response {
   switch (op.kind) {
     case "turn_on_recognition": case "turn_off_recognition":
       sampleState.recognition = { state: op.kind === "turn_on_recognition" ? "on" : "off", since: new Date().toISOString() };
+      return ended();
+    case "acknowledge_recognition":
+      sampleState.recognition = { ...sampleState.recognition, told: true };
       return ended();
     case "turn_on_social_reading": case "turn_off_social_reading":
       sampleState.socialReading = op.kind === "turn_on_social_reading";
@@ -146,6 +151,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400, notification_key: "sample", uploads: { size: 100 * 1024 * 1024, count: 10, media_types: null, voice_seconds: null }, apps: [{ name: "Lantern Hall", url: `${location.origin}/` }] }], "id")))],
   ["GET", /^\/v1\/management\/people$/, (_m, _r, url) => paged(peopleList(url.searchParams.get("within")!, { cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/management\/changes$/, (_m, _r, url) => paged(changeList(url.searchParams.get("within")!, { person: url.searchParams.get("person")!, cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
+  ["GET", /^\/v1\/system\/setups$/, () => json(setupList())],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
   ["GET", /^\/v1\/system\/tools$/, () => json(toolList())],
@@ -167,6 +173,10 @@ export const routes: [string, RegExp, Handler][] = [
     const day = sampleDay(m[1] as Parameters<typeof sampleDay>[0], url.searchParams.get("date"));
     return day ? json(ok({ ...page(day.items, "since desc,id"), complete: day.complete })) : json({ ...nothing(), outcome: "unavailable" }, 503);
   }],
+  ["GET", /^\/v1\/presence\/statistics$/, (_m, _r, url) => {
+    const asked = (name: string) => url.searchParams.get(name)!, found = sampleStatistics(asked("person"), asked("since"), asked("until"));
+    return json(ok({ ...page(found ? [found.read] : [], "person"), complete: found?.complete !== false }));
+  }],
   ["GET", /^\/v1\/files\/documents$/, (_m, _r, url) => json(merged.documents(url.searchParams.get("state") ?? "active", undefined, url.searchParams.get("room")))],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
@@ -187,15 +197,17 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/attachments\/([^/]+)$/, (m) => json(attachmentItem(decodeURIComponent(m[1]!)))],
   ["PUT", /^\/v1\/files\/blobs\/([^/]+)$/, async (m, r) => json(takeFile(m[1]!, await r.arrayBuffer()))],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
-    const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];
+    const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | S["relink_operations.relink"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];
     if (op.kind === "profile") return json(circle.wear(op));
     if (op.kind === "add_notified_device" && !sampleState.signedInAgain) return unproven();
     if (op.kind === "add_notified_device" || op.kind === "renew_notified_device" || op.kind === "remove_notified_device") return json(merged.changeDevice(op));
+    if (op.kind === "relink") return sampleState.signedInAgain ? json(askRelink(op)) : unproven();
     if (op.kind !== "grant" && op.kind !== "retract") return manage(op);
     const said = await access.change(op);
     if (said === "unproven") return unproven(true);
     return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, recorded_at: new Date().toISOString(), ...said }), outcome: said.outcome }, said.outcome === "unavailable" || said.outcome === "uncertain" ? 503 : 200);
   }],
+  ["GET", /^\/v1\/management\/operations\/([^/]+)$/, async (m) => json((await lookRelink(m[1]!)) ?? nothing())],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
     const all = (await r.json()) as S["own_face_operations.name_own_face"] | S["own_face_operations.refuse_name"] | S["own_face_operations.remove_reference"] | S["message_operations.message"] | { id: string; kind: "dispute" | "forget" | "stop"; unit: string; subject: string } | { id: string; kind: "approval" | "pick"; subject: string; option: string };
@@ -248,7 +260,7 @@ export const routes: [string, RegExp, Handler][] = [
     sampleState.signedInAgain = true;
     return json({ expires_at: new Date(Date.now() + 14 * 86_400_000).toISOString() });
   }],
-  ["POST", /^\/v1\/sign-in\/ways$/, () => json({ code_platforms: ["signal", "whatsapp"], passkey: true, providers: ["discord"] } satisfies S["sign_in.ways.response"])],
+  ["POST", /^\/v1\/sign-in\/ways$/, () => json({ code_platforms: ["signal", "whatsapp"], codes_unavailable: false, passkey: true, providers: ["discord"] } satisfies S["sign_in.ways.response"])],
   ["POST", /^\/v1\/sign-in\/passkey$/, () => json({ ceremony: "ceremony-sample", options: asks() })],
   // It comes back at once, without going to the platform.
   ["POST", /^\/v1\/sign-in\/provider$/, () => json({ ceremony: "ceremony-provider", url: `${location.origin}/self-service/methods/oidc/callback?code=sample&state=sample` })],

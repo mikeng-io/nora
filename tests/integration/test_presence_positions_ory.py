@@ -552,6 +552,12 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine = create_sql_engine(clean_pg_url)
+    asked_of, asked = aiohttp.TraceConfig(), list[str]()
+
+    async def _asked(_session: Any, _context: Any, params: aiohttp.TraceRequestStartParams) -> None:
+        asked.append(str(params.url))
+
+    asked_of.on_request_start.append(_asked)
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -572,7 +578,7 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
             }
             async with (
                 TestServer(_directory_app(dir_state)) as dir_server,
-                aiohttp.ClientSession() as http,
+                aiohttp.ClientSession(trace_configs=[asked_of]) as http,
             ):
                 observations = HttpCircleObservations(
                     base_url=str(dir_server.make_url("/")),
@@ -620,9 +626,12 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                 runner = await serve(door, 0, host="127.0.0.1")
                 try:
                     base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+                    asked.clear()
                     await _assert_initial_read_and_leaks(
                         http, base, caplog=caplog, metrics=metrics, exporter=exporter,
                     )
+                    states = [url for url in asked if url.startswith(stack.kratos_admin)]
+                    assert len(states) == 2, "everybody at once, before the read and after it"
                     await _assert_drift_and_outages(
                         http, base,
                         bindings=services.bindings, statements=services.statements,

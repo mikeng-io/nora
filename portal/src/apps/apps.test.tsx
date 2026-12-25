@@ -30,41 +30,41 @@ afterEach(async () => {
 async function open(apps: object[] | null) {
   names(apps);
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  await act(async () => void (await router.navigate({ to: "/game" })));
+  await act(async () => void (await router.navigate({ to: "/status" })));
 }
 const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 10_000 });
 const menu = () => [...box.querySelectorAll(".rail a.nav")].map((a) => a.textContent);
-/** What «Go to» finds for the word. */
-const found = async (word: string) => {
+/** Types a word into «Go to». */
+const find = (word: string) => act(async () => {
+  const field = box.querySelector<HTMLInputElement>(".jumpin input")!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, word);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+const APPS = [GAME, { name: "Quiz", url: "https://quiz.example/" }];
+
+test("the menu leads straight to each app that is named, in a tab of its own, and says so", async () => {
+  await open(APPS);
+  await sees(() => expect([...box.querySelectorAll<HTMLAnchorElement>(".rail a.nav[target]")].map((a) => [a.textContent, a.href, a.target, a.rel])).toEqual([
+    ["Lantern Hall opens in a new tab", GAME.url, "_blank", "noopener"], ["Quiz opens in a new tab", "https://quiz.example/", "_blank", "noopener"]]));
+  expect(menu().slice(menu().indexOf("Music")).slice(0, 4)).toEqual(["Music", "Lantern Hall opens in a new tab", "Quiz opens in a new tab", "Documents"]);
+  expect(box.querySelector("iframe")).toBeNull();
+});
+
+test("«Go to» finds an app by its name and opens it beside the portal", async () => {
+  const opened = vi.fn();
+  vi.stubGlobal("open", opened);
+  await open(APPS);
+  await sees(() => expect(menu().join()).toContain("Quiz"));
   await act(async () => jump.set(true));
-  await act(async () => {
-    const field = box.querySelector<HTMLInputElement>(".jumpin input")!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, word);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  const names = [...box.querySelectorAll("#jump-list .jn")].map((n) => n.textContent);
-  await act(async () => jump.set(false));
-  return names;
-};
-
-test("the page leads to each app that is named, in the same tab, and says what it is told", async () => {
-  await open([GAME, { name: "Quiz", url: "https://quiz.example/" }]);
-  await sees(() => expect([...box.querySelectorAll<HTMLAnchorElement>(".main .list a")].map((a) => [a.textContent, a.href, a.target])).toEqual([["Enter Lantern Hall", GAME.url, ""], ["Enter Quiz", "https://quiz.example/", ""]]));
-  expect(box.querySelector(".main")!.textContent).toContain("It is told your name and a number made for it alone");
-  expect([document.title, box.querySelector("iframe")]).toEqual(["Game · Nora", null]);
-  expect(menu()).toContain("Game");
-  expect(await found("Game")).toContain("Game");
+  await find("Lantern");
+  await act(async () => [...box.querySelectorAll<HTMLElement>("#jump-list li")].find((li) => li.textContent!.startsWith("Lantern Hall"))!.click());
+  expect(opened.mock.calls).toEqual([[GAME.url, "_blank", "noopener"]]);
+  expect(router.state.location.pathname).toBe("/status");
 });
 
-test("where none is named there is no such page, and nothing leads to one", async () => {
-  await open([]);
-  await sees(() => expect(box.querySelector(".main h1")?.textContent).toBe("There is no page here"));
-  expect(menu()).toContain("Music");
-  expect([menu().includes("Game"), (await found("Game")).includes("Game"), (await found("Music")).includes("Music")]).toEqual([false, false, true]);
-});
-
-test("where Nora cannot say, the page says that and is not taken for one that does not exist", async () => {
-  await open(null);
-  await sees(() => expect(box.querySelector(".main .note")?.textContent).toContain("The game can't be read right now."));
-  expect([box.querySelector(".main h1")?.textContent, menu().includes("Game")]).toEqual(["Game", false]);
+test.each([["names none", []], ["cannot be asked", null]])("where the installation %s, nothing leads to an app", async (_, apps) => {
+  await open(apps);
+  await sees(() => expect(menu()).toContain("Music"));
+  expect(box.querySelectorAll(".rail a[target]")).toHaveLength(0);
 });

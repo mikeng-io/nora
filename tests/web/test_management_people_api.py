@@ -165,7 +165,8 @@ async def test_a_person_carries_these_fields_and_no_other(
     rid = await ids_of(_getter(client))
     assert await _one(client, "roomadmin", _people(rid[HALL]), "dora") == {
         "id": "dora", "name": "Dora", "suspended": False, "ready": None,
-        "accounts": [{"platform": "discord", "label": "dora's desk", "phone_ends": None}]}
+        "accounts": [{"platform": "discord", "label": "dora's desk", "phone_ends": None}],
+        "member_lists": [{"resource": rid[HALL], "state": "unknown"}]}
     await world.bindings.set_lifecycle(person_id="dora", lifecycle=PersonLifecycle.SUSPENDED)
     assert (await _one(client, "roomadmin", _people(rid[HALL]), "dora"))["suspended"] is True
 

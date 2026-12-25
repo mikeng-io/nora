@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "./api/cache";
 import { router } from "./router";
+import { onceDone } from "./testWait";
 
 let box: HTMLElement, root: Root;
 /** Drawing a page can take a busy machine more than the second that is waited by itself. */
@@ -28,18 +29,18 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
   const lost = "There is no page here · Nora";
   for (const [to, name] of [["/privacy", "Privacy · Nora"], ["/nowhere", lost], ["/settings", "Settings · Nora"], ["/documents/a/b", lost], ["/nora", "Nora"], ["/status", "Status · Nora"], ["/pictures", "Pictures · Nora"], ["/settings/more", lost], ["/terms", "Terms · Nora"]]) {
     await act(async () => void (await router.navigate({ to: to as never })));
-    await vi.waitFor(() => act(async () => expect([to, document.title]).toEqual([to, name])), SLOW);
+    await vi.waitFor(() => onceDone(() => expect([to, document.title]).toEqual([to, name])), SLOW);
   }
   // Whatever page is open, the menu marks what is wrong with her, and only where that is told.
   await act(async () => void (await router.navigate({ to: "/nora" })));
-  await vi.waitFor(() => act(async () => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
 }, 60_000);
 
 test("an address of the portal before this one leads on, and one that never was is said inside the frame", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
     await act(async () => void (await router.navigate({ to: to as never })));
-    await vi.waitFor(() => act(async () => expect([location.pathname + location.search, box.querySelector(".frame main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([now, title, 1])), SLOW);
+    await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, box.querySelector(".frame main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([now, title, 1])), SLOW);
   }
 }, 60_000);
 
@@ -48,14 +49,14 @@ test("a page that somebody opened takes the focus to its heading, and one that o
   const go = (to: "/settings" | "/status" | "/you", replace = false) => act(async () => void (await router.navigate({ to, replace })));
   const at = () => [location.pathname, document.activeElement?.tagName, document.activeElement?.textContent];
   await go("/settings");
-  await vi.waitFor(() => act(async () => expect(at()).toEqual(["/settings", "H1", "Settings"])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["/settings", "H1", "Settings"])), SLOW);
   const entry = box.querySelector<HTMLElement>(".rail a")!;
   entry.focus();
   await go("/status");
-  await vi.waitFor(() => act(async () => expect(at()).toEqual(["/status", "H1", "Status"])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["/status", "H1", "Status"])), SLOW);
   entry.focus();
   await go("/you", true);
-  await vi.waitFor(() => act(async () => expect(box.querySelector("main h1")?.textContent).toBe("Ines")), SLOW);
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector("main h1")?.textContent).toBe("Ines")), SLOW);
   expect(document.activeElement).toBe(entry);
   // The first stop of the whole page goes past the menu.
   const skip = box.querySelector<HTMLElement>("button, a")!;
@@ -80,17 +81,17 @@ test("the side of You that is open is in its address, and one that does not exis
   const at = () => [router.state.location.searchStr, box.querySelector(".sides [role=radio][aria-checked=true]")?.textContent];
   for (const [view, side, kept] of [["control", "Yours to control", "?view=control"], ["else", "What she believes", ""]]) {
     await act(async () => void (await router.navigate({ to: "/you", search: { view } as never })));
-    await vi.waitFor(() => act(async () => expect(at()).toEqual([kept, side])));
+    await vi.waitFor(() => onceDone(() => expect(at()).toEqual([kept, side])));
   }
   await act(async () => [...box.querySelectorAll<HTMLElement>(".sides [role=radio]")].find((r) => r.textContent === "Yours to control")!.click());
-  await vi.waitFor(() => act(async () => expect(at()).toEqual(["?view=control", "Yours to control"])));
+  await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["?view=control", "Yours to control"])));
 });
 
 test("the row about signing out leads to where one can", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   await act(async () => void (await router.navigate({ to: "/settings" })));
   const row = () => [...box.querySelectorAll<HTMLElement>(".row1")].find((r) => r.textContent!.startsWith("Signing out"))?.querySelector("a");
-  await vi.waitFor(() => act(async () => expect(row()).toBeTruthy()), SLOW);
+  await vi.waitFor(() => onceDone(() => expect(row()).toBeTruthy()), SLOW);
   await act(async () => row()!.click());
   await vi.waitFor(() => act(async () => {
     const leave = [...box.querySelectorAll("button")].find((b) => b.textContent === "Sign out");
@@ -100,7 +101,7 @@ test("the row about signing out leads to where one can", async () => {
 
 test("whoever narrows the pictures stays where they are, and a name on an opened one leads to the top of another wall", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  const put = vi.fn(), go = async (search: object, from: number) => { vi.stubGlobal("scrollY", from); await act(async () => void (await router.navigate({ to: "/pictures", search }))); await vi.waitFor(() => act(async () => expect(router.state.status).toBe("idle"))); return put.mock.lastCall?.[1]; };
+  const put = vi.fn(), go = async (search: object, from: number) => { vi.stubGlobal("scrollY", from); await act(async () => void (await router.navigate({ to: "/pictures", search }))); await vi.waitFor(() => onceDone(() => expect(router.state.status).toBe("idle"))); return put.mock.lastCall?.[1]; };
   vi.stubGlobal("scrollTo", put);
   await go({}, 0);
   expect(await go({ person: "a" }, 120)).toBe(120);
@@ -111,15 +112,30 @@ test("whoever narrows the pictures stays where they are, and a name on an opened
   expect(await go({ person: "b" }, 900)).toBe(0);
 });
 
-// Last, for the second copy of the page that it opens takes over what tells whether anything may be read.
+// These are the last, for the second copy of the page that each opens takes over what tells whether anything may be read.
 test("a request that nobody made is never put to anybody: without the sample its address is one there is no page at", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.resetModules();
   const [real, { newCache: cache }] = await Promise.all([import("./router"), import("./api/cache")]);
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={cache()}><RouterProvider router={real.router} /></QueryClientProvider>));
   await act(async () => void (await real.router.navigate({ to: "/approve" })));
-  await vi.waitFor(() => act(async () => expect(box.querySelector("h1")?.textContent).toBe("There is no page here")), SLOW);
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector("h1")?.textContent).toBe("There is no page here")), SLOW);
   expect([box.textContent!.includes("command line"), document.title]).toEqual([false, "There is no page here · Nora"]);
   vi.unstubAllEnvs();
   vi.resetModules();
+}, 60_000);
+
+test("a page that was left before the app was loaded anew is gone back to where it was left, which only the browser's step knows by then", async () => {
+  history.pushState({ place: 1_400 }, "", "/privacy");
+  history.pushState(null, "", "/terms");
+  const put = vi.fn();
+  vi.stubGlobal("scrollTo", put);
+  vi.stubGlobal("ResizeObserver", class { constructor(private readonly tell: () => void) {} observe(on: Element) { if (on === document.body) this.tell(); } unobserve() {} disconnect() {} });
+  vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(5_000);
+  vi.resetModules();
+  const [anew, { newCache: cache }] = await Promise.all([import("./router"), import("./api/cache")]);
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={cache()}><RouterProvider router={anew.router} /></QueryClientProvider>));
+  await act(async () => { const gone = new Promise((went) => addEventListener("popstate", went, { once: true })); history.back(); await gone; });
+  await vi.waitFor(() => onceDone(() => expect([location.pathname, put.mock.calls.at(-1)]).toEqual(["/privacy", [0, 1_400]])), SLOW);
+  vi.restoreAllMocks();
 }, 60_000);

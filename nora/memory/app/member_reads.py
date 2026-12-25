@@ -6,12 +6,16 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
 from nora.domain.managed import CheckResult
 from nora.memory.app.api_reads import ActivePerson, NotVisible, ReleaseGuard, Unsettled
+from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.query_engine import (
+    GraphEdge,
     GraphReadBudget,
+    GraphReadResult,
     GraphReadTime,
     GraphRow,
 )
@@ -36,23 +40,44 @@ class MemberGraph(Protocol):
 MemberAccess = Callable[[str], Awaitable[Any]]
 
 
+@dataclass
+class Walk:
+    """What one read reached, and whether any bound stopped it."""
+
+    complete: bool = True
+    #: The links read so far by id, the rows at their ends, and for which rows all links of a type
+    #: were read, so that no step of one read asks for them again.
+    links: dict[str, GraphEdge] = field(default_factory=dict)
+    ends: dict[str, GraphRow] = field(default_factory=dict)
+    linked: dict[str, frozenset[EdgeType]] = field(default_factory=dict)
+
+    def take(self, result: GraphReadResult[T]) -> tuple[T, ...]:
+        if result.status == "unavailable" and not result.rows_withheld:
+            raise Unsettled
+        if result.status != "ok":
+            self.complete = False
+        return result.values
+
+
 async def read_twice(
     graph: MemberGraph, guard: ReleaseGuard, viewer_access: MemberAccess, seconds: float,
     budget: GraphReadBudget, viewer: str, unit: str,
     work: Callable[[MemberRead], Awaitable[T]], names: Callable[[T], Iterable[str]],
-    also: Callable[[T], Awaitable[None]] | None = None,
+    also: Callable[[T, Mapping[str, ActivePerson]], Awaitable[None]] | None = None,
 ) -> tuple[T, Mapping[str, ActivePerson]]:
-    """Run `work` in one snapshot, then look up names, and what `also` looks up, and ask access
-    again, after it; access that changed in between makes the read unavailable."""
+    """Run `work` in one snapshot, then look up names, do what `also` does with both, and ask
+    access again, after all of it; access that changed in between makes the read unavailable."""
     time = GraphReadTime(guard.read_clock())
-    async with asyncio.timeout(seconds):
+    async with asyncio.timeout(None) as limit:
         async with graph.open_member(unit, viewer, time, budget) as read:
+            # From here: until it opened, the read waited its turn or within its own budget.
+            limit.reschedule(asyncio.get_running_loop().time() + seconds)
             if unit not in read.snapshot.units:
                 raise NotVisible
             result = await work(read)
         people = await guard.active_people(names(result))
         if also is not None:
-            await also(result)
+            await also(result, people)
         after = await viewer_access(viewer)
     if isinstance(after, CheckResult) or access_key(after) != access_key(read.snapshot):
         raise Unsettled
@@ -75,8 +100,36 @@ def raw_text(row: GraphRow) -> str | None:
         value = content.get("text") if isinstance(content, Mapping) else content
     else:
         value = image.get("text") if row.source in ("graph_deed", "graph_exchange") else (
-            image.get("content"))
+            image.get("description" if row.source == "media_item" else "content"))
     return value if isinstance(value, str) else None
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimNames:
+    """What a claim is called and says at a glance, beside its text."""
+
+    title: str | None = None
+    summary: str | None = None
+    attribute: str | None = None
+    value: str | None = None
+
+
+def claim_names(
+    row: GraphRow, text: str | None, safe: Callable[[str], str | None],
+) -> ClaimNames:
+    """A claim's parts, shown only where its text is; none of any other row."""
+    if row.kind != "claim" or text is None:
+        return ClaimNames()
+    image = row.image or {}
+
+    def shown(name: str) -> str | None:
+        said = image.get(name)
+        return safe(said) if isinstance(said, str) and said else None
+
+    attribute, value = image.get("attribute"), shown("value")
+    stated = value is not None and isinstance(attribute, str)
+    return ClaimNames(shown("title"), shown("summary"), attribute if stated else None,
+                      value if stated else None)
 
 
 def row_identities(row: GraphRow) -> Iterable[str]:

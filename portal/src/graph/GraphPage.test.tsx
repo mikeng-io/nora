@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
 import { talk } from "../conversation/state";
 import { session } from "../shell/session";
@@ -18,6 +19,9 @@ vi.setConfig({ testTimeout: 30_000 });
 let go: (to: GraphSearch) => void;
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => ({ search }: { search: GraphSearch }) => go(search), Link: ({ children, to, params }: { children: ReactNode; to: string; params: { id: string } }) => <a href={to.replace("$id", params.id)}>{children}</a> }));
 vi.mock("../now", () => ({ nowMs: () => Date.now(), now: () => new Date(), pace: () => 1 }));
+/** What Threads lists, or by default that it cannot be read, and then the picture finds what goes on by itself. */
+let listed: { items: ThreadItem[]; error: unknown; all: boolean; partly: boolean };
+vi.mock("../threads/data", async (original) => ({ ...(await original<object>()), useThreads: () => listed }));
 vi.mock("../api/holdings", async (original) => ({ ...(await original<object>()), ...(await import("./testing")).answers }));
 
 let root: Root | undefined, box: HTMLElement, client: ReturnType<typeof memory>;
@@ -42,6 +46,7 @@ const click = async (el: Element) => { await act(async () => { (el as HTMLElemen
 const find = <T extends Element = HTMLElement>(what: string) => box.querySelector<T>(what)!;
 
 beforeEach(() => {
+  listed = { items: [], error: new Error("not read"), all: false, partly: false };
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "performance"] });
   vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: () => void) {} observe() { this.call(); } disconnect() {} unobserve() {} });
@@ -338,31 +343,125 @@ test("a belief that is questioned while it is told is not said to be known any m
   expect(find(".gsay").textContent).not.toContain("knew");
 });
 
-test("what has no words says what it is, at once, and whose", async () => {
-  const people = [{ id: "ann", name: "Ann" }, ben];
+/** What stands at the head of a row that is read: what it is, and what it says. */
+const headOf = () => [...box.querySelectorAll(".gself .gkind, .gself h2")].map((el) => el.textContent);
+
+test("what a row is and whose stands there at once, and its words when they were read", async () => {
   const seen = async (r: Holding) => {
-    await open([r], { row: r.id }, { silent: "words" });
-    const words = [...box.querySelectorAll(".gself .gkind, .gself h2")].map((el) => el.textContent);
+    await open([r], {}, { silent: "words" });
+    await act(async () => go({ row: r.id }));
+    const words = headOf();
     await act(async () => root!.unmount());
     return words;
   };
-  expect(await seen(row("a", "aggregate", "exchange", 2, { people }))).toEqual(["A conversation", "Ann and you talked"]);
-  expect(await seen(row("b", "aggregate", "exchange", 2))).toEqual(["A conversation", "Some people talked"]);
-  expect(await seen(row("c", "item", "reaction", 2, { by: "ann" }))).toEqual(["Ann reacted", "A reaction to a message"]);
+  expect(await seen(row("a", "aggregate", "exchange", 2, { lines: line("cites", "b", "c") }))).toEqual(["A conversation of 2 messages", "…"]);
+  expect(await seen(row("c", "item", "reaction", 2, { by: "ann" }))).toEqual(["Ann reacted", "…"]);
   // She does not say which of them were her own.
-  expect(await seen(row("d", "item", "reaction", 2))).toEqual(["There was a reaction", "A reaction to a message"]);
-  expect(await seen(row("e", "item", "page", 2, { by: "nora" }))).toEqual(["Nora looked it up", "A page on the web"]);
+  expect(await seen(row("d", "item", "reaction", 2))).toEqual(["There was a reaction", "…"]);
   expect(await seen(row("f", "item", "message", 2, { by: "unnamed" }))).toEqual(["Somebody said", "…"]);
   expect(await seen(row("g", "item", "some new kind", 2))).toEqual(["Heard from outside", "…"]);
 });
 
+const came = (kind: Holding["attached"][number]["kind"], description: string | null = null) => [{ kind, description }];
+const sent = (text: string, more: Partial<Holding> = {}) => ({ text, words: "sent" as const, ...more });
+test.each<[string, Holding, string[]]>([
+  ["a conversation with a name", row("a", "aggregate", "exchange", 2, sent("who comes?", { title: "The harbour walk", lines: line("cites", "b", "c") })), ["A conversation of 2 messages", "The harbour walk"]],
+  ["one without", row("a", "aggregate", "exchange", 2, sent("who comes?", { lines: line("cites", "b", "c") })), ["A conversation of 2 messages", "“who comes?”"]],
+  ["a reaction", row("a", "item", "reaction", 2, sent("see you at 7", { by: "ann", emoji: "❤️", of: "b" })), ["Ann reacted", "❤️ to “see you at 7”"]],
+  ["one to something without words", row("a", "item", "reaction", 2, { by: "ann", emoji: "❤️" }), ["Ann reacted", "❤️ to a message"]],
+  ["one in a private chat", row("a", "item", "reaction", 2, { by: "ann", room: null, words: "direct_room" }), ["Ann reacted", "This was in a private chat with Nora. The words stay there."]],
+  ["a count", row("a", "aggregate", "count", 2, sent("shall I book it?", { replies: 3, reactions: 1, of: "b" })), ["How people answered Nora", "3 replies and 1 reaction to “shall I book it?”"]],
+  ["one of replies alone", row("a", "aggregate", "count", 2, { replies: 1, reactions: 0 }), ["How people answered Nora", "1 reply to what Nora said"]],
+  ["an edit", row("a", "item", "edit", 2, sent("at eight, not seven", { by: "ann", of: "b" })), ["Ann changed what they said", "“at eight, not seven”"]],
+  ["a page", row("a", "item", "page", 2, sent("example.test/wiki/Peak Tram", { by: "nora" })), ["Nora looked it up", "example.test/wiki/Peak Tram"]],
+  ["a post", row("a", "item", "post", 2, sent("home at last", { by: "ann" })), ["Ann posted", "“home at last”"]],
+  ["a post without words", row("a", "item", "post", 2, { by: "ann" }), ["Ann posted", "A picture or a film without a caption"]],
+  ["a picture nobody described", row("a", "item", "media", 2, { by: "ann", text: null, words: "none", attached: came("image") }), ["Ann shared", "A picture"]],
+  ["one that was", row("a", "item", "media", 2, sent("a dog on a beach", { by: "ann", attached: came("image", "a dog on a beach") })), ["Ann shared", "a dog on a beach"]],
+  ["a message that is only a voice", row("a", "item", "message", 2, { by: "ann", text: null, words: "none", attached: came("voice") }), ["Ann said", "A voice message"]],
+  ["one with words and a file", row("a", "item", "message", 2, sent("the plan", { by: "ann", attached: came("document") })), ["Ann said", "“the plan”"]],
+  ["a reaction to a voice message", row("a", "item", "reaction", 2, { by: "ann", emoji: "❤️", of: "b", attached: came("voice") }), ["Ann reacted", "❤️ to this: A voice message"]],
+  ["a conversation of pictures", row("a", "aggregate", "exchange", 2, sent("a dog on a beach", { lines: line("cites", "b", "c"), attached: came("image", "a dog on a beach") })), ["A conversation of 2 messages", "a dog on a beach"]],
+  ["a message that is only a link", row("a", "item", "message", 2, sent("https://store.example.com/app/730/Night_Boat/?snr=1", { by: "ann" })), ["Ann said", "store.example.com · Night Boat"]],
+  ["a link beside words", row("a", "item", "message", 2, sent("this one? https://example.com/x9f3k2ab", { by: "ann" })), ["Ann said", "“this one? example.com”"]],
+  ["a pinned message", row("a", "item", "change", 2, sent("the door code is new", { what: "pinned", of: "b" })), ["A message was pinned", "“the door code is new”"]],
+  ["a room's name", row("a", "item", "change", 2, sent("Hikers", { what: "room" })), ["What a room is called", "Hikers"]],
+  ["a poll", row("a", "aggregate", "object", 2, sent("Which day?", { what: "poll" })), ["A poll", "Which day?"]],
+  ["what Nora asked", row("a", "aggregate", "object", 2, sent("Shall I book it?", { what: "question" })), ["Nora asked", "Shall I book it?"]],
+])("%s says something of its own", async (_, r, says) => {
+  await open([r], { row: "a" });
+  expect(headOf()).toEqual(says);
+});
+
+/** A conversation of so many messages, one a minute, Ann and Ben in turn, begun so many hours ago. */
+const talked = (many: number, ago = 5) => {
+  const said = Array.from({ length: many }, (_, i) => row(`m-${i}`, "item", "message", ago - i / 60, { by: i % 2 ? "ben" : "ann" }));
+  return [...said, row("talk", "aggregate", "exchange", ago - (many - 1) / 60, sent("words of m-0", { people: [{ id: "ann", name: "Ann" }, ben], lines: line("cites", ...said.map((r) => r.id)) }))];
+};
+const bubbles = () => [...box.querySelectorAll(".gself .bub")].map((b) => b.textContent);
+
+test("a conversation is read from its first message on, folded after some, with who spoke, how many and from when to when, and each leads to its own row", async () => {
+  const home = zone.get();
+  onTestFinished(() => zone.set(home));
+  zone.set("UTC");
+  await open(talked(8, 53), { row: "talk" });
+  // The day is said once, above them.
+  expect(find(".gself > .small").textContent).toBe("8 messages, Fri 07:00–07:07");
+  expect([...box.querySelectorAll(".gabout a")].map((a) => a.textContent)).toEqual(["Ann", "You", "Room"]);
+  expect(bubbles()).toEqual([0, 1, 2, 3, 4, 5].map((i) => `words of m-${i}`));
+  expect([...box.querySelectorAll(".gself .from")].slice(0, 2).map((p) => p.textContent)).toEqual(["Ann07:00", "You07:01"]);
+  // Its messages are what it is, so they are not said again as what it rests on.
+  expect(find(".gread > .gside").textContent).toBe("");
+  const more = find(".gself .seen-all");
+  expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["Show all 8", "false"]);
+  await click(more);
+  expect([bubbles().length, find(".gself .seen-all").getAttribute("aria-expanded")]).toEqual([8, "true"]);
+  await click(box.querySelectorAll(".gself .bub")[7]!);
+  expect(headOf()).toEqual(["You said", "“words of m-7”"]);
+});
+
+test.each([["whole", false], ["only in part", true]])("what is open is read by the picture itself unless Threads was read whole: %s", async (_, partly) => {
+  listed = { items: [], error: null, all: true, partly };
+  await open([row("hello", "item", "message", 1, { by: "ben" })], {}, { takes: 100 });
+  expect(nora.shapes.some((asked) => "open" in asked)).toBe(partly);
+});
+
+test("a row opened by its address is read after one answer, long before the picture, and is not read twice", async () => {
+  client = memory();
+  nora.begin(talked(3));
+  Object.assign(nora, { takes: 200, lag: () => 12_000 });
+  root = createRoot(box);
+  await act(async () => root!.render(<QueryClientProvider client={client}><GraphPage search={{ row: "talk" }} came="/" /></QueryClientProvider>));
+  await pass(190);
+  expect(find(".gread")).toBeNull();
+  await pass(60);
+  expect(headOf()).toEqual(["A conversation of 3 messages", "“words of m-0”"]);
+  await pass(300);
+  expect(bubbles()).toHaveLength(3);
+  expect([find(".glabels"), nora.ones]).toEqual([null, ["talk"]]);
+  await pass(15_000);
+  expect([!!find(".glabels"), headOf()[1], bubbles().length, nora.ones]).toEqual([true, "“words of m-0”", 3, ["talk"]]);
+});
+
+test("the address of a row that only held another leads to that one", async () => {
+  await open(matter().filter((r) => r.id !== "talk"), { row: "talk" }, { instead: { talk: "asked" } });
+  expect([headOf(), find(".gnote").textContent]).toEqual([["Ann said", "“words of asked”"], ""]);
+});
+
+test("that something was taken back is no row of the list, and a conversation there says how much was said", async () => {
+  await open([...matter(), row("sorry", "item", "removal", 1, { by: "ann" })]);
+  await click(find(".glistb"));
+  const says = [...box.querySelectorAll(".glist .li")].map((l) => l.textContent!);
+  expect(says).toHaveLength(6);
+  expect(says.filter((w) => w.includes("A conversation of 2 messages"))).toHaveLength(1);
+});
+
 test("a row that may rest on more than one answer can name says so, and any other does not", async () => {
   const many = Array.from({ length: 70 }, (_, i) => row(`m-${i}`, "item", "message", 5 + i / 100, { by: "ann" }));
-  await open([...many, row("long", "aggregate", "exchange", 4, { lines: line("cites", ...many.map((r) => r.id)) }), ...matter()], { row: "long" });
+  await open([...many, row("long", "claim", "fact", 4, { state: "current", lines: line("cites", ...many.map((r) => r.id)) }), ...matter()], { row: "long" });
   const side = () => find(".gread > .gside").textContent;
   expect(side()).not.toContain("more than can be shown");
-  await click(find(".gread > .gside .gmore"));
-  await click(find(".gread > .gside .gmore"));
+  await click(find(".gread > .gside .seen-all"));
   expect(side()).toContain("more than can be shown");
   expect(find(".gnote").textContent).toBe("");
   await act(async () => go({ row: "belief" }));
@@ -372,6 +471,9 @@ test("a row that may rest on more than one answer can name says so, and any othe
 
 test("that there is nothing is said only once all was looked through", async () => {
   await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { takes: 3_500 });
+  // The last months are read four parts at a time, and then it is asked whether there is anything before them.
+  expect(find(".ghead [role=status]").textContent).toContain("Reading the last three months");
+  await pass(7_500);
   expect(find(".ghead [role=status]").textContent).toContain("Reading further back");
   // With nothing to look at, nothing is there to press.
   expect(box.querySelectorAll(".gtop, .gtime, .legend, .glabels")).toHaveLength(0);
@@ -397,6 +499,7 @@ test("where something was not read it is never said that there is nothing, nor t
   expect(said()).toEqual([undefined, missing]);
   await act(async () => root!.unmount());
   await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { takes: 3_500 });
+  await pass(7_500);
   nora.silent = "shapes";
   await pass(4_000);
   expect(said()).toEqual([undefined, expect.stringContaining("can't be read right now")]);
@@ -414,12 +517,11 @@ test("of what was said in a direct room, by Nora too, it is said only that it wa
   expect(await seen("nora")).toEqual(["Nora said", there]);
 });
 
-test("until the picture is there the page says that it is being read and how much came, and when it cannot be read only that", async () => {
+test("until the first rows are there the page says that they are being read, and when they cannot be read only that", async () => {
   const many = Array.from({ length: 300 }, (_, i) => row(`said-${i}`, "item", "message", 1 + i / 10, { by: "ann" }));
-  await open(many, {}, { takes: 1_800 });
+  await open(many, {}, { takes: 5_000 });
   expect(find(".ghead [role=status]").textContent).toContain("Reading the last three months");
-  expect(find(".ghead .mono").textContent).toBe("250");
-  await pass(10_000);
+  await pass(2_000);
   expect(find(".ghead").textContent).toContain("Stitches are what happened");
   await act(async () => root!.unmount());
   await open(many, {}, { silent: "shapes" });
@@ -622,4 +724,16 @@ test("the title stands from the first moment until the eye comes near or a row i
   await act(async () => go({ row: "belief" }));
   await pass(100);
   expect(shown()).toEqual([false, false]);
+});
+
+test("a note of hers is called by its name, tells the rest where it is opened, and is found by all it says", async () => {
+  const text = "The cover was sent on Monday; the ferry company has yet to approve it.";
+  await open([
+    row("release", "claim", "fact", 3, { text, title: "Release 8.0.3", summary: "It waits for the client.", attribute: "status", value: "Waiting for approval" }),
+    row("said", "item", "message", 5, { by: "ann", text: "sent it, fingers crossed; let us see" }),
+  ], { row: "release" });
+  await pass(600);
+  expect(find(".gself h2").textContent).toBe("Release 8.0.3");
+  expect([...box.querySelectorAll(".gself .noted")].map((p) => [p.textContent, !!p.closest("details")])).toEqual([["It waits for the client.", false], [text, true]]);
+  expect(find(".gself").textContent).toContain("Status: Waiting for approval");
 });

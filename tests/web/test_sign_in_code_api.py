@@ -48,7 +48,11 @@ from nora.testing.managed import FakeBindingStore
 from nora.testing.managed_registry import FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
-from nora.testing.sign_in_codes import FakeSignInCodes
+from nora.testing.sign_in_codes import (
+    CODE_PLATFORMS,
+    FakeSignInCodes,
+    every_platform_well,
+)
 
 PORTAL_ORIGIN = "https://portal.example"
 OP_TOKEN = "synthetic-operator-token-sign-in-001"  # noqa: S105 — synthetic test fixture
@@ -143,6 +147,7 @@ async def _make_world(
         codes=stub_codes,
         opener=opener,
         account_sessions=AccountSessions(store, registry),
+        platforms=CODE_PLATFORMS, well=every_platform_well,
         max_in_flight=max_in_flight,
     )
     app = build_public_door(
@@ -224,12 +229,14 @@ def test_the_public_door_needs_an_exact_origin_and_managed_identity() -> None:
             codes=_StubSignInCodes(managed=False),
             opener=opener,
             account_sessions=AccountSessions(bindings, registry),
+            platforms=CODE_PLATFORMS, well=every_platform_well,
         )
 
     sign_in = CodeSignIn(
         codes=_StubSignInCodes(managed=True),
         opener=opener,
         account_sessions=AccountSessions(bindings, registry),
+        platforms=CODE_PLATFORMS, well=every_platform_well,
     )
 
     # Public door with sign-in steps refuses missing, wildcard, path, or non-http portal_origin.
@@ -246,6 +253,48 @@ def test_the_public_door_needs_an_exact_origin_and_managed_identity() -> None:
                 sign_in=sign_in,
                 portal_origin=bad_origin,
             )
+
+
+async def test_many_who_ask_at_once_where_a_code_can_go_cost_one_look() -> None:
+    looks = []
+
+    async def _well() -> tuple[str, ...]:
+        looks.append(1)
+        await asyncio.sleep(0)
+        return ("signal",)
+
+    authority = FakeSessionAuthority()
+    sign_in = CodeSignIn(
+        codes=_StubSignInCodes(), opener=FakeSessionOpener(authority),
+        account_sessions=AccountSessions(FakeBindingStore(), FakeIdentityRegistry()),
+        platforms=CODE_PLATFORMS, well=_well, well_for_seconds=60)
+    assert set(await asyncio.gather(*(sign_in.sendable() for _ in range(50)))) == {("signal",)}
+    assert len(looks) == 1
+
+
+async def test_a_look_that_takes_longer_than_it_is_kept_still_serves_the_next(monkeypatch) -> None:
+    looks = []
+
+    async def _slow() -> tuple[str, ...]:
+        looks.append(1)
+        await asyncio.sleep(0.05)
+        return ("signal",)
+
+    async def _hangs() -> tuple[str, ...]:
+        await asyncio.Event().wait()
+        return ("signal",)
+
+    def _sign_in(well, kept: float) -> CodeSignIn:
+        return CodeSignIn(
+            codes=_StubSignInCodes(), opener=FakeSessionOpener(FakeSessionAuthority()),
+            account_sessions=AccountSessions(FakeBindingStore(), FakeIdentityRegistry()),
+            platforms=CODE_PLATFORMS, well=well, well_for_seconds=kept)
+
+    slow = _sign_in(_slow, 0.04)
+    assert set(await asyncio.gather(*(slow.sendable() for _ in range(10)))) == {("signal",)}
+    assert len(looks) == 1
+    monkeypatch.setattr("nora.people.app.sign_in._LOOK_SECONDS", 0.01)
+    assert await _sign_in(_hangs, 60).sendable() == ()
 
 
 async def test_malformed_body_is_400_and_large_body_is_refused_before_read_whole() -> None:

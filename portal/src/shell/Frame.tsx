@@ -6,7 +6,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Reac
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
 import { SignedOut } from "../api/client";
-import { q } from "../api/queries";
+import { q, saidAlready } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
 import { Wrote } from "../conversation/Wrote";
@@ -14,6 +14,7 @@ import { beside, besideMap, talk, toTalk, WIDE } from "../conversation/state";
 import { useStep } from "../conversation/step";
 import { SoundKey, SoundMark } from "../music/Sounding";
 import { useSpeaker } from "../music/useSpeaker";
+import { useApps } from "../apps/apps";
 import { language, t } from "../i18n";
 import { undone } from "../gate/returned";
 import { wanted } from "../gate/way";
@@ -29,8 +30,10 @@ import { Waiting } from "./states";
 import { Clocks } from "./Clocks";
 import { useOffline } from "./online";
 import { attempt } from "./store";
+import { opened } from "./ahead";
+import { calm, useCalm } from "./calm";
 import { Avatar, useLooks } from "./people";
-import { isAt, Places, usePlaces } from "./Places";
+import { appIcon, AppName, APPS_AFTER, isAt, Places, usePlaces } from "./Places";
 import { ProofAsked } from "./proof";
 import { useRings } from "./rings";
 import { FacesAsked } from "../you/Faces";
@@ -88,7 +91,7 @@ export function Frame() {
     const ended = person !== null || (shown && endedItself());
     return <ToSignIn ended={ended} left={shown && !ended} />;
   }
-  return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} ended={() => (doubt(), void refetch())}>{/* Said anew in another language; what was read stays. */}<Inside key={spoken} away={offline || !!error} /></Own>;
+  return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} said={data?.payload?.person.id === person ? data : undefined} ended={() => (doubt(), void refetch())}>{/* Said anew in another language; what was read stays. */}<Inside key={spoken} away={offline || !!error} /></Own>;
 }
 
 /** Leaves for the sign-in page, in the place of the page that could not open: Back would only lead here again. */
@@ -102,13 +105,19 @@ function ToSignIn({ ended, left }: { ended: boolean; left: boolean }) {
 }
 
 /** One person's portal, with what Nora answers them and no one else. */
-function Own({ ended, children }: { ended: () => void; children: ReactNode }) {
+function Own({ said, ended, children }: { said: Parameters<typeof saidAlready>[1] | undefined; ended: () => void; children: ReactNode }) {
   const open = useRef(true);
-  const [cache] = useState(() => newCache(() => { if (open.current) ended(); }));
+  const [cache] = useState(() => {
+    const own = newCache(() => { if (open.current) ended(); });
+    if (said) saidAlready(own, said);
+    calm.set(false);
+    return own;
+  });
   useEffect(() => {
     open.current = true;
-    return () => { open.current = false; };
-  }, []);
+    opened.set(cache);
+    return () => { open.current = false; opened.set(null); };
+  }, [cache]);
   return <QueryClientProvider client={cache}>{children}</QueryClientProvider>;
 }
 
@@ -149,10 +158,11 @@ function Inside({ away }: { away: boolean }) {
   useSignalRead();
   useLooks();
   useSpeaker();
+  useCalm();
   const me = useMe();
   useRings(me?.person.id);
   const offline = useOffline();
-  const open = talk.open.use();
+  const open = talk.open.use(), rest = calm.use();
   const wide = useMedia(WIDE), over = !beside.use();
   const map = useRouterState({ select: (s) => s.location.pathname === "/circle" });
   // Before it is drawn, or it would lie over the map for a moment.
@@ -210,7 +220,7 @@ function Inside({ away }: { away: boolean }) {
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <Glaze className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : "complementary"} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
         <CatchBoundary getResetKey={() => "talk"} errorComponent={Broken}>
-          <Suspense><Conversation onClose={close} away={sheet && away} /></Suspense>
+          <Suspense>{rest && <Conversation onClose={close} away={sheet && away} />}</Suspense>
         </CatchBoundary>
       </Glaze>
       <Jump />
@@ -223,8 +233,8 @@ function Rail({ inert }: { inert: boolean }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const me = useMe();
   const { units } = useUnits(), unit = pick(units, null, group.use());
-  const wide = useMedia(WIDE);
-  const mayManage = useManageNamed(), places = usePlaces(mayManage);
+  const wide = useMedia(WIDE), rest = calm.use();
+  const mayManage = useManageNamed(), places = usePlaces(mayManage), apps = useApps();
   if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
   return (
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>
@@ -232,13 +242,13 @@ function Rail({ inert }: { inert: boolean }) {
         <img src={emblem} alt="" />
         <span>NORA</span>
       </div>
-      {unit && <div className="unit" title={t("nav.group")}>{unit.rooms.join(" · ")}</div>}
+      {units.length > 1 && unit?.name && <div className="unit" title={t("nav.group")}>{unit.name}</div>}
       <button className="find" onClick={() => jump.set(true)}>
         <Search className="i" aria-hidden="true" />
         <span className="l">{t("jump.open")}</span>
         <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
       </button>
-      {places.map((p) => {
+      {places.flatMap((p) => {
         const here = isAt(p, path);
         const entry = (
           <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
@@ -249,7 +259,8 @@ function Rail({ inert }: { inert: boolean }) {
           </Link>
         );
         // A key cannot stand inside a link. On the page itself there are keys already.
-        return p.to === "/music" && wide ? <div key={p.to} className="nav-music">{entry}{!here && <SoundKey />}</div> : entry;
+        const shown = p.to === "/music" && wide ? <div key={p.to} className="nav-music">{entry}{!here && <SoundKey />}</div> : entry;
+        return p.to === APPS_AFTER ? [shown, ...apps.map(({ name, url }) => <a key={url} className="nav" href={url} target="_blank" rel="noopener">{appIcon}<span className="l"><AppName name={name} /></span></a>)] : [shown];
       })}
       <button className="nav nora" onClick={() => talk.open.set(!talk.open.get())}>
         <img className="nv" src={emblem} alt="" />
@@ -257,7 +268,7 @@ function Rail({ inert }: { inert: boolean }) {
         <span className="sr">{t("talk.open")}</span>
         <Wrote />
       </button>
-      {wide && path !== "/circle" && <NowMap />}
+      {wide && path !== "/circle" && rest && <NowMap />}
       <NoraStatus />
       <div className="grow" />
       <ThemeSwitch />

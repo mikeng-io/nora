@@ -17,17 +17,19 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
-from nora.domain.managed import CheckResult, PersonLifecycle, room_scope_id
+from nora.domain.managed import CheckResult, room_scope_id
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
 from nora.domain.presence import MemberPositionData, PositionTarget, PresencePositionsStore
 from nora.location.domain.positions import (
     AdmittedPerson,
+    NamedGround,
     PersonPosition,
     RoomKey,
     StayingNow,
     admitted_people,
+    place_of,
     resolve_person_position,
 )
 
@@ -36,10 +38,14 @@ log = logging.getLogger("nora.location.positions")
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _POSITIONS_SOURCE = "presence.positions"
 _STAYS_SOURCE = "presence.stays"
+_PLACES_SOURCE = "presence.places"
 
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 CurrentCircles = Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
 LocationUnit = Callable[[str, str], str | None]
+#: The saved places a viewer may see, through who they may see on the map now.
+Grounds = Callable[
+    [str, Mapping[str, AdmittedPerson]], Awaitable[Sequence[NamedGround]]]
 
 
 class Staying(Protocol):
@@ -74,6 +80,7 @@ class PositionReads:
         location_unit: LocationUnit,
         clock: Callable[[], datetime] = _now_utc,
         staying: Staying | None = None,
+        grounds: Grounds | None = None,
     ) -> None:
         self._store = store
         self._bindings = bindings
@@ -82,6 +89,7 @@ class PositionReads:
         self._location_unit = location_unit
         self._clock = clock
         self._staying = staying
+        self._grounds = grounds
 
     async def snapshot_access(self, viewer: str) -> dict[str, AdmittedPerson]:
         """Everyone `viewer` may see on the map now, asked anew on every call."""
@@ -91,20 +99,17 @@ class PositionReads:
         if not any(self._location_unit(*room) for room in rooms):
             return {}  # Nobody can be shown, so the collector is asked nothing.
         circles = await self._current_circles()
+        located = {ManagedScope(ManagedScopeKind.ROOM, room_scope_id(*room)): (room, unit)
+                   for room in sorted(rooms) if (unit := self._location_unit(*room))}
+        rosters = await self._bindings.rosters_of(located)
+        people = await self._bindings.standings_of(
+            {member.person_id for members in rosters.values() for member in members})
         room_rosters: dict[RoomKey, tuple[str, frozenset[str]]] = {}
-        for platform, conv_id in sorted(rooms):
-            unit = self._location_unit(platform, conv_id)
-            if not unit:
-                continue
-            scope = ManagedScope(ManagedScopeKind.ROOM, room_scope_id(platform, conv_id))
-            members = await self._bindings.members_of(scope)
-            roster: set[str] = set()
-            for member in members:
-                canonical = await self._bindings.canonical_person(member.person_id)
-                if canonical is None:
-                    raise _Unsettled
-                roster.add(canonical)
-            room_rosters[(platform, conv_id)] = (unit, frozenset(roster))
+        for scope, (room, unit) in located.items():
+            if any(member.person_id not in people for member in rosters[scope]):
+                raise _Unsettled
+            room_rosters[room] = (unit, frozenset(
+                people[member.person_id].person.person_id for member in rosters[scope]))
         return admitted_people(viewer, circles=circles, room_rosters=room_rosters)
 
     async def position_targets(
@@ -115,21 +120,17 @@ class PositionReads:
         """The name and identity family of each of `ordered_ids` who is active and not held."""
         names: dict[str, str | None] = {}
         targets: list[PositionTarget] = []
+        people = await self._bindings.standings_of(ordered_ids)
         for person_id in ordered_ids:
-            person = await self._bindings.person(person_id)
-            if person is None or person.lifecycle is not PersonLifecycle.ACTIVE:
+            standing = people.get(person_id)
+            if standing is None or not standing.usable:
                 continue
-            if await self._bindings.identity_held(person_id) is not False:
-                continue
-            family = await self._bindings.identity_ids(person_id)
-            if not family:
-                continue
-            names[person_id] = person.display_name or None
+            names[person_id] = standing.person.display_name or None
             entry = admitted[person_id]
             targets.append(
                 PositionTarget(
                     person_id=person_id,
-                    identity_ids=family,
+                    identity_ids=standing.identity_ids,
                     circles=entry.circles,
                     units=entry.units,
                 )
@@ -153,6 +154,18 @@ class PositionReads:
         except Exception as exc:  # noqa: BLE001 — never log coordinates or ids
             log.error("%s read failed: error=%s", _STAYS_SOURCE, type(exc).__name__)
             return {}, frozenset(names)
+
+    async def _places(
+        self, viewer: str, admitted: Mapping[str, AdmittedPerson],
+    ) -> Sequence[NamedGround] | None:
+        """The places somebody may be at, and None where they could not be read."""
+        if self._grounds is None:
+            return ()
+        try:
+            return await self._grounds(viewer, admitted)
+        except Exception as exc:  # noqa: BLE001 — never log coordinates or ids
+            log.error("%s read failed: error=%s", _PLACES_SOURCE, type(exc).__name__)
+            return None
 
     async def list_positions(self, viewer: str) -> Read[Page[PersonPosition]]:
         """List current positions for every person `viewer` may see now, capped at
@@ -183,9 +196,11 @@ class PositionReads:
                     raise _Unsettled
                 if after[person_id].units != before[person_id].units:
                     raise _Unsettled
+            # Asked through the access of the release, so no place is named that was just lost.
+            places = await self._places(viewer, after)
             items = tuple(
                 replace(
-                    resolve_person_position(
+                    found := resolve_person_position(
                         person_id,
                         names[person_id],
                         circles=after[person_id].circles,
@@ -194,9 +209,12 @@ class PositionReads:
                         stale_after_ms=STALE_AFTER_MS,
                     ),
                     staying=staying.get(person_id),
+                    place=place_of(found.position, staying.get(person_id), places or ()),
                 )
                 for person_id in page_ids
             )
+            failed = tuple(source for source, missing in (
+                (_STAYS_SOURCE, bool(unread)), (_PLACES_SOURCE, places is None)) if missing)
             return Read(
                 outcome=ReadOutcome.OK,
                 payload=Page(
@@ -208,8 +226,8 @@ class PositionReads:
                 observed_at=observed_at,
                 source=_POSITIONS_SOURCE,
                 scope=_SELF_SCOPE,
-                failed_sources=(_STAYS_SOURCE,) if unread else (),
-                complete=not unread,
+                failed_sources=failed,
+                complete=not failed,
             )
         except Exception as exc:  # noqa: BLE001 — fail closed; never log coordinates or ids
             log.error("%s read failed: error=%s", _POSITIONS_SOURCE, type(exc).__name__)

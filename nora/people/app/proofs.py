@@ -106,7 +106,7 @@ class OwnProofs:
     def __init__(
         self, *, bindings: BindingStore, proofs: ProofAuthority, statements: StatementRecord,
         sessions: SessionAuthority, fresh_proof: FreshProof, portal_origin: str,
-        code_platforms: tuple[str, ...] = (), providers: tuple[str, ...] = (),
+        providers: tuple[str, ...] = (),
         tell: Callable[[Change], Awaitable[None]] | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
@@ -116,7 +116,6 @@ class OwnProofs:
         self._sessions = sessions
         self._fresh_proof = fresh_proof
         self._origin = portal_origin
-        self.code_platforms = code_platforms
         self.providers = providers
         self._tell = tell
         self._clock = clock

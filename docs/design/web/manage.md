@@ -3,6 +3,7 @@ class: design
 subject: Manage, the place where somebody who looks after a unit sees what was given to whom in it, and changes it
 owns:
   - Manage: "the place in the portal that shows the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so"
+  - This Nora: "the part of Manage that tells whoever looks after the primary unit how this installation is connected, which models it uses and what is switched on"
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
@@ -10,6 +11,7 @@ links:
   - {to: docs/design/identity/resources.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
+  - {to: docs/design/platform/whatsapp.md, rel: uses}
   - {to: docs/design/web/README.md, rel: uses}
 ---
 
@@ -65,13 +67,33 @@ statements.
 - **That it is not known whether somebody has a proof is never a no**, and who changed something is
   named only where Nora knows it.
 
+## Who is there
+
+Being allowed in a room and being in it are two things. For each person and room Nora tells what
+the room's last whole [member list](../identity/registration.md#roster-synchronisation) says:
+
+| is | when |
+|---|---|
+| **there** | an account of theirs is on the list |
+| **not there** | the list was read whole, and everybody on it is somebody else for certain |
+| **not known** | the list could not be read, or was only pieced together; or somebody on it, whom Nora does not know, may be them |
+
+- What is said of somebody speaks of the rooms they are in. Rooms they would only be let in to are
+  one quiet line of their own, and where it is not known, that is said and never taken for *not there*.
+- A room opened shows who is there and, apart, who would be let in and is not there.
+- Of a Discord channel it is the server's list that is told, for Discord gives no channel's own.
+- *Not there* can tell that Nora knows an account of theirs on that platform, though not which. Only
+  whoever may read who is known in the place is told it.
+- It changes nothing that anybody may do.
+
 ## What it shows
 
 | part | shows |
 |---|---|
 | **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row begins with what they were given and are shut out of, in a sentence each, and shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
 | **changes** | what was given and taken back in a place, newest first, and by whom where that is recorded |
-| **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-registered-from-a-chat-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
+| **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-registered-from-a-chat-and-discovered), its [settings](../identity/resources.md#settings) to read, [who is there](#who-is-there), and rooms that are gone |
+| **this Nora** | [how she is set up](#this-nora) |
 
 ## What can be changed
 
@@ -126,6 +148,24 @@ How a new person and a new room join is [administration](../identity/administrat
 page shows the words that Nora acts on, and only those the viewer may use. She keeps an account
 nobody registered as a [count, never a list](../identity/identity.md), and nothing at all of a room
 she was not given.
+
+## This Nora
+
+Whoever holds a management action on the [primary unit](../identity/resources.md) also sees how the
+installation is set up. To anybody else the part is not there, and nothing hints at it.
+
+| shows | as |
+|---|---|
+| each connection | connected, needs you, not working or switched off, since when, and when somebody last wrote there. *Needs you* is an account the platform signed out, which only a person can bring back |
+| the models | which one talks, remembers, looks at pictures, listens and speaks, by its name |
+| the parts | which optional ones are on |
+| the version | which one runs, and since when |
+
+All of it is to read, but for one thing: a WhatsApp that was signed out can be
+[linked again](../platform/whatsapp.md#linking-again) here, with fresh proof. The page shows the code
+to scan and says how it ended. What is shown is told from the settings Nora runs with and from what she
+[recorded](status.md) of her parts, so the public door asks no bridge. No credential, address, number
+or account id is ever in it, and a private message is never what "last wrote" is taken from.
 
 ## What it never shows
 

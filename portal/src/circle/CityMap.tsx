@@ -12,12 +12,15 @@ import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
 import { ground, GROUNDS, setGround, type Ground } from "./ground";
-import { aimed, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
-import { titleOf } from "./Events";
+import { aimed, instant, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
+import { eventTime, titleOf } from "./Events";
+import { here, lengthAt } from "./here";
 import { EventIcon, PlaceIcon } from "./parts";
 import { placesOf } from "../threads/event";
+import type { MapPlace } from "../api/proposed";
+import type { Track } from "./movement";
 import { signal, usePeople } from "./signal";
-import { dayWords } from "./words";
+import { dayWords, staysFor } from "./words";
 
 const canDraw = () => !!document.createElement("canvas").getContext("webgl2");
 
@@ -91,7 +94,7 @@ export function CityMap() {
     <div className="map" ref={root} data-live={v.live && !down} data-adding={!!pin || undefined}>
       <div className="ground" ref={floor} />
       {/* The words beside it say that it is still to come, or that it cannot be read. */}
-      {isPending && <Waiting like="map" many={7} />}
+      {isPending && <Waiting like="map" />}
       {failed && <p className="nomap"><span>{t(offline ? "circle.mapOffline" : failed === "device" ? "circle.mapFailed" : "circle.mapFiles")}</span></p>}
       {!failed && <Marks week={week} together={together} adding={pin} onPick={() => drawn.current?.turn()} />}
       {!failed && <Glass className="outside" role="status">{t("circle.noStreets")}</Glass>}
@@ -121,16 +124,14 @@ function Marks({ week, together, adding, onPick }: { week: Week; together: strin
   const v = view.use();
   const names = useNames();
   looks.use();
+  const standing = here.use();
   const people = week.tracks(0).map((tr) => tr.person);
   const shows = (kind: "people" | "events" | "places") => !v.hidden.includes(kind);
   const events = v.day < 0 || (v.day === 0 && !v.live) ? [] : week.events.filter((c) => v.day === 0 || c.day === v.day);
   return (
     <div className="marks" data-bare={!shows("places") || undefined} onClick={onPick}>
       {week.read.places.filter((p) => shows("places") || p.id === v.place).map((p) => (
-        <button key={p.id} className={`at plc ${p.kind}`} data-place={p.id} aria-label={p.name} aria-pressed={v.place === p.id} onClick={() => pickPlace(p.id)}>
-          <i><PlaceIcon place={p} /></i>
-          <span>{p.name}</span>
-        </button>
+        <PlaceOnMap key={p.id} week={week} place={p} ids={standing.get(p.id)} />
       ))}
       {together.map((ids) => (
         <div key={ids.join()} className="at bond" data-bond={ids.join()} style={{ "--hues": ids.map((id) => `oklch(var(--hue-dot) ${hue(id)})`).join() } as React.CSSProperties}>
@@ -143,7 +144,7 @@ function Marks({ week, together, adding, onPick }: { week: Week; together: strin
           <span className="live" />
           <i className="hd" />
           <Avatar person={person} />
-          <b>{names([person])}</b>
+          <b>{names([person])}<Length id={person.id} /></b>
         </button>
       ))}
       {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => placesOf(c.event).filter((id) => week.placeOf(id)).map((id) => (
@@ -160,8 +161,38 @@ function Marks({ week, together, adding, onPick }: { week: Week; together: strin
   );
 }
 
+/** How many of those at a place are named on its mark. */
+const NAMED = 3;
+/** A place. While somebody is there it is lit, and says who and for how long. */
+function PlaceOnMap({ week, place, ids }: { week: Week; place: MapPlace; ids: readonly string[] | undefined }) {
+  const v = view.use(), names = useNames();
+  const people = ids?.flatMap((id) => week.tracks(v.day).find((tr) => tr.person.id === id) ?? []) ?? [], lit = people.length > 0;
+  return (
+    <button
+      className={`at plc ${place.kind}${lit ? " lit" : ""}`} data-place={place.id} style={{ "--n": people.length || 1 } as React.CSSProperties}
+      aria-label={lit ? `${place.name}. ${t(v.live ? "place.here" : "place.hereAt", { names: names(people.map((tr) => tr.person), true), time: hourMinute(instant()) })}` : place.name}
+      aria-pressed={v.place === place.id} onClick={() => pickPlace(place.id)}
+    >
+      <u />
+      {!lit && <i><PlaceIcon place={place} /></i>}
+      <span>{lit ? <><b><PlaceIcon place={place} />{place.name}</b>{people.slice(0, NAMED).map((tr) => <StaysThere key={tr.person.id} track={tr} />)}{people.length > NAMED && <em>+{people.length - NAMED}</em>}</> : place.name}</span>
+    </button>
+  );
+}
+/** How long somebody has been where they rest, beside their name. */
+function Length({ id }: { id: string }) {
+  const ms = useInstant(), newest = signal.use().heard.get(id), time = view.use().live && newest && !newest.driving ? staysFor(newest, ms) : null;
+  return time && <small>{time}</small>;
+}
+function StaysThere({ track }: { track: Track }) {
+  const ms = useInstant(), { day, live } = view.use();
+  signal.use();
+  return <em>{useNames()([track.person])}<small>{lengthAt(track, { ms, day, live })}</small></em>;
+}
+
 /** "20:00" today, "Wed 19:30" on another day and "5 Jan 19:30" on one far off, or the day alone while no time is known. */
 function flagTime(c: Coming): string {
+  if (c.day < 0) return eventTime(c);
   const day = !c.day ? "" : Math.abs(c.day) < 7 ? weekdayOf(startOf(c.day)) : dayLabel(startOf(c.day));
   return [day, c.event.from ? hourMinute(beginsAt(c)) : ""].filter(Boolean).join(" ") || t("circle.today");
 }

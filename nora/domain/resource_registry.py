@@ -31,6 +31,12 @@ _ENDING = 4
 log = logging.getLogger(__name__)
 
 
+def readable_key(key: str) -> str:
+    """A unit's key as a name for people: `board-games` is "Board games"."""
+    words = " ".join(key.replace("_", " ").replace("-", " ").split())
+    return words[:1].upper() + words[1:] or key
+
+
 def fold_room_name(name: str) -> str:
     return " ".join(name.split()).casefold()
 

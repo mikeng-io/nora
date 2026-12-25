@@ -35,6 +35,7 @@ from nora.memory.domain.operation_fields import (
     _string,
     about_links,
 )
+from nora.memory.domain.row_header import without_row_header
 from nora.memory.domain.time_trigger import aware_instant, time_trigger_field
 
 
@@ -427,7 +428,7 @@ def limit_to_delivery(proposal: IntentionProposal, intention: str) -> Refusal | 
 def _intention(
     raw: Mapping[str, object], context: PassContext, topics: Mapping[str, str],
 ) -> CreateIntention:
-    content = _string(raw, "content")
+    content = without_row_header(_string(raw, "content"))
     form = raw.get("form")
     if form not in ("achieve", "maintain"):
         raise InvalidFieldError("form")

@@ -63,6 +63,7 @@ import { Projection } from './projection.js';
 import { AttachmentStore } from './media.js';
 import { ActionStore, receiptIntentIds } from './store.js';
 import { createV1, runAction } from './actions.js';
+import { Linking, confirmSession, dropSession, sessionAt } from './link.js';
 import { initTracing, otlpEndpoint } from './tracing.js';
 import { createPipeline } from './pipeline.js';
 import { Metrics, jlog } from './obs.js';
@@ -96,6 +97,7 @@ import {
   jidUserDigits,
   normalizeJid,
   redactJid,
+  qrRows,
   renderQr,
   resolveIdentity,
   timestampMs,
@@ -111,9 +113,12 @@ function getArg(name, defaultVal) {
 }
 
 const PORT = parseInt(getArg('port', process.env.NORA_BRIDGE_PORT || '18081'), 10);
-const SESSION_DIR = path.resolve(getArg('session', process.env.NORA_BRIDGE_SESSION_DIR
+const SESSION_ROOT = path.resolve(getArg('session', process.env.NORA_BRIDGE_SESSION_DIR
   || path.join(process.env.HOME || '~', '.nora', 'whatsapp', 'session')));
 const PAIR_MODE = args.includes('--pair');
+// Linking again makes a session beside the one before it (link.js). `fresh`: this one was never open.
+const { dir: SESSION_DIR, fresh: FRESH_SESSION } = PAIR_MODE
+  ? { dir: SESSION_ROOT, fresh: false } : sessionAt(SESSION_ROOT);
 // Shared contract name first; the deployed NORA_BRIDGE_TOKEN stays accepted
 // until the root secret projection is renamed with lead coordination.
 const BRIDGE_TOKEN = process.env.NORA_BRIDGE_API_TOKEN || process.env.NORA_BRIDGE_TOKEN || '';
@@ -174,6 +179,7 @@ function log(line) {
 
 // -- State ------------------------------------------------------------------
 
+ensureDir(SESSION_ROOT);
 ensureDir(SESSION_DIR);
 
 const STARTED_AT = Date.now();
@@ -183,6 +189,7 @@ let connected = false;
 // cleared if WhatsApp tells us loggedOut; set on connection open.
 let paired = existsSync(path.join(SESSION_DIR, 'creds.json'));
 let loggedOut = false;
+let openedOnce = false;
 
 // LID <-> phone maps, rebuilt from session files on creds.update and
 // on a periodic rescan (Baileys writes new lid-mapping-*.json files as it
@@ -321,9 +328,7 @@ const scheduleReconnect = createReconnectScheduler(() => startSocket(), {
   log,
 });
 
-async function startSocket() {
-  const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
-
+async function webVersion() {
   let version;
   let deadline;
   let source = 'sdk-default';
@@ -347,12 +352,18 @@ async function startSocket() {
     clearTimeout(deadline);
   }
 
-  if (loggedOut) return;
   const selectedVersion = version || DEFAULT_CONNECTION_CONFIG.version;
   const versionLabel = Array.isArray(selectedVersion) && selectedVersion.length === 3
     && selectedVersion.every((part) => Number.isSafeInteger(part) && part >= 0)
     ? selectedVersion.join('.') : 'unknown';
   log(`WhatsApp Web version=${versionLabel} source=${source} reason=${reason}`);
+  return version;
+}
+
+async function startSocket() {
+  const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+  const version = await webVersion();
+  if (loggedOut) return;
 
   const socket = makeWASocket({
     ...(version ? { version } : {}),
@@ -402,7 +413,9 @@ async function startSocket() {
 
     if (connection === 'open' && !closed) {
       connected = true;
+      openedOnce = true;
       paired = true;
+      if (FRESH_SESSION) confirmSession(SESSION_ROOT);
       scheduleReconnect.reset();
       const me = socket.user;
       log(`connected phone=${jidUserDigits(me?.id) || '?'} lid=${jidUserDigits(me?.lid) || '?'}`);
@@ -424,6 +437,11 @@ async function startSocket() {
         loggedOut = true;
         paired = false;
         scheduleReconnect.cancel();
+        if (FRESH_SESSION && !openedOnce) {
+          // The new session was never good, so the one before it is opened again.
+          dropSession(SESSION_ROOT);
+          process.exit(1);
+        }
         log('LOGGED OUT by WhatsApp — session kept on disk; re-pair with: node bridge.js --pair');
         if (PAIR_MODE) process.exit(1);
       } else {
@@ -943,6 +961,26 @@ const handleV1 = createV1({
   },
   health: healthV1,
   metrics,
+  links: new Linking({
+    root: SESSION_ROOT, dir: SESSION_DIR, digits: jidUserDigits, draw: qrRows, log,
+    signedOut: () => !paired,
+    // Nothing listens to what this socket receives: it only links.
+    open: async (dir) => {
+      const { state, saveCreds } = await useMultiFileAuthState(dir);
+      const version = await webVersion();
+      let kept = Promise.resolve();
+      let failed = null;
+      const socket = makeWASocket({ ...(version ? { version } : {}), auth: state,
+        logger: baileysLogger, printQRInTerminal: false, browser: ['Nora', 'Chrome', '120.0'],
+        syncFullHistory: false, markOnlineOnConnect: false });
+      socket.ev.on('creds.update', () => {
+        kept = kept.then(saveCreds).catch((err) => { failed = err; });
+      });
+      return { socket, saved: async () => { await kept; if (failed) throw failed; } };
+    },
+    // Compose starts the container again, and the bridge opens the new session.
+    restart: () => process.exit(0),
+  }),
 });
 
 const server = http.createServer(async (req, res) => {

@@ -61,8 +61,8 @@ test("only what Nora can read for the conversation can be asked about", async ()
   expect((["thread", "row", "document", "person", "place"] as const).filter(refers)).toEqual(["thread", "row", "document"]);
   expect([askable.thread({ text: "Dinner" }), askable.thread({ text: null })]).toEqual([true, false]);
   expect([askable.document({ platform: "portal" }), askable.document({ platform: "signal" })]).toEqual([true, false]);
-  const row = (kind: string, form: string, text: string | null) => askable.row({ kind, form, text } as Parameters<typeof askable.row>[0]);
-  expect([row("claim", "fact", "Tea"), row("claim", "fact", null), row("item", "message", "hi"), row("item", "message", null), row("item", "media", null), row("aggregate", "exchange", null)]).toEqual([true, false, true, false, false, true]);
+  const row = (kind: string, form: string, text: string | null, attached: { kind: string }[] = []) => askable.row({ kind, form, text, attached } as Parameters<typeof askable.row>[0]);
+  expect([row("claim", "fact", "Tea"), row("claim", "fact", null), row("item", "message", "hi"), row("item", "message", null), row("item", "media", null), row("aggregate", "exchange", null), row("item", "message", null, [{ kind: "voice" }])]).toEqual([true, false, true, false, false, true, true]);
 });
 
 test("what a message was asked about is shown by the name it has now, and by none when that is not told", async () => {

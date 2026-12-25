@@ -60,6 +60,7 @@
 | design | [design/location/README.md](design/location/README.md) | location, reading where people have been and grounding journeys, places and live conditions |
 | design | [design/media/README.md](design/media/README.md) | media, the images, audio and video Nora holds, reads and makes |
 | design | [design/media/comprehension.md](design/media/comprehension.md) | media reading, one model pass per item, rendered by one join |
+| design | [design/media/consent.md](design/media/consent.md) | whether Nora may recognise somebody in pictures, who decides it, who hears the name, and what is measured of everybody else |
 | design | [design/media/custody.md](design/media/custody.md) | media custody, how held bytes are named, promised and scoped |
 | design | [design/media/generation.md](design/media/generation.md) | media generation, making an image or a video and the references it may use |
 | design | [design/media/presentation.md](design/media/presentation.md) | how media and its readings are put to the model and to people |

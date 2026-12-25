@@ -33,6 +33,7 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
+    PersonStanding,
     SourceObservation,
     complete,
     denied,
@@ -41,12 +42,14 @@ from nora.domain.management import Scope
 from nora.infra.sql import managed_observations
 from nora.infra.sql import managed_scoped_names as scoped_names
 from nora.infra.sql.changes import publish
+from nora.infra.sql.engine import reading
 from nora.infra.sql.identity_views import (
     stored_accounts_on,
     stored_bound_accounts,
     stored_identifiers_of,
     stored_identity_family,
     stored_latest_profile_operation,
+    stored_standings,
 )
 from nora.infra.sql.managed_client_sign_ins import SignInsEnded, SqlClientSignIns
 from nora.infra.sql.managed_publication import (
@@ -98,7 +101,7 @@ class SqlBindingStore(SqlClientSignIns):
         linked: Linked | None = None, sign_ins_ended: SignInsEnded | None = None,
         lock_engine: AsyncEngine | None = None,
     ) -> None:
-        self._engine = engine
+        self._engine, self._reads = engine, reading(engine)
         # Holds the locks while the reads and writes under them use `engine`: a store whose engine
         # is small is given another of 1 + PERSON_LOCKS here, or they would wait for each other.
         self._lock_engine = lock_engine or engine
@@ -194,14 +197,14 @@ class SqlBindingStore(SqlClientSignIns):
     async def resolve(self, platform: str, value: str) -> BoundAccount | None:
         """The bound account ANY matchable `(platform, value)` identifier
         names — the flat lookup a sender arrives as."""
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             account = await self._account_by_identifier(conn, platform, value, None)
             return None if account is None else account.bound_account()
 
     async def account_for(
         self, platform: str, kind: str, value: str
     ) -> BoundAccount | None:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             account = await self._account_by_identifier(
                 conn, platform, value, kind
             )
@@ -214,17 +217,17 @@ class SqlBindingStore(SqlClientSignIns):
         return await _canonical_person(conn, person_id)
 
     async def canonical_person(self, person_id: str) -> str | None:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             return await self._canonical(conn, person_id)
 
     async def identity_ids(self, person_id: str) -> tuple[str, ...] | None:
-        return await stored_identity_family(self._engine, person_id)
+        return await stored_identity_family(self._reads, person_id)
 
     async def former_persons(self, person_id: str) -> tuple[str, ...]:
         return (await self.identity_ids(person_id) or ())[1:]
 
     async def persons(self) -> tuple[ManagedPerson, ...]:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (
                 await conn.execute(
                     sa.select(MANAGED_PERSON)
@@ -237,7 +240,7 @@ class SqlBindingStore(SqlClientSignIns):
             return tuple(_person_from(r) for r in rows)
 
     async def identity_held(self, person_id: str) -> bool:
-        async with self._engine.connect() as connection:
+        async with self._reads.connect() as connection:
             canonical = await self._canonical(connection, person_id)
             return bool(await connection.scalar(sa.select(sa.exists().where(
                 MANAGED_IDENTITY_HOLD.c.person_id.in_({person_id, canonical} - {None}),
@@ -270,36 +273,26 @@ class SqlBindingStore(SqlClientSignIns):
             return complete()
 
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             canonical = await self._canonical(conn, person_id)
             if canonical is None:
                 return ()
-            rows = (
-                await conn.execute(
-                    sa.select(MANAGED_ACCOUNT).where(
-                        MANAGED_ACCOUNT.c.person_id == canonical,
-                        MANAGED_ACCOUNT.c.state == AccountState.BOUND.value,
-                    )
-                )
-            ).fetchall()
-            out = []
-            for row in rows:
-                out.append((await self._account_from_row(conn, row)).bound_account())
-            return tuple(out)
+        return tuple(account.bound_account()
+                     for account in await self.bound_accounts((canonical,)))
 
-    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
-        return await stored_accounts_on(self._engine, platform)
+    async def accounts_on(self, *platforms: str) -> tuple[BoundAccount, ...]:
+        return await stored_accounts_on(self._reads, platforms)
 
     async def identifiers_of(
         self, person_ids: Sequence[str],
     ) -> dict[str, frozenset[tuple[str, str]]]:
-        return await stored_identifiers_of(self._engine, person_ids)
+        return await stored_identifiers_of(self._reads, person_ids)
 
     async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
-        return await stored_bound_accounts(self._engine, person_ids)
+        return await stored_bound_accounts(self._reads, person_ids)
 
     async def person(self, person_id: str) -> ManagedPerson | None:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             canonical = await self._canonical(conn, person_id)
             if canonical is None:
                 return None
@@ -313,7 +306,7 @@ class SqlBindingStore(SqlClientSignIns):
             return None if row is None else _person_from(row)
 
     async def person_lifecycle(self, person_id: str) -> PersonLifecycle | None:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             canonical = await self._canonical(conn, person_id)
             if canonical is None:
                 return None
@@ -327,7 +320,7 @@ class SqlBindingStore(SqlClientSignIns):
             return None if row is None else PersonLifecycle(row.lifecycle)
 
     async def account_record(self, account_id: str) -> ManagedAccount | None:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             row = (
                 await conn.execute(
                     sa.select(MANAGED_ACCOUNT).where(
@@ -340,7 +333,7 @@ class SqlBindingStore(SqlClientSignIns):
     async def record_for(self, *, account: Identifier) -> ManagedAccount | None:
         """The BOUND binding an exact identifier names, with its revision —
         `account_for`'s record-carrying twin."""
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             return await self._account_by_identifier(
                 conn, account.platform, account.value, account.kind
             )
@@ -470,7 +463,7 @@ class SqlBindingStore(SqlClientSignIns):
     async def scoped_name_for(
         self, *, person_id: str, scope: Scope
     ) -> str | None:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             return await scoped_names.scoped_name_for(
                 conn, person_id=person_id, scope=scope)
 
@@ -600,7 +593,7 @@ class SqlBindingStore(SqlClientSignIns):
     async def memberships_for(
         self, person_id: str
     ) -> tuple[ManagedMembership, ...]:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             canonical = await self._canonical(conn, person_id)
             if canonical is None:
                 return ()
@@ -619,24 +612,30 @@ class SqlBindingStore(SqlClientSignIns):
                 for r in rows
             )
 
-    async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
-        async with self._engine.connect() as conn:
-            rows = (
-                await conn.execute(
-                    sa.select(MANAGED_MEMBERSHIP).where(
-                        MANAGED_MEMBERSHIP.c.scope_kind == scope.kind.value,
-                        MANAGED_MEMBERSHIP.c.scope_id == scope.id,
-                        MANAGED_MEMBERSHIP.c.state == MembershipState.MEMBER.value,
-                    )
-                )
-            ).fetchall()
+    async def standings_of(self, person_ids: Collection[str]) -> dict[str, PersonStanding]:
+        return await stored_standings(self._reads, person_ids)
+
+    async def rosters_of(
+        self, scopes: Collection[Scope],
+    ) -> dict[Scope, tuple[ManagedMembership, ...]]:
+        found: dict[Scope, list[ManagedMembership]] = {scope: [] for scope in scopes}
+        if not found:
+            return {}
+        held = MANAGED_MEMBERSHIP.c
+        async with self._reads.connect() as conn:
+            rows = (await conn.execute(sa.select(MANAGED_MEMBERSHIP).where(
+                sa.tuple_(held.scope_kind, held.scope_id).in_(
+                    sorted((scope.kind.value, scope.id) for scope in found)),
+                held.state == MembershipState.MEMBER.value))).fetchall()
             supports = await supports_for(conn, rows)
-            return tuple(
-                _membership_from(
-                    r, supports.get(
-                        (r.person_id, r.scope_kind, r.scope_id), frozenset()))
-                for r in rows
-            )
+        for r in rows:
+            member = _membership_from(
+                r, supports.get((r.person_id, r.scope_kind, r.scope_id), frozenset()))
+            found[member.scope].append(member)
+        return {scope: tuple(members) for scope, members in found.items()}
+
+    async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
+        return (await self.rosters_of((scope,)))[scope]
 
     async def consolidate(self, *, survivor: str, former: str) -> Outcome:
         async with self._engine.begin() as conn:
@@ -732,7 +731,7 @@ class SqlBindingStore(SqlClientSignIns):
             )
 
     async def operation(self, operation_id: str) -> OperationRecord | None:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             row = (
                 await conn.execute(
                     sa.select(MANAGED_OPERATION).where(
@@ -760,7 +759,7 @@ class SqlBindingStore(SqlClientSignIns):
             return complete() if result.rowcount else denied("absent-operation")
 
     async def incomplete_operations(self) -> tuple[OperationRecord, ...]:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             rows = (
                 await conn.execute(
                     sa.select(MANAGED_OPERATION).where(
@@ -779,7 +778,7 @@ class SqlBindingStore(SqlClientSignIns):
     async def latest_profile_operation(
         self, person_id: str, *, scope: Scope | None = None
     ) -> OperationRecord | None:
-        return await stored_latest_profile_operation(self._engine, person_id, scope=scope)
+        return await stored_latest_profile_operation(self._reads, person_id, scope=scope)
 
     # per-source observation ordering: `managed_observations`
 

@@ -91,7 +91,8 @@ class ThreadStops(RecordedOperations):
             return None, "no_such_thread"
 
         async def _work(read: MemberGraphRead) -> tuple[GraphRow, StopRefusal | None]:
-            row = await reach_anchor(read, Walk(), address[1])
+            row = await reach_anchor(
+                read, Walk(), address[1], self._guard.read_clock())
             return row, stop_refusal(row, read.scope.viewer_ids)
 
         try:

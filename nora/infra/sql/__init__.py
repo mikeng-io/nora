@@ -2,9 +2,11 @@
 package root.
 """
 
-# Registers the Cognitive Graph's and the room roster's tables on METADATA;
+# Registers the tables of the Cognitive Graph and of the modules named here on METADATA;
 # the import is the wiring.
 from nora.infra.sql import cognitive_graph_schema as cognitive_graph_schema
+from nora.infra.sql import relinks as relinks
+from nora.infra.sql import room_names as room_names
 from nora.infra.sql import room_roster as room_roster
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import (

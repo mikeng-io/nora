@@ -41,6 +41,24 @@ class WireState(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class Ground(Protocol):
+    """A saved place's middle, and how far around it still is the place."""
+
+    @property
+    def lat(self) -> float: ...
+    @property
+    def lng(self) -> float: ...
+    @property
+    def radius_m(self) -> float | None: ...
+
+
+def within_place(lat: float, lng: float, place: Ground) -> bool:
+    """Whether a position is at a place: inside its radius, and never at one without a radius."""
+    if place.radius_m is None or place.radius_m <= 0:
+        return False
+    return haversine_distance_m(lat, lng, place.lat, place.lng) <= place.radius_m
+
+
 @dataclass(frozen=True)
 class SavedPlace:
     """A household-defined landmark with geofence radius in metres. Keep named places distinct
@@ -74,6 +92,8 @@ class PresenceFix:
     address: str | None = None
     # Life360's -1 "unknown" is already None here, so a value is a real speed.
     speed_kmh: float | None = None
+    # When Life360 says the member came to this position's place.
+    arrived_ms: int | None = None
 
 
 def recent_fix(fix: PresenceFix, as_of_ms: int) -> bool:

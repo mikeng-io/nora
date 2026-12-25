@@ -139,13 +139,13 @@ test("the page of somebody says where they are and how their day went, as the ma
   const stay = (name: string, from: number, to: number) => ({ id: name, person: { id: "person-theo", name: "Theo" }, place: { id: name, name }, point: { longitude: 0, latitude: 0, accuracy_m: 20 }, since: since(from), until: since(to) });
   const near = (p: { items: any[] }) => ({ items: p.items.map((i) => (i.person.id === "person-theo" ? { ...i, since: since(2), place: { id: "home", name: "Home" } } : i)) });
   await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0), stay("Office", 5, 2)] }) }) });
-  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Coming up", "Threads", "Today", "Places", "Rooms you share"], true, []]));
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^At Home · 2 h · Seen just now$/)], ["Coming up", "Threads", "Today", "Time", "Places", "Rooms you share"], true, []]));
   expect([all(".top button"), all(".note")]).toEqual([[], []]);
   await act(async () => root.unmount());
   vi.resetModules();
   // Where they are now was said under the name already.
   await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0)] }), "/v1/presence/trips": () => ({ items: [] }) }) });
-  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^Home, since /)], ["Coming up", "Threads", "Places", "Rooms you share"], true, []]));
+  await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^At Home · 2 h · Seen just now$/)], ["Coming up", "Threads", "Time", "Places", "Rooms you share"], true, []]));
 });
 
 test("somebody's page says no more of where they are than the map: that they do not share, or nothing where it leaves them out", async () => {
@@ -201,7 +201,7 @@ test("in a room of today what is served is shown, and nothing is said to be miss
 });
 
 test("a person of today is read from Nora: their name, the rooms shared with them and the places that are theirs", async () => {
-  for (const [id, heads, named] of [["person-theo", "Rooms you share", ["Flat 12", "Sunday hikers"]], ["person-mei", "Rooms you share", ["Sunday hikers"]], ["person-you", "Rooms", ["Flat 12", "Sunday hikers"]]] as const) {
+  for (const [id, heads, named] of [["person-theo", "Rooms you share", ["#general", "Flat 12", "Sunday hikers"]], ["person-mei", "Rooms you share", ["#general", "Sunday hikers"]], ["person-you", "Rooms", ["#general", "Flat 12", "Sunday hikers"]]] as const) {
     await open("person", id, { real: true });
     await sees(() => expect(rows(heads).sort()).toEqual(named));
     expect([rows("Places"), all(".note, .top button")]).toEqual([{ "person-theo": ["Flat 12"], "person-mei": [], "person-you": ["Flat 12", "Tide Coffee"] }[id], []]);
@@ -279,4 +279,29 @@ test("who is in a room shows under its name, and leads to the list of them", asy
   expect(box.querySelector(".who-here")!.getAttribute("aria-label")).toBe("Who is here: You, Mei, Ravi, and Theo");
   await act(async () => box.querySelector<HTMLButtonElement>(".who-here")!.click());
   expect([document.activeElement?.tagName, document.activeElement?.textContent]).toEqual(["H2", "People"]);
+});
+
+const STATISTICS = "/v1/presence/statistics";
+const stat = () => box.querySelector(".stat")?.textContent ?? "";
+test("how somebody spent their days is summed for a week or for thirty, and a day that was not seen is an empty column", async () => {
+  await open("person", "person-you");
+  await sees(() => expect(box.querySelectorAll(".stat-days li").length).toBe(7));
+  expect(stat()).toMatch(/At home\d+ hOut\d+ h.*Flat 12.*Trips\d+Longest stay.*Most time withTheo/);
+  // Each part is there on a day that was seen whole, however short it was.
+  expect([...box.querySelectorAll(".stat-days li")].map((day) => day.querySelectorAll("i[class]").length)).toEqual([0, 3, 3, 3, 3, 3, 3]);
+  expect(stat()).toContain("Some of this time can't be read.");
+});
+
+test("what is not known of somebody's time is left out, and never told as nothing", async () => {
+  const none = (p: { items: any[] }) => ({ complete: true, items: p.items.map((i) => ({ ...i, home_seconds: null, places: [], trips: 0, travel_seconds: 0, longest: null, company: [], days: i.days.map((d: object) => ({ ...d, home_seconds: null, travel_seconds: 0 })) })) });
+  await open("person", "person-theo", { real: true, before: instead({ [STATISTICS]: none }) });
+  await sees(() => expect(stat()).toContain("At a place"));
+  // Their own home may be among it.
+  expect(stat()).not.toMatch(/Out|At home|On the way|Places|Trips|Longest|Usually|Most time/);
+});
+
+test("of somebody whose days nobody could see there is no such part at all", async () => {
+  await open("person", "person-theo", { real: true, before: instead({ [STATISTICS]: () => ({ items: [] }) }) });
+  await sees(() => expect(all("h1")).toEqual(["Theo"]));
+  expect(box.querySelector(".stat")).toBe(null);
 });

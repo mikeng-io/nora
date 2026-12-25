@@ -17,7 +17,7 @@ export function useFaces(whole: Schemas["MediaDetail"] | null | undefined) {
   const me = useMe()?.person, { data, error, isPending } = useQuery({ ...marksQuery(whole?.id ?? ""), enabled: !!whole });
   const here = useQuery(q.recognition).data?.payload?.state;
   const marks = whole && me ? shownMarks(data?.payload?.items ?? [], whole.people, me.id) : [];
-  // Where nobody is recognised no face is looked for, which is no fault and nothing to wait for. A film is never searched, nor what was sent in a chat.
+  // Where nobody is recognised no face is looked for, which is no fault and nothing to wait for. A film is never searched, nor what was sent in a private chat, or in another where she names nobody.
   // A no is told before whether anybody is recognised here at all, so after one only a face that was found shows that she looks.
   const looks = !!whole?.faces_sought && !!here && here !== "not_started" && (here !== "off" || !!error || marks.some((m) => m.box)) && !(error instanceof Unserved);
   return { marks, note: !looks ? null : isPending ? "face.looking" as const : error || data?.payload?.complete === false ? "face.notAll" as const : null };

@@ -3,7 +3,7 @@ import type { Schemas } from "../client";
 import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
-import { announce } from "./state";
+import { announce, sampleState } from "./state";
 
 const { you, theo, mei, ravi } = people;
 type Person = Schemas["PersonRef"];
@@ -15,7 +15,7 @@ const place = (p: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place =
   ({ parent: UNIT, actions: ["delegate", "manage_grants", "manage_members"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, ...p });
 const does = (tools: string[], more: Partial<RoomSettings> = {}): RoomSettings => ({ ambient: true, tools, purpose: null, location_disclosure: false, home_room: false, proactive: false, voice: false, ...more });
 const channel = (name: string, more: Partial<Place> = {}): Place =>
-  place({ id: `room-crag-${name}`, kind: "room", name, parent: CRAG, platform: "discord", origin: "discovered", settings: does(["Weather", "Places"], { ambient: name === "general", voice: name === "general" }), ...more });
+  place({ id: `room-crag-${name}`, kind: "room", name: `#${name}`, parent: CRAG, platform: "discord", origin: "discovered", settings: does(["Weather", "Places"], { ambient: name === "general", voice: name === "general" }), ...more });
 const places: Place[] = [
   place({ id: UNIT, kind: "unit", name: "Friends", parent: null, primary: true }),
   place({ id: rooms.hikers.id, kind: "room", name: rooms.hikers.name, platform: "signal", settings: does(["Weather", "Places", "Transport", "Music"], { purpose: "Walks, weather and who brings what.", location_disclosure: true, home_room: true, proactive: true }) }),
@@ -59,13 +59,20 @@ let changed: Change[] = [
 ];
 
 const on = (platform: string, label: string | null = null, phone_ends: string | null = null) => ({ platform, label, phone_ends });
+/** Who is on the member list of each room as it was last read. A Telegram group shows none. */
+const LISTS: Record<string, string[]> = {
+  [rooms.hikers.id]: [you, theo, mei, ravi].map((p) => p.id), [rooms.flat.id]: [you, theo, lin, bo].map((p) => p.id),
+  [CRAG]: [you, theo, mei, ada, jonas, tobias].map((p) => p.id).concat("person-new"),
+};
+const onLists = (person: string): Schemas["MemberListItem"][] => [...Object.entries(LISTS).map(([resource, all]) => ({ resource, state: all.includes(person) ? "there" as const : "not_there" as const })), { resource: KYOTO, state: "unknown" }];
+
 /** Everybody Nora knows in the unit. The last has no name yet and is suspended. */
 const known: Schemas["PersonItem"][] = ([
   [you, on("discord", "ines on the wall"), on("signal", "Ines")], [theo, on("discord", "theo_k"), on("signal", "Theo K."), on("whatsapp", null, "4127")],
   [mei, on("discord", "mei climbs"), on("signal", "Mei"), on("telegram")], [ravi, on("discord", "ravi"), on("signal", null, "0386")],
   [ada, on("discord", "ada.l")], [jonas, on("discord", "jonas")], [lin, on("whatsapp", null, "7750")], [tobias, on("discord", "Tobi")], [bo, on("whatsapp", "Bo")],
   [{ id: "person-new", name: null }, on("discord")],
-] as [Person, ...Schemas["PersonAccountItem"][]][]).map(([person, ...accounts]) => ({ ...person, suspended: person.name === null, ready: [you, theo, mei].some((p) => p.id === person.id), accounts }));
+] as [Person, ...Schemas["PersonAccountItem"][]][]).map(([person, ...accounts]) => ({ ...person, suspended: person.name === null, ready: [you, theo, mei].some((p) => p.id === person.id), accounts, member_lists: onLists(person.id) }));
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** How long one proof is good for, and how long a statement is written before it is in force, in ms. */
@@ -111,6 +118,20 @@ const idOf = (who: Ref) => (who === "anyone" ? who : who.id), sorts = (who: Ref)
 /** Those with some letters in their name, anyone first, then by name, and whoever has none last. */
 const byName = <T>(all: T[], who: (item: T) => Ref, named: string) => all.filter((item) => !named || (who(item) !== "anyone" && sorts(who(item)).includes(named.toLowerCase())))
   .sort((x, y) => { const [a, b] = [who(x), who(y)], [m, n] = [sorts(a), sorts(b)]; return m < n ? -1 : m > n ? 1 : idOf(a) < idOf(b) ? -1 : 1; });
+
+/** How the sample's Nora is set up. WhatsApp was signed out, so that this is to be seen too. */
+export function setupList() {
+  if (!standing.places().some((p) => p.primary && p.actions.length)) return nothing();
+  const way = (id: Schemas["ConnectionItem"]["id"], state: Schemas["ConnectionItem"]["state"], since: number | null, last: number | null): Schemas["ConnectionItem"] => ({ id, state, since: since === null ? null : ago(since), last_message_at: last === null ? null : ago(last) });
+  const on = ["documents", "cards", "web", "helpers", "files", "map", "routes", "music", "notices"] as const, off = ["computer", "faces", "playing", "social"] as const;
+  const item: Schemas["SetupItem"] = {
+    id: "setup", version: "8.1.0", started_at: ago(31),
+    connections: [way("signal", "connected", 24 * 6, 0.2), sampleState.linkedAgain ? way("whatsapp", "connected", 0, 5.4) : way("whatsapp", "needs_you", 5, 5.4), way("discord", "connected", 31, 1.5), way("instagram", "off", null, null), way("telegram", "connected", 24 * 12, 24 * 2), way("life360", "connected", 24 * 3, null)],
+    models: [{ job: "talking", name: "talker-large" }, { job: "remembering", name: "thinker-small" }, { job: "looking", name: "looker-1" }, { job: "listening", name: "hearer-2" }, { job: "speaking", name: "speaker-hd" }],
+    parts: [...on.map((id) => ({ id, on: true })), ...off.map((id) => ({ id, on: false }))], plugins: ["hiking-weather"],
+  };
+  return ok(page([item], "id"));
+}
 
 export function resourceList() {
   const all = demo.manages.get() ? standing.places() : [];

@@ -1,17 +1,17 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Menu } from "glisse";
-import { FileText, Gamepad2, Music2, Settings, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
+import { ArrowUpRight, FileText, Gamepad2, Music2, Settings, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
 import type { ReactNode, TouchEvent } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { Wrote } from "../conversation/Wrote";
 import { talk } from "../conversation/state";
-import { useApps } from "../game/apps";
+import { useApps } from "../apps/apps";
 import { parts, t, type MessageKey } from "../i18n";
 import { SoundMark } from "../music/Sounding";
 import { Lamp } from "../status/Lamp";
 import { Arches, Reaching, Spool, Strands } from "./icons";
 
-type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/game" | "/documents" | "/you" | "/manage" | "/status"; label: MessageKey; icon: ReactNode; under: string[] };
+type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/manage" | "/status"; label: MessageKey; icon: ReactNode; under: string[] };
 
 const icon = (I: typeof UsersRound) => <I className="i" aria-hidden="true" />;
 const PLACES: Place[] = [
@@ -19,18 +19,24 @@ const PLACES: Place[] = [
   { to: "/circle", label: "nav.circle", icon: icon(UsersRound), under: ["/people/", "/rooms/", "/pictures"] },
   { to: "/graph", label: "nav.graph", icon: <Arches />, under: [] },
   { to: "/music", label: "nav.music", icon: icon(Music2), under: [] },
-  { to: "/game", label: "nav.game", icon: icon(Gamepad2), under: [] },
   { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/artifacts/"] },
   { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
   { to: "/manage", label: "nav.manage", icon: icon(SlidersHorizontal), under: [] },
   { to: "/status", label: "nav.status", icon: <Reaching />, under: [] },
 ];
 
-/** The places that are there for this person here: Manage where they may look after something, Game where the installation names an app. */
+/** The places that are there for this person here: Manage only where they may look after something. */
 export function usePlaces(manages: boolean): Place[] {
-  const plays = useApps().length > 0;
-  return PLACES.filter((p) => (p.to !== "/manage" || manages) && (p.to !== "/game" || plays));
+  return PLACES.filter((p) => p.to !== "/manage" || manages);
 }
+
+/** After this place the menu names the apps. */
+export const APPS_AFTER = "/music";
+export const appIcon = icon(Gamepad2);
+/** An app is a site of its own, so it has a tab of its own and the portal stays where it is. */
+export const openApp = (url: string) => void window.open(url, "_blank", "noopener");
+/** An app's name in the menu, and that it opens beside the portal. */
+export const AppName = ({ name }: { name: string }) => <>{name}<ArrowUpRight className="i out" aria-hidden="true" /><span className="sr"> {t("nav.newTab")}</span></>;
 
 /** Whether a page is this place or one of those under it. */
 export const isAt = (p: Place, path: string) => path === p.to || p.under.some((u) => path.startsWith(u));
@@ -41,7 +47,7 @@ export const onlyOnce = (e: TouchEvent) => { if ((e.target as Element).closest("
 /** On a phone the places are behind one round button at the thumb. Nora is nearest to it, and opens over whatever is there. */
 export function Places({ path, manages }: { path: string; manages: boolean }) {
   const navigate = useNavigate(), wrote = talk.wrote.use();
-  const places = usePlaces(manages);
+  const places = usePlaces(manages), apps = useApps().map(({ name, url }) => ({ label: <span><AppName name={name} /></span>, icon: appIcon, onSelect: (): void => openApp(url) }));
   // The library's rows take no state of their own, so which one is open is also said in words.
   const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}{label === "nav.status" && <Lamp />}{label === "nav.music" && <SoundMark />}{here && <span className="sr"> {t("nav.here")}</span>}</span>;
   return (
@@ -49,7 +55,7 @@ export function Places({ path, manages }: { path: string; manages: boolean }) {
       <Menu
         aria-label={parts([t("nav.label"), wrote && t("talk.wrote")])} icon={<><Strands /><Wrote /></>}
         items={[
-          ...places.map((p) => ({ label: named(p.label, isAt(p, path)), icon: p.icon, onSelect: () => void navigate({ to: p.to, viewTransition: true }) })),
+          ...places.flatMap((p) => [{ label: named(p.label, isAt(p, path)), icon: p.icon, onSelect: (): void => void navigate({ to: p.to, viewTransition: true }) }, ...(p.to === APPS_AFTER ? apps : [])]),
           { label: named("nav.settings", path === "/settings"), icon: icon(Settings), onSelect: () => void navigate({ to: "/settings", viewTransition: true }) },
           "separator" as const,
           { label: <span>Nora<Wrote /></span>, icon: <img src={emblem} alt="" />, onSelect: () => talk.open.set(true) },

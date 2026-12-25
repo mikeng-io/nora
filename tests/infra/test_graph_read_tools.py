@@ -161,7 +161,7 @@ async def test_single_exact_term_at_a_replay_clock_returns_within_budget(scenari
     scans = []
 
     def observe_scan(conn, cursor, statement, parameters, context, executemany):
-        if "strpos" in statement:
+        if "strpos" in statement and "clock_search_rows" in statement:
             scans.append(len(statement))
 
     engine = scenario.engine.sync_engine

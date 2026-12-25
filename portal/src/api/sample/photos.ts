@@ -102,17 +102,19 @@ export function mediaList({ unit, person, since, until, words = "", cursor, limi
   const from = cursor ? Number(cursor) : 0, some = found.slice(from, from + limit);
   return found.length ? ok({ items: some.map((h) => shown(h.item)), order: "newest", complete: true, next_cursor: from + limit < found.length ? String(from + limit) : null }) : nothing();
 }
-/** Those whom Nora may name in one: the signed-in person only with their yes, and what they said of it goes before what she takes them for. */
+/** Whether she may name the signed-in person: by their yes, or because members are included. */
+const known = () => ["on", "included"].includes(sampleState.recognition.state);
+/** Those whom Nora may name in one, and what the signed-in person said of it goes before what she takes them for. */
 const MAYBE = "photo-7-0", NAMELESS: Record<string, Who> = { "photo-5-0": "ravi" };
 function namedIn({ item: { id }, who }: Held): Who[] {
-  const said = sampleState.faces.get(id), on = sampleState.recognition.state === "on";
+  const said = sampleState.faces.get(id), on = known();
   return [...who.filter((w, i) => (w === "you" ? on && said === undefined && id !== MAYBE : NAMELESS[id] !== w && said !== i)), ...(on && typeof said === "number" ? ["you" as const] : [])];
 }
 const inWords = (h: Held): Held => ({ ...h, item: { ...h.item, people: namedIn(h).map((w) => people[w]) } });
 export function markList(id: string) {
   const h = all.find((one) => one.item.id === id);
   if (!h) return nothing();
-  const names = namedIn(h), [w, high] = h.size, on = sampleState.recognition.state === "on", said = sampleState.faces.get(id);
+  const names = namedIn(h), [w, high] = h.size, on = known(), said = sampleState.faces.get(id);
   const [y, most] = h.scene === "cake" ? [high * 0.81, 170] : [high + 6, h.scene === "gate" ? 170 : h.scene === "ferry" ? 150 : 200], size = Math.min(most, (w * 0.82) / Math.max(1.6, h.who.length * 1.12));
   const items = h.who.map((who, i): Schemas["MediaMark"] => {
     const mine = on && said === i, top = y + (i % 2) * size * 0.08 - size * 1.62, left = w / 2 + (i - (h.who.length - 1) / 2) * size * 1.12 - size / 2;
@@ -122,7 +124,7 @@ export function markList(id: string) {
   return ok(page(items, "face"));
 }
 /** The pictures Nora learned the signed-in person's face from: their own posts, and those they said show them. */
-const learnedFrom = () => (sampleState.recognition.state !== "on" ? [] : all.filter((h) => !sampleState.unlearned.has(h.item.id) && sampleState.faces.get(h.item.id) !== "no" && (typeof sampleState.faces.get(h.item.id) === "number" || (h.who.includes("you") && h.item.source.kind === "post" && h.item.source.posted_by?.id === people.you.id && h.item.id !== MAYBE))));
+const learnedFrom = () => (!known() ? [] : all.filter((h) => !sampleState.unlearned.has(h.item.id) && sampleState.faces.get(h.item.id) !== "no" && (typeof sampleState.faces.get(h.item.id) === "number" || (h.who.includes("you") && h.item.source.kind === "post" && h.item.source.posted_by?.id === people.you.id && h.item.id !== MAYBE))));
 export const referenceList = () => ok(page(learnedFrom().map(({ item: i }): Schemas["FaceReferenceItem"] => ({ id: `ref-${i.id}`, unit: UNIT, learned_from_at: i.shared_at, confirmed: typeof sampleState.faces.get(i.id) === "number", small: shown(i).small })), "learned_from_at desc,id"));
 /** What the signed-in person says of their own face. */
 export function sayOfFace({ kind, subject }: { kind: Schemas["FaceOperationItem"]["kind"]; subject: string }): Pick<Schemas["FaceOperationItem"], "outcome" | "reason" | "turned_off"> {
@@ -130,7 +132,7 @@ export function sayOfFace({ kind, subject }: { kind: Schemas["FaceOperationItem"
   if (kind === "name_own_face") {
     const mark = markList(photo ?? "").payload?.items.find((m) => m.id === subject);
     if (!mark) return no("no_such_mark");
-    if (sampleState.recognition.state !== "on") return no("recognition_off");
+    if (!known()) return no("recognition_off");
     if (mark.person && mark.person.id !== people.you.id) return no("already_named");
     sampleState.faces.set(photo!, Number(face));
   } else if (kind === "refuse_name") {

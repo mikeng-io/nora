@@ -13,6 +13,7 @@ from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, edge
 from tests.infra.test_graph_holdings import door as door
 from tests.infra.test_graph_holdings import scenario as scenario
 from tests.infra.test_graph_holdings_items import full, media, message, row, touch
+from tests.infra.test_graph_threads import CANARY
 from tests.infra.test_retrieval_scope import ROOM, UNIT
 
 
@@ -73,12 +74,14 @@ async def test_her_undelivered_messages_are_never_walked(door, scenario):
     assert [item["id"] for item in page["items"]] == ["item:older"] and page["complete"]
 
 
-async def test_an_edit_to_no_words_gives_none_never_the_first_words(door, scenario):
+async def test_a_message_edited_to_no_words_is_no_row_and_never_its_first_words(door, scenario):
     native = await message(scenario, "item:emptied", "the first words", at=ago(minutes=3))
     await touch(scenario, "message_edit", "item:emptied-edit", native, body="",
                 at=ago(minutes=2))
-    words = await door.payload(ids="item:emptied")
-    assert [(item["words"], item["text"]) for item in words["items"]] == [("none", None)]
+    _, body = await door.get("/item:emptied")
+    assert body["outcome"] == "nothing_found"
+    page = await door.payload(until=_iso(NOW))
+    assert "item:emptied" not in {item["id"] for item in page["items"]}
 
 
 async def test_an_edit_its_message_cannot_take_gives_no_words(door, scenario):
@@ -120,3 +123,22 @@ async def test_a_message_with_no_time_is_left_out_of_the_window(door, scenario):
                            .values(occurred_at=None))
     page = await door.payload(until=_iso(NOW))
     assert [item["id"] for item in page["items"]] == ["item:timed"]
+
+
+async def test_a_claim_is_named_only_where_its_words_are_given(door, scenario):
+    """What it is called travels with its text: by id, never in a window; and a claim whose
+    text is withheld is not told of by its title either."""
+    parts = {"title": "Release 8.0.3", "summary": "It waits for the client.",
+             "attribute": "status", "value": "Waiting for approval"}
+    key = await claim(scenario, "claim:release", part="fact", at=ago(minutes=5),
+                      **parts)
+    secret = await claim(scenario, "claim:secret", part="fact", at=ago(minutes=6), **parts,
+                         content={"text": f"a note with {CANARY}"})
+    [named] = (await door.payload(ids=key))["items"]
+    assert {name: named[name] for name in parts} == parts
+    assert {name: (await door.payload(f"/{key}"))[name] for name in parts} == parts
+    unnamed = dict.fromkeys(parts)
+    [withheld] = (await door.payload(ids=secret))["items"]
+    assert (withheld["words"], {name: withheld[name] for name in parts}) == ("none", unnamed)
+    for listed in (await door.payload(until=_iso(NOW)))["items"]:
+        assert (listed["words"], {name: listed[name] for name in parts}) == ("not_sent", unnamed)

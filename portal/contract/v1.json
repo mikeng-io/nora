@@ -454,6 +454,37 @@
       "title": "Asserted At",
       "type": "string"
      },
+     "attribute": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute a fact states, one word such as `home` or `status`; words may be added. Null for any other claim and while it is not said.",
+      "title": "Attribute"
+     },
+     "confidence": {
+      "anyOf": [
+       {
+        "enum": [
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How sure Nora is.",
+      "title": "Confidence"
+     },
      "disputed_at": {
       "anyOf": [
        {
@@ -526,6 +557,20 @@
       ],
       "default": null
      },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it begins to hold; null when not said.",
+      "title": "Since"
+     },
      "sources": {
       "items": {
        "$ref": "#/components/schemas/ClaimSource"
@@ -542,6 +587,19 @@
       "title": "State",
       "type": "string"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now, in a sentence or two; null while it has no summary.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -553,6 +611,32 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What it is called, in a few words; null while it has no title.",
+      "title": "Title"
+     },
+     "under": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The matter it is a part of, by its `id` in this list; null for what stands by itself.",
+      "title": "Under"
      },
      "unit": {
       "title": "Unit",
@@ -569,7 +653,21 @@
        }
       ],
       "default": null,
+      "description": "When it stops holding, or by when what a guess expects should have happened; null when not said.",
       "title": "Until"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The value of `attribute`; null without one.",
+      "title": "Value"
      },
      "verdict": {
       "anyOf": [
@@ -606,6 +704,15 @@
    "ClaimSource": {
     "description": "One visible message supporting a claim; never carries a room key or graph id.",
     "properties": {
+     "attached": {
+      "default": [],
+      "description": "What it was sent with.",
+      "items": {
+       "$ref": "#/components/schemas/SentWith"
+      },
+      "title": "Attached",
+      "type": "array"
+     },
      "sent_at": {
       "format": "date-time",
       "title": "Sent At",
@@ -623,8 +730,16 @@
       "default": null
      },
      "text": {
-      "title": "Text",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null for one that was sent without words.",
+      "title": "Text"
      }
     },
     "required": [
@@ -679,6 +794,7 @@
           "intake.rename_place",
           "intake.save_place",
           "intake.stop",
+          "management.acknowledge_recognition",
           "management.add_notified_device",
           "management.add_proof",
           "management.approve_link",
@@ -688,6 +804,7 @@
           "management.link_code",
           "management.profile",
           "management.refuse_link",
+          "management.relink",
           "management.remove_notified_device",
           "management.remove_proof",
           "management.renew_notified_device",
@@ -741,6 +858,70 @@
      "current"
     ],
     "title": "ClientSignInItem",
+    "type": "object"
+   },
+   "ConnectionItem": {
+    "description": "One way in for messages, or for where people are.",
+    "properties": {
+     "id": {
+      "enum": [
+       "signal",
+       "whatsapp",
+       "discord",
+       "instagram",
+       "telegram",
+       "life360"
+      ],
+      "title": "Id",
+      "type": "string"
+     },
+     "last_message_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When anybody but Nora last wrote in a group room there. Null for none, and for Life360.",
+      "title": "Last Message At"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while it is off or unknown, and where it began before the record goes.",
+      "title": "Since"
+     },
+     "state": {
+      "description": "`needs_you` where its account was signed out or turned away, which only a person mends; `unknown` where its last sign of life is too old.",
+      "enum": [
+       "connected",
+       "partly",
+       "needs_you",
+       "not_working",
+       "unknown",
+       "off"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "state",
+     "since",
+     "last_message_at"
+    ],
+    "title": "ConnectionItem",
     "type": "object"
    },
    "Coordinate": {
@@ -857,6 +1038,44 @@
      "attestationObject"
     ],
     "title": "CreatedPasskey",
+    "type": "object"
+   },
+   "DaySeconds": {
+    "additionalProperties": false,
+    "description": "What was observed of one day. The rest of it was not.",
+    "properties": {
+     "away_seconds": {
+      "title": "Away Seconds",
+      "type": "integer"
+     },
+     "date": {
+      "format": "date",
+      "title": "Date",
+      "type": "string"
+     },
+     "home_seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Home Seconds"
+     },
+     "travel_seconds": {
+      "title": "Travel Seconds",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "date",
+     "home_seconds",
+     "away_seconds",
+     "travel_seconds"
+    ],
+    "title": "DaySeconds",
     "type": "object"
    },
    "DirectSource": {
@@ -1718,6 +1937,28 @@
       "description": "When it happened: what the list orders by.",
       "title": "At"
      },
+     "attached": {
+      "default": [],
+      "description": "What a message was sent with, or what a `media` row is; for any other row that of the message its `text` is from. Given only with words.",
+      "items": {
+       "$ref": "#/components/schemas/SentWith"
+      },
+      "title": "Attached",
+      "type": "array"
+     },
+     "attribute": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute of its subject a fact states: a word of an open list.",
+      "title": "Attribute"
+     },
      "by": {
       "anyOf": [
        {
@@ -1761,6 +2002,19 @@
       ],
       "default": null,
       "title": "Due At"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a reaction was.",
+      "title": "Emoji"
      },
      "ended_at": {
       "anyOf": [
@@ -1821,12 +2075,38 @@
       "title": "Lines",
       "type": "array"
      },
+     "of": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The message, or its picture, a reaction, an edit, a pin or a count is of, where the reader may see it.",
+      "title": "Of"
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
       },
       "title": "People",
       "type": "array"
+     },
+     "reactions": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How many reactions a count found.",
+      "title": "Reactions"
      },
      "reasoning": {
       "anyOf": [
@@ -1839,6 +2119,19 @@
       ],
       "default": null,
       "title": "Reasoning"
+     },
+     "replies": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How many replies a count found.",
+      "title": "Replies"
      },
      "room": {
       "anyOf": [
@@ -1871,6 +2164,19 @@
       "description": "A claim's or an intention's state; null for an item or an aggregate.",
       "title": "State"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -1881,8 +2187,54 @@
        }
       ],
       "default": null,
-      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
+      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives its first message with words, and its `cites` lines name all of its messages. A reaction, an edit, a pin and a count give the message they are of, as it stands now; a page where it is, without its query; a post its caption; a poll or a question what was asked; a room its name.",
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called, in a few words, and an exchange by the newest live claim that rests on it or cites it, where the reader may see that. This and the seven after it are given only with words, and are null where there is nothing to give.",
+      "title": "Title"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "That attribute's value.",
+      "title": "Value"
+     },
+     "what": {
+      "anyOf": [
+       {
+        "enum": [
+         "pinned",
+         "unpinned",
+         "room",
+         "poll",
+         "question"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which change or object it is: a message was pinned or unpinned, a room was opened or named, a poll, or a question Nora put; null for every other form.",
+      "title": "What"
      },
      "words": {
       "default": "not_sent",
@@ -1923,6 +2275,28 @@
       "description": "When it happened: what the list orders by.",
       "title": "At"
      },
+     "attached": {
+      "default": [],
+      "description": "What a message was sent with, or what a `media` row is; for any other row that of the message its `text` is from. Given only with words.",
+      "items": {
+       "$ref": "#/components/schemas/SentWith"
+      },
+      "title": "Attached",
+      "type": "array"
+     },
+     "attribute": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which attribute of its subject a fact states: a word of an open list.",
+      "title": "Attribute"
+     },
      "by": {
       "anyOf": [
        {
@@ -1966,6 +2340,19 @@
       ],
       "default": null,
       "title": "Due At"
+     },
+     "emoji": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a reaction was.",
+      "title": "Emoji"
      },
      "ended_at": {
       "anyOf": [
@@ -2026,12 +2413,38 @@
       "title": "Lines",
       "type": "array"
      },
+     "of": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The message, or its picture, a reaction, an edit, a pin or a count is of, where the reader may see it.",
+      "title": "Of"
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
       },
       "title": "People",
       "type": "array"
+     },
+     "reactions": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How many reactions a count found.",
+      "title": "Reactions"
      },
      "reasoning": {
       "anyOf": [
@@ -2044,6 +2457,19 @@
       ],
       "default": null,
       "title": "Reasoning"
+     },
+     "replies": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "How many replies a count found.",
+      "title": "Replies"
      },
      "room": {
       "anyOf": [
@@ -2076,6 +2502,19 @@
       "description": "A claim's or an intention's state; null for an item or an aggregate.",
       "title": "State"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -2086,7 +2525,7 @@
        }
       ],
       "default": null,
-      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
+      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives its first message with words, and its `cites` lines name all of its messages. A reaction, an edit, a pin and a count give the message they are of, as it stands now; a page where it is, without its query; a post its caption; a poll or a question what was asked; a room its name.",
       "title": "Text"
      },
      "thread": {
@@ -2101,9 +2540,55 @@
       "default": null,
       "title": "Thread"
      },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called, in a few words, and an exchange by the newest live claim that rests on it or cites it, where the reader may see that. This and the seven after it are given only with words, and are null where there is nothing to give.",
+      "title": "Title"
+     },
      "unit": {
       "title": "Unit",
       "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "That attribute's value.",
+      "title": "Value"
+     },
+     "what": {
+      "anyOf": [
+       {
+        "enum": [
+         "pinned",
+         "unpinned",
+         "room",
+         "poll",
+         "question"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which change or object it is: a message was pinned or unpinned, a room was opened or named, a poll, or a question Nora put; null for every other form.",
+      "title": "What"
      },
      "words": {
       "default": "not_sent",
@@ -2580,6 +3065,39 @@
     "title": "LinkSideItem",
     "type": "object"
    },
+   "LongestStay": {
+    "additionalProperties": false,
+    "description": "The longest time at one place without a break, cut to the window.",
+    "properties": {
+     "place": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlaceRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "place",
+     "since",
+     "until"
+    ],
+    "title": "LongestStay",
+    "type": "object"
+   },
    "LookItem": {
     "additionalProperties": false,
     "description": "How a person chose to be drawn, `hue` in degrees. What is null they left open.",
@@ -2700,6 +3218,7 @@
        "end_session",
        "turn_off_recognition",
        "turn_on_recognition",
+       "acknowledge_recognition",
        "turn_off_social_reading",
        "turn_on_social_reading",
        "profile",
@@ -2953,7 +3472,7 @@
       "title": "Caption"
      },
      "faces_sought": {
-      "description": "Whether Nora looks for faces in a picture like this one when its `marks` are read. False for a video and for what was sent in a room: marks that are then not complete are no fault, and never say that nobody is there.",
+      "description": "Whether Nora looks for faces in a picture like this one. False for a video, for what was sent in a direct room or in one that just anyone may see or speak in, and for what was sent in another while she names nobody there or from before she did: marks that are then not complete are no fault, and never say that nobody is there.",
       "title": "Faces Sought",
       "type": "boolean"
      },
@@ -2995,7 +3514,7 @@
       "type": "string"
      },
      "people": {
-      "description": "The people Nora is sure are in it and who may be named; nobody in what was sent in a room.",
+      "description": "The people Nora is sure are in it and who may be named. In a list they are left out of what was sent in a room: open it for them.",
       "items": {
        "$ref": "#/components/schemas/PersonRef"
       },
@@ -3192,7 +3711,7 @@
       "type": "string"
      },
      "people": {
-      "description": "The people Nora is sure are in it and who may be named; nobody in what was sent in a room.",
+      "description": "The people Nora is sure are in it and who may be named. In a list they are left out of what was sent in a room: open it for them.",
       "items": {
        "$ref": "#/components/schemas/PersonRef"
       },
@@ -3338,6 +3857,30 @@
      "state"
     ],
     "title": "MediaMark",
+    "type": "object"
+   },
+   "MemberListItem": {
+    "description": "Whether somebody is on the member list of `resource`, as it was last read: `unknown` where\nit could not be read, or an account on it may be theirs. A Discord room goes by its server's\nlist, which stands under the server where that is within reach.",
+    "properties": {
+     "resource": {
+      "title": "Resource",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "there",
+       "not_there",
+       "unknown"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "resource",
+     "state"
+    ],
+    "title": "MemberListItem",
     "type": "object"
    },
    "MessageAbout": {
@@ -3651,6 +4194,36 @@
      "message_id"
     ],
     "title": "MessageReplyTo",
+    "type": "object"
+   },
+   "ModelItem": {
+    "description": "The model that does one job. A job that is switched off is not there.",
+    "properties": {
+     "job": {
+      "enum": [
+       "talking",
+       "remembering",
+       "searching",
+       "looking",
+       "watching",
+       "listening",
+       "speaking",
+       "drawing",
+       "filming"
+      ],
+      "title": "Job",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "job",
+     "name"
+    ],
+    "title": "ModelItem",
     "type": "object"
    },
    "MusicEntry": {
@@ -5592,6 +6165,45 @@
     "title": "PagePayload[SessionItem]",
     "type": "object"
    },
+   "PagePayload_SetupItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SetupItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[SetupItem]",
+    "type": "object"
+   },
    "PagePayload_StatementItem_": {
     "properties": {
      "complete": {
@@ -5629,6 +6241,45 @@
      "complete"
     ],
     "title": "PagePayload[StatementItem]",
+    "type": "object"
+   },
+   "PagePayload_Statistics_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/Statistics"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[Statistics]",
     "type": "object"
    },
    "PagePayload_Stay_": {
@@ -5865,6 +6516,179 @@
     "title": "PagePayload[Trip]",
     "type": "object"
    },
+   "PageVisitLoad": {
+    "additionalProperties": false,
+    "description": "How the app itself came, when the visit began by opening it.",
+    "properties": {
+     "html_seconds": {
+      "description": "When the page's HTML had come.",
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Html Seconds",
+      "type": "number"
+     },
+     "paint_seconds": {
+      "anyOf": [
+       {
+        "maximum": 600,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When the browser first painted something of it.",
+      "title": "Paint Seconds"
+     },
+     "script_seconds": {
+      "description": "When the app's script ran.",
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Script Seconds",
+      "type": "number"
+     }
+    },
+    "required": [
+     "html_seconds",
+     "script_seconds",
+     "paint_seconds"
+    ],
+    "title": "PageVisitLoad",
+    "type": "object"
+   },
+   "PageVisitRequest": {
+    "additionalProperties": false,
+    "description": "One request the page made, by its route in this contract, never by its address.",
+    "properties": {
+     "answered_seconds": {
+      "anyOf": [
+       {
+        "maximum": 600,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When the first of the answer came.",
+      "title": "Answered Seconds"
+     },
+     "end_seconds": {
+      "anyOf": [
+       {
+        "maximum": 600,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When the last of it came.",
+      "title": "End Seconds"
+     },
+     "ended": {
+      "description": "`dropped` when the page itself no longer wanted the answer, `open` when it had not come by the end of the visit.",
+      "enum": [
+       "answered",
+       "failed",
+       "dropped",
+       "open"
+      ],
+      "title": "Ended",
+      "type": "string"
+     },
+     "method": {
+      "enum": [
+       "GET",
+       "POST",
+       "PUT"
+      ],
+      "title": "Method",
+      "type": "string"
+     },
+     "route": {
+      "maxLength": 100,
+      "pattern": "^/v1(/([a-z][a-z-]*|\\{[a-z_]+\\})){1,6}$",
+      "title": "Route",
+      "type": "string"
+     },
+     "span": {
+      "description": "As in the `traceparent` the request was sent with.",
+      "pattern": "^[0-9a-f]{16}$",
+      "title": "Span",
+      "type": "string"
+     },
+     "start_seconds": {
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Start Seconds",
+      "type": "number"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "maximum": 599,
+        "minimum": 100,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null unless it was answered.",
+      "title": "Status"
+     }
+    },
+    "required": [
+     "span",
+     "method",
+     "route",
+     "start_seconds",
+     "answered_seconds",
+     "end_seconds",
+     "ended",
+     "status"
+    ],
+    "title": "PageVisitRequest",
+    "type": "object"
+   },
+   "PartItem": {
+    "description": "An optional part, and whether it is on.",
+    "properties": {
+     "id": {
+      "enum": [
+       "documents",
+       "cards",
+       "web",
+       "helpers",
+       "computer",
+       "files",
+       "faces",
+       "map",
+       "routes",
+       "playing",
+       "social",
+       "music",
+       "notices"
+      ],
+      "title": "Id",
+      "type": "string"
+     },
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "on"
+    ],
+    "title": "PartItem",
+    "type": "object"
+   },
    "PasskeyAssertion": {
     "description": "The passkey's answer, from `navigator.credentials.get`.",
     "properties": {
@@ -5979,6 +6803,13 @@
       "title": "Id",
       "type": "string"
      },
+     "member_lists": {
+      "items": {
+       "$ref": "#/components/schemas/MemberListItem"
+      },
+      "title": "Member Lists",
+      "type": "array"
+     },
      "name": {
       "anyOf": [
        {
@@ -6011,7 +6842,8 @@
      "name",
      "suspended",
      "ready",
-     "accounts"
+     "accounts",
+     "member_lists"
     ],
     "title": "PersonItem",
     "type": "object"
@@ -6339,7 +7171,7 @@
    },
    "PlaceRef": {
     "additionalProperties": false,
-    "description": "A place in words. `id` is a place of `presence` `places`; id and kind are null where Nora\nknows only the street.",
+    "description": "A place in words. `id` is a place of `presence` `places`; it is null where Nora knows only\nthe street. `kind` is told of the place of a stay alone.",
     "properties": {
      "id": {
       "anyOf": [
@@ -6457,7 +7289,7 @@
        }
       ],
       "default": null,
-      "description": "The place of the stay that `position` is in, by the rule of `presence` `stays`; null where no name is known or may be told."
+      "description": "The place they are at: the nearest saved one whose radius holds `position`, or else the one of the stay that it is in, by the rule of `presence` `stays`. Null while they drive, and where no name is known or may be told."
      },
      "position": {
       "anyOf": [
@@ -6490,8 +7322,14 @@
        }
       ],
       "default": null,
-      "description": "Since when they stay there without a break, as far back as the signed-in person may see it, seven days at most. Null says that they are in no stay now, as does a position more than a day old: wherever that could not be known, `from` names `presence.stays` as failed.",
+      "description": "Since when they stay there without a break, as far back as the signed-in person may see it, seven days at most. A gap of up to two hours in Nora's own records is no break, and where the provider says that they came earlier it is that. Null says that they are in no stay now, as does a position more than a day old: wherever that could not be known, `from` names `presence.stays` as failed.",
       "title": "Since"
+     },
+     "since_at_least": {
+      "default": false,
+      "description": "Whether the time right before `since` cannot be told, so that they may have been there already.",
+      "title": "Since At Least",
+      "type": "boolean"
      }
     },
     "required": [
@@ -6759,8 +7597,20 @@
     "type": "object"
    },
    "RecognitionItem": {
-    "description": "The holder's own answer to being recognised in pictures: on (yes), off (no), or\nunanswered, which counts as no and is when to ask them. `not_started`: this deployment\nrecognises nobody, so there is nothing to ask. `since` is when they said yes or no.",
+    "description": "The holder's own answer to being recognised in pictures, and `since` when they gave it.",
     "properties": {
+     "everywhere": {
+      "default": true,
+      "description": "False while they are `included` in some of their groups alone: in the others only their own yes counts.",
+      "title": "Everywhere",
+      "type": "boolean"
+     },
+     "group_pictures": {
+      "default": false,
+      "description": "Whether people are also named in pictures that somebody sends in a group room here, unless just anyone may see or speak in that room.",
+      "title": "Group Pictures",
+      "type": "boolean"
+     },
      "since": {
       "anyOf": [
        {
@@ -6774,14 +7624,22 @@
       "title": "Since"
      },
      "state": {
+      "description": "`on` is their yes, `off` their no. `unanswered` counts as no and is when to ask them. `included`: they have not answered, and members are recognised here until they say no. `not_started`: nobody is recognised here, so there is nothing to ask.",
       "enum": [
        "off",
        "on",
+       "included",
        "unanswered",
        "not_started"
       ],
       "title": "State",
       "type": "string"
+     },
+     "told": {
+      "default": true,
+      "description": "False while they are named without having answered to all of it, as `included` or in `group_pictures`, and have not closed the notice that says so: show it, then `acknowledge_recognition`.",
+      "title": "Told",
+      "type": "boolean"
      }
     },
     "required": [
@@ -6878,6 +7736,93 @@
      "first_recorded_at"
     ],
     "title": "RecordedHealthPart",
+    "type": "object"
+   },
+   "RelinkItem": {
+    "description": "How a request to link again stands. Reading it is what keeps it going.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "relink",
+      "default": "relink",
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "other_number",
+         "no_number",
+         "working",
+         "failed",
+         "closed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was linked. `other_number`: the phone belonged to another number than before. `no_number`: nobody knows which that was. `working`: WhatsApp is not signed out. `closed`: it was left, took too long or was asked for anew.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "sealed": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The code, for the browser that asked alone: a P-256 point (65 bytes), a nonce (12) and AES-256-GCM, whose key is HKDF-SHA256 of the shared secret with this id as its info. It opens as the rows of the code, dark as 1.",
+      "title": "Sealed"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "asked",
+         "showing",
+         "joining"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Where it is while it goes on: `showing` while `sealed` holds a code to scan, `joining` once that was scanned.",
+      "title": "State"
+     },
+     "subject": {
+      "const": "whatsapp",
+      "default": "whatsapp",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "RelinkItem",
     "type": "object"
    },
    "ReplyTo": {
@@ -7081,7 +8026,7 @@
     "type": "object"
    },
    "RoomItem": {
-    "description": "One group room the asking person may view: carries no conversation or guild id.",
+    "description": "One group room the asking person may view: carries no conversation or guild id. `name` is\nwhat its platform shows, as last seen, and `server` the name of the Discord server it is in.\n`unit_name` is what people are shown its unit as.",
     "properties": {
      "id": {
       "title": "Id",
@@ -7103,15 +8048,32 @@
       "title": "Platform",
       "type": "string"
      },
+     "server": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Server"
+     },
      "unit": {
       "title": "Unit",
+      "type": "string"
+     },
+     "unit_name": {
+      "title": "Unit Name",
       "type": "string"
      }
     },
     "required": [
      "id",
      "platform",
-     "unit"
+     "unit",
+     "unit_name"
     ],
     "title": "RoomItem",
     "type": "object"
@@ -7237,6 +8199,44 @@
     "title": "ScopePayload",
     "type": "object"
    },
+   "SentWith": {
+    "description": "A picture, a voice message or a file that came with a message.",
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What it shows, in Nora's words; null while that is not known.",
+      "title": "Description"
+     },
+     "kind": {
+      "enum": [
+       "image",
+       "gif",
+       "video",
+       "audio",
+       "voice",
+       "document",
+       "file",
+       "sticker",
+       "poll"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "SentWith",
+    "type": "object"
+   },
    "SessionItem": {
     "description": "One active session belonging to the asking person: no device detail, address or token.",
     "properties": {
@@ -7282,6 +8282,79 @@
      "current"
     ],
     "title": "SessionItem",
+    "type": "object"
+   },
+   "SetupItem": {
+    "description": "This Nora as she runs. Nothing of it is changed here.",
+    "properties": {
+     "connections": {
+      "items": {
+       "$ref": "#/components/schemas/ConnectionItem"
+      },
+      "title": "Connections",
+      "type": "array"
+     },
+     "id": {
+      "description": "Always `setup`: there is one.",
+      "title": "Id",
+      "type": "string"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/ModelItem"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "parts": {
+      "items": {
+       "$ref": "#/components/schemas/PartItem"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
+     "plugins": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Plugins",
+      "type": "array"
+     },
+     "started_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started At"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where her own start did not record one.",
+      "title": "Version"
+     }
+    },
+    "required": [
+     "id",
+     "version",
+     "started_at",
+     "connections",
+     "models",
+     "parts",
+     "plugins"
+    ],
+    "title": "SetupItem",
     "type": "object"
    },
    "ShownPasskey": {
@@ -7444,6 +8517,98 @@
      "revision"
     ],
     "title": "StatementItem",
+    "type": "object"
+   },
+   "Statistics": {
+    "additionalProperties": false,
+    "description": "How one person spent the window, over what was observed of it.",
+    "properties": {
+     "away_seconds": {
+      "description": "At places that are not their home; at every place where no home is known.",
+      "title": "Away Seconds",
+      "type": "integer"
+     },
+     "company": {
+      "description": "At most three people the signed-in person may see, the longest first.",
+      "items": {
+       "$ref": "#/components/schemas/TimeWith"
+      },
+      "title": "Company",
+      "type": "array"
+     },
+     "days": {
+      "items": {
+       "$ref": "#/components/schemas/DaySeconds"
+      },
+      "title": "Days",
+      "type": "array"
+     },
+     "home_seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where no home of theirs is known.",
+      "title": "Home Seconds"
+     },
+     "longest": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LongestStay"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "person": {
+      "$ref": "#/components/schemas/PersonRef"
+     },
+     "places": {
+      "description": "At most five, the longest first.",
+      "items": {
+       "$ref": "#/components/schemas/TimeAtPlace"
+      },
+      "title": "Places",
+      "type": "array"
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "travel_seconds": {
+      "title": "Travel Seconds",
+      "type": "integer"
+     },
+     "trips": {
+      "title": "Trips",
+      "type": "integer"
+     },
+     "until": {
+      "format": "date-time",
+      "title": "Until",
+      "type": "string"
+     }
+    },
+    "required": [
+     "person",
+     "since",
+     "until",
+     "places",
+     "home_seconds",
+     "away_seconds",
+     "trips",
+     "travel_seconds",
+     "days",
+     "longest",
+     "company"
+    ],
+    "title": "Statistics",
     "type": "object"
    },
    "Stay": {
@@ -7930,6 +9095,14 @@
       ],
       "default": null
      },
+     "parts": {
+      "description": "The open matters that hang under it.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPart"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
@@ -7967,6 +9140,39 @@
       ],
       "default": null
      },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation begins, as Nora was told; an intention says when in its `event`.",
+      "title": "Since"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of what sort a situation is; null for an intention, and while nobody said.",
+      "title": "Sort"
+     },
      "state": {
       "enum": [
        "open",
@@ -7983,6 +9189,19 @@
       "title": "Stopped",
       "type": "boolean"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now of a situation, in a sentence or two; null without one.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -7995,8 +9214,44 @@
       "default": null,
       "title": "Text"
      },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation is called, in a few words; null while it has no title, and for an intention.",
+      "title": "Title"
+     },
      "unit": {
       "title": "Unit",
+      "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation ends; null when not said.",
+      "title": "Until"
+     },
+     "whose": {
+      "description": "`people`: a matter between them. `nora`: what she promised, prepares or watches by herself.",
+      "enum": [
+       "people",
+       "nora"
+      ],
+      "title": "Whose",
       "type": "string"
      }
     },
@@ -8005,6 +9260,8 @@
      "unit",
      "anchor",
      "kind",
+     "whose",
+     "parts",
      "state",
      "people",
      "next",
@@ -8018,7 +9275,7 @@
     "type": "object"
    },
    "ThreadEvent": {
-    "description": "When and where it takes place, only as Nora was told: what nobody said is null. It has\n`since`, or `date` when no hour is known, or neither when only the place is.",
+    "description": "When and where it takes place, only as Nora was told: what nobody said is null. It has\n`since`, or `date` when no hour is known, or neither when only the place is. `until` beside\n`date` is the end of the last of several days.",
     "properties": {
      "created_by": {
       "anyOf": [
@@ -8234,6 +9491,14 @@
       ],
       "default": null
      },
+     "parts": {
+      "description": "The open matters that hang under it.",
+      "items": {
+       "$ref": "#/components/schemas/ThreadPart"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
      "people": {
       "items": {
        "$ref": "#/components/schemas/PersonRef"
@@ -8264,6 +9529,39 @@
       ],
       "default": null
      },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation begins, as Nora was told; an intention says when in its `event`.",
+      "title": "Since"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of what sort a situation is; null for an intention, and while nobody said.",
+      "title": "Sort"
+     },
      "state": {
       "enum": [
        "open",
@@ -8280,6 +9578,19 @@
       "title": "Stopped",
       "type": "boolean"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What holds now of a situation, in a sentence or two; null without one.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -8292,8 +9603,44 @@
       "default": null,
       "title": "Text"
      },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a situation is called, in a few words; null while it has no title, and for an intention.",
+      "title": "Title"
+     },
      "unit": {
       "title": "Unit",
+      "type": "string"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When a situation ends; null when not said.",
+      "title": "Until"
+     },
+     "whose": {
+      "description": "`people`: a matter between them. `nora`: what she promised, prepares or watches by herself.",
+      "enum": [
+       "people",
+       "nora"
+      ],
+      "title": "Whose",
       "type": "string"
      }
     },
@@ -8302,6 +9649,8 @@
      "unit",
      "anchor",
      "kind",
+     "whose",
+     "parts",
      "state",
      "people",
      "next",
@@ -8350,6 +9699,19 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread it is by itself, where it can be read and stopped; null when it has none.",
+      "title": "Thread"
      }
     },
     "required": [
@@ -8357,6 +9719,109 @@
      "people"
     ],
     "title": "ThreadNext",
+    "type": "object"
+   },
+   "ThreadPart": {
+    "description": "An open matter that hangs under this one, such as who is coming to a dinner. The newest\nis first.",
+    "properties": {
+     "at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it was last written.",
+      "title": "At"
+     },
+     "earlier": {
+      "description": "Whether it no longer says how the matter stands: its time has passed, or a newer part of the same sort is there.",
+      "title": "Earlier",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "people": {
+      "items": {
+       "$ref": "#/components/schemas/PersonRef"
+      },
+      "title": "People",
+      "type": "array"
+     },
+     "sort": {
+      "anyOf": [
+       {
+        "enum": [
+         "plan",
+         "question",
+         "ongoing",
+         "noticed"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null while nobody said.",
+      "title": "Sort"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Summary"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Text"
+     },
+     "thread": {
+      "description": "The thread it is by itself.",
+      "title": "Thread",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Title"
+     }
+    },
+    "required": [
+     "id",
+     "thread",
+     "people",
+     "earlier"
+    ],
+    "title": "ThreadPart",
     "type": "object"
    },
    "ThreadPlace": {
@@ -8393,7 +9858,7 @@
     "type": "object"
    },
    "ThreadRow": {
-    "description": "A row a thread rests on: what was said, seen or counted, with who and when.",
+    "description": "Something a thread comes from: what was said or sent, or what Nora believes, with who and\nwhen. A stretch of talk is given as its single messages.",
     "properties": {
      "at": {
       "anyOf": [
@@ -8408,6 +9873,15 @@
       "default": null,
       "title": "At"
      },
+     "attached": {
+      "default": [],
+      "description": "What a message was sent with, or what a `media` row is.",
+      "items": {
+       "$ref": "#/components/schemas/SentWith"
+      },
+      "title": "Attached",
+      "type": "array"
+     },
      "by": {
       "anyOf": [
        {
@@ -8418,6 +9892,25 @@
        }
       ],
       "default": null
+     },
+     "by_nora": {
+      "default": false,
+      "description": "Whether Nora said it herself; `by` is then null.",
+      "title": "By Nora",
+      "type": "boolean"
+     },
+     "form": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "One word for what it is: `message`, `media`, a claim's part, or `intention`; words may be added.",
+      "title": "Form"
      },
      "id": {
       "title": "Id",
@@ -8459,6 +9952,18 @@
       "default": null,
       "title": "Reasoning"
      },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The shared room it was said in; null when the caller may not view it now."
+     },
      "state": {
       "anyOf": [
        {
@@ -8476,6 +9981,19 @@
       "default": null,
       "title": "State"
      },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim says holds now; null without one.",
+      "title": "Summary"
+     },
      "text": {
       "anyOf": [
        {
@@ -8487,12 +10005,72 @@
       ],
       "default": null,
       "title": "Text"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a claim is called; null without a title, and for what is no claim.",
+      "title": "Title"
      }
     },
     "required": [
      "id"
     ],
     "title": "ThreadRow",
+    "type": "object"
+   },
+   "TimeAtPlace": {
+    "additionalProperties": false,
+    "description": "How long somebody was at a place.",
+    "properties": {
+     "arrival": {
+      "anyOf": [
+       {
+        "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When they usually come there, by the installation's clock: back for the day at a home, for the first time that day anywhere else. Null until it was seen on three days.",
+      "title": "Arrival"
+     },
+     "departure": {
+      "anyOf": [
+       {
+        "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "As `arrival`, when they usually leave.",
+      "title": "Departure"
+     },
+     "place": {
+      "$ref": "#/components/schemas/PlaceRef"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "place",
+     "seconds"
+    ],
+    "title": "TimeAtPlace",
     "type": "object"
    },
    "TimeTogether": {
@@ -8539,6 +10117,25 @@
      "until"
     ],
     "title": "TimeTogether",
+    "type": "object"
+   },
+   "TimeWith": {
+    "additionalProperties": false,
+    "description": "How long somebody was at one place with another.",
+    "properties": {
+     "person": {
+      "$ref": "#/components/schemas/PersonRef"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "person",
+     "seconds"
+    ],
+    "title": "TimeWith",
     "type": "object"
    },
    "Trip": {
@@ -11146,6 +12743,28 @@
     "title": "ReadEnvelope[PagePayload[LinkItem]]",
     "type": "object"
    },
+   "management_operations.acknowledge_recognition": {
+    "additionalProperties": false,
+    "description": "Typed request body for `acknowledge_recognition`: the asking person closed the notice that\nthey are `included`, which is not shown again on any device. It changes nothing else, and is\ntaken only from their own session.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "acknowledge_recognition",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "AcknowledgeRecognitionOperation",
+    "type": "object"
+   },
    "management_operations.add_proof": {
     "additionalProperties": false,
     "description": "Typed request body for `add_proof`: the subject is the ceremony that the `new-proof`\nsign-in step opened, finished by the new passkey or by a code its app shows. `label` is the\nperson's own word for it.",
@@ -11459,6 +13078,9 @@
         "$ref": "#/components/schemas/NotifiedDeviceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/RelinkItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -11499,7 +13121,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -11584,6 +13206,9 @@
         "$ref": "#/components/schemas/NotifiedDeviceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/RelinkItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -11624,7 +13249,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem]]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem]]",
     "type": "object"
    },
    "management_operations.retract": {
@@ -13479,6 +15104,107 @@
     "title": "PageFault",
     "type": "object"
    },
+   "page_visits.report": {
+    "additionalProperties": false,
+    "description": "One visit of a page until it was usable. Every time counts from when it began.\nIt has no room for an address, a record's id, a word or a person.",
+    "properties": {
+     "drawn_seconds": {
+      "anyOf": [
+       {
+        "maximum": 600,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When the page's frame was first drawn.",
+      "title": "Drawn Seconds"
+     },
+     "ended": {
+      "description": "`settled` once nothing more was asked for, `left` before that, `late` when it never came to rest.",
+      "enum": [
+       "settled",
+       "left",
+       "late"
+      ],
+      "title": "Ended",
+      "type": "string"
+     },
+     "length_seconds": {
+      "description": "Until the page was usable, or else until it ended.",
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Length Seconds",
+      "type": "number"
+     },
+     "load": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageVisitLoad"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "more": {
+      "description": "How many requests are not listed.",
+      "maximum": 9999,
+      "minimum": 0,
+      "title": "More",
+      "type": "integer"
+     },
+     "page": {
+      "description": "The page's pattern, such as `/people/$id`.",
+      "maxLength": 60,
+      "pattern": "^(/|(/\\$?[a-z-]+)+)$",
+      "title": "Page",
+      "type": "string"
+     },
+     "release": {
+      "pattern": "^[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}$",
+      "title": "Release",
+      "type": "string"
+     },
+     "requests": {
+      "items": {
+       "$ref": "#/components/schemas/PageVisitRequest"
+      },
+      "maxItems": 40,
+      "title": "Requests",
+      "type": "array"
+     },
+     "sent_seconds": {
+      "description": "When this report was sent.",
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Sent Seconds",
+      "type": "number"
+     },
+     "span": {
+      "description": "The visit's own, which this report is sent under.",
+      "pattern": "^[0-9a-f]{16}$",
+      "title": "Span",
+      "type": "string"
+     }
+    },
+    "required": [
+     "page",
+     "release",
+     "span",
+     "ended",
+     "length_seconds",
+     "sent_seconds",
+     "drawn_seconds",
+     "load",
+     "requests",
+     "more"
+    ],
+    "title": "PageVisit",
+    "type": "object"
+   },
    "people.list": {
     "properties": {
      "from": {
@@ -14098,6 +15824,40 @@
     "title": "ReadEnvelope[PagePayload[FaceReferenceItem]]",
     "type": "object"
    },
+   "relink_operations.relink": {
+    "additionalProperties": false,
+    "description": "Typed request body for `relink`. `key` is the public half of a key pair that the browser\nmade for this: a P-256 point, uncompressed, in base64url.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "key": {
+      "pattern": "^B[A-Za-z0-9_-]{86}$",
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "relink",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "const": "whatsapp",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "key"
+    ],
+    "title": "RelinkOperation",
+    "type": "object"
+   },
    "resources.item": {
     "properties": {
      "from": {
@@ -14490,6 +16250,62 @@
     "title": "ReadEnvelope[PagePayload[SessionItem]]",
     "type": "object"
    },
+   "setups.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_SetupItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[SetupItem]]",
+    "type": "object"
+   },
    "sign_in.code.request": {
     "additionalProperties": false,
     "description": "Request body for `POST /v1/sign-in/code`.",
@@ -14517,7 +16333,7 @@
     "type": "object"
    },
    "sign_in.code.response": {
-    "description": "Response body for `POST /v1/sign-in/code` (always 202).",
+    "description": "Response body for `POST /v1/sign-in/code` (202, whoever holds the account).",
     "properties": {
      "challenge_id": {
       "title": "Challenge Id",
@@ -14837,12 +16653,17 @@
     "description": "The ways this installation offers, never whether anybody has set one up.",
     "properties": {
      "code_platforms": {
-      "description": "Where a sign-in code can be sent, by platform; empty when no codes are.",
+      "description": "Where a sign-in code can be sent right now, by platform; empty when none can.",
       "items": {
        "type": "string"
       },
       "title": "Code Platforms",
       "type": "array"
+     },
+     "codes_unavailable": {
+      "description": "Whether codes are sent here, but on no platform right now.",
+      "title": "Codes Unavailable",
+      "type": "boolean"
      },
      "passkey": {
       "description": "Whether a passkey signs in here.",
@@ -14860,6 +16681,7 @@
     },
     "required": [
      "code_platforms",
+     "codes_unavailable",
      "passkey",
      "providers"
     ],
@@ -14976,6 +16798,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[StatementItem]]",
+    "type": "object"
+   },
+   "statistics.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_Statistics_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[Statistics]]",
     "type": "object"
    },
    "stays.list": {
@@ -18656,7 +20534,7 @@
   },
   "/v1/graph/holdings": {
    "get": {
-    "description": "What Nora holds, as the signed-in person may see it: what happened and what was counted, her claims and her intentions; a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. A page that is not complete and has no `next_cursor` stopped after many rows not shown to this person; older rows may follow, and in a window an earlier `until` reads past them. A row carries at most 64 lines and a page 8,000; past either the page is not complete, and past the page's its later rows may carry fewer or none.",
+    "description": "What Nora holds, as the signed-in person may see it: what happened and what was counted, her claims and her intentions; a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. An exchange of one message is told as that message, and a message that is only a picture as that picture: neither is a row of its own, a line to it leads to the other, and its id answers with the other. What says nothing, such as a message that was taken back or a count of no answers, is no row; the removal itself is one, so that a reader knows words it read before no longer stand. A page that is not complete and has no `next_cursor` stopped after many rows not shown to this person; older rows may follow, and in a window an earlier `until` reads past them. A row carries at most 64 lines and a page 8,000; past either the page is not complete, and past the page's its later rows may carry fewer or none.",
     "operationId": "list_holdings",
     "parameters": [
      {
@@ -19296,7 +21174,7 @@
   },
   "/v1/graph/threads": {
    "get": {
-    "description": "The matters going on in a unit, as the signed-in person may see them, in the order they are owed. With `since` or `until`, only the open threads whose `event` lies in that span, in the order the events begin: `since` as now is what is coming. A thread without an event, or whose event has no time, is not among them.",
+    "description": "The matters going on in a unit, as the signed-in person may see them, in the order they are owed. With `since` or `until`, only the open threads whose `event` lies in that span, in the order the events begin: `since` as now is what is coming. A thread without an event, or whose event has no time, is not among them. A plan's event is its own day, unless a step of it holds one.",
     "operationId": "list_threads",
     "parameters": [
      {
@@ -21109,6 +22987,7 @@
        "schema": {
         "discriminator": {
          "mapping": {
+          "acknowledge_recognition": "#/components/schemas/management_operations.acknowledge_recognition",
           "add_notified_device": "#/components/schemas/notified_device_operations.add_notified_device",
           "add_proof": "#/components/schemas/management_operations.add_proof",
           "approve_link": "#/components/schemas/management_operations.approve_link",
@@ -21118,6 +22997,7 @@
           "link_code": "#/components/schemas/management_operations.link_code",
           "profile": "#/components/schemas/management_operations.profile",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
+          "relink": "#/components/schemas/relink_operations.relink",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
@@ -21139,6 +23019,9 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.turn_on_recognition"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.acknowledge_recognition"
          },
          {
           "$ref": "#/components/schemas/management_operations.turn_off_social_reading"
@@ -21184,6 +23067,9 @@
          },
          {
           "$ref": "#/components/schemas/notified_device_operations.remove_notified_device"
+         },
+         {
+          "$ref": "#/components/schemas/relink_operations.relink"
          }
         ]
        }
@@ -21347,7 +23233,8 @@
      "remove_proof",
      "grant",
      "retract",
-     "add_notified_device"
+     "add_notified_device",
+     "relink"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -21355,6 +23242,7 @@
      "end_session",
      "turn_off_recognition",
      "turn_on_recognition",
+     "acknowledge_recognition",
      "turn_off_social_reading",
      "turn_on_social_reading",
      "profile",
@@ -21369,7 +23257,8 @@
      "retract",
      "add_notified_device",
      "renew_notified_device",
-     "remove_notified_device"
+     "remove_notified_device",
+     "relink"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -24287,9 +26176,175 @@
     ]
    }
   },
+  "/v1/presence/statistics": {
+   "get": {
+    "description": "How each person spent the window, summed over their stays and trips. Somebody of whom nothing was observed is not in it. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
+    "operationId": "list_statistics",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Date"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Until"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/statistics.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/statistics.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "statistics",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "list",
+    "x-nora-name": "statistics",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/presence/stays": {
    "get": {
-    "description": "Where people stayed, newest first. Time between two stays that no trip covers was not observed. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "Where people stayed, newest first. Time between two stays that no trip covers was not observed. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_stays",
     "parameters": [
      {
@@ -24474,7 +26529,7 @@
   },
   "/v1/presence/times-together": {
    "get": {
-    "description": "When two or more of the people one may see were at one place, newest first. `person` keeps the times they were part of. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "When two or more of the people one may see were at one place, newest first. `person` keeps the times they were part of. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_times-together",
     "parameters": [
      {
@@ -24659,7 +26714,7 @@
   },
   "/v1/presence/trips": {
    "get": {
-    "description": "How people moved between stays, newest first. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window that cannot be read is `unavailable`, never an empty list: one before the audience was recorded, from which positions are no longer kept, or that is not computed yet. A list with something in it whose `complete` is false lacks a part that could not be read; ask with `person` to learn whose.",
+    "description": "How people moved between stays, newest first. Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and `until`; with none of them it is today. A day is one in the installation's timezone, whose offset every time in the answer carries. `person` keeps one person. Only somebody the signed-in person may see now and could see then, by the audience recorded for that time, is in it; somebody else, somebody who does not share now and nobody at all answer the same. A window of which nobody asked about can be told anything is `unavailable`, never an empty list: one before the audience was recorded, or from which positions are no longer kept. A list whose `complete` is false, an empty one too, lacks a part that could not be read, as where somebody's phone has had no signal since; ask with `person` to learn whose.",
     "operationId": "list_trips",
     "parameters": [
      {
@@ -26598,6 +28653,215 @@
     "x-nora-contract": "system",
     "x-nora-kind": "report",
     "x-nora-name": "page_faults"
+   }
+  },
+  "/v1/system/page-visits": {
+   "post": {
+    "description": "How long a page of the web app took to be usable, and each request it made for that. Whoever runs Nora may have these kept among her traces, without who sent it; otherwise it is let go. The answer is the same.",
+    "operationId": "report_page_visits",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/page_visits.report"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Well formed. It says nothing of what became of it."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Not of this shape."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "A browser session whose request does not prove it comes from the portal's own origin."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The check of who is calling could not be made."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "page-visits",
+    "x-nora-contract": "system",
+    "x-nora-kind": "report",
+    "x-nora-name": "page_visits"
+   }
+  },
+  "/v1/system/setups": {
+   "get": {
+    "description": "How this Nora is connected, which model does what and which parts are on: one item, for whoever holds a management action on the primary unit, and nothing found for anybody else.",
+    "operationId": "list_setups",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/setups.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/setups.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "setups",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "setups",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
    }
   },
   "/v1/system/skills": {

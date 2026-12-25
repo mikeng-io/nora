@@ -56,7 +56,10 @@ export function Weave() {
     let frame = 0, last = 0, time = 40, drawn = at.current === "/sign-in" ? -0.7 : 0, beat = 0;
     let now: Pose | null = null, to: Pose | null = null;
     let ease: Ease = 0;
-    let looked = 0;
+    /** Whether something on the page may lie elsewhere by now. To look costs the page its layout, so that is done only then. */
+    let looked = 0, changed = true;
+    /** How far down the page is, noted when it moves: to ask for it in a frame would have all of the page laid out first. */
+    let down = scrollY;
     const hand = { x: 0, y: 0, tx: 0, ty: 0, held: 0, over: false };
     const fit = () => weave.fit(innerWidth, innerHeight, ease ? 1 : Math.min(devicePixelRatio, 2));
     const felt = watch((level) => { ease = level; fit(); });
@@ -65,7 +68,7 @@ export function Weave() {
       frame = 0;
       const gap = last ? t - last : 16;
       const held = still() || ease === 2;
-      if (!to || held || last === 0 || ++looked % 12 === 0) to = wanted(at.current);
+      if (!to || held || last === 0 || (++looked % 12 === 0 && changed)) { changed = false; to = wanted(at.current); }
       if (!now || held) now = to;
       const going = far(now, to) > 0.5 || drawn < 1 || hand.held > 0.01 || hand.over;
       if (beat) felt(t - beat);
@@ -84,7 +87,7 @@ export function Weave() {
         hand.y += (hand.ty - hand.y) * (1 - Math.exp(-dt * 9));
       }
       const grown = 1 - (1 - Math.max(0, drawn)) ** 3;
-      weave.draw({ ...now, line: now.line.map(([x, y]) => [x, y - scrollY * now!.tied]) }, time, grown, [hand.x, hand.y, held ? 0 : hand.held]);
+      weave.draw({ ...now, line: now.line.map(([x, y]) => [x, y - down * now!.tied]) }, time, grown, [hand.x, hand.y, held ? 0 : hand.held]);
       if (!held && (now.shown > 0.004 || to.shown > 0.004) && !document.hidden) frame = requestAnimationFrame(paint);
       else last = beat = 0;
     };
@@ -107,11 +110,14 @@ export function Weave() {
     el.addEventListener("webglcontextrestored", regain);
     // One that lies still looks no more by itself, so it looks again once what was still coming has settled.
     const settles = new MutationObserver(() => {
+      changed = true;
       if (!still() && ease !== 2) return;
       clearTimeout(settled);
       settled = window.setTimeout(ask, 200);
     });
     settles.observe(document.body, { childList: true, subtree: true });
+    const sized = new ResizeObserver(() => { changed = true; });
+    sized.observe(document.body);
     let settled = 0;
     wake.current = ink;
     resize();
@@ -121,7 +127,7 @@ export function Weave() {
     document.documentElement.addEventListener("pointerleave", leave);
     document.addEventListener("visibilitychange", ask);
     const off = onStill(ask), offTie = tied.subscribe(() => { to = null; ask(); });
-    const scrolled = () => { if (still()) ask(); };
+    const scrolled = () => { down = scrollY; if (still()) ask(); };
     addEventListener("scroll", scrolled, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
@@ -134,6 +140,7 @@ export function Weave() {
       document.documentElement.removeEventListener("pointerleave", leave);
       document.removeEventListener("visibilitychange", ask);
       settles.disconnect();
+      sized.disconnect();
       clearTimeout(settled);
       off();
       offTie();

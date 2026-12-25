@@ -21,7 +21,13 @@ from __future__ import annotations
 
 import pytest
 
-from nora.agent.egress import scan_identifiers, scan_reply
+from nora.agent import egress
+from nora.agent.egress import (
+    LOCATION_WITHHELD,
+    mask_coordinates,
+    scan_identifiers,
+    scan_reply,
+)
 
 # What she runs on. Neither predicate refuses these (the model-name veto is off).
 MODEL_WORDS = (
@@ -379,3 +385,36 @@ def test_bearing_like_prose_is_not_a_coordinate(text):
     is prose, so these stay clear."""
     assert scan_identifiers(text) is None, text
     assert scan_reply(text) is None, text
+
+
+@pytest.mark.parametrize("text", [
+    "-".join("a" * length for length in (8, 4, 4, 4, 12)),
+    "sk_" + "a" * 20,
+])
+def test_an_identifier_of_letters_alone_is_refused(text):
+    assert scan_identifiers(text) is not None, text
+    assert scan_reply(text) is not None, text
+
+
+@pytest.mark.parametrize("digits", [
+    {ord("0") + n: 0xFF10 + n for n in range(10)},
+    {ord("0") + n: 0x0660 + n for n in range(10)},
+    {ord("0") + n: 0x1D7CE + n for n in range(10)},
+    {ord("0") + n: 0xFF10 + n for n in range(10)} | {ord("."): 0xFF0E},
+], ids=["full-width", "arabic-indic", "mathematical", "full-width-with-its-point"])
+def test_a_coordinate_written_without_an_ascii_digit_is_masked_and_refused(digits):
+    text = _generated("at {}.{:03d}, {}.{:03d}", 2, 5, 3, 5).translate(digits)
+    assert not any(ch in "0123456789" for ch in text)
+    assert mask_coordinates(text) == f"at {LOCATION_WITHHELD}"
+    assert scan_reply(text) == "coordinate"
+
+
+def test_a_text_without_a_decimal_is_returned_as_it_was_written():
+    text = "ｆｕｌｌ width, 聽日 ８:30 見 e\u0301"
+    assert mask_coordinates(text) == text
+
+
+def test_every_coordinate_pattern_holds_a_decimal():
+    """The scan leaves these patterns out for a text without one."""
+    for pattern in egress._COORD_PATTERNS:
+        assert r"\.[0-9]" in pattern.pattern, pattern.pattern

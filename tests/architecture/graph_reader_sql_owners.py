@@ -6,6 +6,33 @@ ENGINE_SQL_OWNERS = (
         ("nora.memory.adapters.query_engine_load", "_document_entries"),
         ("nora.memory.adapters.query_engine_load", "_deed_details"),
     }
+    # The naming job's work list, outside every pass: a claim's own note, which the reflection's
+    # model wrote, goes back to that model only beside notes the same people may read.
+    | {("nora.memory.adapters.reviser", "SqlClaimsToRevise.to_revise"),
+       ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill")}
+    # The operator's own commands over situations without an end or a day, outside every pass. An
+    # open intention only ever keeps one back, so none is hidden from that check.
+    | {("nora.memory.adapters.situation_ends", "_hung_on"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.without_end"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.dated"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.plans_without_day"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.on_day"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations._said_again"),
+       ("nora.memory.adapters.situation_ends", "SqlOpenSituations.stored")}
+    # The unit's open matters: what a reflection pass is told of by name, and which of them a new
+    # one may be. Both read only what reads may see; a link or a part only ever keeps one back.
+    | {("nora.memory.adapters.matters", "open_matters"),
+       ("nora.memory.adapters.matters", "matters_like"),
+       ("nora.memory.adapters.matters", "_hangs"),
+       ("nora.memory.adapters.matters", "_parts"),
+       ("nora.memory.adapters.matters", "SqlMattersToJoin.still_hung"),
+       ("nora.memory.adapters.matters", "SqlMattersToJoin.standing_alone")}
+    # Which of a person's shown claims hang under another shown one, by links they may see.
+    | {("nora.memory.adapters.subject_claims", "_under"),
+       ("nora.memory.adapters.subject_claims", "SqlSubjectClaims._links")}
+    # The operator's own command over notes with a copied header, outside every pass and model.
+    | {("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.headed"),
+       ("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.put")}
     # Whom the selected items show, opened again through the same audience.
     | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
        ("nora.memory.adapters.sighting_limits", "sighting_revoked"),
@@ -95,6 +122,11 @@ ENGINE_SQL_OWNERS = (
             "settled_candidates",
             "deed_candidates",
             "open_anchor_ids",
+            # What hangs under an open matter, by every version of it, and whether one goes on:
+            # a wide filter, judged again over the rows the reader may see.
+            "ties",
+            "matter_at",
+            "not_over",
             "deed_ids_serving",
             "stop_ids",
             "change_askers",
@@ -110,12 +142,17 @@ ENGINE_SQL_OWNERS = (
             "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
         )
     }
-    # The member's holdings range: candidates newest first per room, open rows by id, the
-    # edges leaving a page, each admitted under the member rule on the same snapshot, and of
-    # the messages of admitted rows only whether each is Nora's and stands removed.
+    # The member's holdings range, each row admitted under the member rule on the same snapshot;
+    # of admitted rows' messages only whose each is, that it stands and which pictures it
+    # carried; and what the pictures of the messages a claim cites show.
     | {("nora.memory.adapters.query_engine_holdings", name)
        for name in ("holding_candidates", "_paths", "open_holding_ids", "outbound_edge_ids",
-                    "message_facts")}
+                    "message_facts", "message_media", "media_shown")}
+    # Of rows already admitted: whether each says anything, the one row it only holds and the
+    # lines of its newest claims. They answer ids alone, each then admitted like any other.
+    | {("nora.memory.adapters.query_engine_told", name)
+       for name in ("_stands", "_body", "_worded", "_picture", "says_something",
+                    "_held_alone", "_silent", "note_edge_ids")}
     # Past days on the portal's map: only the people, circles and units its targets name, which
     # the map read mints from who may see whom. `_trip` alone names a trip by its id, to learn
     # whose it is and when, and shows nothing by itself. No row goes to a model.
@@ -159,6 +196,8 @@ OPERATIONAL_HISTORY_OWNERS = {
 # These readers supply transaction inputs for observation, registry repair, or admission.
 # Their payloads do not go to a model. Graph reads enter the engine above.
 WRITE_SQL_OWNERS = {
+    # Locks the inferred links of a row and copies them to the revision that replaces it.
+    ("nora.memory.adapters.admission_store", "_carry_inferred"),
     # The cutover settle's own transaction inputs on the offline result: claim, intention and
     # edge keys it then recounts or revises. Nothing reaches a model.
     *(("nora.memory.adapters.cutover_settle", name)
@@ -167,6 +206,12 @@ WRITE_SQL_OWNERS = {
     # in code, with withdrawn rows named so that they take none. Nothing reaches a model.
     *(("nora.memory.adapters.cutover_vectors", name)
       for name in ("_finished_rows", "_input", "_unembedded")),
+    # The operator's counts of group rooms: only which rooms and which accounts of Nora, no row.
+    ("nora.app.recognition_check", "_chats"),
+    # The operator's exposure repair: the ids, links and scopes it decides from, and the links it
+    # rewrites. Only counts are printed; nothing reaches a model.
+    *(("nora.memory.adapters.exposure_repair", name)
+      for name in ("_links", "_withdrawn", "_parents", "_edges")),
     ("nora.infra.sql.activity", "_promote"),
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.
@@ -361,6 +406,15 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.attachment_notices", "tell_small_copies"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._shown"),
 } | {
+    # Those of group rooms: which wait for a look, and whom she recognised in one that its
+    # reader is already shown. A name is told beside its message, never as a row of its own.
+    ("nora.infra.sql.room_pictures", "named_in_rooms"),
+    ("nora.media.adapters.room_pictures", "SqlRoomPictures.waiting"),
+    ("nora.memory.adapters.room_picture_names", "SqlRoomPictureNames._read"),
+    # Which of a read's own sightings and pictures it may tell of: it only keeps rows back.
+    ("nora.memory.adapters.room_sightings", "RoomSightings.untold"),
+    ("nora.memory.adapters.room_sightings", "RoomSightings.looks"),
+} | {
     ("nora.media.adapters.face_references", "SqlFaceReferences.nameable"),
     ("nora.media.adapters.face_operations", "SqlFaceOperations.name_own_face"),
     ("nora.media.adapters.face_operations", "SqlFaceOperations.name_own_face._effect"),
@@ -368,7 +422,9 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.told_sightings", "SqlToldSightings.others"),
     ("nora.memory.adapters.told_sightings", "SqlToldSightings.tell"),
     ("nora.memory.adapters.sightings", "_shows"),
-    ("nora.memory.adapters.sightings", "_with_post"),
+    ("nora.memory.adapters.sightings", "_with_pictures"),
+    ("nora.memory.adapters.sightings", "_pictures"),
+    ("nora.memory.adapters.sightings", "tell_names_lost"),
     ("nora.memory.adapters.sightings", "SightingErasure.erase_resting"),
     ("nora.memory.adapters.sightings", "SightingErasure.rested_on"),
     ("nora.memory.adapters.sightings", "SightingErasure.taken_back"),

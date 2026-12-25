@@ -1,9 +1,12 @@
 import { InfiniteQueryObserver, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { calm } from "../shell/calm";
+import { newCache } from "./cache";
 import { listen, live } from "./changes";
 
 class Stream {
   static CLOSED = 2;
+  static OPEN = 1;
   static all: Stream[] = [];
   readyState = 1;
   onopen = () => {};
@@ -29,7 +32,7 @@ beforeEach(() => {
   client.setQueryData(["claims"], "held");
   stop = listen(client);
 });
-afterEach(() => { stop(); vi.restoreAllMocks(); onlineManager.setOnline(true); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { stop(); delete (globalThis as { noraAsked?: object }).noraAsked; vi.restoreAllMocks(); onlineManager.setOnline(true); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const notice = (kind = "content_changed") => Stream.all[0]!.onmessage({ data: JSON.stringify({ contract: "graph", collection: "messages", kind }) });
 const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated;
 
@@ -102,6 +105,14 @@ test("the places go at once when Nora says that fewer may be seen, as she does w
   client.setQueryData(["map", "places"], "held");
   Stream.all[0]!.onmessage({ data: '{"contract":"presence","collection":"places","kind":"access_changed"}' });
   expect(client.getQueryData(["map", "places"])).toBeUndefined();
+});
+
+test("the sums over somebody's days go with whatever else may not be seen any more", () => {
+  for (const collection of ["positions", "places"]) {
+    client.setQueryData(["statistics", "a", 7], "held");
+    Stream.all[0]!.onmessage({ data: `{"contract":"presence","collection":"${collection}","kind":"access_changed"}` });
+    expect(client.getQueryData(["statistics", "a", 7])).toBeUndefined();
+  }
 });
 
 test("the graph is read again on a notice of what is held, and is let go of when less may be seen", () => {
@@ -223,6 +234,144 @@ test("a page that listens again reads again, and waits longer each time it is re
   expect(Stream.all).toHaveLength(2);
   vi.advanceTimersByTime(1_000);
   expect(Stream.all).toHaveLength(3);
+});
+
+test("the first time, what was answered before the notices is read again once the page has what it shows, and what was answered after they began is not", () => {
+  calm.set(false);
+  Stream.all[0]!.onopen();
+  expect([live.get(), stale(line("a")), stale(["claims"])]).toEqual([true, false, false]);
+  vi.advanceTimersByTime(300);
+  client.setQueryData(["claims"], "newer");
+  calm.set(true);
+  return vi.waitFor(() => expect([stale(line("a")), stale(["claims"])]).toEqual([true, false]));
+});
+
+/** The page as it is where the notices were opened, and the threads and positions asked for, before the app was there. */
+async function before(told: string[] = [], who = "ines") {
+  stop();
+  vi.resetModules();
+  const [{ listen: anew }, { askedEarly }, { writtenBy }, cache] = await Promise.all([import("./changes"), import("./early"), import("../conversation/unsent"), import("./cache")]);
+  const now = Date.now(), source = new Stream("/v1/changes"), mine = cache.newCache(), THREADS = "/v1/graph/threads?unit=a", WHERE = "/v1/presence/positions";
+  writtenBy(who);
+  Object.assign(globalThis, { noraAsked: { who: "ines", at: now, turn: null, came: { [THREADS]: now - 300, [WHERE]: now - 100 }, stream: { source, opened: now - 200, told }, answers: { [THREADS]: Promise.resolve(new Response("early")), [WHERE]: Promise.resolve(new Response("early")) } } });
+  const read = (path: string) => vi.fn(async () => (await (askedEarly({ method: "GET", url: location.origin + path }) ?? new Response("anew"))).text());
+  const threads = read(THREADS), where = read(WHERE);
+  mine.setQueryData(["claims", "a"], "held");
+  const leave = [new QueryObserver(mine, { queryKey: ["threads", "a"], queryFn: threads }), new QueryObserver(mine, { queryKey: ["positions"], queryFn: where })].map((it) => it.subscribe(() => {}));
+  const opened = Stream.all.length;
+  stop = anew(mine);
+  await vi.advanceTimersByTimeAsync(100);
+  leave.forEach((off) => off());
+  return { asked: [threads.mock.calls.length, where.mock.calls.length], has: [mine.getQueryData(["threads", "a"]), mine.getQueryData(["positions"])], source, more: Stream.all.length - opened, claims: mine.getQueryState(["claims", "a"])?.isInvalidated };
+}
+
+test("notices that were opened before the app was there are gone on with, and only what was answered before they came is read again", async () => {
+  const { asked, has, more } = await before();
+  expect([asked, has, more]).toEqual([[2, 1], ["anew", "early"], 0]);
+});
+
+test("what those notices said before the app was there counts, and nothing that was asked before them is shown", async () => {
+  const { has, claims } = await before(['{"contract":"graph","collection":"holdings","kind":"content_changed"}']);
+  expect([has, claims]).toEqual([["anew", "anew"], true]);
+});
+
+test("notices that were opened for somebody else are closed, and others opened", async () => {
+  const { has, source, more } = await before([], "theo");
+  expect([has, source.readyState, more]).toEqual([["anew", "anew"], Stream.CLOSED, 1]);
+});
+
+test("a notice takes away what was asked before the app was there and no part of the page has taken", () => {
+  Object.assign(globalThis, { noraAsked: { answers: { a: 1 } } });
+  Stream.all[0]!.onmessage({ data: '{"contract":"graph","collection":"threads","kind":"access_changed"}' });
+  expect((globalThis as { noraAsked?: object }).noraAsked).toEqual({ answers: {} });
+});
+
+test("once the page has what it shows, what came before the notices is taken by no later part of it, and nothing is once they began again", async () => {
+  const has = () => Object.keys((globalThis as unknown as { noraAsked: { answers: object } }).noraAsked.answers), now = Date.now();
+  Object.assign(globalThis, { noraAsked: { answers: { old: 1, young: 1, coming: 1 }, came: { old: now - 1, young: now + 1 } } });
+  Stream.all[0]!.onopen();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(has()).toEqual(["young", "coming"]);
+  Stream.all[0]!.onopen();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(has()).toEqual([]);
+});
+
+/** What is asked for on a page that shows this, with the cache as the portal has it. */
+function onPage(key: string[]) {
+  stop();
+  client = newCache();
+  const read = vi.fn(async () => "held"), leave = new QueryObserver(client, { queryKey: key, queryFn: read }).subscribe(() => {});
+  stop = listen(client);
+  return { read, leave };
+}
+
+test("who comes back to the page has what it shows read once, by the notices that begin again, and without them when they do not come", async () => {
+  client.mount();
+  const { read, leave } = onPage(["threads", "unit"]);
+  Stream.all.at(-1)!.onopen();
+  await vi.advanceTimersByTimeAsync(20_000);
+  const first = read.mock.calls.length;
+  look(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  look(false);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(read.mock.calls.length).toBe(first);
+  Stream.all.at(-1)!.onopen();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(read.mock.calls.length).toBe(first + 1);
+  look(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  look(false);
+  // No word of them, neither yes nor no.
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(read.mock.calls.length).toBe(first + 2);
+  leave();
+  client.unmount();
+});
+
+test("while notices come, what they speak for is not asked for again by going from page to page, and all else is as before", () => {
+  const cache = newCache(), old = (key: string[]) => { cache.setQueryData(key, "held", { updatedAt: Date.now() - 60_000 }); return new QueryObserver(cache, { queryKey: key, queryFn: () => "new" }).getCurrentResult().isStale; };
+  live.set(false);
+  expect([old(["threads", "unit"]), old(["sessions"])]).toEqual([true, true]);
+  live.set(true);
+  expect([old(["threads", "unit"]), old(["sessions"])]).toEqual([false, true]);
+  void cache.invalidateQueries({ queryKey: ["threads"] });
+  expect(new QueryObserver(cache, { queryKey: ["threads", "unit"], queryFn: () => "new" }).getCurrentResult().isStale).toBe(true);
+});
+
+test("what no page shows does not outlast five minutes without notices, for nobody would have told that it may not be seen any more", () => {
+  const { leave } = onPage(["threads", "unit"]);
+  client.setQueryData(["claims", "unit"], "held");
+  Stream.all.at(-1)!.onopen();
+  const held = () => client.getQueryData(["claims", "unit"]);
+  vi.advanceTimersByTime(10 * 60_000);
+  expect(held()).toBe("held");
+  look(true);
+  vi.advanceTimersByTime(60_000);
+  expect(held()).toBeUndefined();
+  // A device that slept has not counted meanwhile: it is looked at before anything else is.
+  client.setQueryData(["claims", "unit"], "held", { updatedAt: Date.now() - 6 * 60_000 });
+  look(false);
+  Stream.all.at(-1)!.onopen();
+  expect(held()).toBeUndefined();
+  leave();
+});
+
+test("a group that talks has its threads read every few seconds and not at every notice, and the last of them is not missed", async () => {
+  const { read, leave } = onPage(["threads", "unit"]);
+  await vi.advanceTimersByTimeAsync(100);
+  const first = read.mock.calls.length, tell = () => Stream.all.at(-1)!.onmessage({ data: '{"contract":"graph","collection":"threads","kind":"content_changed"}' });
+  tell();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read.mock.calls.length).toBe(first + 1);
+  for (let i = 0; i < 9; i++) { tell(); await vi.advanceTimersByTimeAsync(1_000); }
+  const during = read.mock.calls.length;
+  expect(during).toBeLessThanOrEqual(first + 4);
+  tell();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(read.mock.calls.length).toBeGreaterThan(during);
+  leave();
 });
 
 test("where no notices are served a page asks for them only now and then", () => {

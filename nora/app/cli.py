@@ -11,7 +11,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from nora.app import config_cli, lessons_cli, report
+from nora.app import config_cli, lessons_cli, report, upkeep_cli
 from nora.app.api import PRIVATE_API_BASE_URL
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
@@ -179,10 +179,10 @@ def add_subcommands(
         "--per-second", type=float, default=2.0,
         help="at most this many lookups a second (each is one call per language)",
     )
-    places.add_argument(
-        "--limit", type=int, default=10_000, help="at most this many rows per list",
-    )
+    places.add_argument("--limit", type=int, default=10_000, help="at most so many rows per list")
     places.set_defaults(func=cmd_memory_backfill_places)
+    for command in upkeep_cli.COMMANDS:
+        command.add_parser(memory_sub, parent, _config, _database_url)
 
     # Recording nightly checks requires a writable engine.
     assess = subparsers.add_parser(

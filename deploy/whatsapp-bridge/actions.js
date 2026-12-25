@@ -350,6 +350,12 @@ export function createV1(deps) {
         case route === 'GET /v1/health': {
           return sendJson(res, 200, deps.health());
         }
+        // Linking the account again. Its answer holds the code to scan, and nothing here logs it.
+        case route === 'POST /v1/links': {
+          const { id } = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+          if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return badRequest(res, 'id required');
+          return sendJson(res, 200, await deps.links.ask(id));
+        }
         case route === 'POST /v1/reads': {
           const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
           if (body.op === 'roster') {
@@ -374,7 +380,7 @@ export function createV1(deps) {
               const forms = [phone && phoneForm(phone), lid && lidForm(lid)].filter(Boolean);
               if (forms.length) members.push(forms);
             }
-            return sendJson(res, 200, { available: true, members });
+            return sendJson(res, 200, { available: true, members, name: meta?.subject || '' });
           }
           return sendJson(res, 404, { error: 'unknown read' });
         }

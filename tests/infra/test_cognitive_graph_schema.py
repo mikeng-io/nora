@@ -33,7 +33,9 @@ PLANES = {
 EXTRAS = {
     "entity": {"name", "aliases", "pointer_kind", "pointer_ref",
                "source_ref_kind", "source_ref_value"},
-    "claim": {"part", "content", "prediction", "window_end", "grade"},
+    "claim": {"part", "content", "prediction", "window_end", "grade",
+              "title", "summary", "attribute", "value", "sort", "part_of_day",
+              "parts_checked_at"},
     "intention": {
         "owner", "owed_to", "form", "content", "done_when_form", "done_when",
         "holds_while_form", "holds_while", "drop_when_form", "drop_when",
@@ -257,6 +259,8 @@ async def test_a_kind_row_whose_registry_kind_disagrees_is_refused(engine) -> No
     ("claim", {"part": "grade"}),
     ("claim", {"part": "fact", "grade": "holds"}),
     ("claim", {"part": "grade", "grade": "unknown"}),
+    ("claim", {"attribute": "home"}),
+    ("claim", {"part": "trait", "attribute": "home", "value": "By the harbour"}),
     ("edge", {"state": "livex"}),
     ("entity", {"exposure": "public"}),
 ], ids=repr)
@@ -272,6 +276,7 @@ async def test_a_row_breaking_a_closed_rule_is_refused(engine, kind, over) -> No
     ("entity", {"basis": "inferred", "reasoning": "told", "confidence": "low"}),
     ("claim", {"part": "guess", "prediction": "p", "window_end": datetime(2027, 1, 1, tzinfo=UTC)}),
     ("claim", {"part": "grade", "grade": "holds"}),
+    ("claim", {"attribute": "home", "value": "By the harbour"}),
     ("claim", {"part": "grade", "state": "tombstoned", "grade": None, "content": None}),
     ("intention", {"form": "maintain", "done_when_form": None,
                    "done_when": None, "holds_while_form": "act_event",

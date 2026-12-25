@@ -50,7 +50,7 @@ from nora.people.adapters.kratos_proofs import KratosProofAuthority
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeLinkRequests, FakeTopologySource
-from nora.testing.sign_in_codes import FakeSignInCodes
+from nora.testing.sign_in_codes import FakeSignInCodes, every_platform_well
 from nora.testing.statement_record import FakeStatementRecord
 from tests.integration.passkey_device import PasskeyDevice
 from tests.integration.test_person_caller_ory import _totp_code
@@ -205,9 +205,6 @@ async def served(
             identity=SimpleNamespace(managed=SimpleNamespace(
                 fresh_proof_seconds=300, sign_in_providers=())),
             api=SimpleNamespace(public=SimpleNamespace(portal_origin=ORIGIN)),
-            platforms=(("signal", SimpleNamespace(enabled=True)),
-                       ("whatsapp", SimpleNamespace(enabled=False)),
-                       ("discord", SimpleNamespace(enabled=True))),
         )
         registry, codes = KratosIdentityRegistry(admin), FakeSignInCodes()
         services = ManagedServices(
@@ -226,7 +223,8 @@ async def served(
                                          statements=statements, fresh_proof_seconds=300),
             metrics=Metrics(), bindings=bindings, sessions=authority, proofs=proofs,
             portal_origin=ORIGIN, sign_in=CodeSignIn(
-                codes=codes, opener=opener, account_sessions=AccountSessions(bindings, registry)),
+                codes=codes, opener=opener, account_sessions=AccountSessions(bindings, registry),
+                platforms=("signal",), well=every_platform_well),
         )
         runner = await serve(door, 0, host="127.0.0.1")
         try:

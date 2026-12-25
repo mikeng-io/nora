@@ -36,10 +36,12 @@ const week = today("whole");
 const recorded = (end = 2400) => ({ date: local(0), part: "whole" as const, stays: [stay("p", "away", 1800, end, line[1]), stay("p", "home", 0, 600)], trips: [way], together: [] });
 /** That day with where they are now. */
 const dayWith = (newest: Heard | null, end?: number) => weekOf({ ...NONE, days: [recorded(end)] }, [{ person: person("p"), newest }]).tracks(0)[0]!;
-const AWAY = { since: at(1800), place: "away", name: "away" };
+/** In a stay since then, at a place as Nora names it. */
+const inStay = (since: number, id: string | null = "away", name = id): Pick<Heard, "stay" | "where"> => ({ stay: { since: at(since), atLeast: false }, where: name ? { id, name } : null });
+const AWAY = inStay(1800);
 const track = weekOf({ ...NONE, days: [recorded(3600)] }, null).tracks(0)[0]!;
 const fix = (s: number) => ({ at: at(s), place: placeAt(track, at(s))! });
-const one = (s: number, more: Partial<Heard> = {}): Heard => ({ ...fix(s), stale: false, driving: false, stay: null, ...more });
+const one = (s: number, more: Partial<Heard> = {}): Heard => ({ ...fix(s), stale: false, driving: false, where: null, stay: null, ...more });
 /** Their newest position, as every page has it. */
 const heard = (s: number, more: Partial<Heard> = {}) => { const newest = one(s, more); signal.set({ down: null, heard: new Map([["p", newest]]), sharing: new Map([["p", "sharing"]]), complete: true }); return newest; };
 const nobody: Track = { person: person("p"), legs: [] };
@@ -51,22 +53,26 @@ test("where someone is now and since when is told from their newest position, wh
   const places = weekOf({ ...NONE, places: [kept("pier", [0.02, 0])] }, null);
   const says = (more: Partial<Heard>, s = 2990) => { heard(s, more); return [track, nobody].map((tr) => told(whereabouts(places, tr, NOW, true))); };
   const both = (text: unknown) => [text, text];
-  expect(says({ stay: AWAY })).toEqual(both(expect.stringMatching(/^away, since \d\d:30 · Just now$/)));
-  expect(says({ stay: AWAY }, 2700)).toEqual(both(expect.stringMatching(/ · 5 min ago$/)));
+  expect(says(AWAY)).toEqual(both("At away · 20 min · Seen just now"));
+  expect(says(AWAY, 2700)).toEqual(both(expect.stringMatching(/ · Seen 5 min ago$/)));
   // Kept by another circle, or on no map, a place has no name for the viewer.
-  expect(says({ stay: { ...AWAY, place: null, name: null } })).toEqual(both(expect.stringMatching(/^In one place since \d\d:30 · Just now$/)));
-  expect(says({ stay: { ...AWAY, since: at(-2 * 86_400) } })).toEqual(both(expect.stringMatching(/^away, since Fri \d\d:00 · /)));
-  expect(says({ stay: { since: at(1800), place: "pier", name: "Old pier" } })).toEqual(both(expect.stringMatching(/^The pier, since /)));
-  // In no stay, or in one that could not be told, they are where the position lies: 40 m from the pier is at it, and 100 m is not.
-  for (const none of [null, undefined]) {
-    expect(says({ stay: none, place: [0.02036, 0] })).toEqual(both("The pier · Just now"));
-    expect(says({ stay: none, place: [0.0209, 0] })).toEqual(both("Seen just now"));
+  expect(says({ ...AWAY, where: null })).toEqual(both("In one place · 20 min · Seen just now"));
+  expect(says(inStay(-2 * 86_400))).toEqual(both(expect.stringMatching(/^At away · 2 d · /)));
+  expect(says({ ...AWAY, stay: { since: at(-3600), atLeast: true } })).toEqual(both(expect.stringMatching(/^At away · at least 1 h 50 min · /)));
+  expect(says(inStay(1800, "pier", "Old pier"))).toEqual(both(expect.stringMatching(/^At The pier · /)));
+  // In no stay, or in one that could not be told, they are where Nora says that the position lies.
+  for (const stay of [null, undefined]) {
+    expect(says({ stay, where: { id: "pier", name: "The pier" } })).toEqual(both("At The pier · Just now"));
+    expect(says({ stay })).toEqual(both("Seen just now"));
   }
-  expect(says({ stay: AWAY, driving: true }, 600)).toEqual(both("Driving · 40 min ago"));
+  // An old position counts up no more.
+  expect(says({ ...AWAY, stale: true }, 600)).toEqual(both(expect.stringMatching(/^No signal since \d\d:10 · 40 min ago$/)));
+  expect(says({ ...AWAY, stale: true }, 600 - 480 * 60)).toEqual(both(expect.stringMatching(/ · 8 h 40 min ago$/)));
+  expect(says({ ...AWAY, driving: true }, 600)).toEqual(both("Driving · 40 min ago"));
 });
 
 test("the stay a record ends on goes on up to the newest position that is in it, and no further", () => {
-  const day = dayWith(heard(2990, { stay: AWAY }));
+  const day = dayWith(heard(2990, AWAY));
   expect(day.legs.map((l) => [l.kind, l.from, l.to, l.on])).toEqual([["stay", at(0), at(600), false], ["trip", at(600), at(1800), false], ["stay", at(1800), at(2990) + 1, true]]);
   expect([whereAt(day, at(2700)), whereabouts(week, day, at(2700), false).line, spanOf(day.legs[2]!, at(2990), ["p"])]).toEqual([line[1], "away", expect.stringMatching(/^Since \d\d:30$/)]);
   // They left, and the record holds when they were last there.
@@ -78,16 +84,16 @@ test("the stay a record ends on goes on up to the newest position that is in it,
 });
 
 test("a stay the record has nothing of yet is told by the position alone, today's part of it on today", () => {
-  const legs = (stay: Staying, days = [] as ReturnType<typeof recorded>[]) => weekOf({ ...NONE, days }, [{ person: person("p"), newest: heard(2990, { stay }) }]).tracks(0)[0]!.legs;
+  const legs = (now: Partial<Heard>, days = [] as ReturnType<typeof recorded>[]) => weekOf({ ...NONE, days }, [{ person: person("p"), newest: heard(2990, now) }]).tracks(0)[0]!.legs;
   expect(legs(AWAY)).toEqual([expect.objectContaining({ from: at(1800), to: at(2990) + 1, name: "away", at: line[1], on: true })]);
-  const [since] = legs({ ...AWAY, since: at(-86_400) });
+  const [since] = legs(inStay(-86_400));
   expect([new Date(since!.from).getHours(), since!.from > at(-86_400), spanOf(since!, at(2990), ["p"])]).toEqual([0, true, expect.stringMatching(/^Since Sat /)]);
-  expect(legs(null)).toEqual([]);
+  expect(legs({})).toEqual([]);
 });
 
 test("what is known of now changes nothing of a day gone by", () => {
   const DAY = 86_400, before = { ...recorded(), date: local(-DAY), stays: [stay("p", "away", 1800 - DAY, 2400 - DAY, line[1])], trips: [] };
-  const [then] = weekOf({ ...NONE, days: [before, recorded()] }, [{ person: person("p"), newest: heard(2990, { stay: { ...AWAY, since: at(1800 - DAY) } }) }]).tracks(-1);
+  const [then] = weekOf({ ...NONE, days: [before, recorded()] }, [{ person: person("p"), newest: heard(2990, inStay(1800 - DAY)) }]).tracks(-1);
   expect(then!.legs.map((l) => [l.to, l.on])).toEqual([[at(2400 - DAY), false]]);
 });
 
@@ -220,7 +226,7 @@ const metToday = (people: There, met: Schemas["TimeTogether"][]) => weekOf(
   Object.entries(people).map(([id, { now, at = line[0]! }]) => ({ person: person(id), newest: one(2990, { stay: now, place: at }) })),
 ).day(0).together;
 const together = (...of: Parameters<typeof metToday>) => metToday(...of).map((g) => [g.people.map((p) => p.id).join(""), g.on, g.to]);
-const HOME = { since: at(0), place: "home", name: "home" };
+const HOME = { since: at(0), atLeast: false };
 
 test("people are together until now where all of them are still in the stay that their record ends on", () => {
   const [p, o]: ["home", number, number][][] = [[["home", 0, 1200]], [["home", 0, 1800]]];
@@ -232,15 +238,15 @@ test("people are together until now where all of them are still in the stay that
 });
 
 test("a meeting that is over stays over, whatever stays its people are in now and however little the record has of them", () => {
-  const cafe: ["home", number, number][] = [["home", 0, 1200]], over = [["po", false, at(1200)]], then = [met(["p", "o"], 0, 1200)], later = (name: string) => ({ since: at(2000), place: name, name });
+  const cafe: ["home", number, number][] = [["home", 0, 1200]], over = [["po", false, at(1200)]], then = [met(["p", "o"], 0, 1200)], later = { since: at(2000), atLeast: false };
   // Each has gone somewhere else, of which the record has nothing yet.
-  expect(together({ p: { now: later("away"), at: line[1], had: cafe }, o: { now: later("gym"), at: [0.02, 0], had: cafe } }, then)).toEqual(over);
+  expect(together({ p: { now: later, at: line[1], had: cafe }, o: { now: later, at: [0.02, 0], had: cafe } }, then)).toEqual(over);
   // One has gone, or has gone and come back, and the other stays, whether or not the record goes on for them.
-  for (const end of [1200, 2400]) for (const [name, at] of [["away", line[1]!], ["home", line[0]!]] as const) {
-    expect(together({ p: { now: HOME, had: [["home", 0, end]] }, o: { now: later(name), at, had: cafe } }, then)).toEqual(over);
+  for (const end of [1200, 2400]) for (const at of [line[1]!, line[0]!]) {
+    expect(together({ p: { now: HOME, had: [["home", 0, end]] }, o: { now: later, at, had: cafe } }, then)).toEqual(over);
   }
   // Both have gone on to one place: that is another meeting, told once the record has it.
-  const both = (more: ["away", number, number][]) => ({ now: later("away"), at: line[1]!, had: [...cafe, ...more] });
+  const both = (more: ["away", number, number][]) => ({ now: later, at: line[1]!, had: [...cafe, ...more] });
   expect(together({ p: both([]), o: both([]) }, then)).toEqual(over);
   expect(together({ p: both([["away", 2000, 2400]]), o: both([["away", 2000, 2600]]) }, [met(["p", "o"], 2000, 2400), ...then])).toEqual([...over, ["po", true, Infinity]]);
   // Nor does one go on that the record of stays, which may not have been read, does not bear out, or whose people now stand at two places.
@@ -260,9 +266,9 @@ test("a time together that was going on at midnight is told since the last of th
 });
 
 test("a stay is not said to go on once somebody in it cannot be told of", () => {
-  const { legs } = dayWith(heard(2990, { stay: AWAY })), says = (who: string[]) => spanOf(legs[2]!, at(2990), who);
+  const { legs } = dayWith(heard(2990, AWAY)), says = (who: string[]) => spanOf(legs[2]!, at(2990), who);
   expect([says(["p"]), says(["p", "o"])]).toEqual([expect.stringContaining("Since"), expect.stringContaining("last seen")]);
-  heard(2990, { stay: AWAY, stale: true });
+  heard(2990, { ...AWAY, stale: true });
   expect(says(["p"])).toContain("last seen");
 });
 

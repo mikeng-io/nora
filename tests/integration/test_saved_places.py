@@ -556,6 +556,24 @@ async def test_a_home_names_only_who_lives_there_and_shares_with_the_viewer_now(
     assert before is not None and after is not None and after.lost_since(before)
 
 
+async def test_whose_home_a_place_is_is_asked_once_for_everybody(world: World) -> None:
+    await world.provider_lists(provided("Home", "p-home"), provided("Flat", "p-flat"))
+    for person, place in (("ada", "p-flat"), ("ben", "p-home")):
+        await _learn_home(world, person, place)
+        await _shares(world, person, "live", 1)
+    asked: list[str] = []
+
+    def _statement(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        asked.append(statement)
+
+    sa.event.listen(world.engine.sync_engine, "before_cursor_execute", _statement)
+    _, body = await world.get("ada", "/v1/presence/places")
+    lives = {item["name"]: [person["id"] for person in item["people"]]
+             for item in body["payload"]["items"]}
+    assert lives == {"Home": ["ben"], "Flat": ["ada"]}
+    assert sum("FROM presence_derived_places" in statement for statement in asked) == 1
+
+
 async def test_a_home_is_told_over_every_copy_the_viewer_may_see(world: World) -> None:
     """The circle is held by two units, and the home was learned in the second."""
     scopes = frozenset({(CIRCLE, UNIT), (CIRCLE, "zz-unit")})

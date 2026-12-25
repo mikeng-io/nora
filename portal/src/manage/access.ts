@@ -25,6 +25,14 @@ export const states = (own: Statement[], action: Action, effect: Statement["effe
 export const denied = (own: Statement[]) => TALK.filter((action) => states(own, action, "deny"));
 export const allows = (g: Given) => g === "talk" || g === "speak" || g === "look";
 
+/** What of these is not in force yet: talking or looking alone where the other of the two is, and else all that stands. */
+export function pending(own: Statement[]): "speak" | "view" | "all" | null {
+  const waits = own.filter((s) => !s.in_force);
+  if (!waits.length) return null;
+  const one = TALK.find((a) => waits.every((s) => s.action === a));
+  return one && own.some((s) => s.in_force && s.action !== one && TALK.some((a) => a === s.action)) ? one : "all";
+}
+
 /** What these statements come to, whether they stand on one place or on several around it. Here as everywhere a deny wins. */
 export function given(own: Statement[]): Given {
   const [see, talk] = TALK.map((action) => (states(own, action, "deny") ? "deny" : states(own, action) ? "allow" : null));

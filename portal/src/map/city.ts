@@ -223,20 +223,18 @@ export class City {
 
   setRoutes(routes: Route[]) { this.when(() => this.routes.set(routes)); }
 
-  /** The ground a saved place covers. */
-  setRing(place: { at: LngLat; radius_m: number | null } | null) {
-    this.when(() => {
-      const r = place?.radius_m;
-      const [lng, lat] = place?.at ?? [0, 0];
-      const ring = r ? Array.from({ length: 49 }, (_, i) => {
-        const a = (i / 48) * 2 * Math.PI;
-        return [lng + (Math.cos(a) * r) / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + (Math.sin(a) * r) / 111_320];
-      }) : null;
-      this.map.getSource<GeoJSONSource>("ring")?.setData({
-        type: "FeatureCollection",
-        features: ring ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } }] : [],
-      });
-    });
+  /** The ground that saved places cover, filled more where somebody is. */
+  setRings(places: { at: LngLat; radius_m: number | null; lit: boolean }[]) {
+    this.when(() => this.map.getSource<GeoJSONSource>("ring")?.setData({
+      type: "FeatureCollection",
+      features: places.flatMap(({ at: [lng, lat], radius_m: r, lit }) => (r ? [{
+        type: "Feature" as const, properties: { lit },
+        geometry: { type: "Polygon" as const, coordinates: [Array.from({ length: 49 }, (_, i) => {
+          const a = (i / 48) * 2 * Math.PI;
+          return [lng + (Math.cos(a) * r) / (111_320 * Math.cos((lat * Math.PI) / 180)), lat + (Math.sin(a) * r) / 111_320];
+        })] },
+      }] : [])),
+    }));
   }
 
   private setHills() {

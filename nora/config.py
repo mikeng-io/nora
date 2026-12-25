@@ -40,6 +40,7 @@ from nora.config_plugins import (
     check_geocoder,
     lift_plugin_aliases,
 )
+from nora.config_recognition import RecognitionConfig as RecognitionConfig
 from nora.config_search import SearchConfig
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
@@ -361,25 +362,6 @@ class RustfsBlobConfig(BaseModel):
         return self
 
 
-class RecognitionConfig(BaseModel):
-    """The face recogniser service. While it is off nobody is learned or named."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    url: str = "http://face-recogniser:8000"
-    # The service's own limit is 10 s per picture, waiting for a slot included.
-    timeout_seconds: float = Field(default=15.0, gt=0)
-
-    @model_validator(mode="after")
-    def _matches_on_this_machine(self) -> RecognitionConfig:
-        """Faces are matched on this machine: only the compose service or loopback may do it."""
-        if self.enabled and urlsplit(self.url).hostname not in (
-                "face-recogniser", "localhost", "127.0.0.1", "::1"):
-            raise ValueError("[media.recognition] url must be on this machine")
-        return self
-
-
 class MediaConfig(BaseModel):
     """Optional attachment custody settings. Storage and model input have independent budgets."""
 
@@ -546,6 +528,8 @@ class MemoryIndexConfig(BaseModel):
     embedder_url: str = "http://embedder:8080"
     embedder_model: str = "Qwen3-VL-Embedding-2B.Q4_K_M.gguf@7812c91cd1e0"
     embed_batch: int = Field(default=64, ge=1, le=1000)
+    #: Match a claim on its title and value too, and rank that before a mention in its note.
+    search_titles: bool = False
 
 
 class AnalyticsConfig(BaseModel):
@@ -1418,6 +1402,17 @@ class DreamerConfig(BaseModel):
         return self.budgets.get(adaptor, DreamBudgetConfig())
 
 
+class ClaimReviserConfig(BaseModel):
+    """The upkeep that gives stored claims the title, summary and attribute they lack."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    #: Between two model calls, each about at most ten claims.
+    pause_seconds: float = Field(default=60.0, gt=0)
+    max_tokens: int = Field(default=20000, ge=1000)
+
+
 class CognitionConfig(BaseModel):
     """Graph wake and review settings. Wake enablement follows the Dreamer."""
 
@@ -1434,6 +1429,7 @@ class CognitionConfig(BaseModel):
     sweep_seconds: float = Field(default=86_400.0, gt=0)
     cooldown_seconds: float = Field(default=300.0, ge=0)
     wake: WakeConfig = Field(default_factory=WakeConfig)
+    reviser: ClaimReviserConfig = Field(default_factory=ClaimReviserConfig)
     max_concurrent_sessions: int = Field(default=2, ge=1)
     reply_quiet_seconds: float = Field(default=600.0, ge=0)
     # The daily floors, local wall-clock "HH:MM" in `timezone`: each wakes a

@@ -6,6 +6,7 @@ import asyncio
 import contextvars
 import logging
 import uuid
+from collections.abc import Awaitable, Callable, Collection
 
 from nora.domain.authentication import (
     AccountAuthentication,
@@ -32,6 +33,8 @@ _PLATFORM_METHODS: dict[str, AuthenticationMethod] = {
     "signal": "signal_code",
     "whatsapp": "whatsapp_code",
 }
+#: One look at what works serves everybody who asks meanwhile, so one that hangs is given up.
+_LOOK_SECONDS = 5.0
 
 
 class CodeSignIn:
@@ -45,9 +48,14 @@ class CodeSignIn:
         codes: SignInCodes,
         opener: SessionOpener,
         account_sessions: AccountSessions,
+        platforms: Collection[str],
+        well: Callable[[], Awaitable[Collection[str]]],
+        well_for_seconds: float = 3.0,
         max_in_flight: int = 32,
         requests: SignInCodes | None = None,
     ) -> None:
+        """`platforms` are those this installation has, `well` the ones that work right now, asked
+        again after `well_for_seconds`: anybody may ask, and that must not load the database."""
         if not (codes.managed and (requests is None or requests.managed)):
             raise ValueError("sign-in with a code requires managed identity")
         if max_in_flight < 1:
@@ -56,17 +64,43 @@ class CodeSignIn:
         self._requests = requests or codes
         self._opener = opener
         self._account_sessions = account_sessions
+        self.platforms = tuple(name for name in _PLATFORM_METHODS if name in platforms)
+        self._well, self._well_for = well, well_for_seconds
+        self._well_known: tuple[float, tuple[str, ...]] | None = None
+        self._well_asked = asyncio.Lock()
         self._max_in_flight = max_in_flight
         self._tasks: set[asyncio.Task[None]] = set()
         self._closed = False
         self._full = False  # said once when requests fill the queue, and once when it is empty
 
-    def request_code(self, *, platform: str, account: str) -> str:
-        """Mint a challenge id immediately and record the request on a bounded background task."""
+    async def sendable(self) -> tuple[str, ...]:
+        """The platforms a code can go out on now; none while that cannot be read."""
+        async with self._well_asked:
+            clock = asyncio.get_running_loop().time
+            if self._well_known is None or clock() >= self._well_known[0]:
+                found = await self._ask_what_works()
+                self._well_known = (clock() + self._well_for, found)
+            return self._well_known[1]
+
+    async def _ask_what_works(self) -> tuple[str, ...]:
+        try:
+            async with asyncio.timeout(_LOOK_SECONDS):
+                well = await self._well()
+        except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
+            log.error("where a sign-in code can go is unread: %s", type(exc).__name__)
+            return ()
+        return tuple(name for name in self.platforms if name in well)
+
+    async def request_code(self, *, platform: str, account: str) -> str | None:
+        """Mint a challenge id and record the request on a bounded background task, or None when
+        no code can go out there now. That is told before `account` is looked at, so it is the same
+        for a known one and an unknown one."""
         if platform not in _PLATFORM_METHODS:
             raise ValueError(f"unsupported sign-in platform: {platform!r}")
         if not account or not account.strip():
             raise ValueError("sign-in account must not be blank")
+        if platform not in await self.sendable():
+            return None
         challenge_id = uuid.uuid4()
         if self._closed:
             return str(challenge_id)

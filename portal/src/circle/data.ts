@@ -6,11 +6,12 @@ import { Unserved, type Schemas, type ThreadItem } from "../api/client";
 import type { MapPlace, Person, Read, Whole } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
+import { useLater } from "../shell/calm";
 import { nameOf } from "../shell/people";
 import { nowMs } from "../now";
 import { eventOf, type Event } from "../threads/event";
 import { atTime, dateOf, dayOf, dayOfDate, startOf, useToday } from "./moment";
-import { metres, tracksOf, type Heard, type Leg, type Track } from "./movement";
+import { metres, tracksOf, type Heard, type Leg, type Named, type Track } from "./movement";
 import { knownUntil, usePeople, type Sharer } from "./signal";
 
 /** How it stands with a part of the map: still to come, there, there in part, not to be read, or without a route. */
@@ -27,8 +28,8 @@ export type Week = {
   /** Why parts of it cannot be read, by what is missing: of a day, whether all of it or some, and which day. */
   failed: { what: "places" | "events" | "day" | "dayPart"; day?: number; error: unknown }[];
   placeOf: (id: string) => MapPlace | undefined;
-  /** Where somebody's newest position is: the place of the stay it is in, or else the place kept on whose ground it lies. */
-  placeNow: (newest: Pick<Heard, "place" | "stay">) => { id: string | null; name: string } | null;
+  /** Where somebody's newest position is, as Nora says it, called what it is called now. */
+  placeNow: (newest: Pick<Heard, "where">) => Named | null;
   day: (day: number) => Day;
   /** Each person on a day. Today that is everyone who shares, whether or not anything of their day is recorded. */
   tracks: (day: number) => Track[];
@@ -43,7 +44,7 @@ export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(eve
 /** An event with the day it is on; none while no day is known. */
 export const dated = (event: Event | null): Coming | null => (event?.date ? { event, day: dayOfDate(event.date) } : null);
 /** Whether it is today or later, or began before and is still going on. */
-const notOver = ({ event, day }: Coming) => day >= 0 || (!!event.to && Date.parse(event.to) > nowMs());
+export const notOver = ({ event, day }: Coming) => day >= 0 || (!!event.to && Date.parse(event.to) > nowMs());
 
 type Reads = {
   places: MapPlace[]; events: ThreadItem[];
@@ -51,8 +52,6 @@ type Reads = {
 };
 const PARTS = { places: "whole", coming: "whole", failed: [] } satisfies Pick<Week, "places" | "coming" | "failed">;
 const NO_DAY: Day = { part: "waits", tracks: [], together: [] };
-/** How far from its point a place still goes, in metres, where it does not say so itself. */
-export const REACH = 75;
 /** Further apart than this, in metres, nobody is at one place with another. */
 export const NEAR = 150;
 
@@ -65,10 +64,10 @@ function untilNow(track: Track, newest: Heard | null): Track {
   const last = track.legs.at(-1);
   // They may be there still, or not.
   if (!newest.stay) return last?.kind === "stay" ? { ...track, legs: [...track.legs.slice(0, -1), { ...last, on: null }] } : track;
-  const { since, place, name } = newest.stay, from = Math.max(since, startOf(0));
+  const { since, atLeast } = newest.stay, { id: place = null, name = null } = newest.where ?? {}, from = Math.max(since, startOf(0));
   if (newest.at < from) return track;
   const held = track.legs.findLast((l) => l.kind === "stay" && l.from >= from);
-  return { ...track, legs: [...track.legs.filter((l) => l.from < from), { kind: "stay", from, to: newest.at + 1, place, name, at: held?.at ?? newest.place, on: true, since, ends: null, ways: [] }] };
+  return { ...track, legs: [...track.legs.filter((l) => l.from < from), { kind: "stay", from, to: newest.at + 1, place, name, at: held?.at ?? newest.place, on: true, since, atLeast, ends: null, ways: [] }] };
 }
 
 /**
@@ -115,11 +114,7 @@ export function weekOf(read: Reads, sharers: Sharer[] | null, parts: Pick<Week, 
     ...parts,
     read: { places: read.places },
     placeOf,
-    placeNow: ({ place, stay }) => {
-      // A place is called what it is called now.
-      if (stay?.name) return { id: stay.place, name: (stay.place && placeOf(stay.place)?.name) || stay.name };
-      return read.places.map((p) => ({ p, away: metres(p.at, place) })).filter(({ p, away }) => away <= (p.radius_m ?? REACH)).sort((a, b) => a.away - b.away)[0]?.p ?? null;
-    },
+    placeNow: ({ where }) => where && { id: where.id, name: (where.id && placeOf(where.id)?.name) || where.name },
     day: dayOn,
     tracks: (n) => dayOn(n).tracks,
     events: read.events.flatMap((th) => dated(eventOf(th)) ?? []).filter(notOver).sort((a, b) => beginsAt(a) - beginsAt(b)),
@@ -141,7 +136,9 @@ const three = (all: Answer<unknown>[]) => all.map(({ data, error }) => ({ data, 
 export function useWeek(shown: readonly number[] = [], visited: readonly number[] = []): Week {
   useToday();
   const { people } = usePeople();
-  const [places, events] = [useQuery(q.mapPlaces), useQuery(q.mapEvents)];
+  // Beside a page that is not about a day they are an extra, and its own reads go first.
+  const later = useLater(), when = shown.length > 0 ? {} : later;
+  const [places, events] = [useQuery({ ...q.mapPlaces, ...when }), useQuery({ ...q.mapEvents, ...when })];
   const dates = [...new Set([...shown, ...visited].filter((n) => n <= 0).map(dateOf))], whole = shown.map(dateOf);
   const read = useQueries({ queries: dates.flatMap((date) => [q.stays(date), ...[q.trips(date), q.together(date)].map((more) => ({ ...more, enabled: whole.includes(date) }))] as never[]), combine: three }) as Answer<unknown>[];
   const key = dates.join(), shownKey = whole.join();

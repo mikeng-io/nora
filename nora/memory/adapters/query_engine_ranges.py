@@ -1,13 +1,14 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.time_text import ZONE
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -26,6 +27,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_time_schema import row_time
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
     MESSAGES,
@@ -37,6 +39,7 @@ from nora.infra.sql.schema import (
 )
 from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.domain.conditions import OwnDelivery
+from nora.memory.domain.matters import AHEAD, MATTERS, PLAN, SILENT_FOR
 from nora.memory.domain.registration import ITEM_SOURCES
 
 
@@ -204,28 +207,70 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
     ).order_by(c.id).limit(cap)
 
 
+#: Later than any time something was said.
+_HELD = sa.literal_column("'infinity'::timestamptz", sa.DateTime(timezone=True))
+
+
+def ties(unit: str, at: datetime) -> sa.CTE:
+    """What may keep a matter of the unit open: the times its parts were spoken of of late, and
+    `_HELD` for an open intention that rests on it. A link stays with the version it was made
+    to, so each is told of every later one too. Whoever may see them is not asked."""
+    e, part, i, later = EDGE.c, CLAIM.alias("part"), INTENTION.c, CLAIM.alias("later")
+    said = sa.func.coalesce(part.c.occurred_at, part.c.asserted_at)
+    parts = sa.select(e.dst_id.label("id"), said.label("said")).select_from(EDGE.join(
+        part, sa.and_(part.c.unit == e.unit, part.c.id == e.src_id),
+    )).where(e.unit == unit, e.type == "draws_on", e.state == "live",
+             part.c.part == "situation", part.c.state == "live", said > at - SILENT_FOR)
+    held = sa.select(e.dst_id, _HELD).select_from(EDGE.join(
+        INTENTION, sa.and_(i.unit == e.unit, i.id == e.src_id),
+    )).where(e.unit == unit, e.type == "rests_on", e.state == "live", i.state == "open")
+    first = sa.union(parts, held).subquery("tie")
+    tied = sa.select(first.c.id, first.c.said).cte("tied", recursive=True)
+    return tied.union(sa.select(later.c.id, tied.c.said).select_from(later.join(
+        tied, sa.and_(later.c.unit == unit, later.c.replaces == tied.c.id))))
+
+
+def matter_at(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
+    """`is_matter` in SQL, for a claim's columns and the unit's `ties`."""
+    return sa.or_(claim.sort.in_(MATTERS), sa.and_(claim.sort.is_(None), sa.or_(
+        claim.valid_from > at, claim.valid_to > at,
+        sa.exists().where(tied.c.id == claim.id, tied.c.said == _HELD))))
+
+
+def not_over(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
+    """Not `is_over` in SQL, for a matter's columns: a word of one of its parts counts for it."""
+    day_over = sa.func.timezone(ZONE, sa.func.date_trunc(
+        "day", sa.func.timezone(ZONE, claim.valid_from)) + timedelta(days=1))
+    since = sa.func.greatest(at - SILENT_FOR, sa.case(
+        (sa.and_(claim.sort == PLAN, day_over <= at), day_over)))
+    return sa.or_(claim.valid_to > at, sa.and_(claim.valid_to.is_(None), sa.or_(
+        claim.sort.is_(None), claim.sort.not_in(AHEAD),
+        sa.func.coalesce(claim.occurred_at, claim.asserted_at) > since,
+        sa.exists().where(tied.c.id == claim.id, tied.c.said > since))))
+
+
 async def open_anchor_ids(
     conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...], *,
     roomless: bool = True, with_event: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """A unit's open intentions and its situations not closed at `at` that a member could be
-    shown: from `rooms`, or `roomless`, never internal. By id, each kind capped on its own.
-    `with_event` leaves only the intentions that hold one, before the cap."""
-    i, c = INTENTION.c, CLAIM.c
+    """Ids of a unit's open intentions and matters not closed at `at`, from `rooms` or `roomless`,
+    never internal; `with_event`: only those with a time. What keeps a matter may be hidden from
+    the member, so who reads them asks again."""
+    i, c, tied = INTENTION.c, CLAIM.c, ties(unit, at)
     no_room = sa.true() if roomless else sa.false()
     shown = ("external", "location")
     intentions = sa.select(i.id).where(
         i.unit == unit, i.state == "open", i.exposure.in_(shown),
         (no_room & i.origin_room.is_(None)) | i.origin_room.in_(rooms),
     ).order_by(i.id)
-    if with_event:
-        holding = intentions.where(i.event.is_not(None)).limit(cap)
-        return tuple(await conn.scalars(holding)), ()
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
-        c.valid_to.is_(None) | (c.valid_to > at),
+        matter_at(c, at, tied), not_over(c, at, tied),
         (no_room & c.origin_room.is_(None)) | c.origin_room.in_(rooms),
     ).order_by(c.id)
+    if with_event:
+        intentions = intentions.where(i.event.is_not(None))
+        situations = situations.where(c.sort == PLAN, c.valid_from.is_not(None))
     return (tuple(await conn.scalars(intentions.limit(cap))),
             tuple(await conn.scalars(situations.limit(cap))))
 
@@ -233,21 +278,23 @@ async def open_anchor_ids(
 async def newest_room_items(
     conn: AsyncConnection, unit: str, refs: tuple[str, ...], since: datetime,
     until: datetime, cap: int,
-) -> tuple[tuple[str, datetime], ...]:
-    """A room's items after `since`, newest first, at most `cap` of them, with their times."""
+) -> tuple[tuple[str, datetime, str], ...]:
+    """A room's items after `since`, newest first, at most `cap` of them, with their times and
+    tables."""
     queries = []
     for name in ITEM_SOURCES:
-        item = METADATA.tables[name].c
-        at = sa.func.coalesce(item.occurred_at, item.asserted_at)
+        item, at = METADATA.tables[name].c, row_time(METADATA.tables[name])
         marker = (item.output_kind != "started",) if name == "nora_pass_output" else ()
-        queries.append(sa.select(item.graph_id, at.label("at")).where(
-            item.unit == unit, item.origin_room.in_(refs), item.graph_id.is_not(None),
+        # A read for each name of the room is in time order by its index, and ends at `cap`.
+        table = sa.literal_column(f"'{name}'", sa.Text).label("table_name")
+        queries += [sa.select(item.graph_id, at.label("at"), table).where(
+            item.unit == unit, item.origin_room == ref, item.graph_id.is_not(None),
             at > since, at <= until, *marker,
-        ).order_by(at.desc()).limit(cap))
+        ).order_by(at.desc()).limit(cap) for ref in dict.fromkeys(refs)]
     union = sa.union_all(*queries).subquery()
-    statement = sa.select(union.c.graph_id, union.c.at).order_by(
+    statement = sa.select(union.c.graph_id, union.c.at, union.c.table_name).order_by(
         union.c.at.desc(), union.c.graph_id).limit(cap)
-    return tuple((key, at) for key, at in await conn.execute(statement))
+    return tuple((await conn.execute(statement)).tuples())
 
 
 async def recorded_room_kinds(

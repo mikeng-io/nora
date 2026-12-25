@@ -17,7 +17,7 @@ from nora.infra.life360 import Life360Client, ReadStatus
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK, SqlBindingStore
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.schema import PRESENCE_FIXES
+from nora.infra.sql.schema import PRESENCE_FIXES, SOURCE_HEALTH
 from nora.people import ManagedPresenceAccounts
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.presence.composition import PresenceStartupError, build_collector
@@ -270,6 +270,8 @@ async def test_managed_daemon_factory_owns_real_ory_and_fresh_sql_without_file_i
     from aiohttp import ClientSession
 
     from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+    from nora.domain.managed import ManagedMembership, MembershipState, room_scope_id
+    from nora.domain.management import Scope, ScopeKind
     from nora.domain.presence import WireState
     from nora.infra.life360 import Member
     from nora.people import managed_services
@@ -297,10 +299,35 @@ async def test_managed_daemon_factory_owns_real_ory_and_fresh_sql_without_file_i
             traits={"display_name": "Generated Presence Identity", "social": True})
         assert remote and outcome.status.value == "complete"
         await case.bindings.correlate_kratos(person_id=PERSON, kratos_identity_id=remote)
+        room = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room"))
+        await case.bindings.register(person=ManagedPerson(PERSON, PersonLifecycle.ACTIVE),
+            account=ManagedAccount(str(uuid4()), PERSON, "signal", frozenset({
+                Identifier("signal", "phone", "+85290000141")}), AccountState.BOUND),
+            membership=ManagedMembership(PERSON, room, MembershipState.MEMBER, "generated-test"))
+
+        async def poll(deps, at_ms):
+            deps.collector._client = case.client
+            await deps.collector.collect_once(CircleSpec(CIRCLE, {}), now_ms=at_ms)
+
+        now = int(time.time() * 1000)
         async with open_collector(cfg) as deps:
             assert deps.identity_reload is None and not cfg.identity_file.exists()
             assert await deps.collector._record(CircleSpec(CIRCLE, {}),
                 Member(MEMBER, WireState.LIVE, ts_ms=NOW, lat=22.3, lng=114.1), now_ms=NOW)
+            case.body = {"members": [_row(ts=NOW)]}
+            await poll(deps, now)
+            case.status = 503
+            await poll(deps, now + 1)
+        async with open_collector(cfg) as down_since_its_start:
+            await poll(down_since_its_start, now + 2)
+        case.status = 200
+        async with case.engine.connect() as conn:
+            # The unit sees the outage as well, not only the good reading before it.
+            h = SOURCE_HEALTH.c
+            read = (await conn.execute(sa.select(h.outcome == "ok", h.units).where(
+                h.at_ms >= now).order_by(h.at_ms))).all()
+        assert [tuple(row) for row in read] == [
+            (True, ["generated-unit"]), (False, ["generated-unit"]), (False, ["generated-unit"])]
         await services.registry.set_state(external_id=PERSON, active=False)
         async with open_collector(cfg) as restarted:
             assert not await restarted.collector._record(CircleSpec(CIRCLE, {}),

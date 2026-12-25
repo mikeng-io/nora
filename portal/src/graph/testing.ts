@@ -14,7 +14,7 @@ const WORDED = ["message", "media"];
 /** A row, said by somebody when it is an item, so many hours ago. */
 export const row = (id: string, kind: Holding["kind"], form: string, ago: number, more: Partial<Holding> = {}): Holding => ({
   id, kind, form, ...(kind === "claim" || kind === "intention" || WORDED.includes(form) ? { text: `words of ${id}`, words: "sent" } : { text: null, words: "none" }), by: null, people: [ann, ben].filter((p) => p.id === more.by), room, at: hours(-ago), ended_at: null, due_at: null,
-  reasoning: null, confidence: null, state: null, ending: null, lines: [], ...more,
+  reasoning: null, confidence: null, state: null, ending: null, lines: [], title: null, summary: null, attribute: null, value: null, of: null, attached: form === "media" ? [{ kind: "image", description: `words of ${id}` }] : [], what: null, emoji: null, replies: null, reactions: null, ...more,
 });
 export const line = (type: Holding["lines"][number]["type"], ...to: string[]) => to.map((id) => ({ type, to: id }));
 
@@ -44,6 +44,8 @@ const fresh = {
   takes: 0,
   /** The unit of a row that is in another than the rest. */
   units: {} as Record<string, string>,
+  /** The row that another is told as, by the id of the other. */
+  instead: {} as Record<string, string>,
   /** What is not answered, by what is asked for. */
   silent: null as "shapes" | "words" | null,
   /** Whether every question is refused, or those of the shape alone from so many hours before on. */
@@ -88,7 +90,7 @@ export const answers = {
     if ("until" in asked && NOW - Date.parse(asked.until!) >= nora.shut * 3_600_000) throw new Refused();
     if (nora.silent === "shapes" || nora.broken?.(asked)) return away();
     const all = rows.filter((r) => unitOf(r) === asked.unit && ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at! > asked.since && (!asked.until || r.at! <= asked.until)))
-      .sort((a, b) => ("open" in asked ? a.id.localeCompare(b.id) : b.at!.localeCompare(a.at!))).map((r): Holding => ({ ...r, text: null, words: "not_sent" }));
+      .sort((a, b) => ("open" in asked ? a.id.localeCompare(b.id) : b.at!.localeCompare(a.at!))).map((r): Holding => ({ ...r, text: null, words: "not_sent", title: null, summary: null, attribute: null, value: null, of: null, attached: [], emoji: null, replies: null, reactions: null }));
     return answer(all, Number(asked.cursor ?? 0), Math.min(asked.limit, nora.page));
   },
   async holdingWords(unit: string, ids: string[]) {
@@ -102,7 +104,7 @@ export const answers = {
     const { rows } = nora;
     await taking();
     if (nora.silent === "words") return away();
-    const r = rows.find((o) => o.id === id);
+    const r = rows.find((o) => o.id === (nora.instead[id] ?? id));
     return ok<HoldingWhole | null>(r ? { ...r, lines: r.lines.slice(0, LINES), unit: unitOf(r), thread: r.id === "aim" ? "thread-of-aim" : null } : null);
   },
 };

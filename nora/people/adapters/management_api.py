@@ -32,9 +32,11 @@ from nora.domain.api import (
 )
 from nora.domain.managed import ManagedAccount, ManagedPerson, OutcomeStatus
 from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.resource_registry import readable_key
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.management_reads import (
     RoomLabel,
+    UnitLabel,
     ViewableRoom,
     list_own_accounts,
     list_own_rooms,
@@ -69,12 +71,21 @@ _ALL = {"list": "identities"}
 
 
 class RecognitionItem(BaseModel):
-    """The holder's own answer to being recognised in pictures: on (yes), off (no), or
-    unanswered, which counts as no and is when to ask them. `not_started`: this deployment
-    recognises nobody, so there is nothing to ask. `since` is when they said yes or no."""
+    """The holder's own answer to being recognised in pictures, and `since` when they gave it."""
 
-    state: Literal["off", "on", "unanswered", "not_started"]
+    state: Literal["off", "on", "included", "unanswered", "not_started"] = Field(
+        description="`on` is their yes, `off` their no. `unanswered` counts as no and is when to "
+        "ask them. `included`: they have not answered, and members are recognised here until they "
+        "say no. `not_started`: nobody is recognised here, so there is nothing to ask.")
     since: datetime | None
+    told: bool = Field(default=True, description="False while they are named without having "
+                       "answered to all of it, as `included` or in `group_pictures`, and have not "
+                       "closed the notice that says so: show it, then `acknowledge_recognition`.")
+    everywhere: bool = Field(default=True, description="False while they are `included` in some "
+                             "of their groups alone: in the others only their own yes counts.")
+    group_pictures: bool = Field(default=False, description="Whether people are also named in "
+                                 "pictures that somebody sends in a group room here, unless just "
+                                 "anyone may see or speak in that room.")
 
 
 class LookItem(BaseModel):
@@ -144,19 +155,21 @@ class AccountItem(BaseModel):
 
 
 class RoomItem(BaseModel):
-    """One group room the asking person may view: carries no conversation or guild id."""
+    """One group room the asking person may view: carries no conversation or guild id. `name` is
+    what its platform shows, as last seen, and `server` the name of the Discord server it is in.
+    `unit_name` is what people are shown its unit as."""
 
     id: str
     name: str | None = None
     platform: str
     unit: str
+    unit_name: str
+    server: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_missing_name(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
-        if data.get("name") is None:
-            data.pop("name", None)
-        return data
+        return {k: v for k, v in data.items() if v is not None or k not in ("name", "server")}
 
 
 def _now_utc() -> datetime:
@@ -195,7 +208,9 @@ def _project_identity(
     look: Look | None,
 ) -> IdentityItem:
     """The holder's own record, which always says their choices."""
-    shown = None if own is None else RecognitionItem(state=own.state, since=own.since)
+    shown = None if own is None else RecognitionItem(
+        state=own.state, since=own.since, told=own.told, everywhere=own.everywhere,
+        group_pictures=own.group_pictures)
     social = None if social_read is None else SocialReadingItem(
         state="on" if social_read else "off")
     return IdentityItem.model_validate({
@@ -243,6 +258,8 @@ def _project_room(room: ViewableRoom) -> RoomItem:
         name=room.name,
         platform=room.platform,
         unit=room.unit,
+        unit_name=room.unit_name,
+        server=room.server,
     )
 
 
@@ -564,6 +581,7 @@ def rooms_route(
     topology: TopologySource,
     authority: AuthorityService,
     room_label: RoomLabel,
+    server_label: RoomLabel | None = None, unit_label: UnitLabel = readable_key,
     people: PeopleInReach | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[RoomItem]:
@@ -589,6 +607,7 @@ def rooms_route(
             topology=topology,
             authority=authority,
             room_label=room_label,
+            server_label=server_label, unit_label=unit_label,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ROOMS_SOURCE, observed_at)
@@ -610,6 +629,7 @@ def rooms_route(
             topology=topology,
             authority=authority,
             room_label=room_label,
+            server_label=server_label, unit_label=unit_label,
         )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return _unavailable_read(_ROOMS_SOURCE, observed_at)

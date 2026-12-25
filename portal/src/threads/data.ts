@@ -1,27 +1,24 @@
 import { infiniteQueryOptions, queryOptions, useQueries, useQuery, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { api, every, read, type Schemas, type ThreadItem } from "../api/client";
-import { q } from "../api/queries";
+import { after, q } from "../api/queries";
+import { keepUnits, knownUnits } from "../api/units";
+import { called } from "./called";
 
-export type Unit = { id: string; rooms: string[] };
+/** A group somebody is in. Its name is empty while the rooms are read again. */
+export type Unit = { id: string; name: string };
 
-/** The units the person may view, each named by its rooms, since a unit has no name of its own. */
-export function unitsOf(rooms: { unit: string; name: string | null }[]): Unit[] {
-  const byUnit = new Map<string, string[]>();
-  for (const r of rooms) {
-    const names = byUnit.get(r.unit) ?? [];
-    if (r.name) names.push(r.name);
-    byUnit.set(r.unit, names);
-  }
-  return [...byUnit].map(([id, names]) => ({ id, rooms: names }));
-}
+/** The units the person may view, each once, by the name Nora gives it. */
+export const unitsOf = (rooms: { unit: string; unit_name: string }[]): Unit[] => [...new Map(rooms.map((r) => [r.unit, r.unit_name]))].map(([id, name]) => ({ id, name }));
 
 /** The units a page stands on, and whether they are all of them (`complete`). The rooms are let go of with anything that is lost, so while they are read again (`again`) the units
     stay by their ids and without a name: what somebody is doing on the page goes on, and a unit that is gone goes with the answer. */
 export function useUnits(): { units: Unit[]; again: boolean; answered: boolean; complete: boolean; error: unknown } {
-  const { data, error, isPending } = useQuery(q.rooms), last = useRef({ units: [] as Unit[], complete: true });
+  const { data, error, isPending } = useQuery(q.rooms), last = useRef<{ units: Unit[]; complete: boolean }>(null);
+  last.current ??= { units: knownUnits().map((id) => ({ id, name: "" })), complete: true };
   const read = useMemo(() => data && unitsOf(data.payload?.items ?? []), [data]);
-  if (read) last.current = { units: read.map(({ id }) => ({ id, rooms: [] })), complete: data?.payload?.complete !== false };
+  if (read) last.current = { units: read.map(({ id }) => ({ id, name: "" })), complete: data?.payload?.complete !== false };
+  useEffect(() => { if (read && data?.payload?.complete !== false) keepUnits(read.map((u) => u.id)); }, [read, data]);
   const units = read ?? (isPending ? last.current.units : []);
   return { units, again: !read && units.length > 0, answered: !!read, complete: last.current.complete, error };
 }
@@ -39,10 +36,10 @@ export const threadsQuery = (unit: string) =>
     getNextPageParam: (last) => last.payload?.next_cursor ?? undefined,
   });
 
-const allThreads = (unit: string) =>
+export const allThreads = (unit: string) =>
   queryOptions({
     queryKey: ["threads", unit, "all"],
-    queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, ...(cursor && { cursor }) } } }))),
+    queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, ...after(cursor) } } }))),
   });
 
 const together = (reads: UseQueryResult<Schemas["threads.list"]>[]) => ({
@@ -84,15 +81,15 @@ export function inTime<T>(rows: T[], at: (row: T) => string | null): T[] {
 export function stepsOf({ id, next, next_delivery_at }: Pick<ThreadItem, "id" | "next" | "next_delivery_at">, now: number) {
   const ahead = (at: string | null) => (at && Date.parse(at) > now ? at : null);
   return inTime([
-    ...(next_delivery_at ? [{ id, text: null, at: ahead(next_delivery_at), own: true }] : []),
-    ...next.map((s) => ({ id: s.id, text: s.text, at: ahead(s.next_delivery_at), own: false })),
+    ...(next_delivery_at ? [{ id, text: null, note: null, at: ahead(next_delivery_at), own: true, thread: null }] : []),
+    ...next.map((s) => ({ id: s.id, text: called(s), note: s.text, at: ahead(s.next_delivery_at), own: false, thread: s.thread ?? null })),
   ], (s) => s.at);
 }
 
 /** What Nora does at a time still to come, soonest first, across these threads. */
 export function stepsAhead(threads: ThreadItem[], now: number) {
   return threads
-    .flatMap((thread) => stepsOf(thread, now).flatMap((s) => (s.at ? [{ id: s.id, text: s.own ? thread.text : s.text, thread, ms: Date.parse(s.at) }] : [])))
+    .flatMap((thread) => stepsOf(thread, now).flatMap((s) => (s.at ? [{ id: s.id, text: s.own ? called(thread) : s.text, thread, ms: Date.parse(s.at) }] : [])))
     .sort((a, b) => a.ms - b.ms);
 }
 

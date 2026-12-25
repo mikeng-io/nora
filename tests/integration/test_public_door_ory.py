@@ -22,6 +22,7 @@ from nora.documents.app.media import encode_blob_key
 from nora.domain.access_contract import Action
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import CONFIG_REVISION, FACE_REFERENCE
+from nora.instructions.reload import DirectoryWatcher
 from nora.obs.health import serve
 from nora.people import identify_operator, operator_token
 from nora.policy import load_policy
@@ -92,6 +93,31 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
         async with world.http.post(f"{world.base}/v1/files/operations", json=operation,
                                    headers=world.headers) as resp:
             assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
+
+
+async def test_the_door_looks_at_the_doctrines_folder_once_and_guards_what_it_read(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    looks: list[Path] = []
+    look = DirectoryWatcher.fingerprint
+
+    def _look(watcher: DirectoryWatcher[Any]) -> Any:
+        looks.append(watcher._dir)
+        return look(watcher)
+
+    monkeypatch.setattr(DirectoryWatcher, "fingerprint", _look)
+    folder = CONTRACT.parents[2] / "nora" / "doctrine"
+    cfg = override_config(door_config(example_config, tmp_path, ory), {"doctrine.dir": folder})
+    async with door_world(cfg, clean_pg_url) as world:
+        parts = world.process.parts
+        assert looks.count(folder) == 1  # the start's own, so the count above can see one
+        status, threads = await world.get(f"/v1/graph/threads?unit={UNIT}",
+                                          headers=world.headers)
+        assert (status, len(threads["payload"]["items"])) == (200, 1)
+        assert parts.screen(f"as told: {cfg.doctrine.canary}") == "canary"
+        assert parts.screen("Book the hall") is None
+        assert looks.count(folder) == 1
 
 
 async def test_a_submission_on_a_shared_path_holds_its_identity_for_every_process(
@@ -213,7 +239,8 @@ async def test_the_composed_door_holds_the_callers_proofs_and_their_social_choic
         async with world.http.post(f"{world.base}/v1/sign-in/ways", json={},
                                    headers={"Origin": PORTAL_ORIGIN}) as resp:
             assert (resp.status, await resp.json()) == (
-                200, {"code_platforms": [], "passkey": False, "providers": []})
+                200, {"code_platforms": [], "codes_unavailable": False, "passkey": False,
+                      "providers": []})
 
 
 async def test_removing_the_last_reference_at_the_door_takes_one_connection_of_its_pool(

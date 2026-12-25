@@ -4,11 +4,13 @@ unavailable without falling back to files. Social opt-outs span all aliases."""
 from __future__ import annotations
 
 import time
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
+from nora._empty_persons import EmptyPersons, SocialPreferenceUnavailableError
 from nora._file_access import check_file_scope
+from nora._managed_addresses import Presented, direct_on, presented_by
 from nora.domain.access_contract import Action
 from nora.domain.identity import BoundAccount, Identifier, listed_units
 from nora.domain.lineage import PORTAL, LineageSnapshot
@@ -39,12 +41,12 @@ from nora.domain.models import (
     TranscriptRow,
 )
 from nora.domain.presence_circles import CircleUnavailableError
+from nora.domain.social_consent import known_off
 from nora.domain.whatsapp_jid import direct_identifier
 from nora.persons import (
     Life360Membership,
     Persons,
     _target_from_ids,
-    direct_account_target,
     sanitize_unmapped,
 )
 from nora.policy import Policy
@@ -64,68 +66,8 @@ def _ref(person: ManagedPerson) -> PersonRef:
     )
 
 
-class EmptyPersons:
-    """The Persons-shaped descriptive surface managed mode answers empty.
-
-    File-only descriptive reads remain absent rather than falling back to files.
-    Managed background populations enumerate selected memberships asynchronously.
-    """
-
-    by_person: Mapping[str, PersonRef] = {}
-    life360: tuple[Life360Membership, ...] = ()
-
-    def resolve(self, platform: str, value: str) -> None:
-        return None
-
-    def account_for(self, platform: str, kind: str, value: str) -> None:
-        return None
-
-    def direct_addresses(self, platform: str) -> frozenset[str]:
-        return frozenset()
-
-    def display_name(self, msg: Any) -> str:
-        return msg.sender_name or sanitize_unmapped(msg.sender_id)
-
-    def name_transcript(
-        self, transcript: Any, *, platform: str
-    ) -> Any:
-        return tuple(transcript)
-
-    def former_ids_for(self, person_id: str) -> tuple[str, ...]:
-        return ()
-
-    def subject_id_for(self, person_id: str) -> str:
-        return person_id
-
-    def platform_ids(self, platform: str, person_id: str) -> frozenset[str]:
-        return frozenset()
-
-    def room_members(self, listed: Any) -> tuple[PersonRef, ...]:
-        return ()
-
-    def social_off(self, person_id: str) -> bool:
-        return True  # never volunteered: absent data opts OUT, not in
-
-    def social_off_ids(self, among: Any = None) -> frozenset[str]:
-        """Explicit candidates default to opt-out. Nobody is enumerated here, and an empty answer
-        would read as «nobody is off»."""
-        if among is None:
-            raise SocialPreferenceUnavailableError("no opt-outs are held in this view")
-        return frozenset(among)
-
-    def instagram_handle(self, fbid: str) -> None:
-        return None
-
-    def instagram_igids(self, person_id: str) -> frozenset[str]:
-        return frozenset()
-
-    def instagram_username_owners(self, handle: str) -> frozenset[str]:
-        return frozenset()
-
-
-class SocialPreferenceUnavailableError(RuntimeError):
-    """Unknown or unreadable preferences cannot safely imply consent or yield a partial exclusion
-    set."""
+async def _tells_nobody(platform: str, conversation_id: str) -> bool:
+    return False
 
 
 class IdentityAccess:
@@ -164,6 +106,10 @@ class IdentityAccess:
         self._alias_map: dict[str, tuple[str, ...]] = {}
         self._alias_canonical: dict[str, str] = {}
         self._account_holders: dict[tuple[str, str], str] = {}
+        #: `[media.recognition] group_pictures`, set by whoever read the config.
+        self.names_in_rooms = False
+        #: `nora.agent.face_names`, set by whoever reads member lists; until then no chat is told.
+        self.tells_faces: Callable[[str, str], Awaitable[bool]] = _tells_nobody
         self._alias_ts = 0.0
         self._known: tuple[PersonRef, ...] = ()
 
@@ -268,20 +214,20 @@ class IdentityAccess:
     async def direct_addresses(self, platform: str) -> frozenset[str]:
         """Every direct-message address on `platform` belonging to a known
         ACTIVE person — the outbound DM allowlist."""
-        if platform == PORTAL:
-            return frozenset(ref.person_id for ref in await self.person_refs())
+        return (await self.direct_addresses_on({platform}))[platform]
+
+    async def direct_addresses_on(self, platforms: set[str]) -> dict[str, frozenset[str]]:
+        """`direct_addresses` of each of `platforms`, managed ones from one read."""
+        portal = {PORTAL: frozenset(ref.person_id for ref in await self.person_refs())
+                  } if PORTAL in platforms else {}
+        others = platforms - {PORTAL}
         if self._persons is not None:
-            return self._persons.direct_addresses(platform)
-        out: set[str] = set()
-        for person in await self._bindings.persons():
-            # `persons()` is the ACTIVE roster — a suspended person's direct
-            # address is not a sendable target.
-            for account in await self._bindings.accounts_for(person.person_id):
-                if account.platform != platform:
-                    continue
-                if (t := direct_account_target(account)) is not None:
-                    out.add(t.conversation_id)
-        return frozenset(out)
+            return portal | {p: self._persons.direct_addresses(p) for p in others}
+        return portal | (await direct_on(self._bindings, others) if others else {})
+
+    async def presented_by(self, person_id: str) -> Presented | None:
+        """A managed person's `identity_ids`, and every `(platform, value)` they present."""
+        return await presented_by(self._bindings, person_id)
 
     async def dm_address_allowed(self, platform: str, address: str) -> bool:
         """Whether a 1:1 to `address` may leave — the per-call read the
@@ -515,7 +461,11 @@ class IdentityAccess:
         canonical = await self.canonical_person(person_id)
         if canonical is None:
             return ()
-        units = set()
+        return tuple(sorted({unit for _, unit in await self._member_lists(canonical)}))
+
+    async def _member_lists(self, canonical: str) -> frozenset[tuple[Scope, str]]:
+        """Each list a managed person is a member on, with the unit it belongs to."""
+        lists = set()
         for membership in await self._bindings.memberships_for(canonical):
             if membership.state is not MembershipState.MEMBER:
                 continue
@@ -524,8 +474,58 @@ class IdentityAccess:
                      if member_scope.kind is ScopeKind.ROOM else member_scope)
             if (scope is not None and scope.kind is ScopeKind.UNIT
                     and await self._topology.scope_exists(scope)):
-                units.add(scope.id)
-        return tuple(sorted(units))
+                lists.add((member_scope, scope.id))
+        return frozenset(lists)
+
+    async def let_in(
+        self, people: Collection[tuple[str, ...]], unit: str | None, *,
+        ways_in: Collection[tuple[str, str]],
+    ) -> frozenset[tuple[str, ...]]:
+        """Which of `people`, by all their ids, are active members of `unit`, or of any, on a list
+        not open to just anyone, are read socially, and could sign in: `ways_in` names platforms
+        and the kind of id each asks for. Raises when any of it is unread; files say nobody."""
+        if self._persons is not None:
+            return frozenset()
+        off = await known_off(self.social_off_ids, {ids[0] for ids in people})
+        people = [ids for ids in people if ids[0] not in off and any(
+            (named.platform, named.kind) in ways_in
+            for account in await self._bindings.accounts_for(ids[0])
+            for named in account.identifiers)]
+        lists = {ids: {scope for scope, of in await self._member_lists(ids[0])
+                       if unit is None or of == unit}
+                 for ids in people
+                 if await self.person_lifecycle(ids[0]) is PersonLifecycle.ACTIVE}
+        shut = await self._shut(frozenset().union(*lists.values()))
+        if None in shut.values():
+            raise RuntimeError("who may see a room cannot be read")
+        return frozenset(ids for ids, held in lists.items() if any(shut[scope] for scope in held))
+
+    async def _shut(self, scopes: Collection[Scope]) -> dict[Scope, bool | None]:
+        """Whether just anyone may neither see nor speak in each; None for one nobody knows."""
+        asked = [(scope, action) for scope in scopes for action in (Action.VIEW, Action.SPEAK)]
+        verdicts = [r.verdict for r in (
+            await self._authority.check_many(tuple(
+                AccessQuestion(scope, None, action) for scope, action in asked))
+            if self._policy is None else
+            [check_file_scope(self._policy, scope, None, action.value) for scope, action in asked])]
+        if Verdict.UNAVAILABLE in verdicts:
+            raise RuntimeError("who may see a room cannot be read")
+        both = zip(verdicts[::2], verdicts[1::2], strict=True)
+        return {scope: None if Verdict.UNKNOWN_SCOPE in pair else Verdict.ALLOWED not in pair
+                for scope, pair in zip(scopes, both, strict=True)}
+
+    async def rooms_naming(self, rooms: Collection[tuple[str, str]]) -> frozenset[tuple[str, str]]:
+        """`closed_rooms`, whose pictures may name people; none while that is not switched on."""
+        return await self.closed_rooms(rooms) if self.names_in_rooms else frozenset()
+
+    async def closed_rooms(self, rooms: Collection[tuple[str, str]]) -> frozenset[tuple[str, str]]:
+        """Of these group rooms, by platform and conversation id, those that just anyone may neither
+        see nor speak in. Raises when it cannot be read."""
+        if not rooms:
+            return frozenset()
+        scopes = {Scope(ScopeKind.ROOM, room_scope_id(*room)): room for room in rooms}
+        return frozenset(scopes[scope] for scope, shut in (await self._shut(tuple(scopes))).items()
+                         if shut)
 
     async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
         if self._persons is not None:

@@ -12,21 +12,24 @@ import { parts, t } from "../i18n";
 import { nowMs } from "../now";
 import { useAct } from "../shell/act";
 import { Glaze } from "../shell/Glaze";
-import { Avatar, Avatars, hue, list, platformName, useNames } from "../shell/people";
+import { Avatar, Avatars, hue, list, useNames } from "../shell/people";
+import { RoomLine, useRoomName } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { galleryOpen } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { Add } from "./Add";
 import { Pin } from "../shell/drawings";
+import { whichPlace } from "./here";
 import { NotThere, Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { known, knownTogether, metAt, REACH, useReach, useWeek, type Part, type Week } from "./data";
+import { Statistics } from "../people/Statistics";
+import { known, knownTogether, metAt, useReach, useWeek, type Part, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
 import { placesOf } from "../threads/event";
 import { instant, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
-import { legAt, metres, type Leg, type Track } from "./movement";
-import { Block, Head, NAME, plain, PlaceMark, REFUSED, useGroupName } from "./parts";
+import { legAt, type Leg, type Track } from "./movement";
+import { Block, Head, NAME, plain, PlaceMark, REFUSED, useGroupName, WhereToCome } from "./parts";
 import { allPlaced, knownUntil, placed, signal, usePeople } from "./signal";
 import { dayWords, guessesOf, legName, spanOf, useWhereNow, whereabouts } from "./words";
 
@@ -102,12 +105,15 @@ export function Unread({ week, days }: { week: Week; days: readonly number[] }) 
   return what.length > 0 && <ReadNotice error={error && !people ? error : failed[0]?.error} what={t(what.length > 1 ? "read.map" : what[0]!)} />;
 }
 
-/** That a day came only in part. Where a read of it failed, the notice says so already. */
-const Partly = ({ week, day }: { week: Week; day: number }) => week.day(day).part === "partly" && !failedOf(week, [day]).some((f) => f.day === day) && <p className="soft dayword">{t("circle.dayPartly")}</p>;
+/** That a day came only in part. Where a read of it failed, the notice says so already; and today, where somebody's phone has no signal, it is said of them alone. */
+const Partly = ({ week, day }: { week: Week; day: number }) => {
+  const quiet = day === 0 && [...signal.use().heard.values()].some((h) => h.stale);
+  return week.day(day).part === "partly" && !quiet && !failedOf(week, [day]).some((f) => f.day === day) && <p className="soft dayword">{t("circle.dayPartly")}</p>;
+};
 
 function Everyone({ week }: { week: Week }) {
   const { day, hidden: off, live } = view.use();
-  const { people: all, complete } = usePeople();
+  const { people: all, complete, isPending } = usePeople();
   const where = useWhereNow();
   const now = useInstant();
   const names = useNames();
@@ -141,6 +147,8 @@ function Everyone({ week }: { week: Week }) {
               </Link>
             </li>
           ))}
+          {/* Whoever shares no position is named only by the read of positions. */}
+          {isPending && <li><Waiting what={t("read.whereabouts")} many={1} /></li>}
           <li>
             <Link className="li" to="/nora" viewTransition>
               <img className="nv" src={emblem} alt="" />
@@ -214,7 +222,7 @@ function NotYet({ week }: { week: Week }) {
 
 /** What a place is and to whom, in a few words. */
 function usePlaceLine(): (p: MapPlace) => string {
-  const names = useNames();
+  const names = useNames(), roomName = useRoomName();
   const me = useMe()?.person.id;
   return (p) => {
     if (p.unit) {
@@ -222,7 +230,7 @@ function usePlaceLine(): (p: MapPlace) => string {
       return p.note ? t("place.savedWith", { names: by, note: p.note }) : t("place.savedBy", { names: by });
     }
     // Nobody saved a place that came with somebody's location, so it is told by the room that keeps it.
-    if (p.kind === "saved") return t("place.keptIn", { circle: p.room?.name ?? t("room.unnamed") });
+    if (p.kind === "saved") return t("place.keptIn", { circle: p.room ? roomName(p.room) : t("room.unnamed") });
     const others = p.people.filter((b) => b.id !== me);
     if (others.length === p.people.length) return t("place.homeOf", { names: names(others) });
     return others.length ? t("place.yourHomeWith", { names: names(others) }) : t("place.yourHome");
@@ -248,20 +256,9 @@ export function PlaceRow({ place, here, linked = false }: { place: MapPlace; her
   );
 }
 
-/** Those known to be at a place at a moment: now by their positions, before by the record, which knows none that somebody saved for their group. Nobody is put there by a position that has gone quiet. */
-function peopleAt(week: Week, place: MapPlace, ms: number, day: number, live: boolean): Person[] {
-  const { heard } = signal.get();
-  if (day > 0) return [];
-  const there = (tr: Track) => {
-    const newest = heard.get(tr.person.id);
-    if (!live) return legAt(tr, Math.min(ms, knownUntil(tr.person.id)))?.place === place.id;
-    if (newest!.driving) return false;
-    const at = week.placeNow(newest!)?.id;
-    // A stay in no place that the record knows is told by its street alone.
-    return at ? at === place.id : !!place.unit && metres(newest!.place, place.at) <= (place.radius_m ?? REACH);
-  };
-  return week.tracks(day).filter((tr) => placed(tr.person.id, ms) && (!live || heard.has(tr.person.id)) && there(tr)).map((tr) => tr.person);
-}
+/** Those known to be at a place at a moment. */
+const peopleAt = (week: Week, place: MapPlace, ms: number, day: number, live: boolean): Person[] =>
+  week.tracks(day).filter((tr) => whichPlace(week, tr, { ms, day, live }) === place.id).map((tr) => tr.person);
 
 function PersonRow({ week, track }: { week: Week; track: Track }) {
   const ms = useInstant();
@@ -275,7 +272,7 @@ function PersonRow({ week, track }: { week: Week; track: Track }) {
         <Avatar person={track.person} />
         <div>
           <b>{names([track.person])}</b>
-          <div className="small soft swap" key={w.line}>{w.line}</div>
+          <div className="small soft swap" key={w.line}>{w.line || <WhereToCome />}</div>
         </div>
         <span className="small soft">{w.age}</span>
       </button>
@@ -292,7 +289,7 @@ function Rooms() {
           {items.map((r) => (
             <li key={r.id}>
               <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
-                <div><b>{r.name ?? t("room.unnamed")}</b><div className="small soft">{platformName(r.platform)}</div></div>
+                <RoomLine room={r} />
               </Link>
             </li>
           ))}
@@ -346,6 +343,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
           );
         })}
       </ol>}
+      {day === 0 && <Statistics person={id} />}
       <div className="acts">
         <Link className="b" to="/people/$id" params={{ id: track.person.id }}>{t("circle.aboutPerson", { name })}</Link>
       </div>
@@ -360,7 +358,10 @@ function HereLine({ week, place }: { week: Week; place: MapPlace }) {
   signal.use();
   const names = useNames();
   const { part } = week.day(day);
+  const { isPending } = usePeople();
   if (day > 0 || (!live && (place.unit || part === "unserved" || part === "waits"))) return null;
+  // Until positions are read, "can't say" would be said of what is only still to come.
+  if (day === 0 && isPending) return <div className="hereline"><Waiting what={t("read.whereabouts")} like="line" many={1} /></div>;
   const here = peopleAt(week, place, ms, day, live);
   const time = hourMinute(ms);
   // A gap in somebody's day, or nothing of it at all, is no word that they were elsewhere.
@@ -376,6 +377,7 @@ function HereLine({ week, place }: { week: Week; place: MapPlace }) {
 }
 
 function PlaceView({ place }: { place: MapPlace }) {
+  const roomName = useRoomName();
   const { day: turned, hidden } = view.use();
   // The record of a day never names a place that somebody saved for their group, so that nobody came there cannot be said.
   const lately = place.unit ? NO_DAYS : LATELY;
@@ -429,7 +431,7 @@ function PlaceView({ place }: { place: MapPlace }) {
           ))}
         </ul>
       </Block>}
-      <p className="small soft" style={{ marginTop: 24 }}>{place.unit ? t("place.seenByGroup", { group: group(place.unit) }) : t("place.seenBy", { circle: place.room?.name ?? t("room.unnamed") })}</p>
+      <p className="small soft" style={{ marginTop: 24 }}>{place.unit ? t("place.seenByGroup", { group: group(place.unit) }) : t("place.seenBy", { circle: place.room ? roomName(place.room) : t("room.unnamed") })}</p>
       {refers("place") && <div className="acts">
         <button className="b" onClick={() => askAbout({ kind: "place", id: place.id, label: place.name })}>
           <MessageCircle className="i" aria-hidden="true" />

@@ -73,6 +73,16 @@ class TensionWriter(Protocol):
     async def record(self, tension: Tension) -> str: ...
 
 
+@dataclass(frozen=True, slots=True)
+class NewMatter:
+    """What tells whether a matter that is to be written is held already."""
+
+    sort: str
+    name: str
+    says: str
+    valid_to: datetime | None
+
+
 class AdmissionStore(Protocol):
     async def lesson_inventory(self, unit: str) -> LessonInventory: ...
 
@@ -85,6 +95,13 @@ class AdmissionStore(Protocol):
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
 
     async def recorded(self, unit: str, intention: str, condition: ItemMatch) -> bool: ...
+
+    async def matters_like(
+        self, unit: str, at: datetime | None, matter: NewMatter,
+    ) -> Mapping[str, RowFacts]:
+        """The open matters of a unit that may be the same as a new one, the likeliest first, as of
+        `at` or now."""
+        ...
 
     async def waits_on_offer(self, unit: str, intention: str) -> bool: ...
 

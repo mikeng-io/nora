@@ -17,10 +17,11 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from nora.app.public_door_process import start_tracing
 from nora.config import TracingConfig
+from nora.domain.api import SESSION_COOKIE_NAME
 from nora.obs import bootstrap
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from tests.builders import override_config
-from tests.integration.public_door_world import door_config, door_world, ory
+from tests.integration.public_door_world import PORTAL_ORIGIN, door_config, door_world, ory
 
 pytestmark = pytest.mark.integration
 
@@ -34,9 +35,9 @@ def silent_collector() -> Iterator[str]:
         yield f"http://127.0.0.1:{listener.getsockname()[1]}/v1/traces"
 
 
-def _traced(cfg: Any, endpoint: str) -> Any:
+def _traced(cfg: Any, endpoint: str, *, page_visits: bool = False) -> Any:
     return override_config(cfg, {"obs.tracing": TracingConfig(
-        enabled=True, exporter="otlp_http", endpoint=endpoint)})
+        enabled=True, exporter="otlp_http", endpoint=endpoint, page_visits=page_visits)})
 
 
 @pytest.fixture
@@ -95,6 +96,62 @@ async def test_each_request_has_one_span_that_says_neither_who_nor_what(
     assert found["trace"] == f"{spans[0].context.trace_id:032x}"
     said = "".join(s.to_json() for s in everything)
     for secret in ("planted", "ab" * 16, world.person, world.token, str(world.document)):
+        assert secret not in said
+
+
+async def test_a_page_visit_shows_each_request_down_to_the_database_and_to_ory(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+    left: InMemorySpanExporter,
+    registered_trace_providers: list[Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = _traced(door_config(example_config, tmp_path, ory), "http://127.0.0.1:1/v1/traces",
+                  page_visits=True)
+    start_tracing(cfg)
+    (provider,) = registered_trace_providers
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
+    page, asked = "a1" * 8, "b2" * 8
+
+    async with door_world(cfg, clean_pg_url) as world:
+        def sent_by(span: str) -> dict[str, str]:
+            return {"Cookie": f"{SESSION_COOKIE_NAME}={world.token}", "Origin": PORTAL_ORIGIN,
+                    "Sec-Fetch-Site": "same-origin", "traceparent": f"00-{'ab' * 16}-{span}-01"}
+
+        await world.get("/v1/files/documents", headers=sent_by("c3" * 8))
+        assert provider.force_flush()
+        left.clear()
+        status, found = await world.get(f"/v1/files/documents/{world.document}",
+                                        headers=sent_by(asked))
+        assert status == 200
+        async with world.http.post(
+                f"{world.base}/v1/system/page-visits", headers=sent_by(page), json={
+                    "page": "/documents/$id", "release": "1.2.3", "span": page,
+                    "ended": "settled", "length_seconds": 0.4, "sent_seconds": 0.9,
+                    "drawn_seconds": 0.1, "more": 0, "load": None, "requests": [{
+                        "span": asked, "method": "GET", "route": "/v1/files/documents/{id}",
+                        "start_seconds": 0.1, "answered_seconds": 0.3, "end_seconds": 0.4,
+                        "ended": "answered", "status": 200}]}) as told:
+            assert told.status == 204
+    assert provider.force_flush()
+
+    spans = [s for s in left.get_finished_spans()
+             if f"{s.context.trace_id:032x}" == found["trace"]]
+    under: dict[int | None, list[Any]] = {}
+    for s in spans:
+        under.setdefault(s.parent and s.parent.span_id, []).append(s)
+    (visit,) = under[None]
+    browser, _report = sorted(under[visit.context.span_id], key=lambda s: s.name)
+    (door,) = under[browser.context.span_id]
+    assert [(s.name, s.resource.attributes["service.name"]) for s in (visit, browser, door)] == [
+        ("page /documents/$id", "portal"), ("GET /v1/files/documents/{id}", "portal"),
+        ("GET /v1/files/documents/{id}", "public-door")]
+    assert (door.attributes["http.route"], door.attributes["http.status_code"]) == (
+        "/v1/files/documents/{id}", 200)
+    calls = under[door.context.span_id]
+    assert "SELECT" in {s.name for s in calls}
+    assert any("/sessions/whoami" in str(s.attributes.get("http.url")) for s in calls)
+    assert found["trace"] != "ab" * 16
+    said = "".join(s.to_json() for s in spans)
+    for secret in ("ab" * 16, world.person, world.token, str(world.document)):
         assert secret not in said
 
 

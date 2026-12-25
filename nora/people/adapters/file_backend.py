@@ -36,6 +36,7 @@ from nora.domain.managed import (
     OperationRecord,
     Outcome,
     PersonLifecycle,
+    PersonStanding,
     SourceObservation,
     allowed,
     check_denied,
@@ -97,8 +98,8 @@ class FileBindingStore(BindingStore):
     async def accounts_for(self, person_id: str) -> tuple[BoundAccount, ...]:
         return self._persons.accounts_for(person_id)
 
-    async def accounts_on(self, platform: str) -> tuple[BoundAccount, ...]:
-        return tuple(account for person in await self.persons()
+    async def accounts_on(self, *platforms: str) -> tuple[BoundAccount, ...]:
+        return tuple(account for person in await self.persons() for platform in platforms
                      for account in self._persons.accounts_for(person.person_id, platform))
 
     async def identifiers_of(
@@ -223,6 +224,16 @@ class FileBindingStore(BindingStore):
         self, person_id: str
     ) -> tuple[ManagedMembership, ...]:
         return ()
+
+    async def standings_of(self, person_ids: Collection[str]) -> dict[str, PersonStanding]:
+        return {asked: PersonStanding(
+                    person, (await self.identity_ids(asked)) or (person.person_id,), held=False)
+                for asked in person_ids if (person := await self.person(asked)) is not None}
+
+    async def rosters_of(
+        self, scopes: Collection[Scope],
+    ) -> dict[Scope, tuple[ManagedMembership, ...]]:
+        return dict.fromkeys(scopes, ())
 
     async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
         return ()

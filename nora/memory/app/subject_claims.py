@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import Awaitable, Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, get_args
 
 from nora.domain.api import MAX_PAGE_LIMIT, NamedRoom, Page, Read
 from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
+from nora.domain.sent import SentThing, words_and_sent
 from nora.memory.app.api_reads import DEFAULT_READ_TIMEOUT_SECONDS as DEFAULT_READ_TIMEOUT_SECONDS
 from nora.memory.app.api_reads import (
     ActivePerson,
@@ -18,12 +20,15 @@ from nora.memory.app.api_reads import (
     ReleaseGuard,
     RoomKey,
     Unsettled,
+    in_turns,
     now_utc,
     to_utc,
 )
 from nora.memory.app.api_reads import PrimaryRoom as PrimaryRoom
 from nora.memory.app.api_reads import RoomLabel as RoomLabel
 from nora.memory.app.api_reads import TextScreen as TextScreen
+from nora.memory.app.sent_things import screened
+from nora.memory.domain.graph import Confidence
 
 _CLAIMS_SOURCE = "graph.claims"
 
@@ -49,6 +54,7 @@ _REASONING_MODES: dict[str, ClaimReasoning] = {
     "induced": "induced",
     "abduced": "abduced",
 }
+_CONFIDENCES: dict[str, Confidence] = {level: level for level in get_args(Confidence)}
 _GUESS_VERDICTS: dict[str, ClaimVerdict] = {
     "confirmed": "confirmed",
     "refuted": "refuted",
@@ -63,6 +69,7 @@ class SubjectClaimsRead(Protocol):
 
     def __call__(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[RoomKey],
+        newest: int | None = None,
     ) -> Awaitable[tuple[dict[str, Any], ...]]: ...
 
 
@@ -83,9 +90,10 @@ ViewerAccess = Callable[[str], Awaitable[ViewerScopeSnapshot | CheckResult]]
 class ClaimSourceView:
     """One visible message cited by a claim, with coordinates masked and screen applied."""
 
-    text: str
+    text: str | None
     said_at: datetime
     said_by: ActivePerson | None
+    attached: tuple[SentThing, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -100,12 +108,22 @@ class ShownClaim:
     reasoning: ClaimReasoning | None
     asserted_at: datetime
     prediction: str | None
-    window_end: datetime | None
+    #: The span it holds in, as Nora was told; a guess's ends with its window.
+    since: datetime | None
+    until: datetime | None
     verdict: ClaimVerdict | None
     disputed_at: datetime | None
     room: NamedRoom | None
     from_direct_room: bool
     sources: tuple[ClaimSourceView, ...]
+    confidence: Confidence | None
+    #: The parts beside its text; none where that is withheld.
+    title: str | None
+    summary: str | None
+    attribute: str | None
+    value: str | None
+    #: The matter in the same list that it is a part of.
+    under: str | None = None
 
 
 class SubjectClaimReads:
@@ -158,13 +176,19 @@ class SubjectClaimReads:
             raw_text = entry.get("text")
             if not isinstance(raw_text, str):
                 continue
-            text = self._safe_text(raw_text)
-            if text is None:
+            words, things = words_and_sent(raw_text)
+            text = self._safe_text(words) if words else None
+            shows = entry.get("shows") or {}
+            attached = screened((
+                replace(thing, description=shows.get(thing.handle) or thing.description)
+                for thing in things), self._safe_text)
+            if text is None and (words or not attached):
                 continue
             said_at = to_utc(entry["said_at"])
             raw_person = entry.get("person_id")
             said_by = authors.get(raw_person) if isinstance(raw_person, str) else None
-            sources.append(ClaimSourceView(text=text, said_at=said_at, said_by=said_by))
+            sources.append(ClaimSourceView(
+                text=text, said_at=said_at, said_by=said_by, attached=attached))
         return tuple(sources)
 
     def _shape_claim(
@@ -184,35 +208,45 @@ class SubjectClaimReads:
         disputed_at = to_utc(raw_disputed) if raw_disputed is not None else None
 
         prediction: str | None = None
-        window_end: datetime | None = None
+        raw_since, raw_until = claim.get("valid_from"), claim.get("valid_to")
         verdict: ClaimVerdict | None = None
         if part == "guess":
             raw_prediction = claim.get("prediction")
             if isinstance(raw_prediction, str):
                 prediction = self._safe_text(raw_prediction)
-            raw_window = claim.get("window_end")
-            if raw_window is not None:
-                window_end = to_utc(raw_window)
+            raw_until = claim.get("window_end")
             raw_grade = claim.get("grade")
             if raw_grade is not None:
                 verdict = _GUESS_VERDICTS[raw_grade]
 
+        text = self._safe_text(str(claim["content"]))
+        title, summary, value = (
+            self._safe_text(said) if text is not None and isinstance(said, str) else None
+            for said in (claim.get("title"), claim.get("summary"), claim.get("value"))
+        )
         return ShownClaim(
             id=str(claim["id"]),
             unit=unit,
             part=part,
-            text=self._safe_text(str(claim["content"])),
+            text=text,
             state=state,
             reasoning=reasoning,
             asserted_at=asserted_at,
             prediction=prediction,
-            window_end=window_end,
+            since=to_utc(raw_since) if raw_since is not None else None,
+            until=to_utc(raw_until) if raw_until is not None else None,
             verdict=verdict,
             disputed_at=disputed_at,
             room=self._guard.room(claim.get("origin_room"), rooms, self._room_label,
                                   self._primary_room),
             from_direct_room=bool(claim.get("dm_origin")),
             sources=self._shape_sources(claim.get("evidence") or [], authors),
+            confidence=_CONFIDENCES.get(claim.get("confidence") or ""),
+            title=title,
+            summary=summary,
+            attribute=claim.get("attribute") if value else None,
+            value=value,
+            under=claim.get("under"),
         )
 
     async def list_claims(
@@ -225,14 +259,18 @@ class SubjectClaimReads:
             if unit not in before.units:
                 raise NotVisible
             raw_claims = await asyncio.wait_for(
-                self._read(unit=unit, viewer=viewer, viewer_rooms=before.rooms),
+                self._read(unit=unit, viewer=viewer, viewer_rooms=before.rooms,
+                           newest=MAX_PAGE_LIMIT + 1),  # one more says whether there are any
                 timeout=self._read_timeout,
             )
             eligible = [claim for claim in raw_claims if claim.get("part") in _SHOWN_PARTS]
-            eligible.sort(key=lambda row: str(row["id"]))
-            eligible.sort(key=lambda row: to_utc(row["asserted_at"]), reverse=True)
+            eligible.sort(key=lambda row: (row.get("under") is not None, str(row["id"])))
+            eligible.sort(key=lambda row: to_utc(row.get("last_said") or row["asserted_at"]),
+                          reverse=True)
             complete = len(eligible) <= MAX_PAGE_LIMIT
             selected = eligible[:MAX_PAGE_LIMIT]
+            selected.sort(key=lambda row: str(row["id"]))
+            selected.sort(key=lambda row: to_utc(row["asserted_at"]), reverse=True)
             source_authors = {
                 entry["person_id"]
                 for claim in selected
@@ -240,13 +278,11 @@ class SubjectClaimReads:
                 if entry.get("kind") == "message" and isinstance(entry.get("person_id"), str)
             }
             authors = await self._active_authors(source_authors)
+            items = await in_turns(selected, functools.partial(
+                self._shape_claim, unit=unit, rooms=before.rooms, authors=authors))
             after = await self._access(viewer)
             if after.units != before.units or after.rooms != before.rooms:
                 raise Unsettled
-            items = tuple(
-                self._shape_claim(claim, unit=unit, rooms=after.rooms, authors=authors)
-                for claim in selected
-            )
             return Page(
                 items=items,
                 order="asserted_at desc,id",

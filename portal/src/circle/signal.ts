@@ -7,6 +7,7 @@ import type { LngLat, Person } from "../api/proposed";
 import { DAYS, q } from "../api/queries";
 import { nowMs, pace } from "../now";
 import { nameOf } from "../shell/people";
+import { useLater } from "../shell/calm";
 import { store } from "../shell/store";
 import { still } from "../thread/pace";
 import { dateOf, startOf } from "./moment";
@@ -37,23 +38,24 @@ const LEAST = 10_000;
 export const patience = () => Math.max(LATE, LEAST * pace());
 
 /** The newest position of somebody who shares, with the stay it is in. That read says once for everyone that a stay could not be told. */
-function newestOf({ sharing, position, place, since }: Schemas["PositionItem"], { from }: Schemas["positions.list"]): Heard | null {
+function newestOf({ sharing, position, place, since, since_at_least }: Schemas["PositionItem"], { from }: Schemas["positions.list"]): Heard | null {
   if (sharing !== "sharing" || !position) return null;
-  const stay = since ? { since: Date.parse(since), place: place?.id ?? null, name: place?.name ?? null } : from.failed?.includes("presence.stays") ? undefined : null;
-  return { at: Date.parse(position.taken_at), place: point(position.coordinate), stale: position.stale, driving: position.driving === true, stay };
+  const stay = since ? { since: Date.parse(since), atLeast: since_at_least === true } : from.failed?.includes("presence.stays") ? undefined : null;
+  return { at: Date.parse(position.taken_at), place: point(position.coordinate), stale: position.stale, driving: position.driving === true, where: place ? { id: place.id ?? null, name: place.name } : null, stay };
 }
 
 export type Sharer = { person: Person; newest: Heard | null };
 /** Everyone in the read of positions, with what their sharing is and a word for a name that Nora cannot tell. Null until the first answer. */
 export function usePeople() {
-  const { data, error, isPending } = useQuery(q.positions);
+  const { data, error, isPending, errorUpdateCount } = useQuery(q.positions);
   const people = useMemo(() => data ? (data.payload?.items ?? []).map((p): Sharer & { sharing: Sharing } => ({ person: { id: p.person.id, name: nameOf(p.person, true) }, sharing: p.sharing, newest: newestOf(p, data) })) : null, [data]);
-  return { people, error, isPending, complete: data?.payload?.complete !== false };
+  // One that failed and is asked again is not a first wait, so no shape comes back for it.
+  return { people, error, isPending: isPending && !errorUpdateCount, complete: data?.payload?.complete !== false };
 }
 
 /** Asks for positions. Mounted once, beside every page. */
 export function useSignalRead() {
-  const { data, isError, dataUpdatedAt, errorUpdateCount } = useQuery({ ...q.positions, refetchInterval: () => ASK / pace() });
+  const { data, isError, dataUpdatedAt, errorUpdateCount } = useQuery({ ...q.positions, ...useLater(), refetchInterval: () => ASK / pace() });
   const late = useLate(dataUpdatedAt);
   // While a first answer is asked for again, the last failure still stands.
   const failed = isError || (!data && errorUpdateCount > 0);

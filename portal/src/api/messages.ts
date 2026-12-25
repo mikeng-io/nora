@@ -13,7 +13,7 @@ export const refers = (kind: AskedAbout["kind"]) => KINDS.includes(kind);
 export const askable = {
   thread: ({ text }: Pick<Schemas["ThreadItem"], "text">) => !!text,
   document: ({ platform }: Pick<Schemas["DocumentItem"], "platform">) => platform === "portal",
-  row: ({ kind, form, text }: Pick<Schemas["Holding"], "kind" | "form" | "text">) => !!text || ((kind === "item" || kind === "aggregate") && form !== "message" && form !== "media"),
+  row: ({ kind, form, text, attached }: Pick<Schemas["Holding"], "kind" | "form" | "text" | "attached">) => !!text || !!attached.length || ((kind === "item" || kind === "aggregate") && form !== "message" && form !== "media"),
 };
 /** The longest message Nora takes, in characters. */
 export const LONGEST = 4_000;

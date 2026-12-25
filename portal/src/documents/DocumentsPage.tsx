@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
-import { Search } from "lucide-react";
+import { CircleAlert, Search } from "lucide-react";
 import { useDeferredValue, useMemo } from "react";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
@@ -17,13 +17,14 @@ import { DocumentView, readDocument } from "./render";
 import { FileRow, madeRow, RoomFiles } from "./RoomFiles";
 import { sought } from "./search";
 import { sheetName } from "./sheet";
+import { calledRoom, useRoomName } from "../shell/rooms";
 
 type Tab = "documents" | "archived" | "files";
 /** What an address of this page holds, without what goes without saying. */
 const at = (tab: Tab, room: string | undefined) => ({ ...(tab !== "documents" && { tab }), ...(room && { room }) });
 
 export default function DocumentsPage({ tab, room }: { tab: Tab; room?: string | undefined }) {
-  const one = useQuery({ ...q.room(room ?? ""), enabled: !!room }), r = one.data?.payload, named = { room: r?.name ?? t("room.unnamedInside") };
+  const one = useQuery({ ...q.room(room ?? ""), enabled: !!room }), r = one.data?.payload, named = { room: calledRoom(r ?? {}, true) };
   return (
     <div className="in wide">
       <div className="top">
@@ -53,7 +54,7 @@ function RoomChoice({ tab, room, name }: { tab: Tab; room: string | undefined; n
   return (
     <Select aria-label={t("documents.whichRoom")} value={room ?? ""} onChange={(e) => void navigate({ to: "/documents", search: at(tab, e.target.value), replace: true, viewTransition: false })}>
       <option value="">{t("documents.everyRoom")}</option>
-      {rooms.map((r) => <option key={r.id} value={r.id}>{r.name ?? t("room.unnamed")}</option>)}
+      {rooms.map((r) => <option key={r.id} value={r.id}>{calledRoom(r)}</option>)}
       {room && !rooms.some((r) => r.id === room) && <option value={room}>{name ?? t("read.room")}</option>}
     </Select>
   );
@@ -93,23 +94,26 @@ function Documents({ state, room }: { state: "active" | "archived"; room: string
 
 /** A document as the page it is, small, read once somebody comes near it. Reading it here also has it ready when it is opened. */
 function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
+  const roomName = useRoomName();
   const [box, near] = useNear();
   const read = useQuery({ ...q.document(d.id), enabled: near }), whole = read.data?.payload;
   const root = useMemo(() => (whole ? readDocument(whole.spec) : null), [whole]);
+  const gone = !!read.data && !whole, unread = !!read.error && !whole;
   return (
     <li className="leaf">
-      <div ref={box} className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{near && read.isPending && <Waiting what={d.title} like="words" many={5} />}{!read.isPending && !whole && <div className="nocopy"><Cut /></div>}{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
+      <div ref={box} className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{near && read.isPending && <Waiting what={d.title} like="words" many={5} />}{gone && <div className="nocopy"><Cut /></div>}{unread && <div className="nocopy"><CircleAlert strokeWidth={1} /></div>}{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
       <Link to="/documents/$id" params={{ id: d.id }} viewTransition>{d.title}</Link>
-      <span className="small soft">{dotted([d.room && (d.room.name ?? t("room.unnamed")), clock(d.changed_at), !read.isPending && !whole && t("documents.noPreview")])}</span>
+      <span className="small soft">{dotted([d.room && roomName(d.room), clock(d.changed_at), gone && t("documents.gone"), unread && t("documents.noPreview")])}</span>
     </li>
   );
 }
 
 function Files() {
+  const roomName = useRoomName();
   return (
     <Held read={useQuery(q.files)} what={t("read.files")} none={<First of="files" title="files.none"><p className="soft">{t("files.noneBrings")}</p></First>}>{({ items }) => (
       <ul className="list">
-        {items.map((f) => <FileRow key={f.id} row={madeRow(f)} room={f.room && (f.room.name ?? t("room.unnamed"))} />)}
+        {items.map((f) => <FileRow key={f.id} row={madeRow(f)} room={f.room && roomName(f.room)} />)}
       </ul>
     )}</Held>
   );

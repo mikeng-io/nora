@@ -24,14 +24,14 @@ def _store(display_name: str) -> FakeBindingStore:
 
 async def test_portal_scope_person_is_named_by_display_name_only():
     people: dict[str, PersonRef] = {}
-    await PortalScopes(_store(_DISPLAY), None, None)._person(_ID, people)
+    PortalScopes._person((await _store(_DISPLAY).standings_of([_ID]))[_ID], people)
     assert people[_ID] == PersonRef(person_id=_ID, name=_DISPLAY)
     assert (people[_ID].name, people[_ID].first_name) == (_DISPLAY, "")
 
 
 async def test_portal_scope_person_without_a_display_name_is_named_by_id():
     people: dict[str, PersonRef] = {}
-    await PortalScopes(_store(""), None, None)._person(_ID, people)
+    PortalScopes._person((await _store("").standings_of([_ID]))[_ID], people)
     assert (people[_ID].name, people[_ID].first_name) == (_ID, "")
 
 

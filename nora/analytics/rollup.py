@@ -30,6 +30,7 @@ from nora.domain.mobility import (
     plan_places,
 )
 from nora.domain.mobility_forecast import detect_stay_anomalies
+from nora.domain.nights import without_left_homes
 from nora.domain.ports import GeocodeCacheStore
 from nora.domain.rollup import (
     NEVER,
@@ -287,19 +288,23 @@ class MobilityRollup:
         self, *, subject_id: str, all_stays: list[Stay], now_ms: int,
     ) -> None:
         """Refresh from linked stays at Record time without moving places or renaming saved tags."""
-        for place in await self._store.places_for_subject(subject_id=subject_id):
-            linked = sorted(
-                (s for s in all_stays if s.place_id == place.id),
-                key=lambda s: s.started_ts,
-            )
-            if not linked:
-                continue
-            recheck = label_place(
+        by_place: dict[int, list[Stay]] = {}
+        for stay in sorted(all_stays, key=lambda s: s.started_ts):
+            if stay.place_id is not None:
+                by_place.setdefault(stay.place_id, []).append(stay)
+        labels = without_left_homes({
+            place_id: label_place(
                 linked, now_ms=now_ms, tz_name=self._cfg.tz_name,
                 min_nights=self._cfg.min_nights,
                 min_weekdays=self._cfg.min_weekdays,
                 label_freshness_days=self._cfg.label_freshness_days,
-            )
+            ) for place_id, linked in by_place.items()
+        }, by_place, now_ms=now_ms, tz_name=self._cfg.tz_name)
+        for place in await self._store.places_for_subject(subject_id=subject_id):
+            linked = by_place.get(place.id, [])
+            if not linked:
+                continue
+            recheck = labels[place.id]
             name = place.label if place.saved_place_id is not None else await self._place_label(
                 lat=place.lat, lng=place.lng, tag_name=None, stays=linked, now_ms=now_ms,
             )
@@ -336,6 +341,11 @@ class MobilityRollup:
             min_nights=self._cfg.min_nights, min_weekdays=self._cfg.min_weekdays,
             label_freshness_days=self._cfg.label_freshness_days,
         )
+        settled = without_left_homes(
+            {i: planned.label for i, planned in enumerate(plan)},
+            {i: planned.stays for i, planned in enumerate(plan)},
+            now_ms=now_ms, tz_name=self._cfg.tz_name)
+        plan = [dataclasses.replace(p, label=settled[i]) for i, p in enumerate(plan)]
         links: dict[int, int | None] = {}
         kept: set[int] = set()
         for planned in plan:

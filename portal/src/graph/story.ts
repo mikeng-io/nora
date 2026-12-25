@@ -1,8 +1,8 @@
 // How one thing came about, as the few rows that tell it: what was said first, what it added up to,
 // what she took it to mean, what she set out to do, and what comes of that.
 import type { MessageKey } from "../i18n";
-import { mattersOf, NORA, sooner, sureOf, type Graph, type Knot, type Link } from "./model";
-import { mayHaveWords, whatOf } from "./words";
+import { mattersOf, NORA, sooner, speaks, sureOf, type Graph, type Knot, type Link } from "./model";
+import { whatOf } from "./words";
 
 export type Beat = { knot: Knot; says: MessageKey };
 /** How many steps down a story reaches for what was said first. */
@@ -39,7 +39,7 @@ const heard = (k: Knot): MessageKey => {
 };
 
 /** Whether there is nothing to tell of it: it has no words, or they stay where they were said, in a direct room. */
-const silent = ({ row, read }: Knot) => (read ? !row.text : !mayHaveWords(row) || (row.kind === "item" && row.room === null));
+const silent = ({ row, read }: Knot) => (read ? !row.text && !row.attached.length : !speaks(row) || (row.kind === "item" && row.room === null));
 
 /** At most a dozen rows, in the order they came. They are chosen by what they are, before their words are read, so the same story is told each time. */
 export function storyOf(k: Knot): Beat[] {

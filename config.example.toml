@@ -142,6 +142,7 @@ embed = false
 embedder_url = "http://embedder:8080"
 embedder_model = "Qwen3-VL-Embedding-2B.Q4_K_M.gguf@7812c91cd1e0"
 embed_batch = 64
+search_titles = false                   # true: a search also reads what a claim is called and the value it states
 
 [lineage]
 mode = "off"
@@ -187,6 +188,11 @@ disposition = "ride_along"              # fixed: a crossing never starts a wake
 # What an event does at intake: "ignore", "record_only", "ride_along" or "ordinary".
 # [cognition.wake.emission.presence_event]
 # trip_began = "ride_along"
+
+[cognition.reviser]
+enabled = false                         # true: gives claims that lack one a title, summary and attribute
+pause_seconds = 60                      # between two of its model calls, each about ten claims at most
+max_tokens = 20000
 
 [dreamer]
 dir = "nora/prompts/reflection"
@@ -282,6 +288,12 @@ secret_key_env = "RUSTFS_ROOT_PASSWORD"
 [media.recognition]
 enabled = false            # lets members say yes, in the web app, to being recognised; whoever
                            # did is learned and named in social posts, and nobody else is
+members = "asked"          # "included": every member who could sign in to the web app counts as yes
+                           # until they say no, and is learned before they answer. Restart Nora and
+                           # the public door together when this changes
+group_pictures = false     # also names them in pictures sent in group rooms, never direct ones nor
+                           # rooms open to anyone; nobody is learned from those. Whatever is set here,
+                           # a chat with an unregistered account in it is told no name
 url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
 timeout_seconds = 15
 
@@ -777,6 +789,7 @@ enabled = true
 exporter = "file"                     # console | otlp_http | file
 endpoint = ""
 headers_env = ""                      # env var NAME holding OTLP auth headers, never the value (DEC-8); read only when exporter is "otlp_http"
+page_visits = false                   # the public door traces how long the web app's pages take, each with its requests in one trace; needs enabled = true
 # aws_log_group = "/nora/spans"       # for functions on AWS only: docs/operations/configuration.md
 
 [obs.errors]
@@ -875,7 +888,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # issuer_url = "https://auth.example"  # as Hydra's metadata states it; unset: the same as url. An
 # address of its own is https on another host. Apps know people by it, so it is chosen for good.
 
-# pool_size = 4                    # requests' connections, no overflow; +7 beside them
+# pool_size = 10                   # requests' connections, no overflow; +14 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
 # live_changes = true              # false: no change stream, for a door paid for by the second
 
@@ -893,7 +906,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # [api.apps.example-game]
 # name = "Example Game"
-# url = "https://game.example/enter"                 # where the portal's Game page leads
+# url = "https://game.example/enter"                 # where the portal's menu leads, in a new tab
 
 # redirect_url = "https://game.example/enter/back"   # the one address people are sent back to
 

@@ -19,6 +19,7 @@ import { Past } from "../blocks/shared";
 import { DocumentView, readDocument } from "./render";
 import { sheetName } from "./sheet";
 import { slidesOf } from "./slides";
+import { useRoomName } from "../shell/rooms";
 
 const Deck = lazy(() => import("./Deck"));
 
@@ -26,6 +27,7 @@ const Deck = lazy(() => import("./Deck"));
 const SHORT = /^[0-9a-f]{12}$/;
 
 export default function DocumentPage({ id, version, slide }: { id: string } & Reading) {
+  const roomName = useRoomName();
   const doc = useQuery(q.document(id));
   const latest = doc.data?.payload;
   // By the short form that Nora's links give, it is only found out which document that is.
@@ -39,6 +41,11 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
   if (hold ? !held : held) setHeld(hold ?? undefined);
   const moved = !!hold && !!held && held.revision !== hold.revision;
   const d = moved ? held : latest;
+  // While the newest cannot be read, the rest of what was read still says which version that is, and the room all of them are kept in.
+  const listed = useQuery({ ...q.documents, enabled: old && doc.isError }).data?.payload?.items.find((i) => i.id === id);
+  const history = revisions.data?.payload;
+  const current = latest?.revision ?? (doc.isError && history?.complete ? Math.max(...history.items.map((r) => r.revision)) : undefined);
+  const room = d ? d.room : doc.isError ? listed?.room : null;
   const shown = old ? past.data?.payload : short ? undefined : d;
 
   const root = useMemo(() => (shown ? readDocument(shown.spec) : null), [shown]);
@@ -79,7 +86,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
       {shown && (
         <>
           <div className="meta tools">
-            {d?.room && <span className="tag">{d.room.name ?? t("room.unnamed")}</span>}
+            {room && <span className="tag">{roomName(room)}</span>}
             {!old && d && <span>{t("documents.updated", { time: clock(d.changed_at) })}</span>}
             <span className="does">
               {slides.length > 0 && <button type="button" className="b sm" onClick={present}><Presentation className="i" aria-hidden="true" />{t("document.present")}</button>}
@@ -109,7 +116,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
                 {revisions.isPending && <Waiting what={t("document.versions")} />}
                 <ol className="line">
                   {revisions.data?.payload?.items.map((r) => {
-                    const today = r.revision === latest?.revision;
+                    const today = r.revision === current;
                     return (
                       <li key={r.revision} style={{ "--k": "18px" } as CSSProperties}>
                         <Link className="ev" to="/documents/$id" params={{ id }} search={today ? {} : { version: r.revision }} aria-current={r.revision === (old ? version : d?.revision) || undefined}>

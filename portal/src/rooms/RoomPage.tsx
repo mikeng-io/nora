@@ -8,14 +8,16 @@ import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
 import { EventRow } from "../circle/Events";
 import { Unread } from "../circle/Panel";
-import { signal, whereNow } from "../circle/signal";
+import { WhereToCome } from "../circle/parts";
+import { signal, usePeople, whereNow } from "../circle/signal";
 import { useWhereNow } from "../circle/words";
 import { RoomFiles } from "../documents/RoomFiles";
 import { t } from "../i18n";
 import { useNow } from "../now";
 import { noMap, NotYet } from "../people/parts";
 import { Avatar, Avatars, platformName, useNames } from "../shell/people";
-import { NotThere, Waiting } from "../shell/states";
+import { roomNote } from "../shell/rooms";
+import { first, NotThere, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { clock } from "../time";
@@ -32,9 +34,9 @@ export function RoomPage({ id }: { id: string }) {
   const documents = useQuery(q.documentsOf(id));
   const names = useNames();
   const peopleHead = useRef<HTMLHeadingElement>(null);
-  const r = room.data?.payload;
   // The menu's rooms say it sooner than the room's own read.
-  const unit = useQuery(q.rooms).data?.payload?.items.find((o) => o.id === id)?.unit ?? r?.unit;
+  const listed = useQuery(q.rooms).data?.payload?.items.find((o) => o.id === id);
+  const r = room.isPending ? listed : room.data?.payload, unit = listed?.unit ?? r?.unit;
   const inRoom = useQuery({ ...q.roomThreads(unit ?? "", id), enabled: !!unit }), threads = inRoom.data?.payload?.items ?? [];
   const events = week.events.filter((c) => threads.some((th) => th.id === c.event.thread));
   const members = people.data?.payload?.items ?? [];
@@ -46,15 +48,17 @@ export function RoomPage({ id }: { id: string }) {
         {t("nav.circle")}
       </Link>
       <ReadNotice error={room.error} what={t("read.room")} />
-      {room.isPending && <Waiting what={t("read.room")} like="page" many={4} />}
+      {room.isPending && !r && <Waiting what={t("read.room")} like="page" many={4} />}
       {room.data?.outcome === "nothing_found" && <NotThere>{t("room.notThere")}</NotThere>}
       {r && (
         <>
           <div className="top">
             <div>
               <h1>{r.name ?? t("room.unnamed")}</h1>
-              <p className="soft">{t("room.on", { platform: platformName(r.platform) })}</p>
+              <p className="soft">{r.server ? roomNote(r) : t("room.on", { platform: platformName(r.platform) })}</p>
               {/* A list that is not whole is not read out as who is here. */}
+              {/* Room for the faces, so that the page under them stays where it is when they come. */}
+              {first(people) && <span className="who-here waits" aria-hidden="true"><span className="avs"><span className="av" /></span></span>}
               {members.length > 0 && people.data?.payload?.complete !== false && (
                 <button type="button" className="who-here" aria-label={t("room.who", { names: names(members) })} onClick={() => peopleHead.current?.focus()}>
                   <Avatars people={members} />
@@ -62,7 +66,8 @@ export function RoomPage({ id }: { id: string }) {
               )}
             </div>
           </div>
-          <div className="cols of-room">
+          {/* On a narrow page what is read late stands above the rest, which waits for it (styles.css). */}
+          <div className="cols of-room" data-above={first(inRoom) || first(coming) || undefined} data-people={first(people) || undefined}>
             <div>
               <section className="blk">
                 <h2>{t("nav.threads")}</h2>
@@ -73,6 +78,8 @@ export function RoomPage({ id }: { id: string }) {
                 {inRoom.data?.payload?.complete === false && <p className="small soft">{t("read.partly")}</p>}
               </section>
               <Unread week={week} days={[]} />
+              {/* Under the threads once they are there: drawn before them it would be pushed down by them. */}
+              {first(coming) && !first(inRoom) && <section className="blk"><Waiting what={t("read.events")} /></section>}
               {events.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.coming")}</h2>
@@ -128,6 +135,7 @@ function Where({ people, head }: { people: UseQueryResult<Schemas["room_members.
   // The button goes with its press, so the keyboard is put on the first of those it opened.
   useEffect(() => { if (whole) rows.current?.querySelectorAll("a")[FIRST]?.focus(); }, [whole]);
   signal.use();
+  const toCome = usePeople().isPending || first(people);
   const tracks = week?.tracks(0).filter((tr) => people.data?.payload?.items.some((p) => p.id === tr.person.id)) ?? [];
   const marks = tracks.flatMap((tr) => {
     const l = whereNow(tr, now);
@@ -135,12 +143,12 @@ function Where({ people, head }: { people: UseQueryResult<Schemas["room_members.
   });
   return (
     <>
-      {marks.length > 0 && (
+      {marks.length > 0 ? (
         <Link className="scene" to="/circle" viewTransition>
           <CityPicture points={marks.map((m) => m.at)} marks={marks} closest={14.8} margin={32} foot={56} still none={noMap} />
           <span><MapPin className="i" aria-hidden="true" />{t("frame.openMap")}</span>
         </Link>
-      )}
+      ) : toCome && <div className="scene"><Waiting what={t("read.map")} like="map" /></div>}
       <section className="blk">
         <h2 ref={head} tabIndex={-1}>{t("room.people")}</h2>
         <Held read={people} what={t("read.people")} short={t("read.notEverybody")} none={people.data?.outcome === "nothing_found" ? t("room.peopleHidden") : undefined}>
@@ -153,7 +161,7 @@ function Where({ people, head }: { people: UseQueryResult<Schemas["room_members.
                       <Avatar person={p} />
                       <div>
                         <b>{names([p])}</b>
-                        <div className="small soft">{where(p.id, now)}</div>
+                        <div className="small soft">{where(p.id, now) || <WhereToCome />}</div>
                       </div>
                     </Link>
                   </li>

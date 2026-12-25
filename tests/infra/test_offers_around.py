@@ -295,3 +295,13 @@ async def test_one_operation_sent_twice_at_once_is_one_pick(offers):
 async def test_a_question_with_the_canary_in_it_is_not_shown(offers):
     await offers.put([A], question=f"Generated {CANARY}?")
     assert [offer["question"] for offer in await offers.listed()] == [None]
+
+
+async def test_an_offer_about_a_next_step_stands_on_the_matter_it_rests_on(offers):
+    make, said = offers.world.intention, await offers.world.message("msg-trip", "A trip?")
+    trip = await offers.world.situation("Generated trip", ROOM, (said,), "plan")
+    made = await offers.put([A], matter=await make(
+        ROOM, content="Find a generated place", rests_on=[trip]))
+    assert made["status"] == "ok", made
+    [thread] = await offers.threads()
+    assert (thread["text"], thread["offer"]["intention"]) == ("Generated trip", made["intention"])

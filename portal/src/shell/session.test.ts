@@ -42,6 +42,14 @@ test("after signing out it is nobody, until Nora says who", async () => {
   expect(p.now()).toMatchObject({ person: "b", sure: true });
 });
 
+test("signing out lets go of the pieces of the map that show where they looked, and not of the app", async () => {
+  const gone: string[] = [];
+  vi.stubGlobal("caches", { keys: async () => ["app-1", "notice", "map-a"], delete: async (name: string) => gone.push(name) });
+  (await page()).signedOut();
+  await vi.waitFor(() => expect(gone).toEqual(["map-a"]));
+  vi.unstubAllGlobals();
+});
+
 test("when it turns out to be somebody else, what the last person chose and wrote is gone", async () => {
   (await page()).present(me("a"));
   const p = await page();

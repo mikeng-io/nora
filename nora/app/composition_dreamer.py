@@ -10,6 +10,7 @@ from nora.agent.dreamer import (
 )
 from nora.app.composition_dream import _dream_tool_source
 from nora.app.composition_helpers import _reasoning_effort
+from nora.app.composition_lesson_check import reviser_client
 from nora.app.composition_review import build_review_runner
 
 """Dreamer runtime and review wiring."""
@@ -25,6 +26,7 @@ class EnabledWiring:
     dreamer_runtime: Any
     dream_tools: Any
     review: Any = None
+    reviser: Any = None  # asks for a claim's missing parts; None while it is off
 
 
 def enabled(
@@ -44,8 +46,12 @@ def enabled(
     review = build_review_runner(
         cfg, dreamer_instructions, rt.dream_tools, model_client_for, metrics,
     )
+    reviser = None if not cfg.cognition.reviser.enabled else reviser_client(
+        cfg, model_client_for("dreamer"), model=rt.dream_model, temperature=tier.temperature,
+        timeout_seconds=tier.timeout_seconds)
     return EnabledWiring(
         dreamer_runtime=rt.dreamer_runtime, dream_tools=rt.dream_tools, review=review,
+        reviser=reviser,
     )
 
 

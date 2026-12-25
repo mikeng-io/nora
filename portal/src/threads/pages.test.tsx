@@ -14,9 +14,10 @@ import { useLiveChanges } from "../shell/live";
 import { namesOf } from "../shell/people";
 import { askAgain, present } from "../shell/session";
 import { nowMs } from "../now";
-import { calendarDay, onDay } from "../time";
+import { calendar, calendarDay, dayLabel, onDay } from "../time";
 import { zone } from "../zone";
 import { Ahead } from "./Ahead";
+import { threadName } from "./called";
 import { ThreadPage } from "./ThreadPage";
 import { ThreadsPage } from "./ThreadsPage";
 
@@ -54,7 +55,7 @@ const one = (thread: ThreadDetail, complete = true) => answers((path) => (path =
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  for (const seen of ["ResizeObserver", "IntersectionObserver"]) vi.stubGlobal(seen, class { observe() {} unobserve() {} disconnect() {} });
   askAgain();
   present({ person: people.you, operator: false });
   document.body.append((box = document.createElement("div")));
@@ -70,7 +71,7 @@ afterEach(async () => {
 
 test("a reminder that is due by itself is told in its row, in what comes next and on its own page", async () => {
   await show(() => <ThreadsPage />);
-  await sees(() => expect(titles()).toHaveLength(6));
+  await sees(() => expect(titles()).toHaveLength(7));
   const row = [...box.querySelectorAll(".threads .row")].find((r) => r.textContent!.includes("passport"))!;
   expect([row.querySelector(".will-t")!.textContent, row.classList.contains("will")]).toEqual([expect.stringMatching(/09:00$/), true]);
   expect(box.querySelector(".steps")!.textContent).toContain("Remind you to renew your passport before Kyoto");
@@ -84,7 +85,7 @@ test("a reminder that is due by itself is told in its row, in what comes next an
 test("a step's words are said once: on the line of what comes next, or in the row where it has no time", async () => {
   const boiler = sample("thread-boiler"), step = (text: string, next_delivery_at: string | null) => ({ text, people: [], next_delivery_at });
   const dinner = { ...sample("thread-dinner"), next: [step("Ask who is in", new Date(nowMs() + 3_600_000).toISOString())] };
-  answers((path) => (path === LIST ? ok(page([dinner, { ...boiler, next_delivery_at: null, next: [step("Call the plumber", null)] }] as never[])) : undefined));
+  answers((path) => (path === LIST ? ok(page([dinner, { ...boiler, event: null, summary: null, next_delivery_at: null, next: [step("Call the plumber", null)] }] as never[])) : undefined));
   await show(() => <ThreadsPage />);
   await sees(() => expect(titles()).toHaveLength(2));
   const said = (words: string) => [".steps", ".threads"].map((part) => box.querySelector(part)!.textContent!.split(words).length - 1);
@@ -95,10 +96,10 @@ test("more threads come at the end of the list, and the keyboard goes on there",
   const [a, b] = sampleThreads();
   answers((path, { cursor }) => (path === LIST ? ok({ ...page([cursor ? b : a]), next_cursor: cursor ? null : "on" }) : undefined));
   await show(() => <ThreadsPage />);
-  await sees(() => expect(titles()).toEqual([a!.text]));
+  await sees(() => expect(titles()).toEqual([threadName(a!)]));
   await press("More threads");
-  await sees(() => expect(titles()).toEqual([a!.text, b!.text]));
-  expect(document.activeElement!.querySelector("h3")?.textContent).toBe(b!.text);
+  await sees(() => expect(titles()).toEqual([threadName(a!), threadName(b!)]));
+  expect(document.activeElement!.querySelector("h3")?.textContent).toBe(threadName(b!));
   expect(box.textContent).not.toContain("Threads have changed.");
 });
 
@@ -152,7 +153,7 @@ test("stopping says what it does and is pressed once more; the end is said once,
   expect(document.activeElement).toBe(box.querySelector(".meta [role=status]"));
   expect(box.textContent!.match(/Stopped/g)).toHaveLength(1);
   expect([button("Stop this"), button("Ask Nora about this"), box.textContent!.includes("Settled")]).toEqual([undefined, undefined, false]);
-  await sees(() => expect(headings()).toEqual(["What it rests on"]));
+  await sees(() => expect(headings()).toEqual(["Where this comes from"]));
 });
 
 test("while a thread is being stopped it can no longer be kept", async () => {
@@ -172,7 +173,7 @@ test("while a thread is being stopped it can no longer be kept", async () => {
 test("a settled thread with nothing left to do has no part for what comes next", async () => {
   one({ ...sample("thread-taipei"), state: "settled", ending: "ceased", ended_at: "2026-12-20T09:00:00Z" });
   await show(() => <ThreadPage id="thread-taipei" />);
-  await sees(() => expect(headings()).toEqual(["What it rests on"]));
+  await sees(() => expect(headings()).toEqual(["Where this comes from"]));
 });
 
 test("what Nora believes says how old it is and how much was said since", async () => {
@@ -180,8 +181,8 @@ test("what Nora believes says how old it is and how much was said since", async 
   await sees(() => expect(box.querySelector(".meta")?.textContent).toContain("10 days ago, 12 new things since"));
 });
 
-test("what a thread rests on and what happened stand in the order of time", async () => {
-  const said = (text: string, at: string | null) => ({ id: text, text, at, by: null, part: null, state: null, reasoning: null, items_since: null });
+test("what a thread comes from has the newest first and what happened the oldest", async () => {
+  const said = (text: string, at: string | null) => ({ id: text, text, at, by: null, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null, attached: [] });
   one({
     ...sample("thread-dinner"), rests_on: [said("second", "2026-12-02T09:00:00Z"), said("undated", null), said("first", "2026-12-01T09:00:00Z")],
     happened: [
@@ -190,17 +191,85 @@ test("what a thread rests on and what happened stand in the order of time", asyn
     ],
   });
   await show(() => <ThreadPage id="thread-dinner" />);
-  const lines = (n: number) => [...box.querySelectorAll(".blk")].filter((b) => /rests on|happened/.test(b.querySelector("h2")!.textContent!))[n]!.querySelectorAll("li .ev > div > div:first-child");
-  await sees(() => expect([...lines(0)].map((l) => l.textContent!.trim())).toEqual(["first", "second", "undated"]));
-  expect([...lines(1)].map((l) => l.textContent)).toEqual(["a deed", "a step"]);
+  await sees(() => expect([...box.querySelectorAll(".seen .bub")].map((l) => l.textContent)).toEqual(["second", "first", "undated"]));
+  const happened = [...box.querySelectorAll(".blk")].find((b) => b.querySelector("h2")?.textContent === "What happened")!;
+  expect([...happened.querySelectorAll("li .ev > div > div:first-child")].map((l) => l.textContent)).toEqual(["a deed", "a step"]);
 });
 
 test("whose name Nora cannot tell is somebody, in a list, in a sentence and beside what they said", async () => {
   const nameless = { id: "person-x", name: null };
-  one({ ...sample("thread-dinner"), rests_on: [{ id: "r", text: "their words", at: "2026-12-02T09:00:00Z", by: nameless, part: null, state: null, reasoning: null, items_since: null }] });
+  one({ ...sample("thread-dinner"), rests_on: [{ id: "r", text: "their words", at: "2026-12-02T09:00:00Z", by: nameless, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null, attached: [] }] });
   await show(() => <ThreadPage id="thread-dinner" />);
-  await sees(() => expect([...box.querySelectorAll("li")].find((l) => l.textContent!.includes("their words"))?.querySelector(".small")?.textContent).toMatch(/^Somebody, /));
+  await sees(() => expect(box.querySelector(".seer .from b")?.textContent).toBe("Somebody"));
   expect([namesOf([nameless], undefined), namesOf([people.mei, nameless], undefined, true)]).toEqual(["Somebody", "Mei and somebody"]);
+});
+
+test("the list stands in two parts, what is ours and what Nora does for us", async () => {
+  await show(() => <ThreadsPage />);
+  await sees(() => expect(titles()).toHaveLength(7));
+  const parts = [...box.querySelectorAll(".both-lists section")].map((s) => [s.querySelector("h2")!.textContent, s.querySelectorAll(".row").length]);
+  expect(parts).toEqual([["Ours", 6], ["Nora's", 1]]);
+});
+
+test("a time that has passed is not told in the list as one to come", async () => {
+  const past = new Date(nowMs() - 5 * 86_400_000).toISOString(), dinner = sample("thread-print");
+  answers((path) => (path === LIST ? ok(page([{ ...dinner, event: { ...dinner.event!, since: past, until: past }, next: [] }])) : undefined));
+  await show(() => <ThreadsPage />);
+  await sees(() => expect(box.querySelector(".matters")?.textContent).toBe("Still open: Who brings the paper"));
+});
+
+test("a plan says its day in its row, and then nothing says that nothing is planned", async () => {
+  const day = (ahead: number) => calendar.dateAt(nowMs() + ahead * 86_400_000), dinner = sample("thread-print");
+  const plan = (event: object | null) => ({ ...dinner, parts: [], summary: null, next: [], event: event && { since: null, until: null, date: null, part_of_day: null, created_by: null, places: [], ...event } });
+  const row = async (event: object | null) => {
+    answers((path) => (path === LIST ? ok(page([plan(event)])) : undefined));
+    await show(() => <ThreadsPage />);
+    await sees(() => expect(titles()).toHaveLength(1));
+    const told = [box.querySelector(".matters")?.textContent, box.textContent!.includes("Nothing is planned.")];
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+    return told;
+  };
+  const name = (date: string) => dayLabel(calendar.instant(date));
+  expect(await row({ date: day(3), part_of_day: "evening" })).toEqual([`${name(day(3))}, in the evening`, false]);
+  expect(await row({ date: day(3) })).toEqual([name(day(3)), false]);
+  expect(await row({ date: day(2), until: new Date(calendar.instant(day(5)) - 1).toISOString() })).toEqual([`${name(day(2))} to ${name(day(4))}`, false]);
+  // What ends at midnight ends with the day before.
+  const at = (date: string, time: string) => new Date(calendar.instant(date, time)).toISOString();
+  expect(await row({ since: at(day(3), "20:00"), until: at(day(4), "00:00") })).toEqual([`${name(day(3))}, 20:00 to 00:00`, false]);
+  expect(await row({ date: day(2), until: at(day(5), "00:00") })).toEqual([`${name(day(2))} to ${name(day(4))}`, false]);
+  expect(await row({ date: day(-4), until: at(day(3), "00:00") })).toEqual([`Until ${name(day(2))}`, false]);
+  // What began days ago is not told as one to come; how long it goes on is.
+  const last = new Date(calendar.instant(day(3)) - 1).toISOString();
+  for (const begun of [{ date: day(-4) }, { since: new Date(calendar.instant(day(-4), "18:11")).toISOString() }]) expect(await row({ ...begun, until: last })).toEqual([`Until ${name(day(2))}`, false]);
+  expect((await row({ date: day(-1) }))[1]).toBe(true);
+  expect((await row(null))[1]).toBe(true);
+  await show(() => null);
+});
+
+test("of many notes of one matter the newest say how it stands, and the others wait behind Earlier", async () => {
+  await show(() => <ThreadPage id="thread-print" />);
+  await sees(() => expect(headings()).toContain("Who comes to print night"));
+  const open = [...box.querySelectorAll(".part")].map((p) => p.textContent);
+  expect(open[0]).toMatch(/^Still openWho brings the paper/);
+  expect(open).toHaveLength(2);
+  expect(box.querySelector(".earlier-parts")!.textContent).toMatch(/^Earlier: 2 notesMonday or Tuesday.*First names for print night/);
+});
+
+test("what it comes from shows three, then all of them, and what one person said in a row stands together", async () => {
+  await show(() => <ThreadPage id="thread-print" />);
+  await sees(() => expect(button("Show all 11")).toBeTruthy());
+  const seen = () => [...box.querySelectorAll(".seer")].map((g) => g.querySelectorAll(".piece").length);
+  expect(seen()).toEqual([1, 2]);
+  await press("Show all 11");
+  expect(seen().reduce((a, b) => a + b)).toBe(11);
+  // Each link by its site and what its address says of the page, beside words or alone.
+  expect([...box.querySelectorAll<HTMLAnchorElement>(".seen .site")].map((a) => [a.textContent, a.href, a.closest(".bub")!.textContent])).toEqual([
+    ["example.com · washi", "https://www.example.com/paper/washi", "this one sells it by weight example.com · washi"],
+    ["en.wikipedia.org · Relief printing", "https://en.wikipedia.org/wiki/Relief_printing", "en.wikipedia.org · Relief printing"],
+  ]);
+  expect([...box.querySelectorAll(".seen .bub[data-sent]")].map((b) => b.textContent)).toEqual(["A voice message", "A table with three cut lino blocks and an open tin of blue ink"]);
+  expect(button("Show fewer")).toBeTruthy();
 });
 
 test("how a thread came about is told of the row it stands on", async () => {

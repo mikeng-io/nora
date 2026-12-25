@@ -91,18 +91,14 @@ async def supports_for(
     (person, scope_kind, scope_id) — `members_of` returns many persons
     on one scope and must not merge their sources."""
     keys = {(r.person_id, r.scope_kind, r.scope_id) for r in rows}
+    if not keys:
+        return {}
+    support = MANAGED_MEMBERSHIP_SUPPORT.c
     out: dict[tuple[str, str, str], set[str]] = {}
-    for person_id, kind, scope_id in keys:
-        for row in (
-            await conn.execute(
-                sa.select(MANAGED_MEMBERSHIP_SUPPORT.c.source).where(
-                    MANAGED_MEMBERSHIP_SUPPORT.c.person_id == person_id,
-                    MANAGED_MEMBERSHIP_SUPPORT.c.scope_kind == kind,
-                    MANAGED_MEMBERSHIP_SUPPORT.c.scope_id == scope_id,
-                )
-            )
-        ).fetchall():
-            out.setdefault((person_id, kind, scope_id), set()).add(row.source)
+    for row in await conn.execute(sa.select(
+        support.person_id, support.scope_kind, support.scope_id, support.source,
+    ).where(sa.tuple_(support.person_id, support.scope_kind, support.scope_id).in_(sorted(keys)))):
+        out.setdefault((row.person_id, row.scope_kind, row.scope_id), set()).add(row.source)
     return {key: frozenset(value) for key, value in out.items()}
 
 

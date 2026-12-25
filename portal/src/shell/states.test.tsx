@@ -2,15 +2,19 @@ import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "../api/cache";
 import { SignedOut, Unavailable, Unserved } from "../api/client";
 import { ANSWERS, demo } from "../api/demo";
+import { q } from "../api/queries";
 import { people, rooms } from "../api/sample/common";
 import { routes } from "../api/sample/fetch";
 import { documents } from "../api/sample/merged";
 import { CityMap } from "../circle/CityMap";
 import { NowMap } from "../circle/Now";
+import { pickPlace, showEveryone } from "../circle/moment";
 import { Panel } from "../circle/Panel";
 import Conversation from "../conversation/Conversation";
 import DocumentPage from "../documents/DocumentPage";
@@ -31,6 +35,7 @@ import { NoraStatus } from "./Frame";
 import { Jump, jump } from "./Jump";
 import { askAgain, doubt, present, useManages } from "./session";
 import { Waiting } from "./states";
+import { onceDone } from "../testWait";
 
 let box: HTMLElement, root: Root, client: QueryClient;
 async function show(what: () => ReactNode) {
@@ -44,6 +49,8 @@ const type = (field: HTMLInputElement, words: string) => act(async () => { Objec
 const again = () => box.querySelector<HTMLButtonElement>(".note.bad button");
 
 beforeEach(() => {
+  // Nor does the device know from the test before which groups they are in.
+  localStorage.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // Somebody comes near every small sheet of a document, which is read only then, and near nothing else.
   vi.stubGlobal("IntersectionObserver", class { constructor(private readonly tell: (e: object[]) => void) {} observe(el: Element) { if (el.matches(".leaf .paper")) this.tell([{ isIntersecting: true }]); } unobserve() {} disconnect() {} });
@@ -54,7 +61,30 @@ beforeEach(() => {
   present({ person: people.you, operator: true });
   document.body.append((box = document.createElement("div")));
 });
+/** What a test put before the sample's own answers, taken away after it. */
+const put: Parameters<typeof routes.unshift>[0][] = [];
+/** Answers one of the sample's reads in a way of its own. */
+function instead(path: RegExp, answer: () => Response | Promise<Response>) {
+  const own: (typeof put)[number] = ["GET", path, answer];
+  put.push(own);
+  routes.unshift(own);
+}
+/** Answers a read only once it is told to, as one that is late while the others are there. */
+function held(path: RegExp, items: object[]) {
+  let come = () => {};
+  const waits = new Promise<void>((go) => { come = go; });
+  instead(path, async () => { await waits; return new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items, complete: true, next_cursor: null, order: "" } })); });
+  return come;
+}
+const unserved = () => new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+const cannot = () => new Response(JSON.stringify({ outcome: "unavailable", when: new Date().toISOString(), payload: null }), { status: 503 });
+/** A read tells the page of its answer a tick after it has it. */
+const tick = () => act(async () => void (await new Promise((told) => setTimeout(told))));
+/** It gives up before the test does, or a wait that fails runs on into the tests after it. */
+const settles = (is: () => void) => vi.waitFor(async () => { await tick(); is(); }, { timeout: 3_000 });
+
 afterEach(async () => {
+  for (const own of put.splice(0)) routes.splice(routes.indexOf(own), 1);
   await act(async () => { root.unmount(); demo.answers.set("now"); jump.set(false); });
   vi.useRealTimers();
   document.body.replaceChildren();
@@ -72,8 +102,10 @@ type Say = { late: string[][]; nothing: string[]; unread: string[] };
 /** Of each page: what stands for it while it is read, when there is nothing and when it cannot be read; then the same of the parts that come after what `main` reads. */
 const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; parts?: Say }[] = [
   {
-    page: "threads", draw: () => <ThreadsPage />,
+    page: "threads", draw: () => <ThreadsPage />, main: /^(rooms|threads|draft)/,
+    // Where a thread takes place is read beside it, and has the shape of a small map while it comes later.
     whole: { late: [["Threads"]], nothing: ["What is still open, Nora keeps here."], unread: ["Words waiting for your yes", "Threads"] },
+    parts: { late: [Array<string>(4).fill("The map")], nothing: [], unread: [] },
   },
   {
     page: "thread", draw: () => <ThreadPage id="thread-dinner" />,
@@ -86,7 +118,8 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   {
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
     whole: { late: [["People"], ["Pictures"]], nothing: ["This person is not there for you."], unread: ["People"] },
-    parts: { late: [["Threads", "Pictures", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
+    // What is coming stands above their threads, so it has its shape there first.
+    parts: { late: [["Where people are", "Events", "Pictures", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
   },
   {
     page: "pictures", draw: () => <PicturesPage search={{}} />,
@@ -99,8 +132,9 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "room", draw: () => <RoomPage id={rooms.hikers.id} />, main: /^rooms,/,
-    whole: { late: [["This room"], ["Files"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
-    parts: { late: [["Threads", "Documents", "Files", "People"], ["Files"], ["Files"]], nothing: ["Only people in this room see who is in it."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
+    // The list of rooms, which is there sooner, has its name.
+    whole: { late: [["Threads", "Documents", "Files", "The map", "People"], ["Files"], ["Files"]], nothing: ["This room is not there for you."], unread: ["This room"] },
+    parts: { late: [["Threads", "Documents", "Files", "The map", "People"], ["Files"], ["Files"]], nothing: ["Only people in this room see who is in it."], unread: ["Threads", "The map", "Documents", "Files", "People"] },
   },
   {
     page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
@@ -155,7 +189,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   { page: "the jump box", draw: () => <Jump />, whole: { late: [["Some of the names"]], nothing: [], unread: ["Some of the names"] } },
 ];
 /** The side of a page that is not shown is there, but nobody sees it. Where there is much to say, its heading stands for it. */
-const said = (what: string, cut = "") => [...box.querySelectorAll(what)].filter((e) => !e.closest("[hidden]")).map((e) => (e.querySelector("h2, h3") ?? e).textContent!.replace("Still loading: ", "").replace(cut, ""));
+const said = (what: string, cut = "") => [...box.querySelectorAll(what)].filter((e) => !e.closest("[hidden]")).map((e) => (e.querySelector("h2, h3") ?? e).textContent!.replace(/\u200c/g, "").replace("Still loading: ", "").replace(cut, ""));
 const seen = () => ({ late: said(".tacked"), nothing: said(".nothing"), unread: said(".note.bad", " can't be read right now.Try again") });
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 /** What stands there for each round of answers that are late, one after another. */
@@ -198,6 +232,8 @@ test("where the rooms themselves are not read yet, what hangs on them is still t
   // Nothing is read while it is in doubt who is here. Set on TanStack itself, it would be undone by the next page that opens.
   const reads = async (draw: () => ReactNode, shapes: string[]) => {
     doubt();
+    // Nor does the device know yet which groups they are in.
+    localStorage.clear();
     await show(draw);
     await act(async () => void (await new Promise((go) => setTimeout(go, 50))));
     expect(seen()).toEqual({ late: shapes, nothing: [], unread: [] });
@@ -206,20 +242,22 @@ test("where the rooms themselves are not read yet, what hangs on them is still t
   await reads(() => <ThreadsPage />, ["Threads"]);
   await reads(() => <MusicPage />, ["The music"]);
   await show(() => <Panel />);
-  await vi.waitFor(() => act(async () => expect(box.textContent).toContain("Sunday hikers")));
+  await vi.waitFor(() => onceDone(() => expect(box.textContent).toContain("Sunday hikers")));
   doubt();
   await act(async () => void client.resetQueries({ queryKey: ["rooms"] }));
-  await vi.waitFor(() => act(async () => expect(seen().late).toEqual(["Your rooms"])));
+  await vi.waitFor(() => onceDone(() => expect(seen().late).toEqual(["Your rooms"])));
 });
 
 test("a thread the list has shown keeps its name while the rest of it is read, and the map has its shape beside its words", async () => {
   await show(() => <ThreadsPage />);
-  await vi.waitFor(() => act(async () => expect(count(".threads .row")).toBe(6)));
+  await vi.waitFor(() => onceDone(() => expect(count(".threads .row")).toBe(7)));
   const listed = client.getQueryData(["threads", "unit-sample"]);
   await act(async () => root.unmount());
   demo.answers.set("late");
   await show(function Opened() { useState(() => client.setQueryData(["threads", "unit-sample"], listed)); return <ThreadPage id="thread-dinner" />; });
-  expect([box.querySelector("h1")?.textContent, seen().late]).toEqual(["Find a place for Wednesday's dinner", ["This thread"]]);
+  expect([box.querySelector("h1")?.textContent, seen().late]).toEqual(["Find a place for Wednesday's dinner", ["This thread", "The map"]]);
+  // What the list showed it asking says already what stands where, so that nothing changes sides when the rest comes.
+  expect(box.querySelector(".cols")!.className).toBe("cols");
   await act(async () => root.unmount());
   await show(() => <CityMap />);
   expect(count(".map .tacked[data-like=map]")).toBe(1);
@@ -230,33 +268,238 @@ test("a search that cannot be made says so, and is not shown as one that found n
   const field = box.querySelector<HTMLInputElement>("#doc-search")!;
   demo.answers.set("unread");
   await type(field, "peak");
-  await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: [], nothing: [], unread: ["Documents"] })));
+  await vi.waitFor(() => onceDone(() => expect(seen()).toEqual({ late: [], nothing: [], unread: ["Documents"] })));
   demo.answers.set("nothing");
   await type(field, "peaks");
-  await vi.waitFor(() => act(async () => expect(seen()).toEqual({ late: [], nothing: ["Nothing matches."], unread: [] })));
+  await vi.waitFor(() => onceDone(() => expect(seen()).toEqual({ late: [], nothing: ["Nothing matches."], unread: [] })));
   // That nothing was found for other words is no answer to these.
   demo.answers.set("late");
   await type(field, "the peak");
   expect(seen()).toEqual({ late: ["Documents"], nothing: [], unread: [] });
   demo.answers.set("now");
   await type(field, "peak");
-  await vi.waitFor(() => act(async () => expect(count(".leaves > li")).toBeGreaterThan(0)));
+  await vi.waitFor(() => onceDone(() => expect(count(".leaves > li")).toBeGreaterThan(0)));
   // What was found stays while somebody types on, so that it does not come and go with every letter.
   demo.answers.set("late");
   await type(field, "peaks and");
   expect([count(".leaves > li"), seen()]).toEqual([1, { late: [], nothing: [], unread: [] }]);
 });
 
-test("a small sheet whose document is not there or cannot be read shows a cut thread, not an empty page", async () => {
+test("a small sheet tells a document that is not there from one that cannot be read, and neither is an empty page", async () => {
   await show(() => <DocumentsPage tab="documents" />);
+  const under = () => [...new Set([...box.querySelectorAll(".leaf .small")].map((s) => s.textContent!.split(" · ").at(-1)))];
   // The page settles before it is looked at: what throws inside of `act` takes the redraw that waits there with it.
-  const sheets = (whole: number, cut: number) => vi.waitFor(async () => { await act(async () => {}); expect([count(".paper .swap"), count(".nocopy")]).toEqual([whole, cut]); }, { timeout: 5_000 });
-  await sheets(SHEETS.length, 0);
-  for (const how of ["nothing", "unread"] as const) {
+  const sheets = (whole: number, cut: number, unread: number) => settles(() => expect([count(".paper .swap"), count(".nocopy:not(:has(.lucide-circle-alert))"), count(".nocopy .lucide-circle-alert")]).toEqual([whole, cut, unread]));
+  await sheets(SHEETS.length, 0, 0);
+  for (const [how, cut, unread, says] of [["nothing", SHEETS.length, 0, "Not there for you"], ["unread", 0, SHEETS.length, "The preview can't be read"]] as const) {
     demo.answers.set(how);
     await act(async () => void client.resetQueries({ predicate: (q) => /^documents,doc/.test(q.queryKey.join()) }));
-    await sheets(0, SHEETS.length);
+    await sheets(0, cut, unread);
+    expect(under()).toEqual([says]);
   }
+});
+
+test("the jump box says that a name cannot be read although another list has no route, and of that list alone nothing", async () => {
+  jump.set(true);
+  const asked = async () => {
+    await show(() => <Jump />);
+    await type(box.querySelector<HTMLInputElement>(".jump input")!, "zzz");
+    await settles(() => expect(client.isFetching()).toBe(0));
+    await settles(() => expect(seen().late).toEqual([]));
+    return box.querySelector(".jumpsays")?.textContent;
+  };
+  instead(/\/v1\/graph\/threads$/, unserved);
+  expect(await asked()).toBe("Nothing matches.");
+  await act(async () => root.unmount());
+  instead(/\/v1\/files\/documents$/, cannot);
+  expect([await asked(), seen().unread]).toEqual([expect.anything(), ["Some of the names"]]);
+});
+
+test("beliefs have their shape while the rooms they are kept by are still read", async () => {
+  held(/\/v1\/management\/rooms$/, []);
+  await show(() => <YouPage view="beliefs" show={() => {}} />);
+  await tick();
+  expect(seen()).toEqual({ late: ["What Nora believes about you"], nothing: [], unread: [] });
+});
+
+test("the menu says nothing of who is where while no route serves it", async () => {
+  instead(/\/v1\/presence\/positions$/, unserved);
+  await show(() => <NowMap />);
+  await settles(() => expect([client.getQueryState(["positions"])?.status, box.textContent]).toEqual(["error", ""]));
+});
+
+test("where a person shares no room with the viewer, that is said", async () => {
+  instead(/\/v1\/management\/rooms$/, () => new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: [], complete: true, next_cursor: null, order: "" } })));
+  await show(() => <PersonPage id="person-mei" />);
+  await settles(() => expect([...box.querySelectorAll(".blk")].find((b) => b.querySelector("h2")?.textContent === "Rooms you share")?.textContent).toBe("Rooms you shareThere is nothing here yet."));
+});
+
+test("beside the map it is said that the rooms cannot be read", async () => {
+  instead(/\/v1\/management\/rooms$/, cannot);
+  await show(() => <Panel />);
+  await settles(() => expect(seen().unread).toContain("Your rooms"));
+});
+
+test("the shape of a whole page and of a document is announced, and that of a part is not", async () => {
+  demo.answers.set("late");
+  const announced = () => [...box.querySelectorAll("[role=status]")].filter((e) => e.matches(".waiting, .tacked span")).map((e) => e.textContent!.replace(/\u200c/g, "").replace("Still loading: ", ""));
+  // The list of rooms has its name, so the whole page is only waited for while that is read as well.
+  held(/\/v1\/management\/rooms$/, []);
+  await show(() => <RoomPage id="room-hikers" />);
+  expect(announced()).toEqual(["This room"]);
+  await act(async () => root.unmount());
+  await show(() => <DocumentPage id="doc-hill" />);
+  expect(announced()).toEqual(["This document"]);
+  await act(async () => root.unmount());
+  await show(() => <DocumentsPage tab="documents" />);
+  expect([count(".tacked") > 0, announced()]).toEqual([true, []]);
+});
+
+test("the list of threads keeps its shape until it is known whether words wait above it", async () => {
+  const come = held(/\/v1\/graph\/drafts$/, []);
+  await show(() => <ThreadsPage />);
+  await settles(() => expect(client.getQueryData(["threads", "unit-sample"])).toBeDefined());
+  await tick();
+  expect([count(".threads .row"), seen().late]).toEqual([0, ["Threads"]]);
+  await act(async () => come());
+  await settles(() => expect([count(".threads .row"), seen().late]).toEqual([7, []]));
+});
+
+test("a list that is there does not wait long for words that stay away", async () => {
+  const come = held(/\/v1\/graph\/drafts$/, []);
+  await show(() => <ThreadsPage />);
+  await settles(() => expect(count(".threads .row")).toBe(7));
+  await act(async () => come());
+});
+
+test("words that wait do not come above the shape of a list still read, and move it", async () => {
+  instead(/\/v1\/graph\/drafts$/, () => new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: [{ id: "draft-x", room: { id: "room-hikers", name: "Sunday hikers" }, platform: "signal", said_as: "Ines", text: "Nine on Sunday.", until: "2999-01-01T09:00:00Z", state: "waiting", reason: null, made_at: new Date().toISOString(), approved_at: null, settled_at: null, message: null }], complete: true, next_cursor: null, order: "" } })));
+  const come = held(/\/v1\/graph\/threads$/, []);
+  await show(() => <ThreadsPage />);
+  await settles(() => expect(client.getQueryData(["draft", "newest"])).toBeDefined());
+  await tick();
+  expect([count(".drafts"), seen().late]).toEqual([0, ["Threads"]]);
+  await act(async () => come());
+  await settles(() => expect([count(".drafts"), seen().late]).toEqual([1, []]));
+});
+
+test("on a room's page what stands under something still read is told to wait for it", async () => {
+  const threads = held(/\/v1\/graph\/threads$/, []), members = held(/\/v1\/management\/rooms\/[^/]+\/members$/, []);
+  await show(() => <RoomPage id="room-hikers" />);
+  const told = () => [box.querySelector(".cols")?.hasAttribute("data-above"), box.querySelector(".cols")?.hasAttribute("data-people"), count("span.who-here.waits")];
+  await settles(() => expect(told()).toEqual([true, true, 1]));
+  await act(async () => members());
+  await settles(() => expect(told()).toEqual([true, false, 0]));
+  await act(async () => threads());
+  await settles(() => expect(told()).toEqual([false, false, 0]));
+});
+
+/** Fails each address the first time it is asked and never answers it after that, and tells how often each was asked. */
+function lost(path: RegExp) {
+  const asked: Record<string, number> = {};
+  const own: (typeof put)[number] = ["GET", path, (_m, _r, url) => {
+    // What is coming is asked from the moment of asking on, which is one address for this.
+    const address = url.search.replace(/since=[^&]*/, "since");
+    return (asked[address] = (asked[address] ?? 0) + 1) > 1 ? new Promise<Response>(() => {}) : cannot();
+  }];
+  put.push(own);
+  routes.unshift(own);
+  return () => Object.values(asked);
+}
+/** The reads in this state. */
+const reads = (that: (state: { status: string; fetchStatus: string; errorUpdateCount: number }) => boolean) => client.getQueryCache().findAll({ predicate: (query) => that(query.state) }).length;
+/** What the stylesheet puts out of sight on a narrow page of a room. No style is loaded in a test, so its rules are read and matched against what is drawn. */
+function outOfSight(what: string) {
+  const css = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const unseen = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, of, sets]) => /\.of-room\b/.test(of!) && /(display:\s*none|visibility:\s*hidden)/.test(sets!)).flatMap(([, of]) => of!.split(/,(?![^()]*\))/).map((of) => of.trim()));
+  return [...box.querySelectorAll(what)].map((el) => unseen.some((rule) => !!el.closest(rule)));
+}
+
+test("on a narrow room page the people, the papers and the faces that lead to them are out of sight until what stands above them is first read", async () => {
+  const come = held(/\/v1\/graph\/threads$/, []);
+  await show(() => <RoomPage id="room-hikers" />);
+  const unseen = () => [outOfSight("button.who-here"), outOfSight(".cols > .side"), outOfSight(".papers")];
+  await settles(() => expect(unseen()).toEqual([[true], [true], [true, true]]));
+  await act(async () => come());
+  await settles(() => expect(unseen()).toEqual([[false], [false], [false, false]]));
+});
+
+test("while a room's events are first read a shape stands under its threads, and not before they are there to stand under", async () => {
+  // Both are reads of threads: what is coming is asked from a moment on.
+  let events = () => {}, threads = () => {};
+  const late = [new Promise<void>((go) => { events = go; }), new Promise<void>((go) => { threads = go; })] as const;
+  const own: (typeof put)[number] = ["GET", /\/v1\/graph\/threads$/, async (_m, _r, url) => {
+    await late[url.searchParams.has("since") ? 0 : 1];
+    return new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: [], complete: true, next_cursor: null, order: "" } }));
+  }];
+  put.push(own);
+  routes.unshift(own);
+  await show(() => <RoomPage id="room-hikers" />);
+  await settles(() => expect([seen().late.includes("Threads"), seen().late.includes("Events")]).toEqual([true, false]));
+  await act(async () => threads());
+  await settles(() => expect([seen().late.includes("Threads"), seen().late.includes("Events")]).toEqual([false, true]));
+  await act(async () => events());
+  await settles(() => expect(seen().late.includes("Events")).toBe(false));
+});
+
+test("a read of a room's events, threads or people that failed and is asked again holds nothing back", async () => {
+  lost(/\/v1\/graph\/threads$/);
+  lost(/\/v1\/management\/rooms\/[^/]+\/members$/);
+  await show(() => <RoomPage id="room-hikers" />);
+  await settles(() => expect(reads((state) => state.status === "error")).toBe(3));
+  await act(async () => void client.refetchQueries({ predicate: (query) => query.state.status === "error" }));
+  await tick();
+  expect(reads((state) => state.errorUpdateCount > 0 && state.fetchStatus === "fetching")).toBe(3);
+  expect([box.querySelector(".cols")?.hasAttribute("data-above"), box.querySelector(".cols")?.hasAttribute("data-people"), count("span.who-here.waits"), count(".scene"), seen().late.includes("Events")]).toEqual([false, false, 0, 0, false]);
+});
+
+test("positions that could not be read have no shape while they are asked again", async () => {
+  const asked = lost(/\/v1\/presence\/positions$/);
+  await show(() => <Panel />);
+  await settles(() => expect(client.getQueryState(q.positions.queryKey)?.status).toBe("error"));
+  await act(async () => void client.refetchQueries({ queryKey: q.positions.queryKey }));
+  await tick();
+  expect([asked(), count(".tacked[data-like=line]"), count(".list > li > .tacked[data-like=list]")]).toEqual([[2], 0, 0]);
+});
+
+test("the list of threads and the words that wait are each asked for once, though both fail", async () => {
+  const threads = lost(/\/v1\/graph\/threads$/), drafts = lost(/\/v1\/graph\/drafts$/);
+  await show(() => <ThreadsPage />);
+  await settles(() => expect([count(".note.bad"), seen().late]).toEqual([2, []]));
+  await tick();
+  expect([threads(), drafts()]).toEqual([[1], [1]]);
+});
+
+test("while positions are read, whoever has none is left a row and each line that says where somebody is has its shape", async () => {
+  const come = held(/\/v1\/presence\/positions$/, []);
+  await show(() => <Panel />);
+  const shapes = () => [count(".li .tacked[data-like=line]") > 0, count(".list > li > .tacked[data-like=list]")];
+  await settles(() => expect(shapes()).toEqual([true, 1]));
+  await act(async () => pickPlace("place-pitch"));
+  await settles(() => expect(count(".hereline .tacked[data-like=line]")).toBe(1));
+  await act(async () => { showEveryone(); root.unmount(); });
+  // Somebody whose day the record holds has a line under their name, and a small one beside the map.
+  await show(() => <PersonPage id="person-theo" />);
+  await settles(() => expect(count(".top ~ * div.soft > .tacked[data-like=line], div.soft > .tacked[data-like=line]")).toBeGreaterThan(0));
+  expect(box.querySelector(".scene")).toBeNull();
+  await act(async () => root.unmount());
+  await show(() => <RoomPage id="room-hikers" />);
+  await settles(() => expect([count(".blk .li .tacked[data-like=line]") > 1, count(".scene .tacked[data-like=map]")]).toEqual([true, 1]));
+  await act(async () => come());
+  await settles(() => expect([count(".tacked[data-like=line]"), count(".tacked[data-like=map]")]).toEqual([0, 0]));
+});
+
+test("what stands under a list that is still read waits for it", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  demo.answers.set("late");
+  await show(() => <Beside><ManagePage view="people" /></Beside>);
+  await pass(100);
+  for (let more = 0; seen().late.length && more < 5; more++) {
+    expect(count(".another")).toBe(0);
+    await pass(4_100);
+  }
+  await pass(500);
+  expect([seen().late, count(".another")]).toEqual([[], 1]);
 });
 
 test("the jump box says that a name may still come or cannot be read, and that there is none only once all have answered", async () => {
@@ -293,7 +536,7 @@ test("the jump box says that not everybody can be shown, rather than that nobody
   const alone: Parameters<typeof routes.unshift>[0] = ["GET", /\/identities$/, () => new Response(JSON.stringify({ outcome: "ok", when: "", payload: { items: [{ ...people.you, self: true, look: null }], complete: false, next_cursor: null, order: "" } }))];
   routes.unshift(alone);
   await show(() => <Jump />);
-  await vi.waitFor(() => act(async () => expect(seen().late).toEqual([])));
+  await vi.waitFor(() => onceDone(() => expect(seen().late).toEqual([])));
   await type(box.querySelector<HTMLInputElement>(".jump input")!, "ravi person");
   expect([box.querySelector(".jumpsays")?.textContent, seen().nothing]).toEqual(["Not everybody can be shown now.", []]);
   routes.splice(routes.indexOf(alone), 1);
@@ -302,10 +545,10 @@ test("the jump box says that not everybody can be shown, rather than that nobody
 test("one press asks again for everything on the page that failed, and nothing is offered where that would not help", async () => {
   demo.answers.set("unread");
   await show(() => <YouPage view="control" show={() => {}} />);
-  await vi.waitFor(() => act(async () => expect(count(".note.bad")).toBeGreaterThan(3)));
+  await vi.waitFor(() => onceDone(() => expect(count(".note.bad")).toBeGreaterThan(3)));
   demo.answers.set("late");
   await act(async () => again()!.click());
-  await vi.waitFor(() => act(async () => expect([count(".tacked") > 3, count(".note.bad")]).toEqual([true, 0])));
+  await vi.waitFor(() => onceDone(() => expect([count(".tacked") > 3, count(".note.bad")]).toEqual([true, 0])));
   for (const [error, offered] of [[new Unavailable(), true], [new SignedOut(), false]] as const) {
     await act(async () => root.unmount());
     await show(() => <ReadNotice error={error} what="This" />);
@@ -330,17 +573,17 @@ test("what no route serves is not asked for again by a press meant for something
     const never = useQuery({ queryKey: ["never"], queryFn: () => { asked.never++; throw new Unserved("w"); } }), once = useQuery({ queryKey: ["once"], queryFn: () => { asked.once++; throw new Unavailable("w"); } });
     return <><ReadNotice error={never.error} what="This" /><ReadNotice error={once.error} what="That" /></>;
   });
-  await vi.waitFor(() => act(async () => expect([count(".unserved"), count(".note.bad"), count("button")]).toEqual([1, 1, 1])));
+  await vi.waitFor(() => onceDone(() => expect([count(".unserved"), count(".note.bad"), count("button")]).toEqual([1, 1, 1])));
   await act(async () => again()!.click());
-  await vi.waitFor(() => act(async () => expect(asked).toEqual({ never: 1, once: 2 })));
+  await vi.waitFor(() => onceDone(() => expect(asked).toEqual({ never: 1, once: 2 })));
 });
 
 test("what was there before stays with its note, and is not asked for twice at a time", async () => {
   const answer = vi.fn().mockRejectedValueOnce(new Unavailable("w")).mockReturnValue(new Promise(() => {}));
   await show(function Kept() { return <ReadNotice error={useQuery({ queryKey: ["kept"], queryFn: answer, initialData: 1, staleTime: 0 }).error} what="This" />; });
-  await vi.waitFor(() => act(async () => expect(again()?.disabled).toBe(false)));
+  await vi.waitFor(() => onceDone(() => expect(again()?.disabled).toBe(false)));
   await act(async () => again()!.click());
-  await vi.waitFor(() => act(async () => expect(again()!.disabled).toBe(true)));
+  await vi.waitFor(() => onceDone(() => expect(again()!.disabled).toBe(true)));
   await act(async () => again()!.click());
   expect([count(".note.bad"), answer.mock.calls.length]).toEqual([1, 2]);
 });

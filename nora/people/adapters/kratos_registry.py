@@ -3,6 +3,7 @@ proves existence only and cannot establish that two people are one."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from nora.domain.managed import CheckResult, Outcome, OutcomeStatus, complete
@@ -38,6 +39,11 @@ class KratosIdentityRegistry(IdentityRegistry):
 
     async def identity_state(self, *, external_id: str) -> CheckResult:
         return await self._client.state_of(external_id)
+
+    async def identity_states(
+        self, people: Mapping[str, str | None],
+    ) -> dict[str, CheckResult]:
+        return await self._client.states_of(people)
 
     async def identity_traits(
         self, *, external_id: str

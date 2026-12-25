@@ -129,6 +129,12 @@ def create_sql_engine(
     return engine
 
 
+def reading(engine: AsyncEngine) -> AsyncEngine:
+    """`engine`'s own connections, for reads whose statements each stand alone: nothing is begun or
+    ended around them, which saves two of three trips. Never for a write or a snapshot."""
+    return engine.execution_options(isolation_level="AUTOCOMMIT", clock_of=engine.sync_engine)
+
+
 def _close_after_use(_connection: Any, entry: sa.pool.ConnectionPoolEntry) -> None:
     """Close a returned connection; its pool entry stays and opens a new one when next used."""
     entry.invalidate()
@@ -188,5 +194,9 @@ def sql_clock(conn: AsyncConnection, fallback: Any) -> Any:
     sync_conn = conn.sync_connection
     if sync_conn is None:
         return fallback
-    clock = sync_conn.get_execution_options().get("semantic_clock")
+    options = sync_conn.get_execution_options()
+    # A `reading` engine keeps a copy of its options, and a clock may be bound after it was made.
+    if (source := options.get("clock_of")) is not None:
+        options = source.get_execution_options()
+    clock = options.get("semantic_clock")
     return clock() if clock is not None else fallback

@@ -21,6 +21,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
 from nora.domain.resource_registry import room_address
+from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
 from nora.people import AccountSessions
 from nora.people.adapters.tools import _make_member_update
@@ -97,7 +98,7 @@ def _managed(session, tmp_path):
         ),
         session=session,
         policy=load_policy(path),
-        engine=SimpleNamespace(),
+        engine=create_sql_engine("postgresql+asyncpg://nobody@127.0.0.1:9/none"),  # never opened
         credentials={
             "KRATOS_ADMIN_KEY": KRATOS_KEY,
             "KETO_ADMIN_KEY": KETO_KEY,

@@ -249,7 +249,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "record_for", "record_observation", "record_operation",
         "release_identity_hold", "revoke_binding", "scoped_name_for",
         "set_display_name", "set_lifecycle", "set_membership",
-        "set_scoped_name", "tell_in_force", "that_brought", "update_operation",
+        "rosters_of", "set_scoped_name", "standings_of", "tell_in_force", "that_brought",
+        "update_operation",
         "aclose", "append", "claim", "create", "delete", "fail",
         # Message targets and observation grounding have distinct by-id stores.
         "by_ids",
@@ -352,7 +353,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "profile.py", "presence.py",
         "graph_exchanges.py", "reasoning_strip.py", "transcript_history.py",
         "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_holds.py",
-        "room_roster.py",
+        "relinks.py", "room_names.py", "room_roster.py", "setup_reads.py",
         "snapshot_at.py", "social_choice_store.py", "social_stream.py",
         "stimuli.py",
         "activity.py", "health_history.py", "source_health.py", "tag_debounce.py",

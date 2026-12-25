@@ -110,14 +110,19 @@ two steps, because only one of them decides what the picture looks like:
 
 | step | brings | when |
 |---|---|---|
-| **the shape** | every row of a stretch of time with the edges that leave it, and no words | before anything is drawn |
+| **the shape** | every row of a stretch of time with the edges that leave it, and no words | before that stretch is drawn |
 | **the words** | the sentence or the words of a few rows that are named | where somebody looks, and what lies beside it |
 
-- **It opens on the last months**, and on whatever is still open, however old that is. An edge may
-  name a row further back; it is drawn once that row has been read.
+- **It opens on the first answer**, the newest rows of the group that is shown elsewhere, and grows by every
+  answer after it: the weeks before, three months in all, join at the far end by themselves, the newer first. An
+  edge may name a row further back; it is drawn once that row has been read.
+- **What goes on is what [Threads](threads.md#the-list) lists**, by the same names, and is there however old it is.
+  Only where that list cannot be read does the place read everything that is still open.
+- **A row whose address was opened goes first**, with what it rests on. It can be read before there is a picture,
+  which waits for it a moment at most and then comes in behind it.
 - **Older months join at the far end** when a hand goes there, before it arrives, up to a year back.
-- **A stretch appears once all of it came**, since half a graph would show beliefs that rest on
-  nothing. When Nora answers that part of it could not be read, the place draws what came and says
+- **An answer is a stretch without a gap**, so what is drawn of it is all there is of those days, and nothing that
+  stands moves when the next one comes. When Nora answers that part of it could not be read, the place draws what came and says
   that some of it is missing. So does the opening picture when a part of it fails again and again,
   and that part is asked for again; where nothing comes at all, there is no picture.
 - **A row whose words have not come is still a row**: it can be lit and opened, and shows
@@ -125,13 +130,16 @@ two steps, because only one of them decides what the picture looks like:
   shown as the same thing.
 - **Nora's own sentences are all read** once the picture stands, for they are few and say the most.
   Other words are read only where somebody looks.
-- **Not every row has words.** What was said, a picture and Nora's sentences have them. A conversation, a
-  count, a reaction or a page she read has none, so the place says what it is and whose, and a telling
-  leaves it out. What was said in a conversation is read in the messages it leads down to.
+- **Every row says what it is about.** What was said, a picture and Nora's sentences have words of their own. A
+  conversation goes by the title of what Nora noted from it, else by its first words, and opens to its messages.
+  A reaction, an edit or a count is told by the message it belongs to, and a page she read by its address. What
+  has nothing to say is no row, and what only holds one message is that message.
 - **A row that leads down to more than one answer can name says that there may be more**, where it is read.
   That is no fault of the read, and nothing is asked for again because of it.
-- **Until the first months are all there** the place says that they are being read and how much came. With
-  nothing in them it goes further back by itself, and only at the end says that there is nothing. That is
+- **Only a few questions are out at once**, words and shape together, since each takes Nora longer the more
+  there are. Who leaves has nothing more asked, and who comes back has it read on from there.
+- **Until the first rows are there** the place says that they are being read and how much came, and then that older
+  ones still come. With nothing in the last months it goes further back by itself, and only at the end says that there is nothing. That is
   said only of what was read: where a part was not, the place says so instead. With no row to show, the
   place is its name and that sentence, with nothing to move or press.
 - **What was read is kept while the person stays signed in**, in the page's memory and nowhere

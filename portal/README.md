@@ -47,6 +47,12 @@ Settings has switches for the sample: another person answering an offer, a phone
 signal, location stopping, and going offline, so each state a screen must show can be
 seen. In the sample, the sign-in code is 246810.
 
+## A phone number
+
+`src/gate/PhoneField.tsx` is the one field for it: the country, from a list that can be searched, and the number. `phone.ts` knows
+how each country writes its numbers from libphonenumber-js, whose table is loaded only with the field. A country that begins to
+give out numbers the table does not know is refused until the package is updated.
+
 ## Faces
 
 `src/shell/looks.ts` draws a face for each person with DiceBear's «Moods» (public domain), on the
@@ -90,7 +96,9 @@ drawn (`Near`), until a reader comes near it or it is put on paper. `src/cards/r
 The conversation is `src/conversation/`: assistant-ui's unstyled parts for behaviour
 ([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
 given its lines by `runtime.ts`. `src/api/messages.ts` reads and writes the person's portal room, and
-`src/api/changes.ts` listens for Nora's notices while the page is looked at. What a message cannot carry
+`src/api/changes.ts` listens for Nora's notices while the page is looked at; as long as they come, what they
+speak for (`src/api/noticed.ts`) is not asked for again by going from page to page. `src/shell/ahead.ts` asks for a page's reads on the way to it,
+and `src/shell/calm.ts` has what stands beside the first page wait for it. What a message cannot carry
 yet, such as what it is about, is offered on the sample only (`refers`). Diagrams, the conversation and documents load when first needed.
 
 Files go to `PUT /v1/files/blobs/{key}` when they are chosen (`src/api/uploads.ts`), and the message then names their keys. `files.ts` holds
@@ -106,8 +114,13 @@ The sample plays invented tunes on a list that follows the same rules as hers (`
 
 The build is an app a person can install: `installable.ts` writes its manifest, its icons and
 the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
-kept once one has been seen. The worker never keeps an answer from `/v1`, and answers with the kept page where
-the server, or what stands before it, says that it is away. `theme.js` sets light or dark before anything is drawn, and
+kept once one has been seen. The worker never keeps an answer from `/v1`. It opens every page from the device at once.
+`src/shell/newer.ts` has a newer version looked for as the app opens, when it is looked at again and when the change notices begin again, as
+after a release. It loads the page anew with it at the next change of page or when somebody comes back, but not while a field holds
+something, a window is open, music plays or something is on its way to Nora, and never at sign-in. What only an open page has, such as a
+link code, a recording or a chosen file, says so in `src/shell/onlyHere.ts` and is waited for. `theme.js` sets light or dark before anything is drawn, `asker.js`
+asks who is signed in while the rest of the app still loads, and for whoever was last here it opens the change notices and asks what the opened
+page shows. `src/api/early.ts` hands each answer on once, and only to them; a page whose first questions change has its line in `asker.js` changed too, and
 `src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
 where that one's addresses lead now. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
@@ -126,6 +139,13 @@ The sample asks no browser and calls no push service.
 starts it before the first page is drawn, and `send` is the only way out; over the sample it sends nothing. A new
 field is a new disclosure: `reports.test.ts` compares the whole of what is sent, `main.test.tsx` opens the real
 app. Only files of the built app that the page asked for count as places, so the dev server reports next to nothing.
+
+## How long a page takes
+
+`src/visits.ts` [tells Nora](../docs/design/web/README.md#how-long-a-page-takes) at `POST /v1/system/page-visits`. It follows
+what goes through the client in `src/api/client.ts`, from a change of pages until nothing more is asked for, and marks each
+of those requests with a `traceparent`. The sample tells nothing. As with a page fault, a new field
+is a new disclosure, and `visits.test.ts` compares the whole of what is sent.
 
 ## Language
 
@@ -165,5 +185,7 @@ scripts/basemap.sh
 
 (it needs the go-pmtiles command or Docker; give it a `west,south,east,north` box for another
 city). Inside the box, all of Hong Kong unless told otherwise, is everything down to each building;
-outside it is the outline of the world. Without them the page says the map could not be drawn, and the list beside it still
+outside it is the outline of the world. The script puts them in a folder named after what is in it and tells the
+build by `area.json`, so they are kept for good, and a map fetched anew needs a new build. `src/map/pieces.ts` keeps
+each tile that was read on the device. `mapper.js` asks for the first of it as Circle opens. Without them the page says the map could not be drawn, and the list beside it still
 says where everyone is.

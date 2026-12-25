@@ -1,15 +1,22 @@
 import { language, t, type MessageKey } from "../i18n";
 import { LAG } from "../api/queries";
 import { nowMs } from "../now";
-import { BRITISH, clock, hourMinute, writer, yearOf } from "../time";
+import { BRITISH, clock, duration, hourMinute, writer, yearOf } from "../time";
 import { useWeek, type Week } from "./data";
 import { dayOf, startOf } from "./moment";
-import { legAt, type Leg, type Track } from "./movement";
+import { legAt, type Heard, type Leg, type Track } from "./movement";
 import { knownUntil, placed, signal } from "./signal";
 
-/** Where someone is, and how old that is. Wherever the one is told, so is the other. */
-type Said = { line: string; age: string };
-export const told = ({ line, age }: Said) => [line, age].filter(Boolean).join(" · ");
+/** Where someone is, and how old that is. Wherever the one is told, so is the other; `seen` says it beside a length of time, which it would else be taken for. */
+type Said = { line: string; age: string; seen?: string };
+export const told = ({ line, age, seen }: Said) => [line, seen ?? age].filter(Boolean).join(" · ");
+
+/** How long somebody has been where they are, up to now; none of whoever is in no stay, or was not heard of lately. */
+export function staysFor({ stay, stale }: Pick<Heard, "stay" | "stale">, ms: number): string | null {
+  if (!stay || stale) return null;
+  const time = duration(Math.max(0, ms - stay.since));
+  return stay.atLeast ? t("move.atLeast", { time }) : time;
+}
 
 /** Where someone is, was or was going, in words that never say more than is known. */
 export function whereabouts(week: Week, track: Track, ms: number, live: boolean): Said {
@@ -28,15 +35,13 @@ export function whereabouts(week: Week, track: Track, ms: number, live: boolean)
 function now(week: Week, track: Track, ms: number): Said {
   const { down, heard, sharing } = signal.get(), last = heard.get(track.person.id);
   if (down !== null || !last) return { line: down === null && !sharing ? "" : t("circle.cantCheck"), age: "" };
-  const age = minutes(ms - last.at);
-  if (last.stale) return { line: t("move.lost", { time: clock(new Date(last.at).toISOString()) }), age: minutes(ms - last.at, 1) };
+  const age = ago(ms - last.at);
+  if (last.stale) return { line: t("move.lost", { time: clock(new Date(last.at).toISOString()) }), age: ago(ms - last.at, 1) };
   if (last.driving) return { line: t("move.drivingNow"), age };
   const place = week.placeNow(last)?.name;
-  if (last.stay) {
-    const time = clock(new Date(last.stay.since).toISOString());
-    return { line: place ? t("move.since", { place, time }) : t("move.sinceSomewhere", { time }), age };
-  }
-  return place ? { line: place, age } : { line: minutes(ms - last.at, 0, ["move.seenNow", "move.seenAgo"]), age: "" };
+  const at = place && t("circle.togetherAt", { place }), time = staysFor(last, ms);
+  if (time) return { line: `${at ?? t("move.onePlace")} · ${time}`, age, seen: ago(ms - last.at, 0, ["move.seenNow", "move.seenAgo"]) };
+  return at ? { line: at, age } : { line: ago(ms - last.at, 0, ["move.seenNow", "move.seenAgo"]), age: "" };
 }
 
 /** Where anyone is now and how old that is, on a page that is not the map. Of someone whom the read of positions leaves out nothing is said, not even that they do not share. */
@@ -52,9 +57,10 @@ export function useWhereNow(): (person: string, ms: number) => string {
   };
 }
 
-const minutes = (ms: number, least = 0, [soon, ago] = ["circle.justNow", "circle.minutesAgo"] as [MessageKey, MessageKey]) => {
+/** How long ago that was: "Just now", "5 min ago", "8 h 40 min ago". */
+const ago = (ms: number, least = 0, [soon, before] = ["circle.justNow", "circle.ago"] as [MessageKey, MessageKey]) => {
   const count = Math.max(least, Math.floor(ms / 60_000));
-  return count < 1 ? t(soon) : t(ago, { count });
+  return count < 1 ? t(soon) : t(before, { time: duration(count * 60_000) });
 };
 
 /** From when to when; since when, while it goes on for all of those who are in it; or up to when it was last seen going on. */

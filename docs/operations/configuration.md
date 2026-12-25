@@ -71,6 +71,10 @@ tool-server names for its direct rooms. Changing the effective primary requires
 a restart. Listings and direct-room tools reload live when the primary stays
 the same.
 
+`name` in a unit's table is what the web app calls that group. Without one it shows the
+unit's key made readable: `board-games` is "Board games". The name decides nothing, and
+Nora's own words keep to the key.
+
 Set `suspended = true` under `[persons.<id>]` in `identity.toml` to hold that
 identity's access. The change reloads live. Its accounts still resolve, and
 file access and outbound direct-address allowlists refuse it.
@@ -223,19 +227,20 @@ used there. Its container has a read-only disk and none of Nora's folders, so an
 | `portal_origin` | none | the portal's exact origin; a browser's change, upload or stream is accepted only from it |
 | `url` | none | Nora's own public URL, an origin without a final slash; set, it turns on [client sign-ins](#client-sign-ins) |
 | `issuer_url` | the same as `url` | her issuer's origin, exactly as the issuer's own metadata states it: the portal's, or [one of its own](ory.md#two-addresses) |
-| `pool_size` | `4` | the most connections its requests use, with no overflow |
+| `pool_size` | `10` | the most connections its requests use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
 | `live_changes` | `true` | `false`: the door serves no change stream, `GET /v1/changes` is not found, and it holds no listening connection. For a door that is paid for by the second, where every open page would hold one |
 
-It holds at most `pool_size + 10` database connections: the requests' pool, four
-for recording that a sign-in code was asked for, three for the locks of people whose
-passkeys or choices are being changed, and one each for the change
-stream's listener, readiness and the lock an account change holds. It runs no migration: it
-is ready only while its database's schema is not behind its image, and Kratos
-(admin and public) and Keto answer. `GET` or `HEAD` on `/live` and `/ready` answer
-anyone at its root and name nothing; while it is not ready, every other request is
-unavailable. Policy and identity reload as they do in Nora. It records the circle
-audiences it serves, as Nora does. It keeps metrics but does not serve them.
+It holds at most `pool_size + 14` database connections: the requests' pool, four for
+what is asked about people and access, four for recording that a sign-in code was
+asked for, three for the locks of people whose passkeys or choices are being
+changed, and one each for the change stream's listener, readiness and the lock an
+account change holds. It runs no migration: it is ready only while its database's
+schema is not behind its image, and Kratos (admin and public) and Keto answer. `GET`
+or `HEAD` on `/live` and `/ready` answer anyone at its root and name nothing; while
+it is not ready, every other request is unavailable. Policy and identity reload as
+they do in Nora. It records the circle audiences it serves, as Nora does. It keeps
+metrics but does not serve them.
 
 Its requests are traced where `[obs.tracing]` says, as the service `public-door`: one
 span for each, named by its route. A span holds the method, the route's template, the
@@ -305,6 +310,14 @@ host's name. Sentry sees the connection come from Nora, and each report tells it
 put that address in the event. At most 30 wait to be sent: more are dropped, and so is
 what is left one second into a stop. This switches on no error reporting for the door
 itself.
+
+**How long the web app's pages take** is traced only when `[obs.tracing]` has both
+`enabled = true` and `page_visits = true`; it is off by default, and the door reads it when it starts.
+Then the door puts the requests of one page visit into one trace, and turns the report the page sends
+once it has settled into spans of the service `portal`. They hold the page's pattern, the routes it
+asked, times and statuses, and never who it was, an address or a record's id. The web app sends
+the report either way and gets the same answer; while this is off, the door lets it go.
+[Reading one](observability.md#a-page-visit-of-the-web-app) is in observability.
 
 Restart both processes together when the key in `[otp] secret_env` changes. A door
 whose key differs from hers refuses every code she sends.
@@ -417,8 +430,8 @@ redirect_url = "https://game.example/enter/back"
 
 | key | meaning |
 |---|---|
-| `name` | what people read on the portal's Game page, which is there once an app is named |
-| `url` | where that page leads, in the same tab: best the address at which the app begins its sign-in |
+| `name` | what people read in the portal's menu, which names each app |
+| `url` | where that leads, in a new tab: best the address at which the app begins its sign-in |
 | `redirect_url` | the one address people are sent back to |
 
 - It needs `[api.public] url`, and the issuer at `portal_origin` or on an `https` host of its own,
@@ -563,6 +576,68 @@ start:
   any effort but `none`, and the effort changes nothing. Its temperature is never
   sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
   the conversation runs on Nova.
+
+## Claims without a title
+
+`[cognition.reviser]` gives stored claims the [title, summary, attribute and value](../design/cognition/claims.md#the-parts-of-a-claim)
+they lack. It is off unless `enabled = true`. On, it asks the reflection's own model
+about at most ten claims at a time, only while no reflection pass runs or waits. It never
+changes what a claim says.
+
+| key | default | meaning |
+|---|---|---|
+| `enabled` | `false` | whether Nora does this by herself |
+| `pause_seconds` | `60` | the pause between two calls; it doubles with each failed call, to an hour, and is ten minutes when no claim is due |
+| `max_tokens` | `20000` | the longest answer to one call, the thinking of the model included; one that is cut off counts as none |
+
+`nora memory revise-claims` does the same by hand. It prints how many claims, calls and
+tokens it comes to and changes nothing, unless `--apply` is given. Then up to
+`--parallel` calls, at most 4, are under way at once and `--per-minute` starts are made a
+minute. Each batch is stored by itself, so the same command goes on after a stop. The counters
+`nora_claim_reviser_claims_total`, `nora_claim_reviser_calls_total` and
+`nora_claim_reviser_tokens_total` tell what the standing one did.
+
+`[memory.index] search_titles` lets a search also read a claim's title, attribute and
+value, and puts a claim matched so before one whose note only mentions the words. It is
+`false` until recall has been measured with it.
+
+## Old situations without an end
+
+`nora memory end-situations` gives situations that are over [their end](../design/cognition/claims.md#situations),
+in two steps. Nothing runs it by itself.
+
+1. `--find PLAN` asks the reflection's model what each open situation tells of, and
+   changes nothing in the memory. It prints counts. It writes the plan, which holds ids and
+   times, and beside it `<plan>.examples.txt` with up to 20 situations in full, both
+   readable by their owner alone. Keep them on the host.
+2. `--apply PLAN` writes the ends once somebody has read the examples. A situation that
+   changed since is left as it is. `--undo PLAN` takes back what was written, from
+   `<plan>.applied.json`; after that the plan can be applied again.
+
+## Open plans that do not say their day
+
+`nora memory date-plans` gives an open plan [its day](../design/cognition/claims.md#situations) where
+its own words name one, in the same two steps. Run it after `revise-claims`, which says which
+situations are plans. `--find PLAN` asks the reflection's model, prints counts with why the others
+stay, and writes up to 20 examples with the day each would get; `--apply PLAN` writes the days and
+`--undo PLAN` takes them back. A day that is past, a day without its month that is not the nearest,
+and a date such as 3/4 are left alone. Hours are not taken from old notes.
+
+## Open matters that are one
+
+`nora memory join-matters` hangs open matters that turn out to be [one](../design/cognition/claims.md#one-matter-one-situation)
+under one of them, in the same two steps. Run it after `revise-claims`, which says which
+situations are matters. `--find PLAN` asks the reflection's model, prints counts and writes
+every group by name to `<plan>.examples.txt`; `--apply PLAN` writes the links and `--undo PLAN`
+takes them back. Nothing is merged or deleted, and nothing runs it by itself.
+
+## Notes that begin with a copied header
+
+`nora memory clean-notes` takes the header of a rendered row, such as "Do not share. Room …",
+off notes whose writer copied it. No model is asked. `--find PLAN` prints counts and writes each
+note before and after to the plan, which only its owner may read; keep it on the host. `--apply
+PLAN` writes them where they stand, and leaves one that changed since as it is. `--undo PLAN`
+puts back what was there.
 
 ## Files in Amazon S3
 

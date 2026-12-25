@@ -14,7 +14,7 @@ vi.mock("glisse", () => ({
 }));
 
 let root: Root | undefined, box: HTMLElement;
-type Recognition = { state: string; since: string | null } | null;
+type Recognition = { state: string; since: string | null; everywhere?: boolean; group_pictures?: boolean } | null;
 type Reply = { status: number; body: unknown };
 type Sent = { id: string; kind: string; unit?: string; subject?: string };
 type Key = { id: string; kind?: string; label: string | null; removable?: boolean | null; reason?: string | null };
@@ -67,7 +67,7 @@ async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas
   await act(async () => { await new Promise((told) => setTimeout(told)); });
   return { held, sent, session, client };
 }
-const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const lever = () => box.querySelector("[aria-labelledby=c-recognition]");
@@ -121,7 +121,7 @@ test("turning it on asks for a new sign-in, and then the same operation goes on 
   const { held, sent } = await open({ state: "off", since: null }, [{ status: 403, body: { error: "fresh_proof_required", step: "sign_in" } }, done]);
   await press(lever());
   await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
-  await write("acct", "+85200000000");
+  await write("acct", "+12025550123");
   await send();
   await sees(() => expect(box.querySelector("#code")).not.toBeNull());
   held.recognition = { state: "on", since: "2026-12-01T00:00:00Z" };
@@ -137,7 +137,7 @@ const asks: Reply = { status: 403, body: { error: "fresh_proof_required", step: 
 async function toCode() {
   await press(lever());
   await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
-  await write("acct", "+85200000000");
+  await write("acct", "+12025550123");
   await send();
   await sees(() => expect(box.querySelector("#code")).not.toBeNull());
   await write("code", "246810");
@@ -274,13 +274,14 @@ test("a device whose end Nora did not confirm stays, and the next try is the sam
 /* What its person says about a belief. */
 
 const belief = (id: string, text: string, day: number, more: Partial<Schemas["ClaimItem"]> = {}): Schemas["ClaimItem"] => ({
-  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, until: null,
-  sources: [{ text: "as they said it", sent_at: `2026-11-${day}T09:00:00Z`, sent_by: null }], ...more,
+  id, text, unit: "unit-sample", part: "fact", reasoning: "told", state: "current", asserted_at: `2026-11-${day}T09:00:00Z`, disputed_at: null, from_direct_room: true, room: null, prediction: null, verdict: null, since: null, until: null, title: null, summary: null, attribute: null, value: null, under: null, confidence: "high",
+  sources: [{ text: "as they said it", sent_at: `2026-11-${day}T09:00:00Z`, sent_by: null, attached: [] }], ...more,
 });
-const TEA = belief("tea", "You drink tea.", 20), RUN = belief("run", "You run on Tuesdays.", 15), CAT = belief("cat", "You have a cat.", 10);
+const TEA = belief("tea", "You drink tea", 20), RUN = belief("run", "You run on Tuesdays", 15), CAT = belief("cat", "You have a cat", 10);
 const slips = () => [...box.querySelectorAll(".slip .belief")].map((b) => b.textContent);
 const slip = (text: string) => [...box.querySelectorAll(".slip")].find((s) => s.querySelector(".belief")!.textContent === text)!;
 const inSlip = (text: string, name: string) => [...slip(text).querySelectorAll("button")].find((b) => b.textContent === name);
+const opener = (text: string) => slip(text).querySelector<HTMLElement>("[aria-expanded]")!;
 const HERS = "You said this is wrong", OTHERS = "Somebody else says this is wrong", silence: Reply = { status: 503, body: { outcome: "uncertain" } };
 const off = { state: "off", since: null };
 
@@ -327,7 +328,7 @@ test("forgetting asks who is there, goes on by itself, and leaves the keyboard a
   await press(inSlip(TEA.text!, "Forget"));
   await press(inSlip(TEA.text!, "Forget it"));
   await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
-  await write("acct", "+85200000000");
+  await write("acct", "+12025550123");
   await send();
   await sees(() => expect(box.querySelector("#code")).not.toBeNull());
   expect(slips()).toContain(TEA.text);
@@ -336,7 +337,7 @@ test("forgetting asks who is there, goes on by itself, and leaves the keyboard a
   await send();
   await sees(() => expect(slips()).toEqual([RUN.text]));
   expect(new Set(sent.map((s) => s.id)).size).toBe(1);
-  expect(document.activeElement).toBe(inSlip(RUN.text!, "Why?"));
+  expect(document.activeElement).toBe(opener(RUN.text!));
 });
 
 test("a try that got no answer says so, and the next one is the same operation", async () => {
@@ -415,7 +416,7 @@ test("a try that was carried out unheard leaves the belief and what was said of 
 });
 
 test("the keyboard waits for the window that asked for proof, and goes on to the next group where a group is gone", async () => {
-  const GUESS = belief("guess", "You prefer mornings.", 12, { part: "guess", reasoning: "abduced" });
+  const GUESS = belief("guess", "You prefer mornings", 12, { part: "guess", reasoning: "abduced" });
   const { held } = await open(off, [done], [TEA, GUESS]);
   const asked = document.createElement("dialog");
   asked.open = true;
@@ -426,7 +427,7 @@ test("the keyboard waits for the window that asked for proof, and goes on to the
   await sees(() => expect(slips()).toEqual([GUESS.text]));
   expect(document.activeElement).toBe(document.body);
   asked.dispatchEvent(new Event("close"));
-  await sees(() => expect(document.activeElement).toBe(inSlip(GUESS.text!, "Why?")));
+  await sees(() => expect(document.activeElement).toBe(opener(GUESS.text!)));
   asked.remove();
 });
 
@@ -546,6 +547,46 @@ test("an answer that comes after the beliefs were let go of brings none of them 
   stop();
 });
 
+test("a belief is a line of a profile: a fact under its label, what goes on with its time, a guess apart, and all of the note once it is opened", async () => {
+  const soon = new Date(Date.now() + 5 * 86_400_000).toISOString(), over = "2026-11-02T00:00:00Z";
+  const DIET = belief("diet", "They said again that they eat no meat; high confidence.", 20, { title: "Eats no meat", summary: "They eat no meat.", attribute: "constraint", value: "Vegetarian" });
+  const KNEE = belief("knee", "The left knee hurts, as in spring.", 19, { part: "situation", title: "Sore knee", until: soon });
+  const TRIP = belief("trip", "They were away for a week.", 1 + 9, { part: "situation", title: "A week away", until: over });
+  const WALKS = belief("walks", "They walk most Sundays.", 18, { part: "trait", reasoning: "induced", confidence: "medium", title: "Hill walks" });
+  const EARLY = belief("early", "They answer before eight.", 17, { part: "guess", reasoning: "abduced", confidence: "low", title: "Prefers mornings" });
+  const ALLOTMENT = belief("plot", "They rent a plot on the hill.", 16, { attribute: "other", value: "On the hill", title: "Garden plot" });
+  await open(off, [], [DIET, KNEE, WALKS, EARLY, ALLOTMENT, TRIP]);
+  expect([...box.querySelectorAll(".held")].map((s) => [s.querySelector("h2")!.textContent, [...s.querySelectorAll("h3")].map((h) => h.textContent), [...s.querySelectorAll(".belief")].map((b) => b.textContent)])).toEqual([
+    ["What she knows", ["To keep to", "Garden plot"], ["Vegetarian", "On the hill"]],
+    ["Likes and habits", [], ["Hill walks"]],
+    ["Going on now", [], ["Sore knee"]],
+    ["Guesses", [], ["Prefers mornings"]],
+    ["No longer so", [], ["A week away"]],
+  ]);
+  expect(slip("Sore knee").querySelector(".spanned")!.textContent).toMatch(/^Until /);
+  expect(slip("A week away").querySelector(".spanned")).toBeNull();
+  const fold = slip("Vegetarian").querySelector(".why")!;
+  expect([fold.hasAttribute("inert"), opener("Vegetarian").getAttribute("aria-expanded")]).toEqual([true, "false"]);
+  await press(opener("Vegetarian"));
+  expect([fold.hasAttribute("inert"), opener("Vegetarian").getAttribute("aria-expanded")]).toEqual([false, "true"]);
+  expect([...fold.querySelectorAll(".noted")].map((p) => p.textContent)).toEqual([DIET.summary, DIET.text]);
+  expect(fold.textContent).toContain("as they said it");
+  expect([slip("Vegetarian"), slip("Hill walks"), slip("Prefers mornings")].map((s) => s.querySelector(".noted + p:not(.noted)")!.textContent)).toEqual(["You told her, and she is sure", "She worked it out, and she is fairly sure", "She only guesses it, and she is not very sure"]);
+});
+
+test("a matter that goes on is one line, and its parts are read inside it", async () => {
+  const soon = new Date(Date.now() + 5 * 86_400_000).toISOString(), over = "2026-11-02T00:00:00Z";
+  const going = (id: string, title: string, day: number, more: object = {}) => belief(id, `${title}, as noted.`, day, { part: "situation", title, ...more });
+  await open(off, [], [going("names", "Who comes", 20, { under: "dinner" }), going("dinner", "Dinner", 19, { until: soon }), going("old", "Who came last time", 18, { under: "dinner", until: over }), going("lone", "Who pays", 17, { under: "elsewhere" })]);
+  const lines = (kind: string) => [...box.querySelectorAll(`[data-kind=${kind}] > div > .slips > .slip > .glance .belief`)].map((b) => b.textContent);
+  expect([lines("now"), lines("past")]).toEqual([["Dinner", "Who pays"], ["Who came last time"]]);
+  expect(slip("Who comes").closest("[inert]")).not.toBeNull();
+  await press(opener("Dinner"));
+  expect([slip("Who comes").parentElement!.closest(".slip"), slip("Who comes").closest("[inert]")]).toEqual([slip("Dinner"), null]);
+  await press(opener("Who comes"));
+  expect(slip("Who comes").textContent).toContain("Who comes, as noted.");
+});
+
 /* The two sides of the page, and where the keyboard goes. */
 
 const row = (name: string) => [...box.querySelectorAll(".rows > li")].filter((li) => li.querySelector("b")!.textContent === name);
@@ -618,7 +659,7 @@ test("an answer that comes while the other side is open still marks the belief",
 test("each button of a belief says which one it is about", async () => {
   await open(off, [], [TEA, RUN]);
   await press(inSlip(TEA.text!, "Forget"));
-  for (const { text } of [TEA, RUN]) for (const b of slip(text!).querySelectorAll("button")) expect([b.textContent, document.getElementById(b.getAttribute("aria-describedby")!)?.textContent]).toEqual([b.textContent, text]);
+  for (const { text } of [TEA, RUN]) for (const b of slip(text!).querySelectorAll("button:not([aria-expanded])")) expect([b.textContent, document.getElementById(b.getAttribute("aria-describedby")!)?.textContent]).toEqual([b.textContent, text]);
 });
 
 test("where the window that asks for proof is left, the keyboard is back on what opened it", async () => {
@@ -853,4 +894,26 @@ test("without the sample there is no word of what no route serves yet", async ()
   expect(box.querySelectorAll(".unserved")).toHaveLength(0);
   vi.unstubAllEnvs();
   vi.resetModules();
+});
+
+test("whoever is included in some groups alone can say yes for the others under You", async () => {
+  const { sent } = await open({ state: "included", since: null, everywhere: false }, [done]);
+  expect(box.textContent).toContain("open to anyone");
+  await press(button("Yes, there too"));
+  expect(sent.map((s) => s.kind)).toEqual(["turn_on_recognition"]);
+});
+
+test("whoever is included sees the switch on, and turns it off like a yes", async () => {
+  const { sent, held } = await open({ state: "included", since: null }, [done]);
+  expect([lever()?.getAttribute("aria-checked"), box.textContent!.includes("on for every member here")]).toEqual(["true", true]);
+  await press(lever());
+  held.recognition = { state: "off", since: "2026-12-01T00:00:00Z" };
+  await press(button("Turn it off"));
+  await sees(() => expect(lever()?.getAttribute("aria-checked")).toBe("false"));
+  expect(sent.map((s) => s.kind)).toEqual(["turn_off_recognition"]);
+});
+
+test.each([["on", true], ["included", true], ["off", false]])("under You a switch that is %s says whether group chats are covered: %s", async (state, said) => {
+  await open({ state, since: null, group_pictures: true });
+  expect(box.textContent!.includes("pictures people send in group chats here")).toBe(said);
 });

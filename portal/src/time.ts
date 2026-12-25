@@ -79,6 +79,13 @@ export function clock(iso: string, now = clockNow()): string {
   return dated(then, now);
 }
 
+/** From when to when something went on, with the day it began: "Thu 19:02–19:20". */
+export function stretch(from: string, to: string, now = clockNow()): string {
+  const [a, b] = [Date.parse(from), Date.parse(to)], hours = (ms: number) => (Math.abs(daysTo(ms, now)) < 7 ? clock(new Date(ms).toISOString(), now) : `${dated(ms, now)} ${hm().format(ms)}`);
+  if (b - a < MINUTE) return hours(a);
+  return `${hours(a)}–${calendarDay(a) === calendarDay(b) ? hm().format(b) : hours(b)}`;
+}
+
 /** How old something is: "5 minutes ago", "3 days ago". Days are those of the calendar, so yesterday is never the day before it. */
 export function age(iso: string, now = clockNow()): string {
   const then = Date.parse(iso), seconds = (then - now.getTime()) / 1000, days = daysTo(then, now);
@@ -97,6 +104,14 @@ export function lasted(ms: number): string {
   return spans()[unit].format(Math.max(1, Math.round(ms / lengths[unit])));
 }
 
+/** How long something has gone on, short and to the minute: "1 h 20 min", "2 d 5 h". */
+export function duration(ms: number): string {
+  const minutes = Math.max(1, Math.floor(ms / MINUTE)), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+  if (days) return hours % 24 ? t("length.daysHours", { days, hours: hours % 24 }) : t("length.daysShort", { days });
+  if (hours) return minutes % 60 ? t("length.hoursMinutes", { hours, minutes: minutes % 60 }) : t("length.hoursShort", { hours });
+  return t("length.minutesShort", { minutes });
+}
+
 /** Only the time of day, for a list that already says which day it is. */
 export const hourMinute = (ms: number) => hm().format(ms);
 
@@ -107,6 +122,14 @@ export const weekdayOf = (ms: number, long = false) => (long ? dayName : weekday
 /** A day for a heading: its name within a week, its date beyond. */
 export function dayLabel(ms: number, now = clockNow()): string {
   return Math.abs(daysTo(ms, now)) < 7 ? dayName().format(ms) : dated(ms, now);
+}
+
+/** The last moment before an end, for what ends at midnight ends with the day before. */
+export const lastOf = (iso: string) => Date.parse(iso) - 1;
+/** An instant in a few words. One at the very start or end of a day stands for that day alone, and an end at midnight for the day before. */
+export function dayOrClock(iso: string, ends = false, now = clockNow()): string {
+  const day = minuteOf(Date.parse(iso)) % (24 * 60 - 1) < 1;
+  return day ? dayLabel(ends ? lastOf(iso) : Date.parse(iso), now) : clock(iso, now);
 }
 
 /** A day that a list is parted by: today and yesterday by those words, and with its year when it is not this one. */

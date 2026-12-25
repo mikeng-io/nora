@@ -21,14 +21,18 @@ export type Leg = {
   /** Whether they are there still; null where that cannot be told. Then `since` is when it began, be it days ago. */
   on: boolean | null;
   since?: number;
+  /** Whether they may have been there before that already. */
+  atLeast?: boolean;
   /** Where a trip went from and to, by name. */
   ends: [string | null, string | null] | null;
   ways: Way[];
   guessed?: Guessed[];
 };
 export type Track = { person: Person; legs: Leg[] };
+/** A place as a position names it; without an id it is only a street. */
+export type Named = { id: string | null; name: string };
 /** What is known of the stay a newest position is in: none, or, undefined, that it cannot be told. */
-export type Staying = { since: number; place: string | null; name: string | null } | null | undefined;
+export type Staying = { since: number; atLeast: boolean } | null | undefined;
 
 const LAT_M = 111_320;
 export function metres(a: LngLat, b: LngLat): number {
@@ -105,7 +109,7 @@ export function placeAt(track: Track, t: number): LngLat | null {
 }
 
 export type Fix = { at: number; place: LngLat };
-/** A position as it was received, with the stay it is in. */
-export type Heard = Fix & { stale: boolean; driving: boolean; stay: Staying };
+/** A position as it was received, with where that is, as Nora says it, and the stay it is in. */
+export type Heard = Fix & { stale: boolean; driving: boolean; where: Named | null; stay: Staying };
 /** Where the picture of someone stands, the moment it shows, and where it is going. */
 export type Live = { at: LngLat; moment: number; ahead: LngLat | null };

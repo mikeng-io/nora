@@ -10,8 +10,9 @@ export const people = {
 };
 
 export const rooms = {
-  hikers: { id: "room-hikers", platform: "signal", unit: UNIT, name: "Sunday hikers" },
-  flat: { id: "room-flat", platform: "whatsapp", unit: UNIT, name: "Flat 12" },
+  hikers: { id: "room-hikers", platform: "signal", unit: UNIT, unit_name: "Friends", name: "Sunday hikers", server: null },
+  flat: { id: "room-flat", platform: "whatsapp", unit: UNIT, unit_name: "Friends", name: "Flat 12", server: null },
+  crag: { id: "room-crag-general", platform: "discord", unit: UNIT, unit_name: "Friends", name: "#general", server: "Crag club" },
 };
 
 export const HOUR = 3_600_000;

@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { Glaze } from "../shell/Glaze";
-import { hue } from "../shell/people";
+import { Avatar, hue } from "../shell/people";
 import { hourMinute, weekdayOf } from "../time";
 import { known, useReach, useWeek, type Week } from "./data";
 import { advance, atTime, dateOf, instant, MINUTE, pause, play, seek, showDay, span, startOf, useInstant, view } from "./moment";
@@ -106,7 +106,7 @@ function Reel({ week }: { week: Week }) {
       <div className="lanes" aria-hidden="true">
         {week.tracks(Math.min(0, v.day)).map((tr) => (
           <div key={tr.person.id} className={v.who && v.who !== tr.person.id ? "lane dim" : "lane"} style={{ "--h": hue(tr.person.id) } as React.CSSProperties}>
-            <b>{tr.person.name.slice(0, 1).toUpperCase()}</b>
+            <Avatar person={tr.person} />
             {known(tr).map((l) => (
               <i key={l.from} className={l.kind === "stay" ? "" : "t"} style={{ left: at(l.from), right: `calc(100% - ${at(Math.min(l.to, to, knownUntil(tr.person.id)))}${l.kind === "stay" ? " + 1px" : ""})` }} />
             ))}

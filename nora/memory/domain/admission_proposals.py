@@ -115,6 +115,7 @@ class RowFacts:
     author_member: bool = False
     pointer_ref: str | None = None
     part: str | None = None
+    edge_type: str | None = None
     asserted_at: datetime | None = None
     window_end: datetime | None = None
     has_place_tag: bool = False
@@ -132,6 +133,12 @@ class RowFacts:
     words: str | None = None
     on_nora_message: bool = False
     event: Event | None = None
+
+
+def restricting_inputs(inputs: tuple[RowFacts, ...]) -> tuple[RowFacts, ...]:
+    """The inputs a row takes its exposure from. A pointer entity names what the row is about; it
+    is no evidence, so it restricts nothing, unless the row has nothing else."""
+    return tuple(row for row in inputs if row.pointer_kind is None) or inputs
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +184,19 @@ class CreateClaim(ProposalFields):
     valid_to: datetime | None = None
     links: tuple[Link, ...] = ()
     replace_about: bool = False
+    #: The parts beside the content. A revision has its own or none: what the claim it replaces
+    #: was called and said is not said of it.
+    title: str | None = None
+    summary: str | None = None
+    attribute: str | None = None
+    value: str | None = None
+    #: Of what sort a situation is; `apart` when a plan says that it is another event than one held.
+    sort: str | None = None
+    #: The part of the day `valid_from` begins, while no hour is known.
+    part_of_day: str | None = None
+    #: When it was told, where the operator only dates it. Any other writer tells it now.
+    told_at: datetime | None = None
+    apart: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

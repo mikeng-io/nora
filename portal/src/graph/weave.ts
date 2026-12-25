@@ -1,10 +1,11 @@
 // Turns the rows that were read into the graph that is drawn, and adds to it as more are read. It
 // works in pieces, so the picture goes on moving meanwhile, and shows what it did all at once.
+import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
 import { nowMs } from "../now";
 import { store } from "../shell/store";
 import { airOf, sewing } from "./cloth";
-import { DAY, endOf, goesOn, knotOf, lanesOf, type Graph, type Knot, type Link, type Who } from "./model";
+import { DAY, endOf, goesOn, knotOf, lanesOf, speaks, type Graph, type Knot, type Link, type Who } from "./model";
 
 /** A row as it was answered. An answer in part may lack some of its lines. */
 export type Found = { row: Holding; unit: string; part?: boolean };
@@ -24,6 +25,9 @@ async function each<T>(all: readonly T[], work: (one: T) => void) {
 /** What a row says beside its words. */
 const saysOf = (r: Holding) => [r.form, r.by, r.state, r.reasoning, r.confidence, r.due_at, r.ended_at, r.ending, r.room?.id, ...r.people.map((p) => p.id), ...r.lines.map((l) => l.type + l.to).sort()].join();
 
+/** What a row is given only together with its words. */
+const wordsIn = ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions }: Holding) => ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions });
+
 /** A graph that counts its days from `zero`, with nothing in it yet. The first rows that come settle whose strips there are. */
 export function weaver(zero: number, me: string) {
   let lanes = lanesOf([], me);
@@ -32,10 +36,12 @@ export function weaver(zero: number, me: string) {
   const waits = new Map<string, Set<Knot>>();
   /** What the first layer holds: what is open, what was when it was first read, and what came since. */
   const lively = new Set<Knot>();
+  /** The matters as Threads lists them, once it did. */
+  let listed: readonly ThreadItem[] | null = null;
   /** Rows that changed since their words were read, and the layers that do not show what their rows say now. */
   const stale = new Set<Knot>(), torn = new Set<number>();
   const graph = store<Graph>({
-    zero, present: 0, lanes, people, knots: [], layers: [], air: airOf(people, []), going: [], first: 0, since: 0, last: 0, whole: true, of: (id) => all.get(id),
+    zero, present: 0, lanes, people, knots: [], layers: [], air: airOf(people, []), going: [], matters: null, first: 0, since: 0, last: 0, whole: true, of: (id) => all.get(id),
   });
 
   /** Ties a row to those it names that are there, and has it wait for the others. */
@@ -50,6 +56,8 @@ export function weaver(zero: number, me: string) {
     }
   }
 
+  /** Where a row stands. */
+  const placed = (row: Holding, unit: string) => { const k = knotOf(row, unit, zero, lanes); return k && { y: k.y, z: k.z }; };
   /** A row is drawn in its own layer, and its lines there or in those of the rows at their other ends. */
   const tear = (k: Knot) => { for (const o of [k, ...k.before.map((l) => l.from), ...k.after.map((l) => l.to)]) torn.add(o.layer ?? 0); };
   const across = (l: Link, k: Knot) => (l.from === k ? l.to : l.from);
@@ -64,7 +72,7 @@ export function weaver(zero: number, me: string) {
       const was = k.row;
       const has = (of: Holding, type: string, to: string) => of.lines.some((l) => l.type === type && l.to === to);
       if (part) row = { ...row, lines: [...row.lines, ...was.lines.filter((l) => !has(row, l.type, l.to))] };
-      [k.row, k.end, k.unit] = [read || !k.read ? row : { ...row, words: was.words, text: was.text }, endOf(row, zero), unit];
+      [k.row, k.end, k.unit] = [read || !k.read ? row : { ...row, ...wordsIn(was) }, endOf(row, zero), unit];
       if (read) stale.delete(k);
       if ((changed = saysOf(was) !== saysOf(row))) {
         if (k.read && !read) stale.add(k);
@@ -89,6 +97,17 @@ export function weaver(zero: number, me: string) {
     return k;
   }
 
+  /** Tells each row that is a matter so, and gives those in the picture in the order of the list. */
+  function mattersIn(): Knot[] | null {
+    if (!listed) return null;
+    const now = new Set<Knot>();
+    for (const m of listed) { const k = all.get(m.anchor); if (k) (k.matter = m, k.thread = m.id, now.add(k)); }
+    for (const k of named) if (!now.has(k)) delete k.matter;
+    named = now;
+    return [...now].filter((k) => k.layer !== undefined);
+  }
+  let named = new Set<Knot>();
+
   /** Puts down what is held now, and draws anew the stretches that changed. */
   async function show(knots: Knot[], more: Partial<Graph> = {}) {
     const layers = graph.get().layers.slice();
@@ -106,7 +125,7 @@ export function weaver(zero: number, me: string) {
     layers[0] = sews.done();
     const present = (nowMs() - zero) / DAY;
     graph.set({
-      ...graph.get(), ...more, lanes, present, knots, layers, air: airOf(people, goes), going: goes,
+      ...graph.get(), ...more, matters: mattersIn(), lanes, present, knots, layers, air: airOf(people, goes), going: goes,
       first: (knots.find((k) => k.layer) ?? knots[0])?.t ?? 0, last: goes.reduce((most, k) => Math.max(most, k.end ?? 0), present),
     });
   }
@@ -118,13 +137,22 @@ export function weaver(zero: number, me: string) {
     graph, enter, stale,
     /** Every row that was read, in the picture or beyond it. */
     every: () => [...all.values()],
-    /** Puts rows in the picture. What is part of an older stretch gets a layer of its own; what is new goes with what changes. */
-    weave: (found: readonly Found[], more: Partial<Graph> = {}, older = false) => inTurn(async () => {
-      if (!graph.get().knots.length) lanes = lanesOf(found.map((f) => f.row), me);
-      const came: Knot[] = [], layer = older ? Math.max(1, graph.get().layers.length) : 0;
+    /** Hears which matters go on, or null when nobody can say. */
+    name(matters: readonly ThreadItem[] | null) {
+      listed = matters;
+      if (graph.get().knots.length) graph.set({ ...graph.get(), matters: mattersIn() });
+    },
+    /** Puts rows in the picture. What is part of an older stretch gets a layer of its own, or joins that of its stretch by its number; what is new goes with what changes. */
+    weave: (found: readonly Found[], more: Partial<Graph> = {}, older: boolean | number = false) => inTurn(async () => {
+      if (!graph.get().knots.length) {
+        lanes = lanesOf(found.map((f) => f.row), me, listed ?? []);
+        // One that was read before there was a picture finds its place in it now.
+        for (const k of all.values()) if (k.layer === undefined) Object.assign(k, placed(k.row, k.unit));
+      }
+      const came: Knot[] = [], layer = typeof older === "number" ? older : older ? Math.max(1, graph.get().layers.length) : 0;
       await each(found, (f) => {
         const k = enter(f);
-        if (!k || k.layer !== undefined) return;
+        if (!k || k.layer !== undefined || !speaks(k.row)) return;
         k.layer = k.row.state === "open" ? 0 : layer;
         if (!k.layer) lively.add(k);
         came.push(k);

@@ -8,9 +8,10 @@ import { listed, parts, t, type MessageKey } from "../i18n";
 import { hue, nameOf as personOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { clock } from "../time";
-import { above, ALLOWS, effective, given, inTree, LOOKS_AFTER, looksAfter, seen, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
-import { around, called, GIVEN, nameOf, partly, told } from "./Board";
+import { above, ALLOWS, effective, given, inTree, LOOKS_AFTER, looksAfter, pending, seen, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
+import { around, called, GIVEN, nameOf, notYet, partly, told } from "./Board";
 import { Changes } from "./Changes";
+import { letIn, spots, type There } from "./there";
 import { Sure, toNew, useManage, type Plan } from "./parts";
 
 const KEEPS: Record<(typeof LOOKS_AFTER)[number], { name: MessageKey; note: MessageKey }> = {
@@ -127,7 +128,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
   const choosing = !suspended && all.some(({ place }) => may(place, "manage_grants"));
   return (
     <div className="person1 swap" ref={box} style={anyone ? undefined : ({ "--h": hue(who) } as CSSProperties)}>
-      {!suspended && <Sum who={who} unit={unit} places={places} stands={stands} />}
+      {!suspended && <Sum who={who} member={member} unit={unit} places={places} stands={stands} />}
       <div>
         <div className="key">
           <h3>{t("manage.where")}</h3>
@@ -203,27 +204,46 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
 }
 
 const SAID = ["talk", "speak", "look", "beneath", "shut", "mute", "blind"] as const;
+const WAITS = { all: "manage.sum.waits", speak: "manage.sum.waits.speak", view: "manage.sum.waits.view" } as const;
 /** With more places than this only the first is named. */
 const NAMED = 6;
 /** Where the names go in, for they are set apart: a room may be called "general". */
 const GAP = "\u0000";
-/** What was given to somebody and what they are shut out of, in a sentence each. It says what stands and not what follows from it. */
-function Sum({ who, unit, places, stands }: { who: Who; unit: Place; places: Place[]; stands: Stands }) {
+/** Of the places somebody was let in to, those where they are not, or where it is not known, are each one quiet line apart. */
+const ELSEWHERE: { there: There; says: MessageKey; alone: MessageKey }[] = [{ there: "not_there", says: "manage.sum.also", alone: "manage.sum.would" }, { there: "unknown", says: "manage.sum.unsure", alone: "manage.sum.unsure" }];
+const IN = { talk: "manage.sum.in.talk", speak: "manage.sum.in.speak", look: "manage.sum.in.look" } as const;
+/** The rooms somebody is in with what they may do there, and what they are shut out of, in a sentence each. */
+function Sum({ who, member, unit, places, stands }: { who: Who; member: Somebody | undefined; unit: Place; places: Place[]; stands: Stands }) {
   // The rooms come first, or "all of" would be read as said of each that follows.
   const there = places.filter((p) => !p.retired), each = [...there.filter((p) => p.kind === "room"), ...there.filter((p) => p.kind !== "room")].map((place) => {
     // What was given has no effect once it is denied for all around it, so nobody is said to be let in by it.
     const { all, own } = effective(stands, who, places, place);
     return { place, own, beneath: all.length > 0 && !own.length };
   });
-  const lines = SAID.flatMap((is) => [false, true].flatMap((waits) => {
-    const at = each.filter(({ own, beneath }) => own.some((s) => !s.in_force) === waits && (is === "beneath" ? beneath : given(own) === is || ((is === "mute" || is === "blind") && !!partly(own) && states(own, is === "mute" ? "speak" : "view", "deny"))));
+  const some = (names: string[]) => (names.length > NAMED ? t("manage.andMore", { place: names.at(-1)!, count: names.length - 1 }) : listed(names));
+  type Line = { key: string; waits: keyof typeof WAITS | null; says: string; at: string; quiet?: boolean };
+  const inside = member ? spots(stands, member, places) : [], open = letIn(inside), called = (all: typeof inside) => some(all.map(({ place }) => (place.kind === "room" ? told(places, place) : nameOf(place))));
+  const lines: Line[] = SAID.flatMap((is) => ([null, "speak", "view", "all"] as const).flatMap((waits): Line[] => {
+    if (member && (is === "talk" || is === "speak" || is === "look")) {
+      const there = open.filter((s) => s.there === "there" && s.is === is && pending(s.own) === waits);
+      return there.length ? [{ key: `${is} ${waits}`, waits, says: t(IN[is], { places: GAP }), at: called(there) }] : [];
+    }
+    const at = each.filter(({ own, beneath }) => pending(own) === waits && (is === "beneath" ? beneath : given(own) === is || ((is === "mute" || is === "blind") && !!partly(own) && states(own, is === "mute" ? "speak" : "view", "deny"))));
     const names = at.map(({ place }) => (place.kind === "room" ? told(places, place) : t("manage.sum.all", { place: nameOf(place) })));
-    return names.length ? [{ key: `${is} ${waits}`, waits, says: t(`manage.sum.${is}`, { places: GAP }), at: names.length > NAMED ? t("manage.andMore", { place: names.at(-1)!, count: names.length - 1 }) : listed(names) }] : [];
+    return names.length ? [{ key: `${is} ${waits}`, waits, says: t(`manage.sum.${is}`, { places: GAP }), at: some(names) }] : [];
   }));
-  if (who !== "anyone" && looksAfter(stands, who, places, unit)) lines.push({ key: "keeps", waits: false, says: t("manage.sum.keeps", { unit: GAP }), at: nameOf(unit) });
+  // Somebody may be in a room without having been given anything there.
+  const bare = inside.filter((s) => s.there === "there" && s.is === "none" && readable(s.place));
+  if (bare.length) lines.push({ key: "bare", waits: null, says: t("manage.sum.bare", { places: GAP }), at: called(bare) });
+  if (who !== "anyone" && looksAfter(stands, who, places, unit)) lines.push({ key: "keeps", waits: null, says: t("manage.sum.keeps", { unit: GAP }), at: nameOf(unit) });
+  const known = inside.some((s) => s.there === "there");
+  for (const { there, says, alone } of ELSEWHERE) {
+    const at = open.filter((s) => s.there === there);
+    if (at.length) lines.push({ key: there, waits: null, says: t(known ? says : alone, { places: GAP }), at: called(at), quiet: true });
+  }
   // Where some of it is not theirs to read, it is not said that there is nothing.
-  if (!lines.length && places.every((p) => readable(p) && !stands(who, p.id).length)) lines.push({ key: "none", waits: false, says: t("manage.sum.none"), at: "" });
-  return lines.length > 0 && <div className="sum">{lines.map(({ key, waits, says, at }) => <p key={key}>{says.split(GAP)[0]}{at && <b>{at}</b>}{says.split(GAP)[1]}{waits && <span className="soft"> {t("manage.sum.waits")}</span>}</p>)}</div>;
+  if (!lines.some(({ key }) => key !== "bare") && places.every((p) => readable(p) && !stands(who, p.id).length) && !bare.length) lines.push({ key: "none", waits: null, says: t("manage.sum.none"), at: "" });
+  return lines.length > 0 && <div className="sum">{lines.map(({ key, waits, says, at, quiet }) => <p key={key} className={quiet ? "small soft" : undefined}>{says.split(GAP)[0]}{at && (quiet ? at : <b>{at}</b>)}{says.split(GAP)[1]}{waits && <span className="soft"> {t(WAITS[waits])}</span>}</p>)}</div>;
 }
 
 /** Where what stands comes from and since when, a deny before all else, and whether it is in force. */
@@ -236,7 +256,7 @@ function Since({ own, places }: { own: Statement[]; places: Place[] }) {
   return (
     <>
       <span className="small soft">{t(list ? (from ? "manage.fromListOf" : "manage.fromList") : first.effect === "deny" ? "manage.sinceShut" : "manage.since", { when: clock(first.since), place: from ? nameOf(from) : "" })}</span>
-      {own.some((s) => !s.in_force) && <span className="small">{t("manage.notYet")}</span>}
+      {pending(own) && <span className="small">{notYet(own)}</span>}
     </>
   );
 }

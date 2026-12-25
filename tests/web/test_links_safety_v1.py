@@ -274,7 +274,7 @@ async def test_a_list_asks_each_store_as_often_for_many_as_for_one(world, monkey
     for n in range(2, 5):
         await _more(n)
     assert [await _asked(path) for path in (ACCOUNTS, LINKS)] == one
-    # `account_record` is the door asking whether the session's account is still the person's.
+    # One `bound_accounts` is the door asking whether the session's account is still the person's.
     assert one == [
-        {"account_record": 1, "bound_accounts": 1, "all_statements": 1, "that_brought": 1},
-        {"account_record": 1, "open_for": 1, "bound_accounts": 1, "all_statements": 1}]
+        {"bound_accounts": 2, "all_statements": 1, "that_brought": 1},
+        {"open_for": 1, "bound_accounts": 2, "all_statements": 1}]

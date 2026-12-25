@@ -58,7 +58,9 @@ class SqlRetrieval:
         access: IdentityAccess,
         lineage: LineagePolicy,
         embedding_model: str | None,
+        *, search_titles: bool = False,
     ) -> None:
+        self._titles = search_titles
         self._engine = SqlGraphQueryEngine(engine, access, lineage)
         self._model = embedding_model
 
@@ -87,11 +89,14 @@ class SqlRetrieval:
         async with self._engine.open_audience(
             room, concerns, time, budget, consume_request_snapshot=True,
         ) as read:
-            yield _EngineRetrieval(read, bounds, self._model)
+            yield _EngineRetrieval(read, bounds, self._model, self._titles)
 
 
 class _EngineRetrieval:
-    def __init__(self, read: SqlGraphRead, bounds: RetrievalBounds, model: str | None) -> None:
+    def __init__(
+        self, read: SqlGraphRead, bounds: RetrievalBounds, model: str | None, titles: bool,
+    ) -> None:
+        self._titles = titles
         self._read = read
         read.reuse_retrieval_work()
         self._bounds = bounds
@@ -118,7 +123,9 @@ class _EngineRetrieval:
             ranked: tuple[GraphRow, ...] = ()
             if request.query:
                 if complete:
-                    ranked = await ranked_matches(self._read, request, limit)
+                    ranked = await ranked_matches(
+                        self._read, request, limit, titles=self._titles,
+                    )
                 if complete and not ranked and embedding is not None and self._model is not None:
                     ranked = await ranked_matches(
                         self._read, request, limit, model=self._model, embedding=embedding,
@@ -250,7 +257,7 @@ class _EngineRetrieval:
         return self._candidates(result.values, self._bounds.rows + 1, _cause(result), exact=True)
 
     async def lexical(self, query: str) -> Candidates:
-        return await self._ranked(await self._read.lexical(query))
+        return await self._ranked(await self._read.lexical(query, titles=self._titles))
 
     async def vector(self, vector: list[float]) -> Candidates:
         if self._model is None:

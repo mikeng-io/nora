@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from itertools import islice
 from time import monotonic
 from typing import Any, cast
@@ -51,6 +52,7 @@ from nora.memory.adapters.query_engine_search import (
 )
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
 from nora.memory.adapters.retrieval_scope import _permits, opted_out_rows, read_cause, unit_permits
+from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.query_engine import (
@@ -109,6 +111,7 @@ class SqlGraphRead:
         self._closed = False
         self._room_key_ready: bool | None = None
         self._social: dict[str, bool] = {}
+        self.room_sightings = RoomSightings.heard_by(conn, unit, audience)
         self._reuse: RetrievalReadReuse | None = None
 
     def reuse_retrieval_work(self) -> None:
@@ -345,8 +348,8 @@ class SqlGraphRead:
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
         return await read_edges(self, endpoints, types)
 
-    async def lexical(self, query: str) -> GraphReadResult[GraphRow]:
-        return await self._search("lexical", query, None, None)
+    async def lexical(self, query: str, *, titles: bool = False) -> GraphReadResult[GraphRow]:
+        return await self._search("lexical", query, None, None, titles=titles)
 
     async def vector(self, embedding: list[float], model: str) -> GraphReadResult[GraphRow]:
         return await self._search("vector", None, embedding, model)
@@ -357,6 +360,8 @@ class SqlGraphRead:
         query: str | None,
         embedding: list[float] | None,
         model: str | None,
+        *,
+        titles: bool = False,
     ) -> GraphReadResult[GraphRow]:
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
@@ -375,11 +380,7 @@ class SqlGraphRead:
                     raise GraphReadError("search_room_key_unavailable")
                 if query is not None:
                     candidates = await lexical_ids(
-                        self._conn,
-                        self._unit,
-                        self._time,
-                        scope,
-                        query,
+                        self._conn, self._unit, self._time, scope, query, titles=titles,
                     )
                     visible, incomplete, outside = await confirm_seeds(
                         self, candidates.ids, candidates.outside, limit=self._budget.rows,
@@ -539,14 +540,13 @@ class SqlGraphRead:
         standing = standing_candidates(self._unit, rooms, cap + 1) if rooms is not None else None
         if standing is not None and self._time.system_at is None:
             targets = selected.union_all(standing)
-            query = live_route_statement().where(REGISTRY.c.id.in_(targets))
-            rows = await self._conn.execute(query, route_params(self._unit, self._time))
+            query = live_route_statement(frozenset({"entity", "intention"}))
+            rows = await self._conn.execute(
+                query.where(REGISTRY.c.id.in_(targets)), route_params(self._unit, self._time))
             routes, versions = live_route_values(rows)
             ids = tuple(sorted((key for key, route in routes.items() if route.kind == "entity"),
                                reverse=True))
-            opened = tuple(sorted(
-                key for key, route in routes.items() if route.kind == "intention"
-            ))
+            opened = tuple(sorted(k for k, route in routes.items() if route.kind == "intention"))
             filtered = {key: routes[key] for key in (*ids[:cap], *opened[:cap])}
             admitted = await self._admit(filtered, versions)
         else:
@@ -575,7 +575,10 @@ class SqlGraphRead:
             reuse = self._reuse
             known = {} if reuse is None else reuse.structure
             unread = tuple(key for key in ids if key not in known)
-            routes, versions = await read_live_structure(self._conn, self._unit, unread, self._time)
+            tables = {} if reuse is None else reuse.tables
+            routes, versions = await read_live_structure(
+                self._conn, self._unit, unread, self._time,
+                sources={key: tables[key] for key in unread if key in tables})
             admitted = await self._admit(routes, versions)
             if reuse is not None:
                 reuse.remember_structure(admitted)
@@ -632,6 +635,7 @@ class SqlGraphRead:
         versions: Mapping[str, tuple[Mapping[str, Any], bool]],
     ) -> _Admitted:
         blocked_social = await self._load_social_preferences(versions)
+        blocked_social |= await self.room_sightings.untold(versions)
         admitted: _Admitted = {}
         for key, route in routes.items():
             version = versions.get(key)
@@ -657,18 +661,13 @@ class SqlGraphRead:
         projection: ReadProjection,
     ) -> list[tuple[GraphRow, str | None]]:
         content_ids = chosen[: self._budget.rows] if projection == "content" else ()
-        payloads = await read_versions(
-            self._conn,
-            self._unit,
-            (
-                admitted[key][0]
-                for key in content_ids
-                if not admitted[key][0].tombstoned and not admitted[key][2]
-                and not admitted[key][1].get("aggregate_unavailable")
-            ),
-            self._time,
-            content=True,
-        )
+        wanted = [
+            admitted[key][0] for key in content_ids
+            if not admitted[key][0].tombstoned and not admitted[key][2]
+            and not admitted[key][1].get("aggregate_unavailable")]
+        load = partial(read_versions, self._conn, self._unit, time=self._time, content=True)
+        payloads = await (load(wanted) if self._reuse is None
+                          else self._reuse.contents(wanted, load))
         rows: list[tuple[GraphRow, str | None]] = []
         for key in chosen:
             route, image, removed = admitted[key]
@@ -690,8 +689,7 @@ class SqlGraphRead:
         return rows
 
     async def _load_social_preferences(
-        self,
-        versions: Mapping[str, tuple[Mapping[str, Any], bool]],
+        self, versions: Mapping[str, tuple[Mapping[str, Any], bool]],
     ) -> set[str]:
         if self._audience is None:
             return set()

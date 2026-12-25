@@ -128,9 +128,10 @@ class MemberPosts:
             return None
         loaded = await load()
         by = posters(loaded)
-        async with asyncio.timeout(self._timeout):
+        async with asyncio.timeout(None) as limit:
             time = GraphReadTime(self._clock())
             async with self._graph.open_member(unit, viewer, time, _BUDGET) as read:
+                limit.reschedule(asyncio.get_running_loop().time() + self._timeout)
                 if not shows_roomless(read.scope):
                     return None
                 opened = await read.open_rows(tuple(by), projection="structure")

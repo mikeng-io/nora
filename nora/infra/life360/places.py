@@ -55,8 +55,8 @@ def parse_places(
 
 
 def _address(place: dict[str, object]) -> str | None:
-    """Join available address lines in provider order or return None when both are missing."""
-    parts = [str(place[k]).strip() for k in ("address1", "address2")
+    """Join the address lines given, in the provider's order; None when there are none."""
+    parts = [str(place[k]).strip() for k in ("address", "address1", "address2")
              if str(place.get(k) or "").strip()]
     if not parts:
         return None

@@ -53,7 +53,7 @@ class RetrievalAccess:
         self, unit: str,
     ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]:
         rooms = tuple(r for r in self._lineage.rooms if r.unit == unit and r.primary_id)
-        addresses = {p: await self.access.direct_addresses(p) for p in {r.platform for r in rooms}}
+        addresses = await self.access.direct_addresses_on({r.platform for r in rooms})
         refs: dict[str, set[str]] = defaultdict(set)
         direct: set[str] = set()
         for room in rooms:

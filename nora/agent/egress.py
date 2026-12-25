@@ -9,6 +9,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
+from functools import lru_cache
 
 from ..doctrine.loader import Doctrine
 from ..domain.cards import CELL_END
@@ -98,6 +99,8 @@ _COORD_PATTERNS = (
     _COORD_LABELLED, _COORD_LONG, _COORD_HEMISPHERE,
 )
 _REPLY_PATTERNS = (*_IDENTIFIER_PATTERNS, *(("coordinate", p) for p in _COORD_PATTERNS))
+#: What every coordinate pattern holds, so a text without it needs none of them.
+_DECIMAL = re.compile(r"[0-9]\.[0-9]")
 LOCATION_WITHHELD = "[location withheld]"
 _MIN_SPAN = 40
 _EDGE_MARKS = " .,:;!?'\"\u2018\u2019\u201c\u201d\u2026"
@@ -122,6 +125,7 @@ def _canonical(text: str, *, split: bool = False) -> str:
 _BEYOND_ASCII = re.compile(r"[^\x00-\x7f]+")
 
 
+@lru_cache(maxsize=4096)
 def _seen(ch: str) -> str:
     """A character as a reader takes it: nothing for an invisible one, a digit as its value."""
     category = unicodedata.category(ch)
@@ -134,8 +138,9 @@ def _first_match(text: str, patterns: tuple[tuple[str, re.Pattern[str]], ...]) -
     if not text:
         return None
     text = _canonical(text)
+    decimal = _DECIMAL.search(text) is not None
     for kind, pattern in patterns:
-        if pattern.search(text):
+        if (decimal or kind != "coordinate") and pattern.search(text):
             return kind
     return None
 
@@ -182,6 +187,8 @@ def has_position(lines: tuple[str, str]) -> bool:
 
 def mask_coordinates(text: str) -> str:
     """Withhold the coordinate forms recognized by the reply scan."""
+    if not any(_DECIMAL.search(form) for form in (text, _canonical(text))):
+        return text
     for pattern in _COORD_PATTERNS:
         text = pattern.sub(LOCATION_WITHHELD, text)
     canonical = _canonical(text)

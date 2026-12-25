@@ -41,6 +41,7 @@ from nora.domain.resource_registry import (
 from nora.domain.resource_registry import (
     DiscoveredRooms,
     PolicyRegistry,
+    readable_key,
 )
 from nora.domain.resource_registry import (
     fold_room_name as _fold,
@@ -91,6 +92,7 @@ class Policy:
     _primary: str | None = field(repr=False, compare=False, default=None)
     _admin_persons: frozenset[str] = field(repr=False, default=frozenset())
     _direct_tools: frozenset[str] = field(repr=False, default=frozenset())
+    _unit_names: Mapping[str, str] = field(repr=False, default_factory=dict)
     statements: frozenset[Statement] = field(repr=False, compare=False, init=False)
     registry: PolicyRegistry = field(repr=False, compare=False, init=False)
 
@@ -130,6 +132,10 @@ class Policy:
         """Without a units table use the default workspace. With one, return None for unknown units
         rather than guessing membership."""
         return self.registry.workspace_of(unit)
+
+    def unit_name(self, unit: str) -> str:
+        """What people are shown a unit as: the name the file gives it, else its key."""
+        return self._unit_names.get(unit) or readable_key(unit)
 
     def unit_workspaces(self) -> Mapping[str, str]:
         """The workspace of each unit used by the file's rooms or spaces."""
@@ -407,6 +413,7 @@ def load_policy(
         _primary=primary,
         _admin_persons=frozenset(parsed.admin.persons),
         _direct_tools=direct_tools,
+        _unit_names={key: unit.name for key, unit in (parsed.units or {}).items() if unit.name},
     )
 
 
