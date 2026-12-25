@@ -186,11 +186,14 @@ async def test_single_exact_term_at_a_replay_clock_returns_within_budget(scenari
 
 
 async def test_exact_scan_timeout_leaves_a_distinct_cause(scenario, monkeypatch, caplog):
-    from nora.memory.adapters import retrieval_store
+    from nora.memory.adapters import query_engine, retrieval_store
 
     monkeypatch.setattr(retrieval_store, "RETRIEVAL_TIMEOUT_SECONDS", 1)
     given, timeout_at = [], asyncio.timeout_at
     monkeypatch.setattr(asyncio, "timeout_at", lambda when: given.append(when) or timeout_at(when))
+    reads, graph_read = [], query_engine.SqlGraphRead
+    monkeypatch.setattr(
+        query_engine, "SqlGraphRead", lambda *a: reads.append(graph_read(*a)) or reads[-1])
     context = replace(PASS, unit=UNIT, room=f"signal:{ROOM}", occasion="wake", ceiling=NOW)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.text("LOCK TABLE graph_search IN ACCESS EXCLUSIVE MODE"))
@@ -200,8 +203,9 @@ async def test_exact_scan_timeout_leaves_a_distinct_cause(scenario, monkeypatch,
     assert result["status"] == "unavailable"
     assert result.get("cause") == "statement_timeout", result
     # The two limits compared, not the time taken: a busy machine stretches a second.
-    session, scan = given
-    assert session - scan == pytest.approx(0.25), "the scan leaves a quarter to load the rows"
+    [read], [scan] = reads, given
+    left = read._deadline - scan
+    assert left == pytest.approx(0.25), "the scan leaves a quarter to load the rows"
     assert "phase=exact_scan cause=statement_timeout" in caplog.text
     assert "fixture observatory" not in caplog.text
 
