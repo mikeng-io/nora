@@ -93,7 +93,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 224
+   "Deliverer.deliver": 219
   }
  },
  "nora/agent/registry.py": {
@@ -244,9 +244,6 @@
  },
  "nora/obs/metric_specs.py": {
   "file_lines": 1506
- },
- "nora/platform/bridge/projection.py": {
-  "file_lines": 818
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1549,
@@ -1028,7 +1025,7 @@
   "comment_blocks": 1
  },
  "tests/unit/test_bridge_projection.py": {
-  "file_lines": 993,
+  "file_lines": 989,
   "internal_docstrings": 1
  },
  "tests/unit/test_cognition_agent_runner.py": {

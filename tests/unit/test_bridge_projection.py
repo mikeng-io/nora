@@ -760,8 +760,6 @@ async def test_without_a_credential_of_its_own_the_bridge_is_not_asked(example_c
         await pub.tick()
         assert (_read(pub)["rooms"], pub.status()["directory"]["stale"]) == ([], True)
         assert _read(pub)["self_aliases"] == [] and pub.status()["self_stale"] is True
-        assert _read(pub)["access_unknown"] == "server_unread"
-        assert not pub.ready and str(pub.unready).startswith("DISCORD_BRIDGE_PROJECTION_CREDENTIAL")
     finally:
         await pub.close()
         await runner.cleanup()
@@ -859,9 +857,7 @@ async def test_a_whole_server_that_was_never_read_is_unknown_not_empty(
     proj = _read(pub)
     assert proj["rooms"] == []
     assert proj["room_receipt_senders"] == {}
-    assert proj["access_unknown"] == "server_unread"
     assert pub.status()["directory"]["stale"] is True
-    assert pub.ready  # an unreachable bridge makes it stale, never unready
     await pub.close()
 
 

@@ -51,6 +51,23 @@ async def _restarted(config: Path, **kw: Any) -> AsyncIterator[ProjectionPublish
 
 
 @pytest.mark.parametrize("credential", ["its-own", ""])
+async def test_with_no_list_before_it_says_that_nobody_knows(
+    example_config_path: Path, credential: str,
+) -> None:
+    """A bridge out of reach makes it stale; only a missing setting makes it unready."""
+    _sources(example_config_path.parent, policy=POLICY)
+    _enable_discord(example_config_path)
+    pub = _publisher(example_config_path.parent, platform="discord", bridge_url=AWAY,
+                     credential=credential)
+    await pub.tick()
+    assert (_read(pub)["rooms"], _read(pub)["access_unknown"]) == ([], "server_unread")
+    assert (pub.unready or "").startswith(
+        "" if credential else "DISCORD_BRIDGE_PROJECTION_CREDENTIAL is not set")
+    assert pub.ready is bool(credential)
+    await pub.close()
+
+
+@pytest.mark.parametrize("credential", ["its-own", ""])
 async def test_the_confirmed_list_stays_until_the_server_is_read(
     example_config_path: Path, credential: str,
 ) -> None:
