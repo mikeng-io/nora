@@ -424,7 +424,7 @@ What a person cannot safely do alone in the web app is done with them by whoever
 ```bash
 nora passkeys show "Ada"                          # what they have, with the id of each
 nora passkeys remove "Ada" passkey:0a1b2c --by me # remove one; signs them out everywhere
-nora passkeys code "Ada" --by me                  # a code for somebody who has none left
+nora passkeys code "Ada" --by me                  # a code for a manager who has none left
 ```
 
 A person is named by id or by their exact name, and `--by` is who you are: the journal keeps it.
@@ -432,7 +432,10 @@ A person is named by id or by their exact name, and `--by` is who you are: the j
 - **The first administrator**, who manages something and has no passkey yet: `code`.
 - **Somebody who lost theirs:** `remove` each lost one, then `code`.
 - **After a borrowed phone:** ask the person which are theirs, and `remove` every other one. They add
-  another with one of their own, or with a `code` when none is left.
+  another with one of their own, or as somebody who lost theirs.
+
+A command that says it could not be finished may have done a part: run the same one again until it says
+it is done, for until then somebody may still be signed in. Somebody suspended is let in again first.
 
 Say the code to the person face to face or in a call, never in a chat. They sign in as always, choose
 to add a passkey under You, and type it when Nora asks. It works once, for that person alone, for ten

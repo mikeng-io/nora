@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 
 from nora.app.passkeys_cli import PasskeysCliError, carry_out
+from nora.domain.authentication import HeldProof
+from nora.domain.managed import Outcome, complete, unavailable
 from nora.people import HostProofs
 from tests.integration.managed_ory import kratos_service
 from tests.integration.own_proofs_world import (
@@ -44,7 +46,8 @@ async def _at_host(world: World, command: str, *said: str, now: datetime | None 
     assert world.services.proofs is not None
     operator, _ = await world.person()
     host = HostProofs(
-        bindings=world.bindings, proofs=world.services.proofs, registry=world.services.registry,
+        bindings=world.bindings, statements=world.statements, proofs=world.services.proofs,
+        registry=world.services.registry,
         clock=lambda: now or datetime.now(UTC))
     asked = argparse.Namespace(
         passkeys_command=command, person=said[0], proof=said[-1], by=operator)
@@ -67,12 +70,11 @@ async def test_the_first_administrator_adds_a_passkey_with_a_code_from_the_host(
 
     browser = await world.by_code(name)
     assert (await _types(browser, f" {code.lower()} "))[0] == 200
-    device = await add_passkey(browser)
-
-    assert (await sign_in_with(world.stranger(), device))[0] == 200
-    # It counted once, in that session alone, and stands in for no proof they hold now.
+    # It counted once, and in that session alone.
     again = await world.by_code(name)
     assert await _types(again, code) == REFUSED
+    device = await add_passkey(browser)
+    assert (await sign_in_with(world.stranger(), device))[0] == 200
     assert (await again.step("new-proof", kind="passkey"))[1]["steps"] == ["passkey"]
 
 
@@ -112,6 +114,50 @@ async def test_after_a_lent_phone_the_strange_one_goes_and_their_own_stays(world
     assert kinds == [("host_remove_proof", strange)]
 
 
+async def test_a_removal_that_could_not_end_the_sign_ins_says_so_and_is_finished_by_the_same_again(
+    world: World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name, browser = await world.person()
+    await add_passkey(browser)
+    (own,) = await browser.proofs()
+    with monkeypatch.context() as away:
+        async def _away(**_: Any) -> Outcome:
+            return unavailable("away")
+
+        away.setattr(world.services.registry, "drop_sessions", _away)
+        with pytest.raises(PasskeysCliError, match="run the same command again"):
+            await _at_host(world, "remove", name, own["id"])
+    assert await _at_host(world, "show", name) == [f"{name} has set up none"]
+    assert await world.sessions(name) > 0
+
+    with pytest.raises(PasskeysCliError, match="signed out everywhere"):
+        await _at_host(world, "remove", name, own["id"])
+    assert await world.sessions(name) == 0
+    assert [(r.outcome, r.detail) for r in world.bindings.operations.values()
+            if r.kind == "host_remove_proof"] == [
+        ("unavailable", "away"), ("denied", "no-such-proof")]
+
+
+async def test_a_code_is_for_whoever_manages_and_holds_none_when_it_is_typed(
+    world: World,
+) -> None:
+    name, _ = await world.person()
+    with pytest.raises(PasskeysCliError, match="manages nothing"):
+        await _at_host(world, "code", name)
+    await world.allow(name)
+    code, _ = await _at_host(world, "code", name)
+    browser = await world.by_code(name)
+    proofs, held = world.services.proofs, HeldProof("passkey:1", "passkey", None, datetime.now(UTC))
+    assert proofs is not None
+    with pytest.MonkeyPatch.context() as now:
+        async def _holds(*_: Any) -> tuple[Outcome, tuple[HeldProof, ...]]:
+            return complete(), (held,)
+
+        now.setattr(type(proofs), "held", _holds)
+        assert await _types(browser, code) == REFUSED
+    assert (await _types(browser, code))[0] == 200
+
+
 async def test_a_code_is_refused_for_somebody_else_too_late_after_a_newer_one_and_after_tries(
     world: World,
 ) -> None:
@@ -122,12 +168,14 @@ async def test_a_code_is_refused_for_somebody_else_too_late_after_a_newer_one_an
     assert await _types(await world.by_code(name), late) == REFUSED
     older, _ = await _at_host(world, "code", name)
     code, _ = await _at_host(world, "code", name)
-    assert await _types(await world.by_code(name), older) == REFUSED
-    assert await _types(await world.by_code(other), code) == REFUSED
+    theirs, _ = await _at_host(world, "code", other)
     browser = await world.by_code(name)
-    for _ in range(3):  # five wrong ones in all
-        assert await _types(browser, "AAAAA-AAAAA") == REFUSED
+    for wrong in (older, theirs, *["AAAAA-AAAAA"] * 3):
+        assert await _types(browser, wrong) == REFUSED
     assert await _types(browser, code) == REFUSED
+    # The tries were of that code, so a new one works at once.
+    code, _ = await _at_host(world, "code", name)
+    assert (await _types(await world.by_code(name), code))[0] == 200
 
 
 async def test_two_people_of_one_name_are_told_apart_and_never_guessed(world: World) -> None:

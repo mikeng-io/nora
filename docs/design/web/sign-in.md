@@ -269,14 +269,16 @@ operator does what the portal cannot do safely, for one named person at a time:
   never through a chat that a borrowed phone receives. Nora keeps only its digest.
 
 The person signs in as always and types the host code where the portal says that a proof is set up at the
-host. It then counts as one fresh proof with a strong one, in that session alone, and they add their
-passkey with it.
+host. It then counts as a fresh proof with a strong one, in that session alone and for as long as any
+other, and they add their passkey with it.
 
-- **Only for somebody who holds none.** Whoever still has a strong proof uses that, so a code never stands
+- **Only for somebody who may manage and holds none.** Whoever manages nothing needs only the code of a
+  sign-in. Whoever still has a strong proof uses that, so a code never stands
   in for one that is only out of reach: the operator removes the lost one first.
-- **Once, for that person, for ten minutes.** A new code ends the one before. Wrong tries end as those of a
-  second factor do.
-- **Removing one or giving a code ends every sign-in of the person**, and is recorded as done at the host.
+- **Once, for that person, for ten minutes.** A new code or a removal ends the one before. Each takes a few
+  tries and no more.
+- **Removing one or giving a code ends every sign-in of the person**, and is recorded as done at the host
+  with who did it and how it ended. One that stopped halfway says so, and the same act again finishes it.
 
 ## When it is down
 

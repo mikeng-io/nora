@@ -13,12 +13,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from nora.app.composition_notifications import forget_devices
 from nora.config import Config
 from nora.domain.authentication import HeldProof
-from nora.domain.managed import ManagedPerson, Outcome, OutcomeStatus
+from nora.domain.managed import ManagedPerson, Outcome, OutcomeStatus, PersonLifecycle
 from nora.domain.managed_ports import BindingStore
 from nora.infra.ory import OrySignInError
 from nora.infra.sql.engine import create_sql_engine
 from nora.people import HostProofs, managed_services, ory_session
-from nora.policy import load_policy
+from nora.policy import Policy
+
+_HALF_DONE = ("it could not be finished just now. Part of it may be done, and they may still be "
+              "signed in somewhere: run the same command again until it says that it is done")
 
 
 class PasskeysCliError(Exception):
@@ -50,11 +53,11 @@ def add_passkeys_subcommand(
 
 async def passkeys(args: argparse.Namespace) -> int:
     """`nora passkeys show|remove|code`."""
-    from nora.app.cli import CliError, _config, _database_url
+    from nora.app.cli import CliError, _config, _database_url, _policy
 
     cfg = _config(args)
     try:
-        async with at_host(cfg, _database_url(cfg)) as (host, bindings):
+        async with at_host(cfg, _database_url(cfg), _policy(cfg)) as (host, bindings):
             print("\n".join(await carry_out(args, host, bindings)))
     except PasskeysCliError as exc:
         raise CliError(str(exc)) from exc
@@ -77,13 +80,14 @@ async def named(bindings: BindingStore, said: str) -> ManagedPerson:
 
 def _checked(outcome: Outcome, words: dict[str, str]) -> None:
     if outcome.status is not OutcomeStatus.COMPLETE:
-        raise PasskeysCliError(words.get(
-            outcome.detail, "it could not be done or read just now; look at `show` and try again"))
+        raise PasskeysCliError(words.get(outcome.detail, _HALF_DONE))
 
 
 def _line(proof: HeldProof) -> str:
     kind = "passkey" if proof.kind == "passkey" else "authenticator app"
-    return f"{proof.id}  {kind}  {proof.label or '-'}  added {proof.added_at:%Y-%m-%d %H:%M %Z}"
+    # Whoever added it wrote the label, so nothing in it may move or hide the line.
+    label = "".join(c if c.isprintable() else "?" for c in proof.label or "-")
+    return f"{proof.id}  {kind}  {label}  added {proof.added_at:%Y-%m-%d %H:%M %Z}"
 
 
 async def carry_out(
@@ -97,14 +101,19 @@ async def carry_out(
         _checked(outcome, {})
         return [_line(proof) for proof in held or ()] or [f"{name} has set up none"]
     by = (await named(bindings, args.by)).person_id
+    if person.lifecycle is not PersonLifecycle.ACTIVE:
+        raise PasskeysCliError(f"{name} is suspended and cannot sign in; let them in again first")
     if args.passkeys_command == "remove":
         _checked(await host.remove(who, args.proof, by=by),
-                 {"no-such-proof": f"{name} has none with that id; `show` lists them"})
+                 {"no-such-proof": f"{name} has none with that id, and is signed out everywhere; "
+                                   "`show` lists what they have"})
         return [f"removed; {name} is signed out everywhere"]
     outcome, code = await host.give_code(who, by=by)
-    _checked(outcome, {"holds-a-proof": (
-        f"{name} still has a passkey or an authenticator app and proves themselves with that. "
-        "If it is lost, remove it first")})
+    _checked(outcome, {
+        "holds-a-proof": f"{name} still has a passkey or an authenticator app and proves "
+                         "themselves with that. If it is lost, remove it first",
+        "manages-nothing": f"{name} manages nothing, so the code of an ordinary sign-in is enough "
+                           "for them to add a passkey under You"})
     return [
         f"{code}",
         f"For {name} alone, once, within ten minutes. Say it to them in person or in a call, never "
@@ -113,7 +122,9 @@ async def carry_out(
 
 
 @asynccontextmanager
-async def at_host(cfg: Config, url: str) -> AsyncIterator[tuple[HostProofs, BindingStore]]:
+async def at_host(
+    cfg: Config, url: str, policy: Policy,
+) -> AsyncIterator[tuple[HostProofs, BindingStore]]:
     """What the commands need, over the database and the sign-in service of this configuration."""
     if cfg.identity.backend == "file":
         raise PasskeysCliError("nobody signs in here, so there are no passkeys")
@@ -121,15 +132,16 @@ async def at_host(cfg: Config, url: str) -> AsyncIterator[tuple[HostProofs, Bind
     try:
         async with ClientSession() as session:
             services = managed_services(
-                managed=cfg.identity.managed, policy=load_policy(cfg.policy_file), engine=engine,
+                managed=cfg.identity.managed, policy=policy, engine=engine,
                 session=await ory_session(cfg.identity.managed, session),
                 credentials=cfg.credentials, sessions_ended=forget_devices(engine))
             if services.proofs is None:
                 raise PasskeysCliError("this configuration names no service that holds passkeys")
-            yield HostProofs(bindings=services.bindings, proofs=services.proofs,
-                             registry=services.registry), services.bindings
+            yield HostProofs(bindings=services.bindings, statements=services.statements,
+                             proofs=services.proofs, registry=services.registry), services.bindings
     except (SQLAlchemyError, OSError, OrySignInError) as exc:
         raise PasskeysCliError(
-            f"the database or the sign-in service could not be used: {type(exc).__name__}") from exc
+            f"the database or the sign-in service could not be used ({type(exc).__name__}): "
+            + _HALF_DONE) from exc
     finally:
         await engine.dispose()

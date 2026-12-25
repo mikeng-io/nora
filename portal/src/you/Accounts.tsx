@@ -87,7 +87,8 @@ export function Accounts() {
   const forAll = FOR_ALL.find((reason) => items.some((a) => a.reason === reason));
   const prove = async () => {
     const held = proofs.data?.payload?.items ?? [];
-    if (await askProof({ ways: (["passkey", "second_factor"] as const).filter((kind) => held.some((p) => p.kind === kind)), atHost: true })) await client.invalidateQueries({ queryKey: q.accounts.queryKey });
+    const theirs = (["passkey", "second_factor"] as const).filter((kind) => held.some((p) => p.kind === kind));
+    if (await askProof({ ways: theirs.length ? theirs : ["host_code"], atHost: true })) await client.invalidateQueries({ queryKey: q.accounts.queryKey });
   };
   return (
     <Pane title={t("you.accounts")}>
