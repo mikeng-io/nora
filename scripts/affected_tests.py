@@ -18,6 +18,7 @@ import subprocess
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -199,19 +200,9 @@ class _TestFacts:
     literals: frozenset[str]
     traverses: bool
     imports: frozenset[str]
-    tree: ast.Module
+    loads: frozenset[str]
+    tree: ast.Module | None  # Kept for the few files whose fixtures are read.
     parsed: bool = True
-
-
-def _docstring_ids(tree: ast.AST) -> set[int]:
-    ids: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
-                             ast.AsyncFunctionDef)):
-            first = node.body[0] if node.body else None
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                ids.add(id(first.value))
-    return ids
 
 
 def _joined_path_suffix(node: ast.expr) -> str:
@@ -224,12 +215,14 @@ def _joined_path_suffix(node: ast.expr) -> str:
     return ""
 
 
+@cache  # A selection asks about every test file, and this suite selects many times.
 def _facts_of(source: str, rel: str = "") -> _TestFacts:
     tree = ast.parse(source)
-    ignored = _docstring_ids(tree) | affected_fixtures.hook_literal_ids(tree, rel)
+    nodes = list(ast.walk(tree))
+    ignored = affected_fixtures.docstring_ids(nodes) | affected_fixtures.hook_literal_ids(tree, rel)
     literals: set[str] = set()
     traverses = False
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             if id(node) in ignored:
                 continue
@@ -246,8 +239,12 @@ def _facts_of(source: str, rel: str = "") -> _TestFacts:
             isinstance(node, ast.Name) and node.id in _TRAVERSAL_CALLS
         ):
             traverses = True
-    imports = imported_names(ast.walk(tree), rel)
-    return _TestFacts(frozenset(literals), traverses, frozenset(imports), tree)
+    imports = imported_names(nodes, rel)
+    return _TestFacts(
+        frozenset(literals), traverses, frozenset(imports),
+        affected_fixtures.loaded_by_name(nodes),
+        tree if affected_fixtures.keeps_tree(rel) else None,
+    )
 
 
 def _scan_tests(repo: Path) -> dict[str, _TestFacts]:
@@ -263,7 +260,7 @@ def _scan_tests(repo: Path) -> dict[str, _TestFacts]:
         except SyntaxError:
             # A data read may still reach an unreadable test source.
             facts[rel] = _TestFacts(
-                frozenset({"*.md", "*.json", "*.toml"}), True, frozenset(),
+                frozenset({"*.md", "*.json", "*.toml"}), True, frozenset(), frozenset(),
                 ast.Module(body=[], type_ignores=[]), parsed=False,
             )
     return facts
@@ -512,8 +509,9 @@ def _reached(
     graph_paths = [path for path in python_paths if path not in changes.removed]
     graph = _validated_graph(repo, graph_paths, scan) if python_paths else None
     dependencies = TestDependencies(
-        {path: facts.tree for path, facts in scan.items()},
+        {path: facts.tree for path, facts in scan.items() if facts.tree is not None},
         {path: facts.imports for path, facts in scan.items()},
+        {path: facts.loads for path, facts in scan.items()},
         graph,
     )
     targets: set[str] = set()
