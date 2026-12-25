@@ -23,10 +23,9 @@ _DONE, _AGAIN = "done", "again"
 
 
 class ClientSignInCleanup:
-    """Ends at the issuer what Nora ended, until it is done. It ends only approvals older than
-    the last ending, so one given since is never touched. What `apps` were told of a person it
-    ends at once, and again when no yes from before can come back any more; after a membership's
-    end only for whoever is not `in_a_unit`."""
+    """Ends at the issuer what Nora ended, never an approval given since. What `apps` were told
+    of a person ends at once, and again when no yes from before can come back any more; after a
+    membership's end only for whoever is not `in_a_unit`."""
 
     def __init__(
         self, bindings: BindingStore, issuer: Issuer, *, apps: Sequence[str] = (),
@@ -42,10 +41,9 @@ class ClientSignInCleanup:
         self._misses: Counter[tuple[str, str]] = Counter()
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
-        """Carry out what the journal still owes: everybody's apps first, which nothing else ends,
-        then their client sign-ins. Each goes up to the first call the issuer does not answer: the
-        rest stays owed for the next pass, which starts with what failed least often, so one
-        person's unreadable list holds up nobody else's."""
+        """Carry out what the journal owes: everybody's apps first, which nothing else ends, then
+        their client sign-ins, each up to the first call without an answer. The next pass starts
+        with what failed least often, so one person's unreadable list holds up nobody else's."""
         owed = {record.operation_id: record
                 for record in await self._bindings.incomplete_operations()
                 if record.kind == CLEAR_CLIENT_SIGN_INS}

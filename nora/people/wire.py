@@ -204,9 +204,8 @@ def managed_services(
     keeps_rooms: bool = False, apps: Sequence[str] = (),
 ) -> ManagedServices:
     """Build PostgreSQL, Keto and Kratos services over `ory_session` and private credentials.
-    Leaving a unit, or a link to an id that is off, erases what `recognition_erasers` learned.
-    A small `engine` needs a `lock_engine` of four connections beside. The process that
-    reconciles is given `apps`, by client id: what they were told of a person ends there too."""
+    Leaving a unit, or a link to an id that is off, erases what `recognition_erasers` learned. A
+    small `engine` needs a `lock_engine` of four connections. What `apps` were told ends here."""
     # Only the running Nora `keeps_rooms`: any other process leaves her what needs every room.
     # Policy keeps topology because Nora owns configuration.
     from nora._member_lists import on_any_list
