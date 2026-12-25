@@ -63,11 +63,13 @@ def left_unsaid(proposal: Proposal) -> tuple[tuple[str, ...], tuple[str, str] | 
 
 
 def _begins_anew(begins: datetime | None, held: Mapping[str, Any]) -> bool:
-    """Whether a named beginning is of another day than the held one, or after the held end."""
+    """Whether a named beginning is of another day than the held one, or past the held end."""
     began, ended = held.get("valid_from"), held.get("valid_to")
     if began is not None and _day(begins) != _day(began):
         return True
-    return begins is not None and ended is not None and begins > ended
+    if begins is None or ended is None or (began is not None and ended < began):
+        return False  # an end before the held day called it off, and naming that day changes nothing
+    return begins > ended
 
 
 def _day(at: datetime | None) -> object:

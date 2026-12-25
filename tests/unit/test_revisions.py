@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -64,6 +64,10 @@ def test_a_kept_end_never_comes_before_a_new_beginning_and_an_end_alone_stays():
     ends = datetime(2026, 10, 2, 12, tzinfo=UTC)
     late = {"valid_from": "2026-10-02T20:30+08:00"}
     assert "valid_to" not in _revised("situation", {"valid_from": DAY, "valid_to": ends}, **late)[0]
+    called_off = {"valid_from": DAY, "valid_to": DAY - timedelta(days=6)}
+    for again in ("2026-10-02T00:00+08:00", "2026-10-02T19:30+08:00"):
+        kept = _revised("situation", called_off, valid_from=again)[0]
+        assert kept["valid_to"] == called_off["valid_to"], "the same day named again reopens it"
     early = {"valid_from": "2026-10-02T10:00+08:00"}
     assert _revised("situation", {"valid_to": ends}, **early)[0]["valid_to"] == ends
 
