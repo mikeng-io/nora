@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Set
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
 from dataclasses import replace
 from typing import Any
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -29,6 +29,7 @@ from nora.domain.ports import (
     SendResult,
     TextStyle,
 )
+from nora.domain.utf16 import utf16_len
 from nora.platform.bridge.calls import (
     BridgeCalls,
     BridgeEndpoint,
@@ -72,6 +73,20 @@ def bridge_not_ready(exc: BaseException) -> bool:
     cause = exc.__cause__
     return (isinstance(cause, aiohttp.ClientConnectorError)
             and isinstance(cause.os_error, ConnectionRefusedError))
+
+
+def _that_fit(mentions: Iterable[Mention], text: str) -> list[Mention]:
+    """Without those a bridge refuses the whole message for: a wrong one costs the name, no more."""
+    kept: list[Mention] = []
+    end, limit = 0, utf16_len(text)
+    for mention in sorted(mentions, key=lambda m: m.start):
+        if mention.length < 1 or mention.start < end or mention.start + mention.length > limit:
+            log.error("a mention does not fit its text; left out (start=%s, length=%s)",
+                      mention.start, mention.length)
+            continue
+        kept.append(mention)
+        end = mention.start + mention.length
+    return kept
 
 
 def file_key(name: str) -> str:
@@ -281,7 +296,7 @@ class BridgeAdapter(DegradeLatch):
             "send", target, self._next_action_id("send"), subject=target.conversation_id,
             text=text,
             mentions=[{"start": m.start, "length": m.length, "account": m.recipient,
-                       "handle": m.handle} for m in mentions[:MAX_TEXT_MARKS]],
+                       "handle": m.handle} for m in _that_fit(mentions, text)[:MAX_TEXT_MARKS]],
             styles=[{"start": s.start, "length": s.length, "style": s.style.value.lower()}
                     for s in styles[:MAX_TEXT_MARKS]],
             preview=vars(preview) if preview else None, attachments=keys,
