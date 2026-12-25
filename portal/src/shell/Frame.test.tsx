@@ -8,7 +8,8 @@ import { people } from "../api/sample/common";
 // A window with room for the menu's words, which is asked for as soon as the page is loaded.
 vi.hoisted(() => { globalThis.matchMedia = ((media: string) => ({ media, matches: media.startsWith("(min-width"), addEventListener: () => {}, removeEventListener: () => {} })) as never; });
 import { newCache } from "../api/cache";
-import { Frame, ThemeSwitch } from "./Frame";
+import { Frame } from "./Frame";
+import { ThemeSwitch } from "./Schemes";
 import { setTheme, theme } from "./theme";
 import { askAgain, present } from "./session";
 import { onceDone } from "../testWait";

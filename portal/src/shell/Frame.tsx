@@ -38,11 +38,9 @@ import { appIcon, AppName, APPS_AFTER, isAt, Places, usePlaces } from "./Places"
 import { ProofAsked } from "./proof";
 import { useRings } from "./rings";
 import { FacesAsked } from "../you/Faces";
-import { night, setNight, setTheme, theme, type Night, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
 import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
-import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 
 /** Where the places are behind one round button: on a phone, also one that is held sideways. */
 const PHONE = "(max-width: 639px), (max-width: 1099px) and (max-height: 580px)";
@@ -60,6 +58,9 @@ function useMedia(query: string): boolean {
 
 /** The page comes first; the conversation and what draws its cards follow. */
 const Conversation = lazy(() => import("../conversation/Conversation"));
+
+/** The menu's choice of light or dark comes by itself, for what draws it is large and a phone's menu has none. */
+const ThemeSwitch = lazy(() => import("./Schemes").then((m) => ({ default: m.ThemeSwitch })));
 
 /** Whether somebody was here since this tab was last sent to an address. Going back from the sign-in page opens the frame anew, after a reload
     too, and it has to know. */
@@ -276,7 +277,12 @@ function Rail({ inert }: { inert: boolean }) {
       {wide && path !== "/circle" && rest && <NowMap />}
       <NoraStatus />
       <div className="grow" />
-      <ThemeSwitch />
+      {/* It has its height before the choice is there, and keeps it, empty, where its code did not arrive. */}
+      <div className="schemes">
+        <CatchBoundary getResetKey={() => "schemes"} errorComponent={() => null}>
+          <Suspense><ThemeSwitch /></Suspense>
+        </CatchBoundary>
+      </div>
       <Link to="/settings" className="nav settings" aria-current={path === "/settings" ? "page" : undefined} viewTransition>
         <Settings className="i" aria-hidden="true" />
         <span className="l">{t("nav.settings")}</span>
@@ -303,27 +309,3 @@ export function NoraStatus() {
     </Link>
   );
 }
-
-function ThemeSwitch() {
-  const current = theme.use();
-  const options: Theme[] = ["auto", "light", "dark"];
-  return <OneOf label={t("settings.theme")} value={current} onChoose={setTheme} items={options.map((o) => ({ value: o, label: t(`settings.theme.${o}`) }))} />;
-}
-
-/** Which dark it is, when it is dark. */
-function NightSwitch() {
-  const current = night.use();
-  const options: Night[] = ["black", "navy"];
-  return <OneOf label={t("settings.night")} value={current} onChoose={setNight} items={options.map((o) => ({ value: o, label: t(`settings.night.${o}`) }))} />;
-}
-
-/** A few to choose one from, of which one is always chosen: pressing it again chooses nothing, and Tab comes to it alone. */
-function OneOf<T extends string>({ label, value, items, onChoose }: { label: string; value: T; items: { value: T; label: string }[]; onChoose: (to: T) => void }) {
-  return (
-    <ToggleGroup aria-label={label} value={[value]} onValueChange={([to]) => { if (to) onChoose(to as T); }}>
-      {items.map((i) => <ToggleGroupItem key={i.value} value={i.value} tabIndex={i.value === value ? 0 : -1}>{i.label}</ToggleGroupItem>)}
-    </ToggleGroup>
-  );
-}
-
-export { NightSwitch, ThemeSwitch };

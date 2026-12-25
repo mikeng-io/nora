@@ -1,13 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Braces, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { cn } from "cn";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ANSWERS, demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { LegalLinks } from "../gate/Legal";
 import { language, LANGUAGES, learn, setLanguage, t, type Language } from "../i18n";
-import { NightSwitch, ThemeSwitch } from "../shell/Frame";
+import { NightSwitch, ThemeSwitch } from "../shell/Schemes";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
 import { moving, setMoving } from "../thread/pace";
@@ -15,7 +16,8 @@ import { Notify } from "./Notify";
 import { Button, buttonVariants } from "@portal/ui/button";
 import { Switch } from "@portal/ui/switch";
 
-const LINK = buttonVariants({ variant: "outline", size: "sm" });
+/** A link that looks like the set's button. By `cn`, or the border of every button, which is none, would win over this one's. */
+const LINK = cn(buttonVariants({ variant: "outline", size: "sm" }));
 
 /** The page is said anew once the words are here, all at once, and the hand stays on the choice. */
 async function speak(next: Language) {
