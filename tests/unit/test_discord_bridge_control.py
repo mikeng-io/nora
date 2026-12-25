@@ -35,6 +35,7 @@ from nora.platform.discord.bridge_control import (
     BridgeVoicePresence,
 )
 from tests.fakes import FakeClock
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 TOKEN = "test-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
 GUILD = "100000000000000001"
