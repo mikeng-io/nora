@@ -115,7 +115,7 @@ def build_wake(
     if reviser is not None and not replaying:
         upkeep.append(ClaimReviser(
             memory.wire.SqlClaimsToRevise(engine), reviser, screen, metrics,
-            language=lambda unit: written(unit, now=clock()),
+            language=lambda unit, room: written(unit, room, now=clock()),
             pause_seconds=cfg.cognition.reviser.pause_seconds))
     if not replaying and (search := plugin_place_search(cfg)) is not None:
         upkeep.append(PlanPlaces(

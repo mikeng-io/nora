@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from types import SimpleNamespace
 
+from nora.domain.written_language import AS_WRITTEN
 from nora.memory.app.reviser import (
     BATCH,
     INSTRUCTION,
@@ -65,7 +67,7 @@ async def _run(claims, model, *, screen=lambda _: None, language="en"):
     async def sleep(seconds: float) -> None:
         waits.append(seconds)
 
-    async def spoken(_unit: str) -> str:
+    async def spoken(_unit: str, _room: str | None) -> str:
         return language
 
     return await revise_claims(claims, model, screen, language=spoken, per_minute=12, limit=100,
@@ -186,7 +188,7 @@ async def test_no_more_calls_than_allowed_are_under_way_and_each_claim_is_asked_
     claims = _Claims(*(_claim(n, (n,)) for n in range(9)))
     model, waits = _Slow(4), []
 
-    async def spoken(_unit: str) -> str:
+    async def spoken(_unit: str, _room: str | None) -> str:
         return "en"
 
     async def sleep(seconds: float) -> None:
@@ -208,3 +210,18 @@ async def test_a_run_that_is_cut_short_goes_on_with_what_is_left():
     second = _Model(_said({"n": 1, "title": "Told"}))
     report, _ = await _run(claims, second)
     assert (report.found, len(second.prompts), len(claims.stored)) == (4, 4, 5)
+
+
+async def test_each_place_is_asked_for_its_own_language_and_an_unnamed_one_is_the_notes_own():
+    group, direct = _claim(1), replace(_claim(2, DIRECT), room="signal:direct")
+    model = _Model(_said({"n": 1, "title": "Told"}), _said({"n": 1, "title": "Told"}))
+
+    async def spoken(_unit: str, room: str | None) -> str:
+        return "en" if room else AS_WRITTEN
+
+    async def sleep(_seconds: float) -> None: ...
+
+    await revise_claims(_Claims(group, direct), model, lambda _: None, language=spoken,
+                        per_minute=60, limit=9, sleep=sleep)
+    assert ['language="the one each note is in"' in p for p in model.prompts] == [True, False]
+    assert 'language="en"' in model.prompts[1]

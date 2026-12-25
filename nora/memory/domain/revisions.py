@@ -37,13 +37,14 @@ def with_what_it_keeps(proposal: Proposal, rows: Mapping[str, RowFacts]) -> Prop
     claim, base = proposal.replacement, rows.get(proposal.base)
     if base is None or not claim.unnamed:
         return proposal
-    held = {**base.parts, "places": places_from_json(base.parts.get("places"))}
+    places = places_from_json(base.parts.get("places"))
+    held = {**base.parts, "places": places}
     kept: dict[str, Any] = {name: held.get(name) for name in claim.unnamed.intersection(KEPT)}
     if "valid_from" not in kept and _begins_anew(claim.valid_from, held):
         for name in ("valid_to", "part_of_day"):
             kept.pop(name, None)
     claim = replace(claim, **kept)
-    claim = replace(claim, places=_as_found(claim.places, held["places"]))
+    claim = replace(claim, places=_as_found(claim.places, places))
     if claim.value is None or claim.attribute is None:  # neither says anything alone
         claim = replace(claim, attribute=None, value=None)
     if not is_a_day(claim.valid_from):

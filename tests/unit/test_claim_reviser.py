@@ -43,7 +43,7 @@ class _Model:
                                output_tokens=None)
 
 
-async def _spoken(_unit: str) -> str:
+async def _spoken(_unit: str, _room: str | None) -> str:
     return "en"
 
 

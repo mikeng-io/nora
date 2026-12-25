@@ -63,7 +63,7 @@ class LanguageRead(Protocol):
     """What a unit, or one direct room of it, writes in."""
 
     async def __call__(
-        self, unit: str, direct_room: tuple[str, str] | None = None, *, now: datetime,
+        self, unit: str, room: str | None = None, *, now: datetime,
     ) -> str: ...
 
 
@@ -102,7 +102,7 @@ class WakeRoomFloor:
         scope, direct = await _rights(self._scope(claim))
         room = scope.room
         language = await self._language(
-            scope.unit, None if room.whole_unit else (room.platform, room.conversation_id),
+            scope.unit, None if room.whole_unit else room_key(room.platform, room.conversation_id),
             now=claim.claimed)
         return replace(scope, language=language), direct
 

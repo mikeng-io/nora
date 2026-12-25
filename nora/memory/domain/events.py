@@ -206,6 +206,7 @@ def matter_event(
     days = {told: held for told in (step, own, *parts) if told and (held := told.days(zone))}
     agreed = {days[part] for part in parts if part in days}
     better = noted and (step in days or len(agreed) == 1)
+    when: Event | None
     said = [told for told in (step, None if better else own) if told in days]
     if not said and len(agreed) == 1:
         [(first, last)] = agreed
@@ -219,7 +220,7 @@ def matter_event(
         when = step or own
     if when is None:
         return None
-    return replace(when, places=_where(step, own), created_by=step and step.created_by)
+    return replace(when, places=_where(step, own), created_by=step.created_by if step else None)
 
 
 def _where(step: Event | None, own: Event | None) -> tuple[EventPlace, ...]:
