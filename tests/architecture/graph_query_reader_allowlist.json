@@ -62,14 +62,15 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph._intention",
-    "fingerprint": "0b8770a2ea09ae9017f2",
+    "fingerprint": "3df6f122369d2230a2b9",
     "count": 1,
     "tables": "intention, E (raw SQL)",
     "purpose": "Read declared intent and closure/witness",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_intention_ending_requires_the_expected_ending_and_witness.",
-    "replaces": "eb6948f2bdd32b80692a"
+    "replaces": "0b8770a2ea09ae9017f2",
+    "replacement_reason": "The same two visible triggers are returned to be compared by the times they plan."
   },
   {
     "module": "evals.journey_graph",
@@ -222,12 +223,12 @@
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "3e85d233f6e8209f1a72",
-    "replaces": "c1d3df40c35d43f58135",
-    "replacement_reason": "The guarded intentions caller now retains each chain head's citation sources.",
+    "fingerprint": "e765741aa7d881625538",
+    "replaces": "3e85d233f6e8209f1a72",
+    "replacement_reason": "The guarded intention caller now returns both visible triggers instead of a bit.",
     "count": 1,
     "sql": "resolved",
-    "tables": "chain, claim, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
+    "tables": "chain, claim, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "guarded",
     "proof": "Pass-through helper: each caller statement is its own pinned site, eight guarded and eight proven structural; the call-boundary proof fails on any new or escaping call."
