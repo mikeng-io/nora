@@ -329,6 +329,8 @@ class Aws(BaseHTTPRequestHandler):
         elif self.path == "/v1/chat/completions":
             Aws.asked += json.dumps(asked).encode()
             return self.speak(asked)
+        elif asked["SecretId"] == "NoraFiles" and asked.get("VersionId") != "0" * 32:
+            return self.send_error(400)  # a snapshot keeps what it read: the version must be named
         else:
             said = {"SecretString": json.loads(os.environ["HELD"])[asked["SecretId"]]}
         self.say(json.dumps(said).encode())
@@ -441,7 +443,8 @@ def run(template, image, emulator, database):
                MADE[re.sub(r"[0-9A-F]{8}$", "", value["Fn::GetAtt"][0])]
                if "Fn::GetAtt" in value else re.sub(r"[0-9A-F]{8}$", "", value["Ref"])
                for key, value in function["Environment"]["Variables"].items()}
-        env |= {"AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
+        env |= {"FILES_VERSION": "0" * 32,
+                "AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
                 "AWS_ACCESS_KEY_ID": "made-up", "AWS_SECRET_ACCESS_KEY": "made-up-role-key",
                 "AWS_ENDPOINT_URL_SECRETS_MANAGER": f"http://{name}-aws:9000",
                 "AWS_LAMBDA_FUNCTION_TIMEOUT": str(function["Timeout"]),

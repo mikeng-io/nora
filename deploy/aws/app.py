@@ -1,5 +1,6 @@
 """Nora's AWS deployment, written as one CloudFormation template that needs nothing beside it."""
 
+import hashlib
 import json
 import re
 from base64 import b64encode
@@ -105,10 +106,16 @@ def ory_settings(service: str) -> dict:
 
 
 def inline(path: str) -> str:
-    """A file of `deploy/ory/` as an address that holds it, without its indents: a template that
-    is given in the request itself may have 51,200 bytes."""
-    lines = (line.strip() for line in (ORY / path).read_text().splitlines())
-    return "base64://" + b64encode("\n".join(filter(None, lines)).encode()).decode()
+    """A file of `deploy/ory/` as an address that holds it, without its comments and the spaces it
+    can do without: a template that is given in the request itself may have 51,200 bytes."""
+    text = (ORY / path).read_text()
+    if path.endswith(".json"):
+        text = json.dumps(json.loads(text), separators=(",", ":"))
+    else:
+        # Every comment goes first: one that stayed would take in the line that is joined to it.
+        code = "\n".join(line.strip() for line in re.sub(r"//.*", "", text).splitlines())
+        text = re.sub(r"\s*([:=>&{},()])\s*", r"\1", code)
+    return "base64://" + b64encode(text.encode()).decode()
 
 
 kratos_settings = ory_settings("kratos")
@@ -238,7 +245,9 @@ def container(
     name: str, image: str, script: str, *, environment: dict[str, str] | None = None,
     needs: dict[str, secrets.Secret] | None = None, **settings,
 ) -> ecs.ContainerDefinition:
-    """One container of the task, run by its own shell."""
+    """One container of the task, run by its own shell, without the script's indents and comments."""
+    lines = (line.strip() for line in script.splitlines())
+    script = "\n".join(line for line in lines if line and not line.startswith("#"))
     return task.add_container(
         name, image=ecs.ContainerImage.from_registry(image), logging=log,
         entry_point=["/bin/sh", "-c"], command=[script], environment=environment,
@@ -387,6 +396,9 @@ image = CfnParameter(
 nora_files = CfnParameter(
     stack, "NoraFiles", allowed_pattern="arn:.+:secretsmanager:.+",
     description="The ARN of the secret that holds Nora's four files.")
+files_version = CfnParameter(
+    stack, "FilesVersion", allowed_pattern=".{32,64}",
+    description="The VersionId that AWS printed when that secret was last written.")
 function_log = logs.LogGroup(
     stack, "FunctionLog", retention=logs.RetentionDays.ONE_MONTH,
     removal_policy=RemovalPolicy.RETAIN)
@@ -405,6 +417,7 @@ run_nora = iam.ManagedPolicy(stack, "RunNora", statements=[
 def function(
     name: str, *command: str, seconds: int, memory: int = 1769,
     rights: tuple[iam.IManagedPolicy, ...] = (), environment: dict[str, str] | None = None,
+    **settings,
 ) -> functions.CfnFunction:
     """One command of Nora's image, with a role of its own: her files, the database, its log and
     `rights`."""
@@ -420,11 +433,30 @@ def function(
             log_group=function_log.log_group_name),
         environment=functions.CfnFunction.EnvironmentProperty(variables={
             "FILES_SECRET": nora_files.value_as_string,
+            "FILES_VERSION": files_version.value_as_string,
             "DATABASE_SECRET": database_address.secret_arn,
             "BUCKET": files.bucket_name, "SIGN_IN": api.api_endpoint,
             "QUEUE": queue.queue_arn, "SCHEDULE_ROLE": schedules.role_arn,
             "SPANS": spans.log_group_name,
-            **(environment or {})}))
+            **(environment or {})}), **settings)
+
+
+def started(
+    name: str, *command: str, **settings,
+) -> tuple[functions.CfnFunction, functions.CfnVersion]:
+    """A function whose runs begin from a snapshot of it already started, and the version that has
+    it. A version never changes, so its description names what the template makes it of: when that
+    changes, CloudFormation makes a new version, leads the calls there and deletes the old one."""
+    made = function(name, *command, **settings, snap_start=functions.CfnFunction.SnapStartProperty(
+        apply_on="PublishedVersions"))
+    made.add_resource_dependency(schema)
+    written = json.dumps(stack.resolve([
+        list(command), made.memory_size, made.timeout, made.role, made.logging_config,
+        made.environment]), sort_keys=True)
+    return made, functions.CfnVersion(
+        stack, f"{name}Version", function_name=made.ref, description=" ".join((
+            hashlib.sha256(written.encode()).hexdigest()[:8], files_version.value_as_string,
+            image.value_as_string)))
 
 
 # CloudFormation calls it for each new image and shows its answer, before the others change.
@@ -435,20 +467,19 @@ schema.add_property_override("Image", image.value_as_string)
 
 
 def open_to_all(
-    output: str, made: functions.CfnFunction, says: str, path: str = "", **settings: str,
-) -> None:
+    output: str, name: str, leads_to: str, says: str, path: str = "", **settings: str,
+) -> functions.CfnUrl:
     """An address on the internet for a function that decides by itself whom it answers."""
-    address = functions.CfnUrl(
-        stack, f"{made.node.id}Url", target_function_arn=made.attr_arn, auth_type="NONE",
-        **settings)
+    address = functions.CfnUrl(stack, f"{name}Url", auth_type="NONE", **settings)
     # AWS asks both of a caller, and anybody may be one.
     functions.CfnPermission(
-        stack, f"{made.node.id}Anybody", function_name=made.attr_arn, principal="*",
+        stack, f"{name}Anybody", function_name=leads_to, principal="*",
         action="lambda:InvokeFunctionUrl", function_url_auth_type="NONE")
     functions.CfnPermission(
-        stack, f"{made.node.id}ByUrl", function_name=made.attr_arn, principal="*",
+        stack, f"{name}ByUrl", function_name=leads_to, principal="*",
         action="lambda:InvokeFunction", invoked_via_function_url=True)
     CfnOutput(stack, output, value=address.attr_function_url + path, description=says)
+    return address
 
 
 # No runs are reserved for it: AWS refuses that on a new account, whose limit is 10 in all.
@@ -458,8 +489,8 @@ door = function(
     # A whole answer may be 6 MB; one that is streamed, 200 MB.
     environment={"AWS_LWA_INVOKE_MODE": "response_stream"})
 door.add_resource_dependency(schema)
-open_to_all("PublicDoorAddress", door, "Where Nora's web API answers.",
-            invoke_mode="RESPONSE_STREAM")
+open_to_all("PublicDoorAddress", "PublicDoor", door.attr_arn, "Where Nora's web API answers.",
+            target_function_arn=door.attr_arn, invoke_mode="RESPONSE_STREAM")
 
 # The one she answers with, and the one she reflects with. Bedrock asks for all three: the profile,
 # the model here, and the model wherever it then runs.
@@ -476,18 +507,19 @@ model = iam.ManagedPolicy(stack, "Model", statements=[
         StringEquals={"bedrock:InferenceProfileArn": profiles})])
 take_work = iam.ManagedPolicy(stack, "TakeWork", statements=[may(
     ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], queue.queue_arn)])
-work = function(
+work, work_version = started(
     "Work", "nora", "work-door", "--port", "8080", seconds=LONGEST,
     rights=(write, sign_in_admin, start_work, take_work, model),
     # Her 503 uses the message up all the same. Kept, it would hold back its room's next messages
     # for half an hour.
     environment={"AWS_LWA_PASS_THROUGH_PATH": "/work"})
+# To publish it is to start her, and she refuses to start while her sign-in service does not answer.
+work_version.node.add_dependency(sign_in, api, task_doors)
 Validations.of(work).acknowledge(Acknowledgment(
     id="CloudFormation-Validate::E3717",
     reason="AWS raised the limit from 900 seconds to 1800, and CDK's own rule is older."))
-work.add_resource_dependency(schema)
 functions.CfnEventSourceMapping(
-    stack, "WorkFromQueue", function_name=work.ref, event_source_arn=queue.queue_arn,
+    stack, "WorkFromQueue", function_name=work_version.ref, event_source_arn=queue.queue_arn,
     batch_size=1,
     # The least AWS takes. It bounds the bill and the connections to a small database.
     scaling_config=functions.CfnEventSourceMapping.ScalingConfigProperty(maximum_concurrency=2))
@@ -498,11 +530,16 @@ record = iam.ManagedPolicy(stack, "RecordMessage", statements=[
     # It reads what somebody may do.
     making("GET/keto-read/*", "POST/keto-read/*"),
     send])
-events = function(
-    "Events", "nora.app.telegram_receiver", seconds=60, rights=(record,),
+_, events = started(
+    "Events", "nora.app.telegram_receiver", seconds=60, memory=512, rights=(record,),
     environment={"AWS_LWA_PORT": "9113"})
-events.add_resource_dependency(schema)
-open_to_all("TelegramAddress", events, "What to give Telegram, with the secret.", "telegram")
+# An address leads to a name, never to a version itself.
+now = functions.CfnAlias(stack, "EventsNow", name="now", function_name=events.function_name,
+                         function_version=events.attr_version)
+open_to_all(
+    "TelegramAddress", "Events", now.ref, "What to give Telegram, with the secret.", "telegram",
+    target_function_arn=events.function_name, qualifier=now.name,
+).add_resource_dependency(now)  # AWS refuses an address for a name that is not there yet
 CfnOutput(stack, "WorkQueue", value=queue.queue_url,
           description="Where a message starts recorded work.")
 
