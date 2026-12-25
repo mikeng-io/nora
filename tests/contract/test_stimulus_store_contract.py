@@ -660,12 +660,15 @@ async def test_a_random_run_of_wakes_claims_every_stimulus_exactly_once(store, s
             await arrive()
         t += rng.randint(5, 400) * 1000
         await tick()
+    end = t + 60 * 3_000_000
     for _ in range(60):                      # let everything become due and settle
         t += 3_000_000
         if not await tick():
             break
     else:
         raise AssertionError("still waking after 60 quiet ticks")
+    t = end                                  # two days on, nothing comes back or goes
+    assert not await tick()
     # A Rollup stimulus starts no wake (DEC-279): whatever is still pending now
     # is one riding along, and the next daily floor's wake takes it.
     left = await store.view(unit=UNIT, mode="live", now_ms=t, limit=1000)
@@ -779,12 +782,15 @@ async def test_tracked_wakes_that_fail_expire_or_carry_still_claim_every_stimulu
             await arrive()
         t += rng.randint(5, 400) * 1000
         await tick()
+    end = t + 300 * 3_000_000
     for _ in range(300):
         t += 3_000_000
         if not await tick():      # nothing is left that time alone could wake
             break
     else:
         raise AssertionError("still waking after 300 quiet ticks")
+    t = end                       # ten days on, nothing comes back or goes
+    assert not await tick()
     final = await store.view(unit=UNIT, mode="live", now_ms=t, limit=1000, stale_before_ms=t)
     lost = sorted(set(made) - set(closed_claims) - {s.id for s in final.pending})
     twice = sorted({x for x in closed_claims if closed_claims.count(x) > 1} - carried_ever)
