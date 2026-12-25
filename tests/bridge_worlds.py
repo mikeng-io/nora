@@ -18,7 +18,6 @@ from uuid import uuid4
 
 import sqlalchemy as sa
 from aiohttp import web
-from aiohttp.test_utils import TestServer
 
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
@@ -123,14 +122,17 @@ class World:
         self.database_url, self.kept, self.outside = database_url, kept, Outside()
         self.bridge: Any = None
         self.line = ""
-        self._servers: list[TestServer] = []
+        self._servers: list[web.AppRunner] = []
         self._running: list[asyncio.Task[Any]] = []
 
     async def serve(self, app: web.Application) -> str:
-        server = TestServer(app)
-        await server.start_server(shutdown_timeout=0.05)
+        """As a bridge's own process serves it: a client that hangs up ends nothing there, which
+        aiohttp's `TestServer` does."""
+        server = web.AppRunner(app, access_log=None, shutdown_timeout=0.05)
+        await server.setup()
+        await web.TCPSite(server, "127.0.0.1", 0).start()
         self._servers.append(server)
-        return str(server.make_url("")).rstrip("/")
+        return "http://{}:{}".format(*server.addresses[0])
 
     async def pending_line(self, room: str | None = None) -> str:
         """A line Nora wrote down before it is sent."""
@@ -163,14 +165,14 @@ class World:
         await asyncio.gather(*self._running, return_exceptions=True)
         self._running.clear()
         while len(self._servers) > 1:
-            await self._servers.pop().close()
+            await self._servers.pop().cleanup()
         self.outside.ended.set()
         self.outside.ended = asyncio.Event()
 
     async def __aexit__(self, *_exc: object) -> None:
         await self._end_bridge()
         for server in self._servers:
-            await server.close()
+            await server.cleanup()
         await self.engine.dispose()
 
 

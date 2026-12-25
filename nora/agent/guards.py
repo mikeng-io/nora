@@ -135,6 +135,7 @@ class Deliverer(PollActs):
         self._polled = False
         self._unsure_votes: set[str] = set()
         self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
+        self.may_have_answered = False  # an answer left, and nobody knows whether it arrived
         self.unsent: UnsentWords | None = None  # set by a `message_send` that takes a card
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
@@ -354,8 +355,9 @@ class Deliverer(PollActs):
     def _settled(self, result: SendResult, *, answers: bool) -> bool:
         """The send has its outcome; an answer that may have arrived stands for unsent words."""
         self.send_unresolved -= 1
-        arrived = result.ok or getattr(result, "uncertain", False)
-        if self.unsent is not None and answers and arrived:
+        uncertain = getattr(result, "uncertain", False)
+        self.may_have_answered = self.may_have_answered or (answers and uncertain)
+        if self.unsent is not None and answers and (result.ok or uncertain):
             self.unsent.answered()
         return result.ok
 
@@ -495,16 +497,20 @@ class Deliverer(PollActs):
             adapter = bind_owner(ActionOwner(kind="live_invocation", id=str(row_id)))
         self.send_unresolved += 1
         act_refusal = None
+        told = SendResult(ok=False)  # what is known of the send, should anything raise
         try:
             async def send() -> SendResult:
+                nonlocal told
                 if self._hold_lapsed():
                     # A line's act stays open under its handle: the turn run again writes it.
                     return SendResult(ok=False, uncertain=line is not None)
-                return await (line.record() if line else adapter.send(
+                told = SendResult(ok=False, uncertain=line is None)
+                told = await (line.record() if line else adapter.send(
                     target=self._target, text=outbound.text,
                     mentions=outbound.mentions, styles=outbound.styles,
                     preview=outbound.preview, attachments=attachments, quote=quote,
                 ))
+                return told
 
             if self._delivery_acts is None:
                 result = await send()
@@ -522,7 +528,7 @@ class Deliverer(PollActs):
             result = SendResult(ok=False)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("send raised", error)
-            result = SendResult(ok=False)
+            result = told
 
         try:
             if line is None:

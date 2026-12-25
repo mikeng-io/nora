@@ -218,7 +218,7 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
 
 
 @pytest.mark.parametrize("status", [413, 500])
-async def test_attachment_custody_413_is_a_failed_send_not_transport_failure(status):
+async def test_a_file_the_bridge_does_not_take_is_a_message_that_did_not_go_out(status):
     puts: list[str] = []
 
     @web.middleware
@@ -234,18 +234,13 @@ async def test_attachment_custody_413_is_a_failed_send_not_transport_failure(sta
     async with TestServer(app) as server:
         adapter = BridgeAdapter("discord", BridgeEndpoint(
             str(server.make_url("")).rstrip("/"), "synthetic"))
-        send = adapter.send(
+        result = await adapter.send(
             target=ConversationTarget("discord", "synthetic-room", "group"),
             text="reply",
             attachments=(OutboundAttachment(
                 content=b"x", media_type="image/png", filename="a.png"),))
         try:
-            if status == 413:
-                result = await send
-                assert not result.ok and not result.uncertain
-            else:
-                with pytest.raises(BridgeUnavailableError):
-                    await send
+            assert not result.ok and not result.uncertain
             assert len(puts) == 1 and not bridge.actions
         finally:
             await adapter.close()
