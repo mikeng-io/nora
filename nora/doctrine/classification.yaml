@@ -76,7 +76,7 @@ files:
       - starts: Only location tools may authorise
         bucket: law
         reason: Disclosure, identity, record export and location limits.
-        sha: 8faad820f710
+        sha: cb4ddb186cd6
       - starts: Nothing you hold about people
         bucket: law
         reason: Disclosure, identity, record export and location limits.

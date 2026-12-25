@@ -223,6 +223,13 @@ async def test_a_card_written_before_its_blocks_were_read_comes_back_with_them_o
     assert "blocks" not in await read(card(block("Button", text="Pay")))
 
 
+async def test_a_card_written_as_text_goes_like_one_given_as_an_object():
+    turn = Turn()
+    assert await turn(json.dumps(card(block("Note", title="a")))) == {"status": "ok"}
+    [(words, spec)] = turn.said
+    assert words == WORDS and spec["root"]["children"][0]["props"] == {"title": "a"}
+
+
 async def test_a_repaired_card_goes():
     turn = Turn()
     await turn(card(block("Button", text="Pay")))
