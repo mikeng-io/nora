@@ -458,7 +458,7 @@ def started(
     it. A version never changes, so its description names what the template makes it of: when that
     changes, CloudFormation makes a new version, leads the calls there and deletes the old one."""
     made = function(
-        name, *command, **settings, environment={"PORTAL": portal, **environment},
+        name, *command, **settings, environment=environment,
         snap_start=functions.CfnFunction.SnapStartProperty(apply_on="PublishedVersions"))
     made.add_resource_dependency(schema)
     written = json.dumps(stack.resolve([
@@ -479,37 +479,42 @@ schema.add_property_override("Image", image.value_as_string)
 
 
 def open_to_all(
-    output: str, name: str, leads_to: str, says: str, path: str = "", **settings: str,
+    output: str, name: str, version: functions.CfnVersion, says: str, path: str = "",
+    **settings: str,
 ) -> functions.CfnUrl:
     """An address on the internet for a function that decides by itself whom it answers."""
-    address = functions.CfnUrl(stack, f"{name}Url", auth_type="NONE", **settings)
+    # An address leads to a name, never to a version itself. start.py asks for the address by it.
+    now = functions.CfnAlias(stack, f"{name}Now", name="now", function_name=version.function_name,
+                             function_version=version.attr_version)
+    address = functions.CfnUrl(stack, f"{name}Url", auth_type="NONE", qualifier=now.name,
+                               target_function_arn=version.function_name, **settings)
+    address.add_resource_dependency(now)  # AWS refuses one for a name that is not there yet
     # AWS asks both of a caller, and anybody may be one.
     functions.CfnPermission(
-        stack, f"{name}Anybody", function_name=leads_to, principal="*",
+        stack, f"{name}Anybody", function_name=now.ref, principal="*",
         action="lambda:InvokeFunctionUrl", function_url_auth_type="NONE")
     functions.CfnPermission(
-        stack, f"{name}ByUrl", function_name=leads_to, principal="*",
+        stack, f"{name}ByUrl", function_name=now.ref, principal="*",
         action="lambda:InvokeFunction", invoked_via_function_url=True)
     CfnOutput(stack, output, value=address.attr_function_url + path, description=says)
     return address
 
 
 # No runs are reserved for it: AWS refuses that on a new account, whose limit is 10 in all.
-door = function(
+door, door_version = started(
     "PublicDoor", "nora.app.public_door_process", seconds=60,
     rights=(door_files, sign_in_admin, start_work),
-    # A whole answer may be 6 MB; one that is streamed, 200 MB. It is ready with the pages: the door
-    # is loaded by the first call that needs it.
+    # A whole answer may be 6 MB; one that is streamed, 200 MB. It is ready with the pages, and so is
+    # its snapshot: her code is loaded then, and the first call that needs her starts her.
     environment={"AWS_LWA_INVOKE_MODE": "response_stream", "AWS_LWA_READINESS_CHECK_PATH": "/"})
-door.add_resource_dependency(schema)
 # Its address depends on it, so the template cannot tell it that address: it asks AWS as it starts.
 # A right that names it cannot be among those it is made with, so its role gets this one after.
 own_address = iam.ManagedPolicy(
     stack, "OwnAddress", roles=[roles["PublicDoor"]],
-    statements=[may(["lambda:GetFunctionUrlConfig"], door.attr_arn)])
+    statements=[may(["lambda:GetFunctionUrlConfig"], door.attr_arn, f"{door.attr_arn}:now")])
 open_to_all(
-    "PublicDoorAddress", "PublicDoor", door.attr_arn, "Where the web app opens.",
-    target_function_arn=door.attr_arn, invoke_mode="RESPONSE_STREAM",
+    "PublicDoorAddress", "PublicDoor", door_version, "Where the web app opens.",
+    invoke_mode="RESPONSE_STREAM",
 ).node.add_dependency(own_address)
 
 # The one she answers with, and the one she reflects with. Bedrock asks for all three: the profile,
@@ -532,7 +537,7 @@ work, work_version = started(
     rights=(write, sign_in_admin, start_work, take_work, model),
     # Her 503 uses the message up all the same. Kept, it would hold back its room's next messages
     # for half an hour.
-    environment={"AWS_LWA_PASS_THROUGH_PATH": "/work"})
+    environment={"PORTAL": portal, "AWS_LWA_PASS_THROUGH_PATH": "/work"})
 # To publish it is to start her, and she refuses to start while her sign-in service does not answer.
 work_version.node.add_dependency(sign_in, api, task_doors)
 Validations.of(work).acknowledge(Acknowledgment(
@@ -553,14 +558,9 @@ record = iam.ManagedPolicy(stack, "RecordMessage", statements=[
     send])
 _, events = started(
     "Events", "nora.app.telegram_receiver", seconds=60, memory=512, rights=(record,),
-    environment={"AWS_LWA_PORT": "9113"})
-# An address leads to a name, never to a version itself.
-now = functions.CfnAlias(stack, "EventsNow", name="now", function_name=events.function_name,
-                         function_version=events.attr_version)
+    environment={"PORTAL": portal, "AWS_LWA_PORT": "9113"})
 open_to_all(
-    "TelegramAddress", "Events", now.ref, "What to give Telegram, with the secret.", "telegram",
-    target_function_arn=events.function_name, qualifier=now.name,
-).add_resource_dependency(now)  # AWS refuses an address for a name that is not there yet
+    "TelegramAddress", "Events", events, "What to give Telegram, with the secret.", "telegram")
 CfnOutput(stack, "WorkQueue", value=queue.queue_url,
           description="Where a message starts recorded work.")
 
