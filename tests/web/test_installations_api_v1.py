@@ -39,7 +39,7 @@ async def test_everyone_signed_in_reads_the_same_one_item_and_nobody_else_does(d
     assert told["spaceadmin"] == told["carol"]
     assert told["carol"]["items"] == [
         {"id": "installation", "timezone": "Asia/Hong_Kong", "map_seconds": 30 * 86_400,
-         "notification_key": None, "uploads": None, "apps": []}]
+         "notification_key": None, "uploads": None, "apps": [], "features": []}]
     assert told["carol"]["complete"] is True and told["carol"]["next_cursor"] is None
 
     refused = await door.get(PATH)

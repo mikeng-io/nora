@@ -20,9 +20,11 @@ from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.config import PresenceConfig
 from nora.domain.ports import AdapterHealth
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.features import SqlFeatures
 from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES, SOURCE_HEALTH
 from nora.infra.sql.setup_reads import SqlSetupReads
+from nora.music.wire import person_names
 from tests.builders import override_config
 from tests.infra.test_health_history import MINUTE
 from tests.web.test_management_reach_api import World, _h, _seeded
@@ -72,7 +74,8 @@ async def door(
         bindings=world.bindings, sessions=world.sessions, topology=world.topology,
         authority=world.authority,
         setup=Setup.from_config(cfg, world.policy, health, SqlSetupReads(engine),
-                                clock=lambda: NOW))
+                                features=SqlFeatures(engine),
+                                names=person_names(world.bindings.person), clock=lambda: NOW))
     app = build_public_door(routes=routes, metrics=world.metrics, bindings=world.bindings,
                             sessions=world.sessions)
     try:
