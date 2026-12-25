@@ -7,12 +7,13 @@ of them. The read-only engine's guarantee is enforced by Postgres, not by its ca
 
 from __future__ import annotations
 
-import functools
+import asyncio
 import os
 import ssl
 import weakref
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qsl
@@ -32,9 +33,41 @@ _SESSION = {"jit": "off"}
 _SYSTEM_AUTHORITIES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt")
 
 
-#: Engines made without `keep_connections`, each with how many pieces of work are under way.
-_PIECES: weakref.WeakKeyDictionary[sa.Engine, int] = weakref.WeakKeyDictionary()
-_POOL = "taken_from_pool"
+@dataclass
+class _Pieces:
+    """How many pieces of work are under way, and the open connections that wait in the pool."""
+
+    running: int = 0
+    idle: set[Any] = field(default_factory=set)  # `ConnectionPoolEntry`, typed as read-only
+
+    def taken(self, _connection: Any, entry: sa.pool.ConnectionPoolEntry, _proxy: Any) -> None:
+        self.idle.discard(entry)
+
+    def returned(self, _connection: Any, entry: sa.pool.ConnectionPoolEntry) -> None:
+        """Close it unless work is under way; its pool entry opens a new one when next used."""
+        if self.running:
+            self.idle.add(entry)
+        else:
+            entry.invalidate()
+
+    async def close_idle(self) -> None:
+        """Emptied before anything waits, so whoever takes an entry meanwhile opens a new one."""
+        closing = [entry.driver_connection for entry in self.idle if entry.dbapi_connection]
+        for entry in self.idle:
+            entry.dbapi_connection = None
+        self.idle.clear()
+        try:
+            await asyncio.gather(*(conn.close(timeout=_CLOSE_SECONDS) for conn in closing),
+                                 return_exceptions=True)
+        finally:
+            for conn in closing:
+                if not conn.is_closed():  # cancelled before it had begun to close
+                    conn.terminate()
+
+
+#: Engines made without `keep_connections`.
+_PIECES: weakref.WeakKeyDictionary[sa.Engine, _Pieces] = weakref.WeakKeyDictionary()
+_CLOSE_SECONDS = 2.0
 
 
 class DatabaseRefusedError(ValueError):
@@ -133,10 +166,9 @@ def create_sql_engine(
         options["isolation_level"] = "AUTOCOMMIT"
     engine = _async_engine(url, session_settings or {}, **options)
     if not keep_connections:
-        _PIECES[engine.sync_engine] = 0
-        of = weakref.ref(engine.sync_engine)
-        sa.event.listen(engine.sync_engine, "checkout", functools.partial(_note_pool, of))
-        sa.event.listen(engine.sync_engine, "checkin", functools.partial(_close_after_use, of))
+        _PIECES[engine.sync_engine] = pieces = _Pieces()
+        sa.event.listen(engine.sync_engine, "checkout", pieces.taken)
+        sa.event.listen(engine.sync_engine, "checkin", pieces.returned)
     return engine
 
 
@@ -145,40 +177,23 @@ async def one_piece_of_work(engine: AsyncEngine) -> AsyncIterator[None]:
     """Keep the connections of an engine made without `keep_connections` until the last piece of
     work under way ends, and close them then: the process may be frozen after it. Without this a
     turn opens about 150, one after another. Any other engine keeps its own as always."""
-    sync = engine.sync_engine
-    if sync not in _PIECES:
+    pieces = _PIECES.get(engine.sync_engine)
+    if pieces is None:
         yield
         return
-    _PIECES[sync] += 1
+    pieces.running += 1
     try:
         yield
     finally:
-        _PIECES[sync] -= 1
-        if not _PIECES[sync]:
-            await engine.dispose()
+        pieces.running -= 1
+        if not pieces.running:
+            await pieces.close_idle()
 
 
 def reading(engine: AsyncEngine) -> AsyncEngine:
     """`engine`'s own connections, for reads whose statements each stand alone: nothing is begun or
     ended around them, which saves two of three trips. Never for a write or a snapshot."""
     return engine.execution_options(isolation_level="AUTOCOMMIT", clock_of=engine.sync_engine)
-
-
-def _note_pool(
-    of: weakref.ref[sa.Engine], _connection: Any, entry: sa.pool.ConnectionPoolEntry, _proxy: Any,
-) -> None:
-    engine = of()
-    entry.info[_POOL] = engine and engine.pool
-
-
-def _close_after_use(
-    of: weakref.ref[sa.Engine], _connection: Any, entry: sa.pool.ConnectionPoolEntry,
-) -> None:
-    """Close a returned connection unless work is under way; its pool entry opens a new one."""
-    engine = of()
-    # One taken before the last piece ended goes back to a pool that nothing uses or closes again.
-    if engine is None or not _PIECES[engine] or entry.info.get(_POOL) is not engine.pool:
-        entry.invalidate()
 
 
 def create_readonly_sql_engine(url: str) -> AsyncEngine:
