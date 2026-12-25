@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from nora.access import IdentityAccess
 from nora.analytics.runner import Subject
 from nora.analytics.units import PersonScope
-from nora.domain.managed import MembershipState, PersonLifecycle
+from nora.domain.lineage import PORTAL
+from nora.domain.managed import MembershipState, PersonLifecycle, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.rollups import UnitRooms
@@ -64,9 +65,14 @@ class ManagedAnalyticsInputs:
         for convo in self._policy.conversations:
             rooms.setdefault(convo.unit, set()).update((convo.platform, cid) for cid in convo.ids)
             members.setdefault(convo.unit, set())
-            if convo.primary_id:
+            if convo.primary_id and convo.platform == PORTAL:
                 members[convo.unit].update(p.person_id
                     for p in await access.room_refs(convo.platform, convo.primary_id))
+            elif convo.primary_id:
+                # Ids only: `room_refs` also reads what each member is called in the room.
+                members[convo.unit].update(m.person_id for m in await access.members_of(
+                    Scope(ScopeKind.ROOM, room_scope_id(convo.platform, convo.primary_id)))
+                    if m.state is MembershipState.MEMBER)
         units = []
         for unit in sorted(rooms):
             members[unit].update(m.person_id for m in await access.members_of(
