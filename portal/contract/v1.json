@@ -10103,7 +10103,7 @@
       "default": null,
       "description": "Where a public place is that nobody saved, as Nora found it by its name and town; null when she found none, or more than one."
      },
-     "search": {
+     "words": {
       "anyOf": [
        {
         "type": "string"
@@ -10114,7 +10114,7 @@
       ],
       "default": null,
       "description": "What to search a map for: the place and its town. Null for a saved place, and for one that no map would know.",
-      "title": "Search"
+      "title": "Words"
      }
     },
     "title": "ThreadPlace",

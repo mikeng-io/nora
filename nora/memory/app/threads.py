@@ -178,7 +178,7 @@ class ShownPlace:
     id: str | None
     name: str | None
     point: tuple[float, float] | None = None
-    search: str | None = None
+    words: str | None = None
 
 
 @dataclass(frozen=True)
