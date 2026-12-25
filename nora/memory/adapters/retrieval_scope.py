@@ -14,6 +14,7 @@ from nora.domain.lineage import (
     MESSAGE,
     PLAY,
     PORTAL,
+    PRESENCE,
     UNRESOLVED,
     Lineage,
     LineageEntry,
@@ -286,7 +287,7 @@ def _permits(
             target.room is None or target.room.persons != participants or len(participants) != 1
         ):
             return False
-    if source != "claim" or origin not in dm_rooms:
+    if source not in ("claim", "edge"):
         return all(
             section_permits(entries, target, origin=origin) for _, entries in lineage.sections
         )
@@ -298,9 +299,17 @@ def _permits(
         return here is None or here.platform != PORTAL or (bool(here.persons) and any(
             room.persons == here.persons for room in target.resolve(source_room)))
 
+    def own_presence(entry: LineageEntry) -> bool:
+        """The web app shows its holder a claim, and its links, resting on where they were."""
+        return (entry.kind == PRESENCE and entry.subject is not None and here is not None
+                and here.platform == PORTAL
+                and here.persons == frozenset({target.canonical(entry.subject)}))
+
     def claim_entry_permits(entry: LineageEntry) -> bool:
-        if (entry.origin in dm_rooms and entry.kind in (MESSAGE, UNRESOLVED)
-                and crosses(entry.origin)):
+        if own_presence(entry):
+            return True
+        if (source == "claim" and origin in dm_rooms and entry.origin in dm_rooms
+                and entry.kind in (MESSAGE, UNRESOLVED) and crosses(entry.origin)):
             # A claim may be read across a DM boundary while its evidence stays in the DM.
             return entry_permits(replace(entry, origin=reading_room), target, origin=reading_room)
         return entry_permits(entry, target, origin=origin)
