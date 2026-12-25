@@ -625,10 +625,12 @@ def _verify_complete(
     if sharded and os.environ["GITHUB_EVENT_NAME"] == "push":
         lines.extend(_escape_report(attempts, selection))
     if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
-        try:
-            lines.extend(_candidate_lines(repo, attempts, entries))
-        except _LEDGER_ERRORS as exc:
-            lines.append(f"Candidate history unavailable: {exc}")
+        # A minute of reading older runs, which a release does not wait for.
+        if os.environ["GITHUB_EVENT_NAME"] != "push":
+            try:
+                lines.extend(_candidate_lines(repo, attempts, entries))
+            except _LEDGER_ERRORS as exc:
+                lines.append(f"Candidate history unavailable: {exc}")
         from scripts.ci_shards import costliest_files
 
         lines.extend(costliest_files(repo / "complete-durations"))
@@ -650,7 +652,7 @@ def _complete_cli(args: list[str]) -> int:
     elif command == "shard":
         return ci_shards.run_shard(int(values[0]))
     elif command == "merge":
-        ci_shards.merge_shards(Path(values[0]), repo)
+        ci_shards.merge_run(Path(values[0]), repo)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
             print(f"name={testmon_record.artifact_name(repo)}", file=output)
             print(f"fixtures={testmon_record.fixture_artifact_name(repo)}", file=output)
@@ -699,12 +701,11 @@ def _classify_complete(repo: Path, event: dict) -> int:
         print(f"before={event['before']} after={event['after']} "
               f"complete_push={str(complete_push).lower()}")
         # A run started again by hand is wanted, whatever master did since.
-        if complete_push and os.environ.get("GITHUB_RUN_ATTEMPT") == "1":
-            current = int(os.environ["GITHUB_RUN_ID"])
-            if ci_turn.yields(
-                repo, event["after"], current, functools.partial(_needs_full_run, repo),
-            ) and ci_turn.leave(repo, current):
-                return 1
+        if complete_push and os.environ.get("GITHUB_RUN_ATTEMPT") == "1" and not ci_turn.take(
+            repo, event["after"], int(os.environ["GITHUB_RUN_ID"]),
+            functools.partial(_needs_full_run, repo),
+        ):
+            return 1
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"complete_push={str(complete_push).lower()}", file=output)
     return 0
@@ -754,20 +755,22 @@ def main() -> int:
         return 1 if blocked else 0
     paths: list[str] = []
     docs: list[str] = []
-    eligible = False
+    eligible = version_only = False
     is_pr = "pull_request" in event
     try:
         paths = changed_paths(event, repo) if (
             is_pr or ("before" in event and "after" in event)) else []
         plan = classify(paths, repo) if is_pr else dict.fromkeys(JOBS, True)
         docs = [p for p in paths if affected_tests._is_doc_or_data(p, repo)]
-        # Retain selector metadata for explicit consumers. Automatic backend
-        # CI uses the fixed fast baseline rather than this dependency record.
         testmon = is_pr and any(affected_tests.needs_record(p) for p in paths)
-        # Manual dispatch needs every target. The workflow invokes complete
-        # acceptance and records dependencies only on that explicit path.
+        # Manual dispatch runs complete acceptance and records dependencies.
         targets = affected_tests.select(paths, repo, testmon=False) if is_pr else "ALL"
         eligible = is_pr and release_eligible(repo, event)
+        # By the rule that starts a release: CI and Complete passed on the code under this version.
+        if version_only := eligible and ci_turn.holds(functools.partial(
+            _release_verdict, repo, event["pull_request"]["base"]["sha"],
+        )):
+            plan = {**dict.fromkeys(JOBS, False), "contracts": True}
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
@@ -782,7 +785,8 @@ def main() -> int:
         print("plan=" + json.dumps(plan), file=output)
         print("readers=" + json.dumps(targets), file=output)
         print("docs_only=" + str(docs_only).lower(), file=output)
-        text_only = is_pr and not error and affected_tests.text_only(paths, repo)
+        text_only = is_pr and not error and (
+            version_only or affected_tests.text_only(paths, repo))
         print("text_only=" + str(text_only).lower(), file=output)
         print("testmon=" + str(testmon).lower(), file=output)
         print("release_eligible=" + str(eligible).lower(), file=output)

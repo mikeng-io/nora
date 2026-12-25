@@ -9,7 +9,7 @@ import { t } from "../i18n";
 import { useLater } from "../shell/calm";
 import { nameOf } from "../shell/people";
 import { nowMs } from "../now";
-import { eventOf, type Event } from "../threads/event";
+import { eventOf, type Event, type Spot } from "../threads/event";
 import { atTime, dateOf, dayOf, dayOfDate, startOf, useToday } from "./moment";
 import { metres, tracksOf, type Heard, type Leg, type Named, type Track } from "./movement";
 import { knownUntil, usePeople, type Sharer } from "./signal";
@@ -28,6 +28,8 @@ export type Week = {
   /** Why parts of it cannot be read, by what is missing: of a day, whether all of it or some, and which day. */
   failed: { what: "places" | "events" | "day" | "dayPart"; day?: number; error: unknown }[];
   placeOf: (id: string) => MapPlace | undefined;
+  /** Where an event lies, as far as the viewer may see it. A saved place is told by what was saved alone. */
+  spotsOf: (event: Pick<Event, "places">) => Spot[];
   /** Where somebody's newest position is, as Nora says it, called what it is called now. */
   placeNow: (newest: Pick<Heard, "where">) => Named | null;
   day: (day: number) => Day;
@@ -114,6 +116,11 @@ export function weekOf(read: Reads, sharers: Sharer[] | null, parts: Pick<Week, 
     ...parts,
     read: { places: read.places },
     placeOf,
+    spotsOf: ({ places }) => places.flatMap(({ id, name, point }, i): Spot[] => {
+      const place = id ? placeOf(id) : undefined;
+      if (id) return place ? [{ key: id, name: place.name, at: place.at, saved: true }] : [];
+      return point ? [{ key: `${i}:${point.lng},${point.lat}`, name: name ?? t("event.unnamedPlace"), at: [point.lng, point.lat], saved: false }] : [];
+    }),
     placeNow: ({ where }) => where && { id: where.id, name: (where.id && placeOf(where.id)?.name) || where.name },
     day: dayOn,
     tracks: (n) => dayOn(n).tracks,

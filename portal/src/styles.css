@@ -754,6 +754,8 @@ a.li:hover, button.li:hover { background: var(--p4); }
 :is(.list .ans, .takes, .panel .blk) > .quickopts + p { margin-top: 8px; }
 .takes > .quickopts { margin-top: 12px; }
 .takes > .list { margin-top: 8px; }
+.go-there { display: grid; gap: 8px; justify-items: start; margin: 8px 0; } .go-there li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.panel .li > div { min-width: 0; } .panel .li > .b { margin-left: auto; } .panel .list + p { margin-top: 8px; }
 .chip { min-height: 40px; max-width: 100%; padding: 4px 16px; border-radius: 24px; border: 1px solid var(--p7); background: var(--raised); font-weight: 500; line-height: 1.35; display: inline-flex; align-items: center; gap: 8px; transition: background-color .1s var(--in), border-color .16s var(--in); }
 .chip:hover { background: var(--p4); }
 .chip .i { width: 16px; height: 16px; }

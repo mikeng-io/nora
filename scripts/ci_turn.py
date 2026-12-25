@@ -1,4 +1,4 @@
-"""Leave a master push's full test run to a newer push while another full run is at work.
+"""Of the full test runs of master's pushes, keep the oldest at work and the newest.
 
 Every merge starts one, of twelve machines. A few merges close together took every machine for
 most of an hour. A later push's run tests the same code and more.
@@ -6,6 +6,7 @@ most of an hour. A later push's run tests the same code and more.
 
 from __future__ import annotations
 
+import signal
 import subprocess
 import time
 from collections.abc import Callable
@@ -31,17 +32,20 @@ def _reports(repo: Path) -> ci_ledger.GitHubReports:
     return ci_ledger.GitHubReports(repo, testmon_record._repo_name(repo))
 
 
-def _at_work(reports: ci_ledger.GitHubReports, current: int) -> int | None:
-    """Another push's full run, not ended, that has begun its tests or came before this one."""
+def _not_ended(reports: ci_ledger.GitHubReports) -> list[dict]:
     runs = reports._api(
         "actions/workflows/complete.yml/runs?branch=master&event=push&per_page=20",
     )["workflow_runs"]
     since = datetime.now(UTC) - _RECENT
-    return next((run["id"] for run in runs if (
-        run["id"] != current and run["status"] != "completed"
-        and datetime.fromisoformat(run["created_at"]) > since
+    return [run for run in runs if run["status"] != "completed"
+            and datetime.fromisoformat(run["created_at"]) > since]
+
+
+def _at_work(reports: ci_ledger.GitHubReports, current: int) -> int | None:
+    """Another push's full run, not ended, that has begun its tests or came before this one."""
+    return next((run["id"] for run in _not_ended(reports) if run["id"] != current and (
         # Merges within a minute see no tests begun. The oldest has none before it and stays.
-        and (run["id"] < current or reports.shards_requested(run["id"]))
+        run["id"] < current or reports.shards_requested(run["id"])
     )), None)
 
 
@@ -70,14 +74,55 @@ def yields(
     return True
 
 
+def _stop(repo: Path, run: int) -> bool:
+    """Cancel a run. False when GitHub does not take it: that run then goes on."""
+    try:
+        testmon_record._gh(repo, "run", "cancel", str(run))
+    except Exception as error:  # noqa: BLE001 - a run that goes on only takes longer
+        print(f"could not stop run {run}: {type(error).__name__}")
+        return False
+    return True
+
+
 def leave(repo: Path, current: int) -> bool:
     """Cancel this run, which says it proved nothing: a success or a skip would say otherwise."""
-    try:
-        testmon_record._gh(repo, "run", "cancel", str(current))
-    except Exception as error:  # noqa: BLE001 - a run that cannot leave tests everything
-        print(f"could not leave: {type(error).__name__}")
+    if not _stop(repo, current):
         return False
     time.sleep(75)  # The cancel ends this job well before.
+    return True
+
+
+def make_room(repo: Path, after: str, current: int) -> None:
+    """Stop the full runs between the oldest at work and this one, which tests their code too.
+
+    The oldest goes on to its end, so merges in a row never keep every run from finishing.
+    """
+    try:
+        reports = _reports(repo)
+        held = _git(repo, "rev-list", "--first-parent", "--max-count=50", after).split()
+        earlier = sorted(
+            run["id"] for run in _not_ended(reports)
+            if run["id"] < current and run["head_sha"] in held
+            # One started again by hand is wanted.
+            and run["run_attempt"] == 1
+            # One already stopped takes minutes to end, and is not at work.
+            and all(job["conclusion"] != "cancelled" for job in reports._jobs(run["id"]))
+        )
+    except Exception as error:  # noqa: BLE001 - it only takes longer to get machines
+        print(f"earlier runs left alone: {type(error).__name__}")
+        return
+    for run in earlier[1:]:
+        if _stop(repo, run):
+            print(f"stopped run {run}: this one tests its code and more")
+
+
+def take(
+    repo: Path, after: str, current: int, needs_full_run: Callable[[str, str], bool],
+) -> bool:
+    """Whether this push's run goes on to its tests. If it does, it makes room for them."""
+    if yields(repo, after, current, needs_full_run) and leave(repo, current):
+        return False
+    make_room(repo, after, current)
     return True
 
 
@@ -97,12 +142,30 @@ def tested_before(repo: Path, before: str) -> str:
     return before
 
 
-def carried_by_a_newer_push(repo: Path, source: str, complete: dict) -> bool:
-    """Whether the source's full run stepped aside; the newer push prepares the release.
+class NoAnswerInTimeError(Exception):
+    """GitHub took longer than the job that asks can wait."""
 
-    A run stopped by its time limit is cancelled too, but it had begun its tests.
-    """
-    if complete.get("conclusion") != "cancelled" or complete.get("state") != "failure":
+
+def holds(verdict: Callable[[], int], seconds: float = 15) -> bool:
+    """Whether a release verdict says yes. Without an answer in time it does not."""
+    def late(*_: object) -> None:
+        raise NoAnswerInTimeError
+
+    before = signal.signal(signal.SIGALRM, late)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return verdict() == 0
+    except Exception as error:  # noqa: BLE001 - what cannot be told is not passed
+        print(f"release verdict unavailable: {type(error).__name__}")
+        return False
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def carried_by_a_newer_push(repo: Path, source: str, complete: dict) -> bool:
+    """Whether the source's full run ended for a newer push, which prepares the release."""
+    if complete.get("conclusion") != "cancelled":
         return False
     tip = _git(repo, "ls-remote", "origin", "refs/heads/master").split()
     return bool(tip) and tip[0] != source

@@ -1,10 +1,11 @@
 [project]
 name = "nora-aws"
 version = "0.1.0"
-description = "Nora on AWS: a CDK app that writes one CloudFormation template. Separate from Nora herself (own dependency set) in the same repo."
+description = "Nora on AWS: a CDK app that writes one CloudFormation template, and the commands that deploy it and take it down. Separate from Nora herself (own dependency set) in the same repo."
 requires-python = ">=3.12"
 dependencies = [
     "aws-cdk-lib==2.279.0",
+    "boto3>=1.43.126",
     "pyyaml>=6.0.3",
 ]
 
@@ -14,4 +15,4 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["test_app.py"]
+testpaths = ["test_app.py", "test_deploy.py"]

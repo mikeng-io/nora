@@ -1,5 +1,6 @@
 // What takes place, as a thread tells of it: when, where, who asked for it, and what those who were asked said.
 import type { Schemas, ThreadItem } from "../api/client";
+import type { LngLat } from "../api/proposed";
 import { calendar } from "../time";
 import { called } from "./called";
 
@@ -29,5 +30,7 @@ export function eventOf({ id, unit, text, title, event, offer, people }: ThreadI
   };
 }
 
+/** Where an event is on the map: at a place that was saved, or at one that Nora found by its name. */
+export type Spot = { key: string; name: string; at: LngLat; saved: boolean };
 /** The saved places among those of an event, by their ids. */
 export const placesOf = ({ places }: Pick<Event, "places">) => places.flatMap(({ id }) => id ?? []);

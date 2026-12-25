@@ -8,6 +8,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.actions import NeverSentError
 from nora.domain.changes import line_change
 from nora.domain.external_files import external_files_json
 from nora.domain.lineage import PORTAL
@@ -77,7 +78,7 @@ async def resolve_live_mentions(
         return None
 
 
-class UnownedLineError(RuntimeError):
+class UnownedLineError(NeverSentError):
     """A line that must have an owner has none, so it is not written: nobody could read it."""
 
 

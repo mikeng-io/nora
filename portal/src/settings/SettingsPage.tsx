@@ -51,7 +51,7 @@ export function SettingsPage() {
           </Row>
           <Row
             mark={<MapIcon className="i" aria-hidden="true" />} name={t("settings.map")}
-            line={<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a>}
+            line={<><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a><br />{t("event.placeData")}</>}
           />
           <Row mark={<LogOut className="i" aria-hidden="true" />} name={t("settings.leave")} line={t("settings.leaveNote")}>
             <Link to="/you" search={{ view: "control" }} className="b sm">{t("settings.toYou")}</Link>

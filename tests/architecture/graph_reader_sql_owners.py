@@ -9,7 +9,9 @@ ENGINE_SQL_OWNERS = (
     # The naming job's work list, outside every pass: a claim's own note, which the reflection's
     # model wrote, goes back to that model only beside notes the same people may read.
     | {("nora.memory.adapters.reviser", "SqlClaimsToRevise.to_revise"),
-       ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill")}
+       ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill"),
+       ("nora.memory.adapters.plan_places", "SqlPlansToPlace.to_place"),
+       ("nora.memory.adapters.plan_places", "SqlPlansToPlace.keep")}
     # The operator's own commands over situations without an end or a day, outside every pass. An
     # open intention only ever keeps one back, so none is hidden from that check.
     | {("nora.memory.adapters.situation_ends", "_hung_on"),
@@ -37,6 +39,9 @@ ENGINE_SQL_OWNERS = (
     # When somebody last wrote on each platform, for whoever looks after the installation: the time
     # alone, and only of messages that reads may see.
     | {("nora.infra.sql.setup_reads", "SqlSetupReads.last_messages")}
+    # Which language a unit or a direct room writes in: its name alone leaves the read, never a
+    # message, and only messages that reads may see are counted.
+    | {("nora.infra.sql.written_language", "SqlWrittenLanguage.__call__")}
     # Whom the selected items show, opened again through the same audience.
     | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
        ("nora.memory.adapters.sighting_limits", "sighting_revoked"),

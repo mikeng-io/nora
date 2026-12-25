@@ -21,11 +21,10 @@ class RoomPlaceNames:
 
     async def named(
         self, unit: str, room: str | None, names: tuple[str, ...],
-    ) -> Mapping[str, tuple[str, str]]:
-        """A name that cannot be looked up keeps standing as a name alone."""
+    ) -> Mapping[str, tuple[str, str]] | None:
         try:
             circles = await self.identity.circles_around(unit, room) if room else {}
             return await self.names(unit, circles, names)
         except Exception as exc:  # noqa: BLE001 — the event stands without; names no place
             log.warning("saved places could not be read for an event: %s", type(exc).__name__)
-            return {}
+            return None

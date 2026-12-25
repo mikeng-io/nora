@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from nora.domain.media_join import NAMED_PATHS
+from tests.architecture.source_scan import trees
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -206,12 +207,7 @@ def _discovered_raw_message_readers(root: pathlib.Path | None = None) -> set[str
     """Find direct SQL readers of message bodies that need media joins."""
     base = root if root is not None else ROOT
     found: set[str] = set()
-    for path in sorted((base / "nora").rglob("*.py")):
-        rel = path.relative_to(base).as_posix()
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:                                # pragma: no cover
-            continue
+    for rel, tree in trees("MESSAGES", "transcript_select", root=base):
         # OR a call of `transcript_select`, the store's own column set
         # exported for the snapshot's as-of read. It selects `MESSAGES.c.body`
         # INSIDE `audit.py`, so a module building a transcript through it reads
@@ -235,12 +231,7 @@ def _discovered_readers(root: pathlib.Path | None = None) -> dict[str, set[str]]
     """
     base = root if root is not None else ROOT
     found: dict[str, set[str]] = {}
-    for path in sorted((base / "nora").rglob("*.py")):
-        rel = path.relative_to(base).as_posix()
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:                                # pragma: no cover
-            continue
+    for rel, tree in trees(*_TRANSCRIPT_READS, root=base):
         hits = {
             node.func.attr
             for node in ast.walk(tree)

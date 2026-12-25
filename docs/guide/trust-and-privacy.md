@@ -21,6 +21,9 @@ code can enforce.
 - **Self-hosted.** Nora and every store she uses run where the operator installs
   them. The AI model and connected services, such as search or maps, can be
   outside services the operator chooses, and what is sent to them leaves.
+- **A plan's place is looked up by itself.** Where the operator has a map search for it, that
+  service gets the name and the town of the place a plan names, once: never who goes, when,
+  or anything that names somebody Nora knows.
 - **One operator.** Each installation has one operator, who writes her
   personality, sets the rules and decides who she knows. There is no central
   service and no shared account.

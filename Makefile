@@ -9,7 +9,7 @@
 .PHONY: bridge test test-all test-fast test-affected lint typecheck imports gate gate-fresh gate-reuse _gate full-gate _full-gate \
         setup hooks schema-parity heads decision-numbers api-contract \
         eval-adversarial-corpora \
-        build \
+        build aws-up aws-down aws-status \
         branches gc archive
 
 # --- setup (AGENTS.md: a fresh worktree needs this once, or pytest dies at
@@ -143,6 +143,12 @@ eval-source:
 # project-wide up/stop shortcuts: infrastructure maintenance selects services.
 build:
 	scripts/build-image.sh
+
+# --- Nora on AWS (deploy/aws/README.md) ---
+# What they are told, such as FILES=../nora-files REGION=ap-southeast-1 MODE=test, reaches the
+# program as its environment. The database's address and other secrets never go on this line.
+aws-up aws-down aws-status:
+	@uv run -q --locked --project deploy/aws python deploy/aws/deploy.py $(@:aws-%=%)
 
 # --- branch hygiene (docs/engineering/conventions.md: "Cleanup") ---
 # Reports only. Deleting is a decision, and a branch with a live worktree or an

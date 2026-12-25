@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Literal, NotRequired, cast, get_args
+from typing import Any, Literal, NotRequired, cast, get_args
 from zoneinfo import ZoneInfo
 
 from typing_extensions import TypedDict
@@ -63,6 +63,31 @@ class EventPlace:
     name: str
     circle_id: str | None = None
     place_id: str | None = None
+    #: Of a plan's own place: its town, whether a map was searched for the two, and the latitude
+    #: and longitude of the one place that fits.
+    town: str | None = None
+    looked_up: bool = False
+    point: tuple[float, float] | None = None
+
+    def to_json(self) -> dict[str, object]:
+        held = {"name": self.name, "circle": self.circle_id, "place": self.place_id,
+                "town": self.town, "looked_up": self.looked_up or None,
+                "point": self.point and list(self.point)}
+        return {key: value for key, value in held.items() if value is not None}
+
+    @classmethod
+    def from_json(cls, held: Mapping[str, Any]) -> EventPlace:
+        point = held.get("point")
+        return cls(held["name"], held.get("circle"), held.get("place"), held.get("town"),
+                   bool(held.get("looked_up")), point and (float(point[0]), float(point[1])))
+
+
+def places_from_json(held: object) -> tuple[EventPlace, ...]:
+    """The places a stored claim or event names. Raises ValueError for what cannot be read."""
+    try:
+        return tuple(EventPlace.from_json(place) for place in cast("list", held or ()))
+    except (AttributeError, IndexError, KeyError, TypeError) as exc:
+        raise ValueError("stored places cannot be read") from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,9 +149,7 @@ class Event:
                        places=tuple(EventPlace(place.name) for place in self.places))
 
     def to_json(self) -> dict[str, object]:
-        places = [{key: value for key, value in (
-            ("name", place.name), ("circle", place.circle_id), ("place", place.place_id),
-        ) if value is not None} for place in self.places]
+        places = [place.to_json() for place in self.places]
         held: dict[str, object | None] = {
             "since": self.since and self.since.isoformat(),
             "until": self.until and self.until.isoformat(),
@@ -150,8 +173,7 @@ class Event:
                 since=_stored_instant(held.get("since")), until=_stored_instant(held.get("until")),
                 day=None if day is None else date.fromisoformat(day), zone=held.get("zone"),
                 part_of_day=held.get("part_of_day"), created_by=held.get("created_by"),
-                places=tuple(EventPlace(place["name"], place.get("circle"), place.get("place"))
-                             for place in held.get("places", ())),
+                places=places_from_json(held.get("places")),
             )
         except (AttributeError, KeyError, TypeError) as exc:
             raise ValueError("a stored event cannot be read") from exc
@@ -159,18 +181,19 @@ class Event:
 
 def event_in_span(
     begins: datetime | None, ends: datetime | None, part: PartOfDay | None, zone: str,
+    places: tuple[EventPlace, ...] = (),
 ) -> Event | None:
-    """What the span a plan holds in says of when it takes place; none while nobody knows when it
-    begins. A span from the first moment of a day tells the day and no hour, and an end in the
-    last minute of the day it begins on tells none."""
+    """What a plan itself says of when and where it takes place; none while it says neither. A
+    span from the first moment of a day tells the day and no hour, and an end in the last minute
+    of the day it begins on tells none."""
     if begins is None:
-        return None
+        return Event(places=places) if places else None
     begins, ends = begins.astimezone(ZoneInfo(zone)), ends and ends.astimezone(ZoneInfo(zone))
     if ends is not None and (ends <= begins or _ends_with(begins.date(), ends)):
         ends = None
     if begins.time() != time.min:
-        return Event(since=begins, until=ends)
-    return Event(until=ends, day=begins.date(), zone=zone, part_of_day=part)
+        return Event(since=begins, until=ends, places=places)
+    return Event(until=ends, day=begins.date(), zone=zone, part_of_day=part, places=places)
 
 
 def matter_event(
@@ -178,11 +201,12 @@ def matter_event(
     noted: bool = False,
 ) -> Event | None:
     """When a matter takes place: as its next step or it itself says, else on the one day its open
-    parts agree on, never at the hour of one. Its place is the step's. `noted`: its own time only
-    says when it was told, and gives way to that day."""
+    parts agree on, never at the hour of one. Its place is the step's, else its own. `noted`: its
+    own time only says when it was told, and gives way to that day."""
     days = {told: held for told in (step, own, *parts) if told and (held := told.days(zone))}
     agreed = {days[part] for part in parts if part in days}
     better = noted and (step in days or len(agreed) == 1)
+    when: Event | None
     said = [told for told in (step, None if better else own) if told in days]
     if not said and len(agreed) == 1:
         [(first, last)] = agreed
@@ -193,9 +217,18 @@ def matter_event(
             told.since is not None, told.until is not None and told.since is None,
             told.part_of_day is not None))
     else:
-        return step or own
-    return when if step is None or step is when else replace(
-        when, places=step.places, created_by=step.created_by)
+        when = step or own
+    if when is None:
+        return None
+    return replace(when, places=_where(step, own), created_by=step.created_by if step else None)
+
+
+def _where(step: Event | None, own: Event | None) -> tuple[EventPlace, ...]:
+    """The places a step says, each with what the matter's own place of that name knows."""
+    held = own.places if own else ()
+    known = {place.name.casefold(): place for place in held}
+    return tuple(place if place.place_id else known.get(place.name.casefold(), place)
+                 for place in step.places) if step and step.places else held
 
 
 def _ends_with(day: date, at: datetime) -> bool:
