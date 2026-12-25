@@ -146,7 +146,7 @@ def runner(
         admission or service(scenario, slots(scenario)),
         wire.graph_read_tools(scenario.engine, access, lineage, None, None),
         room_for, metrics, content_checks=False, offered=offered,
-        allowed_operations=wire.WAKE_OPERATIONS,
+        allowed_operations=wire.WAKE_OPERATIONS, language="",
     )
     runtime = dreamer_runtime_for(
         models=model, metrics=metrics,

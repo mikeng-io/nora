@@ -96,7 +96,7 @@ def build_wake(
         review_surface = memory.wire.WakeToolSurface(
             admission, graph, room_for, metrics, content_checks=content_checks,
             offered=memory.wire.REVIEW_TOOLS, allowed_operations=("create_claim",),
-            allowed_parts=memory.wire.REVIEW_PARTS, clock=clock,
+            allowed_parts=memory.wire.REVIEW_PARTS, clock=clock, language="",
         )
         review_pass = ReviewPass(
             targets=memory.wire.SqlReviewTargets(engine), rooms=floor, assembler=assembler,

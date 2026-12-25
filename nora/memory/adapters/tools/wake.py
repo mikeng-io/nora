@@ -143,7 +143,8 @@ def _describe_inputs(name: str, schema: dict) -> None:
         for field_name, field in owner.get("properties", {}).items():
             if field_name in _INSTANT_FIELDS:
                 field.setdefault("description", _INSTANT)
-            if name == "graph_propose" and field_name in _PART_FIELDS:
+            if name == "graph_propose" and field_name in _PART_FIELDS and (
+                    field_name != "content" or "title" in owner["properties"]):
                 field["description"] = _PART_FIELDS[field_name]
                 if field_name == "attribute":
                     field["enum"] = list(ATTRIBUTES)
@@ -217,10 +218,13 @@ def _pass_context() -> PassContext | None:
 #: What a claim said again never takes from the first time: its words are new, and the store
 #: carries its links.
 _SAID_AGAIN = frozenset({"content", "title", "summary", "about", "ref", "apart"})
+#: When a claim holds is said whole or not at all.
+_WHEN = frozenset({"valid_from", "valid_to", "part_of_day"})
 
 
 def _cited(raw: Mapping) -> set[str]:
-    return {resolve_graph_handle(str(one)) for one in raw.get("citations") or ()}
+    said = raw.get("citations") or []
+    return {resolve_graph_handle(str(one)) for one in (said if isinstance(said, list) else [said])}
 
 
 def _with_the_rest(raw: Any, asked: Mapping[str, Mapping]) -> Any:
@@ -230,7 +234,8 @@ def _with_the_rest(raw: Any, asked: Mapping[str, Mapping]) -> Any:
     first = asked.get(resolve_graph_handle(str(raw.get("base"))))
     if first is None or not _cited(raw) <= _cited(first):
         return raw
-    return {**{name: said for name, said in first.items() if name not in _SAID_AGAIN}, **raw}
+    new = _SAID_AGAIN | (_WHEN if _WHEN & raw.keys() else frozenset())
+    return {**{name: said for name, said in first.items() if name not in new}, **raw}
 
 
 def _ask_in_language(result: dict, operations: list, language: str, asked: dict) -> dict:
@@ -247,8 +252,8 @@ def _ask_in_language(result: dict, operations: list, language: str, asked: dict)
                 result["note"] = "Use the operation results to repair what is left."
             stored["note"] = (
                 "Stored, but not in the language `<rooms>` gives. Revise it now with this ID as "
-                "base, citing the same records: content, title and summary in that language, "
-                "names as they are.")
+                "base, citing the same records: content, title, summary and value in that "
+                "language, names as they are.")
     return result
 
 
@@ -259,7 +264,7 @@ class WakeToolSurface:
         content_checks: bool, offered: Collection[str],
         allowed_operations: Collection[GraphOperationName],
         allowed_parts: Collection[str] = WAKE_PARTS,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC), language: str = "",
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC), language: str,
     ) -> None:
         if not set(offered).issubset(WAKE_TOOLS):
             raise ValueError("Unknown tool on reflection surface")

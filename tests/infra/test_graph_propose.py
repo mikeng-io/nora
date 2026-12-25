@@ -104,9 +104,12 @@ async def test_a_claim_in_another_language_is_stored_and_asked_for_once_in_the_s
 
 
 @pytest.mark.parametrize(("change", "kept"), [
-    ({}, True), ({"citations": ["observed-source"]}, True),
-    ({"part": "situation", **BASIS, "citations": ["observed-source", "later-source"]}, False),
-], ids=["cites nothing", "the same evidence", "new evidence"])
+    ({}, ("plan", True, True)),
+    ({"citations": ["observed-source"]}, ("plan", True, True)),
+    ({"valid_from": "2026-10-09"}, ("plan", True, False)),
+    ({"part": "situation", **BASIS, "citations": ["observed-source", "later-source"]},
+     (None, False, False)),
+], ids=["cites nothing", "the same evidence", "another day", "new evidence"])
 async def test_a_claim_said_again_on_the_same_evidence_keeps_what_was_not_repeated(
     scenario, change, kept,
 ):
@@ -135,8 +138,21 @@ async def test_a_claim_said_again_on_the_same_evidence_keeps_what_was_not_repeat
         row = (await conn.execute(sa.select(c.title, c.sort, c.valid_from, c.valid_to).where(
             c.id == second["id"]))).one()
     assert row.title is None
-    assert (row.sort, bool(row.valid_from), bool(row.valid_to)) == (
-        ("plan", True, True) if kept else (None, False, False))
+    assert (row.sort, bool(row.valid_from), bool(row.valid_to)) == kept
+
+
+async def test_citations_that_are_no_list_refuse_only_the_claim_said_again(scenario):
+    await scenario.item("observed-source")
+    [tool] = [tool for tool in surface(scenario, "yue-Hant-HK").bind(SCOPE, NOW, lambda: None)
+              if tool.tool_name == "graph_propose"]
+    dinner = claim_payload(part="situation", content="Dinner.", about=[about()], ref="dinner")
+    with wake_scope("observed-source"):
+        [subject, first] = (await _call(tool, operations=[topic(), dinner]))["operations"]
+        [bad, good] = (await _call(tool, operations=[
+            {"op": "revise", "base": first["id"], "content": "食飯。", "citations": 5},
+            claim_payload(content="另一件事。", about=[about(subject["id"])]),
+        ]))["operations"]
+    assert (bad["status"], good["status"]) == ("refused", "admitted")
 
 
 async def test_wake_can_cite_and_read_the_bracketed_handle_on_a_rendered_row(scenario):

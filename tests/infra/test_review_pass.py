@@ -87,7 +87,7 @@ def _review(scenario, model, *, turns=4):
     surface = wire.WakeToolSurface(
         admission, wire.graph_read_tools(scenario.engine, access, lineage, None, None),
         room_for, metrics, content_checks=False, offered=wire.REVIEW_TOOLS,
-        allowed_operations=("create_claim",), allowed_parts=wire.REVIEW_PARTS,
+        allowed_operations=("create_claim",), allowed_parts=wire.REVIEW_PARTS, language="",
     )
     runtime = dreamer_runtime_for(
         models=model, metrics=metrics,
