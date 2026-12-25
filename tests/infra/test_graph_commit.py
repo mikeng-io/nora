@@ -151,6 +151,7 @@ async def test_a_time_that_has_passed_is_refused_when_set_and_kept_when_only_res
     late = {"kind": "time", "at": (now - timedelta(hours=1)).isoformat(), "zone": "UTC"}
     with _pass("item-1"):
         result = await tool([_open(delivery="choose_moment", trigger=late)])
+    assert result["status"] == "refused", result
     [refusal] = result["operations"]
     assert (refusal["reason"], refusal["field"]) == ("invalid_field", "trigger.at")
     assert "passed" in refusal["note"]
@@ -164,6 +165,7 @@ async def test_a_time_that_has_passed_is_refused_when_set_and_kept_when_only_res
     with act_pass(ActAuthority(PASS.unit, pass_context=context), shown=frozenset({"item-1"})):
         opened = await tool([_open(**series)])
     assert opened["status"] == "ok", opened
+    assert "It comes due first on" in opened["operations"][0]["note"]
     base = opened["operations"][0]["id"]
     with _pass(base, "item-1"):
         revised = await tool([_open(op="revise", base=base, content="Say it shorter.", **series)])
