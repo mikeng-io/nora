@@ -82,7 +82,8 @@ async def revise_claims(
                 timeout_seconds=wiring.tier.timeout_seconds)
         report = await memory.wire.revise_claims(
             memory.wire.SqlClaimsToRevise(engine), asked, screen,
-            per_minute=per_minute, limit=limit, parallel=parallel, progress=_told)
+            language=cfg.doctrine.language_hint, per_minute=per_minute, limit=limit,
+            parallel=parallel, progress=_told)
     finally:
         if close is not None:
             await close()

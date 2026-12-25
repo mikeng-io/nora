@@ -96,6 +96,32 @@ def _assert_selected(selected: list[str] | str, record_property, *paths: str) ->
     assert selected == selector.ALL or set(paths) <= set(selected), selected
 
 
+@pytest.mark.parametrize("unseen", [(), (_CONSUMER,)], ids=["recorded", "newer"])
+def test_a_page_reaches_a_borrowing_test_only_when_the_record_does_not_know_it(
+    tmp_path, monkeypatch, unseen,
+):
+    repo = _repo(tmp_path, {
+        _PURE: "PAGE = 'docs/page.md'\n" + _EMPTY,
+        _CONSUMER: "from tests.test_pure import PAGE\n" + _EMPTY,
+        _PEER: _EMPTY,
+        "docs/page.md": "# Page\n",
+    })
+    _record(monkeypatch, repo, unseen=(_PURE, *unseen))
+    selected = selector.select(["docs/page.md"], repo)
+    assert selector.page_tests(selected, ["docs/page.md"], repo) == sorted([_PURE, *unseen])
+
+
+def test_a_new_page_reaches_the_tests_that_listed_its_folder(tmp_path, monkeypatch):
+    repo = _repo(tmp_path, {_PEER: _EMPTY, "docs/page.md": "# Page\n"})
+    usage = _record(monkeypatch, repo)
+    usage.reads = {test: RepoReads() for test in usage.tests}
+    usage.reads[_PEER] = RepoReads(listed={"docs"})
+    usage.write(repo / RECORD_NAME, dep_hash(repo))
+    added = selector.ChangedPaths(["docs/page.md"], entries={"docs/page.md": {"docs"}})
+    assert selector.page_tests([], added, repo) == [_PEER]
+    assert selector.page_tests([], ["docs/page.md"], repo) == []
+
+
 @pytest.mark.parametrize("changed", [_SOURCE, "tests/builders.py", "tests/scoped/helper.py"])
 def test_helpers_select_their_transitive_collectible_importers(tmp_path, monkeypatch, changed):
     repo = _repo(tmp_path, {

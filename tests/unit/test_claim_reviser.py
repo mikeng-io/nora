@@ -49,7 +49,7 @@ class _Reviser:
     def __init__(self, count: int) -> None:
         self.now, self.claims, self.model, self.metrics = 0.0, _Claims(count), _Model(), Metrics()
         self.job = ClaimReviser(self.claims, self.model, lambda _: None, self.metrics,
-                                pause_seconds=PAUSE, mono=lambda: self.now)
+                                language="en", pause_seconds=PAUSE, mono=lambda: self.now)
 
     async def after(self, seconds: float) -> int:
         self.now += seconds

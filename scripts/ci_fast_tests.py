@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 import pytest
 
-from scripts import ci_ledger, testmon_record
+from scripts import affected_tests, ci_ledger, testmon_record
 from tests.architecture.test_ci_runs_the_plumbing_guards import PLUMBING_GUARDS
 
 _TEST_LEVELS = ("tests/unit", "tests/domain")
@@ -264,5 +264,11 @@ def main(reports: ci_ledger.GitHubReports | None = None) -> int:
         return verdict
 
 
+def text_checks() -> int:
+    return subprocess.run(  # noqa: S603 — fixed interpreter and arguments
+        [sys.executable, "-m", "scripts.pytest_gate", *affected_tests.TEXT_CHECKS], check=False,
+    ).returncode
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(text_checks() if sys.argv[1:] == ["text"] else main())

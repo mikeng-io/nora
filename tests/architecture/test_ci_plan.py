@@ -207,6 +207,7 @@ def test_document_readers_come_from_the_existing_selector(tmp_path, monkeypatch,
             set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins"}
         )
     assert values["docs_only"] == "true"
+    assert values["text_only"] == str("pull_request" in event_data).lower()
     assert values["testmon"] == "false"
 
 

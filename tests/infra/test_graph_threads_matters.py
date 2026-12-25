@@ -107,12 +107,14 @@ async def test_of_many_notes_of_one_matter_the_newest_of_each_sort_says_how_it_s
     ]
 
 
-async def test_what_is_long_past_leaves_the_list_and_what_still_goes_on_under_it_does_not(world):
+async def test_a_quiet_matter_leaves_the_list_and_what_still_goes_on_under_it_does_not(world):
     now = datetime.now(UTC)
     old = {"asserted_at": now - timedelta(days=40)}
     await _note(world, "claim:old-question", "Which film", "question", **old)
     await _note(world, "claim:old-day", "Lunch last week", "plan", valid_to=now - timedelta(days=5))
     await _note(world, "claim:move", "The move", "ongoing", **old)
+    await _note(world, "claim:repair", "The repair", "ongoing",
+                valid_from=now - timedelta(days=20), **old)
     party = await _note(world, "claim:party", "A party some day", "plan", **old)
     hike = await _note(world, "claim:hike", "The hike", "plan", valid_to=now - timedelta(days=1))
     for key, title, main in (
@@ -122,12 +124,30 @@ async def test_what_is_long_past_leaves_the_list_and_what_still_goes_on_under_it
         await _note(world, key, title, "question")
         await world.edge(key, main, "draws_on")
     assert {t.title for t in await _listed(world)} == {
-        "The move",
+        "The repair",
         "A party some day",
         "Who still owes for the boat",
     }
     page = await _opened(world, "claim:old-question")
     assert page is not None, "its address goes on to lead to it"
+
+
+async def test_what_goes_on_under_a_quiet_matter_is_told_to_a_pass_as_on_the_page(world):
+    now = datetime.now(UTC)
+    long_ago = {"asserted_at": now - timedelta(days=40)}
+    trip = await _note(world, "claim:trip", "The trip", "ongoing", **long_ago)
+    flight = await _note(world, "claim:flight", "The flight", "plan", valid_from=now,
+                         valid_to=DINNER, **long_ago)
+    await world.edge(flight, trip, "draws_on")
+
+    async def told() -> list[str | None]:
+        async with world.scenario.engine.connect() as conn:
+            return [one.title for one in await open_matters(conn, UNIT, now, 9)]
+
+    assert await told() == [t.title for t in await _listed(world)] == ["The flight"]
+    await _note(world, "claim:luggage", "The luggage", "question")
+    await world.edge("claim:luggage", trip, "draws_on")
+    assert await told() == [t.title for t in await _listed(world)] == ["The trip"]
 
 
 async def test_a_word_about_a_part_takes_up_a_matter_that_was_revised_since_it_was_hung(world):

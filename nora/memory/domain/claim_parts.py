@@ -6,6 +6,7 @@ out, and the claim is stored all the same."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import time
@@ -23,6 +24,8 @@ SUMMARY_MAX = 280
 VALUE_MAX = 80
 #: What people are shown; a lesson, a skill, a grade and a sighting have no such parts.
 WITH_PARTS = ("fact", "trait", "guess", "situation")
+
+_HAN = re.compile(r"[\u3400-\u9fff]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +55,13 @@ def claim_parts(raw: Mapping[str, object], part: str) -> ClaimParts:
     if value is None or attribute is None:
         return ClaimParts(title, summary)
     return ClaimParts(title, summary, attribute, value)
+
+
+def left_the_language(summary: str | None, language: str) -> bool:
+    """Whether a summary asked for in Chinese has no Chinese in it. Other languages are not told
+    apart, and a title is not looked at, for a name keeps its own script."""
+    return (summary is not None and language.split("-")[0] in ("zh", "yue")
+            and _HAN.search(summary) is None)
 
 
 def _part_of_day(raw: Mapping[str, object]) -> PartOfDay | None:

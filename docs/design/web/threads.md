@@ -38,8 +38,8 @@ rows belong together beyond the edges they already have.
 - A situation that [hangs under another](../cognition/claims.md#one-matter-one-situation)
   is shown inside it: who is coming, what is still open. One step deep: what hangs under a
   row that itself hangs under another stands alone, so nothing is hidden in a ring. Of several
-  parts of one sort the newest says how the matter stands; the others, and those that are over,
-  are told as earlier ones.
+  parts of one sort the newest says how the matter stands; the others, and those that are over or
+  quiet, are told as earlier ones.
 - **What leaves the list** is a matter that has [ended](../cognition/claims.md#how-a-claim-ends) or is
   [quiet](../cognition/claims.md#how-a-claim-ends). Its address goes on to lead to it, and a new word
   takes a quiet one up again.
