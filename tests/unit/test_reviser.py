@@ -57,13 +57,14 @@ def _said(*entries: dict) -> str:
     return "```json\n" + json.dumps({"claims": list(entries)}) + "\n```"
 
 
-async def _run(claims, model, *, screen=lambda _: None):
+async def _run(claims, model, *, screen=lambda _: None, language="en"):
     waits: list[float] = []
 
     async def sleep(seconds: float) -> None:
         waits.append(seconds)
 
-    return await revise_claims(claims, model, screen, per_minute=12, limit=100, sleep=sleep), waits
+    return await revise_claims(claims, model, screen, language=language, per_minute=12, limit=100,
+                               sleep=sleep), waits
 
 
 def test_claims_different_people_may_read_are_never_asked_about_together():
@@ -102,6 +103,33 @@ async def test_an_answer_nobody_can_read_is_asked_for_claim_by_claim():
     report, _ = await _run(claims, _Model((whole, "length"), whole, "no object"))
     assert claims.stored == {"claim-1": ClaimParts("Named"), "claim-2": ClaimParts()}
     assert (report.calls, report.filled, report.left) == (3, 1, 1)
+
+
+async def test_what_comes_back_in_the_wrong_language_is_asked_for_once_more_by_itself():
+    whole = _said({"n": 1, "title": "Saturday dinner", "summary": "No table yet."},
+                  {"n": 2, "title": "Sample Game", "summary": "大家在玩。"},
+                  {"n": 3, "title": "Meeting", "summary": "It is on Friday."})
+    replies = (whole, _said({"n": 1, "title": "星期六晚飯", "summary": "未訂位。"}),
+               _said({"n": 1, "title": "Meeting", "summary": "Friday.", "attribute": "status",
+                      "value": "Friday"}))
+    claims, model = _Claims(*map(_claim, (1, 2, 3))), _Model(*replies)
+    report, _ = await _run(claims, model, language="yue-Hant-HK")
+    assert claims.stored == {
+        "claim-1": ClaimParts("星期六晚飯", "未訂位。"),
+        "claim-2": ClaimParts("Sample Game", "大家在玩。"),
+        "claim-3": ClaimParts(attribute="status", value="Friday")}
+    assert (report.calls, report.filled, report.left) == (3, 3, 0)
+    assert all('language="yue-Hant-HK"' in prompt for prompt in model.prompts)
+    claims = _Claims(*map(_claim, (1, 2, 3)))
+    assert (await _run(claims, _Model(whole)))[0].calls == 1
+
+
+async def test_a_claim_whose_second_call_fails_stays_due():
+    claims = _Claims(_claim(1), _claim(2))
+    wrong = _said({"n": 1, "title": "Dinner", "summary": "No table yet."},
+                  {"n": 2, "title": "Dinner", "summary": "No table yet."})
+    report, _ = await _run(claims, _Model(wrong, TimeoutError()), language="zh-Hant")
+    assert (claims.stored, report.calls, report.failed_calls) == ({}, 3, 2)
 
 
 async def test_a_call_that_failed_leaves_its_claims_due_and_a_second_run_goes_on():
@@ -155,7 +183,8 @@ async def test_no_more_calls_than_allowed_are_under_way_and_each_claim_is_asked_
         waits.append(seconds)
 
     report = await revise_claims(
-        claims, model, lambda _: None, per_minute=60, limit=100, parallel=4, sleep=sleep)
+        claims, model, lambda _: None, language="en", per_minute=60, limit=100, parallel=4,
+        sleep=sleep)
     assert (model.most, len(model.prompts), len(claims.stored)) == (4, 9, 9)
     assert (report.input_tokens, report.output_tokens, report.estimated) == (900, 63, False)
     assert set(waits) == {1.0} and "900 tokens in and 63 out" in "\n".join(render_revision(report))
