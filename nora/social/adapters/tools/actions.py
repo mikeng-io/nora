@@ -10,7 +10,7 @@ from nora.agent.egress import scan_outside
 from nora.agent.toolkit.results import _record
 from nora.domain.models import PersonRef
 from nora.domain.social_actions import ActionOccasion, WriteCap
-from nora.memory import active_act_authority
+from nora.memory import active_act_authority, mark_acted_by_herself
 from nora.social.app.actions import SocialActionResult, TurnActionContext
 
 log = logging.getLogger("nora.tools")
@@ -112,6 +112,7 @@ _BY_HERSELF_NOTES = {
 
 
 def _by_herself(status: str, reason: str) -> dict[str, Any]:
+    mark_acted_by_herself()  # also where the call was refused before the executor saw it
     note = _BY_HERSELF_NOTES.get(reason, _BY_HERSELF_NOTES["not_done"])
     return {"status": status, "reason": reason,
             "note": _BY_HERSELF_NOTES["done"] if status == "ok" else note}

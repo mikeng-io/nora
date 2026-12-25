@@ -14,9 +14,10 @@ from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_proactive_claims import claim_rows, seed_due
-from tests.infra.test_proactive_pass import _SEND, ScriptedRunner, _rested, setup
-from tests.infra.test_retrieval_scope import ROOM, UNIT
+from tests.infra.test_proactive_pass import _SEND, NOW, ScriptedRunner, _rested, setup
+from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_situation_staleness import intention
 
 
 @pytest.mark.parametrize("progress", [
@@ -69,3 +70,28 @@ async def test_only_the_answer_settles_a_delivery(scenario, progress):
         assert (await conn.scalars(sa.select(EDGE.c.dst_id).where(
             EDGE.c.src_id == scheduled, EDGE.c.type == "closed_by",
         ))).all() == [outcomes[-1].graph_id]
+
+
+@pytest.mark.parametrize(("fields", "cited", "owed"), [
+    ({"occasion": "wake"}, None, False),
+    ({"occasion": "wake"}, "post", False),
+    ({"occasion": "wake"}, "her-own-words", False),
+    ({"occasion": "wake"}, "request", True),
+    ({"occasion": "wake"}, "exchange", True),
+    ({"occasion": "called"}, "post", True),
+    ({"occasion": "wake", "done_when_form": "identity_event"}, "post", True),
+], ids=["nothing", "a-post", "her-words", "a-request", "its-exchange", "called", "an-answer"])
+async def test_words_are_owed_only_where_a_person_stands_behind_the_intention(
+    scenario, fields, cited, owed,
+):
+    await scenario.social("post", PERSON)
+    await scenario.item("her-own-words", is_nora=1)
+    await scenario.item("request")
+    await scenario.exchange("exchange")
+    await intention(scenario, "opened", state="superseded", **fields)
+    await intention(scenario, "moved", replaces="opened", occasion="wake")
+    await intention(scenario, "another", occasion="called")
+    if cited is not None:
+        await write_edge(scenario, "opened", cited, "cites")
+    history = SqlDeliveryHistory(scenario.engine)
+    assert [await history.owes_words(UNIT, key, NOW) for key in ("opened", "moved")] == [owed, owed]

@@ -2,6 +2,7 @@
 
 The models are scripted, but each takes its handles from the prompt it was really shown."""
 
+import asyncio
 import json
 import re
 from collections.abc import Callable, Collection
@@ -13,11 +14,12 @@ import pytest
 
 from nora.agent.dreamer import RegistryToolSource
 from nora.agent.registry import ToolRegistry
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.social_actions import WriteCap
 from nora.domain.social_stream import SocialItem
 from nora.domain.ticks import tick_of_at
 from nora.infra.social import PersonsSubjectIndex
-from nora.infra.sql.cognitive_graph_schema import INTENTION
+from nora.infra.sql.cognitive_graph_schema import INTENTION, NORA_PASS_OUTPUT
 from nora.infra.sql.engine import bind_sql_clock
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import (
@@ -26,7 +28,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore
-from nora.memory import ActEnvelope, WakeClaim, WakeClosed
+from nora.memory import ACTED_INSTEAD, ActEnvelope, WakeClaim, WakeClosed
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.recorded_social_items import SqlRecordedSocialItems
 from nora.obs.metrics import Metrics
@@ -63,11 +65,24 @@ class _Wake(WakeModel):
 
 
 class _LikesTheShownPost(ScriptedRunner):
-    """Likes the post by the handle its prompt gives, then ends."""
+    """Likes the post by the handle its prompt gives, or `target`, then does what is in `after`,
+    or all of it `at_once` as one answer's calls run."""
+
+    def __init__(
+        self, *after: tuple[str, dict[str, Any]], target: dict[str, str] | None = None,
+        at_once: bool = False,
+    ):
+        super().__init__()
+        self.after, self.target, self.at_once = after, target, at_once
 
     async def invoke(self, **call: Any):
-        self.scripts = iter([(("social_engage", {
-            "action": "like", "item_handle": _handle(call["tag_message"], _CAPTION)}),)])
+        target = self.target or {"item_handle": _handle(call["tag_message"], _CAPTION)}
+        calls = (("social_engage", {"action": "like", **target}), *self.after)
+        if self.at_once:
+            tools = {tool.tool_name: tool._tool_func for tool in call["tools"]}
+            self.results += await asyncio.gather(*(tools[name](**args) for name, args in calls))
+            calls = ()
+        self.scripts = iter([calls])
         return await super().invoke(**call)
 
 
@@ -126,24 +141,32 @@ class _World:
         assert '"status": "ok"' in str(model.seen[-1][-1]), model.seen[-1][-1]
         return model.prompt()
 
-    async def intend(self) -> str:
+    async def intend(self, *cited: str) -> str:
         return await self.reflect("intends-a-like", lambda prompt: opening(
             content=_CONTENT, owed_to=PERSON, delivery="choose_moment", rooms=[f"signal:{ROOM}"],
             trigger={"kind": "time", "at": (self.now + timedelta(minutes=5)).isoformat()},
-            citations=[_handle(prompt, _CAPTION)]))
+            citations=[_handle(prompt, _CAPTION), *cited]))
 
-    async def come_due(self) -> tuple[Any, list[str]]:
-        """The pass that takes the intention up: the tool's answers, and what a room was sent."""
+    async def asked_for_later(self) -> None:
+        """A member asks in the room, and the reflection cites their message beside the post."""
+        await self.scenario.item("asked-later", "Like my new pot post tonight?", at=self.now)
+        await SqlGraphStimuli(self.scenario.engine).append(GraphStimulus(
+            UNIT, "new_item", "asked-later", self.now, "messages", room=f"signal:{ROOM}"))
+        await self.intend("asked-later")
+
+    async def come_due(
+        self, *after: tuple[str, dict[str, Any]], **how: Any,
+    ) -> tuple[Any, list[str]]:
+        """The pass that takes the intention up: the tools' answers, and what a room was sent."""
         self.now += timedelta(minutes=6)
         await SqlDueSchedules(self.scenario.engine).publish_due(tick_of_at(self.now))
-        speaker = _LikesTheShownPost()
+        speaker = _LikesTheShownPost(*after, **how)
         poller, sender, _ = setup(
             self.scenario, speaker, now=lambda: self.now, social_actions=self.executor)
         await poller.poll()
         await poller.poll()
-        [answer] = speaker.results
         assert _CONTENT in speaker.calls[0]["tag_message"].split("<intention_due_now ", 1)[1]
-        return answer, sender.texts
+        return speaker.results if after else speaker.results[0], sender.texts
 
     def liked(self) -> list[tuple[WriteCap, str]]:
         return [(verb, target) for verb, target, *_ in self.bridge.calls]
@@ -181,3 +204,42 @@ async def test_a_member_who_turned_social_reading_off_meanwhile_gets_no_like(
     world.off.add(PERSON)
     answer, sent = await world.come_due()
     assert (answer["status"], sent, world.liked()) == ("nothing_found", [], [])
+
+
+_STRAY = ("message_send", {"text": "(no need to send)"})
+
+
+@pytest.mark.parametrize("target", [
+    None, {"item_handle": "not-a-post"},
+    {"link": "https://www.instagram.com/p/A/?t=sk-" + "a1" * 24},
+], ids=["done", "refused", "private-link"])
+async def test_no_message_follows_an_act_of_her_own_done_or_tried(
+    world: _World, target: dict[str, str] | None,
+) -> None:
+    await world.intend()
+    (act, message), sent = await world.come_due(_STRAY, target=target)
+    assert (act["status"] == "ok", len(world.liked())) == (target is None, target is None)
+    assert (message["status"], sent) == ("refused", [])
+    assert "End now, without a message" in message["note"]
+    [output] = (await _rows(world.scenario.engine, NORA_PASS_OUTPUT)).values()
+    assert (output["output_kind"], output["silence_reason"]) == ("silence", ACTED_INSTEAD)
+
+
+async def test_a_message_written_beside_the_like_does_not_get_ahead_of_it(world: _World) -> None:
+    await world.intend()
+    (act, message), sent = await world.come_due(_STRAY, at_once=True)
+    assert (act["status"], message["status"], sent) == ("ok", "refused", [])
+
+
+async def test_a_reaction_is_no_way_around_the_silence_after_a_like(world: _World) -> None:
+    await world.scenario.item("said-before", "Generated words before", at=world.now)
+    await world.intend()
+    (_, reaction), _ = await world.come_due(
+        ("message_send", {"reaction": "👍", "reply_to": 1}))
+    assert (reaction["status"], reaction["note"][:16]) == ("refused", "Nothing was sent")
+
+
+async def test_a_member_who_asked_for_the_like_later_hears_about_it(world: _World) -> None:
+    await world.asked_for_later()
+    (act, message), sent = await world.come_due(("message_send", {"text": "Liked it."}))
+    assert (act["status"], message["status"], sent) == ("ok", "ok", ["Liked it."])

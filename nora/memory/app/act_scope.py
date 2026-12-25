@@ -106,6 +106,8 @@ class ActPass:
     saw_do_not_share: bool = False
     lost_tool_records: int = 0
     deed_revisions: dict[str, int] = field(default_factory=dict)
+    #: Whether an act nobody called for was done or tried, which may be all this pass is for.
+    acted_by_herself: bool = False
 
 
 _active_pass: ContextVar[ActPass | None] = ContextVar("act_pass", default=None)
@@ -164,6 +166,18 @@ def remember_tool_words(*texts: str | None) -> None:
     context = active.authority.pass_context if active is not None else None
     if active is not None and context is not None and context.portal_room is not None:
         active.portal_words.update(filter(None, texts))
+
+
+def mark_acted_by_herself() -> None:
+    active = _active_pass.get()
+    if active is not None:
+        active.acted_by_herself = True
+
+
+def acted_by_herself() -> bool:
+    """Whether this pass did or tried an act of her own."""
+    active = _active_pass.get()
+    return active is not None and active.acted_by_herself
 
 
 def mark_pass_do_not_share() -> None:

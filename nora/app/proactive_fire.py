@@ -33,6 +33,7 @@ from nora.engagement.mentions import MentionRenderer
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver, invoke
 from nora.memory import (
+    ACTED_INSTEAD,
     RECHECK_UNAVAILABLE,
     STOPPED,
     WITNESS_GONE,
@@ -46,6 +47,7 @@ from nora.memory import (
     ReadingRoom,
     Unfinished,
     act_pass,
+    acted_by_herself,
     pass_shown,
     record_pass_failure,
     record_pass_lost_tools,
@@ -72,6 +74,8 @@ class DeliveryRecheck(Protocol):
     async def recheck(
         self, intention_id: str, destination: str, now: datetime, *, occurrence: str | None = None,
     ) -> RecheckResult: ...
+
+    async def owes_words(self, unit: str, intention_id: str, now: datetime) -> bool: ...
 
 
 class _PassView(Protocol):
@@ -160,7 +164,8 @@ class _ReplyAdmission:
         self._stopped = False
 
     async def allowed(self) -> bool:
-        """Whether a send may go now; raises `ActRefused` when a person stopped its matter."""
+        """Whether a send may go now; raises `ActRefused` when a person stopped its matter, or
+        when an act of her own was all it asked for."""
         if self._stopped:
             raise ActRefused(STOPPED)
         if self.withheld:
@@ -168,6 +173,8 @@ class _ReplyAdmission:
         intention = self._authority.intention
         if intention is None:
             raise ValueError("a due reply requires intention authority")
+        if acted_by_herself() and not await self._owes_words(intention):
+            raise ActRefused(ACTED_INSTEAD)
         result = await self._recheck.recheck(
             intention, self._destination, self._clock(), occurrence=self._occurrence,
         )
@@ -188,6 +195,14 @@ class _ReplyAdmission:
         if self._stopped:
             raise ActRefused(STOPPED)
         return False
+
+    async def _owes_words(self, intention: str) -> bool:
+        try:
+            return await self._recheck.owes_words(
+                self._authority.unit or "", intention, self._clock())
+        except Exception as error:  # noqa: BLE001 - a look that fails lets nothing out
+            log.error("Whom a due intention owes words is unreadable (%s)", type(error).__name__)
+            return False
 
 
 class ProactiveFire:

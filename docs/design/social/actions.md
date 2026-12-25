@@ -125,7 +125,10 @@ Reflection passes act only by committing an intention; they never hold a
 mutative social tool ([surface](../cognition/surface.md)). An act of Nora's own
 is chosen there: reflection reads the item and intends the act, the proactive
 pass is shown the item the intention cites, acts on it and ends in silence.
-Whether an item deserves one is her judgement, never a rule in code.
+Whether an item deserves one is her judgement, never a rule in code. The silence
+is code: once a proactive pass did or tried such an act, nothing more goes to a
+room, unless the intention owes words. It does when it was opened while
+answering somebody, cites a person's message, or waits for an answer.
 
 ### 3. Explicit action authority and target provenance (A4 defence)
 

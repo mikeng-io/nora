@@ -39,6 +39,7 @@ from nora.memory import (
     Outcome,
     active_act_authority,
     declare_act,
+    mark_acted_by_herself,
     pass_shown,
     resolve_graph_handle,
 )
@@ -264,6 +265,8 @@ class SocialActionExecutor:
     def _check_common_permits(
         self, *, network: str, tier: int, verb: WriteCap, ctx: TurnActionContext
     ) -> SocialActionResult | None:
+        if ctx.occasion == "proactive":
+            mark_acted_by_herself()  # before the act, so that no send beside it gets ahead
         active = active_act_authority()
         context = active.pass_context if active is not None else None
         refusal = (
