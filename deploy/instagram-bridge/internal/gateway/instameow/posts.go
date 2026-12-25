@@ -225,7 +225,7 @@ func postOf(ctx context.Context, resp *responses.FetchMediaResponse, code domain
 // sameIdentity checks the answer against the request on every identity field
 // it carries, and refuses an answer that carries none.
 func sameIdentity(item *responses.Items, code domain.Shortcode, id domain.MediaID) error {
-	pk := item.Pk
+	pk := item.Pk.String()
 	if pk == "" {
 		// `id` is `<pk>_<owner igid>`.
 		pk, _, _ = strings.Cut(item.ID, "_")

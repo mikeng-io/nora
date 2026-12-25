@@ -23,6 +23,7 @@ from .replay_capture import (
     reasoning_dropped,
     record,
 )
+from .story_telemetry import story_withheld, withhold_story_content
 
 log = logging.getLogger("nora.agent.telemetry")
 
@@ -68,6 +69,8 @@ def end_raw_model_span(
     never invalidate a model verdict."""
     if span is None:
         return
+    if story_withheld(span):
+        content = ""
     try:
         if provider:
             span.set_attribute("gen_ai.provider.name", provider)
@@ -157,6 +160,8 @@ class RawSpanRecorder:
         attrs: dict[str, Any] = {}
         if provider:
             attrs["gen_ai.provider.name"] = provider
+        # A look at a story must not open an unguarded span in a process with no agent yet.
+        protect_strands_telemetry()
         return start_raw_model_span(
             messages=messages, model_id=model_id,
             custom_trace_attributes=attrs or None,
@@ -251,13 +256,16 @@ def protect_strands_telemetry() -> None:
         return
 
     def end_with_safe_error(span, attributes=None, error=None, error_message=None):
-        if error is not None and not capture_active() and _provider_span_failure(span, error):
+        if error is not None and not capture_active() and (
+            _provider_span_failure(span, error) or story_withheld(span)
+        ):
             end(span, attributes, error_message=_model_error(error))
         else:
             end(span, attributes, error, error_message)
 
     end_with_safe_error._nora_error_policy = True  # type: ignore[attr-defined]
     tracer._end_span = end_with_safe_error  # type: ignore[method-assign]
+    withhold_story_content(tracer)
 
 
 async def forward_structured_output(

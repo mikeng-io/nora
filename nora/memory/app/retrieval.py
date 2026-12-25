@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from time import monotonic
@@ -11,6 +13,7 @@ from typing import Literal
 from nora.domain.memory_index import QueryEmbedder
 from nora.memory.domain.retrieval import (
     Candidates,
+    ReaderAuthority,
     ReadingRoom,
     RetrievalAnchors,
     RetrievalBounds,
@@ -73,6 +76,14 @@ class _Walk:
             frontier = tuple(following)
 
 
+@dataclass(frozen=True, slots=True)
+class AskedQuery:
+    """A query's vector on its way, and when it must be there. No vector without an embedder."""
+
+    vector: asyncio.Task[list[float]] | None = None
+    deadline: float | None = None
+
+
 class RetrievalService:
     def __init__(
         self, reader: RetrievalReader, embedder: QueryEmbedder | None,
@@ -82,20 +93,38 @@ class RetrievalService:
         self._embedder = embedder
         self._metrics = metrics
 
+    @asynccontextmanager
+    async def asking(
+        self, query: str, deadline: float | None = None,
+    ) -> AsyncIterator[AskedQuery]:
+        """Ask for the query's vector while the graph is read; leaving ends an unused request."""
+        text = query.strip()
+        if self._embedder is None or not text:
+            yield AskedQuery(deadline=deadline)
+            return
+        vector = asyncio.create_task(_embed(self._embedder, text, deadline))
+        try:
+            yield AskedQuery(vector, deadline)
+        finally:
+            vector.cancel()
+            # Also takes the failure of a request that nobody awaited.
+            await asyncio.gather(vector, return_exceptions=True)
+
     async def retrieve(
         self, room: ReadingRoom, anchors: RetrievalAnchors, bounds: RetrievalBounds,
         *, concerns: frozenset[str] = frozenset(), as_of: datetime | None = None,
         already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
-        embedding_deadline: float | None = None,
-        claim_subjects: tuple[str, ...] = (),
+        asked: AskedQuery | None = None,
+        claim_subjects: tuple[str, ...] = (), held: ReaderAuthority | None = None,
     ) -> RetrievalResult:
-        """Return the bounded subgraph that the reading room may see."""
+        """Return the bounded subgraph that the reading room may see. `asked` is the anchors'
+        query, when the caller knew it before the anchors."""
         started = monotonic()
         with span("cognition.query"):
             result = await self._retrieve(
                 room, anchors, bounds, concerns=concerns, as_of=as_of,
                 already_shown=already_shown, now=now,
-                embedding_deadline=embedding_deadline, claim_subjects=claim_subjects,
+                asked=asked, claim_subjects=claim_subjects, held=held,
             )
             annotate(**{
                 "nora.outcome": result.status,
@@ -110,18 +139,22 @@ class RetrievalService:
         self, room: ReadingRoom, anchors: RetrievalAnchors, bounds: RetrievalBounds,
         *, concerns: frozenset[str] = frozenset(), as_of: datetime | None = None,
         already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
-        embedding_deadline: float | None = None,
-        claim_subjects: tuple[str, ...] = (),
+        asked: AskedQuery | None = None,
+        claim_subjects: tuple[str, ...] = (), held: ReaderAuthority | None = None,
     ) -> RetrievalResult:
         walk = _Walk(bounds)
         claims = None
         try:
-            async with self._reader.open_retrieval(
-                room, concerns, as_of, bounds, now if now is not None else datetime.now(UTC),
-            ) as graph:
+            async with (
+                self.asking(anchors.query) if asked is None else nullcontext(asked) as query,
+                self._reader.open_retrieval(
+                    room, concerns, as_of, bounds, now if now is not None else datetime.now(UTC),
+                    held=held,
+                ) as graph,
+            ):
                 if claim_subjects:
                     claims = await _load_claims(graph, claim_subjects, bounds)
-                degraded = await self._seed(graph, anchors, walk, embedding_deadline)
+                degraded = await self._seed(graph, anchors, walk, query)
                 settled = await graph.recent_settled() if anchors.include_settled else Candidates()
                 deeds = await graph.recent_deeds() if anchors.include_settled else Candidates()
                 walk.cause = walk.cause or settled.cause or deeds.cause
@@ -167,15 +200,17 @@ class RetrievalService:
     async def search(
         self, room: ReadingRoom, request: RetrievalAnchors, bounds: RetrievalBounds,
         *, concerns: frozenset[str], as_of: datetime | None, already_shown: frozenset[str],
-        now: datetime,
+        now: datetime, held: ReaderAuthority | None = None,
     ) -> RetrievalResult:
         if not (request.query or request.exact_terms or request.kind or request.sender_ids):
             return await self.retrieve(
                 room, request, bounds, concerns=concerns, as_of=as_of,
-                already_shown=already_shown, now=now,
+                already_shown=already_shown, now=now, held=held,
             )
         try:
-            async with self._reader.open_retrieval(room, concerns, as_of, bounds, now) as graph:
+            async with self._reader.open_retrieval(
+                room, concerns, as_of, bounds, now, held=held,
+            ) as graph:
                 matches = await graph.search_matches(request, None)
                 if not matches.ids and matches.exact_complete and request.query and self._embedder:
                     try:
@@ -229,7 +264,7 @@ class RetrievalService:
 
     async def _seed(
         self, graph: ScopedGraph, anchors: RetrievalAnchors, walk: _Walk,
-        embedding_deadline: float | None,
+        asked: AskedQuery,
     ) -> str | None:
         ids = (*anchors.graph_ids, *(h.removeprefix("graph:") for h in anchors.handles
                                      if h.startswith("graph:")))
@@ -246,19 +281,26 @@ class RetrievalService:
             return str(exc)
         walk.collect(lexical, 0)
         try:
-            if self._embedder is None:
+            if asked.vector is None:
                 raise RetrievalUnavailableError("query_embedder_unavailable")
-            if (embedding_deadline is not None
-                    and asyncio.get_running_loop().time() >= embedding_deadline):
+            # The time after the deadline is the walk's, even when the vector is there.
+            if (asked.deadline is not None
+                    and asyncio.get_running_loop().time() >= asked.deadline):
                 raise TimeoutError
-            async with asyncio.timeout_at(embedding_deadline):
-                vector = await self._embedder.embed_query(query)
+            vector = await asked.vector
         except Exception as exc:
             if not walk.distances:
                 raise RetrievalUnavailableError("query_embedding_failed") from exc
             return "query_embedding_failed"
         walk.collect(await graph.vector(vector), 0)
         return None
+
+
+async def _embed(
+    embedder: QueryEmbedder, query: str, deadline: float | None,
+) -> list[float]:
+    async with asyncio.timeout_at(deadline):
+        return await embedder.embed_query(query)
 
 
 async def _load_claims(
@@ -278,10 +320,11 @@ async def _load_claims(
     try:
         evidence = await graph.load(keys, frozenset()) if keys else ()
     except RetrievalUnavailableError as exc:
-        return RetrievalResult("partial", bounds, rows, cause=str(exc), new_count=len(rows))
+        return RetrievalResult("partial", bounds, rows, cause=str(exc), new_count=len(rows),
+                               cut=claims.cut)
     cause = cause or edge_cause(rows) or edge_cause(evidence)
     return RetrievalResult(
         "partial" if cause else "ok" if rows else "nothing_found",
         bounds, (*rows, *(row for row in evidence if row.kind == "item")),
-        cause=cause, new_count=len(rows),
+        cause=cause, new_count=len(rows), cut=claims.cut,
     )

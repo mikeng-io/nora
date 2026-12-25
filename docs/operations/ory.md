@@ -257,6 +257,57 @@ so whoever came back meanwhile signs in to the app once more.
 | take the app away | delete the client and the entry; an app that asks is refused from then on, for everybody |
 | see why somebody is refused | they need a current membership of some unit, or of a room in one; if everybody is refused, `hydra get oauth2-client <id> --format json-pretty` in the same container, against the options above |
 
+### An app inside Discord
+
+Discord can show an app as an Activity. No page of the portal opens in the frame it stands in, so there
+[the app's server asks Nora](../design/web/sign-in.md#inside-discord) in place of the browser. The app is
+registered and named as above; this comes on top:
+
+1. **In Discord's developer portal**, turn on proxy authentication in the application's Activities settings; Discord
+   calls it beta. It then signs who sent each request that it passes to the app.
+2. **In `config.toml`**, add that application's id and public key, both on its General Information page, as
+   [`[api.apps.<id>.discord]`](configuration.md#apps), and restart Nora and the public door.
+
+The app's server then sends this to `POST /v1/sign-in/app` at the portal's address (`url`), never to the issuer's
+own, as one JSON object. All fields are text, all are needed, and one that is not here is answered 400:
+
+| field | is |
+|---|---|
+| `client_id`, `redirect_uri` | exactly those of the entry |
+| `scope`, `code_challenge_method` | `openid` and `S256` |
+| `nonce` | as in any sign-in, 8 to 256 characters |
+| `code_challenge` | of a verifier that the app's server keeps |
+| `payload`, `signature`, `timestamp` | the headers `X-Discord-Proxy-Payload`, `X-Signature-Ed25519` and `X-Signature-Timestamp` of the person's request, as they came |
+
+| answer | means |
+|---|---|
+| 200, `{"code": "…"}` | exchange it at the issuer with the verifier and the same `redirect_uri`, as after a sign-in in a browser. The number and the name are the same |
+| 403, `{"error": "refused"}` | this person does not come in, or the request, the note or the settings do not fit; it never says which |
+| 503, `{"error": "unavailable"}` | it could not be told: try again. The door's log says why |
+| 400 | a field is missing, not of its form, or not one of these |
+| 403, `{"error": "forbidden"}` | the request names an `Origin`, as a page's does: call it from the server |
+
+- **A note is good for as long as `stay_seconds`**, counted from when Discord made it, and never past the 12 hours
+  Discord gives it. One that is too old is refused, and only a newer one from Discord helps. Discord's proxy sends the
+  same one again while the app stays open, so where people play for longer than an hour or the app signs them in
+  again, give the entry `stay_seconds = 43200`. The app can ask Discord for a new one with its SDK's `requestProxyTicketRefresh`.
+- **What the door logs.** For every 503, one line with the app's id and what failed; and for a 403 one line with the
+  app's id only where the client at the issuer is not what the entry says. Every other 403, and each 400, is
+  not logged: it is about the person, their note or the app's request, about an app or a `discord` entry that
+  is not there, or the issuer no longer knew the question it had just asked. No line names a person, an account, a note or a code.
+
+  | in the line of a 503 | look at |
+  |---|---|
+  | `transport:…`, `status:…` | whether the door's machine can open the issuer's address, and Hydra's admin port |
+  | `issuer-slow` | the whole way took over 10 seconds |
+  | `issuer-led-astray:…` | the client at the issuer: it is not registered, or not with this redirect address or scope; or the portal's pages that Hydra is told |
+  | `redirect:…`, `malformed-body`, `no-location` | what answers at the issuer's address: something else than Hydra does |
+  | `holder-unread` and any other | Kratos, Keto, or Nora's database |
+- **The door reaches the issuer at its public address**, as the app's server does. So the door's machine must
+  be able to open the issuer's address; if it cannot, nobody comes in and the answer is 503.
+- **Before going back to a release that does not know this**, take the `discord` table out of the entry: that release
+  refuses to start with it.
+
 ## On AWS
 
 The [AWS stack](../../deploy/aws/README.md) runs the same Kratos and Keto, with the settings of
@@ -283,6 +334,7 @@ body and the headers Nora sets. She finds that role as she does
 - **When the role's keys cannot be renewed later,** or the gateway itself refuses a call, the
   answer is unavailable, never that a person is signed out or unknown.
 - **The clock matters.** AWS refuses a signature whose time is more than a few minutes off.
+- **Passkeys belong to the stack's own address,** at which its web app opens. The stack tells Kratos.
 - **What is missing.** The stack runs no Hydra, so there are no client sign-ins, and no
   [app](../design/api/callers.md#apps) learns who somebody is.
 - **The first admin.** The two commands that
@@ -468,6 +520,40 @@ registered at Kratos: it is deleted when the account is handed over, with everyt
 To switch it off, empty `sign_in_providers`, take the file from `compose.d/` and apply again;
 do it before `deploy_ory` is switched off. The credentials stay in Kratos and sign nobody in
 without a provider.
+
+### Signing in with Telegram
+
+Kratos has no part in it: the public door is Telegram's client itself
+([design](../design/web/sign-in.md#telegram)). It takes a bot, which may be the one Nora writes with;
+people see that bot's name and picture when they are asked.
+
+1. In Telegram, open the **@BotFather** app, choose the bot, then **Login Widget**.
+2. A bot that signed people in the older way is first switched to **OpenID Connect** there.
+3. Under **Allowed URLs** add `https://<portal>/self-service/methods/oidc/callback`, with the exact
+   `[api.public] portal_origin` in the place of `https://<portal>`. Telegram sends nobody anywhere else:
+   until it is there, its page says `redirect_uri required`.
+4. Leave **Advanced** on `RS256`; Nora takes no other signature.
+5. Put the **Client ID** and **Client Secret** it shows in `secret.toml` as `AUTH_TELEGRAM_ID` and
+   `AUTH_TELEGRAM_SECRET`.
+6. Add `"telegram"` to `[identity.managed] sign_in_providers` and restart the public door.
+
+The door asks `https://oauth.telegram.org` for `/token` and `/.well-known/jwks.json`, and nothing else
+of Telegram's. A client that Telegram does not know and a Telegram that does not answer are logged
+without any of what they said. A token that does not fit is logged with the name of the claim, such as
+`id missing` or `nonce wrong`, never with a value. A new secret ends the sign-ins under way, which
+begin again.
+
+The two credentials also switch on the older portal's own Telegram sign-in (`app`, where
+`[identity] backend` is `managed`), as Discord's are one pair for both:
+
+| to switch | do |
+|---|---|
+| this one off | take `"telegram"` out of `sign_in_providers`; the older portal's stays |
+| both off | take the two credentials out of `secret.toml` |
+| this one on alone | put them under other names, and name those in `[identity.managed] telegram_client_id_env` and `telegram_client_secret_env` |
+
+The older portal comes back to `/api/auth/callback/telegram` on its own address. Until that is under
+**Allowed URLs** too, its button leads nowhere.
 
 ## Keto
 

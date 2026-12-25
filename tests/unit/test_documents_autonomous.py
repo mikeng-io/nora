@@ -12,6 +12,7 @@ from nora.app.documents_service import rooms_named
 from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import room_handle
 from nora.policy import Conversation, Policy
+from tests.unit.test_card_argument import LAT, LNG
 from tests.unit.test_documents_service import (
     OTHER,
     ROOM,
@@ -131,6 +132,22 @@ async def test_a_wildcard_room_document_cannot_have_its_state_changed_by_a_non_c
     )
     assert result.status == "refused"
     assert (await store.get(document_id=made.document_id)).summary.state == "active"
+
+
+@pytest.mark.parametrize("written, status", [
+    (f"Meet at {LAT}*{LNG}", "refused"), (f"Row ref_{uuid4()}", "refused"),
+    ("Meet at *the pier* by 22_4", "ok"),
+], ids=["position", "identifier", "neither"])
+async def test_a_pass_of_her_own_reads_no_identifier_joined_to_a_word_by_a_mark(
+    written: str, status: str,
+) -> None:
+    svc, _ = _service(shared_room=lambda u, p, c: u == "u" and (p, c) == ROOM)
+    svc._content_checks = True
+    made = await _publish(svc, _doc({"type": "Markdown", "props": {"text": written}}))
+    grant = DocumentAuthority("u", frozenset({ROOM}), 42, ((7, *ROOM, "9pm"),))
+    read = await svc.read(platform=ROOM[0], conversation_id=ROOM[1],
+                          document_id=made.document_id, person_id=grant)
+    assert (made.status, read.status) == ("ok", status)
 
 
 async def test_autonomous_document_revision_preserves_creator_content_and_history():

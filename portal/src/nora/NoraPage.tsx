@@ -31,7 +31,7 @@ export function NoraPage() {
           <>
             <section className="blk">
               <h2 data-on="past">{t("nora.can")}</h2>
-              <div data-on="hung"><Held read={tools} what={t("nora.can")} many={3}>{({ items }) => <Abilities tools={items} />}</Held></div>
+              <div data-on="hung"><Held read={tools} what={t("nora.can")} like="rows" many={5}>{({ items }) => <Abilities tools={items} />}</Held></div>
             </section>
             <Learned />
             <Written />

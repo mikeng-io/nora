@@ -57,8 +57,7 @@ test("a message about nothing says nothing of it, so that sent again it is the s
 });
 
 test("only what Nora can read for the conversation can be asked about", async () => {
-  const { askable, refers } = await room([]);
-  expect((["thread", "row", "document", "person", "place"] as const).filter(refers)).toEqual(["thread", "row", "document"]);
+  const { askable } = await room([]);
   expect([askable.thread({ text: "Dinner" }), askable.thread({ text: null })]).toEqual([true, false]);
   expect([askable.document({ platform: "portal" }), askable.document({ platform: "signal" })]).toEqual([true, false]);
   const row = (kind: string, form: string, text: string | null, attached: { kind: string }[] = []) => askable.row({ kind, form, text, attached } as Parameters<typeof askable.row>[0]);

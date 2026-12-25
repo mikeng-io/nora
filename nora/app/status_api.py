@@ -53,6 +53,8 @@ _PLATFORM = "platform."
 #: More than a few readings missed, and never less than an ordinary restart takes.
 _READINGS_MISSED = 4
 _SHORTEST_SILENCE_MS = 300_000
+#: How often a Nora who waits for nothing is asked to sweep, which is when she reads a platform.
+_SWEEP_SECONDS = 3600
 #: The longest a location circle that failed waits before it is read again
 #: (`nora.presence.collector.MAX_BACKOFF_SECONDS`).
 _POSITIONS_BACKOFF_MS = 3_600_000
@@ -100,10 +102,14 @@ def _silence(pace_seconds: float) -> int:
 
 def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     """The parts of this installation that are switched on and leave a record, by id."""
-    on = {name for name, platform in cfg.platforms if platform.enabled}
+    enabled = {name: platform for name, platform in cfg.platforms if platform.enabled}
+    on = enabled.keys()
     silence = _silence(STEADY_READING_INTERVAL_MS / 1000)
-    parts = [RecordedPart(f"{_PLATFORM}{name}", (HealthTrack(name),), silence, silence,
-                          everyone="state_and_since") for name in on]
+    parts = []
+    for name, platform in enabled.items():
+        kept = _silence(_SWEEP_SECONDS) if getattr(platform, "webhook", False) else silence
+        parts.append(RecordedPart(f"{_PLATFORM}{name}", (HealthTrack(name),), kept, kept,
+                                  everyone="state_and_since"))
     parts.append(RecordedPart("model", (HealthTrack(MODEL, STATUS_SCOPE),), silence, silence,
                               everyone="state_and_since"))
     if bridge_platforms(cfg.platforms):
@@ -117,6 +123,11 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
             "positions",
             tuple(HealthTrack("presence", circle) for circle in presence.managed_circle_ids),
             silence, silence + _POSITIONS_BACKOFF_MS, everyone="state"))
+    if cfg.social.poll.enabled and cfg.social.instagram.enabled:
+        silence = _silence(cfg.social.poll.tick_seconds)
+        parts.append(RecordedPart(
+            "social", (HealthTrack("social.instagram", STATUS_SCOPE),), silence, silence,
+            everyone="state"))
     # Discord is read wherever its platform is on, Steam where `[online]` is. Not for everyone: a
     # fault shows only while somebody linked an account there, and so tells of them.
     activity = [name for name, read in (("discord", "discord" in on), ("steam", cfg.online.enabled))
@@ -136,9 +147,9 @@ class RecordedHealthPart(BaseModel):
 
     id: str = Field(
         description="`platform.<name>`, `messages` (whether they are taken up and worked on, "
-        "not whether her model answers), `model` (whether it answers her), `positions` or "
-        "`activity`. A part that is switched off is not there, and neither is `messages` where no "
-        "chat platform has a bridge of its own.")
+        "not whether her model answers), `model` (whether it answers her), `positions`, "
+        "`activity` or `social` (whether she can read Instagram). A part that is switched off is "
+        "not there, and neither is `messages` where no chat platform has a bridge of its own.")
     state: PartState = Field(
         description="`unknown` when its last sign of life is too old, or it has no record.")
     reason: FaultReason | None = Field(description="Null where the record does not say.")

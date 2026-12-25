@@ -25,6 +25,7 @@ from nora.domain.api import (
     ReadOutcome,
     ReadRequest,
 )
+from nora.domain.authentication import ProofKind
 from nora.domain.managed_ports import BindingStore
 from nora.people.adapters.grants_api import (
     GRANT_MODELS,
@@ -229,6 +230,15 @@ ManagementKind = Literal[
 ]
 
 
+class SubjectProofItem(BaseModel):
+    """One strong proof of somebody else, as far as they need to recognise it: the word they gave
+    it stays theirs."""
+
+    id: str
+    kind: ProofKind
+    added_at: datetime
+
+
 class ManagementOperationItem(BaseModel):
     """One recorded `management` operation: echoed ids, kind, outcome and reason. A choice and
     a profile have no subject. An incomplete change of access is finished by Nora, never sent
@@ -256,6 +266,9 @@ class ManagementOperationItem(BaseModel):
     #: What stands for the subject there now, for the next change. Null in a record read back,
     #: before it is in force, and after changing what the caller manages themselves.
     revision: str | None = None
+    #: With `subject_proofs_unconfirmed` alone, which is not recorded either: what the subject
+    #: holds, for the caller to ask them which are theirs and send `their_proofs`.
+    proofs: list[SubjectProofItem] | None = None
 
 
 def _to_item(record: ManagementOperation) -> ManagementOperationItem:
@@ -272,6 +285,8 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "recorded_at": record.recorded_at,
         "still": None if record.still is None else list(record.still),
         "revision": record.revision,
+        "proofs": None if record.proofs is None else [
+            {"id": p.id, "kind": p.kind, "added_at": p.added_at} for p in record.proofs],
     })
 
 

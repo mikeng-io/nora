@@ -77,6 +77,10 @@ class InstagramSocialSource:
     async def healthy(self) -> bool:
         return await self._guarded("health", self._healthy()) is True
 
+    async def own_account(self) -> Account | None:
+        own = await self._guarded("health", self._own_account())
+        return own if isinstance(own, Account) else None
+
     async def _guarded(self, what: str, call: Awaitable[_T]) -> _T | Failed:
         """Map unexpected transport or response errors to unavailable."""
         try:
@@ -85,10 +89,20 @@ class InstagramSocialSource:
             log.exception("instagram social source %s read failed", what)
             return _UNAVAILABLE
 
-    async def _healthy(self) -> bool:
+    async def _session(self) -> dict[str, Any] | None:
+        """The bridge's health while its session can read."""
         status, payload = await self._get("/health")
-        return status == 200 and isinstance(payload, dict) \
-            and payload.get("session") == _AUTHENTICATED
+        return payload if status == 200 and isinstance(payload, dict) \
+            and payload.get("session") == _AUTHENTICATED else None
+
+    async def _healthy(self) -> bool:
+        return await self._session() is not None
+
+    async def _own_account(self) -> Account | None:
+        own = (await self._session() or {}).get("self")
+        if not isinstance(own, dict) or not _IGID_RE.fullmatch(str(own.get("igid") or "")):
+            return None
+        return Account(id=str(own["igid"]), username=str(own.get("username") or ""))
 
     async def _probe(self, account: Account) -> Probe | Failed:
         if not _IGID_RE.fullmatch(account.id):

@@ -640,7 +640,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 [data-moves] .row { view-transition-name: var(--row); }
 /* A row, a belief or a sheet that is far away is neither styled nor laid out until it comes near; what it holds stays findable and is read out. What it lifts under a hand reaches past its box. */
 .threads > .row, .slip, .leaf { content-visibility: auto; overflow-clip-margin: 48px; }
-.threads > .row { contain-intrinsic-size: auto 148px; } .slip { contain-intrinsic-size: auto 150px; } .leaf { contain-intrinsic-size: auto 330px; }
+.threads > .row { contain-intrinsic-size: auto 148px; } .slip { contain-intrinsic-size: auto 150px auto 44px; } .leaf { contain-intrinsic-size: auto 330px; }
 .threads :is(.open, .ans) { transition: opacity .24s var(--in); }
 .threads .thumb { background: var(--canvas); } .thumb .bk-near { height: 100%; }
 .row .ans > p { margin-top: 8px; }
@@ -1451,6 +1451,9 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .leave[data-gives] { background: var(--p4); }
 .will { display: grid; gap: 2px; font-weight: 550; line-height: 1.45; overflow-wrap: anywhere; }
 .will + p { margin-top: 4px; }
+.theirs { display: grid; margin-top: 6px; }
+.theirs label { display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding-block: 11px; line-height: 1.4; cursor: pointer; }
+.theirs input { flex: none; inline-size: 18px; block-size: 18px; accent-color: var(--copper); translate: 0 3px; }
 .maybe-off { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
 .maybe-off p { flex: 1 1 220px; }
 .row1 strong { color: var(--ink); font-weight: 550; }

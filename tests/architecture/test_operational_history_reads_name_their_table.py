@@ -24,9 +24,9 @@ from tests.architecture.graph_reader_sql_owners import OPERATIONAL_HISTORY_OWNER
 
 #: Each module that reads the history as operational, and the one function that touches the table.
 TOUCHES = {"nora.infra.sql.statement_changes": "_held"}
-#: What `changes` reads of a version of a statement. The operation that gave it is not among it.
+#: What `changes` reads of a version of a statement.
 IMAGE_KEYS = {"subject_id", "resource_kind", "resource_key", "action", "effect", "source",
-              "created_at"}
+              "created_at", "operation_id"}
 
 
 def test_one_function_of_each_operational_reader_touches_the_history() -> None:

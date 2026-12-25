@@ -366,6 +366,8 @@ class FixtureUsage:
     def __init__(self) -> None:
         self.tests: dict[str, tuple[str, set[FixtureId]]] = {}
         self.fixtures: dict[FixtureId, tuple[str, dict[str, str]]] = {}
+        # The functions a fixture ran, by file. A record made before these were kept has none.
+        self.fixture_functions: dict[FixtureId, set[tuple[str, str]]] = {}
         self.conftests: dict[str, str] = {}
         self.reads: dict[str, RepoReads] = {}
         self.fixture_reads: dict[FixtureId, RepoReads] = {}
@@ -405,6 +407,10 @@ class FixtureUsage:
                 [list(fixture), digest, dict(sorted(executed.items()))]
                 for fixture, (digest, executed) in sorted(self.fixtures.items())
             ],
+            "fixture_functions": [
+                [list(fixture), sorted(map(list, ran))]
+                for fixture, ran in sorted(self.fixture_functions.items())
+            ],
             "conftests": dict(sorted(self.conftests.items())),
         }
 
@@ -426,6 +432,13 @@ class FixtureUsage:
             if identity in usage.fixtures:
                 raise ValueError("Duplicate fixture identity")
             usage.fixtures[identity] = _hash(digest), _hashes(executed)
+        for fixture, ran in data.get("fixture_functions", []):
+            if any(not isinstance(name, str) or not name for _, name in ran):
+                raise ValueError("Invalid function in fixture record")
+            usage.fixture_functions[_fixture_id(fixture)] = {
+                (_path(path), name) for path, name in ran}
+        if not usage.fixture_functions.keys() <= usage.fixtures.keys():
+            raise ValueError("Recorded functions have no fixture")
         if any(not used <= usage.fixtures.keys() for _, used in usage.tests.values()):
             raise ValueError("Test refers to a missing fixture identity")
         usage.conftests = _hashes(data["conftests"])
@@ -494,6 +507,8 @@ class FixtureUsage:
             ):
                 raise ValueError(f"Inconsistent fixture dependencies: {identity}")
             previous_files.update(executed)
+        for identity, ran in other.fixture_functions.items():
+            self.fixture_functions.setdefault(identity, set()).update(ran)
         _merge_reads(self.reads, other.reads)
         _merge_reads(self.fixture_reads, other.fixture_reads)
         _merge_reads(self.conftest_reads, other.conftest_reads)

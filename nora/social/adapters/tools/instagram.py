@@ -49,6 +49,7 @@ def _make__instagram_look(deps):
             media_fetch,
             caller="social_fetch",
             persist=not story,
+            story=story,
             slots=_instagram_slots,
             frame_code=_frame_code if story else None,
         )

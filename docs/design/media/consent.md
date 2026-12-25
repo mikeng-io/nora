@@ -47,7 +47,8 @@ An operator may decide for a unit's members instead of asking them. The price is
   Somebody who comes back under an account that nothing links to them is somebody new to her.
 - **Only whoever could sign in here**, since nobody is included who has no place to turn it off: they are known
   by an account that [first opens the web app](../web/sign-in.md), by a way that is on. Whoever is known by
-  another platform alone is asked like before. While no way is on, everybody is, and her start says so.
+  another platform alone is asked like before, and so is whoever is known on Telegram alone, though they
+  can sign in there. While no way is on, everybody is, and her start says so.
 - **Nobody whose social reading is off**, because their own posts are what she would learn them from.
 - **Only active members**, on the list of a place that not just anyone may see or speak in. Whoever is
   only in a room [open to anyone](../identity/access.md), a guest or a stranger is asked like before.

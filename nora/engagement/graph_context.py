@@ -106,10 +106,9 @@ class EngagementGraph:
         try:
             async with self._timeout(self._timeout_seconds):
                 try:
-                    # What a message was asked about was often said in another room: only who is
+                    # Most of what she holds about a person was said in another room: only who is
                     # here now lets the pass show it.
-                    if scope.unit and room is not None and (
-                            not ctx.room_members or _asked_row(ctx) is not None):
+                    if scope.unit and room is not None:
                         view = await room.scope()
                         live = LiveRoom(frozenset(person.person_id for person in view.people),
                                         view.unnamed, view.available, view.degraded)

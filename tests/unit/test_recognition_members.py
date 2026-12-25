@@ -134,6 +134,7 @@ def _cfg(
     ({}, False), ({"members": "asked"}, False), ({"door": False}, True),
     ({"backend": "file"}, True), ({"codes": False}, True), ({"key": ""}, True),
     ({"codes": False, "providers": ("discord",)}, False),
+    ({"codes": False, "providers": ("telegram",)}, True),
 ])
 async def test_it_waits_until_people_can_sign_in_and_the_start_says_so_once(
     caplog: pytest.LogCaptureFixture, settings: dict[str, Any], waits: bool,
@@ -150,6 +151,8 @@ async def test_it_waits_until_people_can_sign_in_and_the_start_says_so_once(
 def test_the_ways_in_are_those_that_are_on_here() -> None:
     assert ways_in(_cfg()) == {("signal", "phone")}, "no code goes to Telegram or Instagram"
     assert ways_in(_cfg(providers=("discord",))) == {("signal", "phone"), ("discord", "user_id")}
+    assert ways_in(_cfg(providers=("discord", "telegram"))) == {
+        ("signal", "phone"), ("discord", "user_id")}, "known on Telegram alone is asked first"
 
 
 def test_members_are_asked_unless_the_operator_says_otherwise() -> None:

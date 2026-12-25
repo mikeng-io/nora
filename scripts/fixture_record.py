@@ -454,7 +454,7 @@ class Recorder:
         self.root = root
         self.audit = audit
         self.tests: dict[str, set[FixtureId]] = defaultdict(set)
-        self.fixtures: dict[FixtureId, set[str]] = {}
+        self.fixtures: dict[FixtureId, set[tuple[str, str]]] = {}
         self.dependencies: dict[FixtureId, set[FixtureId]] = defaultdict(set)
         self.item: pytest.Item | None = None
         self.deselected: set[str] = set()
@@ -487,7 +487,7 @@ class Recorder:
         if path is None:
             return sys.monitoring.DISABLE
         if isinstance(identity := self.audit.owner.get(), tuple):
-            self.fixtures[identity].add(path)
+            self.fixtures[identity].add((path, code.co_qualname.replace(".<locals>", "")))
         return None
 
     @contextmanager
@@ -617,8 +617,9 @@ class Recorder:
             usage.tests[path] = digest(path), closure
         for identity, executed in self.fixtures.items():
             usage.fixtures[identity] = digest(identity[0]), {
-                path: digest(path) for path in executed
+                path: digest(path) for path, _ in executed
             }
+            usage.fixture_functions[identity] = executed
         usage.conftests = conftest_hashes(self.root)
         usage.deselected = self.deselected - self.selected
         with self.audit.lock:

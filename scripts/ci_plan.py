@@ -7,17 +7,15 @@ import functools
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
-import time
 import tomllib
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts import affected_tests, ci_ledger, ci_ory, testmon_record
+from scripts import affected_tests, ci_ledger, ci_ory, ci_turn, testmon_record
 
 _PORTAL_SHARES = (
     "app/src/lib/documents/",
@@ -75,7 +73,10 @@ _READ_BY = {
     ),
     "ory": ("deploy/postgres/",),
     "portal-browser": ("deploy/postgres/",),
-    "aws": ("deploy/ory/", "deploy/postgres/", "config.example.toml"),
+    "aws": (
+        "deploy/ory/", "deploy/postgres/", "deploy/portal/Dockerfile", "deploy/portal/Caddyfile",
+        "config.example.toml",
+    ),
 }
 # No component job builds or tests these. The backend tests that open one still run: Affected
 # selects them by the record. A path that is in no list starts every job.
@@ -174,7 +175,6 @@ def classify(
 
 
 RELEASE_HEAD_REF = "release-please--branches--master--components--nora"
-_RELEASE_WAIT_SECONDS = 25 * 60
 
 # Only release metadata changes qualify for the release bypass.
 _RELEASE_FILES = frozenset({
@@ -374,35 +374,36 @@ def _base_run(repo: Path, sha: str) -> dict[str, dict]:
     return reports.base_push_runs(sha)
 
 
-def _release_timeout(_signum, _frame):
-    raise TimeoutError(f"{_RELEASE_WAIT_SECONDS // 60}-minute wait bound reached")
-
-
 def _release_verdict(repo: Path, source: str) -> int:
+    """One look, made again whenever a master run of CI or Complete ends."""
     history = _git(repo, "rev-list", "--first-parent", "--end-of-options", source, "--")
-    while True:
-        for sha in history.splitlines():
-            runs = _base_run(repo, sha)
-            complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
-            state = complete.get("state", "undecided")
-            verdict = base_run_verdict(runs) if state == "executed" else {
-                "intentional skip": "skipped", "failure": "failure", "undecided": "pending",
-            }[state]
-            automatic = runs.get(ci_ledger.CI_WORKFLOW, {})
-            print(
-                f"release verdict on {sha}: CI={automatic.get('id')} Complete={complete.get('id')} "
-                f"(CI {automatic.get('conclusion')}, Complete {complete.get('conclusion')}) "
-                f"state={state} verdict={verdict}",
-                flush=True,
-            )
-            if state != "intentional skip":
-                break
-        else:
-            print(f"release verdict on {source}: no executed Complete push run", file=sys.stderr)
-            return 1
-        if verdict != "pending":
-            return 0 if verdict == "success" else 1
-        time.sleep(60)
+    for sha in history.splitlines():
+        runs = _base_run(repo, sha)
+        complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
+        state = complete.get("state", "undecided")
+        verdict = base_run_verdict(runs) if state == "executed" else {
+            "intentional skip": "skipped", "failure": "failure", "undecided": "pending",
+        }[state]
+        if verdict == "pending" and len(runs) == 1 and all(
+            run.get("status") == "completed" for run in runs.values()
+        ):
+            verdict = "failure"  # One push starts both. The other was never made, so none will end.
+        automatic = runs.get(ci_ledger.CI_WORKFLOW, {})
+        print(
+            f"release verdict on {sha}: CI={automatic.get('id')} Complete={complete.get('id')} "
+            f"(CI {automatic.get('conclusion')}, Complete {complete.get('conclusion')}) "
+            f"state={state} verdict={verdict}",
+            flush=True,
+        )
+        if state != "intentional skip":
+            break
+    else:
+        print(f"release verdict on {source}: no executed Complete push run", file=sys.stderr)
+        return 1
+    if verdict == "failure" and ci_turn.carried_by_a_newer_push(repo, source, complete):
+        print(f"release verdict on {source}: a newer push carries the release")
+        return ci_turn.LATER
+    return {"success": 0, "pending": ci_turn.LATER}.get(verdict, 1)
 
 
 def _covered(selected, node_file: str) -> bool:
@@ -547,7 +548,8 @@ def _change_reached(repo: Path) -> tuple[list[str] | str, str | None]:
         return affected_tests.ALL, "a scheduled run has no change"
     if event_name == "push":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        base, paths = event["before"], changed_paths(event, repo)
+        base = ci_turn.tested_before(repo, event["before"])
+        paths = changed_paths({"before": base, "after": event["after"]}, repo)
     else:
         base = ("HEAD^1" if os.environ["GITHUB_REF"] == "refs/heads/master"
                 else _git(repo, "merge-base", "origin/master", "HEAD").strip())
@@ -678,14 +680,26 @@ def _verify_workflow(repo: Path, workflow: str) -> bool:
     return verify(plan, needs, JOBS)
 
 
+def _needs_full_run(repo: Path, before: str, after: str) -> bool:
+    event = {"before": before, "after": after}
+    paths = changed_paths(event, repo)
+    docs_only = all(affected_tests._is_doc_or_data(path, repo) for path in paths)
+    return complete_on_push(repo, event, paths, docs_only=docs_only)
+
+
 def _classify_complete(repo: Path, event: dict) -> int:
     complete_push = False
     if os.environ["GITHUB_EVENT_NAME"] == "push":
-        paths = changed_paths(event, repo)
-        docs_only = all(affected_tests._is_doc_or_data(path, repo) for path in paths)
-        complete_push = complete_on_push(repo, event, paths, docs_only=docs_only)
+        complete_push = _needs_full_run(repo, event["before"], event["after"])
         print(f"before={event['before']} after={event['after']} "
               f"complete_push={str(complete_push).lower()}")
+        # A run started again by hand is wanted, whatever master did since.
+        if complete_push and os.environ.get("GITHUB_RUN_ATTEMPT") == "1":
+            current = int(os.environ["GITHUB_RUN_ID"])
+            if ci_turn.yields(
+                repo, event["after"], current, functools.partial(_needs_full_run, repo),
+            ) and ci_turn.leave(repo, current):
+                return 1
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"complete_push={str(complete_push).lower()}", file=output)
     return 0
@@ -709,16 +723,11 @@ def main() -> int:
             return 1
     repo = Path.cwd()
     if len(sys.argv) == 3 and sys.argv[1] == "release-verdict":
-        previous = signal.signal(signal.SIGALRM, _release_timeout)
-        signal.alarm(_RELEASE_WAIT_SECONDS)
         try:
             return _release_verdict(repo, sys.argv[2])
         except _LEDGER_ERRORS as exc:
             print(f"release verdict on {sys.argv[2]} unavailable: {exc}", file=sys.stderr)
             return 1
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, previous)
     if sys.argv[1:2] == ["verify"] and len(sys.argv) == 3:
         try:
             return 0 if _verify_workflow(repo, sys.argv[2]) else 1

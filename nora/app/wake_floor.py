@@ -64,7 +64,7 @@ class WakeRoomFloor:
         self, policy: Policy, access: IdentityAccess, room_for: Callable[[str, str], Room],
         records: SqlTranscriptHistory, audit: SqlRecordStore, presence: PresenceReader,
         documents: DocumentsContextReader | None, screen: Callable[[str], str | None], *,
-        display_name: str, record_chars: int, prompt_window: int,
+        display_name: str, language: str, record_chars: int, prompt_window: int,
         media_join: MediaJoin | None = None,
         room_at: Callable[[str, str, datetime], Room] | None = None,
         presence_unavailable_cause: str | None = None,
@@ -85,6 +85,7 @@ class WakeRoomFloor:
         self._documents = documents
         self._screen = screen
         self._display_name = display_name
+        self._language = language
         self._record_chars = record_chars
         self._prompt_window = prompt_window
         self._media_join = media_join
@@ -254,7 +255,8 @@ class WakeRoomFloor:
                 )
             ),
             transcript,
-            render_rooms(rooms, now=now) if room_index.rooms is not None else _unavailable("rooms"),
+            (render_rooms(rooms, now=now, language=self._language)
+             if room_index.rooms is not None else _unavailable("rooms")),
             render_reads((key,)),
             documents.result(),
         ), shown
@@ -471,7 +473,8 @@ class WakeRoomFloor:
         platform, id_ = split_room(min(allowed, default=""))
         if platform is None:
             return (_unavailable("presence", cause=self._presence_unavailable_cause),
-                    render_rooms((), now=now) if not allowed else _unavailable("rooms"))
+                    render_rooms((), now=now, language=self._language)
+                    if not allowed else _unavailable("rooms"))
         presence, directory = await self._presence.unit(
             platform=platform, conversation_id=id_, allowed_rooms=allowed, known=known,
         )
@@ -505,7 +508,7 @@ class WakeRoomFloor:
                 lines.append(RoomLine(entry, activity_unavailable=True))
             else:
                 lines.append(RoomLine(entry, activity.last_ts))
-        return render_rooms(lines, now=now)
+        return render_rooms(lines, now=now, language=self._language)
 
     def _room(self, platform: str, id_: str, now: datetime) -> Room:
         return self._room_at(platform, id_, now) if self._room_at is not None else self._room_for(

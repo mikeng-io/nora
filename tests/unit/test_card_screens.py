@@ -14,6 +14,7 @@ import pytest
 from nora.agent.egress import _Spans
 from nora.conversation.app.direct_transcript import shown_cards
 from nora.documents import wire
+from nora.documents.drawn import as_drawn
 from nora.domain.cards import Card, card_record, card_texts
 from nora.domain.lineage import PORTAL
 from nora.domain.models import DeliveryStatus, TranscriptRow
@@ -62,7 +63,7 @@ async def test_what_only_resembles_one_is_shown():
                     {"label": "Mon", "value": LAT}, {"label": "Tue", "value": LNG}]),
                 block("Map", caption="c", places=[
                     {"name": "Fixture pier", "lat": LAT, "lng": LNG}]))
-    assert card_texts(spec)[1].startswith("Platform 9: a < b, 10:40 to 11:15 & back")
+    assert as_drawn(card_texts(spec)).startswith("Platform 9: a < b, 10:40 to 11:15 & back")
     assert await Turn().__call__(card(*spec["root"]["children"][:2])) == {"status": "ok"}
     assert list(shown_cards([hit(spec)], screen())) == [7]
 
