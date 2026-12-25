@@ -12,7 +12,8 @@ owns: []
   2026-12-23: the operator agreed what starts Nora's work on AWS, how functions reach the two
   tasks, the first version's extent, models from any provider, and CDK
   in place of Terraform; amended 2026-12-24: Nora keeps no limit on what an installation costs, and one queue
-  takes every kind of wake; amended 2026-12-25: what answers a message begins from a snapshot)
+  takes every kind of wake; amended 2026-12-25: what answers a message begins from a snapshot; amended
+  2026-12-26: the public door too)
 - **Date:** 2026-12-21
 - **Extends:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md),
   [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)
@@ -133,7 +134,9 @@ scales on demand.
      Nora is large, and AWS's processor for one function takes 8 to 10 seconds to start her. A start
      from the snapshot takes about one, also after a quiet time, and nothing is kept running for it.
      AWS makes many copies of one snapshot, so nothing made at the start may count as unique or as
-     recent, and a changed setting needs a new snapshot.
+     recent, and a changed setting needs a new snapshot. The public door begins from one that holds
+     her code alone, and is started by its first call: it must know the web app's address, which is
+     made after the snapshot.
    - **Engagement, reflection and sub-agent jobs are ordinary functions**, which may run for 30
      minutes. Nora's rows already are the checkpoints, and a due time with a wake is the
      pause. A reflection or a job gets 25 minutes. What a reflection has not finished stays
