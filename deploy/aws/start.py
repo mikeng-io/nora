@@ -4,13 +4,14 @@ import json
 import os
 import random
 import runpy
+import socket
 import ssl
 import subprocess
 import sys
 import threading
 import time
 import tomllib
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -20,8 +21,9 @@ import tomlkit
 HERE = Path("/tmp/nora")  # noqa: S108 -- the only place a function can write
 FILES = ("config.toml", "identity.toml", "policy.toml", "secret.toml")
 DOOR = "nora.app.public_door_process"
-#: Where the door listens. The server of the pages is before it, on the port AWS's calls come to.
-DOOR_PORT = 8081
+#: Where the door listens, and what is asked before a call goes there. The server of the pages is
+#: before both, on the port AWS's calls come to.
+DOOR_PORT, WAKE_PORT = 8081, 8082
 #: More than any correction of the wall clock, less than any snapshot waits.
 HELD_SECONDS = 1.0
 
@@ -163,14 +165,38 @@ class DeployStep(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+class Wake(BaseHTTPRequestHandler):
+    """Asked before each call of Nora's API: the first one has her loaded, and all wait for her."""
+
+    called = threading.Event()
+
+    def do_GET(self) -> None:
+        self.called.set()
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", DOOR_PORT)).close()
+                break
+            except OSError:  # she is still loading; if she cannot, this process ends
+                time.sleep(0.05)
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *_: object) -> None:
+        """Nothing: a line for each call of the API would say who asked for what."""
+
+
 def serve_pages() -> None:
-    """The web app's own server with its own settings, as at home. It reads what strangers send, so
-    it is given nothing of this function's environment. Without it the function ends, and AWS
-    starts another."""
+    """The web app's own server with its own settings, as at home, and its way to wake the door.
+    It is not given this function's environment, but runs as the same user, who could read it.
+    Without it the function ends, and AWS starts another."""
+    waker = ThreadingHTTPServer(("127.0.0.1", WAKE_PORT), Wake)
+    threading.Thread(target=waker.serve_forever, daemon=True).start()
     server = subprocess.Popen(
         ["/opt/nora/caddy", "run", "--config", "/etc/caddy/Caddyfile"],
         env={"HOME": "/tmp", "NORA_PUBLIC_DOOR": f"127.0.0.1:{DOOR_PORT}",  # noqa: S108
-             "NORA_ISSUER_ROUTES": "/opt/nora/health.caddy"})
+             "NORA_WAKE": f"127.0.0.1:{WAKE_PORT}",
+             "NORA_ISSUER_ROUTES": "/opt/nora/door.caddy"})
     threading.Thread(target=lambda: (server.wait(), os._exit(1)), daemon=True).start()
 
 
@@ -184,10 +210,13 @@ def run(module: str, *arguments: str) -> None:
 if __name__ == "__main__":
     if sys.argv[1:] == ["migrate"]:
         HTTPServer(("127.0.0.1", 8080), DeployStep).serve_forever()
+    if sys.argv[1] == DOOR:
+        # Most copies of this function only ever send a page's files, and need nothing of Nora. She
+        # is loaded within a call, because AWS freezes this process between calls.
+        serve_pages()
+        Wake.called.wait()
     try:
         write_files()
     except Exception as exc:  # a line in the log, never a traceback with a value in it
         sys.exit(_said(exc))
-    if sys.argv[1] == DOOR:
-        serve_pages()
     run(*sys.argv[1:])

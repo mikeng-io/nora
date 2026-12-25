@@ -56,10 +56,10 @@ At list price, a month of 730 hours, with nobody signing in:
 The registry keeps up to five images, and the three older ones add at most $0.16. The
 [functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
 thousand calls of the web API cost less than $0.01. A start of the web API is paid as well: a thousand of
-them, at 6 to 10 seconds each, cost $0.14 to $0.23. The first time a browser opens the web app it asks 53
-times, for 2.2 MB in all, and later 6 times, because it keeps the rest: a thousand first visits cost about
-$0.05, and up to about $1.50 with their starts, because a browser asks for six files at once and each run
-answers one. A thousand starts of her work from its snapshot cost
+them, at 6 to 10 seconds each, cost $0.14 to $0.23. The first time a browser opens the web app it asks about
+50 times, for 2.2 MB in all, and later only for what changes, because it keeps the rest. A run that only sends
+files does not load Nora and starts in about a second, so a thousand first visits cost well under $1, their
+starts included. A thousand starts of her work from its snapshot cost
 $0.24. A thousand messages that she answers in 10 seconds each cost
 about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/bedrock/pricing/) takes
 for them: 3 to 4 cents a message. She also reflects on what was said, for about 20 cents each time. That
@@ -216,13 +216,7 @@ Then deploy it in one of two ways:
 
   A later one keeps every value you leave out.
 
-**4. Telegram's sign-in.** Once, when the stack is there: at [@BotFather](https://t.me/BotFather) register
-`PublicDoorAddress`, the output that is the web app's address, with
-`self-service/methods/oidc/callback` behind it as the place people come back to. Put the client id and the
-secret that you get into `secret.toml`, write the files again as in step 2, and update the stack with the
-new `FilesVersion`. **This version of Nora does not read the two yet.**
-
-**5. The people.** Here she knows them from the sign-in service and not from `identity.toml`. Hand them
+**4. The people.** Here she knows them from the sign-in service and not from `identity.toml`. Hand them
 over once, [as described there](../../docs/engineering/managed-identity-handoff.md), with `--region` and
 three of the addresses of `SignInToml`: `--kratos-admin-url`, `--keto-read-url` and `--keto-write-url`.
 Its `DATABASE_URL` is `postgresql+asyncpg://ROLE:PASSWORD@HOST/DATABASE?sslmode=verify-full`: put that in
@@ -232,27 +226,30 @@ answers nobody, and her log says `unmapped sender`.
 A new AWS account may run only 10 functions at once, which also protects the database. An older one
 may run 1,000, and Neon's smallest database takes about 105 connections. Her work may run 20 times at
 once, and a run that reads many rooms opens more than 5 connections, so an installation with many busy
-rooms needs a larger database. On an older account, also keep the web API to 5 at once; the stack leaves
-this as you set it:
+rooms needs a larger database. On an older account, also keep the web app to
+10 at once: a browser asks for six files at the same time, so fewer would refuse some, and with many more a
+stranger could use up what AWS lets an account ask of itself. The stack leaves this as you set it:
 
 ```bash
-aws lambda put-function-concurrency --reserved-concurrent-executions 5 --function-name "$(
+aws lambda put-function-concurrency --reserved-concurrent-executions 10 --function-name "$(
   aws cloudformation describe-stack-resource --stack-name Nora --logical-resource-id PublicDoor \
     --query StackResourceDetail.PhysicalResourceId --output text)"
 ```
 
 The task makes a database and a role for each service, fills them, and starts. If it cannot, it
 stops, and after a few tries the stack fails and is undone; the reason stays in the CloudWatch log
-group whose name starts with `Nora-SignInLog`. The usual one is a wrong address. Delete a stack
+group whose name starts with `Nora-SignInLog`. Delete a stack
 whose first try failed before you make it again: CloudFormation cannot update it.
 
-When the database's schema cannot be brought up to date, the stack fails at `Schema` and shows why.
+When the database's schema cannot be brought up to date, the stack fails at `Schema` and shows why. The
+usual reason is a wrong address of the database.
 What keeps a function from starting is in the log group whose name starts with `Nora-FunctionLog`.
 Behind `PublicDoorAddress`, `/live` answers when the web API runs, and `/ready` once the database and
 the sign-in service answer too.
 
-**6. The web app.** Open the output `PublicDoorAddress` in a browser. After a quiet time the first page
-waits for a start, 6 to 10 seconds, and the files of a first visit may wait for another.
+**5. The web app.** Open the output `PublicDoorAddress` in a browser. After a quiet time the page
+is there in one to two seconds, and what Nora answers follows after 7 to 9, because she is loaded for the
+first call of her API.
 
 **What works:** its sign-in page, the privacy page and the terms open. **What does not: nobody can sign in
 yet**, so nobody sees more than those. A sign-in code goes only by Signal or WhatsApp, which this stack does
@@ -261,10 +258,9 @@ ready for passkeys at this address, but somebody can add one only once they are 
 affected.
 
 **The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
-or the stack is deleted and made again, the address is another one, and every passkey and what you
-registered at @BotFather are lost: passkeys have to be added again, and step 4 done again.
+or the stack is deleted and made again, the address is another one and every passkey is lost.
 
-**7. Telegram.** Give it the output `TelegramAddress` and the secret, with
+**6. Telegram.** Give it the output `TelegramAddress` and the secret, with
 the command in step 5 of [Let Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her).
 The output is the whole `url`, `/telegram` included.
 
@@ -363,7 +359,9 @@ with their new `FilesVersion`, which starts every function anew.
 - The web app's address is open to the internet. The pages are the same for everybody, and for all else
   Nora's door decides who gets in, as at home. It takes a change only from pages of that address. Its
   function reads the files, the address of the database and the bucket, and may call every door of the
-  sign-in service, because it opens people's sessions there.
+  sign-in service, because it opens people's sessions there. The server of the pages runs in the same
+  function as the same user: it is given none of that, but a fault in it would open all of it. At home it
+  stands alone.
 - Each run of it answers one call at a time, and one is cut off after a minute. When the account
   has no run left, a call is refused.
 

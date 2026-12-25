@@ -17,7 +17,7 @@ ENV AWS_LWA_ASYNC_INIT=true
 COPY --from=portal /srv /srv
 COPY --from=portal /etc/caddy/Caddyfile /etc/caddy/
 COPY --from=portal /usr/bin/caddy /opt/nora/caddy
-COPY start.py health.caddy /opt/nora/
+COPY start.py door.caddy /opt/nora/
 # A function's disk is read-only, so whatever is left out here is compiled again by every cold start.
 # Python's own library is in it, because its image has none compiled. Unchecked, so that no file's
 # date, which AWS may change, can make a compiled one count as old.

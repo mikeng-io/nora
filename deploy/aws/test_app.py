@@ -435,10 +435,14 @@ def test_the_pages_their_server_and_its_settings_are_those_of_home():
     home = (ORY.parent / "portal/Dockerfile").read_text()
     assert re.search(r"^COPY deploy/portal/Caddyfile .*/etc/caddy/$", home, re.M)
     assert re.search(r"^COPY --from=app /nora/portal/dist /srv$", home, re.M)
-    # What the function adds to those settings: two addresses that lead to the door, and no header.
-    added = re.sub(r"#.*", "", Path(__file__).with_name("health.caddy").read_text())
-    assert added.split() == """@health path /live /ready
-        handle @health { reverse_proxy {$NORA_PUBLIC_DOOR} }""".split()
+    # What the function adds to those settings: she is asked for before a call goes to her door. The
+    # paths are home's, and two that the door answers there on a port of its own. No header is added.
+    added = Path(__file__).with_name("door.caddy").read_text()
+    [at_home] = re.findall(r"@door path (.+)", (ORY.parent / "portal/Caddyfile").read_text())
+    assert re.findall(r"@nora path (.+)", added) == [f"{at_home} /live /ready"]
+    assert added.index("import afresh") < added.index("forward_auth {$NORA_WAKE}") < added.index(
+        "reverse_proxy {$NORA_PUBLIC_DOOR}")
+    assert not re.search(r"^\s*header", added, re.M)
 
 
 def test_what_takes_telegrams_messages_reads_and_nudges_and_changes_nothing(template):
@@ -559,8 +563,8 @@ def test_only_the_web_api_and_telegram_have_an_address_and_it_is_open_to_all(tem
     made = _functions(template)
     assert made["PublicDoor"]["Environment"]["Variables"][
         "AWS_LWA_INVOKE_MODE"] == "response_stream"
-    # It waits for the door, not for the server of the pages before it, which is there long before.
-    assert made["PublicDoor"]["Environment"]["Variables"]["AWS_LWA_READINESS_CHECK_PORT"] == "8081"
+    # It is ready with the pages. If it waited for the door, each file would wait for all of Nora.
+    assert made["PublicDoor"]["Environment"]["Variables"]["AWS_LWA_READINESS_CHECK_PATH"] == "/"
     # The port that asks for Telegram's secret, and not the bridge's own actions.
     assert made["Events"]["Environment"]["Variables"]["AWS_LWA_PORT"] == "9113"
     addresses = [each["Properties"] for each in _all(template, "AWS::Lambda::Url").values()]

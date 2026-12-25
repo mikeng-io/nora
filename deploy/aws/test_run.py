@@ -599,7 +599,10 @@ def test_the_function_serves_the_pages_as_home_does_and_nothing_beside_them(star
         for file in ("/tmp/nora/secret.toml", "/opt/nora/start.py"):
             status, _, said = ask(up + file)
             assert (status, said) == (200, page) or status in (400, 404), up
+    held = [docker("exec", door.name, "ls", "/tmp")]  # no page needed Nora, so she is not loaded
     assert [ask(path)[2] for path in ("/live", "/ready")] == [b'{"live": true}', b'{"ready": true}']
+    assert ["nora" in each.split() for each in (*held, docker("exec", door.name, "ls", "/tmp"))] == [
+        False, True]
     assert "connection refused" not in door.log()  # nothing asked before the door was open
     # The door behind it knows its own address, and the sign-in service offers passkeys for it.
     began = ("/v1/sign-in/passkey", "POST", "{}")

@@ -1,5 +1,0 @@
-# At home the door answers these on its own port. Here the web app's address is the only one there is.
-@health path /live /ready
-handle @health {
-	reverse_proxy {$NORA_PUBLIC_DOOR}
-}

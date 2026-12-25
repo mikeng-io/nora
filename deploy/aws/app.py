@@ -498,9 +498,9 @@ def open_to_all(
 door = function(
     "PublicDoor", "nora.app.public_door_process", seconds=60,
     rights=(door_files, sign_in_admin, start_work),
-    # A whole answer may be 6 MB; one that is streamed, 200 MB. The adapter waits for the door
-    # itself: the server of the pages is there long before, and logs each time it cannot reach it.
-    environment={"AWS_LWA_INVOKE_MODE": "response_stream", "AWS_LWA_READINESS_CHECK_PORT": "8081"})
+    # A whole answer may be 6 MB; one that is streamed, 200 MB. It is ready with the pages: the door
+    # is loaded by the first call that needs it.
+    environment={"AWS_LWA_INVOKE_MODE": "response_stream", "AWS_LWA_READINESS_CHECK_PATH": "/"})
 door.add_resource_dependency(schema)
 # Its address depends on it, so the template cannot tell it that address: it asks AWS as it starts.
 # A right that names it cannot be among those it is made with, so its role gets this one after.
