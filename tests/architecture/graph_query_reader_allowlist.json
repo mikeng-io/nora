@@ -62,14 +62,15 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph._intention",
-    "fingerprint": "0b8770a2ea09ae9017f2",
+    "fingerprint": "3df6f122369d2230a2b9",
     "count": 1,
     "tables": "intention, E (raw SQL)",
     "purpose": "Read declared intent and closure/witness",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_intention_ending_requires_the_expected_ending_and_witness.",
-    "replaces": "eb6948f2bdd32b80692a"
+    "replaces": "0b8770a2ea09ae9017f2",
+    "replacement_reason": "The same two visible triggers are returned to be compared by the times they plan."
   },
   {
     "module": "evals.journey_graph",
@@ -222,12 +223,12 @@
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "3e85d233f6e8209f1a72",
-    "replaces": "c1d3df40c35d43f58135",
-    "replacement_reason": "The guarded intentions caller now retains each chain head's citation sources.",
+    "fingerprint": "e765741aa7d881625538",
+    "replaces": "3e85d233f6e8209f1a72",
+    "replacement_reason": "The guarded intention caller now returns both visible triggers instead of a bit.",
     "count": 1,
     "sql": "resolved",
-    "tables": "chain, claim, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
+    "tables": "chain, claim, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "guarded",
     "proof": "Pass-through helper: each caller statement is its own pinned site, eight guarded and eight proven structural; the call-boundary proof fails on any new or escaping call."
@@ -4638,25 +4639,6 @@
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
-    "symbol": "_other_occurrence",
-    "fingerprint": "8320e61b0253aa66c8e6",
-    "count": 1,
-    "tables": "nora_act, graph_stimulus_claim",
-    "purpose": "Same occurrence vs another recurring send",
-    "guard": "excused",
-    "proof": "The delivery gate uses a same-unit claim lifecycle and exact occurrence comparison; the SQL result is a bit.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The delivery gate uses a same-unit claim lifecycle and exact occurrence comparison; the SQL result is a bit.",
-      "proof_kind": "structural-columns",
-      "owner": "bbaad9be6c3759ca8c9f"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.delivery_arbitration",
     "symbol": "_predecessors",
     "fingerprint": "082af67f0eb963b1ba19",
     "count": 1,
@@ -5353,7 +5335,7 @@
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
-    "symbol": "_reply_recorded",
+    "symbol": "_reply_sent",
     "fingerprint": "02d6b6cc562fb64892f3",
     "count": 1,
     "tables": "nora_act, nora_act_outcome",
@@ -5366,13 +5348,13 @@
       "to": "excused",
       "reason": "Wake settlement reads the verdict of the exact owning act's latest outcome.",
       "proof_kind": "structural-columns",
-      "owner": "293abf0a91dd77dce775"
+      "owner": "448c42ece4bcad3e3708"
     },
     "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
-    "symbol": "_reply_recorded",
+    "symbol": "_reply_sent",
     "fingerprint": "2b24c221650410f29233",
     "count": 1,
     "tables": "nora_act, nora_act_outcome",
@@ -5385,15 +5367,13 @@
       "to": "excused",
       "reason": "Wake settlement projects a constant for an accepted outcome of the exact owning pass.",
       "proof_kind": "structural-columns",
-      "owner": "293abf0a91dd77dce775"
+      "owner": "448c42ece4bcad3e3708"
     },
-    "excuse": "operational-metadata",
-    "replacement_reason": "Only an answer can settle the owed delivery for this pass.",
-    "replaces": "af434516e1acc4f41902"
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
-    "symbol": "_reply_recorded",
+    "symbol": "_reply_sent",
     "fingerprint": "b4c97e6d70ba2056ba43",
     "count": 1,
     "tables": "nora_act, nora_act_outcome",
@@ -5406,11 +5386,9 @@
       "to": "excused",
       "reason": "Wake settlement tests only whether the exact owning pass has a nonfailed reply.",
       "proof_kind": "structural-columns",
-      "owner": "293abf0a91dd77dce775"
+      "owner": "448c42ece4bcad3e3708"
     },
-    "excuse": "operational-metadata",
-    "replacement_reason": "Only an answer can settle the owed delivery for this pass.",
-    "replaces": "b0a8f0f9306decc1daa2"
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
@@ -5447,6 +5425,50 @@
       "owner": "c8879f185c2a99623540"
     },
     "excuse": "operational-metadata"
+  },
+  {
+    "module": "nora.memory.adapters.delivery_arbitration",
+    "symbol": "_other_occurrence",
+    "fingerprint": "c50efb2460efe522e454",
+    "count": 1,
+    "owner": "c6f4f570d6408cf2090d",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Compares the exact claim of each prior send with one occurrence, for the revisions of one series in one unit; the SQL result is a bit."
+  },
+  {
+    "module": "nora.memory.adapters.delivery_arbitration",
+    "symbol": "series_replaced",
+    "fingerprint": "4b9cbd3d3c9d2d277a99",
+    "count": 1,
+    "owner": "d6cdd041673754ec10cc",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the exact repeating intention has a newer revision in its unit; returns one yes or no."
+  },
+  {
+    "module": "nora.memory.adapters.delivery_arbitration",
+    "symbol": "series_replaced",
+    "fingerprint": "d09b228fd6f7051743db",
+    "count": 1,
+    "owner": "d6cdd041673754ec10cc",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the exact repeating intention has a newer revision in its unit; returns one yes or no."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "published_occurrences",
+    "fingerprint": "73524a375e95c1664ab1",
+    "count": 1,
+    "owner": "e3a29af25a147d4741ac",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists when any version of one series came due, with its trigger and whether each time is settled and was said, for the revision that replaces the last one; times, triggers and bits only."
   },
   {
     "module": "nora.memory.adapters.profile_snapshot",

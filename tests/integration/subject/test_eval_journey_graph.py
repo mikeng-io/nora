@@ -25,6 +25,8 @@ from nora.memory.domain.acts import ActIdentity
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import envelope
 from nora.subject.sandbox import sandbox_as_of
+from tests.infra.test_changed_series import day
+from tests.infra.test_changed_series import series as series
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_leftovers import CONTEXT, wiring
 from tests.infra.test_proactive_claims import DUE, seed_due
@@ -311,6 +313,24 @@ async def test_rescheduled_means_a_superseded_trigger_with_an_open_replacement(s
         await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == "after").values(
             trigger={"kind": "time", "at": AT.isoformat(), "zone": "UTC"}))
     assert await graph.matches("intention", spec)
+
+
+@pytest.mark.parametrize(("change", "moved"), [
+    ({}, False), ({"at": day(4, 22).isoformat()}, True), ({"recurrence": {"interval": 2}}, True),
+    ({"recurrence": {"count": 9}}, True), ({"at": day(6).isoformat()}, True),
+], ids=["words", "hour", "step", "number", "later-start"])
+async def test_new_words_for_a_running_series_are_no_new_schedule(
+    scenario, series, change, moved,
+):
+    world = await series(count=6)
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
+    await graph.record("request", Cause(passes=("request-0",)), {"due": "intention"}, 1)
+    await world.through(1, 3)
+    world.now = day(4, 9)
+    first = (await world.held())["trigger"]
+    assert (await world.revise(change))["status"] == "admitted"
+    assert (await world.held())["trigger"] != first  # it is stored from its next day on
+    assert await graph.matches("intention", {"ref": "due", "state": "rescheduled"}) is moved
 
 
 @pytest.mark.parametrize("forgotten", ["before", "after"])

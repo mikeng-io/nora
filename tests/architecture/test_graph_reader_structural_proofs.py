@@ -118,7 +118,7 @@ _SCOPED_COLUMNS = {
     },
     ("nora.memory.adapters.delivery_arbitration", "_include_authorities"): {"owed_to"},
     ("nora.memory.adapters.intention_lineage", "intention_lineages"): {"head"},
-    ("nora.memory.adapters.proactive_claims", "_reply_recorded"): {"act_id", "fulfils"},
+    ("nora.memory.adapters.proactive_claims", "_reply_sent"): {"act_id", "fulfils"},
     ("nora.memory.adapters.proactive_claims", "_silence"): {"output_kind", "silence_reason"},
     ("nora.memory.adapters.verify", "_Batch.window"): {"head"},
 }
@@ -316,6 +316,11 @@ _RELOCATED_READERS = {
     Site("nora.memory.adapters.memory_intake", "_lock_claim", "6002ba50f96c6cb64e51"):
         Site("nora.memory.adapters.memory_intake", "SqlMemoryIntake.dispute",
              "5d997496165324bc0dac"),
+} | {
+    # Whether a pass sent its reply, which a changed series also asks about its earlier days.
+    Site("nora.memory.adapters.proactive_claims", "_reply_sent", key):
+        Site("nora.memory.adapters.proactive_claims", "_reply_recorded", key)
+    for key in ("02d6b6cc562fb64892f3", "2b24c221650410f29233", "b4c97e6d70ba2056ba43")
 }
 
 

@@ -46,7 +46,7 @@ from nora.memory.adapters.delivery_arbitration import (
     check_deliveries,
     lock_deliveries,
 )
-from nora.memory.adapters.graph_clock import nudge_first_due
+from nora.memory.adapters.graph_clock import carry_on, nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.adapters.matters import matters_like
 from nora.memory.adapters.offer_holder import waits_on_offer
@@ -87,7 +87,15 @@ from nora.memory.domain.skill_admission import (
     skill_content,
     skill_inventory_refusal,
 )
-from nora.memory.domain.time_trigger import missed_field, starts_anew
+from nora.memory.domain.time_trigger import (
+    day_unclear,
+    missed_field,
+    repeats,
+    starts_anew,
+    with_day,
+)
+
+_stamp = PassContext.stamp
 
 
 class SqlAdmissionStore:
@@ -306,9 +314,10 @@ class SqlAdmissionStore:
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,
         skill_rules: SkillRules | None = None, within: AsyncConnection | None = None,
-    ) -> None:
+    ) -> object:
         semantic_at = _write_clock(self._engine, context)
-        _refuse_missed(decision, semantic_at or datetime.now(UTC))
+        now = semantic_at or datetime.now(UTC)
+        _refuse_missed(decision, now)
         write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
         row, edges = _serialize(decision, write_context)
         if semantic_at is not None and "ended_at" in row:
@@ -330,7 +339,6 @@ class SqlAdmissionStore:
             decision.row.kind == "intention" and decision.row.state == "open"
             and decision.row.delivery_mode == "choose_moment"
         )
-
         is_lesson = isinstance(data, CreateClaim) and data.part in LEARNED_PARTS
         confirmed_by = data.confirmed_by if isinstance(data, Retire) else None
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
@@ -363,7 +371,6 @@ class SqlAdmissionStore:
                 )
 
         async def after_write(conn: AsyncConnection) -> None:
-            nudge_first_due(conn, row)
             if decision.deliveries:
                 await _additional_deliveries(conn, decision.deliveries, write_context)
             for type_ in carried if base is not None else ():
@@ -373,7 +380,11 @@ class SqlAdmissionStore:
                     await _computed_about(conn, part.row, write_context)
             if scheduled:
                 await lock_deliveries(conn, context.unit)
+                if (base is not None and repeats(base.trigger)
+                        and await carry_on(conn, row, base.trigger, now) is None):
+                    raise AdmissionWriteRefusedError(Refusal("series_over", "trigger"))
                 await check_deliveries(conn, context.unit, (stored.id, *stored.other_deliveries))
+            nudge_first_due(conn, row)
             if is_lesson:
                 at = semantic_at or (await conn.execute(sa.select(sa.func.now()))).scalar_one()
                 await rebuild_lesson_tally(
@@ -388,13 +399,8 @@ class SqlAdmissionStore:
                 )
             if revisions:
                 await _dependency(conn, stored, row, context, semantic_at)
-            if (isinstance(data, CreateClaim) and data.grade == "weakened"
-                    and grade_target is not None and row["exposure"] != "operator"):
-                at = semantic_at or (await conn.execute(sa.select(sa.func.now()))).scalar_one()
-                await SqlGraphStimuli.append_in(conn, GraphStimulus(
-                    context.unit, "dependency", grade_target["id"], at, "review",
-                    room=grade_target["origin_room"], occurrence=stored.id,
-                ))
+            if isinstance(data, CreateClaim) and data.grade == "weakened" and grade_target:
+                await _weakened(conn, stored, row, grade_target, semantic_at)
 
         try:
             await self._graph.write_admission(
@@ -420,6 +426,20 @@ class SqlAdmissionStore:
             raise AdmissionUnavailableError(commit_uncertain=exc.commit_uncertain) from exc
         except DeliveryReadError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        return row.get("trigger")
+
+
+async def _weakened(
+    conn: AsyncConnection, stored: Stored, row: RowData, target: RowData,
+    semantic_at: datetime | None,
+) -> None:
+    if row["exposure"] == "operator":
+        return
+    at = semantic_at or (await conn.execute(sa.select(sa.func.now()))).scalar_one()
+    await SqlGraphStimuli.append_in(conn, GraphStimulus(
+        row["unit"], "dependency", target["id"], at, "review",
+        room=target["origin_room"], occurrence=stored.id,
+    ))
 
 
 async def _lesson_inventory(
@@ -554,7 +574,7 @@ async def _dependency(
 
 
 def _refuse_missed(decision: Admitted, now: datetime) -> None:
-    """Refuse a newly set time that is past or lacks its weekday; a revision may restate one."""
+    """Refuse a new time that is past, lacks its weekday or leaves its day of the month unclear."""
     held = decision.base.trigger if decision.base is not None else None
     if field := missed_field(decision.row.trigger, now, held):
         raise AdmissionWriteRefusedError(Refusal("invalid_field", field))
@@ -562,6 +582,8 @@ def _refuse_missed(decision: Admitted, now: datetime) -> None:
     if (isinstance(data, CreateIntention) and data.without_weekday
             and starts_anew(decision.row.trigger, held)):
         raise AdmissionWriteRefusedError(Refusal("no_weekday", "trigger.at"))
+    if day_unclear(decision.row.trigger, held):
+        raise AdmissionWriteRefusedError(Refusal("no_day", "trigger.recurrence.day"))
 
 
 def _write_clock(engine: AsyncEngine, context: PassContext) -> datetime | None:
@@ -570,13 +592,6 @@ def _write_clock(engine: AsyncEngine, context: PassContext) -> datetime | None:
     if context.ceiling is not None and (semantic_at is None or semantic_at > context.ceiling):
         return context.ceiling
     return semantic_at
-
-
-def _stamp(context: PassContext) -> dict[str, Any]:
-    provenance: dict[str, Any] = dict(context.provenance())
-    if context.clock is not None:
-        provenance.update(asserted_at=context.clock, occurred_at=context.clock)
-    return provenance
 
 
 def _link_values(link: Link) -> dict[str, Any]:
@@ -672,7 +687,8 @@ def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
         f"{guard}_form": condition.form,
         "drop_when": drop.value if drop else None,
         "drop_when_form": drop.form if drop else None,
-        "trigger": proposal.trigger,
+        "trigger": with_day(
+            proposal.trigger, decision.base.trigger if decision.base is not None else None),
         "delivery_mode": proposal.delivery_mode,
         "deadline": proposal.deadline,
         "review_time": proposal.review_time,

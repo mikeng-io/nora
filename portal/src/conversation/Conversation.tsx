@@ -129,7 +129,8 @@ const Mine = ({ text }: { text: string }) => <div className="bub" data-aui-quote
 /** Only her words are answered by quoting them: a card's records may read differently later. */
 function Hers({ text }: { text: string }) {
   const { words } = useAuiState((s) => s.message.metadata.custom) as Beside;
-  return <div className="bub" tabIndex={-1} data-aui-quote-selectable={words ? "" : "false"}><Linked text={text} /></div>;
+  // A long answer is a page to read, and stands without a bubble.
+  return <div className={text.length > 320 ? "bub reads" : "bub"} tabIndex={-1} data-aui-quote-selectable={words ? "" : "false"}><Linked text={text} /></div>;
 }
 const Files = ({ data }: { data: LineFile[] }) => <LineFiles of={data} />;
 const Carries = ({ data }: { data: Carried[] }) => <Going of={data} />;

@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseBlocks } from "./blocks";
-import { cardPrompt, cardSchema, EXAMPLE } from "./emit";
+import { cardPrompt, cardSchema, EXAMPLE, PERSON } from "./emit";
 
 const block = (type: string, props: object, more: object = {}) => ({ type, props, ...more });
 const card = (...children: unknown[]) => ({ blocks: 1, root: { type: "Card", props: {}, children } });
@@ -12,6 +12,7 @@ const sha = "a".repeat(64);
 /** Cards that are taken and cards that are refused, here and by Nora's own checker. */
 const VALID: Record<string, unknown> = {
   example: EXAMPLE,
+  "somebody introduced": PERSON,
   "a figure of each kind": card(block("Figure", { label: "a", value: "1" }), block("Figure", { label: "a", value: 1, target: 2 }), block("Figure", { label: "a", date: "2027-01-01", time: "09:30" })),
   "facts and rows": card(block("Facts", { items: [{ value: "x", mark: "care" }] }), block("List", { rows: [{ title: "x", answer: "yes", tick: true }] }), block("List", { seats: 4, groups: [{ title: "g", rows: [{ title: "x" }] }] })),
   "a plan with a place": card(block("Plan", { stops: [{ title: "x", when: "10:00", place: { name: "Star Ferry Pier" } }] })),
