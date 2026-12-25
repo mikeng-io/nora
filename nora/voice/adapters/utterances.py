@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
@@ -38,6 +38,11 @@ log = logging.getLogger("nora.voice.utterances")
 _SOURCE = "voice.utterances"
 _SCOPE = Scope(kind=ScopeKind.SELF)
 _PLATFORM = "discord"
+#: The gate keeps one for two transcriptions and six attempts to tell it, 106 seconds with the 30
+#: seconds a transcription may take by default. `[speech.stt] timeout_seconds` up to 125 still fits.
+_KEPT_AT_MOST = timedelta(minutes=5)
+#: How far the gate's clock may be ahead of this one.
+_AHEAD_AT_MOST = timedelta(seconds=5)
 _NO_PAYLOAD = (OperationOutcome.DENIED, OperationOutcome.UNCERTAIN)
 #: The words as escaped JSON, six bytes to a character at most, and what is around them.
 _MAX_WORDS = 8000
@@ -57,7 +62,8 @@ class WokenUtterance(BaseModel):
     account: Id = Field(description="Who spoke, by the platform's own word.")
     words: Annotated[str, StringConstraints(
         strip_whitespace=True, min_length=1, max_length=_MAX_WORDS, pattern=r"^[^\x00]*$")]
-    heard_at: AwareDatetime
+    heard_at: AwareDatetime = Field(description="One more than five minutes old or five seconds "
+                                                "ahead is refused, unless it is a repeat.")
 
 
 class WokenUtteranceItem(BaseModel):
@@ -67,7 +73,7 @@ class WokenUtteranceItem(BaseModel):
     kind: Literal["woken_utterance"]
     subject: str | None = None
     outcome: OperationOutcome
-    reason: Literal["no_voice_room", "operation_conflict"] | None = None
+    reason: Literal["no_voice_room", "not_heard_now", "operation_conflict"] | None = None
     recorded_at: datetime
 
 
@@ -142,6 +148,10 @@ def woken_utterance_operations(
         event, digest = _event_id(service, said.id), operation_digest(said.model_dump(mode="json"))
         if (held := await find(event)) is not None:
             return _standing(said, held, digest)
+        # The room's newest line is told by this time, so the gate does not choose it freely.
+        if not -_AHEAD_AT_MOST <= clock() - said.heard_at <= _KEPT_AT_MOST:
+            log.warning("a woken utterance was refused: its time is not one it can be told at")
+            return _answer(said, OperationOutcome.REJECTED, "not_heard_now")
         room = room_of(said.subject)
         if room is None:
             log.warning("a woken utterance was refused: no conversation in policy.toml has "

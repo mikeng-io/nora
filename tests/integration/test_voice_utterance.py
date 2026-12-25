@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import aiohttp
@@ -21,6 +22,7 @@ from nora.obs.metrics import Metrics
 from nora.platform.registry import AdapterRegistry
 from nora.testing import FakeRecordStore
 from nora.voice import wire
+from nora.voice.adapters import utterances
 from nora.web.v1.services import Services, issue_service_credential
 from tests.voice_worlds import served
 
@@ -34,10 +36,17 @@ WAKE = ServiceRegistration(
     kinds=frozenset({"intake.woken_utterance"}), sources=frozenset({"discord"}))
 
 
+HEARD_AT = datetime.now(UTC).replace(microsecond=0)
+
+
+def _ago(**length) -> str:
+    return (datetime.now(UTC) - timedelta(**length)).isoformat()
+
+
 def _said(**changed) -> dict:
     return {"id": "utterance-1", "kind": "woken_utterance", "subject": GUILD,
             "platform": "discord", "voice_room": VOICE_ROOM, "account": SPEAKER, "words": WORDS,
-            "heard_at": "2030-01-02T03:04:05+00:00", **changed}
+            "heard_at": HEARD_AT.isoformat(), **changed}
 
 
 class _Door:
@@ -110,7 +119,7 @@ async def test_an_utterance_sent_twice_is_the_speakers_one_message_in_the_voice_
     assert len(work) + len(door.handed_on) == 1
     assert _message(door, work) == {
         "conversation_id": f"{GUILD}/{ROOM}", "sender_id": SPEAKER, "sender_name": None,
-        "body": WORDS, "voice": True, "timestamp": 1893553445000,
+        "body": WORDS, "voice": True, "timestamp": int(HEARD_AT.timestamp() * 1000),
         "raw": {"voice": True, "user_id": SPEAKER, "guild_id": GUILD,
                 "voice_channel_id": VOICE_ROOM}}
 
@@ -140,6 +149,32 @@ async def test_other_words_under_the_same_identity_are_refused_and_not_taken_in(
 async def test_a_body_the_contract_does_not_know_is_refused(door, changed):
     assert (await door.send(**changed))[0] == 400
     assert await door.rows(BRIDGE_EVENT) == []
+
+
+@pytest.mark.parametrize("heard_at", [
+    "2099-01-01T00:00:00Z", "9999-12-31T23:59:59-12:00", "0001-01-01T00:00:00+14:00",
+    pytest.param({"minutes": 6}, id="six minutes ago"),
+    pytest.param({"seconds": -30}, id="in half a minute")])
+async def test_a_time_it_cannot_have_been_heard_at_is_refused_and_nothing_is_kept(door, heard_at):
+    at = heard_at if isinstance(heard_at, str) else _ago(**heard_at)
+
+    status, outcome, item = await door.send(heard_at=at)
+
+    assert (status, outcome, item["reason"]) == (200, "rejected", "not_heard_now")
+    assert (await door.rows(BRIDGE_EVENT), await door.rows(BRIDGE_WORK), door.handed_on) == (
+        [], [], [])
+
+
+async def test_one_the_gate_kept_as_long_as_it_can_is_taken_in(door):
+    """Two transcriptions of 30 seconds, then six attempts of 5 with 15.5 seconds between."""
+    assert (await door.send(heard_at=_ago(seconds=2 * 30 + 6 * 5 + 15.5)))[1] == "complete"
+
+
+async def test_a_repeat_is_told_its_end_however_late_it_comes(door, monkeypatch):
+    first = await door.send()
+    monkeypatch.setattr(utterances, "_KEPT_AT_MOST", timedelta(0))
+
+    assert await door.send() == first
 
 
 async def test_only_a_service_registered_for_the_platform_tells_it(door):

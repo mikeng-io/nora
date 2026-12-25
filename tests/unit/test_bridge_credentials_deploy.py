@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.secret_delivery import NATIVE_CREDENTIALS
+from scripts.secret_delivery import NATIVE_CREDENTIALS, projection
 
 ROOT = Path(__file__).resolve().parents[2]
 _SERVICES = {
@@ -25,3 +25,20 @@ def test_a_bridge_recognises_each_caller_by_a_setting_of_its_own(platform, calle
     own = f"{platform.upper()}_BRIDGE_{caller}RECOGNISER"
     assert settings[f"NORA_BRIDGE_{caller}RECOGNISER"] == f"${{{own}:-}}"
     assert own in NATIVE_CREDENTIALS
+
+
+@pytest.mark.parametrize(("mode", "named", "asks"), [
+    ("bridge", {}, False), ("bridge", {"controller_credential_env": "ITS_NAME"}, False),
+    ("direct", {}, True), ("direct", {"controller_credential_env": "ITS_NAME"}, True)])
+def test_nora_has_the_audio_controllers_credential_only_where_she_asks_them(mode, named, asks):
+    name = named.get("controller_credential_env", "VOICE_CONTROLLER_CREDENTIAL")
+    config = {"platforms": {"discord": {"enabled": True, "mode": mode}}, "speech": {"tts": {
+        "sidecars": [{"guild": "1", "endpoint": "http://voice-sidecar:4600"}], **named}}}
+
+    given = projection(config, {name: "made-up"})["services"]
+
+    assert (name in given["nora"]["environment"]) is asks
+    assert not any(one.startswith("VOICE_") for one in _SERVICES["nora"]["environment"])
+    assert "VOICE_CONTROLLER_CREDENTIAL=${VOICE_CONTROLLER_CREDENTIAL:-}" in (
+        _SERVICES["discord-bridge"]["environment"])
+    assert not named or given["discord-bridge"]["environment"] == {name: "made-up"}

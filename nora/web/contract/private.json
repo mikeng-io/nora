@@ -578,6 +578,7 @@
        {
         "enum": [
          "no_voice_room",
+         "not_heard_now",
          "operation_conflict"
         ],
         "type": "string"
@@ -1212,6 +1213,7 @@
       "type": "string"
      },
      "heard_at": {
+      "description": "One more than five minutes old or five seconds ahead is refused, unless it is a repeat.",
       "format": "date-time",
       "title": "Heard At",
       "type": "string"

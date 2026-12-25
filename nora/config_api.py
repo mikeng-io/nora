@@ -168,7 +168,8 @@ class ApiConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     # Where the private door listens. A service in another container, such as the wake gate, reaches
-    # it only on 0.0.0.0, which is that container network's alone: the port is never published.
+    # it only on 0.0.0.0: then every network Nora's container is on can, each caller by a credential
+    # of its own. The port is never published.
     private_host: Literal["127.0.0.1", "0.0.0.0"] = "127.0.0.1"  # noqa: S104 — chosen, see above
     public: PublicDoorConfig = PublicDoorConfig()
     notifications: NotificationsConfig = NotificationsConfig()

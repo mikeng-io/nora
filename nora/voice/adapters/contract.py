@@ -132,7 +132,7 @@ class Play(_OnRun):
     """Play one sound in place of the one there is."""
 
     kind: Literal["play"]
-    address: Annotated[str, StringConstraints(min_length=1, max_length=16384)] = Field(
+    address: Annotated[str, StringConstraints(pattern=r"^https://", max_length=16384)] = Field(
         description="Where the sound is read from. What follows its `?` is never logged.")
     seekable: bool = Field(
         default=True, description="Whether it goes on from where it was after Nora spoke over it.")

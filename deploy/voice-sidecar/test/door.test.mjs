@@ -48,6 +48,16 @@ test('a stranger is told one thing, whatever it asks, and does nothing', async (
   await h.close();
 });
 
+test('two credentials at once are nobody, whichever comes first', async () => {
+  const h = await makeHarness();
+  const [hers, made] = [OWNER.credential, 'made-up'].map((one) => `authorization: Bearer ${one}`);
+  for (const both of [[hers, made], [made, hers], [hers, hers]]) {
+    const { data } = await rawExchange(h.port, ['GET /v1/voice/connections HTTP/1.1', 'host: x', ...both, 'connection: close', '', ''].join('\r\n'));
+    assert.match(data, /^HTTP\/1\.1 401 /);
+  }
+  await h.close();
+});
+
 test('liveness, readiness and metrics ask for nobody', async () => {
   const missing = { reason: null };
   const h = await makeHarness({ doorOptions: { ready: () => missing.reason, metrics: () => 'a_number 1\n' } });

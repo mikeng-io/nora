@@ -491,6 +491,8 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
             "client_credential_env", "username_env", "password_env", "auth_token_env",
         ):
             return ("presence",)
+        if key == "speech.tts.controller_credential_env":
+            return ("discord-bridge",)  # and Nora in direct mode alone, by the secret delivery
         return ("nora",)
 
     # Read only by `nora work-door`, which holds Telegram's bridge itself. Compose never runs it.

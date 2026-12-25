@@ -8,6 +8,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -77,7 +78,7 @@ def _another_event(sent: dict[str, Any]) -> dict[str, Any]:
 def _utterance() -> dict[str, Any]:
     return {"id": f"heard-{next(_ordinal)}", "kind": "woken_utterance", "subject": SERVER,
             "platform": PLATFORM, "voice_room": "500", "account": "300", "words": "hello",
-            "heard_at": "2030-01-02T03:04:05Z"}
+            "heard_at": datetime.now(UTC).isoformat()}
 
 
 def _played() -> dict[str, Any]:

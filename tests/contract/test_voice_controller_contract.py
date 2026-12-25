@@ -156,6 +156,21 @@ async def test_a_pause_while_she_speaks_is_refused_and_works_after(under):
     assert (await under.client.connection(under.server)).speaking == 1
 
 
+@pytest.mark.parametrize("address", [
+    "file:///etc/hosts", "concat:/etc/hosts|/etc/passwd", "http://nora:9100/health", "/etc/hosts",
+    " https://cdn.example/a"])
+async def test_a_sound_is_read_over_https_and_from_nowhere_else(under, address):
+    session = await under.joined()
+
+    with pytest.raises(VoiceControllerUnavailable, match="400"):
+        await under.client.submit("play", under.server, session.run, address=address)
+    with pytest.raises(VoiceControllerRefused) as refused:
+        await session.play(address)
+
+    assert refused.value.reason == "not_an_address"
+    assert (await under.client.connection(under.server)).playback.playback_id is None
+
+
 async def test_pausing_nothing_is_refused_by_its_reason(under):
     session = await under.joined()
 

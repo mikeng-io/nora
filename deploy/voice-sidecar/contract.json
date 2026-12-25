@@ -789,7 +789,7 @@
      "address": {
       "description": "Where the sound is read from. What follows its `?` is never logged.",
       "maxLength": 16384,
-      "minLength": 1,
+      "pattern": "^https://",
       "title": "Address",
       "type": "string"
      },

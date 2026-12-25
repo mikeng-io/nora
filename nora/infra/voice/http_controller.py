@@ -268,6 +268,8 @@ class HttpVoiceSession:
         self, stream_url: str, *,
         duration_seconds: float | None = None, resumable: bool | None = None,
     ) -> None:
+        if not stream_url.startswith("https://"):
+            raise VoiceControllerRefused("not_an_address")
         done = await self._on_this_run(lambda: self._client.submit(
             "play", self._guild_id, self._run, address=stream_url, seekable=resumable))
         self.playback_id = _text(done.get("playback"))

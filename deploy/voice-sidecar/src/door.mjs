@@ -137,7 +137,9 @@ export function createDoor({
       }
     }
     // Before the route and before any body is read: a stranger is told one thing, whatever it asks.
-    const caller = identify(req.headers.authorization);
+    // Node keeps the first of two credentials, so with two of them it is nobody.
+    const [credential, ...others] = req.headersDistinct.authorization ?? [];
+    const caller = others.length ? null : identify(credential);
     if (!caller) return closeUnread(req, res, 401, 'unauthorized');
     let handle;
     try {

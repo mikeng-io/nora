@@ -6,8 +6,9 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { EventEmitter } from 'node:events';
+import { spawnSync } from 'node:child_process';
 
-import { createArbiter, DEFAULT_VOLUME_PERCENT } from '../src/arbiter.mjs';
+import { createArbiter, DEFAULT_VOLUME_PERCENT, FFMPEG_ARGS } from '../src/arbiter.mjs';
 import {
   createFakeClock,
   createFakePlayer,
@@ -455,7 +456,7 @@ test('/voice/status position reporting is coherent with the resume policy', () =
 test('speech-suspend then revive seeks the same track to the cut position (docs/design/voice/README.md «Speech and music arbitration» B7), not 0', async () => {
   const { arbiter, player, procs, playToPlaying } = makeArbiter();
   const a = playToPlaying('https://cdn.test/a');
-  assert.deepEqual(a.proc.args.slice(0, 8), ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-i', 'https://cdn.test/a']); // a fresh play has no seek
+  assert.deepEqual(a.proc.args.slice(0, 10), ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-protocol_whitelist', 'https,tls,tcp,crypto', '-i', 'https://cdn.test/a']); // a fresh play has no seek
   player.current.playbackDuration = 8_000; // 8 s consumed when speech arrives
 
   arbiter.enqueueSpeech({ audio: Buffer.from('tts'), mediaType: 'audio/mpeg' });
@@ -465,9 +466,9 @@ test('speech-suspend then revive seeks the same track to the cut position (docs/
   await tick(); // the revive waits for the killed ffmpeg to reap
 
   const revived = procs[1];
-  assert.equal(revived.args[6], '-ss');
+  assert.equal(revived.args[6], '-ss'); // the seek precedes -i
   assert.equal(revived.args[7], '8.000');
-  assert.equal(revived.args[9], 'https://cdn.test/a'); // the seek precedes -i
+  assert.equal(revived.args[11], 'https://cdn.test/a');
   revived.data();
   assert.equal(arbiter.statusSnapshot().playback_id, a.playbackId); // same slot identity
   // Position keeps counting from the seek point, and a SECOND cut compounds.
@@ -854,4 +855,13 @@ test('reviving a suspended track does not leave the parked deadline armed', asyn
 
   assert.equal(events.filter((e) => e.type === 'stream-failed').length, 0);
   assert.equal(arbiter.state(), 'playing');
+});
+
+const NO_FFMPEG = spawnSync('ffmpeg', ['-version']).error ? 'ffmpeg is not installed' : false;
+test('ffmpeg itself reads no file and nothing in the clear', { skip: NO_FFMPEG }, () => {
+  for (const address of ['file:/etc/hosts', '/etc/hosts', 'concat:/etc/hosts|/etc/hosts', 'http://127.0.0.1:9/a']) {
+    const { status, stderr } = spawnSync('ffmpeg', FFMPEG_ARGS(address).filter((word) => !word.startsWith('-reconnect') && word !== '1' && word !== '5'), { encoding: 'utf8' });
+    assert.notEqual(status, 0, address);
+    assert.match(stderr, /not on whitelist/, address);
+  }
 });
