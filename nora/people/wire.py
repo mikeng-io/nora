@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from aiohttp import ClientSession
-    from sqlalchemy.ext.asyncio import AsyncEngine
+    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
     from nora.config_identity import ManagedOryConfig
     from nora.domain.changes import ChangeAudience
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
         StatementReads,
         TopologySource,
     )
+    from nora.domain.management import Scope
     from nora.infra.ory import HydraClient, KratosClient, OrySession
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.link_notices import LinkNoticeDelivery, LinkNotices
@@ -200,18 +201,22 @@ def managed_services(
     record_circles: CircleRecord | None = None,
     recognition_erasers: Sequence[LearnedErasure] = (),
     lock_engine: AsyncEngine | None = None, sessions_ended: SessionsEnded | None = None,
-    keeps_rooms: bool = False,
+    keeps_rooms: bool = False, apps: Sequence[str] = (),
 ) -> ManagedServices:
     """Build PostgreSQL, Keto and Kratos services over `ory_session` and private credentials.
-    Leaving a unit, or a link to an id that is off, erases what `recognition_erasers` learned.
-    A small `engine` needs a `lock_engine` of four connections beside."""
+    Leaving a unit, or a link to an id that is off, erases what `recognition_erasers` learned. A
+    small `engine` needs a `lock_engine` of four connections. What `apps` were told ends here."""
     # Only the running Nora `keeps_rooms`: any other process leaves her what needs every room.
     # Policy keeps topology because Nora owns configuration.
+    from nora._member_lists import on_any_list
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
     from nora.infra.sql.statement_record import SqlStatementRecord
-    from nora.people.adapters.client_sign_in_endings import client_sign_ins_ended
+    from nora.people.adapters.client_sign_in_endings import (
+        client_sign_ins_ended,
+        membership_ended,
+    )
     from nora.people.adapters.file_backend import FileTopologySource
     from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
@@ -243,8 +248,15 @@ def managed_services(
     )
     topology = FileTopologySource(policy, keeps_rooms=keeps_rooms)
     hydra = issuer(managed, session)
+    erasure = LeaveUnitErasure(topology, recognition_erasers)
+
+    async def left(conn: AsyncConnection, person_id: str, scope: Scope) -> None:
+        await erasure(conn, person_id, scope)
+        if hydra is not None:
+            await membership_ended(conn, person_id)
+
     bindings = SqlBindingStore(
-        engine=engine, membership_left=LeaveUnitErasure(topology, recognition_erasers),
+        engine=engine, membership_left=left,
         linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
         sign_ins_ended=None if hydra is None else client_sign_ins_ended,
         lock_engine=lock_engine,
@@ -260,7 +272,9 @@ def managed_services(
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
         record_circles=record_circles,
-        client_sign_ins=None if hydra is None else ClientSignInCleanup(bindings, hydra),
+        client_sign_ins=None if hydra is None else ClientSignInCleanup(
+            bindings, hydra, apps=apps,
+            in_a_unit=functools.partial(on_any_list, bindings, topology)),
     )
 
 

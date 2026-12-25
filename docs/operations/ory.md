@@ -193,7 +193,7 @@ issuer_url = "https://auth.example"
 | name | is | send it to |
 |---|---|---|
 | `portal.example` | the web app, its sign-in pages, Nora's API | `127.0.0.1:3401` |
-| `auth.example` | the issuer alone: four addresses, and a 404 for all others | `127.0.0.1:3401` |
+| `auth.example` | the issuer alone: five addresses, and a 404 for all others | `127.0.0.1:3401` |
 
 - **Both go to the same port**, and the tunnel passes on the host as the browser asked for it: the file
   server tells the two apart by nothing else. Kratos, Keto and Hydra's admin port get no name.
@@ -209,29 +209,52 @@ issuer_url = "https://auth.example"
 ### Letting an app know who somebody is
 
 One command registers the app, and one entry names it. Nora consents only where the two agree and ask for
-nothing more, so give exactly these options. With the release's Compose project `nora`:
+nothing more, so give exactly this. With the release's Compose project `nora`:
 
 ```bash
-docker exec "$(docker ps -q --filter label=com.docker.compose.project=nora --filter label=com.docker.compose.service=hydra)" \
-  hydra create oauth2-client --endpoint http://127.0.0.1:4445 \
-  --id example-game --name "Example Game" \
-  --redirect-uri https://game.example/enter/back \
-  --grant-type authorization_code --response-type code --scope openid \
-  --subject-type pairwise --token-endpoint-auth-method none
+docker exec -i "$(docker ps -q --filter label=com.docker.compose.project=nora --filter label=com.docker.compose.service=hydra)" \
+  hydra import oauth2-client --endpoint http://127.0.0.1:4445 <<'JSON'
+[{"client_id": "example-game", "client_name": "Example Game",
+  "redirect_uris": ["https://game.example/enter/back"],
+  "grant_types": ["authorization_code"], "response_types": ["code"], "scope": "openid",
+  "subject_type": "pairwise", "token_endpoint_auth_method": "none",
+  "authorization_code_grant_access_token_lifespan": "12h"}]
+JSON
 ```
 
-Then add the same id and address under [`[api.apps]`](configuration.md#apps) in `config.toml` and restart the
-public door. The portal shows its page Game from then on.
+The last line is how long the app lets somebody stay. Then add the same id and address under
+[`[api.apps]`](configuration.md#apps) in `config.toml`, with the same time in seconds as `stay_seconds`, and
+restart Nora and the public door. Without that line both are an hour. The portal shows its page Game
+from then on.
 
 Give whoever runs the app three things: the issuer, which is your origin or
 [its own address](#two-addresses); the client id; and that it is a
 public client with PKCE (`S256`) and the scope `openid`. The app reads `sub` and `name` from the ID token. It
 exchanges the code from its own server, because the issuer answers no other site's page.
 
+**Whether somebody is still in** the app asks itself, from its own server, for instance once a minute for each
+person who is there: `GET /userinfo` at the issuer, with the access token of their sign-in as
+`Authorization: Bearer`. The app keeps that token no longer than they stay, and lets nobody stay longer than it lives.
+
+| answer | means |
+|---|---|
+| 200, with the same `sub` | they are still in |
+| 401, and 401 again some seconds later | they are out: end their stay. They were suspended, left their last unit or unlinked an account, or the app was taken away here |
+| anything else, or none | nothing about anybody: ask again later, and end nobody's stay for it |
+
+**One 401 is not enough.** The issuer also refuses when a single question to its database fails, and nothing
+tells that refusal from a true one. So ask again a few seconds later before you put somebody out.
+
+Nora ends it at the issuer on her next pass, within `[identity.onboarding] retry_seconds`, a minute unless you
+set it, and tries until it is done. It ends once more half an hour later, for a sign-in that was under way,
+so whoever came back meanwhile signs in to the app once more.
+
 | to | do |
 |---|---|
 | change the redirect address | `hydra delete oauth2-client <id>` in the same container, create it again, change the entry; on another host everybody is a stranger to the app |
-| take the app away | delete the client and the entry; whoever is in the app stays there until its own session ends |
+| change how long people stay | the same, with the time in both; everybody in the app signs in again, as the same people |
+| go back to a release from before `stay_seconds` | first take the line out of the entry and register the client again without its last line; that release refuses to start with the one, and refuses everybody with the other |
+| take the app away | delete the client and the entry; an app that asks is refused from then on, for everybody |
 | see why somebody is refused | they need a current membership of some unit, or of a room in one; if everybody is refused, `hydra get oauth2-client <id> --format json-pretty` in the same container, against the options above |
 
 ## On AWS

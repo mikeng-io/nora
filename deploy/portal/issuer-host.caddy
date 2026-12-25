@@ -7,7 +7,7 @@ handle @own {
 		respond 404
 	}
 }
-@elsewhere path /oauth2 /oauth2/* /.well-known/openid-configuration /.well-known/jwks.json
+@elsewhere path /oauth2 /oauth2/* /userinfo /userinfo/* /.well-known/openid-configuration /.well-known/jwks.json
 handle @elsewhere {
 	respond 404
 }

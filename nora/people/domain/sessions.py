@@ -22,6 +22,8 @@ from nora.domain.otp_account import VerifiedAccountCode
 SessionsEnded = Callable[[str, str | None], Awaitable[None]]
 #: The journal kind that owes the issuer the clearing of what was ended here.
 CLEAR_CLIENT_SIGN_INS = "clear_client_sign_ins"
+#: Set on one that a membership's end owes: it concerns apps alone, and only whoever is in no unit.
+LEFT = "left"
 
 
 @runtime_checkable
@@ -98,6 +100,10 @@ class Issuer(Protocol):
     async def end_client_sign_in(self, *, sign_in_id: str) -> Outcome:
         """End `sign_in_id`, which the caller has found among the person's own: the issuer does
         not check whose it is."""
+        ...
+
+    async def end_app(self, *, subject: str, client_id: str) -> Outcome:
+        """End every yes that `subject` was given for the app `client_id`, and its tokens."""
         ...
 
 
