@@ -525,8 +525,7 @@ async def cmd_presence_members(args: argparse.Namespace) -> int:
     if missing:
         raise CliError(
             "these Life360 env vars are unset: " + ", ".join(missing) + "\n"
-            "Under Compose only the `presence` container holds them: run this there. "
-            "Elsewhere add them to secret.toml or the explicit environment. "
+            "Run this in the `presence` container, or add them to secret.toml. "
             f"{presence.client_credential_env} is the Life360 "
             "app's Basic credential (a public app constant, the same for every "
             f"unofficial client); {presence.username_env}/{presence.password_env} "
