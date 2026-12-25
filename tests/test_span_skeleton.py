@@ -9,18 +9,23 @@ that a helper was called. Deleting a `with span(...)` turns them red.
 """
 
 import asyncio
+from typing import get_args
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
 from nora.obs.tracing import (
     TRACE_KIND,
+    TraceKind,
     annotate,
     attached,
     build_sampler,
     capture_context,
+    failed,
+    poll_span,
     span,
 )
 
@@ -286,68 +291,36 @@ def test_capture_context_degrades_to_an_empty_context(monkeypatch):
         pass          # must not raise
 
 
-# ---------------------------------------------------------------------------
-# R-76 — WHICH TRACES REACH THE COLLECTOR.
-#
-# Langfuse is an LLM-observability tool: a trace belongs in it when the work
-# under its root can contain a generation. Everything else — sequencing stages,
-# writing a row, counting a refusal — is plumbing, and plumbing's questions are
-# Prometheus'.
-#
-# THE DECISION IS ABOUT ROOTS, NOT ABOUT SPANS. `engagement.admission` has no
-# model call in it either and must keep being exported, because as a CHILD of a
-# trace that has one it is how a turn that ended early ends visibly at a named
-# stage. The sampler is composed under `ParentBased` so a child never
-# re-decides; the tests below pin both directions of that.
-# ---------------------------------------------------------------------------
+# Every root is kept whole, whatever it holds, and a child never decides for itself.
 
 
-def test_a_plumbing_root_exports_with_its_whole_subtree(spans):
-    """AMENDED RULE (ADR 0034): the plumbing drop moved to the collector's tail
-    policy, which decides AFTER the outcome exists. The SDK now exports every
-    root — a plumbing root that dies at a named stage is exactly the
-    user-visible failure SigNoz must hold, and a head sampler deciding at
-    span START cannot keep "this routine root later failed".
-
-    The `nora.trace_kind` hint travels WITH the spans so the collector can
-    still drop the routine ones; what the SDK preserves is the COMPLETE trace
-    — root and descendants, so a failing stage arrives attached.
-
-    PROBE: put the `plumbing` drop back in `should_sample` and this reddens.
-    """
-    with (
-        span("plumbing.root", **{TRACE_KIND: "plumbing"}),
-        span("plumbing.child"),
-        span("plumbing.grandchild"),
-    ):
+@pytest.mark.parametrize("kind", get_args(TraceKind))
+def test_a_root_of_every_kind_exports_with_its_whole_subtree(spans, kind):
+    """A failing stage then arrives in the trace of what it broke."""
+    with span("root", **{TRACE_KIND: kind}), span("child"), span("grandchild"):
         pass
-    names = {s.name for s in spans.get_finished_spans()}
-    assert names == {"plumbing.root", "plumbing.child", "plumbing.grandchild"}
-    assert len({s.context.trace_id for s in spans.get_finished_spans()}) == 1
+    found = spans.get_finished_spans()
+    assert {s.name for s in found} == {"root", "child", "grandchild"}
+    assert len({s.context.trace_id for s in found}) == 1
+    (root,) = [s for s in found if s.parent is None]
+    assert root.attributes[TRACE_KIND] == kind
 
 
-def test_a_generation_root_keeps_the_plumbing_underneath_it(spans):
-    """THE HALF THAT IS EASY TO GET WRONG, and the reason this is a rule about
-    roots. A stage span with no model call in it is not the same thing as a
-    plumbing TRACE: under a root that has a generation, that stage is exactly
-    what makes an early exit legible.
+def test_a_failure_that_was_handled_is_an_error_with_a_word_and_no_text(spans):
+    with span("wake"):
+        failed("timeout", **{"nora.outcome": "timeout"})
+    (told,) = spans.get_finished_spans()
+    assert (told.status.status_code, told.status.description) == (StatusCode.ERROR, "timeout")
+    assert told.attributes["error.type"] == "timeout"
+    assert not told.events
 
-    A child here declares itself `plumbing` and is exported anyway, because
-    `ParentBased` never consults the delegate for a child. A sampler applied
-    per-span instead would swallow the stage spans out of the middle of a real
-    turn — every trace would have holes in it where the guards ran.
 
-    PROBE: build the provider with the bare `_PlumbingIsNotATrace()` instead of
-    `build_sampler()`'s `ParentBased(root=...)` and the child vanishes.
-    """
-    with (
-        span("turn.root", **{TRACE_KIND: "generation"}),
-        span("turn.stage", **{TRACE_KIND: "plumbing"}),
-    ):
+def test_a_round_of_a_loop_is_a_trace_of_its_own(spans):
+    with span("somebody else's turn"), poll_span("presence.poll"), span("read"):
         pass
-
-    assert {s.name for s in spans.get_finished_spans()} == {"turn.root", "turn.stage"}
-    assert len({s.context.trace_id for s in spans.get_finished_spans()}) == 1
+    found = {s.name: s for s in spans.get_finished_spans()}
+    assert found["presence.poll"].parent is None
+    assert found["read"].parent.span_id == found["presence.poll"].context.span_id
 
 
 def test_a_root_that_declares_nothing_is_exported(spans):
@@ -398,7 +371,7 @@ def test_the_kind_travels_as_a_start_attribute_the_collector_can_read(spans):
     exported root no longer carries it — the collector then keeps the trace
     it should have dropped (the hint is missing), and this reddens.
     """
-    with span("declared.at.start", **{TRACE_KIND: "plumbing"}):
+    with span("declared.at.start", **{TRACE_KIND: "poll"}):
         annotate(**{TRACE_KIND: "generation"})     # a late write is not the declaration
     (recorded,) = spans.get_finished_spans()
     # The start attribute is what the collector sees; the annotate overwrote it.

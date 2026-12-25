@@ -8,10 +8,14 @@ import asyncio
 import base64
 import hashlib
 import json
+import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import aiohttp
@@ -19,29 +23,47 @@ import jwt
 import pytest
 
 from nora.domain.authentication import App
-from nora.domain.managed import PersonLifecycle
+from nora.domain.managed import OperationJournalState, OperationRecord, PersonLifecycle
+from nora.domain.management import Scope
+from nora.infra.ory import HydraClient
+from nora.people.app.client_sign_in_cleanup import YES_HELD_BACK, ClientSignInCleanup
+from nora.people.domain.sessions import CLEAR_CLIENT_SIGN_INS
+from nora.testing.managed import RECORDED_AT
 from scripts import komodo_deploy
-from tests.integration.managed_ory import _docker
-from tests.integration.test_client_sign_in_ory import _Browser, _World, _world, pytestmark
+from tests.integration.test_client_sign_in_ory import (
+    MEMBER_OF,
+    ROOM_OF_IT,
+    _Browser,
+    _World,
+    _world,
+    pytestmark,
+)
 from tests.integration.test_public_door_process_ory import paused
 
 __all__ = ["pytestmark"]
 
 GAME = App("example-game", "Example Game", "https://game.example/enter",
-           "https://game.example/enter/back")
+           "https://game.example/enter/back", timedelta(hours=12))
 OTHER = App("example-wiki", "Example Wiki", "https://wiki.example/", "https://wiki.example/back")
 VERIFIER = "generated-verifier-0123456789-0123456789-0123456789"
 CHALLENGE = base64.urlsafe_b64encode(
     hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
 
 
+def registration(app: App) -> dict[str, Any]:
+    return {"client_id": app.client_id, "client_name": app.name,
+            "redirect_uris": [app.redirect_url], "grant_types": ["authorization_code"],
+            "response_types": ["code"], "scope": "openid", "subject_type": "pairwise",
+            "token_endpoint_auth_method": "none",
+            "authorization_code_grant_access_token_lifespan": f"{app.stay.seconds}s"}
+
+
 def _register(world: _World, app: App) -> None:
     """What docs/operations/ory.md has the operator run."""
-    _docker("exec", world.hydra.container, "hydra", "create", "oauth2-client",
-            "--endpoint", "http://127.0.0.1:4445", "--id", app.client_id, "--name", app.name,
-            "--redirect-uri", app.redirect_url, "--grant-type", "authorization_code",
-            "--response-type", "code", "--scope", "openid", "--subject-type", "pairwise",
-            "--token-endpoint-auth-method", "none")
+    subprocess.run(  # noqa: S603 — fixed docker argv, an owned container
+        ["docker", "exec", "-i", world.hydra.container, "hydra", "import", "oauth2-client",
+         "--endpoint", "http://127.0.0.1:4445"], check=True, capture_output=True, timeout=60,
+        input=json.dumps([registration(app)]).encode())
 
 
 @asynccontextmanager
@@ -251,6 +273,120 @@ async def test_an_app_learns_who_somebody_is_and_nothing_more(tmp_path: Path) ->
             (400, "invalid_grant"), (400, "unauthorized_client")]
 
 
+async def test_an_app_is_told_of_nobody_without_a_current_membership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _world(tmp_path, apps=(GAME,)) as world, _browsing(world, world.alpha) as alpha:
+        _register(world, GAME)
+
+        async def member(scope: Scope, is_member: bool) -> None:
+            await world.bindings.set_membership(
+                person_id="person_alpha", scope=scope, member=is_member, source="test")
+
+        async def asked() -> tuple[int, dict[str, Any]]:
+            return await alpha.post(
+                "consent", {"challenge": await _consent(alpha, _asks(world, GAME))})
+
+        await member(ROOM_OF_IT, True)
+        await member(MEMBER_OF, False)
+        assert await _code(world, alpha, GAME)  # one that is left is enough, whichever it is
+        await member(ROOM_OF_IT, False)
+        assert await asked() == (403, {"error": "refused"})  # the last one has ended
+        world.bindings.memberships.clear()
+        assert await asked() == (403, {"error": "refused"})  # and there never was one
+
+        await member(MEMBER_OF, True)
+        with monkeypatch.context() as unread:
+            unread.setattr(world.bindings, "memberships_for", AsyncMock(side_effect=OSError))
+            assert await asked() == (503, {"error": "unavailable"})
+        world.topology.down = True  # nor when it cannot be read which unit it is of
+        assert await asked() == (503, {"error": "unavailable"})
+        world.topology.down = False
+        # One list that can be placed is enough, whatever becomes of another.
+        world.topology.unlisted = {ROOM_OF_IT.id}
+        world.bindings.memberships.clear()  # so that the one that cannot is read first
+        await member(ROOM_OF_IT, True)
+        await member(MEMBER_OF, True)
+        assert await _code(world, alpha, GAME)
+        await member(MEMBER_OF, False)
+        assert await asked() == (503, {"error": "unavailable"})
+        await member(ROOM_OF_IT, False)
+        await member(MEMBER_OF, True)
+        named = world.topology.units.pop(MEMBER_OF.id)  # a unit the settings no longer name
+        assert await asked() == (403, {"error": "refused"})
+        world.topology.units[MEMBER_OF.id] = named
+        assert await _code(world, alpha, GAME)
+
+
+async def _still_in(world: _World, token: str) -> tuple[int, dict[str, Any]]:
+    """What the issuer answers an app that asks about the token of a sign-in."""
+    async with world.http.get(f"{world.hydra.public_url}/userinfo",
+                              headers={"Authorization": f"Bearer {token}"}) as resp:
+        return resp.status, await resp.json()
+
+
+async def test_an_app_asks_whether_somebody_is_still_in_until_nora_ends_it(tmp_path: Path) -> None:
+    async with _world(tmp_path, apps=(GAME, OTHER)) as world, \
+            _browsing(world, world.alpha) as alpha, _browsing(world, world.beta) as beta:
+        for app in (GAME, OTHER):
+            _register(world, app)
+        await world.bindings.set_display_name(person_id="person_alpha", display_name="Alpha")
+        later = timedelta()
+        cleanup = ClientSignInCleanup(
+            world.bindings, HydraClient(world.http, world.hydra.admin_url),
+            apps=(GAME.client_id, OTHER.client_id), in_a_unit=world.in_a_unit,
+            now=lambda: RECORDED_AT + later)
+
+        async def owe(operation_id: str, **ended: Any) -> None:
+            await world.bindings.record_operation(OperationRecord(
+                operation_id, CLEAR_CLIENT_SIGN_INS, OperationJournalState.PENDING,
+                MappingProxyType({"hydra": "pending"}),
+                snapshot=MappingProxyType({"person": "person_alpha", **ended})))
+
+        claims, got = await _enter(world, alpha, GAME)
+        assert got["expires_in"] in range(43190, 43201)
+        assert (await _enter(world, alpha, OTHER))[1]["expires_in"] in range(3590, 3601)
+        status, told = await _still_in(world, got["access_token"])
+        # The number it knows them by, and the name; the rest is about the sign-in, and nothing new.
+        assert status == 200 and {name: told[name] for name in ("sub", "name", "aud")} == {
+            "sub": claims["sub"], "name": "Alpha", "aud": [GAME.client_id]}
+        assert set(told) == {"sub", "name", "aud", "iss", "iat", "auth_time", "rat"}
+        assert "person_alpha" not in json.dumps(told)
+
+        # The end of one membership is nothing to an app while another stands.
+        await world.bindings.set_membership(
+            person_id="person_alpha", scope=ROOM_OF_IT, member=True, source="test")
+        await world.bindings.set_membership(
+            person_id="person_alpha", scope=MEMBER_OF, member=False, source="test")
+        await owe("one-list", left=True)
+        assert len(await cleanup.reconcile()) == 1
+        assert (await _still_in(world, got["access_token"]))[0] == 200
+
+        # The last one ends every sign-in of theirs at every app, and nobody else's.
+        elsewhere = (await _enter(world, alpha, OTHER))[1]["access_token"]
+        somebody = (await _enter(world, beta, GAME))[1]["access_token"]
+        consent = await _consent(alpha, _asks(world, GAME))
+        _, answered = await alpha.post("consent", {"challenge": consent})
+        await world.bindings.set_membership(
+            person_id="person_alpha", scope=ROOM_OF_IT, member=False, source="test")
+        await owe("last-list", left=True)
+        with paused(world.hydra.container):
+            assert await cleanup.reconcile() == ()  # carried on once the issuer answers
+        assert await cleanup.reconcile() == ()
+        assert [(await _still_in(world, token))[0] for token in (
+            got["access_token"], elsewhere, somebody)] == [401, 401, 200]
+
+        # A yes they had held back until now is brought back, and lasts until the second ending.
+        code = (await _lands(alpha, answered["redirect_to"]))[1]["code"]
+        _, late = await _token(world, GAME, grant_type="authorization_code", code=code,
+                               redirect_uri=GAME.redirect_url, code_verifier=VERIFIER)
+        assert (await _still_in(world, late["access_token"]))[0] == 200
+        later = YES_HELD_BACK
+        assert len(await cleanup.reconcile()) == 1
+        assert [(await _still_in(world, token))[0] for token in (
+            late["access_token"], somebody)] == [401, 200]
+
+
 async def test_only_the_registered_app_and_the_person_who_was_asked_get_through(
     tmp_path: Path,
 ) -> None:
@@ -283,7 +419,10 @@ async def test_only_the_registered_app_and_the_person_who_was_asked_get_through(
         for wider in ({"subject_type": "public"},
                       {"subject_type": "public", "access_token_strategy": "jwt"},
                       {"grant_types": ["authorization_code", "refresh_token"]},
-                      {"authorization_code_grant_id_token_lifespan": "8760h"}, {}):
+                      {"authorization_code_grant_id_token_lifespan": "8760h"},
+                      # Nor one whose token lives longer than the entry says, or less long.
+                      {"authorization_code_grant_access_token_lifespan": "13h"},
+                      {"authorization_code_grant_access_token_lifespan": None}, {}):
             async with world.http.put(
                     f"{world.hydra.admin_url}/admin/clients/{GAME.client_id}",
                     json={**registered, **wider}) as resp:

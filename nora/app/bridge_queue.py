@@ -15,7 +15,6 @@ from typing import Any
 
 import redis.asyncio as aioredis
 import sqlalchemy as sa
-from opentelemetry.trace import Link
 
 from nora.access import IdentityAccess
 from nora.app import turn_access
@@ -24,7 +23,6 @@ from nora.app.bridge_outage import Outage
 from nora.app.bridge_payloads import (
     _decision_dict,
     _decision_from_dict,
-    _link,
     _now_ms,
     _payload_trace,
     _person_dict,
@@ -43,6 +41,7 @@ from nora.domain.ports import EngagementRequest
 from nora.domain.room_hold import CURRENT_HOLD, HoldLost
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.bridge_store import WORK_TERMINAL, BridgeWork, SqlBridgeStore
+from nora.obs.tracing import failed
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
 from nora.platform.bridge.inspection import QueueInspection, QueueInspector
@@ -321,13 +320,12 @@ class WorkRunner:
             key = self._slots.key(key)
         attempt_id = bt.attempt_identity(work.id, work.generation)
         carrier = _payload_trace(work.payload)
-        producer_ctx = bt.remote_context(carrier.get("traceparent"), carrier.get("tracestate"))
+        producer_ctx = bt.carried(carrier)
         prev_ctx = bt.attempt_link(bt.last_attempt(work.result))
         wait_ms = _queue_wait_ms(work.payload)
         started_ms = _now_ms()
-        # The queue.attempt root is FRESH (empty parent, never activated) —
-        # it links to the producer and the previous attempt, and it ends
-        # with this attempt, not with the phase's downstream work.
+        # Under the message's capture and linked to the attempt before it. It is current, so the
+        # phase's own spans and its calls to the store stand under it.
         with bt.attempt_span(
                 platform=work.platform, work_kind=work.kind,
                 event_id=work.event_id or "", attempt_id=attempt_id,
@@ -476,6 +474,8 @@ class WorkRunner:
         attempt = self._attempts.get(work.id)
         started = attempt[1].get("started_ms") if attempt else None
         duration = (_now_ms() - int(started)) if started else None
+        if _STATE_EVENT[state] in ("attempt_failed", "failed_retained"):
+            failed(state)
         bt.attempt_metrics(self._metrics, platform=work.platform,
                            kind=work.kind, outcome=state,
                            duration_ms=duration)
@@ -505,13 +505,8 @@ class WorkRunner:
         stream, sid = work.payload.get("stream"), work.payload.get("stream_id")
         if not (stream and sid) or self._redis is None:
             return
-        links: list[Link] = []
-        attempt = self._attempts.get(work.id)
-        if attempt is not None and attempt[0] is work:
-            links = _link(bt.attempt_link(attempt[1]))
         try:
-            with bt.operation_span("ack", platform=work.platform,
-                                   links=links, event_id=work.event_id or "",
+            with bt.operation_span("ack", platform=work.platform, event_id=work.event_id or "",
                                    stream_id=sid) as sp:
                 await self._redis.xack(stream, CONSUMER_GROUP, sid)
         except Exception:  # noqa: BLE001 — durable state stands; pending entry is the recovery path
@@ -944,18 +939,9 @@ class WorkRunner:
                     conn, work.id, generation=work.generation,
                     admission={"verdict": verdict})
 
-        queue_link = None
-        attempt = self._attempts.get(work.id)
-        if attempt is not None and attempt[0] is work:
-            queue_link = {
-                "attempt": attempt[1],
-                "event_id": work.event_id or "",
-                "attempt_id": bt.attempt_identity(work.id, work.generation),
-                "queue_wait_ms": _queue_wait_ms(work.payload),
-            }
         disposition = await self._engagement.run_durable(
             request, bound_adapter=bound, persisted_admission=persisted,
-            admission_sink=sink, queue_link=queue_link, slot_key=slot_key,
+            admission_sink=sink, event_id=work.event_id or "", slot_key=slot_key,
             again=again)
         if disposition == turn_access.ACCESS_UNAVAILABLE:
             return await turn_access.put_back(self, work)

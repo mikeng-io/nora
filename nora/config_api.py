@@ -8,6 +8,7 @@ import base64
 import binascii
 import re
 from collections.abc import Mapping
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
@@ -91,13 +92,16 @@ class PublicDoorConfig(BaseModel):
 
 class AppConfig(BaseModel):
     """One app that learns who somebody is, named by its client id: what people call it, the
-    address its page is at, and the one address the issuer sends them back to."""
+    address its page is at, the one address the issuer sends them back to, and how long it lets
+    them stay, which its client at the issuer must say too."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str = Field(min_length=1, max_length=64)
     url: str
     redirect_url: str
+    # An hour is Hydra's own, so a client registered without one agrees with it.
+    stay_seconds: int = Field(default=3600, ge=300, le=86400)
 
     @field_validator("name")
     @classmethod
@@ -230,8 +234,10 @@ class ApiConfig(BaseModel):
 
     def named_apps(self) -> tuple[App, ...]:
         """The apps the installation names."""
-        return tuple(App(client_id=client_id, name=app.name, url=app.url,
-                         redirect_url=app.redirect_url) for client_id, app in self.apps.items())
+        return tuple(
+            App(client_id=client_id, name=app.name, url=app.url, redirect_url=app.redirect_url,
+                stay=timedelta(seconds=app.stay_seconds))
+            for client_id, app in self.apps.items())
 
     def registrations(self) -> tuple[tuple[ServiceRegistration, str], ...]:
         """Each service's registration with the secret name of its recogniser."""

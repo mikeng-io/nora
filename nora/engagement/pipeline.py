@@ -50,11 +50,10 @@ from nora.obs.tracing import (
     annotate,
     attached,
     capture_context,
-    root_span,
+    failed,
     span,
 )
 from nora.persons import Persons, sanitize_unmapped
-from nora.platform.bridge import telemetry as _bridge_telemetry
 from nora.policy import Policy
 from nora.tag import Debounce
 
@@ -297,25 +296,21 @@ class EngagementPipeline:
         self, request: EngagementRequest, *, bound_adapter: Any = None,
         persisted_admission: dict[str, Any] | None = None,
         admission_sink: Callable[[str], Awaitable[None]] | None = None,
-        queue_link: dict[str, Any] | None = None, slot_key: Key | None = None,
+        event_id: str = "", slot_key: Key | None = None,
         again: bool = False,
     ) -> str:
         """The durable claim owns the slot. Await admission persistence before any
-        effect so retries cannot debounce themselves. Link a separate generation
-        trace to the queue attempt."""
+        effect so retries cannot debounce themselves. The turn is in the trace of the message
+        that asked for it, under the queue's attempt."""
         message = request.message
         adapter = bound_adapter or self._adapter_for(message.platform)
         identity = await adapter.resolve_identity()
-        link_fields = (
-            _bridge_telemetry.generation_link_fields(**queue_link)
-            if queue_link else {"links": [], "attributes": {}})
-        with root_span(
+        with span(
             "engagement",
-            links=link_fields["links"],
             **{TRACE_KIND: "generation", "nora.loop": "engagement",
                "nora.pass_kind": "tag",
                "nora.tag_id": request.tag_id, "nora.platform": message.platform,
-               **_room_attributes(message), **link_fields["attributes"]},
+               **_room_attributes(message), "nora.bridge.event_id": event_id},
         ):
             if persisted_admission is None:
                 with span("engagement.admission"):
@@ -778,6 +773,8 @@ class EngagementPipeline:
                 "nora.latency_seconds": total,
                 "nora.llm_seconds": llm_elapsed,
             })
+            if failure_reason not in (None, "no_send_call") and not again.waits:
+                failed(failure_reason)
             # A partial send settles the indicator but still needs its own outcome
             # signal.
             if messages:

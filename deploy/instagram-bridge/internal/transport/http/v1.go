@@ -29,7 +29,6 @@ import (
 	"instagram-bridge/internal/observability"
 
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -72,13 +71,13 @@ type ActionOwner struct {
 
 // ActionResponse is the readback shape.
 type ActionResponse struct {
-	ActionID    string          `json:"action_id"`
-	State       string          `json:"state"`
-	Outcome     any             `json:"outcome"`
-	PlatformRef *string         `json:"platform_ref"`
-	PlatformRefs []string       `json:"platform_refs"`
-	MessageID   *int64          `json:"message_id"`
-	Error       json.RawMessage `json:"error"`
+	ActionID     string          `json:"action_id"`
+	State        string          `json:"state"`
+	Outcome      any             `json:"outcome"`
+	PlatformRef  *string         `json:"platform_ref"`
+	PlatformRefs []string        `json:"platform_refs"`
+	MessageID    *int64          `json:"message_id"`
+	Error        json.RawMessage `json:"error"`
 }
 
 // actionOutcome derives the outcome vocabulary the app reads.
@@ -109,7 +108,7 @@ func actionResponse(row *bridge.ActionRow) ActionResponse {
 		ActionID: row.ActionID, State: row.State,
 		Outcome: actionOutcome(row), PlatformRef: row.PlatformRef,
 		PlatformRefs: row.PlatformRefs,
-		MessageID: row.MessageID, Error: errRaw,
+		MessageID:    row.MessageID, Error: errRaw,
 	}
 }
 
@@ -167,21 +166,10 @@ var errActionUsage = errors.New("invalid action request")
 
 // handleActions is POST /v1/actions.
 func (v *V1) handleActions(w http.ResponseWriter, r *http.Request) {
-	// The action deliver span is a bounded ROOT — never a child of the
-	// otelhttp server span — holding a link to the caller's W3C context
-	// when one rides the request headers (docs/design/platform/instagram.md «Messaging contract»). An absent
-	// or invalid traceparent simply carries no link.
-	remote := trace.SpanContextFromContext(
-		propagation.TraceContext{}.Extract(context.Background(),
-			propagation.HeaderCarrier(r.Header)))
-	var links []trace.Link
-	if remote.IsValid() {
-		links = []trace.Link{{SpanContext: remote}}
-	}
-	_, span := observability.Tracer().Start(context.Background(), "queue.deliver",
+	ctx, span := observability.Tracer().Start(r.Context(), "queue.deliver",
 		trace.WithSpanKind(trace.SpanKindProducer),
-		trace.WithLinks(links...),
 		trace.WithAttributes(attribute.String("nora.trace_kind", "queue")))
+	r = r.WithContext(ctx)
 	defer span.End()
 	if v.Store == nil {
 		writeErrorEnvelope(w, http.StatusServiceUnavailable, "action_store", "action store is not configured")
@@ -290,6 +278,9 @@ func (v *V1) execute(w http.ResponseWriter, r *http.Request, req ActionRequest) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 45*time.Second)
 	defer cancel()
 	state, ref, refs, ms, errKind, errMsg := v.runOp(ctx, req)
+	if state != bridge.ActionConfirmed {
+		observability.Failed(trace.SpanFromContext(ctx), errKind)
+	}
 	if err := v.Store.Finish(ctx, req.ActionID, state, ref, refs, ms, errKind, errMsg); err != nil {
 		writeErrorEnvelope(w, http.StatusInternalServerError, "action_store", "action store unavailable")
 		return

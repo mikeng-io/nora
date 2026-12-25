@@ -89,7 +89,7 @@
 | context header | the authored framing that opens a pass's context, stating why the pass is awake and what context is already present |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | continuity | what carries a pass over a previous one is persisted context, never a retained agent |  | [design/agent/README.md](design/agent/README.md) |
 | contract | one namespace of Nora's API, named for what it holds, with one set of implementers and a stated set of callers |  | [design/api/README.md](design/api/README.md) |
-| contract document | the machine-readable description of every contract, generated from the types Nora serves and served by Nora herself |  | [design/api/README.md](design/api/README.md) |
+| contract document | the machine-readable description of what one process serves, generated from the types it serves, and the one description put together from all of them |  | [design/api/README.md](design/api/README.md) |
 | conversation | one platform chat admitted as a group room, holding one or more conversation ids of which one is the stable primary |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | conversation id | one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | conversation slot | the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews |  | [design/cognition/execution.md](design/cognition/execution.md) |
@@ -149,6 +149,7 @@
 | exposure | which already-built blocks reach the model, decided after retrieval |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | facts resolver | a named production reader that reconstructs required facts without inline production rows |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | fails closed | a guard or step that cannot decide blocks the whole delivery or leaves its input pending, and an unavailable read is unknown, never absence |  | [design/cognition/README.md](design/cognition/README.md) |
+| federation | one standard for every interface of Nora's, served by many processes, with nothing in front of them |  | [design/api/README.md](design/api/README.md) |
 | fetch backend | one of the ordered adapters a page fetch runs through, a self-hosted scraper first and a hosted provider after it |  | [design/social/public-web.md](design/social/public-web.md) |
 | file adapter | the one component per provider that recognises its links and reads its files |  | [design/computer/external-files.md](design/computer/external-files.md) |
 | fire turn | a proactive pass run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |

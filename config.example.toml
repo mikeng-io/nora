@@ -909,6 +909,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # url = "https://game.example/enter"                 # where the portal's menu leads, in a new tab
 
 # redirect_url = "https://game.example/enter/back"   # the one address people are sent back to
+# stay_seconds = 3600                                # how long it lets them stay, as at the issuer
 
 # [api.services.<name>] — one of Nora's own services on her private door; none by default.
 # `nora auth service` issues its credential, which only the service is given; Nora keeps the

@@ -20,7 +20,8 @@ links:
 # Contracts
 
 A contract is one namespace with a stated set of callers. A caller its row does not
-name has no route to it, whatever network it is on.
+name has no route to it, whatever network it is on. Several processes may serve one, each
+for its own part, by [one standard](README.md#one-standard-many-servers).
 
 | contract | holds | served by | called by |
 |---|---|---|---|
@@ -28,13 +29,13 @@ name has no route to it, whatever network it is on.
 | `intake` | what happened, for Nora to take in | the app | people, MCP where allowed, bridges, collectors, the wake gate, the operator for corrections and for [naming](../media/recognition.md#where-references-come-from) |
 | `presence` | where people are and have been, and what they are doing online | the app | people |
 | `files` | documents, their revisions, exports and media | the app | people, MCP |
-| `management` | identities, accounts, sessions, rooms, resources and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/registration.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |
+| `management` | identities, accounts, sessions, rooms, resources and access statements | the management service, in the app | people, the operator at installation level |
 | `system` | a process's health, tools and skills; its queues, reload and pause | every process of Nora's | people; the operator for anything that changes a process |
-| `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app |
+| `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app, the [projection publisher](../platform/README.md#inbound) for `own-accounts` and `rooms` alone |
 | `sources` | reading outside on Nora's behalf, and the social writes that go out the same way | each reader, writer and collector | the app |
-| `voice` | a voice connection, what it plays and what it reports ([voice](../voice/README.md)); a [venue](../web/venue.md) session | each audio controller, and the process that owns its connection | the app, a bridge that holds the connection, the controller for its reports only, people for their own part in a venue only |
+| `voice` | a voice connection, what it plays and what it reports ([voice](../voice/README.md)); the [player](../voice/music.md) on it; a [venue](../web/venue.md) session | each audio controller, and the process that owns its connection and its player | the app, the process that owns the connection, the controller for its reports only, people for their own part in a venue only |
 | `music` | the [music a group plays](../web/music.md): its list, the songs it has played, finding one and its sound | the app | people |
-| `computer` | the [computer](../computer/README.md)'s commands, browser and exports | the computer's own service | the app |
+| `computer` | the [computer](../computer/README.md)'s commands, files and browser | the computer's own service | the app |
 
 **People** means a signed-in person, through the portal, the command line or any other
 client: the contract does not know which. What they reach is decided by
@@ -66,23 +67,21 @@ of several owners; a collection is never shared by two.
 | | `media`, the pictures and videos, with the `marks` on a picture as its sub-collection, and what Nora generated; the bytes of one, and those a person [sends in](../web/chat.md#pictures-files-and-voice), under their [blob key](conventions.md#paths-and-methods); a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
 | `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), [`acknowledge_recognition`](../media/consent.md#whose-yes-it-takes), [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent), and [`relink`](../platform/whatsapp.md#linking-again) | people |
 | | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
-| | `admission-projections`, each read only by the bridge of its account | none | people |
 | `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `setups`, `tools`, `skills`, `queues`; `page-faults` and `page-visits`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
-| `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
-| `sources` | posts, profiles | engage, relate, publish | social |
-| | places, memberships at the position provider | refresh a position | location |
-| `voice` | connections, queue, venue sessions | join, leave, say, play and its controls, report | voice |
+| `platform` | `own-accounts`, Nora's on the platform; `rooms`, `members`; `activity`, who is online or in a voice room | `send`, `edit`, `react`, `withdraw`, `poll`, `vote`, `show_typing`, `relink`, [`operate`](../platform/administration.md) | the shared runtime |
+| `sources` | `posts`, with their `comments` as a sub-collection; `profiles`, `stories`, `mentions`, `follow-requests` | [`engage`, `relate`, `publish`](../social/actions.md#risk-tiers-and-canonical-tool-surface) | social |
+| | `places` and `memberships` at the position provider | `refresh`, a position | location |
+| `voice` | `connections`, at the controller; `venue-sessions` | `join`, `leave`, `say`, `play` and `stop` one sound, `pause`, `resume`, `set_volume` | voice |
+| | `lists`, one for each player | `add`, `go_past`, `put_next`, `remove`, `clear`, `pause`, `resume`, `set_volume`; `playback_event`, from the controller | voice |
 | `music` | `lists`, one for a unit; `songs`, with their loudness; the sound of a song on the caller's list, under its [blob key](conventions.md#paths-and-methods) | `add`, `go_past`, `pause`, `resume`, `put_next`, `remove`, `play_on` a device, `stop_on` it, `report` | music |
-| `computer` | sessions, commands, files, exports | run, write, browse, import, export, cancel | computer |
+| `computer` | `terminals`, `files` | `run`, `write`, `edit`, `import`, `browse`; `cancel`, which ends a command or a browser | computer |
 
-In a contract that people call, a name in code type is the word the path, the notices, the
-queries and the operations use, by the [rules for names](conventions.md#names). The [contract
-document](conventions.md#versions) holds each one's shape.
+A name in code type is the word the path, the notices, the queries and the operations use, by
+the [rules for names](conventions.md#names). The [contract document](conventions.md#versions)
+holds each one's shape.
 
 ## Reading
 
-- A bridge reads the projection for its own account and nothing else in `management`. Without
-  one it captures nothing, as [admission](../platform/README.md#inbound) requires.
 - Attachments, exports and documents are read for one room by its id in `management`. A room the
   caller may not view answers as one that does not exist.
 - A lesson is read by the operator under the [operator
@@ -211,20 +210,42 @@ reaches only their [venue](#sound) part of `voice`. They follow the same convent
 bridge in any language is checked by the same suite. No contract calls back up: a bridge
 never reads the graph, and what it needs arrives in the operation it was given.
 
-- A bridge's *confirmed* is this contract's *complete*, said to the app: the platform took
-  it. The [act](../cognition/acts.md) counts once observe has recorded it, and only that is
-  shown to a person.
+- **Each says beforehand what it does not offer.** A bridge whose platform has no votes lists
+  `vote` as *unsupported* in its document, so Nora offers none there.
+- **Each serves `system` for itself**: its health, its queues and what is set aside. Whether
+  it lives and is ready stays at the root, for the deployment.
+- On `platform`, *complete* rests on the platform's own answer that it took it. The
+  [act](../cognition/acts.md) counts once observe has recorded it, and only that is shown to a
+  person.
+- `show_typing` is a [report](conventions.md#operations) of where Nora is now: only the latest is
+  kept, in memory.
+- **A bridge and a reader know no id of Nora's.** What they read is named by the platform's own
+  word, so it is asked for by a [query](conventions.md#paths-and-methods), and an operation names
+  the same way, in its body, what it is about.
 - A social write passes the [action boundary](../social/actions.md), which checks it again
-  for itself. A halt it has raised is cleared by the operator, through `system`.
-- Speech to text, the embedder and other software Nora runs but did not write keep their
-  own protocols. They are behind an adapter, not in the API.
+  for itself. **Every social write goes through the social writer**, the public reply included,
+  so one halt and one count hold for the account. While a halt stands each answers *rejected*,
+  with the halt as its reason. It is read in the writer's health, and the operator clears it
+  there, through `system`. A message in a room is no social write and goes on.
+- Reading back an *uncertain* social write asks the platform whether the state it wanted holds.
+- The computer's file bytes and what a command wrote are read under their [blob
+  key](conventions.md#paths-and-methods); a browser is a stream that `browse` opens.
+- **The admission projection is not in the API.** It is a file the publisher leaves for each
+  bridge, because a bridge has to know who is admitted while Nora is away.
+- **What turns one input into one output and keeps nothing** is a model behind an adapter, not
+  a part of the API: speech to text, the embedder, the face recogniser. So is all software Nora
+  runs but did not write. Each keeps the protocol its kind has.
+- **What a platform sends to an address of ours**, a webhook or the call that wakes a stopped
+  Nora, speaks the sender's protocol up to the process that takes it.
 
 ## Sound
 
 - A controller tells the process that owns its connection what happened, such as a track
-  that ended, as a report operation carrying the event's own identity, the playback and
+  that ended, as a `playback_event` carrying the event's own identity, the playback and
   the [connection's generation](../voice/README.md#the-controller). It is applied once,
   however often it is sent.
+- A [player](../voice/music.md) has the same words as the [group's music](../web/music.md) for the
+  same things, and is another player with a list of its own.
 - Words the wake gate heard are an `intake` operation of the wake gate's: a
   [woken utterance](../voice/README.md#hearing), which voice places and records. It is
   never a `message`. A `message` names no sender, because its caller is the sender, and a

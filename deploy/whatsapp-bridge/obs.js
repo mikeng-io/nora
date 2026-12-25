@@ -45,14 +45,22 @@ export class Metrics {
   }
 }
 
+const SEVERITY = { DEBUG: 5, INFO: 9, WARNING: 13, ERROR: 17 };
+
+/** One line of the record docs/design/obs/README.md describes under "What a log line is". */
+export function log(message, level = 'INFO', fields = {}) {
+  console.log(JSON.stringify({
+    ...fields, timestamp: new Date().toISOString(), level, severity_number: SEVERITY[level],
+    'service.name': process.env.OTEL_SERVICE_NAME || 'whatsapp-bridge',
+    logger: 'whatsapp-bridge', message,
+  }));
+}
+
 /**
  * Structured lifecycle line for the durable capture/action path. `fields`
  * must only contain the values the module docstring allows.
  */
 export function jlog(event, fields = {}) {
   const failed = ['capture.halt', 'capture.drain_error', 'capture.access_unknown'].includes(event);
-  console.log(JSON.stringify({
-    ts: new Date().toISOString(), event, ...fields,
-    level: failed ? 'WARNING' : 'INFO', severity_number: failed ? 13 : 9,
-  }));
+  log(event, failed ? 'WARNING' : 'INFO', { ...fields, event });
 }

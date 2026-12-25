@@ -101,6 +101,8 @@ A reviewer's finding names the rule it breaks.
 - Edit, commit or merge on `master` in this checkout; each effort starts in
   its own worktree. Never run two agents against one checkout.
 - Take a decision number from a chat agreement; allocate it at merge time.
+- Edit or add an original of her art here; it is copied from `nora-assets`
+  ([Her art](docs/engineering/conventions.md#her-art)).
 
 ## Operational constraints
 

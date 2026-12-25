@@ -66,7 +66,7 @@ import { createV1, runAction } from './actions.js';
 import { Linking, confirmSession, dropSession, sessionAt } from './link.js';
 import { initTracing, otlpEndpoint } from './tracing.js';
 import { createPipeline } from './pipeline.js';
-import { Metrics, jlog } from './obs.js';
+import { Metrics, jlog, log } from './obs.js';
 import {
   groupsUpsertObservations,
   groupsUpdateObservations,
@@ -96,7 +96,6 @@ import {
   isValidTargetJid,
   jidUserDigits,
   normalizeJid,
-  redactJid,
   qrRows,
   renderQr,
   resolveIdentity,
@@ -144,37 +143,33 @@ const DATABASE_URL = process.env.DATABASE_URL || process.env.NORA_DATABASE_URL |
 const NAMED_ADDRESS = DATABASE_URL.replace('@/', '@x/');
 if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0' && URL.canParse(NAMED_ADDRESS)
     && new URL(NAMED_ADDRESS).searchParams.has('sslmode')) {
-  console.error('[bridge] NODE_TLS_REJECT_UNAUTHORIZED=0 turns off the server check DATABASE_URL asks for; refusing to start');
+  log('NODE_TLS_REJECT_UNAUTHORIZED=0 turns off the server check DATABASE_URL asks for; refusing to start', 'ERROR');
   process.exit(2);
 }
 if (!PAIR_MODE && !BRIDGE_TOKEN) {
-  console.error('[bridge] NORA_BRIDGE_API_TOKEN is not set; refusing to start an unauthenticated bridge');
+  log('NORA_BRIDGE_API_TOKEN is not set; refusing to start an unauthenticated bridge', 'ERROR');
   process.exit(2);
 }
 if (DURABLE) {
   // A half-configured durable bridge is a lie about durability — refuse to
   // boot rather than journal events that can never reach the stream.
   if (!REDIS_URL) {
-    console.error('[bridge] NORA_BRIDGE_JOURNAL is set but NORA_REDIS_URL is not; refusing to start');
+    log('NORA_BRIDGE_JOURNAL is set but NORA_REDIS_URL is not; refusing to start', 'ERROR');
     process.exit(2);
   }
   if (!/^[0-9a-fA-F]+$/.test(CORRELATION_KEY_HEX) || CORRELATION_KEY_HEX.length < 32) {
-    console.error('[bridge] NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes); refusing to start');
+    log('NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes); refusing to start', 'ERROR');
     process.exit(2);
   }
   if (!ACCOUNT_KEY) {
-    console.error('[bridge] NORA_BRIDGE_ACCOUNT_KEY is required in durable mode (opaque account leg); refusing to start');
+    log('NORA_BRIDGE_ACCOUNT_KEY is required in durable mode (opaque account leg); refusing to start', 'ERROR');
     process.exit(2);
   }
   if (!DATABASE_URL) {
-    console.error('[bridge] WARNING: DATABASE_URL unset — /v1/actions will answer 503 (no durable action reservation)');
+    log('DATABASE_URL unset — /v1/actions will answer 503 (no durable action reservation)', 'WARNING');
   }
 } else if (!PAIR_MODE) {
-  console.log('[bridge] NORA_BRIDGE_JOURNAL unset — legacy SSE mode (no durable capture)');
-}
-
-function log(line) {
-  console.log(`[bridge] ${line}`);
+  log('NORA_BRIDGE_JOURNAL unset — legacy SSE mode (no durable capture)');
 }
 
 // -- State ------------------------------------------------------------------
@@ -208,7 +203,7 @@ let dropNoticePending = false;
 const buffer = createEventBuffer(500, {
   onDrop: (dropped) => {
     dropNoticePending = true;
-    log(`event buffer overflow: dropped oldest (dropped_events=${dropped})`);
+    log(`event buffer overflow: dropped oldest (dropped_events=${dropped})`, 'WARNING');
   },
 });
 
@@ -254,7 +249,7 @@ function selfAliases() {
 // outage drops spans, never events.
 const tracer = initTracing();
 if (DURABLE && tracer) {
-  console.log(`[bridge] otel spans → ${otlpEndpoint().replace(/\/v1\/traces.*$/, '/v1/traces')}`);
+  log(`otel spans → ${otlpEndpoint().replace(/\/v1\/traces.*$/, '/v1/traces')}`);
 }
 
 // The executor context shared by /v1/actions and the queued-receipt step.
@@ -417,8 +412,7 @@ async function startSocket() {
       paired = true;
       if (FRESH_SESSION) confirmSession(SESSION_ROOT);
       scheduleReconnect.reset();
-      const me = socket.user;
-      log(`connected phone=${jidUserDigits(me?.id) || '?'} lid=${jidUserDigits(me?.lid) || '?'}`);
+      log('connected');
       if (PAIR_MODE) {
         log('pairing complete; credentials saved to session dir');
         // Give Baileys a moment to flush creds before exiting.
@@ -442,10 +436,10 @@ async function startSocket() {
           dropSession(SESSION_ROOT);
           process.exit(1);
         }
-        log('LOGGED OUT by WhatsApp — session kept on disk; re-pair with: node bridge.js --pair');
+        log('LOGGED OUT by WhatsApp — session kept on disk; re-pair with: node bridge.js --pair', 'ERROR');
         if (PAIR_MODE) process.exit(1);
       } else {
-        log(`connection closed (reason=${statusCode ?? 'unknown'}); reconnecting with backoff`);
+        log(`connection closed (reason=${statusCode ?? 'unknown'}); reconnecting with backoff`, 'WARNING');
         scheduleReconnect.scheduleReconnect();
       }
     }
@@ -479,13 +473,13 @@ async function startSocket() {
           opened = { reason: `error:${err?.code || err?.name || 'unknown'}` };
         }
         if (!opened.msg) {
-          log(`secret edit not decrypted id=${msg.key.id} chat=${redactJid(msg.key.remoteJid)} reason=${opened.reason}${opened.shape ? ` shape=[${opened.shape}]` : ''}`);
+          log(`secret edit not decrypted id=${msg.key.id} reason=${opened.reason}${opened.shape ? ` shape=[${opened.shape}]` : ''}`);
           if (pipeline) {
             onChain(() => pipeline.noteAmbiguous(ambiguousFor(msg, opened))).catch(captureDied);
           }
           continue;
         }
-        log(`secret edit decrypted id=${msg.key.id} chat=${redactJid(msg.key.remoteJid)} shape=[${opened.shape}]`);
+        log(`secret edit decrypted id=${msg.key.id} shape=[${opened.shape}]`);
         source = opened.msg;
       }
       const obsEvents = stanzaObservations(source, obsCtx);
@@ -498,7 +492,7 @@ async function startSocket() {
           }
         }
         if (obsEvents.length) {
-          log(`service stanza id=${msg.key.id} chat=${redactJid(msg.key.remoteJid)} observations=${obsEvents.length}`);
+          log(`service stanza id=${msg.key.id} observations=${obsEvents.length}`);
         }
         continue;
       }
@@ -512,14 +506,14 @@ async function startSocket() {
           // from an encrypted payload it cannot read.
           const outer = Object.keys(msg.message || {}).join(',');
           const inner = Object.keys(getMessageContent(msg) || {}).join(',');
-          log(`dropped id=${msg.key.id} chat=${redactJid(msg.key.remoteJid)} outer=[${outer}] inner=[${inner}]`);
+          log(`dropped id=${msg.key.id} outer=[${outer}] inner=[${inner}]`);
           continue;
         }
         // An object stanza (poll/vote/pin/shared artifact) with no ordinary
         // turn: its observations are the whole event — pure v2 envelopes,
         // not a synthetic empty message.
         for (const obsEvent of obsEvents) {
-          log(`observation id=${msg.key.id} kind=${obsEvent.kind} chat=${redactJid(msg.key.remoteJid)}`);
+          log(`observation id=${msg.key.id} kind=${obsEvent.kind}`);
           if (pipeline) {
             onChain(() => pipeline.capture(obsEvent, msg)).catch(captureDied);
           }
@@ -538,7 +532,7 @@ async function startSocket() {
           }
         }
       }
-      log(`message id=${event.id || '?'} chat=${redactJid(event.chat_jid)} from=${redactJid(event.sender_jid)} group=${event.is_group} from_me=${event.from_me} edit=${!!event.edit_of} type=${event.type} media=${(event.media || []).length} buffered=${sseClients.size === 0}`);
+      log(`message id=${event.id || '?'} group=${event.is_group} from_me=${event.from_me} edit=${!!event.edit_of} type=${event.type} media=${(event.media || []).length} buffered=${sseClients.size === 0}`);
       if (pipeline) {
         // The durable path owns admission → custody → journal → enqueue →
         // receipt and emits the legacy SSE event inside, for compat.
@@ -625,13 +619,13 @@ function ambiguousFor(msg, opened) {
  */
 function captureDied(err) {
   if (err instanceof JournalError) {
-    log(`CAPTURE JOURNAL BROKEN — stopping upstream and exiting: ${err.message}`);
+    log(`CAPTURE JOURNAL BROKEN — stopping upstream and exiting: ${err.message}`, 'ERROR');
     jlog('capture.halt', { reason: 'journal_broken' });
     try { sock?.end(); } catch { try { sock?.ws?.close(); } catch { /* already gone */ } }
     setTimeout(() => process.exit(1), 300).unref();
     return;
   }
-  log(`capture pipeline error: ${err?.message || err}`);
+  log(`capture pipeline error: ${err?.name || 'error'}`, 'ERROR');
 }
 
 // -- Durable bootstrap ---------------------------------------------------------
@@ -643,7 +637,7 @@ async function initDurable() {
   try {
     journal.probe();
   } catch (err) {
-    console.error(`[bridge] journal preflight failed (${err?.message || err}); refusing upstream`);
+    log(`journal preflight failed (${err?.message || err}); refusing upstream`, 'ERROR');
     process.exit(2);
   }
   attachments = new AttachmentStore(ATTACH_DIR);
@@ -676,12 +670,12 @@ async function initDurable() {
     if (pipeline) pipeline.pump()?.catch(captureDied);
   });
   redisClient.on('end', () => { redisUp = false; });
-  redisClient.on('error', (err) => { redisUp = false; log(`redis error: ${err?.message || err}`); });
+  redisClient.on('error', (err) => { redisUp = false; log(`redis error: ${err?.code || err?.name || 'error'}`, 'WARNING'); });
   try {
     await redisClient.connect();
   } catch (err) {
     redisUp = false;
-    log(`redis unavailable at boot (${err?.message || err}) — capture journals until it returns`);
+    log(`redis unavailable at boot (${err?.code || err?.name || 'error'}) — capture journals until it returns`, 'WARNING');
   }
 
   const producer = new StreamProducer(redisClient, streamName('whatsapp', ACCOUNT_KEY));
@@ -694,11 +688,11 @@ async function initDurable() {
       return downloadMediaMessage(rawMsg, 'buffer', {},
         { logger: baileysLogger, reuploadRequest: sock.updateMediaMessage });
     },
-    runReceipt: async ({ event_id, request, traceLinks }) => runAction({
+    runReceipt: async ({ event_id, request, parent }) => runAction({
       store: actionStore, ctx: actionCtx,
       actionId: `${event_id}:react:0`,
       owner: { kind: 'event_receipt', id: event_id, generation: null },
-      op: 'react', request, metrics, tracer, traceLinks,
+      op: 'react', request, metrics, tracer, parent,
     }),
     emitLegacy: emitEvent,
     metrics, jlog, tracer,
@@ -837,7 +831,7 @@ async function handleSend(req, res) {
   try {
     const sent = await sendWithTimeout(jid, { text });
     if (sent?.key?.id) recentMessages.remember(sent);
-    log(`send ok jid=${redactJid(jid)} id=${sent?.key?.id || '?'}`);
+    log(`send ok id=${sent?.key?.id || '?'}`);
     sendJson(res, 200, sentResult(sent));
   } catch (err) {
     sendJson(res, 500, { error: 'bridge operation failed' });
@@ -874,7 +868,7 @@ async function handleSendMedia(req, res) {
   try {
     const sent = await sendWithTimeout(jid, payload);
     if (sent?.key?.id) recentMessages.remember(sent);
-    log(`send-media ok jid=${redactJid(jid)} kind=${mediaType} bytes=${bufferData.length} id=${sent?.key?.id || '?'}`);
+    log(`send-media ok kind=${mediaType} bytes=${bufferData.length} id=${sent?.key?.id || '?'}`);
     sendJson(res, 200, sentResult(sent));
   } catch (err) {
     sendJson(res, 500, { error: 'bridge operation failed' });
@@ -894,7 +888,7 @@ async function handleEdit(req, res) {
   }
   try {
     await sendWithTimeout(jid, { text, edit: { id, fromMe: true, remoteJid: jid } });
-    log(`edit ok jid=${redactJid(jid)} id=${id}`);
+    log(`edit ok id=${id}`);
     sendJson(res, 200, { ok: true });
   } catch (err) {
     sendJson(res, 500, { error: 'bridge operation failed' });
@@ -918,7 +912,7 @@ async function handleReact(req, res) {
   }
   try {
     await sendWithTimeout(jid, { react: { text: remove ? '' : emoji, key: cached.key } });
-    log(`react ok jid=${redactJid(jid)} id=${messageId} remove=${!!remove}`);
+    log(`react ok id=${messageId} remove=${!!remove}`);
     sendJson(res, 200, { ok: true });
   } catch (err) {
     sendJson(res, 500, { error: 'bridge operation failed' });
@@ -1012,7 +1006,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 404, { error: 'not_found' });
     }
   } catch (err) {
-    log('request failed');
+    log(`request failed: ${err?.name || 'error'}`, 'ERROR');
     if (!res.headersSent) {
       const status = err instanceof SyntaxError ? 400 : (err?.message === 'body too large' ? 413 : 500);
       sendJson(res, status, { error: status === 400 ? 'invalid json body'
@@ -1044,7 +1038,7 @@ if (DURABLE) {
 if (PAIR_MODE) {
   log('pairing mode: scan the QR');
   startSocket().catch((err) => {
-    log(`pairing failed: ${err?.message || err}`);
+    log(`pairing failed: ${err?.message || err}`, 'ERROR');
     process.exit(1);
   });
 } else if (paired) {

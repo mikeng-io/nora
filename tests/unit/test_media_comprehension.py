@@ -14,6 +14,7 @@ assertion.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 
 from nora.domain.media import MediaBlob, MediaObject
@@ -437,58 +438,31 @@ async def test_a_videos_chunk_record_travels_with_its_result():
 # --- the trace root ---------------------------------------------------------
 
 
-async def test_the_read_is_its_own_trace_and_reaches_the_collector(
-    exported_spans,
-):
-    """DETACHING AND DROPPING ARE TWO DECISIONS.
-
-    `asyncio.create_task` COPIES the caller's contextvars
-    (`nora/obs/tracing.py`), so a span opened inside a spawned job is a CHILD of
-    whatever was current when `schedule` was called — here `ingest.media`, which
-    would hold the ingest trace open for as long as a chunked video read takes.
-    `attached(None)` detaches first.
-
-    The span declares `TRACE_KIND: "generation"`, not `plumbing`, so the
-    sampler keeps it. Every branch under this span is a model call, so
-    R-76 keeps it. The fixture is built with production's own sampler, and:
-
-      * it is EXPORTED — a root declaring `generation` is kept; and
-      * its TRACE ID DIFFERS from `ingest.media`'s — which is what detachment
-        means and is a question only the exported ids can answer.
-
-    Both assertions are needed and neither implies the other: re-attaching to
-    the ingest span would still export it (as a child, one trace), and going
-    back to `plumbing` would still detach it (as a dropped root).
-    """
-    job, spawn = _job()
+async def test_the_read_is_in_the_trace_of_the_message_that_brought_the_file(exported_spans):
+    """The read runs after the message's own span ended, and is still found under it."""
+    tasks: list[asyncio.Task[None]] = []
+    job, _ = _job(spawn=lambda read: tasks.append(asyncio.create_task(read)))
 
     with span("ingest.media"):
         await _schedule(job, _subject())
-        await spawn.drain()
+    await asyncio.gather(*tasks)
 
     spans = {s.name: s for s in exported_spans.get_finished_spans()}
-    # CONTROL — the exporter was capturing at all. Without it every assertion
-    # below is also true of a run in which nothing was traced.
-    assert "ingest.media" in spans, "the exporter captured nothing"
+    brought, read = spans["ingest.media"], spans["comprehend"]
+    assert read.parent.span_id == brought.context.span_id
+    assert read.end_time > brought.end_time
+    assert read.attributes[TRACE_KIND] == "generation"
+    # In a private chat the room is somebody's number.
+    assert "nora.conversation_id" not in read.attributes
 
-    assert "comprehend" in spans, (
-        "the comprehension span never reached the collector — it is either "
-        "declaring `plumbing` again (the sampler drops such a root) or no "
-        "longer opened at all"
-    )
-    assert (
-        spans["comprehend"].context.trace_id != spans["ingest.media"].context.trace_id
-    ), (
-        "the comprehension span is in the SAME trace as the ingest span, so it "
-        "is a CHILD of it: `attached(None)` is missing and the ingest trace is "
-        "held open for as long as a video read takes"
-    )
-    assert spans["comprehend"].parent is None, "the comprehension span is not a root"
-    # The R-76 root declaration: the span's `TRACE_KIND` is `generation`. This
-    # span is not itself a model-invoke span (there is no child one for the
-    # vision call either; see `nora.agent.telemetry`'s module docstring), only
-    # the root a model call CAN happen under.
-    assert spans["comprehend"].attributes[TRACE_KIND] == "generation"
+
+async def test_a_read_that_failed_is_an_error_with_its_reason(exported_spans):
+    job, spawn = _job(store=FakeMediaObjectStore(fail=True))
+    await _schedule(job, _subject())
+    await spawn.drain()
+    (read,) = [s for s in exported_spans.get_finished_spans() if s.name == "comprehend"]
+    assert not read.status.is_ok
+    assert read.status.description == read.attributes["nora.media_comprehension.reason"] == "store"
 
 
 async def test_a_write_that_did_not_land_is_not_counted_ok():

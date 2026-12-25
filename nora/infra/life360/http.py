@@ -48,11 +48,9 @@ async def request(
     """Run the blocking request off the event loop and return a typed result even on transport
     failure.
     """
-    loop = asyncio.get_running_loop()
-    # Use urllib because aiohttp gets an HTML challenge. Offload its blocking call.
-    return await loop.run_in_executor(
-        None, _blocking_request, method, url, headers, data, timeout_seconds
-    )
+    # Use urllib because aiohttp gets an HTML challenge. `to_thread` takes the trace along.
+    return await asyncio.to_thread(
+        _blocking_request, method, url, headers, data, timeout_seconds)
 
 
 def _blocking_request(
@@ -66,7 +64,7 @@ def _blocking_request(
     if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
         # Guards against a file:/custom scheme reaching urlopen (S310). The URLs
         # are module constants today, but this keeps that a fact, not a hope.
-        log.warning("life360 refusing non-http(s) url: %s", url)
+        log.warning("life360 refused an address that is not http(s)")
         return HttpResult(ok=False, status=0, json=None, text="")
     body_bytes = urllib.parse.urlencode(data).encode() if data else None
     req = urllib.request.Request(url, data=body_bytes, method=method)  # noqa: S310 — scheme checked above
@@ -83,10 +81,9 @@ def _blocking_request(
             status = http_error.code
             raw = http_error.read().decode("utf-8", "replace")
     except Exception as exc:  # noqa: BLE001
-        # Broad and never re-raised: this runs inside the collector loop, and a
-        # transport failure must degrade to a value the loop classifies, not take
-        # the daemon down. urllib raises URLError, socket.timeout, ssl.SSLError.
-        log.warning("life360 %s %s unreachable: %s", method, url, exc)
+        # Never raised: the collector's loop classifies a transport failure and must go on.
+        # The address names a circle, so only the kind of error is said.
+        log.warning("life360 %s unreachable: %s", method, type(exc).__name__)
         return HttpResult(ok=False, status=0, json=None, text="")
     body: Any | None
     try:

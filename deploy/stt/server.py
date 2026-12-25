@@ -23,6 +23,7 @@ from config_toml import (
 )
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
+from log_line import write_log_lines
 from opencc import OpenCC
 from qwen import MODEL as QWEN_MODEL
 from qwen import QwenWorker
@@ -36,6 +37,9 @@ async def lifespan(app):
 
 app = FastAPI(title="Nora STT", version="0.3.0", lifespan=lifespan)
 
+
+if __name__ == "__main__":
+    write_log_lines("stt")  # before the first line, which the next statement writes
 
 DEFAULT_MODEL = preload_model()
 
@@ -333,4 +337,5 @@ if __name__ == "__main__":
     load_model(args.model)
     if QWEN_SELECTED and args.model != QWEN_MODEL:
         load_model(QWEN_MODEL)
-    uvicorn.run(app, host=args.host, port=args.port)
+    # No access log: the health check would write most of it, and the caller times its own call.
+    uvicorn.run(app, host=args.host, port=args.port, access_log=False, log_config=None)

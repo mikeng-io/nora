@@ -36,7 +36,10 @@ from nora.domain.ports import (
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import database_use_from_env, start_database
+from nora.obs.bootstrap import start_tracing_from_environment
+from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import instrument_aiohttp_app
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import AdmissionList, UnknownAccessDrops
 from nora.platform.bridge.envelope import (
@@ -403,9 +406,7 @@ class Bridge:
         # `_sink.capture` (docs/design/platform/README.md).
         with bt.producer_span(PLATFORM, kind=kind) as carrier:
             if msg is not None and msg.media:
-                with bt.operation_span(
-                        "custody", platform=PLATFORM,
-                        links=bt.carrier_links(carrier)):
+                with bt.operation_span("custody", platform=PLATFORM):
                     msg, attachments = await self._custody(msg)
             else:
                 attachments = []
@@ -535,20 +536,13 @@ class Bridge:
 
     async def _receipt(self, canonical_id: str, msg: Any, emoji: str,
                        *, env: Envelope) -> str:
-        """Queued-receipt with durable intent: reserve → effect → terminal —
-        the shared `run_owned` lane bound to the canonical event id, so a
-        rotation replay resolves to the SAME action and never double-fires.
-        Returns the typed phase: "unavailable" (ledger unreachable — retry;
-        nothing was started), a persisted terminal, "started"/"conflict".
-
-        The outbound effect is a bounded root LINKED to the envelope's
-        frozen producer context — the same lineage an attempt carries."""
+        """Reserve, act and settle under the canonical event id, so a replay never acts twice."""
         target = msg.target()
         return await self._actions.run_owned(
             action_id=self._receipt_action_id(canonical_id),
             owner=ActionOwner(kind="event_receipt", id=canonical_id),
             op="react",
-            links=bt.carrier_links(env.trace),
+            trace=env.trace,
             request={
                 "target": {"platform": target.platform,
                            "id": target.conversation_id,
@@ -599,6 +593,7 @@ class Bridge:
 
     def routes(self) -> web.Application:
         app = web.Application(middlewares=[self._auth])
+        instrument_aiohttp_app(app, polled=True)
         app.router.add_get("/metrics", self.get_metrics)
         app.router.add_post("/v1/actions", self.post_action)
         app.router.add_get("/v1/actions/{aid}", self.get_action)
@@ -632,9 +627,7 @@ class Bridge:
             body = await req.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
             return web.json_response({"error": "body must be JSON"}, status=400)
-        reply = await self._actions.run(body, links=bt.carrier_links({
-            "traceparent": req.headers.get("traceparent") or "",
-            "tracestate": req.headers.get("tracestate") or ""}))
+        reply = await self._actions.run(body)
         return web.json_response(
             action_response(str(body.get("action_id") or ""), reply),
             status=action_http_status(reply))
@@ -729,49 +722,13 @@ def _receipt_eligible(proj: dict[str, Any], msg: Any, own_account: str) -> bool:
 
 
 def _bootstrap_secrets() -> list[str]:
-    """The values the log redactor must catch — the bridge's own token and
-    the correlation key, the only secrets it holds."""
+    """What the log redactor must catch: the collector's credential, the token and the key."""
+    collector = os.environ.get(os.environ.get("NORA_TRACING_HEADERS_ENV", ""), "")
     try:
         cfg = BridgeConfig.from_env()
-    except Exception:  # noqa: BLE001 — logging must still come up on a bad env
-        return []
-    return [s for s in (cfg.token, cfg.correlation_key.hex()) if s]
-
-
-def _setup_tracing() -> None:
-    """Env-driven equivalent of `__main__`'s `[obs.tracing]` wiring — the
-    signal-bridge has no config.toml, so the same knobs ride the process
-    env (`NORA_TRACING_ENABLED`/`_EXPORTER`/`_ENDPOINT`/`_HEADERS_ENV`).
-    Tracing is never load-bearing: a bad endpoint or an unreachable
-    collector warns and the bridge still captures."""
-    if os.environ.get("NORA_TRACING_ENABLED", "").lower() not in (
-            "1", "true", "yes", "on"):
-        return
-    try:
-        from nora.agent.telemetry import setup_agent_tracing
-        from nora.infra.version import VersionManifest
-        from nora.obs.tracing import build_sampler
-
-        # service.version rides OTEL_RESOURCE_ATTRIBUTES — `Resource.create`
-        # merges it over the explicit service.name. Only what the baked
-        # manifest proves: a dev checkout exports no version claim.
-        ans = VersionManifest().current()
-        ver = ans.entry.version if ans.status == "ok" and ans.entry else ""
-        existing = os.environ.get("OTEL_RESOURCE_ATTRIBUTES", "")
-        if ver and "service.version" not in existing:
-            os.environ["OTEL_RESOURCE_ATTRIBUTES"] = (
-                f"{existing},service.version={ver}"
-                if existing else f"service.version={ver}")
-        setup_agent_tracing(
-            sampler=build_sampler(), service_name="signal-bridge",
-            exporter=os.environ.get("NORA_TRACING_EXPORTER", "otlp_http"),
-            endpoint=os.environ.get("NORA_TRACING_ENDPOINT", ""),
-            headers_env=os.environ.get("NORA_TRACING_HEADERS_ENV", ""),
-            service_version=os.environ.get("OTEL_SERVICE_VERSION", ""),
-            credentials=dict(os.environ))
-    except Exception as exc:  # noqa: BLE001 — tracing is never load-bearing
-        log.warning("tracing setup failed; continuing without tracing: %s",
-                    type(exc).__name__)
+    except (Exception, SystemExit):  # noqa: BLE001 — logging still comes up on a bad env
+        return [collector] if collector else []
+    return [s for s in (cfg.token, cfg.correlation_key.hex(), collector) if s]
 
 
 async def supervise() -> None:
@@ -787,11 +744,11 @@ async def supervise() -> None:
     )
     replay_task = asyncio.ensure_future(bridge.replay_journal())
     child = await asyncio.create_subprocess_exec(
-        # signal-cli's raw JSON-RPC binds LOOPBACK only: co-networked
-        # containers reach the protected /v1 API (token-authed), never the
-        # unauthenticated daemon socket. on-start/Java25 untouched.
-        "/usr/local/bin/signal-cli", "--account", cfg.signal_account,
-        "daemon", "--http", "127.0.0.1:18080", "--receive-mode", "on-start")
+        # The daemon asks for no token, so it listens on loopback only. Without the two log
+        # options it writes each message it receives, and numbers, into the container's log.
+        "/usr/local/bin/signal-cli", "--scrub-log", "--account", cfg.signal_account,
+        "daemon", "--http", "127.0.0.1:18080", "--receive-mode", "on-start",
+        "--no-receive-stdout")
     try:
         app = bridge.routes()
         runner = web.AppRunner(app, access_log=None)
@@ -812,10 +769,12 @@ async def supervise() -> None:
     sys.exit(1)
 
 
-if __name__ == "__main__":
-    from nora.obs.logging import setup_logging
-
-    setup_logging(level=os.environ.get("NORA_LOG_LEVEL", "INFO"),
+def main() -> None:
+    setup_logging(service="signal-bridge", level=os.environ.get("NORA_LOG_LEVEL", "INFO"),
                   format="json", secrets=_bootstrap_secrets())
-    _setup_tracing()
+    start_tracing_from_environment(os.environ, service_name="signal-bridge")
     asyncio.run(supervise())
+
+
+if __name__ == "__main__":
+    main()

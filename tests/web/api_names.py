@@ -61,7 +61,6 @@ STANDARDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 NOT_BUILT: frozenset[str] = frozenset({
     "collection graph/lessons", "collection graph/rooms", "collection graph/situations",
     "collection intake/unplaced-events",
-    "collection management/admission-projections",
     "collection presence/activity",
     "collection system/queues",
     "kind intake/correction", "kind intake/event", "kind intake/reading",

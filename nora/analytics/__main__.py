@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -20,6 +19,8 @@ from ..config import ConfigError
 from ..obs.bootstrap import start_tracing
 from ..obs.health import serve
 from ..obs.logging import setup_logging
+from ..obs.tracing import failed as failed_span
+from ..obs.tracing import poll_span
 from .composition import AnalyticsDependencies, AnalyticsStartupError, open_rollup
 
 log = logging.getLogger("nora.analytics.__main__")
@@ -74,6 +75,7 @@ async def _tick(
             await deps.refresh_identity()
         except Exception as exc:  # noqa: BLE001 — a failed refresh must not publish stale derivations
             log.error("analytics identity unavailable (%s)", type(exc).__name__)
+            failed_span("identity_unavailable")
             for sid in first_seen:
                 deps.metrics.gauge("nora_analytics_rollup_age_seconds",
                     max(0.0, now_s - last_success.get(sid, first_seen[sid])), subject=sid)
@@ -87,8 +89,11 @@ async def _tick(
             # Uncommitted folds cannot advance. Keep the sweep and its metrics available for other
             # subjects.
             failed = set(report.failed)
+            if failed:
+                failed_span("fold_failed")
     except Exception:
         log.exception("analytics rollup run failed — retried next tick")
+        failed_span("run_failed")
     for subject in deps.subjects:
         sid = subject.subject_id
         first_seen.setdefault(sid, now_s)
@@ -104,6 +109,7 @@ async def _tick(
 async def _run(config_path: Path, *, rebuild: bool = False) -> None:
     cfg = config.load(config_path, require_secrets=False)
     setup_logging(
+        service="analytics",
         level=cfg.obs.logging.level,
         format=cfg.obs.logging.format, secrets=cfg.redaction_values(),
     )
@@ -154,7 +160,8 @@ async def _run_built(deps: AnalyticsDependencies, *, rebuild: bool = False) -> N
         last_success: _LastSuccessAt = {}
         first_seen: _LastSuccessAt = {}
         while True:
-            await _tick(deps, last_success, first_seen)
+            with poll_span("analytics.rollup"):
+                await _tick(deps, last_success, first_seen)
             await asyncio.sleep(deps.tick_seconds)
     finally:
         if reload_task is not None:
@@ -176,10 +183,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = build_parser().parse_args()
+    setup_logging(service="analytics", level="INFO", format="json", secrets=[])
     try:
         asyncio.run(_run(Path(args.config), rebuild=args.command == "rebuild"))
     except (ConfigError, AnalyticsStartupError) as exc:
-        print(f"analytics startup failed: {exc}", file=sys.stderr)
+        log.error("analytics startup failed: %s", exc)
         return 1
     return 0
 

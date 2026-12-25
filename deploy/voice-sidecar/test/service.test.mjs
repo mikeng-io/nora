@@ -17,12 +17,7 @@ import { createJoinVoice, loadConfiguredGuilds } from '../src/service.mjs';
 function makeSeams() {
   const pumps = [];
   const joined = [];
-  // [level, fields] — level is the POSITIONAL arg (what routes console.log
-  // vs console.error in service.mjs's log()); fields.event, if present,
-  // overrides the rendered event name. Kept as tuples, not a flattened
-  // object, so a test can tell "logged at error level" apart from "the
-  // rendered event name happens to be 'subscribe_failed'" — collapsing
-  // those two was exactly the gap that let 5/6 mutants survive review.
+  // [level, fields], kept apart: the level makes a line an error, and `fields.event` names it.
   const logs = [];
   const seams = { joinError: null, playerError: null, pumps, joined, logs };
   seams.seam = createJoinVoice({

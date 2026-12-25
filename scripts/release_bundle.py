@@ -45,7 +45,7 @@ PORTAL_EXTENSION = 'x-nora-portal'
 REUSE_RECIPES = {
     'http-egress': 'e76622fa8e64ada65b2e3a0e73d69a59b9b257220295e545bc365e3767318e31',
     'app': 'b665b88d415cba8743fb513a64ae074db0a5188a48fc700e7951a1f36a66556e',
-    'stt': 'cc9aee2431d66a5369dcd0dbfb55f4510dd1186c89a3a556cf8a509286df9391',
+    'stt': '48a97147526cad04b69a5c08c4a5c34f3839e8d40c5d36a7541cc1bacfa76168',
     'voice-sidecar': '4ebd4cd8b9dc3bd2e76caaf7a7cabab9ed933904992d30b446529237e9867ebf',
     'voice-wake': 'f5b69b959ef94c4b53eaad0cf8b12bd65e75e9ae63ccb8839a2191fbe2d93635',
     'face-recogniser': '70e18df0c17c3c9bf3c6abd8461700b360f1613f975c6f57f8bec35a4d3624f8',

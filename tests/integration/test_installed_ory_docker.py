@@ -18,12 +18,11 @@ import jwt
 import pytest
 import yaml
 
-from nora.domain.authentication import App
 from nora.infra.ory import HydraClient, KratosProviderClient
 from nora.people.app.client_sign_in import is_app
 from scripts import komodo_deploy
 from scripts.ci_images import image_for_ci
-from tests.integration.test_app_sign_in_ory import CHALLENGE, VERIFIER
+from tests.integration.test_app_sign_in_ory import CHALLENGE, GAME, VERIFIER, registration
 from tests.unit.test_installed_ory import (
     ISSUER,
     ISSUER_SECRETS,
@@ -476,8 +475,7 @@ async def _enter_an_app(public: str, admin: str) -> dict:
         assert (login["to"], consent["to"]) == (
             f"{ISSUER}/sign-in/issuer/login", f"{ISSUER}/sign-in/issuer/consent")
         _, waiting = await issuer.consent_request(challenge=consent["consent_challenge"])
-        assert is_app(waiting, App("example-game", "Example Game", "https://game.example/enter",
-                                   "https://game.example/enter/back"))
+        assert is_app(waiting, GAME)
         _, onward = await issuer.accept_app(challenge=consent["consent_challenge"], name="Alpha")
         back = await follow(onward)
         # Without a proof key it gives no code, even where Nora's own check had let that through.
@@ -520,11 +518,8 @@ def test_the_released_issuer_tells_an_app_who_somebody_is_and_keeps_to_itself(in
         True, False]
 
     # What docs/operations/ory.md has the operator run.
-    docker(*stack.issuer[1:], "exec", "-T", "hydra", "hydra", "create", "oauth2-client",
-           "--endpoint", "http://127.0.0.1:4445", "--id", "example-game", "--name", "Example Game",
-           "--redirect-uri", "https://game.example/enter/back",
-           "--grant-type", "authorization_code", "--response-type", "code", "--scope", "openid",
-           "--subject-type", "pairwise", "--token-endpoint-auth-method", "none")
+    docker(*stack.issuer[1:], "exec", "-T", "hydra", "hydra", "import", "oauth2-client",
+           "--endpoint", "http://127.0.0.1:4445", input=json.dumps([registration(GAME)]))
     public, admin = ("http://" + docker(*stack.issuer[1:], "port", "hydra", port).stdout.strip()
                      for port in ("4444", "4445"))
     claims = asyncio.run(_enter_an_app(public, admin))

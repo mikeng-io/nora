@@ -15,10 +15,10 @@ import pytest
 
 from nora.agent.telemetry import (
     RawSpanRecorder,
-    TraceIdentityProcessor,
     end_raw_model_span,
     start_raw_model_span,
 )
+from nora.obs.tracing import TraceIdentityProcessor
 
 
 @pytest.fixture

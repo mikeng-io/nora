@@ -103,7 +103,7 @@ async def test_a_finished_job_is_delivered_and_marked_done(fake_slots, fake_metr
     assert fetched.result_url == "https://x/drop/1"
 
 
-async def test_a_job_never_delivered_twice(fake_slots, fake_metrics):
+async def test_a_job_never_delivered_twice(fake_slots, fake_metrics, exported_spans):
     """`claim()` is a compare-and-set: a row another claimant already won is not
     delivered.
 
@@ -146,6 +146,8 @@ async def test_a_job_never_delivered_twice(fake_slots, fake_metrics):
 
     await poller._deliver([job])
     assert spoken == []
+    (told,) = [s for s in exported_spans.get_finished_spans() if s.name == "compute.deliver"]
+    assert told.status.is_ok, "somebody else delivers it: nothing failed here"
 
 
 async def test_a_turn_that_did_not_speak_still_ends_the_job(fake_slots, fake_metrics):

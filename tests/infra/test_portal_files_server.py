@@ -51,6 +51,7 @@ class Door(ThreadingHTTPServer):
         super().__init__(("0.0.0.0", 0), _Answer)
         self.release = threading.Event()
         self.half = threading.Event()
+        self.refuses: set[str] = set()  # paths answered 401, or 503 for the readiness
 
 
 class _Answer(BaseHTTPRequestHandler):
@@ -69,6 +70,10 @@ class _Answer(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path.startswith("/v1/breaks"):
             return  # hangs up without an answer
+        if self.path in self.server.refuses:
+            self.send_response(503 if self.path == "/health/ready" else 401)
+            self.end_headers()
+            return
         if self.path == "/v1/changes":
             self._start("text/event-stream")
             self.wfile.write(b"data: first\n\n")

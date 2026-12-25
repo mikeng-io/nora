@@ -38,7 +38,6 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
-from opentelemetry.trace import Link
 
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
@@ -413,13 +412,10 @@ async def _insert_work(engine, *, platform=PLATFORM, kind="turn",
     return int(row[0])
 
 
-# ---------------------------------------------------------------------------
-# The lifecycle: app-absent enqueue → attempt A → reclaim B → deliver → ACK,
-# read back as SEPARATE linked roots from Jaeger — never from the exporter.
-# ---------------------------------------------------------------------------
+# Enqueue → attempt A → reclaim B → deliver → ACK, read back as one trace from Jaeger.
 
 class TestLinkedLifecycle:
-    async def test_enqueue_reclaim_ack_exports_linked_roots(
+    async def test_enqueue_reclaim_ack_exports_one_trace(
             self, otlp, redis_client, engine):
         metrics = Metrics()
         queued_ms = _now_ms()
@@ -498,11 +494,9 @@ class TestLinkedLifecycle:
             assert await bt.record_attempt_started(
                 engine, work_id=work_id, generation=2,
                 record=rec_b) == "written"
-            # the outbound action is its own bounded root linked to B
             with bt.operation_span(
                     "deliver", platform=PLATFORM,
-                    links=[Link(bt.attempt_link(rec_b)), Link(producer_back)],
-                    action_id="act-t1", event_id="ev-t1") as sp_deliver:
+                    action_id="act-t1", event_id="ev-t1"):
                 bt.lifecycle(metrics, "delivery_started", platform=PLATFORM,
                              event_id="ev-t1", action_id="act-t1")
                 bt.lifecycle(metrics, "delivery_confirmed", platform=PLATFORM,
@@ -529,85 +523,45 @@ class TestLinkedLifecycle:
             bt.lifecycle(metrics, "completed", platform=PLATFORM,
                          event_id="ev-t1",
                          attempt_id=bt.attempt_identity(work_id, 2))
-        attempt_b_trace = _trace_id_of(sp_b)
-        deliver_trace = _trace_id_of(sp_deliver)
-        attempt_b_ctx = bt.attempt_link(rec_b)
-
-        # the model turn is a SEPARATE generation root that links BACK —
-        # never a queue child (docs/design/platform/README.md)
-        gen_fields = bt.generation_link_fields(
-            attempt=bt.last_attempt(finished), event_id="ev-t1",
-            attempt_id=bt.attempt_identity(work_id, 2),
-            queue_wait_ms=100)
-        from opentelemetry import trace as _trace
-        from opentelemetry.context import Context
-        sp_gen = _trace.get_tracer("nora").start_span(
-            "bridge.turn", context=Context(), links=gen_fields["links"],
-            attributes={"nora.trace_kind": "generation",
-                        **gen_fields["attributes"]})
-        gen_trace = _trace_id_of(sp_gen)
-        sp_gen.end()
-
         # ④ ACK after the durable commit
         with bt.operation_span("ack", platform=PLATFORM,
-                               links=[Link(attempt_b_ctx)],
+                               parent=bt.attempt_link(rec_b),
                                event_id="ev-t1") as sp_ack:
             assert await redis_client.xack(
                 STREAM, CONSUMER_GROUP, stream_id) == 1
-        ack_trace = _trace_id_of(sp_ack)
         bt.lifecycle(metrics, "acked", platform=PLATFORM,
                      event_id="ev-t1", stream_id=stream_id)
         otlp.force_flush()
 
         # ----- Jaeger readback: the acceptance is the exported documents ----
-        enq = _jaeger_trace(producer_trace)
-        enq_span = enq["spans"][0]
-        assert enq_span["operationName"] == "queue.enqueue"
-        assert enq_span["references"] == []
+        assert {attempt_a_trace, _trace_id_of(sp_b), _trace_id_of(sp_ack)} == {producer_trace}
+        by_id = {span["spanID"]: span for span in _jaeger_trace(producer_trace)["spans"]}
 
-        a = _jaeger_trace(attempt_a_trace)["spans"][0]
-        assert a["operationName"] == "queue.attempt"
-        refs = {(r["refType"], r["traceID"], r["spanID"])
-                for r in a["references"]}
-        assert ("FOLLOWS_FROM", producer_trace,
-                f"{producer_ctx.span_id:016x}") in refs
+        def above(span):
+            return next((r["spanID"] for r in span["references"]
+                         if r["refType"] == "CHILD_OF"), None)
 
-        b = _jaeger_trace(attempt_b_trace)["spans"][0]
-        refs = {(r["refType"], r["traceID"], r["spanID"])
-                for r in b["references"]}
-        prev_ctx = bt.attempt_link(prev)
-        assert ("FOLLOWS_FROM", producer_trace,
-                f"{producer_ctx.span_id:016x}") in refs
-        assert ("FOLLOWS_FROM", attempt_a_trace,
-                f"{prev_ctx.span_id:016x}") in refs
-        tags = {t["key"]: t["value"] for t in b["tags"]}
+        first, second = (f"{ctx.get_span_context().span_id:016x}" for ctx in (sp_a, sp_b))
+        captured = f"{producer_ctx.span_id:016x}"
+        assert above(by_id[captured]) is None
+        assert above(by_id[first]) == above(by_id[second]) == captured
+        assert ("FOLLOWS_FROM", first) in {
+            (r["refType"], r["spanID"]) for r in by_id[second]["references"]}
+        under = {span["operationName"] for span in by_id.values() if above(span) == second}
+        assert {"queue.deliver", "queue.ack"} <= under
+        tags = {t["key"]: t["value"] for t in by_id[second]["tags"]}
         assert tags["nora.bridge.attempt_id"] == f"w-{work_id}:2"
         assert tags["nora.bridge.generation"] == 2
         assert tags["nora.bridge.event_id"] == "ev-t1"
         assert tags["nora.bridge.queue_wait_ms"] >= 0
 
-        gen = _jaeger_trace(gen_trace)["spans"][0]
-        assert gen["operationName"] == "bridge.turn"
-        grefs = {(r["refType"], r["traceID"]) for r in gen["references"]}
-        assert ("FOLLOWS_FROM", attempt_b_trace) in grefs
-        # a separate root — no shared trace id anywhere in the chain
-        assert len({producer_trace, attempt_a_trace, attempt_b_trace,
-                    deliver_trace, ack_trace, gen_trace}) == 6
-
-        assert _jaeger_trace(deliver_trace)["spans"][0][
-            "operationName"] == "queue.deliver"
-        assert _jaeger_trace(ack_trace)["spans"][0][
-            "operationName"] == "queue.ack"
-
         # every exported queue attribute is the allowlisted vocabulary — the
         # envelope's private fields (sender, body) never crossed
-        for trace_id in (attempt_a_trace, attempt_b_trace, deliver_trace,
-                         ack_trace):
-            for s in _jaeger_trace(trace_id)["spans"]:
-                for t in s["tags"]:
-                    assert t["key"].startswith("nora.") or t["key"].startswith(
-                        ("otel.", "span.", "internal.")), t["key"]
-                    assert "synthetic-sender" not in str(t["value"])
+        for s in by_id.values():
+            for t in s["tags"]:
+                assert t["key"].startswith("nora.") or t["key"].startswith(
+                    ("otel.", "span.", "internal.")), t["key"]
+                assert "synthetic-sender" not in str(t["value"])
 
     async def test_generation_trace_is_sink_positive_control_and_queue_is_not(
             self, otlp):
@@ -646,7 +600,7 @@ class TestLinkedLifecycle:
         names = {s["name"] for s in spans}
         assert "chat" in names                    # positive control DID land
         assert "engagement.turn" in names         # the whole trace is kept
-        assert "queue.enqueue" not in names
+        assert "queue.capture" not in names
         assert "queue.ack" not in names           # queue-only: absent
         # and the chat span the sink kept is exactly what Jaeger's filter
         # dropped — the routing asymmetry, read from both stores
@@ -701,9 +655,9 @@ class TestLinkedLifecycle:
         assert _jaeger_trace(ack_trace)["spans"][0][
             "operationName"] == "queue.ack"
 
-    async def test_plumbing_roots_reach_the_transitional_collector(self, otlp):
+    async def test_poll_roots_reach_the_transitional_collector(self, otlp):
         """ADR 0034 exports every root; retention belongs to the collector.
-        This transitional Jaeger leg retains plumbing; Langfuse's model
+        This transitional Jaeger leg retains them; Langfuse's model
         policy still excludes it. SigNoz retention has its own fixture."""
         _http(f"{SINK}/reset", data=b"{}")
         from opentelemetry import trace as _trace
@@ -711,8 +665,8 @@ class TestLinkedLifecycle:
 
         from nora.obs.tracing import TRACE_KIND
         t = _trace.get_tracer("nora")
-        sp = t.start_span("plumbing.probe", context=Context(),
-                          attributes={TRACE_KIND: "plumbing"})
+        sp = t.start_span("poll.probe", context=Context(),
+                          attributes={TRACE_KIND: "poll"})
         sp.end()
         tid = f"{sp.get_span_context().trace_id:032x}"
         with bt.operation_span("ack", platform=PLATFORM) as qsp:
@@ -720,9 +674,9 @@ class TestLinkedLifecycle:
         otlp.force_flush()
         assert _jaeger_trace(_trace_id_of(qsp))["spans"][0][
             "operationName"] == "queue.ack"
-        assert _jaeger_trace(tid)["spans"][0]["operationName"] == "plumbing.probe"
+        assert _jaeger_trace(tid)["spans"][0]["operationName"] == "poll.probe"
         await asyncio.sleep(2)
-        assert all(s["name"] != "plumbing.probe" for s in _sink_spans())
+        assert all(s["name"] != "poll.probe" for s in _sink_spans())
 
     async def test_sanitized_error_exports_type_only_to_jaeger(self, otlp):
         planted = "s3cr3t-probe-value"
@@ -1141,34 +1095,11 @@ def _obs_message():
         guild=SimpleNamespace(id=_GID))
 
 
-def _jaeger_operation(operation: str, want: int,
-                      timeout: float = 20.0) -> list[dict]:
-    """Poll Jaeger's operation index until `want` traces carrying it."""
-    import urllib.parse
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            data = json.loads(_http(
-                f"{JAEGER}/api/traces?service={urllib.parse.quote(SERVICE)}"
-                f"&operation={operation}&limit=100"))["data"]
-            if len(data) >= want:
-                return data
-        except (OSError, ValueError, KeyError):
-            pass
-        if time.monotonic() > deadline:
-            raise AssertionError(
-                f"want {want} {operation} traces, got {len(data)}")
-        time.sleep(0.4)
-
-
 class TestRealCaptureBoundary:
-    async def test_capture_freezes_context_then_publishes_linked(
+    async def test_capture_freezes_context_then_publishes_in_its_trace(
             self, otlp, redis_server, tmp_path):
-        """`DiscordBridge._capture_message` → `JournalCaptureSink` →
-        `Journal` → `JournalPublisher` → `StreamProducer` on a REAL
-        `redis.asyncio` client. Jaeger proves: the envelope's traceparent IS
-        the exported capture root (frozen before fsync), and the publish
-        root is a separate trace FOLLOWS_FROM it — never an ambient child."""
+        """From `_capture_message` to a real Redis: the envelope names the exported capture
+        root, and the publish stands under it."""
         import redis.asyncio as aioredis
 
         from nora.platform.bridge.envelope import Envelope
@@ -1197,6 +1128,7 @@ class TestRealCaptureBoundary:
 
         task = asyncio.ensure_future(publisher.run())
         try:
+            await asyncio.sleep(0.05)  # what the journal holds at the start is a repeat
             await bridge._capture_message(_obs_message())
             for _ in range(80):
                 if await client.xlen(stream):
@@ -1219,8 +1151,8 @@ class TestRealCaptureBoundary:
         # The capture root, read back from the backend by the carrier the
         # JOURNALED envelope froze — context existed before fsync, not minted
         # at publish.
-        cap = _jaeger_trace(cap_trace_id)["spans"][0]
-        assert cap["operationName"] == "queue.enqueue"
+        spans = {s["operationName"]: s for s in _jaeger_trace(cap_trace_id)["spans"]}
+        cap = spans["queue.capture"]
         assert cap["references"] == []
         assert cap["spanID"] == cap_span_id
         cap_tags = {t["key"]: t["value"] for t in cap["tags"]}
@@ -1228,18 +1160,8 @@ class TestRealCaptureBoundary:
         assert cap_tags["nora.bridge.kind"] == "message"
         assert "obs hello" not in cap_tags.values()
 
-        # The publish root — same operation name, a DIFFERENT trace — linked
-        # back to the capture by the envelope's carrier.
-        pubs = [
-            doc for doc in _jaeger_operation("queue.enqueue", 2)
-            if doc["traceID"] != cap_trace_id]
-        pub = next(
-            doc for doc in pubs
-            for s in doc["spans"]
-            if (("FOLLOWS_FROM", cap_trace_id, cap["spanID"])
-                in {(r["refType"], r["traceID"], r["spanID"])
-                    for r in s["references"]}))
-        assert len(pub["spans"]) == 1
+        assert [(r["refType"], r["spanID"]) for r in spans["queue.enqueue"]["references"]] == [
+            ("CHILD_OF", cap["spanID"])]
 
         # The wired metrics answer at the same boundary.
         assert metrics.get("nora_bridge_queue_events_total",

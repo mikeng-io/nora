@@ -19,6 +19,7 @@ from nora.conversation.domain.notified_devices import (
     PushService,
     StoredSessions,
 )
+from nora.obs.tracing import poll_span
 
 log = logging.getLogger("nora.conversation.device_notices")
 
@@ -94,7 +95,8 @@ class DeviceNotices:
     async def _tell(self, person_id: str, notices: Sequence[OwedNotice]) -> None:
         for owed in notices:
             try:
-                await self._one(person_id, owed)
+                with poll_span("notice.ring"):
+                    await self._one(person_id, owed)
             except Exception as exc:  # noqa: BLE001 — the person's other devices are still told
                 _failed(self._metrics, "device notice", exc)
 

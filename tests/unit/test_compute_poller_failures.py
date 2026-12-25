@@ -18,6 +18,7 @@ from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.ports import JobResult, JobStatus
 from nora.engagement.slots import ConversationSlots
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import TRACE_KIND
 from nora.policy import permissive_policy
 from nora.testing import FakeComputeBackend, FakeComputeJobStore
 
@@ -107,7 +108,7 @@ async def test_a_sibling_whose_claim_raises_does_not_strand_the_claimed_row():
     assert (await store.get(second.id)).state is ComputeJobState.PENDING
 
 
-async def test_a_turn_that_raises_ends_every_claimed_row_and_is_never_retried():
+async def test_a_turn_that_raises_ends_every_claimed_row_and_is_never_retried(exported_spans):
     calls = []
 
     async def speak(occ):
@@ -121,6 +122,9 @@ async def test_a_turn_that_raises_ends_every_claimed_row_and_is_never_retried():
     assert metrics.get("nora_compute_jobs_delivered_total", outcome="failed_error") == 2
     assert await store.pending(limit=10) == []
     assert len(calls) == 1
+    # The round failed, and its trace is kept with the model calls it may hold.
+    (told,) = [s for s in exported_spans.get_finished_spans() if s.name == "compute.deliver"]
+    assert (told.status.is_ok, told.attributes[TRACE_KIND]) == (False, "generation")
 
 
 @pytest.mark.parametrize("failing", ["a", "b"])

@@ -38,7 +38,7 @@ from nora.instructions.frontmatter import parse_document
 from nora.language.subagent_render import render_brief
 from nora.obs.logging import bind_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
+from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, failed, span
 from nora.skills.catalogue import SkillCatalogueSource
 
 log = logging.getLogger("nora.app.subagent_runner")
@@ -130,6 +130,8 @@ class SubagentRunner:
                 progress=progress, trace=trace,
             )
             annotate(**{"nora.outcome": outcome.failure_reason or "done"})
+            if outcome.failure_reason:
+                failed(outcome.failure_reason)
             return outcome
 
     async def _run(

@@ -24,6 +24,7 @@ from nora.domain.source_coverage import judge
 from nora.infra.sql.activity import SqlActivityStore, digest, instant, reference
 from nora.infra.sql.activity_schema import HEAD
 from nora.infra.sql.source_coverage import coverage_rows, epoch_millis
+from nora.obs.tracing import poll_span
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +50,8 @@ class DigitalActivity:
     async def _run(self, source: ActivitySource) -> None:
         while True:
             try:
-                await self.collect(source)
+                with poll_span("activity.collect", **{"nora.activity.source": source.source}):
+                    await self.collect(source)
             except Exception:
                 log.exception("Digital activity collection failed for %s", source.source)
             await asyncio.sleep(POLL_SECONDS)

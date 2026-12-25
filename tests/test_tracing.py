@@ -1,8 +1,11 @@
 import json
+from types import SimpleNamespace
 
-from nora.agent.telemetry import setup_agent_tracing
+import pytest
+
+from nora.obs.bootstrap import start_tracing
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import build_sampler, resolve_otlp_headers, trace_attributes
+from nora.obs.tracing import resolve_otlp_headers, trace_attributes
 from tests.builders import make_tracing_config
 
 
@@ -36,59 +39,6 @@ def test_trace_attributes_never_carry_message_content(tmp_path):
     assert "a private thing" not in json.dumps(attrs)
 
 
-# `setup_tracing` is not in this module: `nora.obs` may not import `nora.agent` (the
-# layered contract), so the provider assembly is
-# `nora.agent.telemetry.setup_agent_tracing`, called directly from `nora/__main__.py`. Two
-# consequences for these tests: `setup_agent_tracing` has no `enabled` flag (that check is
-# the composition root's, not this layer's), and it does NOT itself swallow a bad-exporter
-# failure — `__main__.py`'s own `try/except` around the call does that, so the
-# build-failure test asserts the RAISE this module's caller depends on catching.
-
-
-def test_file_exporter_writes_to_a_path(tmp_path, registered_trace_providers):
-    from opentelemetry.sdk.trace import TracerProvider
-
-    cfg = make_tracing_config(enabled=True, endpoint=str(tmp_path / "traces.jsonl"))
-    setup_agent_tracing(
-        sampler=build_sampler(), service_name="nora",
-        exporter=cfg.exporter, endpoint=cfg.endpoint, headers_env=cfg.headers_env,
-    )
-    assert len(registered_trace_providers) == 1
-    provider = registered_trace_providers[0]
-    assert isinstance(provider, TracerProvider)
-    with provider.get_tracer("file-export-test").start_as_current_span("file-export-probe"):
-        pass
-    assert provider.force_flush()
-    serialized = (tmp_path / "traces.jsonl").read_text(encoding="utf-8")
-    assert serialized.strip(), "the file exporter emitted no span"
-    exported = json.loads(serialized)
-    assert exported["name"] == "file-export-probe"
-    assert exported["resource"]["attributes"]["service.name"] == "nora"
-
-
-def test_otlp_http_setup_does_not_crash_on_an_unreachable_endpoint(registered_trace_providers):
-    setup_agent_tracing(
-        sampler=build_sampler(), service_name="nora", exporter="otlp_http",
-        endpoint="http://127.0.0.1:1/v1/traces", headers_env="",
-    )
-    assert len(registered_trace_providers) == 1
-
-
-def test_setup_agent_tracing_raises_on_an_unknown_exporter():
-    """An unknown exporter value is `setup_agent_tracing`'s own `ValueError`
-    — it does not swallow this (the caller, `nora/__main__.py`, does, so a
-    bad `config.toml` value never takes the app down; that swallow is
-    exercised at the call site, not testable from this module alone without
-    a config-loading integration test)."""
-    import pytest
-
-    with pytest.raises(ValueError, match="unknown tracing exporter"):
-        setup_agent_tracing(
-            sampler=build_sampler(), service_name="nora",
-            exporter="not-a-real-exporter", endpoint="", headers_env="",
-        )
-
-
 def test_resolve_headers_is_none_when_headers_env_is_unset():
     assert resolve_otlp_headers("") is None
 
@@ -103,54 +53,56 @@ def test_resolve_headers_parses_the_otel_header_env_shape(monkeypatch):
     assert resolve_otlp_headers("NORA_TEST_OTLP_HEADERS") == {"authorization": "Basic abc123"}
 
 
-def test_setup_agent_tracing_registers_the_provider_globally(registered_trace_providers):
-    """THE MISSING LINE: registering the provider.
+@pytest.mark.parametrize("value", [
+    "Authorization=Basic made-up", "Authorization=Basic made-up,x-ok=1",
+])
+def test_a_header_that_cannot_be_read_is_named_as_missing_and_never_quoted(
+    monkeypatch, caplog, value,
+):
+    monkeypatch.setenv("NORA_TEST_OTLP_HEADERS", value)
+    assert "authorization" not in resolve_otlp_headers("NORA_TEST_OTLP_HEADERS")
+    assert "a header for the trace collector is left out" in caplog.text
+    assert "made-up" not in caplog.text
 
-    `StrandsTelemetry.__init__` does NOT register a provider it is handed:
 
-        if tracer_provider:
-            self.tracer_provider = tracer_provider   # kept, never registered
-        else:
-            self._initialize_tracer()                # THIS sets the global
+def test_a_collector_nobody_answers_at_does_not_stop_the_start(registered_trace_providers):
+    """The replay of a leaked exporter begins here: only a network one shows in a later test."""
+    start_tracing(
+        make_tracing_config(
+            enabled=True, exporter="otlp_http", endpoint="http://127.0.0.1:1/v1/traces"),
+        service_name="nora", service_version="", environment="", credentials={})
+    assert len(registered_trace_providers) == 1
 
-    Nora hands it one, to keep the R-76 sampler. So registration is ours, and without it
-    the process global stays `ProxyTracerProvider` — whose tracers are NO-OPS. Every
-    `nora.obs.tracing.span(...)` then records nothing and exports nothing, while raising
-    nothing, logging nothing and failing no test.
 
-    File export is checked separately above. This test pins the registration
-    itself: a locally usable provider is not necessarily the process global.
+def test_starting_registers_a_provider_that_keeps_every_root_and_names_its_session(
+    tmp_path, registered_trace_providers,
+):
+    """Without the registration every span of the process is a silent no-op."""
+    written = tmp_path / "spans.jsonl"
+    start_tracing(
+        make_tracing_config(enabled=True, endpoint=str(written)), service_name="nora",
+        service_version="", environment="", credentials={})
+    (provider,) = registered_trace_providers
+    assert "NoraEveryRootIsRecorded" in provider.sampler.get_description()
+    with provider.get_tracer("nora").start_as_current_span(
+            "engagement", attributes={"nora.conversation_id": "g1/c2"}):
+        pass
+    assert provider.force_flush()
+    exported = json.loads(written.read_text(encoding="utf-8"))
+    assert exported["resource"]["attributes"]["service.name"] == "nora"
+    assert exported["attributes"]["session.id"] == "g1/c2"
 
-    `set_tracer_provider` is patched rather than called for real because it is ONE-SHOT
-    per process (a second call is ignored with a warning) — see
-    `tests/conftest.py::exported_spans`. Asserting the CALL is order independent and
-    leaves the global untouched for every test after it.
-    """
-    from opentelemetry.sdk.trace import TracerProvider
 
-    setup_agent_tracing(
-        sampler=build_sampler(), service_name="nora", exporter="otlp_http",
-        endpoint="http://127.0.0.1:1/v1/traces", headers_env="",
-    )
-
-    assert len(registered_trace_providers) == 1, (
-        "setup_agent_tracing did not register a tracer provider; the global "
-        "stays ProxyTracerProvider and every nora span becomes a silent no-op"
-    )
-    provider = registered_trace_providers[0]
-    assert isinstance(provider, TracerProvider), (
-        f"registered {type(provider).__name__}, want the SDK TracerProvider"
-    )
-    # It must be the one carrying Nora's sampler, not a bare default: a
-    # provider registered without `build_sampler()` would drop the ParentBased
-    # contract — a child could re-decide what its root was given, which is the
-    # queue-detached failure the sampler exists to prevent.
-    # `ParentBased{root:NoraEveryRootIsRecorded,…}`, not the bare rule: since
-    # the SigNoz amendment the root records everything and the collector's
-    # tail policy drops routine plumbing after the outcome exists.
-    description = provider.sampler.get_description()
-    assert "NoraEveryRootIsRecorded" in description, (
-        f"registered a provider sampling with {description!r} — a default "
-        f"sampler would export a differently-shaped tree than the one the "
-        f"collector retention policy reads"
-    )
+@pytest.mark.parametrize("fault", [
+    {"exporter": "not-a-real-exporter"}, {"exporter": "file", "endpoint": "/nowhere/spans.jsonl"},
+])
+def test_a_wrong_setting_costs_the_traces_and_never_the_process(
+    registered_trace_providers, caplog, fault,
+):
+    settings = SimpleNamespace(**{
+        "enabled": True, "exporter": "file", "endpoint": "", "headers_env": "",
+        "aws_log_group": "", **fault})
+    start_tracing(settings, service_name="nora", service_version="", environment="",
+                  credentials={})
+    assert registered_trace_providers == []
+    assert "tracing setup failed" in caplog.text

@@ -32,6 +32,7 @@ from nora.domain.ports import (
 from nora.infra.voice.http_controller import VoiceControllerError
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import instrument_aiohttp_app
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import UnknownAccessDrops, unread_list
 from nora.platform.bridge.envelope import (
@@ -819,11 +820,7 @@ class DiscordBridge:
         # journal append inside `capture` (docs/design/platform/README.md).
         with bt.producer_span(PLATFORM, kind=kind) as carrier:
             if self._custody_dir is not None:
-                # Custody is a bounded op LINKED to this capture — never a
-                # child of whatever ambient context happens to exist.
-                with bt.operation_span(
-                        "custody", platform=PLATFORM,
-                        links=bt.carrier_links(carrier)):
+                with bt.operation_span("custody", platform=PLATFORM):
                     await self._capture_attachments(msg, raw)
             upstream, transition = self._upstream_identity(kind, msg, raw)
             if upstream is None:
@@ -1255,6 +1252,7 @@ class DiscordBridge:
             return await handler(request)
 
         app = web.Application(middlewares=[_auth])
+        instrument_aiohttp_app(app, polled=True)
         app.router.add_get("/metrics", self.get_metrics)
         app.router.add_post("/v1/actions", self.post_action)
         app.router.add_get("/v1/actions/{aid}", self.get_action)
@@ -1320,9 +1318,7 @@ class DiscordBridge:
                 "unavailable", kind="unavailable",
                 message="no action service")
         else:
-            reply = await self._actions.run(body, links=bt.carrier_links({
-                "traceparent": req.headers.get("traceparent") or "",
-                "tracestate": req.headers.get("tracestate") or ""}))
+            reply = await self._actions.run(body)
         return web.json_response(
             action_response(aid, reply), status=action_http_status(reply))
 

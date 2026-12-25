@@ -40,7 +40,6 @@ import (
 	"instagram-bridge/internal/observability"
 
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -770,10 +769,6 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 			slog.Error("envelope marshal failed", "error", errClass(err))
 			return
 		}
-		// Every attempt's span links back to the capture's producer span —
-		// retries stay bounded siblings of the same lineage, never
-		// children of a different trace. Queue-kind attribute rides at
-		// creation for the collector's span-head routing.
 		spanCtx, span := s.queueSpan(ctx, "bridge.enqueue", env,
 			attribute.String("bridge.platform", env.Platform),
 			attribute.String("bridge.kind", env.Kind))
@@ -782,8 +777,7 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 			span.End()
 			break
 		}
-		span.RecordError(errors.New(errClass(err)))
-		span.SetStatus(codes.Error, errClass(err))
+		observability.Failed(span, errClass(err))
 		span.End()
 		if ctx.Err() != nil {
 			return // shutdown; the journal still holds it for the next boot
@@ -858,7 +852,7 @@ func (s *Sink) spoolMedia(ctx context.Context, env *Envelope, f mediaFetch) {
 		attribute.String("bridge.platform", env.Platform))
 	rec, err := s.custody.FetchURL(spanCtx, s.httpClient, f.url, key, env.EventID)
 	if err != nil {
-		span.SetStatus(codes.Error, errClass(err))
+		observability.Failed(span, errClass(err))
 		span.End()
 		s.metrics.Count("custody_fetch_failed")
 		// Explicit degradation the app can interpret: the ref stays, named
@@ -1029,12 +1023,12 @@ func (s *Sink) doReceipt(ctx context.Context, env *Envelope, canonicalID string)
 		// The action row is still `started` and the journal has no phase:
 		// retry — the replay reads `started` and lands on uncertain, which
 		// is the honest state for a possibly-fired reaction.
-		span.SetStatus(codes.Error, errClass(ferr))
+		observability.Failed(span, errClass(ferr))
 		span.End()
 		return true
 	}
 	if err != nil {
-		span.SetStatus(codes.Error, errKind)
+		observability.Failed(span, errKind)
 	}
 	span.End()
 	record(state)
@@ -1077,47 +1071,36 @@ func (s *Sink) injectTrace(env *Envelope) {
 	span.End()
 }
 
-// queueSpan opens a NEW bounded producer root for one queue-side
-// operation (enqueue attempt, custody fetch, receipt), linked back to the
-// event's capture context. `nora.trace_kind=queue` is set AT CREATION —
-// the collector's queue-kind routing reads span-head attributes, so a
-// post-Start SetAttributes lands too late. A legacy envelope without a
-// trace context still gets a root; the link is simply absent — a nil
-// SpanStartOption must never reach Start (it panics on apply).
+// queueSpan opens one queue-side step (enqueue attempt, custody fetch,
+// receipt) as a child of the event's capture, however late it runs, so one
+// message is one trace. An envelope without a valid context gets a root.
 func (s *Sink) queueSpan(ctx context.Context, name string, env *Envelope, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
 	opts := []trace.SpanStartOption{
-		trace.WithNewRoot(),
 		trace.WithSpanKind(trace.SpanKindProducer),
 		trace.WithAttributes(append(
 			[]attribute.KeyValue{attribute.String("nora.trace_kind", "queue")},
 			attrs...)...),
 	}
-	if l := s.traceLink(env); l != nil {
-		opts = append(opts, l)
+	if sc := captureContext(env); sc.IsValid() {
+		ctx = trace.ContextWithRemoteSpanContext(ctx, sc)
+	} else {
+		opts = append(opts, trace.WithNewRoot())
 	}
 	return observability.Tracer().Start(ctx, name, opts...)
 }
 
-// traceLink resolves the envelope's capture-time context into a span link
-// for bounded downstream spans (enqueue attempts, custody fetches,
-// receipts): every operation for one event names the same lineage without
-// pretending the capture span is still open.
-func (s *Sink) traceLink(env *Envelope) trace.SpanStartOption {
-	if env == nil || env.Trace == nil {
-		return nil
-	}
+// captureContext reads the context injectTrace wrote into the envelope.
+func captureContext(env *Envelope) trace.SpanContext {
 	carrier := propagation.MapCarrier{}
-	for k, v := range env.Trace {
-		if sv, ok := v.(string); ok {
-			carrier[k] = sv
+	if env != nil {
+		for k, v := range env.Trace {
+			if sv, ok := v.(string); ok {
+				carrier[k] = sv
+			}
 		}
 	}
-	ext := propagation.TraceContext{}.Extract(context.Background(), carrier)
-	sc := trace.SpanContextFromContext(ext)
-	if !sc.IsValid() {
-		return nil
-	}
-	return trace.WithLinks(trace.Link{SpanContext: sc})
+	return trace.SpanContextFromContext(
+		propagation.TraceContext{}.Extract(context.Background(), carrier))
 }
 
 func messageIDOf(env *Envelope) string {

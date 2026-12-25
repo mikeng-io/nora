@@ -194,6 +194,21 @@ def test_switched_on_it_adds_the_door_the_file_server_and_its_relay(host: Host, 
         {"ory"} if ory else set())
 
 
+@DOCKER_CLI
+def test_where_the_host_says_how_the_door_logs_the_release_does_not(host: Host):
+    """`compose.d` can send a log to a store. The file server beside it keeps the release's own."""
+    journal = {"driver": "journald", "options": {"tag": "public-door"}}
+    host.tree["services"]["public-door"] = {"logging": journal}
+    host.configure(ON)
+    services = host.deploy()["services"]
+    assert services["public-door"]["logging"] == journal
+    assert services["portal"]["logging"]["driver"] == "json-file"
+    # Options alone are no choice of a log: the release's driver and its limits stay.
+    del journal["driver"]
+    kept = host.deploy()["services"]["public-door"]["logging"]
+    assert kept["driver"] == "json-file" and kept["options"]["max-size"] == "10m"
+
+
 WITH_ISSUER = f"""{ON}url = "{ORIGIN}"
 [identity.managed]
 deploy_ory = true

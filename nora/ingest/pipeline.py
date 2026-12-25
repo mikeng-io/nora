@@ -152,7 +152,7 @@ class IngestPipeline:
         # and coordinates out of external traces.
         with span(
             "ingest",
-            **{TRACE_KIND: "plumbing",
+            **{TRACE_KIND: "queue",
                "nora.platform": message.platform,
                # A private chat's id is somebody's number, a portal room's a person's id.
                **({} if message.conversation_type == "dm" or message.platform == PORTAL
@@ -169,7 +169,7 @@ class IngestPipeline:
         if not message.media:
             return
         try:
-            with span("ingest.media", **{TRACE_KIND: "plumbing",
+            with span("ingest.media", **{TRACE_KIND: "queue",
                                          "nora.platform": message.platform,
                                          "nora.attachments": len(message.media)}):
                 await media_stage.read_held(

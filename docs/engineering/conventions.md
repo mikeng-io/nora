@@ -239,6 +239,20 @@ uncommitted changes from minutes ago is somebody else's turn in progress, and
 the recency check keeps it that way. A failed fetch, `gh` call, status check
 or merge-base check makes the affected verdicts `unknown`, never a removal.
 
+## Her art
+
+The private `nora-assets` repository is the one source of how Nora looks, and its
+`AGENTS.md` owns the rules for her art in every repository. Here:
+
+- Her pictures, the emblem and her 3D model are copies. Never edit one in place
+  or add an original: change the master there, then copy it here.
+- An image names its master in `assets/visual-assets.json` as
+  `nora-assets:<path>@<commit>`. Every copy also has a row in that repository's
+  `assets/copies.json`, whose check reports a copy that is stale, changed,
+  missing or unlisted.
+- Never name a path on someone's machine as the source of a file.
+- Which picture a surface shows is [appearance/identity](../design/appearance/identity.md)'s to say.
+
 ## Local comments and configuration sources
 
 Follow the [comment and docstring standard](comments.md). Credential sources follow

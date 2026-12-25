@@ -150,7 +150,8 @@ context.
 - **The writer re-checks.** The process that performs the write verifies, on
   its own, that writing is enabled, the session is ready, the summons is one it
   served, its sender wrote the target, no reply exists and rate and freshness
-  limits hold. These checks do not rest on instructions to the model.
+  limits hold. These checks do not rest on instructions to the model. They stay with that
+  process; the [social writer](actions.md) in front of it adds the account's halt and count.
 - **Grounded or withheld.** A verdict is grounded in what she checked, with its
   source, or withheld; an unchecked claim is said to be unchecked. Silence is
   always allowed, and a failure publishes nothing.

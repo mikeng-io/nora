@@ -243,8 +243,8 @@ class RegistrationScope:
         if self._managed is not None:
             try:
                 return await self._managed.canonical_person(person)
-            except Exception:  # noqa: BLE001 — identity unavailable leaves the pointer unresolved
-                log.warning("graph registration identity unavailable")
+            except Exception as exc:  # noqa: BLE001 — identity unavailable leaves the pointer unresolved
+                log.warning("graph registration identity unavailable (%s)", type(exc).__name__)
                 return None
         if self._persons is None:
             return None
@@ -377,8 +377,8 @@ class RegistrationScope:
             try:
                 bound = await self._managed.resolve_account(platform, account)
                 return await self._managed.canonical_person(bound.person_id) if bound else None
-            except Exception:  # noqa: BLE001 — retain the source with unresolved identity
-                log.warning("graph registration identity unavailable")
+            except Exception as exc:  # noqa: BLE001 — retain the source with unresolved identity
+                log.warning("graph registration identity unavailable (%s)", type(exc).__name__)
                 return None
         person = self._persons.resolve(platform, account) if self._persons is not None else None
         return person.person_id if person else None
@@ -392,8 +392,8 @@ class RegistrationScope:
         if self._managed is not None:
             try:
                 return await self._managed.member_units(person)
-            except Exception:  # noqa: BLE001 — unavailable is not «in no unit»
-                log.warning("graph registration membership unavailable")
+            except Exception as exc:  # noqa: BLE001 — unavailable is not «in no unit»
+                log.warning("graph registration membership unavailable (%s)", type(exc).__name__)
                 return None
         return self._file_person_units(person)
 
@@ -425,8 +425,8 @@ class RegistrationScope:
                 for unit in units:
                     placements.setdefault(unit, []).append(person)
             return {unit: tuple(ids) for unit, ids in placements.items()} or {None: people}
-        except Exception:  # noqa: BLE001 — unknown membership must stay unscoped
-            log.warning("graph registration circle membership unavailable")
+        except Exception as exc:  # noqa: BLE001 — unknown membership must stay unscoped
+            log.warning("graph registration circle membership unavailable (%s)", type(exc).__name__)
             return None
 
     async def health_units(self, source: str, scope: str) -> tuple[str, ...]:
@@ -456,8 +456,9 @@ class RegistrationScope:
                     ]):
                         units.add(c.unit)
                 return tuple(sorted(units))
-            except Exception:  # noqa: BLE001 — retain health evidence without guessed placement
-                log.warning("graph registration health membership unavailable")
+            except Exception as exc:  # noqa: BLE001 — keep the evidence without a guessed unit
+                log.warning("graph registration health membership unavailable (%s)",
+                            type(exc).__name__)
                 return ()
         return tuple(sorted({
             c.unit for c in self._policy.conversations if c.platform == source and c.unit

@@ -92,7 +92,7 @@ from nora.memory import (
 from nora.obs.determination import Determination, Verdict, log_determination, window_from
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, span, trace_attributes
+from nora.obs.tracing import TRACE_KIND, annotate, failed, span, trace_attributes
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -454,14 +454,14 @@ class FirePath:
         # A claimed row proves only that an act is due. Withhold it if current evidence
         # cannot establish need.
         if occasion.kind == "proactive" and ctx.shared is not None:
-            failed = {
+            unread = {
                 name for name, state in ctx.shared.sources
                 if state in ("unavailable", "partial")
             }
             missing_required = (
                 {name for name in _REQUIRED_ACTION_SOURCES
                  if name not in {n for n, _ in ctx.shared.sources}}
-                | (failed & set(_REQUIRED_ACTION_SOURCES))
+                | (unread & set(_REQUIRED_ACTION_SOURCES))
             )
             if ctx.shared.status == "unavailable" and not ctx.shared.sources:
                 missing_required = set(_REQUIRED_ACTION_SOURCES)
@@ -490,6 +490,8 @@ class FirePath:
                     adapter=adapter,
                 )
                 annotate(**{"nora.outcome": outcome})
+                if outcome.startswith("failed"):
+                    failed(outcome)
                 return outcome
         finally:
             clear_tag_id()

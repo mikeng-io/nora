@@ -106,7 +106,7 @@ def logged(monkeypatch):
     def configure(chosen: str) -> io.StringIO:
         out = io.StringIO()
         monkeypatch.setattr(sys, "stdout", out)
-        setup_logging(level=chosen, format="json", secrets=[])
+        setup_logging(service="nora", level=chosen, format="json", secrets=[])
         return out
 
     yield configure

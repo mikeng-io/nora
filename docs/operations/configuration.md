@@ -426,6 +426,7 @@ client id at the issuer:
 name = "Example Game"
 url = "https://game.example/enter"
 redirect_url = "https://game.example/enter/back"
+stay_seconds = 43200
 ```
 
 | key | meaning |
@@ -433,6 +434,7 @@ redirect_url = "https://game.example/enter/back"
 | `name` | what people read in the portal's menu, which names each app |
 | `url` | where that leads, in a new tab: best the address at which the app begins its sign-in |
 | `redirect_url` | the one address people are sent back to |
+| `stay_seconds` | how long the app lets somebody stay, 300 to 86400; 3600 unless set. Its token lives as long, and [by it the app asks](ory.md#letting-an-app-know-who-somebody-is) whether they are still in |
 
 - It needs `[api.public] url`, and the issuer at `portal_origin` or on an `https` host of its own,
   neither the portal's nor that of `url` on another port. The pages that hand somebody on lead nowhere else.
@@ -444,8 +446,8 @@ redirect_url = "https://game.example/enter/back"
   that moves meets everybody as a stranger.
 - The issuer must hold the same client, which [one command](ory.md#letting-an-app-know-who-somebody-is)
   registers: public, `pairwise`, the grant `authorization_code`, the
-  response `code`, the scope `openid`, that one redirect address, and no audience or lifetimes of its
-  own. Nora refuses a client that is registered with anything else, whatever it asks.
+  response `code`, the scope `openid`, that one redirect address, `stay_seconds` as the lifetime of its
+  access token (none for an hour), and no audience or other lifetimes of its own. Nora refuses a client that is registered with anything else, whatever it asks.
 
 The public door reads the entries when it starts, and so does Nora: give both the same file.
 
