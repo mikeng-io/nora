@@ -256,9 +256,10 @@ aws lambda put-function-concurrency --reserved-concurrent-executions 10 --functi
 
 **3. The web app.** Open the address that `make aws-up` printed in a browser. After a quiet time the page
 is there in one to two seconds. What Nora answers follows later, because she is
-started for the first call of her API: on a real stack the ways to sign in were there after 4.7 seconds, measured
-once, and after 0.7 seconds when she was awake. Before CloudFront kept the files it was 6.7 and 1.0. Until she answers, the page that asks who somebody is and the
-sign-in page say that she may be waking up. A page that is loaded again, or used by several people at
+started for the first call of her API: on a real stack the ways to sign in were there after 4.7 seconds on the
+very first visit, after 2.7 and 3.6 on the first ones after an update, and after 0.7 when she was awake. Before
+CloudFront kept the files, the very first took 6.7, and an awake one 1.0. Until she answers, the page that asks
+who somebody is and the sign-in page say that she may be waking up. A page that is loaded again, or used by several people at
 once, can reach another copy, which has that wait once more.
 
 People sign in at [Telegram's own page](../../docs/operations/ory.md#signing-in-with-telegram). Follow its
