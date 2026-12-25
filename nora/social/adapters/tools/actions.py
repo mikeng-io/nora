@@ -104,11 +104,12 @@ _BY_HERSELF_NOTES = {
     "done": f"Done. {_END}",
     "not_done": f"It was not done, or that is not known. Do not try again. {_END}",
     "duplicate_act": f"You tried exactly this earlier in this turn, and that answer stands. {_END}",
-    "proactive_done_before": f"You acted on this post before, so nothing was done now. {_END}",
-    # Nothing was sent, so naming the post rightly is no second try.
-    "unknown_item_handle": f"Nothing was done: that is not the handle of a post you can act on. "
-                           f"Call once more with the handle of the post that the intention cites, "
-                           f"not the intention's own. After that second try: {_END}",
+    "proactive_done_before": f"You acted on this before, so nothing was done now. {_END}",
+    # Nothing was sent, so naming the item rightly is no second try.
+    "unknown_item_handle": f"Nothing was done: that is not the handle of a post or story you can "
+                           f"act on. Call once more with the handle of the post or story that the "
+                           f"intention cites, not the intention's own. After that second try: "
+                           f"{_END}",
 }
 
 
@@ -227,7 +228,8 @@ def _make_social_engage(deps: Any):
                 "act_id": out.act_id, "note": ok_notes.get(out.verb, "Done. Confirm it plainly."),
             }
         if out.status == "nothing_found":
-            return {"status": "nothing_found", "note": "That post could not be found. Say so."}
+            return {"status": "nothing_found",
+                    "note": "That post or story could not be found. Say so."}
         return _not_done(out)
 
     return social_engage
