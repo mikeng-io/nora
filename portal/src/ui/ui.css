@@ -68,7 +68,9 @@
 [data-slot=switch] [data-slot=switch-thumb] { background: light-dark(var(--canvas), var(--ink)); }
 /* Forced colours take away every ground, and with it which is chosen and whether a switch is on. */
 @media (forced-colors: active) {
-  [data-slot=toggle-group-item][aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  /* Its ground and no line, which is the focus's. */
+  [data-slot=toggle-group-item][aria-pressed=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  [data-slot=toggle-group-item][aria-pressed=true]:focus-visible { outline-color: CanvasText; }
   [data-slot=switch][data-checked], [data-slot=switch] [data-slot=switch-thumb] { forced-color-adjust: none; }
   [data-slot=switch][data-checked] { background: Highlight; }
   [data-slot=switch] [data-slot=switch-thumb] { background: CanvasText; }
