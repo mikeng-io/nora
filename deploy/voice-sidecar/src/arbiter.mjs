@@ -792,10 +792,8 @@ export function createArbiter({
       suspendedSlot = null;
       had = true;
     }
-    // Speech owns the player: while it is still speaking the pipeline is
-    // NOT idle — keep 'suspended' so /voice/status tells the truth
-    // (2026-09-16 audit C-4). When speech drains with no suspended slot,
-    // advanceSpeech settles the state to 'stopped'.
+    // While she speaks the pipeline is not idle, so it stays 'suspended' and `connections` tells
+    // the truth; advanceSpeech settles it when the speech has drained.
     if (!speechBusy() && state !== 'stopped') state = 'stopped';
     streaming = false;
     if (had) log('music_stop', {});
@@ -820,7 +818,7 @@ export function createArbiter({
       slot.pauseRequested = true;
       return { status: 200 };
     }
-    return { status: 409, error: 'no_music_playing' };
+    return { status: 409, error: 'nothing_playing' };
   }
 
   function resumeMusic() {
@@ -839,7 +837,7 @@ export function createArbiter({
       slot.pauseRequested = false;
       return { status: 200 };
     }
-    return { status: 409, error: 'no_music_playing' };
+    return { status: 409, error: 'nothing_playing' };
   }
 
   function setVolume(percent) {

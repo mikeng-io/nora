@@ -1,425 +1,298 @@
-"""Control Discord audio over HTTP while the controller owns voice connections. A successful
-control response must contain a state snapshot. Status also includes sequence and streaming
-information.
-"""
+"""Ask the controller that owns a server's voice connection, by the `voice` contract of Nora's API
+(docs/design/api/contracts.md «Sound»). Each request is one operation made for one run of the
+connection: it keeps its identity through every attempt, so a lost answer never becomes a second
+sound."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
 import aiohttp
 
 from nora.domain.playback_liveness import PlaybackReading
-from nora.infra.service_auth import service_auth_headers
 from nora.memory import ActAuthority, EffectRecorder, Outcome
 
 log = logging.getLogger("nora.infra.voice")
 
+#: One attempt, and all attempts of one request. A join waits for the platform as well.
+_ATTEMPT_SECONDS, _REQUEST_SECONDS, _JOIN_SECONDS = 10.0, 30.0, 60.0
+_FIRST_PAUSE_SECONDS, _LONGEST_PAUSE_SECONDS = 0.2, 2.0
+#: What the record says of an operation whose run had ended before it came, so that it did nothing.
+EARLIER_RUN = "earlier_run"
+_CONNECTIONS, _OPERATIONS = "/v1/voice/connections", "/v1/voice/operations"
+
 
 class VoiceControllerError(Exception):
-    """Base for every failure this module reports — callers catch this and
-    nothing else."""
+    """Base for every failure this module reports."""
 
 
-class VoiceControllerUnavailable(VoiceControllerError):  # noqa: N818 — pinned contract name
-    """Treat unreachable controllers and malformed snapshots as unavailable because neither
-    establishes playback state.
-    """
+class VoiceControllerUnavailable(VoiceControllerError):  # noqa: N818 — the callers' word
+    """The controller could not be asked, and did nothing."""
 
 
-class GenerationConflict(VoiceControllerError):  # noqa: N818 — pinned contract name
-    """Preserve the conflict code because stale generations can be reconciled while arbiter
-    refusals require a different response.
-    """
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
+class VoiceControllerUncertain(VoiceControllerUnavailable):
+    """It was asked and no answer came: it may have been done, and is never asked for anew."""
 
 
-class VoiceControllerRejected(VoiceControllerError):  # noqa: N818 — pinned contract name
-    """HTTP 400 — the controller understood the request and refused it
-    (`wrong_guild`, `percent_out_of_range`). Carries the controller's own
-    `error` reason string."""
+class VoiceControllerRefused(VoiceControllerError):  # noqa: N818 — the callers' word
+    """The controller refused and changed nothing; `reason` is its own word for why."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
 
 
-class VoiceControllerNoConnection(VoiceControllerUnavailable):
-    """A missing guild means the controller has no connection. Preserve unavailable handling for
-    callers that cannot act on that distinction.
-    """
+class RunEnded(VoiceControllerError):  # noqa: N818 — an outcome, not a fault
+    """The connection the request was made for is gone, and every sound on it. `asked_once` says
+    that the first attempt was told so: then that run never had it either."""
 
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
+    def __init__(self, *, asked_once: bool) -> None:
+        super().__init__("the voice connection it was made for has ended")
+        self.asked_once = asked_once
+
+
+@dataclass(frozen=True)
+class VoiceConnection:
+    """One server's connection as its controller tells it."""
+
+    run: str
+    state: str
+    room: str | None
+    events: int
+    speaking: int
+    playback: PlaybackReading
+
+    @property
+    def connected(self) -> bool:
+        return self.state == "connected"
+
+
+def _whole(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _connection(item: dict[str, Any]) -> VoiceConnection:
+    run, state = _text(item.get("run")), _text(item.get("state"))
+    if run is None or state is None:
+        raise VoiceControllerUnavailable("a connection was told without its run or its state")
+    sound = item.get("sounding")
+    said: dict[str, Any] = sound if isinstance(sound, dict) else {"state": "idle"}
+    unheard = said.get("unheard")
+    return VoiceConnection(
+        run=run, state=state, room=_text(item.get("room")), events=_whole(item.get("events")) or 0,
+        speaking=_whole(item.get("speaking")) or 0,
+        playback=PlaybackReading(
+            reachable=True, status=_text(said.get("state")),
+            position_ms=_whole(said.get("position_ms")),
+            # None, never False, when it was not told: that is not the same as «it is heard».
+            autopaused=unheard if isinstance(unheard, bool) else None,
+            subscribers=_whole(said.get("takers")), playback_id=_text(said.get("playback"))))
 
 
 class VoiceControllerClient:
-    """Use per-call HTTP sessions because control traffic is sparse and sessions must not
-    survive reconnects.
-    """
+    """The calls to one controller. A session is made for each request, as they are few."""
 
     def __init__(
-        self,
-        base_url: str,
-        *,
-        session: aiohttp.ClientSession | None = None,
-        timeout_seconds: float = 30.0,
-        effects: EffectRecorder | None = None,
+        self, base_url: str, credential: str = "", *, effects: EffectRecorder | None = None,
+        attempt_seconds: float = _ATTEMPT_SECONDS, request_seconds: float = _REQUEST_SECONDS,
     ) -> None:
         self._base_url = base_url.rstrip("/")
+        self._headers = {"Authorization": f"Bearer {credential}"}
         self._effects = effects
-        self._session = session
-        self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
+        self._attempt = aiohttp.ClientTimeout(total=attempt_seconds)
+        self._request_seconds = request_seconds
 
-    async def join(
-        self, guild_id: str, channel_id: str, *, request_id: str,
-    ) -> dict[str, Any]:
-        """`POST /voice/join` — idempotent when already in that channel; 409
-        `connected_elsewhere` when it is not."""
-        return await self._control(
-            "/voice/join",
-            {"guild_id": guild_id, "channel_id": channel_id, "request_id": request_id},
-        )
+    async def connection(self, guild_id: str) -> VoiceConnection:
+        """The connection of a server, idle or not; raises when the controller cannot tell it."""
+        try:
+            async with aiohttp.ClientSession(timeout=self._attempt) as session:
+                status, told = await self._call(session, "GET", _CONNECTIONS, None)
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            raise VoiceControllerUnavailable(f"connections: {type(exc).__name__}") from exc
+        payload = told.get("payload")
+        items = payload.get("items") if isinstance(payload, dict) else None
+        if status != 200 or told.get("outcome") != "ok" or not isinstance(items, list):
+            raise VoiceControllerUnavailable(f"connections -> {status}")
+        for item in items:
+            if isinstance(item, dict) and item.get("id") == guild_id:
+                return _connection(item)
+        raise VoiceControllerUnavailable("the controller has no such server")
 
-    async def exit(self, generation: str, *, guild_id: str, request_id: str) -> dict[str, Any]:
-        """`POST /voice/exit` — stop everything and destroy the connection."""
-        return await self._control(
-            "/voice/exit",
-            {"guild_id": guild_id, "generation": generation, "request_id": request_id},
-        )
-
-    async def play(
-        self,
-        generation: str,
-        stream_url: str,
-        *,
-        guild_id: str,
-        title: str | None = None,
-        duration_seconds: float | None = None,
-        resumable: bool | None = None,
-        request_id: str,
-    ) -> dict[str, Any]:
-        """Replace the current track because the controller has no queue. False ends a
-        nonseekable source on preemption instead of restarting it. None keeps controller
-        defaults.
-        """
-        body: dict[str, Any] = {
-            "guild_id": guild_id, "generation": generation,
-            "stream_url": stream_url, "request_id": request_id,
-        }
-        if title is not None:
-            body["title"] = title
-        if duration_seconds is not None:
-            body["duration_seconds"] = duration_seconds
-        if resumable is not None:
-            body["resumable"] = resumable
-        return await self._control("/music/play", body)
-
-    async def music_cancel(
-        self, generation: str, *, guild_id: str, request_id: str,
-    ) -> dict[str, Any]:
-        """`POST /music/stop` — stop the music slot, STAY connected. A no-op
-        (200) when idle."""
-        return await self._control(
-            "/music/stop",
-            {"guild_id": guild_id, "generation": generation, "request_id": request_id},
-        )
-
-    async def pause(
-        self, generation: str, *, guild_id: str, request_id: str,
-    ) -> dict[str, Any]:
-        """`POST /music/pause` — 409 `pause_during_speech` when speech holds
-        the pipeline (surfaces as `GenerationConflict`)."""
-        return await self._control(
-            "/music/pause",
-            {"guild_id": guild_id, "generation": generation, "request_id": request_id},
-        )
-
-    async def resume(
-        self, generation: str, *, guild_id: str, request_id: str,
-    ) -> dict[str, Any]:
-        return await self._control(
-            "/music/resume",
-            {"guild_id": guild_id, "generation": generation, "request_id": request_id},
-        )
-
-    async def set_volume(
-        self, generation: str, percent: int, *, guild_id: str, request_id: str,
-    ) -> dict[str, Any]:
-        """`POST /music/volume` — `percent` is 0-200 (400
-        `percent_out_of_range` otherwise)."""
-        return await self._control(
-            "/music/volume",
-            {"guild_id": guild_id, "generation": generation,
-             "percent": percent, "request_id": request_id},
-        )
-
-    async def stream(
-        self,
-        generation: str,
-        audio: bytes,
-        *,
-        media_type: str,
-        guild_id: str | None = None,
-        request_id: str,
-    ) -> dict[str, Any]:
-        """Submit bounded synthesized audio for speech preemption; this is the only speech path.
-        Distinguish stale generations from a full speech queue.
-        """
-        body: dict[str, Any] = {
-            "generation": generation,
-            "audio_b64": base64.b64encode(audio).decode("ascii"),
-            "media_type": media_type,
-            "request_id": request_id,
-        }
-        if guild_id is not None:
-            body["guild_id"] = guild_id
-        return await self._control("/stream", body)
-
-    async def status(self, guild_id: str) -> dict[str, Any]:
-        """Qualify status by guild because one controller serves multiple connections."""
-        return await self._request("GET", f"/voice/status?guild_id={guild_id}", None)
-
-    async def _control(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        """Require a state snapshot because HTTP success alone cannot confirm a control action."""
+    async def submit(self, kind: str, guild_id: str, run: str, **said: Any) -> dict[str, Any]:
+        """Have one thing done, once, on this run of the connection; what its result says."""
+        body = {"id": str(uuid4()), "kind": kind, "subject": guild_id, "run": run,
+                **{name: value for name, value in said.items() if value is not None}}
         if self._effects is None:
-            return await self._control_request(path, body)
-
-        async def call() -> dict[str, Any]:
-            return await self._control_request(path, body)
-
+            return await self._until_answered(body)
         return await self._effects.invoke(
-            "voice.speech" if path == "/stream" else "voice.control",
-            f"voice-controller:{body.get('guild_id', '')}", str(body.get("request_id") or ""),
-            ActAuthority(None), call, judge=lambda _result: Outcome("done"),
-        )
+            "voice.speech" if kind == "say" else "voice.control",
+            f"voice-controller:{guild_id}", body["id"], ActAuthority(None),
+            lambda: self._until_answered(body), judge=lambda _result: Outcome("done"))
 
-    async def _control_request(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        payload = await self._request("POST", path, body)
-        state = payload.get("state")
-        if not isinstance(state, dict):
-            raise VoiceControllerUnavailable(
-                f"{path} answered {payload!r} — no state snapshot in the success body"
-            )
-        return state
+    async def _until_answered(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Send the same operation, under its one identity, until its end is told."""
+        kind = body["kind"]
+        clock = asyncio.get_running_loop().time
+        until = clock() + (_JOIN_SECONDS if kind == "join" else self._request_seconds)
+        pause, reached, asked = _FIRST_PAUSE_SECONDS, False, 0
+        async with aiohttp.ClientSession(timeout=self._attempt) as session:
+            while True:
+                asked += 1
+                try:
+                    status, told = await self._call(session, "POST", _OPERATIONS, body)
+                except aiohttp.ClientConnectorError as exc:
+                    if not reached:
+                        raise VoiceControllerUnavailable(f"{kind}: nobody answers") from exc
+                    status, told = 0, {}
+                except (aiohttp.ClientError, TimeoutError):
+                    status, told, reached = 0, {}, True
+                outcome = told.get("outcome")
+                result = told.get("payload")
+                if outcome == "complete" and isinstance(result, dict):
+                    return result
+                if outcome == "uncertain":
+                    if await self._came_too_late(session, body["id"]):
+                        raise RunEnded(asked_once=asked == 1)
+                    raise VoiceControllerUncertain(f"{kind}: nobody knows whether it was done")
+                if outcome in ("rejected", "denied", "unsupported"):
+                    raise VoiceControllerRefused(
+                        str((result or {}).get("reason") or outcome))
+                if status in (400, 401, 403, 404, 413):
+                    # Nobody would do it differently a second time: a setting is wrong.
+                    raise VoiceControllerUnavailable(f"{kind} -> {status}")
+                reached = reached or outcome == "pending"
+                if clock() + pause >= until:
+                    wrong = VoiceControllerUncertain if reached else VoiceControllerUnavailable
+                    raise wrong(f"{kind}: no end was told")
+                await asyncio.sleep(pause)
+                pause = min(2 * pause, _LONGEST_PAUSE_SECONDS)
 
-    async def _request(
-        self, method: str, path: str, body: dict[str, Any] | None,
-    ) -> dict[str, Any]:
-        if self._session is not None:
-            return await self._call(self._session, method, path, body)
-        async with aiohttp.ClientSession(timeout=self._timeout) as session:
-            return await self._call(session, method, path, body)
+    async def _came_too_late(self, session: aiohttp.ClientSession, operation: str) -> bool:
+        """Whether its run had ended before it came, which only the controller's record says."""
+        try:
+            _status, told = await self._call(session, "GET", f"{_OPERATIONS}/{operation}", None)
+        except (aiohttp.ClientError, TimeoutError):
+            return False
+        record = told.get("payload")
+        return isinstance(record, dict) and record.get("reason") == EARLIER_RUN
 
     async def _call(
-        self,
-        session: aiohttp.ClientSession,
-        method: str,
-        path: str,
-        body: dict[str, Any] | None,
-    ) -> dict[str, Any]:
-        try:
-            async with session.request(
-                method, f"{self._base_url}{path}", json=body,
-                headers=service_auth_headers(),
-            ) as resp:
-                try:
-                    payload: Any = await resp.json(content_type=None)
-                except Exception:  # noqa: BLE001 — any parse failure maps below
-                    payload = None
-                if 200 <= resp.status < 300:
-                    if not isinstance(payload, dict):
-                        raise VoiceControllerUnavailable(
-                            f"{path} answered HTTP {resp.status} with an unparseable body"
-                        )
-                    return payload
-                reason = payload.get("error") if isinstance(payload, dict) else None
-                if not isinstance(reason, str) or not reason:
-                    reason = f"http_{resp.status}"
-                if resp.status == 409:
-                    raise GenerationConflict(reason)
-                if resp.status == 400:
-                    raise VoiceControllerRejected(reason)
-                if resp.status == 404 and reason == "unknown_guild":
-                    raise VoiceControllerNoConnection(reason)
-                raise VoiceControllerUnavailable(
-                    f"{path} answered HTTP {resp.status} ({reason})"
-                )
-        except VoiceControllerError:
-            raise
-        except (aiohttp.ClientError, TimeoutError) as exc:
-            raise VoiceControllerUnavailable(
-                f"{path}: {exc or type(exc).__name__}"
-            ) from exc
+        self, session: aiohttp.ClientSession, method: str, path: str, body: dict[str, Any] | None,
+    ) -> tuple[int, dict[str, Any]]:
+        async with session.request(method, self._base_url + path, json=body,
+                                   headers=self._headers, allow_redirects=False) as answer:
+            try:
+                told = await answer.json(content_type=None)
+            except ValueError:
+                told = None
+            return answer.status, told if isinstance(told, dict) else {}
 
 
 class HttpVoiceSession:
-    """Implement the player protocol structurally because infrastructure cannot import the
-    platform layer. The hub and player share one session so adopting a new generation updates
-    both.
-    """
+    """One live connection, as the player uses it. The hub and the player share the one object, so
+    a run that is adopted is adopted for both."""
 
     def __init__(
-        self, client: VoiceControllerClient, *, guild_id: str, generation: str,
+        self, client: VoiceControllerClient, *, guild_id: str, connection: VoiceConnection,
     ) -> None:
         self._client = client
         self._guild_id = guild_id
-        self._generation = generation
-        self.playback_id: str | None = None
+        self.adopt(connection)
+
+    def adopt(self, connection: VoiceConnection) -> None:
+        """Go on with the connection there is now."""
+        self._run, self.room = connection.run, connection.room
+        self.playback_id: str | None = connection.playback.playback_id
 
     @property
-    def generation(self) -> str:
-        return self._generation
+    def run(self) -> str:
+        """The run every request of this session is made for."""
+        return self._run
 
     async def read_playback(self) -> PlaybackReading:
-        """A playback id can survive silent states, so judge progress from status samples. An
-        unreadable controller means unknown activity.
-        """
+        """What the controller says of the sound now; a controller that says nothing proves
+        nothing about it."""
         try:
-            status = await self._client.status(self._guild_id)
+            connection = await self._client.connection(self._guild_id)
         except VoiceControllerError:
             return PlaybackReading.unreachable()
-        if not isinstance(status, dict):
-            return PlaybackReading.unreachable()
-        player = status.get("player")
-        if not isinstance(player, dict):
-            return PlaybackReading.unreachable()
+        return connection.playback
 
-        def _int(value: object) -> int | None:
-            return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-        player_status = player.get("status")
-        playback_id = status.get("playback_id")
-        autopaused = status.get("autopaused")
-        return PlaybackReading(
-            reachable=True,
-            status=player_status if isinstance(player_status, str) else None,
-            position_ms=_int(player.get("position_ms")),
-            # `None`, never `False`, when the controller does not serve the
-            # field: "this build cannot tell me" must not read as "it is
-            # fine".
-            autopaused=autopaused if isinstance(autopaused, bool) else None,
-            subscribers=_int(status.get("subscribers")),
-            playback_id=playback_id if isinstance(playback_id, str) else None,
-        )
-
-    @property
-    def guild_id(self) -> str:
-        return self._guild_id
-
-    async def _reconcile_generation(self) -> bool:
-        """Return False without a live generation because retrying could revive stopped audio."""
+    async def renew(self) -> bool:
+        """Adopt the connection that took the place of an ended one. False without one: to go on
+        then could bring a sound back that was stopped."""
         try:
-            status = await self._client.status(self._guild_id)
+            connection = await self._client.connection(self._guild_id)
         except VoiceControllerError:
             return False
-        if status.get("voice") != "connected":
+        if not connection.connected:
             return False
-        generation = status.get("generation")
-        if not isinstance(generation, str) or not generation:
-            return False
-        log.info(
-            "voice session for guild %s: adopting generation %s after a "
-            "generation conflict (controller restarted or re-joined)",
-            self._guild_id, generation,
-        )
-        self._generation = generation
-        playback_id = status.get("playback_id")
-        self.playback_id = playback_id if isinstance(playback_id, str) else None
+        log.info("voice session for guild %s: its connection was replaced, going on with the "
+                 "new one", self._guild_id)
+        self.adopt(connection)
         return True
 
-    async def _with_reconcile(
-        self, verb: Callable[[str], Awaitable[dict[str, Any]]],
+    async def _on_this_run(
+        self, ask: Callable[[], Awaitable[dict[str, Any]]],
     ) -> dict[str, Any]:
-        """Retry only stale generations with a new id because the first rejection is cached."""
+        """Ask, and once more of the connection that took the place of an ended one."""
         try:
-            return await verb(self._request_id())
-        except GenerationConflict as exc:
-            if exc.reason != "generation_conflict":
+            return await ask()
+        except RunEnded:
+            if not await self.renew():
                 raise
-            if not await self._reconcile_generation():
-                raise
-            return await verb(self._request_id())
+            return await ask()
 
     async def play(
         self, stream_url: str, *,
         duration_seconds: float | None = None, resumable: bool | None = None,
     ) -> None:
-        state = await self._with_reconcile(
-            lambda request_id: self._client.play(
-                self._generation, stream_url, guild_id=self._guild_id,
-                duration_seconds=duration_seconds, resumable=resumable,
-                request_id=request_id,
-            )
-        )
-        playback_id = state.get("playback_id")
-        self.playback_id = playback_id if isinstance(playback_id, str) else None
+        done = await self._on_this_run(lambda: self._client.submit(
+            "play", self._guild_id, self._run, address=stream_url, seekable=resumable))
+        self.playback_id = _text(done.get("playback"))
 
     async def pause(self) -> None:
-        await self._with_reconcile(
-            lambda request_id: self._client.pause(
-                self._generation, guild_id=self._guild_id, request_id=request_id,
-            )
-        )
+        await self._on_this_run(
+            lambda: self._client.submit("pause", self._guild_id, self._run))
 
     async def resume(self) -> None:
-        await self._with_reconcile(
-            lambda request_id: self._client.resume(
-                self._generation, guild_id=self._guild_id, request_id=request_id,
-            )
-        )
+        await self._on_this_run(
+            lambda: self._client.submit("resume", self._guild_id, self._run))
 
     async def stop(self) -> None:
-        """Accept stale generations without retry because their music slot is already gone,
-        allowing local teardown to finish.
-        """
+        """Stop the sound. An ended connection has none, so that is done as well."""
         try:
-            await self._client.music_cancel(
-                self._generation, guild_id=self._guild_id, request_id=self._request_id(),
-            )
-        except GenerationConflict as exc:
-            if exc.reason != "generation_conflict":
-                raise
-            log.info(
-                "music stop for guild %s: generation already invalid — "
-                "the music slot is definitionally stopped",
-                self._guild_id,
-            )
+            await self._client.submit("stop", self._guild_id, self._run)
+        except RunEnded:
+            log.info("music stop for guild %s: its connection had ended already", self._guild_id)
         self.playback_id = None
 
     async def set_volume(self, volume: float) -> None:
-        """`MusicPlayer`'s 0.0-2.0 linear multiplier → the controller's
-        0-200 percent."""
+        """`MusicPlayer`'s 0.0-2.0 as the controller's 0-200 percent."""
         percent = max(0, min(200, round(volume * 100)))
-        await self._with_reconcile(
-            lambda request_id: self._client.set_volume(
-                self._generation, percent, guild_id=self._guild_id,
-                request_id=request_id,
-            )
-        )
+        await self._on_this_run(lambda: self._client.submit(
+            "set_volume", self._guild_id, self._run, percent=percent))
+
+    async def say(self, audio: bytes, media_type: str) -> None:
+        """Say one reply on this very connection. Never asked of another one: that may be in
+        another room by now."""
+        await self._client.submit(
+            "say", self._guild_id, self._run, media_type=media_type,
+            audio=base64.b64encode(audio).decode("ascii"))
 
     async def disconnect(self) -> None:
-        """Accept a generation conflict because a connection already gone satisfies the
-        requested exit.
-        """
+        """Leave. An ended connection has been left."""
         try:
-            await self._client.exit(
-                self._generation, guild_id=self._guild_id, request_id=self._request_id(),
-            )
-        except GenerationConflict:
-            log.info(
-                "voice exit for guild %s: generation already invalid — treated as done",
-                self._guild_id,
-            )
-
-    @staticmethod
-    def _request_id() -> str:
-        return str(uuid4())
+            await self._client.submit("leave", self._guild_id, self._run)
+        except RunEnded:
+            log.info("voice exit for guild %s: its connection had ended already", self._guild_id)

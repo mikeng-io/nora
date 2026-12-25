@@ -16,7 +16,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 
 _CONTRACTS = ROOT / "nora" / "web" / "contract"
-#: What each bridge's document says of it alone: what it is, and what it does not offer.
+#: What each bridge's document says of it alone: what it is, what it does not offer, and the
+#: document of what it serves of another contract `beside`.
 BRIDGES: dict[str, dict[str, Any]] = json.loads(
     (_CONTRACTS / "platform-bridges.json").read_text())
 
@@ -25,6 +26,7 @@ BRIDGES: dict[str, dict[str, Any]] = json.loads(
 PARTS: dict[str, Path] = {
     "public-door": ROOT / "portal" / "contract" / "v1.json",
     "private-door": _CONTRACTS / "private.json",
+    "voice-controller": ROOT / "deploy" / "voice-sidecar" / "contract.json",
     **dict.fromkeys(BRIDGES, _CONTRACTS / "platform.json"),
 }
 
@@ -170,8 +172,27 @@ def _route(where: str, path: str, schemas: Json, held: Json, new: Json) -> Json:
     return both
 
 
+def _own_answers(whole: Json, server: str, part: Json) -> None:
+    """Name `server`'s answers its own where they are named by a path several owners share."""
+    schemas, known = part["components"]["schemas"], whole["components"]["schemas"]
+    for methods in part["paths"].values():
+        for entry in methods.values():
+            if entry.get("x-nora-kind") != "operation" or "description" not in entry:
+                continue
+            for word in ("result", "record"):
+                old = f"{entry['x-nora-name']}.{word}"
+                if known.get(old, schemas[old]) == schemas[old]:
+                    continue
+                new = f"{server.replace('-', '_')}_{old}"
+                schemas[new] = schemas.pop(old)
+                for ref in _refs(part):
+                    if ref["$ref"] == _REF + old:
+                        ref["$ref"] = _REF + new
+
+
 def _add(whole: Json, server: str, document: Mapping[str, Any]) -> None:
     part = _renamed(document)
+    _own_answers(whole, server, part)
     for group, named in part["components"].items():
         known = whole["components"].setdefault(group, {})
         for name, shape in named.items():
@@ -238,6 +259,10 @@ def read_part(server: str) -> Json:
         document["info"]["description"] = own["about"]
         document["paths"]["/v1/platform/operations"]["post"]["x-nora-unsupported"] = sorted(
             own["unsupported"])
+        if "beside" in own:
+            beside = json.loads((_CONTRACTS / own["beside"]).read_text())
+            document["paths"] |= beside["paths"]
+            document["components"]["schemas"] |= beside["components"]["schemas"]
     return document
 
 

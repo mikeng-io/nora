@@ -9,6 +9,7 @@ import binascii
 import re
 from collections.abc import Mapping
 from datetime import timedelta
+from typing import Literal
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
@@ -166,6 +167,9 @@ class ApiConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    # Where the private door listens. A service in another container, such as the wake gate, reaches
+    # it only on 0.0.0.0, which is that container network's alone: the port is never published.
+    private_host: Literal["127.0.0.1", "0.0.0.0"] = "127.0.0.1"  # noqa: S104 — chosen, see above
     public: PublicDoorConfig = PublicDoorConfig()
     notifications: NotificationsConfig = NotificationsConfig()
     apps: dict[str, AppConfig] = Field(default_factory=dict)

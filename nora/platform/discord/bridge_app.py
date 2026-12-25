@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import hmac
 import json
 import logging
 import time
@@ -19,18 +18,16 @@ from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
 import aiohttp
-from aiohttp import typedefs, web
+from aiohttp import web
 
 from nora.domain.models import ConversationTarget
 from nora.domain.observations import Operation
 from nora.domain.operation_records import OperationRecords
 from nora.domain.ports import (
     Mention,
-    MusicToolOutcome,
     OutboundAttachment,
     OutboundQuote,
 )
-from nora.infra.voice.http_controller import VoiceControllerError
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
@@ -50,7 +47,7 @@ from nora.platform.bridge.service import (
     commit_transition,
     resolve_clockless_transition,
 )
-from nora.platform.bridge.serving import bridge_part, health_parts
+from nora.platform.bridge.serving import Beside, bridge_part, health_parts
 from nora.web.v1 import HealthPart
 from nora.web.v1.services import Services
 
@@ -103,10 +100,6 @@ OFFERS = frozenset({"send", "react", "edit", "show_typing", "poll"})
 #: The same as the ledger's rows call them.
 ACTIONS = OFFERS - {"show_typing"} | {"typing"}
 
-# A spoken reply is a handful of seconds of PCM — the app's `_send_voice`
-# passes whatever the TTS returned, so this bound is a wire sanity check, not
-# a product limit. Over it, the request is rejected rather than streamed.
-MAX_SPEECH_BYTES = 24 * 1024 * 1024
 # Inbound attachment custody: anything bigger than the capture pipeline would
 # accept anyway is not journaled bytes here.
 MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
@@ -254,14 +247,6 @@ def _admission_rev(proj: Mapping[str, Any]) -> int:
     return max(0, min(rev, _MAX_ADMISSION_REV))
 
 
-class _VoiceEventSink(Protocol):
-    """`VoiceEventConsumer`'s shape, declared locally: it lives in
-    `nora.app.voice_events`, and `nora.platform` may not import `nora.app`
-    (pyproject import-linter layers), so the composition entry injects it."""
-
-    async def consume(self, body: object) -> tuple[int, dict[str, Any]]: ...
-
-
 class CaptureSink(Protocol):
     """Freeze receipt intent and append to the journal before waking publication."""
 
@@ -296,7 +281,6 @@ class DiscordBridge:
         self,
         *,
         services: Services,
-        voice_token: str,
         account_key: str,
         client: Any = None,
         client_factory: Callable[[], Any] | None = None,
@@ -310,8 +294,6 @@ class DiscordBridge:
         hub: VoiceControllerHub | None = None,
         voice_guild_ids: frozenset[str] = frozenset(),
         resolve_music_channel: ResolveMusicChannel | None = None,
-        voice_event_sink: _VoiceEventSink | None = None,
-        max_speech_bytes: int = MAX_SPEECH_BYTES,
         records: OperationRecords | None = None,
         capture: CaptureSink | None = None,
         publisher: JournalPublisher | None = None,
@@ -322,7 +304,6 @@ class DiscordBridge:
         if client is None and client_factory is None:
             raise ValueError("a client or a client_factory is required")
         self._services = services
-        self._voice_token = voice_token
         self._metrics = metrics
         self._command_acts = command_acts or DiscordCommandActs()
         self._account_key = account_key
@@ -344,8 +325,7 @@ class DiscordBridge:
             resolve_music_channel
             if resolve_music_channel is not None
             else self._projection_music_channel)
-        self._voice_event_sink = voice_event_sink
-        self._max_speech_bytes = max_speech_bytes
+        self._beside = Beside()
         self._records = records
         self._capture_sink = capture
         self._publisher = publisher
@@ -383,7 +363,8 @@ class DiscordBridge:
         self.reads = DiscordReads(
             client=self.current_client, account=self._own_account, member_rows=self._member_rows,
             channels=self._channels, presence=self._presence, voice=self._voice_presence)
-        self._tool: DiscordMusicToolBridge | None = (
+        #: The player's own surface, None without one.
+        self.tool: DiscordMusicToolBridge | None = (
             DiscordMusicToolBridge(
                 adapter=shim, manager=manager, hub=hub,
                 voice_guild_ids=self._voice_guild_ids,
@@ -399,6 +380,7 @@ class DiscordBridge:
         capture: CaptureSink | None = None,
         publisher: JournalPublisher | None = None,
         journal: Journal | None = None,
+        beside: Beside | None = None,
     ) -> None:
         """Post-construction collaborator wiring — the action service's
         executor needs the BUILT bridge (its `current_client` getter,
@@ -411,17 +393,21 @@ class DiscordBridge:
             self._publisher = publisher
         if journal is not None:
             self._journal = journal
+        if beside is not None:
+            self._beside = beside
 
     # ---- admission: room + requester, read off the CURRENT projection --------
 
+    def admitted_rooms(self) -> frozenset[str]:
+        """The rooms the current projection names, none while it is off."""
+        proj = self._projection()
+        return frozenset(proj.get("rooms") or ()) if proj.get("enabled") else frozenset()
+
     def _admit_room(self, conversation_id: str) -> bool:
         """Require an enabled current projection explicitly naming the room."""
-        proj = self._projection()
-        if not proj.get("enabled") or not conversation_id:
-            return False
-        return conversation_id in set(proj.get("rooms") or ())
+        return bool(conversation_id) and conversation_id in self.admitted_rooms()
 
-    def _admit_requester(
+    def admit_requester(
         self, conversation_id: str, sender_ids: Iterable[str],
     ) -> bool:
         """Require a room grant or wildcard. Neither DM grants nor voice membership authorize it."""
@@ -465,7 +451,7 @@ class DiscordBridge:
         conv_id = f"{guild_id}/{place.parent or channel_id}"
         user_id = str(getattr(getattr(interaction, "user", None), "id", "") or "")
         admitted = self._admit_room(conv_id)
-        if admitted and self._admit_requester(conv_id, (user_id,)):
+        if admitted and self.admit_requester(conv_id, (user_id,)):
             return True
         log.info("slash admission denied in guild %s", guild_id)
         with contextlib.suppress(Exception):
@@ -1243,40 +1229,14 @@ class DiscordBridge:
     # ---- HTTP surface --------------------------------------------------------
 
     def routes(self) -> web.Application:
-        """Its part of Nora's API, and beside it the player and the voice at addresses of their
-        own, which know Nora and the audio controllers by the shared token."""
+        """Its part of Nora's API: Discord itself, and what was given it to serve `beside`."""
         if self._records is None:
             raise RuntimeError("no record of operations: an act could be done twice")
-        app = bridge_part(
+        return bridge_part(
             PLATFORM, services=self._services, reads=self.reads, records=self._records,
             effect=platform_effect(DiscordRestActionService(self).run), offers=OFFERS,
-            files=self.custody.files(), health=self.health, metrics=self._metrics)
-
-        @web.middleware
-        async def _beside(
-            request: web.Request, handler: typedefs.Handler,
-        ) -> web.StreamResponse:
-            if not request.path.startswith(("/v1/music/", "/v1/voice/")):
-                return await handler(request)
-            told = request.headers.get("Authorization", "").encode(errors="surrogateescape")
-            if not self._voice_token or not hmac.compare_digest(
-                    told, f"Bearer {self._voice_token}".encode()):
-                return web.json_response({"error": "unauthorized"}, status=401)
-            return await request.match_info.handler(request)
-
-        app.middlewares.insert(1, _beside)  # within the request's span
-        # Deterministic control: the app's forwarded music tool calls. They and the slash
-        # commands go through one `MusicPlayerManager` and so share its per-guild locks.
-        app.router.add_post("/v1/music/{op}", self.post_music_op)
-        # Voice goes through the controller hub only: the bridge holds no discord.py voice
-        # client and never opens a voice connection itself; the controller owns it.
-        app.router.add_post("/v1/voice/{guild_id}/join", self.post_voice_join)
-        app.router.add_post("/v1/voice/{guild_id}/leave", self.post_voice_leave)
-        app.router.add_post("/v1/voice/{guild_id}/speech", self.post_voice_speech)
-        app.router.add_get("/v1/voice/{guild_id}", self.get_voice_state)
-        # Controller → nora lifecycle events.
-        app.router.add_post("/v1/voice/event", self.post_voice_event)
-        return app
+            files=self.custody.files(), health=self.health, metrics=self._metrics,
+            beside=self._beside)
 
     def _channel(self, channel_id: Any) -> Any:
         client = self.current_client()
@@ -1306,129 +1266,6 @@ class DiscordBridge:
 
     def _member_rows(self, guild_id: str) -> list[dict] | None:
         return held_member_rows(self.current_client(), self._listener, guild_id)
-
-    # ---- forwarded deterministic music control -------------------------------
-
-    async def post_music_op(self, req: web.Request) -> web.Response:
-        """Run forwarded operations against the bridge's manager and live voice cache. unavailable
-        means the wiring or cache could not answer, never that nothing was playing."""
-        if self._tool is None:
-            return web.json_response({"error": "music disabled"}, status=404)
-        try:
-            body = await req.json()
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return web.json_response({"error": "body must be JSON"}, status=400)
-        op = req.match_info["op"]
-        conversation_id = str(body.get("conversation_id") or "")
-        # Verify room admission before any effect. Play also needs a requester grant because live
-        # voice membership alone cannot authorize it.
-        if not self._admit_room(conversation_id):
-            return web.json_response({"error": "room_not_admitted"}, status=403)
-        try:
-            if op == "play":
-                sender_ids = frozenset(
-                    str(s) for s in body.get("sender_ids") or ())
-                if not self._admit_requester(conversation_id, sender_ids):
-                    return web.json_response(
-                        {"error": "sender_not_admitted"}, status=403)
-                outcome = await self._tool.play(
-                    conversation_id=conversation_id,
-                    sender_ids=sender_ids,
-                    query_or_url=str(body.get("query_or_url") or ""),
-                )
-            elif op == "skip":
-                outcome = await self._tool.skip(conversation_id=conversation_id)
-            elif op == "top":
-                outcome = await self._tool.top(
-                    conversation_id=conversation_id,
-                    position=int(body.get("position") or 0))
-            elif op == "stop":
-                outcome = await self._tool.stop(conversation_id=conversation_id)
-            elif op == "status":
-                outcome = await self._tool.status(conversation_id=conversation_id)
-            elif op == "set_volume":
-                outcome = await self._tool.set_volume(
-                    conversation_id=conversation_id,
-                    percent=int(body.get("percent") or 0))
-            else:
-                return web.json_response({"error": "unknown op"}, status=400)
-        except Exception as exc:  # noqa: BLE001 — music boundary; logged by type
-            log.error("music op %s failed: %s", op, type(exc).__name__)
-            outcome = MusicToolOutcome(status="unavailable")
-        return web.json_response({"outcome": dataclasses.asdict(outcome)})
-
-    # ---- voice: join/leave/state/speech/events, all through the hub ----------
-
-    async def post_voice_join(self, req: web.Request) -> web.Response:
-        if self._hub is None:
-            return web.json_response({"error": "voice disabled"}, status=404)
-        body = await req.json()
-        guild_id = req.match_info["guild_id"]
-        channel_id = str(body.get("channel_id") or "")
-        if not channel_id:
-            return web.json_response({"error": "channel_id required"}, status=400)
-        try:
-            await self._hub.join(guild_id, channel_id)
-        except VoiceControllerError as exc:
-            log.error("voice join failed: %s", type(exc).__name__)
-            return web.json_response({"error": "controller_unavailable"}, status=503)
-        return web.json_response({"ok": True, "channel_id": channel_id})
-
-    async def post_voice_leave(self, req: web.Request) -> web.Response:
-        guild_id = req.match_info["guild_id"]
-        try:
-            if self._manager is not None:
-                await self._manager.leave_voice(guild_id)
-            left = await self._hub.exit(guild_id) if self._hub is not None else False
-        except VoiceControllerError as exc:
-            log.error("voice leave failed: %s", type(exc).__name__)
-            return web.json_response({"error": "controller_unavailable"}, status=503)
-        return web.json_response({"ok": True, "left": bool(left)})
-
-    async def get_voice_state(self, req: web.Request) -> web.Response:
-        guild_id = req.match_info["guild_id"]
-        session = self._hub.session_for(guild_id) if self._hub is not None else None
-        return web.json_response({
-            "connected": session is not None,
-            "session": session is not None,
-            "generation": session.generation if session is not None else None,
-            "channel_id": (
-                self._hub.channel_for(guild_id) if self._hub is not None else None),
-        })
-
-    async def post_voice_speech(self, req: web.Request) -> web.Response:
-        """Bounded speech bytes → the SAME controller generation the hub
-        holds. `409 no_connection` when the guild has no live session —
-        the app already checked, this is the authoritative second check."""
-        if self._hub is None:
-            return web.json_response({"error": "voice disabled"}, status=404)
-        guild_id = req.match_info["guild_id"]
-        data = await req.read()
-        if not data:
-            return web.json_response({"error": "empty body"}, status=400)
-        if len(data) > self._max_speech_bytes:
-            return web.json_response({"error": "speech too large"}, status=413)
-        media_type = req.headers.get("X-Speech-Media-Type") or "audio/wav"
-        session = self._hub.session_for(guild_id)
-        if session is None:
-            return web.json_response({"error": "no_connection"}, status=409)
-        ok = await self._hub.stream_speech(guild_id, data, media_type)
-        if not ok:
-            return web.json_response({"error": "stream_failed"}, status=503)
-        return web.Response(status=204)
-
-    async def post_voice_event(self, req: web.Request) -> web.Response:
-        """The controller → nora lifecycle callback — the SAME consumer the
-        app's `/app/v1/voice/event` ran: event-id dedupe, seq bookmarking,
-        generation-checked teardown, playback-checked advance."""
-        if self._voice_event_sink is None:
-            return web.json_response({"error": "voice events disabled"}, status=404)
-        try:
-            body = await req.json()
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            body = None
-        status, payload = await self._voice_event_sink.consume(body)
-        return web.json_response(payload, status=status)
 
 
 class DiscordRestActionService:

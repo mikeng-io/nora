@@ -124,7 +124,6 @@ class BuildContext:
     signal_consent: Callable[
         [str], Callable[[dict], Awaitable[bool]] | None
     ] | None = None
-    bridge_token: str = ""
     #: What each platform's bridge knows Nora by.
     bridge_credentials: Mapping[str, str] = field(default_factory=dict)
 
@@ -176,8 +175,7 @@ async def _build_discord(cfg: Any, ctx: BuildContext) -> Built:
         endpoint = ctx.bridge("discord", cfg)
         return Built(BridgeDiscordAdapter(
             delegate=BridgeAdapter("discord", endpoint),
-            control=BridgeControlClient(endpoint, voice_token=ctx.bridge_token,
-                                        effects=ctx.discord_control_effects),
+            control=BridgeControlClient(endpoint, effects=ctx.discord_control_effects),
             speaker=ctx.discord_speaker), bridge=True)
     if not ctx.discord_token:
         raise AdapterRegistryError(
@@ -301,7 +299,6 @@ class AdapterRegistry:
             [str], Callable[[dict], Awaitable[bool]] | None
         ] | None = None,
         dm_gates: Mapping[str, Callable[[str], Awaitable[bool]]] | None = None,
-        bridge_token: str = "",
         bridge_credentials: Mapping[str, str] | None = None,
         owner: Any = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -320,7 +317,7 @@ class AdapterRegistry:
             discord_control_effects=discord_control_effects,
             instagram_summons=instagram_summons,
             dm_recipients=dm_recipients or {}, dm_gates=dm_gates or {},
-            signal_consent=signal_consent, bridge_token=bridge_token,
+            signal_consent=signal_consent,
             bridge_credentials=bridge_credentials or {},
         )
         adapters: dict[str, PlatformAdapter] = {}

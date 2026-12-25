@@ -12,8 +12,8 @@ import discord
 from discord import app_commands
 
 from nora.infra.voice.http_controller import (
-    GenerationConflict,
     VoiceControllerError,
+    VoiceControllerRefused,
     VoiceControllerUnavailable,
 )
 from nora.infra.voice.hub import VoiceControllerHub
@@ -353,7 +353,7 @@ class MusicCommands(app_commands.Group):
         await self._command_acts.respond(interaction, "defer")
         try:
             ok = await self._manager.pause(guild_id)
-        except GenerationConflict:
+        except VoiceControllerRefused:
             # Speech holds the connection (controller's `pause_during_speech`)
             # — a refusal, not a crash.
             await self._command_acts.respond(
@@ -380,7 +380,7 @@ class MusicCommands(app_commands.Group):
         await self._command_acts.respond(interaction, "defer")
         try:
             ok = await self._manager.resume(guild_id)
-        except GenerationConflict:
+        except VoiceControllerRefused:
             await self._command_acts.respond(
                 interaction, "followup", m.cannot_pause_now_line(), silent=True
             )

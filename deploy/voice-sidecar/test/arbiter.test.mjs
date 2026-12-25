@@ -187,7 +187,7 @@ test('pause/resume cycle while playing', () => {
   assert.deepEqual(arbiter.resumeMusic(), { status: 200 });
   assert.equal(arbiter.state(), 'playing');
   assert.equal(player.unpaused, 1);
-  assert.deepEqual(arbiter.stopMusic() && arbiter.pauseMusic(), { status: 409, error: 'no_music_playing' });
+  assert.deepEqual(arbiter.stopMusic() && arbiter.pauseMusic(), { status: 409, error: 'nothing_playing' });
 });
 
 test('natural track end fires exactly one track-finished with the right playback_id', async () => {

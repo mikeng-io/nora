@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import inspect
 import os
+from pathlib import Path
 from typing import Any
 
 from nora.app.api import (
@@ -24,6 +25,8 @@ from nora.people import proof_steps
 from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps
 from nora.people.adapters.sign_in_api import sign_in_steps
 from nora.platform.bridge import contract as platform
+from nora.voice.adapters import contract as voice
+from nora.voice.adapters.utterances import woken_utterance_operations
 from nora.web.v1 import ChangesRoute, build_contract_document, measured_health_route
 from scripts.api_contract import PARTS, rendered
 
@@ -62,9 +65,39 @@ def _public_contract() -> str:
     return rendered(document)
 
 
+class _AllOfVoice(_StandIn):
+    """A Nora who hears Discord herself, and so takes all there is of voice."""
+
+    def __init__(self) -> None:
+        s = _StandIn()
+        self.voice_events = voice.event_operations(s, s)
+        self.woken_utterances = woken_utterance_operations(
+            record=s, find=s, room_of=s, account_key="")
+
+
 def _private_contract() -> str:
-    s = _StandIn()
+    s = _AllOfVoice()
     return rendered(build_contract_document(private_routes(s), operations=private_operations(s)))
+
+
+def _controller_contract() -> str:
+    """The voice controller is written in Node: these types are what it is held to."""
+    s = _StandIn()
+    return rendered(build_contract_document(
+        (measured_health_route(s, source="voice-controller"),
+         voice.connections_route(s, source="voice-controller")),
+        operations=(voice.connection_operations(s, s),), about=voice.ABOUT_CONTROLLER))
+
+
+def _player_contract() -> str:
+    """What the process with the player serves of voice, beside its own contract."""
+    s = _StandIn()
+    document = build_contract_document(
+        (voice.lists_route(s, source="player"),), operations=(voice.player_operations(s, s),))
+    of_voice = {path: entry for path, entry in document["paths"].items()
+                if path.startswith("/v1/voice/")}
+    return rendered({"components": {"schemas": document["components"]["schemas"]},
+                     "paths": of_voice})
 
 
 def _platform_contract() -> str:
@@ -77,8 +110,8 @@ def _platform_contract() -> str:
         blobs=(platform.platform_files(platform.BridgeFiles(s, s)),)))
 
 
-def _assert_committed(server: str, current: str) -> None:
-    copy = PARTS[server]
+def _assert_committed(server: str | Path, current: str) -> None:
+    copy = server if isinstance(server, Path) else PARTS[server]
     if os.environ.get("NORA_WRITE_PORTAL_CONTRACT") == "1":
         copy.write_text(current)
     assert copy.read_text() == current, "rewrite it: make api-contract"
@@ -94,3 +127,11 @@ def test_the_private_doors_committed_document_is_what_it_serves() -> None:
 
 def test_the_bridges_committed_document_is_what_the_shared_types_make() -> None:
     _assert_committed("signal-bridge", _platform_contract())
+
+
+def test_the_voice_controllers_committed_document_is_what_the_shared_types_make() -> None:
+    _assert_committed("voice-controller", _controller_contract())
+
+
+def test_the_players_committed_document_is_what_the_shared_types_make() -> None:
+    _assert_committed(PARTS["private-door"].with_name("voice-player.json"), _player_contract())

@@ -32,7 +32,7 @@ from ...domain.ports import (
     TextStyle,
     speakable,
 )
-from ...infra.voice.hub import VoiceControllerHub
+from ...infra.voice.hub import Spoken, VoiceControllerHub
 from .channels import ClientChannelDirectory
 from .command_acts import DiscordCommandActs
 from .listener import DiscordListener
@@ -302,7 +302,8 @@ class DiscordAdapter(DegradeLatch):
         # the room: a typed question in a voice room still gets text.
         if target.voice:
             spoken = await self._send_voice(target=target, text=text)
-            if spoken.ok:
+            if spoken.ok or spoken.uncertain:
+                # One that may have been said is never written as well.
                 return spoken
             # Fall back to the room's text channel when speech cannot be delivered.
             log.info(
@@ -334,7 +335,8 @@ class DiscordAdapter(DegradeLatch):
         # Check this guild's controller before paid synthesis because recording permission does not
         # guarantee playback wiring.
         guild_id, _, _ = target.conversation_id.partition("/")
-        if self._voice_hub.session_for(guild_id) is None:
+        run = self._voice_hub.generation_for(guild_id)
+        if run is None:
             log.info(
                 "voice reply for %s not synthesized: no live voice session for "
                 "guild %s", target.conversation_id, guild_id,
@@ -344,9 +346,11 @@ class DiscordAdapter(DegradeLatch):
         if not result.available or not result.audio:
             log.warning("voice-channel send failed: tts unavailable (reason=%s)", result.reason)
             return SendResult(ok=False)
-        # Stream only through the hub's current controller generation.
-        ok = await self._voice_hub.stream_speech(guild_id, result.audio, result.media_type)
-        return SendResult(ok=ok)
+        if self._voice_hub.generation_for(guild_id) != run:
+            # Another connection by now, perhaps in another room: it is written instead.
+            return SendResult(ok=False)
+        spoken = await self._voice_hub.stream_speech(guild_id, result.audio, result.media_type)
+        return SendResult(ok=spoken is Spoken.SAID, uncertain=spoken is Spoken.UNKNOWN)
 
     async def react(
         self,

@@ -1,14 +1,17 @@
 """Ask the bridge that owns the Gateway and the music sessions: its reads through the `platform`
-contract, its player and voice at addresses of their own. Return None on stale snapshots so
+contract, its player and speech through `voice`. Return None on stale snapshots so
 synchronous readers cannot mistake them for current state. Every transport failure is None or
 False, never a fabricated answer."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 from uuid import uuid4
 
@@ -34,68 +37,129 @@ from nora.domain.ports import (
     VoiceChannelRef,
     speakable,
 )
+from nora.infra.voice.http_controller import EARLIER_RUN
 from nora.memory import ActAuthority, EffectRecorder, Outcome
-from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, server_listing
+from nora.platform.bridge.calls import (
+    BridgeCalls,
+    BridgeEndpoint,
+    BridgeUnavailableError,
+    server_listing,
+)
 from nora.platform.bridge.client import BridgeAdapter
 from nora.platform.bridge.contract import MAX_ASKED_ACCOUNTS
+from nora.platform.discord import music_messages as m
 
 log = logging.getLogger("nora.discord.bridge")
 
 
+class Voiced(StrEnum):
+    """What became of a request to the player or to speech."""
+
+    DONE = "done"
+    REFUSED = "refused"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class VoiceAnswer:
+    """How a request ended, the bridge's word for why it was refused, and what its result says."""
+
+    ended: Voiced
+    reason: str | None = None
+    said: Mapping[str, Any] = field(default_factory=dict)
+
+
+_VOICE_SECONDS, _FIRST_PAUSE_SECONDS, _LONGEST_PAUSE_SECONDS = 60.0, 0.2, 2.0
+
+
+_JUDGED = {Voiced.DONE: Outcome("done"), Voiced.REFUSED: Outcome("failed"),
+           Voiced.UNKNOWN: Outcome("uncertain")}
+
+
+def _judged(answer: VoiceAnswer) -> Outcome:
+    return _JUDGED[answer.ended]
+
+
 class BridgeControlClient:
     """The Discord bridge beside what Nora sends: `calls` for its reads, and here its player and
-    voice, which know the caller by the shared `voice_token`."""
+    voice. A request keeps one identity through all its attempts, so asking again after a lost
+    answer neither plays nor says it twice."""
 
-    def __init__(self, endpoint: BridgeEndpoint, *, voice_token: str = "",
-                 timeout_seconds: float = 30.0, effects: EffectRecorder | None = None) -> None:
-        self._endpoint = endpoint
+    def __init__(self, endpoint: BridgeEndpoint, *, voice_seconds: float = _VOICE_SECONDS,
+                 effects: EffectRecorder | None = None) -> None:
         self.calls = BridgeCalls(endpoint)
-        self._voice_token = voice_token
+        self._voice_seconds = voice_seconds
         self._effects = effects
-        self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
-        self._session: aiohttp.ClientSession | None = None
 
     def attach_effects(self, effects: EffectRecorder) -> None:
         self._effects = effects
 
-    async def _client(self) -> aiohttp.ClientSession:
-        if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession(headers={
-                "Authorization": f"Bearer {self._voice_token}"})
-        return self._session
-
     async def close(self) -> None:
         await self.calls.close()
-        if self._session is not None and not self._session.closed:
-            await self._session.close()
 
-    async def music(self, op: str, body: dict[str, Any]) -> dict[str, Any] | None:
-        """`POST /v1/music/{op}` → the `outcome` dict, or `None` on any
-        transport failure — the `unavailable` half of the read."""
-        if self._effects is None or op == "status":
-            return await self._music(op, body)
-        room = body.get("conversation_id")
-        return await self._effects.invoke(
-            "bridge.music", f"discord-music:{room}", str(uuid4()),
-            ActAuthority(None, room=room_ref("discord", room)), lambda: self._music(op, body),
-            judge=lambda result: Outcome(
-                "uncertain" if result is None or result.get("status") == "unavailable"
-                else "done" if result.get("status") == "ok" else "failed"
-            ),
-        )
-
-    async def _music(self, op: str, body: dict[str, Any]) -> dict[str, Any] | None:
+    async def player(self, guild_id: str) -> dict[str, Any] | None:
+        """What a server's player says of itself: its connection's run, what plays and what comes
+        next. None when the bridge cannot be asked or has no such server."""
         try:
-            session = await self._client()
-            async with session.post(
-                    f"{self._endpoint.base_url}/v1/music/{op}", json=body,
-                    timeout=self._timeout) as resp:
-                if resp.status != 200:
-                    return None
-                data = await resp.json()
-        except (TimeoutError, aiohttp.ClientError, ValueError):
+            return (await self.calls.players()).get(guild_id)
+        except BridgeUnavailableError:
             return None
-        return data.get("outcome") if isinstance(data, dict) else None
+
+    async def music(self, kind: str, asked_in: str, **said: Any) -> VoiceAnswer:
+        """Ask the player of the server of the room `asked_in` for one thing."""
+        operation = {"id": str(uuid4()), "kind": kind, "subject": asked_in.partition("/")[0],
+                     **said}
+        if self._effects is None:
+            return await self._until_answered(operation)
+        return await self._effects.invoke(
+            "bridge.music", f"discord-music:{asked_in}", operation["id"],
+            ActAuthority(None, room=room_ref("discord", asked_in)),
+            lambda: self._until_answered(operation), judge=_judged)
+
+    async def speech(self, guild_id: str, run: str, audio: bytes, media_type: str) -> VoiceAnswer:
+        """Have a reply said on this run of the server's connection."""
+        operation = {"id": str(uuid4()), "kind": "say", "subject": guild_id, "run": run,
+                     "media_type": media_type, "audio": base64.b64encode(audio).decode("ascii")}
+        if self._effects is None:
+            return await self._until_answered(operation)
+        return await self._effects.invoke(
+            "bridge.speech", f"discord-voice:{guild_id}", operation["id"], ActAuthority(None),
+            lambda: self._until_answered(operation), judge=_judged)
+
+    async def _until_answered(self, operation: Mapping[str, Any]) -> VoiceAnswer:
+        clock = asyncio.get_running_loop().time
+        until, pause, reached = clock() + self._voice_seconds, _FIRST_PAUSE_SECONDS, False
+        while True:
+            try:
+                outcome, result = await self.calls.submit(operation, contract="voice")
+            except BridgeUnavailableError as exc:
+                if exc.status is not None and exc.status < 500:
+                    return VoiceAnswer(Voiced.REFUSED, "not_served")
+                if not reached and isinstance(exc.__cause__, aiohttp.ClientConnectorError):
+                    return VoiceAnswer(Voiced.REFUSED, "nobody_answers")
+                outcome, result, reached = "", {}, True
+            if outcome == "complete":
+                return VoiceAnswer(Voiced.DONE, said=result)
+            if outcome in ("rejected", "denied", "unsupported"):
+                return VoiceAnswer(Voiced.REFUSED, result.get("reason") or outcome)
+            if outcome == "uncertain":
+                return await self._why_uncertain(str(operation["id"]))
+            reached = reached or outcome == "pending"
+            if clock() + pause >= until:
+                return VoiceAnswer(Voiced.UNKNOWN if reached else Voiced.REFUSED, "no_answer")
+            await asyncio.sleep(pause)
+            pause = min(2 * pause, _LONGEST_PAUSE_SECONDS)
+
+    async def _why_uncertain(self, operation_id: str) -> VoiceAnswer:
+        """Refused only when the bridge's record says that it came too late to be begun."""
+        try:
+            record = await self.calls.operation(operation_id, contract="voice") or {}
+        except BridgeUnavailableError:
+            record = {}
+        reason = record.get("reason")
+        return VoiceAnswer(
+            Voiced.REFUSED if reason == EARLIER_RUN else Voiced.UNKNOWN,
+            reason if isinstance(reason, str) else None)
 
     async def activity(self, kind: str, people: Iterable[str]) -> list[dict[str, Any]] | None:
         """What `people` are doing as `kind` asks, None unless all of them could be asked."""
@@ -109,106 +173,69 @@ class BridgeControlClient:
             told.extend(some.items)
         return told
 
-    async def get(self, path: str) -> dict[str, Any] | None:
-        """`GET` of the voice addresses — `None` on any non-200/transport
-        failure, matching every other method's discipline."""
-        try:
-            session = await self._client()
-            async with session.get(
-                    f"{self._endpoint.base_url}{path}",
-                    timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                if resp.status != 200:
-                    return None
-                data = await resp.json()
-        except (TimeoutError, aiohttp.ClientError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
-
-    async def voice_state(self, guild_id: str) -> dict[str, Any] | None:
-        """`GET /v1/voice/{guild}` → `{session, generation, channel_id}` or
-        `None` — the "does a controller session exist" check the send path
-        pays for before paying for synthesis."""
-        return await self.get(f"/v1/voice/{guild_id}")
-
-    async def speech(self, guild_id: str, audio: bytes,
-                     media_type: str) -> bool | None:
-        """True confirms streaming, False is a bridge refusal and None leaves transport delivery
-        uncertain."""
-        if self._effects is None:
-            return await self._speech(guild_id, audio, media_type)
-        return await self._effects.invoke(
-            "bridge.speech", f"discord-voice:{guild_id}", str(uuid4()), ActAuthority(None),
-            lambda: self._speech(guild_id, audio, media_type),
-            judge=lambda value: Outcome(
-                "uncertain" if value is None else "done" if value else "failed"
-            ),
-        )
-
-    async def _speech(self, guild_id: str, audio: bytes, media_type: str) -> bool | None:
-        try:
-            session = await self._client()
-            async with session.post(
-                    f"{self._endpoint.base_url}/v1/voice/{guild_id}/speech",
-                    data=audio,
-                    headers={"X-Speech-Media-Type": media_type},
-                    timeout=self._timeout) as resp:
-                if resp.status == 204:
-                    return True
-                if resp.status in (400, 409, 413, 503):
-                    return False
-                return None
-        except (TimeoutError, aiohttp.ClientError):
-            return None
-
 
 class BridgeMusicTool:
-    """Forward music operations to the manager with live voice state. A transport failure or
-    wiring gap is unavailable, never a claim about the queue."""
+    """The player's tools over the bridge. A transport failure or wiring gap is unavailable, never
+    a claim about the queue."""
 
     def __init__(self, *, control: BridgeControlClient) -> None:
         self._control = control
 
-    async def _call(self, op: str, body: dict[str, Any]) -> MusicToolOutcome:
-        data = await self._control.music(op, body)
-        if data is None:
-            return MusicToolOutcome(status="unavailable")
-        status = data.get("status")
-        if status not in ("ok", "nothing_found", "unavailable"):
-            return MusicToolOutcome(status="unavailable")
-        return MusicToolOutcome(
-            status=status,
-            title=data.get("title") if isinstance(data.get("title"), str) else None,
-            url=data.get("url") if isinstance(data.get("url"), str) else None,
-            queued=bool(data.get("queued")),
-            note=str(data.get("note") or ""),
-        )
+    @staticmethod
+    def _told(answer: VoiceAnswer) -> MusicToolOutcome:
+        if answer.ended is not Voiced.DONE:
+            reason = answer.reason or ""
+            return MusicToolOutcome(
+                status="nothing_found" if reason in m.NOTHING_REASONS else "unavailable",
+                note=m.MUSIC_REASONS.get(reason, ""))
+        song = answer.said.get("song")
+        song = song if isinstance(song, Mapping) else {}
+        return MusicToolOutcome(status="ok", title=song.get("title"), url=song.get("address"),
+                                queued=answer.said.get("waits") is True)
+
+    async def _ask(self, kind: str, room: str, **said: Any) -> MusicToolOutcome:
+        return self._told(await self._control.music(kind, room, room=room, **said))
 
     async def play(
         self, *, conversation_id: str, sender_ids: frozenset[str],
         query_or_url: str,
     ) -> MusicToolOutcome:
-        return await self._call("play", {
-            "conversation_id": conversation_id,
-            "sender_ids": sorted(sender_ids),
-            "query_or_url": query_or_url,
-        })
+        return await self._ask(
+            "add", conversation_id, accounts=sorted(sender_ids), wanted=query_or_url)
 
     async def skip(self, *, conversation_id: str) -> MusicToolOutcome:
-        return await self._call("skip", {"conversation_id": conversation_id})
+        return await self._ask("go_past", conversation_id)
 
     async def top(self, *, conversation_id: str, position: int) -> MusicToolOutcome:
-        return await self._call("top", {
-            "conversation_id": conversation_id, "position": position})
+        if position < 1:
+            return self._told(VoiceAnswer(Voiced.REFUSED, "nothing_there"))
+        return await self._ask("put_next", conversation_id, position=position)
 
     async def stop(self, *, conversation_id: str) -> MusicToolOutcome:
-        return await self._call("stop", {"conversation_id": conversation_id})
+        return await self._ask("clear", conversation_id)
 
     async def status(self, *, conversation_id: str) -> MusicToolOutcome:
-        return await self._call("status", {"conversation_id": conversation_id})
+        told = await self._control.player(conversation_id.partition("/")[0])
+        if told is None:
+            return MusicToolOutcome(status="unavailable")
+        now = told.get("now")
+        if not isinstance(now, dict):
+            return self._told(VoiceAnswer(Voiced.REFUSED, "nothing_playing"))
+        return MusicToolOutcome(status="ok", title=now.get("title"), url=now.get("address"))
 
     async def set_volume(self, *, conversation_id: str, percent: int) -> MusicToolOutcome:
-        return await self._call("set_volume", {
-            "conversation_id": conversation_id, "percent": percent})
+        if not 0 <= percent <= 200:
+            return self._told(VoiceAnswer(Voiced.REFUSED, "out_of_range"))
+        told = await self._control.player(conversation_id.partition("/")[0])
+        if told is None:
+            return MusicToolOutcome(status="unavailable")
+        if not isinstance(run := told.get("run"), str):
+            return self._told(VoiceAnswer(Voiced.REFUSED, "nothing_playing"))
+        answer = await self._control.music(
+            "set_volume", conversation_id, run=run, percent=percent)
+        if answer.ended is Voiced.DONE:
+            return MusicToolOutcome(status="ok", note=m.volume_line(percent))
+        return self._told(answer)
 
 
 class BridgeVoicePresence:
@@ -422,13 +449,14 @@ class BridgeDiscordAdapter(DegradeLatch):
             return SendResult(ok=False)
         # Verify this guild has a live controller before paying for synthesis.
         guild_id, _, _ = target.conversation_id.partition("/")
-        state = await self._control.voice_state(guild_id)
-        if state is None or not state.get("session"):
+        player = await self._control.player(guild_id)
+        run = None if player is None else player.get("run")
+        if not isinstance(run, str):
             log.info(
                 "voice reply for %s not synthesized: no live voice session "
                 "for guild %s (bridge %s)",
                 target.conversation_id, guild_id,
-                "unreachable" if state is None else "has none",
+                "unreachable" if player is None else "has none",
             )
             return SendResult(ok=False)
         result = await self._speaker.speak(text=text)
@@ -438,10 +466,11 @@ class BridgeDiscordAdapter(DegradeLatch):
                 result.reason,
             )
             return SendResult(ok=False)
-        # Keep the same generation. None means playback may have happened and cannot be retried.
-        # Only a definite refusal permits ordinary fallback.
-        ok = await self._control.speech(guild_id, result.audio, result.media_type)
-        return SendResult(ok=bool(ok), uncertain=ok is None)
+        # Said on the connection seen above or not at all. One that may have been said is never
+        # written as well: only a definite refusal permits the ordinary fallback.
+        answer = await self._control.speech(guild_id, run, result.audio, result.media_type)
+        return SendResult(ok=answer.ended is Voiced.DONE,
+                          uncertain=answer.ended is Voiced.UNKNOWN)
 
     async def react(
         self,
@@ -478,4 +507,6 @@ __all__ = [
     "BridgeDiscordPresence",
     "BridgeMusicTool",
     "BridgeVoicePresence",
+    "VoiceAnswer",
+    "Voiced",
 ]

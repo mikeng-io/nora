@@ -864,6 +864,8 @@ class SpeechTtsConfig(BaseModel):
     duck_ramp_ms: int = Field(default=150, gt=0)
     # Per-guild controller routing, and the join allow-list: empty leaves the voice seam unwired.
     sidecars: list[SidecarEntry] = Field(default_factory=list)
+    # What the controllers know the process that owns their connections by.
+    controller_credential_env: str = "VOICE_CONTROLLER_CREDENTIAL"
 
     @property
     def sidecars_by_guild(self) -> dict[str, str]:

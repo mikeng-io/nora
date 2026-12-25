@@ -17,10 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.app.bridge_outage import Outage
 from nora.app.bridge_payloads import _now_ms
+from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import EventSourceConflictError, SqlBridgeStore, refused_data
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import KINDS, Envelope, canonical_digest
 from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
+from nora.platform.bridge.rehydrate import message_from_dict
 
 log = logging.getLogger("nora.app.bridge_queue")
 
@@ -49,11 +51,11 @@ class RecordedEvent:
 
 async def record_event(
     store: SqlBridgeStore, conn: AsyncConnection, envelope: Envelope,
-    *, entry: tuple[str, str] | None,
+    *, entry: tuple[str, str] | None, work: bool = True,
 ) -> RecordedEvent:
     """Record a bridge event and its ingest work in the caller's transaction, by one rule for the
     queue and `intake`. `entry` is the stream entry it came from; an `intake` event has none, so
-    its work names no entry to acknowledge."""
+    its work names no entry to acknowledge. Without `work` its caller hands it on itself."""
     stream, stream_id = entry if entry is not None else (INTAKE_STREAM, envelope.event_id)
     try:
         event_id, is_new = await store.register_event(
@@ -69,14 +71,14 @@ async def record_event(
     except EventSourceConflictError as held:
         open_work = await store.event_open_work(conn, held.event_ref)
         return RecordedEvent(held.event_ref, False, bool(open_work), conflict=True)
-    if is_new:
-        work: dict[str, Any] = {"envelope": envelope.to_fields()}
+    if is_new and work:
+        owed: dict[str, Any] = {"envelope": envelope.to_fields()}
         if entry is not None:
-            work |= {"stream": stream, "stream_id": stream_id}
+            owed |= {"stream": stream, "stream_id": stream_id}
         await store.enqueue_work(
             conn, event_id=event_id, kind="ingest", ordinal=0, platform=envelope.platform,
             account_key=envelope.account_key, conversation_id=envelope.conversation_id,
-            payload=work)
+            payload=owed)
     return RecordedEvent(event_id, is_new, bool(await store.event_open_work(conn, event_id)))
 
 
@@ -84,6 +86,23 @@ async def record_intake_event(store: SqlBridgeStore, envelope: Envelope) -> Reco
     """Record an event handed over through `intake`, in a transaction of its own."""
     async with store._engine.begin() as conn:
         return await record_event(store, conn, envelope, entry=None)
+
+
+async def hand_on_once(
+    store: SqlBridgeStore, envelope: Envelope,
+    hand_on: Callable[[NormalizedMessage], Awaitable[None]],
+) -> RecordedEvent:
+    """Record an event and hand its message on in this process, where no queue of work is run for
+    its platform. A stop in between leaves it `uncertain`, and it is never handed on again."""
+    async with store._engine.begin() as conn:
+        recorded = await record_event(store, conn, envelope, entry=None, work=False)
+        if recorded.is_new:
+            await store.set_event_state(conn, recorded.event_id, "uncertain")
+    if recorded.is_new and envelope.message is not None:
+        await hand_on(message_from_dict(envelope.message))
+        async with store._engine.begin() as conn:
+            await store.set_event_state(conn, recorded.event_id, "done")
+    return recorded
 
 
 def _why_broken(raw: Any) -> str:

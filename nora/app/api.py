@@ -319,14 +319,17 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
 
 
 def private_operations(deps: Any) -> tuple[OperationRoute, ...]:
-    """Every operation the private door serves: a bridge's events, where bridge work is run."""
+    """Every operation the private door serves: a bridge's events, where bridge work is run, what
+    the wake gate heard, and what the controllers report to a Nora that holds the voice herself."""
+    voice = tuple(route for name in ("woken_utterances", "voice_events")
+                  if (route := getattr(deps, name, None)) is not None)
     bridge_runtime = getattr(deps, "bridge_runtime", None)
     if bridge_runtime is None:
-        return ()
+        return voice
     store = bridge_runtime.store
     return (bridge_event_operations_route(
         record=functools.partial(record_intake_event, store),
-        find=lambda alias: store.event_by_alias(alias)),)
+        find=lambda alias: store.event_by_alias(alias)), *voice)
 
 
 def public_routes(
@@ -699,6 +702,7 @@ async def open_private_door(
     token: str,
     port: int = PRIVATE_API_PORT,
     services: Services | None = None,
+    host: str = PRIVATE_API_HOST,
 ) -> web.AppRunner | None:
     """Open the private door when there is an operator token or a registered service. A port it
     cannot have leaves the door closed and Nora running: nobody's conversation depends on it."""
@@ -713,10 +717,10 @@ async def open_private_door(
         services=services,
     )
     try:
-        runner = await serve(app, port, host=PRIVATE_API_HOST)
+        runner = await serve(app, port, host=host)
     except OSError as exc:
         log.error("private api door not opened on port %s: %s", port, exc.strerror)
         return None
     bound_port = runner.addresses[0][1] if runner.addresses else port
-    log.info("private api door listening on %s:%s", PRIVATE_API_HOST, bound_port)
+    log.info("private api door listening on %s:%s", host, bound_port)
     return runner

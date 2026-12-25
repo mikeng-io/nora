@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -26,7 +27,13 @@ from nora.platform.bridge.contract import (
     platform_files,
     platform_operations,
 )
-from nora.web.v1 import HealthPart, build_part, measured_health_route
+from nora.web.v1 import (
+    CollectionRoute,
+    HealthPart,
+    OperationRoute,
+    build_part,
+    measured_health_route,
+)
 from nora.web.v1.services import Services
 
 RECOGNISER_ENV = "NORA_BRIDGE_RECOGNISER"
@@ -47,20 +54,31 @@ PROJECTION = ServiceRegistration(
 
 
 def bridge_services(
-    nora: str = "", projection: str = "", operator: str = "",
+    nora: str = "", projection: str = "", operator: str = "", *,
+    herself: ServiceRegistration = NORA, more: Iterable[tuple[ServiceRegistration, str]] = (),
 ) -> Services:
-    """Whoever has a recogniser here; raises on a malformed or shared one, never on none."""
+    """Whoever has a recogniser here; raises on a malformed or shared one, never on none.
+    `herself` is what Nora may ask of a bridge that serves more than `platform`, and `more` who
+    else may ask it."""
     return Services(
-        [(who, recogniser) for who, recogniser in ((NORA, nora), (PROJECTION, projection))
-         if recogniser], operator=operator or None)
+        [(who, recogniser) for who, recogniser in (
+            (herself, nora), (PROJECTION, projection), *more) if recogniser],
+        operator=operator or None)
 
 
-def services_from_env(env: Mapping[str, str]) -> Services:
-    """`bridge_services` of a bridge in a container of its own. A recogniser it cannot read stops
-    its start: that is a setting to be put right, and nothing was captured yet."""
+def services_from_env(
+    env: Mapping[str, str], *, herself: ServiceRegistration = NORA,
+    more: Mapping[str, ServiceRegistration] | None = None,
+) -> Services:
+    """`bridge_services` of a bridge in a container of its own; `more` is by the name of each one's
+    recogniser. A recogniser it cannot read stops its start: that is a setting to be put right,
+    and nothing was captured yet."""
     try:
-        return bridge_services(*(env.get(name, "").strip() for name in (
-            RECOGNISER_ENV, PROJECTION_RECOGNISER_ENV, OPERATOR_RECOGNISER_ENV)))
+        return bridge_services(
+            *(env.get(name, "").strip() for name in (
+                RECOGNISER_ENV, PROJECTION_RECOGNISER_ENV, OPERATOR_RECOGNISER_ENV)),
+            herself=herself,
+            more=[(who, env.get(name, "").strip()) for name, who in (more or {}).items()])
     except ValueError as exc:
         raise SystemExit(f"a bridge's recogniser is not one: {exc}") from exc
 
@@ -86,6 +104,14 @@ def health_parts(
               set_aside_oldest_seconds=said.get("set_aside_oldest_seconds")))
 
 
+@dataclass(frozen=True)
+class Beside:
+    """What a bridge serves of another contract than `platform`, as Discord's does of `voice`."""
+
+    routes: Sequence[CollectionRoute[Any]] = ()
+    operations: Sequence[OperationRoute] = ()
+
+
 def about(platform: str) -> str:
     """What a bridge's document says it is."""
     return (f"The bridge that holds Nora's account on {_NAMES[platform]}, to Nora herself and to "
@@ -96,10 +122,11 @@ def bridge_part(
     platform: str, *, services: Services, reads: BridgeReads, records: OperationRecords,
     effect: Effect, offers: frozenset[str], files: BridgeFiles,
     health: Callable[[], Awaitable[Sequence[HealthPart]]], metrics: Metrics | None,
+    beside: Beside | None = None,
 ) -> web.Application:
     """What one bridge serves. A bridge that knows no caller is live, not ready, and answers
     nobody."""
-    source = f"{platform}-bridge"
+    source, more = f"{platform}-bridge", beside or Beside()
 
     async def _measure() -> tuple[datetime, Sequence[HealthPart]]:
         parts = await health()
@@ -124,8 +151,8 @@ def bridge_part(
     app = build_part(
         services=services, about=about(platform),
         health=measured_health_route(_measure, source=source),
-        routes=platform_collections(reads, source=source),
-        operations=(platform_operations(records, effect, offers=offers),),
+        routes=(*platform_collections(reads, source=source), *more.routes),
+        operations=(platform_operations(records, effect, offers=offers), *more.operations),
         blobs=(platform_files(files),),
         record=api_read_recorder(metrics) if metrics is not None else lambda *_: None,
         record_operation=None if metrics is None else api_operation_recorder(metrics),

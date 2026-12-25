@@ -11,6 +11,7 @@
  },
  "discord-bridge": {
   "about": "The bridge that holds Nora's account on Discord, to Nora herself and to whoever publishes which rooms are allowed.",
+  "beside": "voice-player.json",
   "unsupported": [
    "operate",
    "relink",
