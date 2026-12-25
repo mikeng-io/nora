@@ -356,7 +356,7 @@ class DiscordAdapter(DegradeLatch):
             log.warning("voice-channel send failed: tts unavailable (reason=%s)", result.reason)
             return SendResult(ok=False)
         if self._voice_hub.generation_for(guild_id) != run:
-            # Another connection by now, perhaps in another room: it is written instead.
+            # Another run by now, perhaps in another room: it is written instead.
             return SendResult(ok=False)
         spoken = await self._voice_hub.stream_speech(guild_id, result.audio, result.media_type)
         return SendResult(ok=spoken is Spoken.SAID, uncertain=spoken is Spoken.UNKNOWN)

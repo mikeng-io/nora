@@ -70,7 +70,6 @@ test('replace-play: second play supersedes the first, new playback_id, no track-
   assert.equal(finished.length, 1);
   assert.equal(finished[0].playback_id, bId);
   assert.equal(finished[0].duration_ms, 12_000);
-  assert.equal(finished[0].generation, 'gen1');
 });
 
 test('replacement never overlaps two live ffmpegs: the new spawn waits for the previous close', async () => {

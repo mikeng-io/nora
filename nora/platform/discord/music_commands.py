@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import logging
 import math
 from collections.abc import Callable, Coroutine, Iterator
@@ -537,6 +538,10 @@ async def resume_persisted_sessions(
     """Resume only with a human present to avoid playing into an empty room. Adopt a surviving
     controller connection. Repeated ready events are safe because the manager skips live players."""
     for session in await manager.persisted_sessions():
+        held = None if hub is None else await hub.found(session.guild_id)
+        if held is not None and held.room is not None:
+            # The controller has kept her where she was, also when somebody moved her there.
+            session = dataclasses.replace(session, voice_channel_id=held.room)
         channel = client.get_channel(int(session.voice_channel_id))
         if channel is None:
             try:

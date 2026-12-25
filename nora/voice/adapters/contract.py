@@ -62,9 +62,11 @@ class VoiceConnectionItem(BaseModel):
     """A server's voice connection, idle or not. One is told for each server it may join."""
 
     id: str = Field(description="The server, by the platform's own word.")
-    run: str = Field(description="Which connection it is, or which time without one: a new one "
-                                 "with each join and each end. An operation is made for one run.")
-    since: AwareDatetime = Field(description="When this run began.")
+    run: str = Field(description="Which connection it is and in which room, or which time without "
+                                 "one: a new one with each join, each end and each time somebody "
+                                 "moves her. An operation is made for one run.")
+    since: AwareDatetime = Field(description="When this connection began, or the time without one. "
+                                             "Being moved to another room does not change it.")
     state: Literal["idle", "connecting", "connected"]
     room: RoomRef | None = Field(description="The voice room it is in, by the platform's own word.")
     sounding: SoundingItem | None

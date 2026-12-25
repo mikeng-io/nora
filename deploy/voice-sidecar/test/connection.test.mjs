@@ -1,6 +1,7 @@
 // One server's connection over HTTP: how it ends, and that an ended run can do nothing any more.
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 
 import { CHANNEL, GUILD, makeHarness, playTrack, sound, tick, until } from './helpers.mjs';
 
@@ -38,22 +39,104 @@ test('voice-death after a failed disconnect recovery window', async () => {
   await h.close();
 });
 
-test('moved to another voice room her run ends, and moves of others or within her room do not end it', async () => {
+const VOICE_ROOM = 2;
+const STAGE = 13;
+
+/** Somebody moves her to `to`, a room with these people in it. */
+function moveHer(h, to, { people = 1, type = VOICE_ROOM } = {}) {
+  const members = new Map(Array.from({ length: people }, (_, i) => [`human${i}`, { user: { bot: false } }]));
+  h.client.user = { id: 'nora' };
+  h.client.channels.cache.set(to, { type, members });
+  h.client.emit('voiceStateUpdate', {}, { id: 'nora', channelId: to });
+}
+
+test('moved to another voice room she stays there with her music: a new run of the same connection', async () => {
   const h = await makeHarness();
   const { run } = await h.join();
+  const sound = await playTrack(h);
+  const before = await h.connection();
   h.client.user = { id: 'nora' };
   h.client.emit('voiceStateUpdate', {}, { id: 'somebody', channelId: 'another' });
   h.client.emit('voiceStateUpdate', {}, { id: 'nora', channelId: CHANNEL });
   await tick();
   assert.equal((await h.connection()).run, run);
 
-  h.client.emit('voiceStateUpdate', { id: 'nora', channelId: CHANNEL }, { id: 'nora', channelId: 'another' });
-  assert.ok(await until(() => h.leaves() > 0));
+  h.clock.advance(5_000);
+  moveHer(h, 'another');
+  await tick();
+  const now = await h.connection();
+  assert.deepEqual([now.state, now.room.id, now.since], ['connected', 'another', before.since]);
+  assert.notEqual(now.run, run);
+  assert.deepEqual([now.sounding.state, now.sounding.playback], ['playing', sound.playback]);
+  assert.deepEqual([h.leaves(), sound.proc.signals], [0, []]);
+  assert.ok(await until(() => JSON.parse(readFileSync(h.statePath, 'utf8')).channel_id === 'another'));
+  // What was meant for the room before is not said here.
+  assert.equal((await h.send('say', { run, media_type: 'audio/mpeg', audio: 'bXAz' })).outcome, 'uncertain');
 
+  h.player.finish();
+  assert.ok(await until(() => h.delivered.length > 0));
+  assert.deepEqual(h.delivered.map((e) => [e.event, e.generation]), [['track_finished', now.run]]);
+  await h.close();
+});
+
+test('moved while the music is paused, it stays paused, and its end is still noticed', async () => {
+  const h = await makeHarness();
+  await h.join();
+  await playTrack(h);
+  await h.send('pause');
+  moveHer(h, 'another');
+  await tick();
+  const now = await h.connection();
+  assert.equal(now.sounding.state, 'paused');
+  assert.equal((await h.send('resume')).outcome, 'complete');
+  assert.equal((await h.connection()).sounding.state, 'playing');
+
+  h.voice.emit('stateChange', {}, { status: 'destroyed' });
+  assert.ok(await until(() => h.leaves() > 0));
+  assert.deepEqual(h.delivered.map((e) => [e.event, e.generation]), [['connection_lost', now.run]]);
+  await h.close();
+});
+
+test('moved while she speaks, the rest is not said in the new room and the music comes back there', async () => {
+  const h = await makeHarness();
+  await h.join();
+  const { playback } = await playTrack(h);
+  await h.send('say', { media_type: 'audio/mpeg', audio: 'bXAz' });
+  await h.send('say', { media_type: 'audio/mpeg', audio: 'bXAz' });
+  assert.equal((await h.connection()).speaking, 2);
+  const spoken = h.player.current;
+
+  moveHer(h, 'another');
+  await tick();
+  await tick();
+  const now = await h.connection();
+  assert.deepEqual([now.speaking, now.sounding.playback, h.player.current], [0, playback, spoken]);
+  assert.ok(await until(() => h.procs.length === 2), 'the music is begun again');
+  await h.close();
+});
+
+test('moved to a room without people she leaves it after the same minute as any other', async () => {
+  const h = await makeHarness();
+  await h.join();
+  moveHer(h, 'another', { people: 0 });
+  await tick();
+  h.clock.advance(59_000);
+  await tick();
+  assert.equal(h.leaves(), 0);
+  h.clock.advance(1_000);
+  assert.ok(await until(() => h.leaves() > 0));
+  assert.deepEqual(h.delivered.map((e) => [e.event, e.room]), [['room_emptied', 'another']]);
+  await h.close();
+});
+
+test('moved to a stage she leaves: it is no room to speak in', async () => {
+  const h = await makeHarness();
+  const { run } = await h.join();
+  moveHer(h, 'stage', { type: STAGE });
+  assert.ok(await until(() => h.leaves() > 0));
   const now = await h.connection();
   assert.deepEqual([now.state, now.room], ['idle', null]);
-  assert.deepEqual(h.delivered.filter((e) => e.event === 'connection_lost').map((e) => e.generation), [run]);
-  assert.equal((await h.send('say', { run, media_type: 'audio/mpeg', audio: 'bXAz' })).outcome, 'uncertain');
+  assert.deepEqual(h.delivered.map((e) => [e.event, e.generation]), [['connection_lost', run]]);
   await h.close();
 });
 

@@ -182,7 +182,8 @@ async def test_without_a_player_a_lost_connection_still_ends_the_session(world):
     events = VoiceEvents(None, player.hub)
     def _lost(generation):
         return SimpleNamespace(payload=SimpleNamespace(
-            id="e", event="connection_lost", subject=GUILD, generation=generation, number=1))
+            id="e", event="connection_lost", subject=GUILD, generation=generation,
+            number=1, room=None))
 
     assert (await events.effect(_lost("earlier"))).reason == "nothing_changed"
     assert player.hub.session_for(GUILD) is not None

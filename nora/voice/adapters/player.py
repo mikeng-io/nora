@@ -103,6 +103,12 @@ class VoiceEvents:
 
     async def _apply(self, event: PlaybackEvent) -> bool:
         guild, manager = event.subject, self._manager
+        room = event.room
+        if (event.event in ("connection_lost", "room_emptied")
+                and self._hub.generation_for(guild) != event.generation):
+            # She may have been moved since anybody looked. Where nothing is there any more, it
+            # was this session's connection, whatever its last room.
+            room = event.room if await self._hub.found(guild) else None
         if manager is None:
             ended = (event.event in ("connection_lost", "room_emptied")
                      and self._hub.generation_for(guild) == event.generation)
@@ -114,7 +120,7 @@ class VoiceEvents:
             return True
         if event.event == "room_emptied":
             await manager.on_voice_channel_emptied(
-                guild, generation=event.generation, channel_id=event.room)
+                guild, generation=event.generation, channel_id=room)
             return True
         if event.playback is None or event.event == "speech_finished":
             return False

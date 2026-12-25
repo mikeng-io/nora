@@ -35,8 +35,10 @@ function makeSeams() {
       joined.push(j);
       return j;
     },
-    createPumpImpl: () => {
-      const pump = () => {};
+    createPumpImpl: (room) => {
+      const pump = () => (pump.frames += 1);
+      pump.room = room;
+      pump.frames = 0;
       pump.closeCount = 0;
       pump.close = () => {
         pump.closeCount += 1;
@@ -126,6 +128,15 @@ test('a subscribe() that returns falsy is logged as subscribe_failed, not swallo
   assert.ok(!logs.some(([level]) => level === 'subscribe')); // success log did not also fire
 });
 
+
+test('moved, what she hears goes to the wake gate as heard in the new room', async () => {
+  const s = makeSeams();
+  const session = await s.seam.joinVoice('c1');
+  session.moved('c2');
+  session.bus.emit('pcm', 'somebody', Buffer.alloc(4));
+  assert.deepEqual(s.pumps.map((p) => [p.room, p.frames, p.closeCount]), [['c1', 0, 1], ['c2', 1, 0]]);
+  assert.deepEqual([session.pump, s.seam.currentPump()], [s.pumps[1], s.pumps[1]]);
+});
 
 test('it is ready only with every setting it needs, and with nothing to do it needs none', () => {
   const whole = { guilds: 1, callers: 1, owner: { credential: 'c' }, token: 't' };

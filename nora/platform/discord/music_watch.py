@@ -112,6 +112,7 @@ class MusicWatch:
         started = player.started
         if started is None:
             return PlaybackVerdict.OK  # it is on its way, and nobody has claimed yet that it plays
+        run = player.run
         current = await read_playback(guild_id)
         previous = self._last_reading.get(guild_id)
         verdict = judge_playback(
@@ -119,7 +120,7 @@ class MusicWatch:
             current=current,
             believed_playing=True,
             believed_paused=bool(status.paused),
-            started_on=started.run,
+            started_on=started.since,
         )
         # UNKNOWN keeps the previous reading: a single unreachable poll must
         # not reset the delta and hand the next poll a free pass.
@@ -127,9 +128,9 @@ class MusicWatch:
             self._last_reading[guild_id] = current
         self._record_liveness(guild_id, verdict)
         if (started.playback is None and current.playback_id is not None
-                and current.run == started.run and player.started is started):
+                and current.since == started.since and player.started is started):
             player.learn_playback(current.playback_id)
-        await self._act_on_verdict(guild_id, verdict, current, previous, player, started)
+        await self._act_on_verdict(guild_id, verdict, current, previous, player, started, run)
         return verdict
 
     def _record_liveness(self, guild_id: str, verdict: PlaybackVerdict) -> None:
@@ -155,6 +156,7 @@ class MusicWatch:
         previous: PlaybackReading | None,
         player: MusicPlayer,
         started: Started,
+        run: str | None,
     ) -> None:
         if verdict in (PlaybackVerdict.OK, PlaybackVerdict.PAUSED):
             return
@@ -178,7 +180,7 @@ class MusicWatch:
             await self._acts.ended(guild_id, started=started)
             return
         if verdict is PlaybackVerdict.GONE:
-            await self._acts.gone(guild_id, generation=started.run)
+            await self._acts.gone(guild_id, generation=run)
             return
         if verdict is PlaybackVerdict.CUT and not self._people_in(player.voice_channel_id):
             # Nothing starts in an empty room. Somebody may come back before the controller

@@ -197,7 +197,6 @@ export function createArbiter({
   function emitMusicEvent(type, s, extra = {}) {
     emitEvent(type, {
       playback_id: s.playbackId,
-      generation: s.generation,
       request_id: s.requestId,
       ...extra,
     });
@@ -808,6 +807,12 @@ export function createArbiter({
     return true;
   }
 
+  /** End what is being said and what waits to be; the music it held back goes on. */
+  function cutSpeech() {
+    speechQueue.length = 0;
+    if (speechActive) player?.stop(true);
+  }
+
   function statusSnapshot() {
     const current = slot ?? suspendedSlot;
     return {
@@ -847,6 +852,7 @@ export function createArbiter({
     resumeMusic,
     setVolume,
     enqueueSpeech,
+    cutSpeech,
     statusSnapshot,
     streaming: () => streaming,
     lastError: () => lastError,

@@ -103,14 +103,14 @@ def _connection(item: dict[str, Any]) -> VoiceConnection:
         raise VoiceControllerUnavailable("a connection was told without its run or its state")
     sound = item.get("sounding")
     said: dict[str, Any] = sound if isinstance(sound, dict) else {"state": "idle"}
-    unheard, room = said.get("unheard"), item.get("room")
+    unheard, room, since = said.get("unheard"), item.get("room"), _moment(item.get("since"))
     return VoiceConnection(
         run=run, state=state, events=_whole(item.get("events")) or 0,
-        since=_moment(item.get("since")),
+        since=since,
         room=_text(room.get("id")) if isinstance(room, dict) else None,
         speaking=_whole(item.get("speaking")) or 0,
         playback=PlaybackReading(
-            reachable=True, run=run, connected=state == "connected",
+            reachable=True, since=since, connected=state == "connected",
             status=_text(said.get("state")),
             position_ms=_milliseconds(said.get("position_seconds")),
             # None, never False, when it was not told: that is not the same as «it is heard».
@@ -230,14 +230,22 @@ class HttpVoiceSession:
     ) -> None:
         self._client = client
         self._guild_id = guild_id
+        self.since: datetime | None = None
         self.adopt(connection)
 
     def adopt(self, connection: VoiceConnection) -> None:
-        """Go on with the connection there is now."""
-        self._run, self.room, self.since = connection.run, connection.room, connection.since
+        """Go on with the connection there is now. Where she was only moved, the sound expected of
+        it stays the same."""
+        if not self.is_still(connection):
+            self.since = connection.since
+            self.playback_id: str | None = connection.playback.playback_id
+        self._run, self.room = connection.run, connection.room
         #: Its connection was seen to be gone, and none is known in its place.
         self.ended = False
-        self.playback_id: str | None = connection.playback.playback_id
+
+    def is_still(self, connection: VoiceConnection) -> bool:
+        """Whether it is this very connection, in whichever room: somebody may have moved her."""
+        return connection.connected and self.since is not None and connection.since == self.since
 
     @property
     def run(self) -> str:
@@ -253,7 +261,15 @@ class HttpVoiceSession:
             return PlaybackReading.unreachable()
         if connection.state == "connecting":
             return PlaybackReading.unreachable()  # what it will hold is not known yet
+        if self.is_still(connection):
+            self.adopt(connection)
         return connection.playback
+
+    async def _was_moved(self) -> bool:
+        """After an ended run: whether it is the same connection in another room, taken up now."""
+        run = self._run
+        await self.read_playback()
+        return self._run != run
 
     async def renew(self, *, room: str | None = None) -> bool:
         """Adopt the connection that took the place of an ended one, in `room` alone if one is
@@ -263,7 +279,8 @@ class HttpVoiceSession:
         except VoiceControllerError:
             return False
         self.ended = not connection.connected
-        if self.ended or room not in (None, connection.room):
+        if self.ended or (
+                room not in (None, connection.room) and not self.is_still(connection)):
             return False
         log.info("voice session for guild %s: its connection was replaced, going on with the "
                  "new one", self._guild_id)
@@ -277,7 +294,7 @@ class HttpVoiceSession:
         try:
             return await ask()
         except RunEnded:
-            # Music is never carried into another room.
+            # Only somebody who moves her takes the music to another room.
             if not await self.renew(room=self.room):
                 raise
             return await ask()
@@ -304,11 +321,16 @@ class HttpVoiceSession:
 
     async def stop(self) -> None:
         """Stop the sound. An ended connection has none, so that is done as well."""
-        try:
-            await self._client.submit("stop", self._guild_id, self._run)
-        except RunEnded:
-            log.info("music stop for guild %s: its connection had ended already", self._guild_id)
+        await self._end("stop")
         self.playback_id = None
+
+    async def _end(self, kind: str) -> None:
+        try:
+            await self._client.submit(kind, self._guild_id, self._run)
+        except RunEnded:
+            if await self._was_moved():
+                return await self._end(kind)
+            log.info("%s for guild %s: its connection had ended already", kind, self._guild_id)
 
     async def set_volume(self, volume: float) -> None:
         """`MusicPlayer`'s 0.0-2.0 as the controller's 0-200 percent."""
@@ -325,7 +347,4 @@ class HttpVoiceSession:
 
     async def disconnect(self) -> None:
         """Leave. An ended connection has been left."""
-        try:
-            await self._client.submit("leave", self._guild_id, self._run)
-        except RunEnded:
-            log.info("voice exit for guild %s: its connection had ended already", self._guild_id)
+        await self._end("leave")

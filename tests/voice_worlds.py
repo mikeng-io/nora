@@ -104,6 +104,12 @@ class FakeVoiceController:
             self.room = None
         self._begin_anew()
 
+    def move(self, room: str) -> None:
+        """Somebody moved her: the same connection with its sound, and a run of its own."""
+        since = self.since
+        self.room, self.run, self.speaking = room, self._new_run(), 0
+        self.since = since
+
     def finish_speech(self) -> None:
         self.speaking = 0
 
@@ -268,8 +274,10 @@ class PlayerWorld:
         self.admitted = {ASKER}
         self.source = _StubSource(dict(SONGS))
         self.stores = FakeMusicQueueStore(), FakeMusicSessionStore()
-        #: Who sits in the voice room; `gateway` is whether Discord's own connection is there.
+        #: Who sits in the one voice room Discord knows; `gateway` is whether Discord's own
+        #: connection is there.
         self.people, self.gateway = [SimpleNamespace(bot=False)], True
+        self.voice_room = ROOM
         self._kept, self._controller = kept, controller_url
         self.address, self._stop = "", contextlib.AsyncExitStack()
 
@@ -310,10 +318,10 @@ class PlayerWorld:
     def _client(self) -> Any:
         if not self.gateway:
             return None
-        room = create_autospec(discord.VoiceChannel, instance=True, id=int(ROOM))
+        room = create_autospec(discord.VoiceChannel, instance=True, id=int(self.voice_room))
         room.members = self.people
         return SimpleNamespace(
-            get_channel=lambda channel_id: room if channel_id == int(ROOM) else None)
+            get_channel=lambda channel_id: room if channel_id == room.id else None)
 
     async def stop(self) -> None:
         await self._stop.aclose()

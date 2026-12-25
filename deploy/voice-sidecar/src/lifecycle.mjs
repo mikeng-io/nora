@@ -30,6 +30,8 @@ export function bootChannel(desired, envChannelId, log = () => {}) {
   return null;
 }
 
+const VOICE_ROOM = 2; // Discord's number for an ordinary voice room; a stage is another
+
 export function createLifecycle({
   guildId,
   joinVoice, // async (channelId) => { connection, client, player, pump, leave, bus }
@@ -38,6 +40,7 @@ export function createLifecycle({
   clock = realClock,
   emitEvent = () => {},
   onJoined = () => {}, // (session, generation) — wire the arbiter's player
+  onMoved = () => {}, // (session, channelId) — somebody moved her: what was said for the room before is cut
   onTeardown = () => {}, // stop music + speech before the socket dies
   log = () => {},
   deathRecoveryMs = 15_000,
@@ -48,7 +51,7 @@ export function createLifecycle({
   // Names the connection, or the time without one: what an operation is made for. `generation` is
   // the same word while connected and null otherwise, which is what the arbiter checks sound by.
   let run = randomUUID();
-  let since = clock.now();
+  let since = clock.now(); // of the connection, or of the time without one: a move does not change it
   const beginRun = () => {
     run = randomUUID();
     since = clock.now();
@@ -210,12 +213,26 @@ export function createLifecycle({
     return destroyPromise;
   }
 
-  async function handleDeath(gen, cid, why) {
-    if (generation !== gen || deathInitiated) return;
+  async function handleDeath(s, why) {
+    if (!isLive(s) || deathInitiated) return;
     deathInitiated = true;
-    log('voice-death', { channel_id: cid, generation: gen, reason: why });
-    emitEvent('voice-death', { generation: gen });
+    log('voice-death', { channel_id: channelId, generation, reason: why });
+    emitEvent('voice-death', { generation });
     await teardown('death');
+  }
+
+  // Somebody moved her to another voice room, and the connection with its music goes on there. A run is one
+  // room's: a new one begins, so nothing asked for in the room before is said here. Only an ordinary voice room will do.
+  async function moved(s, to) {
+    if (s.client.channels.cache.get(to)?.type !== VOICE_ROOM) return handleDeath(s, 'moved');
+    log('moved', { from: channelId, channel_id: to });
+    run = generation = randomUUID();
+    channelId = to;
+    onMoved(s, to);
+    clearEmptyChannelTimer();
+    lastHumanCount = humanCount(s, to);
+    if (lastHumanCount === 0) armEmptyChannelTimer(generation, to);
+    await persist({ desired: 'connected', channel_id: to });
   }
 
   function humanCount(s, cid) {
@@ -260,16 +277,18 @@ export function createLifecycle({
     await teardown('exit');
   }
 
+  const isLive = (s) => session === s && generation !== null;
+
   function watchConnection(s, gen, cid) {
     s.connection?.on?.('stateChange', (_oldState, newState) => {
-      if (generation !== gen) return; // stale watcher from a dead connection
+      if (!isLive(s)) return; // stale watcher from a dead connection
       const status = newState?.status;
-      if (status === 'destroyed') return void handleDeath(gen, cid, 'destroyed');
+      if (status === 'destroyed') return void handleDeath(s, 'destroyed');
       if (status === 'disconnected') {
         // @discordjs/voice attempts its own recovery from Disconnected;
         // give it one window before declaring death.
         Promise.resolve(entersStateFn(s.connection, 'ready', deathRecoveryMs)).catch(() =>
-          handleDeath(gen, cid, 'disconnected'),
+          handleDeath(s, 'disconnected'),
         );
       }
     });
@@ -282,9 +301,9 @@ export function createLifecycle({
     // instead of the old behavior of silently never firing for this case.
     if (lastHumanCount === 0) armEmptyChannelTimer(gen, cid);
     s.client?.on?.('voiceStateUpdate', (_was, now) => {
-      // Somebody moved her: the connection was made for this room, and nothing said for it is said in another.
-      if (now?.channelId && now.id === s.client.user?.id && now.channelId !== cid) return void handleDeath(gen, cid, 'moved');
-      checkChannelEmptied(s, gen, cid);
+      if (!isLive(s)) return;
+      if (now?.channelId && now.id === s.client.user?.id && now.channelId !== channelId) return void moved(s, now.channelId);
+      checkChannelEmptied(s, generation, channelId);
     });
   }
 

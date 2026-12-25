@@ -40,12 +40,17 @@ export function createCore({
   const emitEvent = (type, fields) => outbox.push(type, { generation: lifecycle.generation(), ...fields });
   const arbiter = createArbiter({
     spawn, createMusicResource, createSpeechResource, clock, emitEvent, log,
-    getGeneration: () => lifecycle.generation(),
+    // The connection itself: being moved begins a new run and ends no sound of music.
+    getGeneration: () => lifecycle.session(),
     ...arbiterOptions,
   });
   lifecycle = createLifecycle({
     guildId, joinVoice, entersStateFn, stateStore, clock, emitEvent, log,
     onJoined: (session) => arbiter.attach(session.player),
+    onMoved: (session, channelId) => {
+      session.moved?.(channelId);
+      arbiter.cutSpeech();
+    },
     onTeardown: () => arbiter.detach(),
   });
 

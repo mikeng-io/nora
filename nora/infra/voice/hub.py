@@ -87,9 +87,11 @@ class VoiceControllerHub:
     def _take(self, guild_id: str, connection: VoiceConnection) -> HttpVoiceSession:
         """The session on this connection."""
         self._note_missed_events(guild_id, connection)
-        # In the same room it comes back as itself: a player may hold it still, and goes on with it.
+        # In the same room, or moved by somebody, it stays itself: a player may hold it still, and
+        # goes on with it.
         session = self._sessions.get(guild_id)
-        if session is not None and session.room == connection.room:
+        if session is not None and (
+                session.room == connection.room or session.is_still(connection)):
             if session.run != connection.run or session.ended:
                 session.adopt(connection)
             return session
@@ -99,34 +101,25 @@ class VoiceControllerHub:
         return session
 
     async def found(self, guild_id: str) -> HttpVoiceSession | None:
-        """The session there is, or one on the connection the controller holds: it may have come
-        after this process, or have been away when a reply was to be said."""
+        """The session on the connection its controller holds now, None without one: it may have
+        come after this process, have started anew, or be in the room somebody moved her to. One
+        that does not answer proves nothing, and the session stands."""
         session = self.session_for(guild_id)
-        if session is not None:
-            return session
         try:
             async with asyncio.timeout(_FIND_SECONDS):
                 connection = await self._client_for(guild_id).connection(guild_id)
         except (VoiceControllerError, TimeoutError):
             return self.session_for(guild_id)
-        return self._take(guild_id, connection) if connection.connected else None
-
-    async def checked(self, guild_id: str) -> HttpVoiceSession | None:
-        """The session, after asking its controller whether the connection is still there: a
-        controller that started anew has none, or has another. One that does not answer proves
-        nothing, and the session stands."""
-        session = self.session_for(guild_id)
-        if session is None:
-            return None
-        try:
-            connection = await self._client_for(guild_id).connection(guild_id)
-        except VoiceControllerError:
-            return session
-        if not connection.connected:
+        if connection.connected:
+            return self._take(guild_id, connection)
+        if session is not None:
             log.info("voice session for guild %s forgotten: its connection is gone", guild_id)
             session.ended = True
-            return None
-        return session if connection.run == session.run else self._take(guild_id, connection)
+        return None
+
+    async def checked(self, guild_id: str) -> HttpVoiceSession | None:
+        """The session, after asking its controller whether the connection is still there."""
+        return None if self.session_for(guild_id) is None else await self.found(guild_id)
 
     def _note_missed_events(self, guild_id: str, connection: VoiceConnection) -> None:
         """Say when the controller reported more than was heard: only its own repeats close that."""

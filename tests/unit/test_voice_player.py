@@ -201,6 +201,22 @@ async def test_a_reply_to_what_was_heard_in_another_voice_room_is_written(world,
     assert controller.did("say") == []
 
 
+async def test_moved_before_the_answer_it_is_written_and_what_is_heard_there_is_answered_there(
+        world, control):
+    controller, player = world
+    await player.hub.join(GUILD, ROOM)
+    speaker = _Speaker()
+    controller.move("333333333333333333")
+
+    sent = await _adapter(world, control, speaker).send(target=_TARGET, text="hello")
+    assert (sent.ok, speaker.paid, len(player.bridge.actions)) == (True, 0, 1)
+    assert controller.did("say") == []
+
+    there = replace(_TARGET, voice_room="333333333333333333")
+    assert (await _adapter(world, control, speaker).send(target=there, text="hello")).ok
+    assert (len(controller.did("say")), len(player.bridge.actions)) == (1, 1)
+
+
 async def test_without_a_connection_a_reply_is_written_and_no_sound_is_paid_for(world, control):
     controller, player = world
     speaker = _Speaker()

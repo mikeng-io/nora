@@ -124,6 +124,7 @@ export function createJoinVoice({ joinImpl, createPumpImpl, createPlayerImpl, lo
   async function joinVoice(channelId) {
     const pump = createPumpImpl(channelId);
     let joined = null;
+    let session = { pump };
     try {
       joined = await joinImpl(channelId);
       const player = createPlayerImpl();
@@ -145,7 +146,7 @@ export function createJoinVoice({ joinImpl, createPumpImpl, createPlayerImpl, lo
       });
       joined.bus.on('pcm', (userId, pcm) => {
         frames += 1;
-        pump(pcm, userId);
+        session.pump(pcm, userId);
       });
       joined.bus.on('streamError', (userId, err) => {
         logFn('error', { event: 'receive_stream_error', user_id: userId, error: String(err?.message ?? err) });
@@ -160,7 +161,12 @@ export function createJoinVoice({ joinImpl, createPumpImpl, createPlayerImpl, lo
         }
       }
       currentPump = pump;
-      return { ...joined, pump, player };
+      // The gate is told the room as its connection begins, so another room is another one.
+      session = { ...joined, pump, player, moved: (to) => {
+        session.pump.close();
+        session.pump = currentPump = createPumpImpl(to);
+      } };
+      return session;
     } catch (err) {
       try {
         pump.close();

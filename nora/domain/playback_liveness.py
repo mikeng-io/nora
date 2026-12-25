@@ -5,6 +5,7 @@ stream.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 #: Arbiter states in which a slot exists and NO audio is reaching the room.
@@ -33,7 +34,7 @@ class PlaybackReading:
     autopaused: bool | None = None
     subscribers: int | None = None
     playback_id: str | None = None
-    run: str | None = None             # the connection it was read of
+    since: datetime | None = None      # when the connection it was read of began
     connected: bool = True
 
     @classmethod
@@ -47,11 +48,11 @@ def judge_playback(
     current: PlaybackReading,
     believed_playing: bool,
     believed_paused: bool = False,
-    started_on: str | None = None,
+    started_on: datetime | None = None,
 ) -> PlaybackVerdict:
     """None for the previous sample prevents a stall verdict because one position gives no
-    delta. End and autopause can still be detected immediately. `started_on` is the run of the
-    connection the sound was started on.
+    delta. End and autopause can still be detected immediately. `started_on` is when the
+    connection began that the sound was started on.
     """
     earlier = previous
     if previous is not None and previous.playback_id != current.playback_id:
@@ -79,8 +80,8 @@ def judge_playback(
         # Also when nothing is there any more: what was paused never starts by itself.
         return PlaybackVerdict.PAUSED
     if status == "idle":
-        return (PlaybackVerdict.CUT if None not in (started_on, current.run)
-                and started_on != current.run else PlaybackVerdict.ENDED)
+        return (PlaybackVerdict.CUT if None not in (started_on, current.since)
+                and started_on != current.since else PlaybackVerdict.ENDED)
     if current.autopaused:
         # The player is up, the decoder is fed, and nothing is subscribed:
         # silence with every other field green.

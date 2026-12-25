@@ -83,9 +83,10 @@ class _Committed:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Started:
-    """The run and the playback the current track was started as, each None when not known."""
+    """The playback the current track was started as, and since when the connection was there that
+    it was started on, each None when not known."""
 
-    run: str | None
+    since: datetime | None
     playback: str | None
 
 
@@ -143,7 +144,7 @@ class MusicPlayer:
         now_playing = self._now_playing
         last_played = self._last_played
         await self._session.upsert(MusicSession(
-            guild_id=self._guild_id, voice_channel_id=self._voice_channel_id,
+            guild_id=self._guild_id, voice_channel_id=self.voice_channel_id,
             notify_channel_id=self._notify_channel_id,
             now_playing_source=now_playing.source if now_playing else None,
             now_playing_locator=now_playing.url if now_playing else None,
@@ -359,7 +360,12 @@ class MusicPlayer:
 
     @property
     def voice_channel_id(self) -> str:
-        return self._voice_channel_id
+        """The room its connection is in, as somebody may have moved her."""
+        return getattr(self._voice, "room", None) or self._voice_channel_id
+
+    @property
+    def run(self) -> str | None:
+        return getattr(self._voice, "run", None)
 
     def seed_last_played(self, *, source: str, locator: str, title: str) -> None:
         """Restore the autoplay seed at boot without playing it. Leave it eligible for a fresh pick
@@ -384,7 +390,7 @@ class MusicPlayer:
         self._note_started(getattr(self._voice, "playback_id", None))
 
     def _note_started(self, playback_id: str | None) -> None:
-        self.started = Started(getattr(self._voice, "run", None), playback_id)
+        self.started = Started(getattr(self._voice, "since", None), playback_id)
 
     def learn_playback(self, playback_id: str) -> None:
         """The controller tells the playback whose start had no known end, so its end will count."""

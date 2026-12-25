@@ -243,6 +243,98 @@ async def test_a_song_asked_for_in_her_new_room_plays_there_at_once(world):
     assert (_played(controller), controller.room) == ([A, B], player.tool.asker_in)
 
 
+# Somebody moves her to another voice room.
+
+ELSEWHERE = "333333333333333333"
+
+
+def _moved(controller, player) -> None:
+    controller.move(ELSEWHERE)
+    player.voice_room = player.tool.asker_in = ELSEWHERE
+
+
+@pytest.mark.parametrize("paused", [False, True])
+async def test_moved_her_music_its_list_and_its_pause_come_along(world, paused):
+    controller, player = world
+    await _add(player, "a", "b")
+    if paused:
+        await _ask(player, "pause")
+    _moved(controller, player)
+
+    told = await _list(player)
+    assert (told["run"], told["room"]["id"]) == (controller.run, ELSEWHERE)
+    await _looks(player)
+    assert await _now(player) == ("paused" if paused else "playing", "Song a", ["Song b"])
+    assert (_played(controller), controller.paused) == ([A], paused)
+
+    if paused:
+        assert await _ask(player, "resume") == "complete"
+    await _add(player, "c")
+    await player.report("track_finished", playback=controller.playback)
+    assert (_played(controller), controller.room) == ([A, B], ELSEWHERE)
+
+
+async def test_moved_before_anybody_looked_she_can_still_be_stopped(world):
+    controller, player = world
+    await _add(player, "a", "b")
+    _moved(controller, player)
+
+    assert await _ask(player, "clear") == "complete"
+
+    assert (controller.playback, controller.room) == (None, ELSEWHERE)
+
+
+async def test_moved_before_anybody_looked_her_music_can_be_paused_there(world):
+    controller, player = world
+    await _add(player, "a")
+    _moved(controller, player)
+
+    await player.manager.pause(GUILD)
+
+    assert (controller.paused, _played(controller)) == (True, [A])
+
+
+async def test_a_song_that_ended_after_a_move_is_not_begun_again(world):
+    controller, player = world
+    await _add(player, "a", "b")
+    _moved(controller, player)
+    controller.playback = None  # it ended, and the event was lost
+
+    await _looks(player)
+
+    assert _played(controller) == [A, B]
+
+
+@pytest.mark.parametrize("event", ["room_emptied", "connection_lost"])
+@pytest.mark.parametrize("gone", [False, True])
+async def test_the_end_of_a_moved_connection_ends_the_music(world, event, gone):
+    """Told as it happens, or once the connection is gone, and nobody had looked since the move."""
+    controller, player = world
+    await _add(player, "a", "b")
+    _moved(controller, player)
+    run = controller.run
+    if gone:
+        controller.restart(connected=False)
+
+    await player.report(event, generation=run, room=ELSEWHERE)
+
+    assert await _now(player) == ("idle", None, [])
+    await _looks(player)
+    assert _played(controller) == [A]
+
+
+async def test_a_new_start_after_a_move_finds_her_and_her_list_in_the_new_room(world):
+    controller, player = world
+    await _add(player, "a", "b")
+    _moved(controller, player)
+
+    await player.start()
+    await _looks(player)
+
+    assert await _now(player) == ("playing", "Song a", ["Song b"])
+    assert (_played(controller), controller.room) == ([A], ELSEWHERE)
+
+
 # The process with the player starts anew.
 
 

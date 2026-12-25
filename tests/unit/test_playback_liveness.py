@@ -6,6 +6,8 @@ arbiter's six states and audible in at most one, so it cannot decide liveness.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from nora.domain.playback_liveness import (
@@ -13,6 +15,9 @@ from nora.domain.playback_liveness import (
     PlaybackVerdict,
     judge_playback,
 )
+
+EARLIER = datetime(2026, 1, 1, tzinfo=UTC)
+LATER = EARLIER + timedelta(minutes=1)
 
 
 def _reading(**kwargs) -> PlaybackReading:
@@ -93,20 +98,20 @@ def test_a_paused_track_is_PAUSED_and_nothing_advances_for_it() -> None:
 def test_a_paused_track_is_PAUSED_even_when_the_controller_has_nothing_any_more() -> None:
     """What was paused is nobody's to start again, so its silence accuses nothing."""
     assert judge_playback(
-        previous=None, current=_reading(status="idle", run="later"), believed_playing=True,
-        believed_paused=True, started_on="earlier",
+        previous=None, current=_reading(status="idle", since=LATER), believed_playing=True,
+        believed_paused=True, started_on=EARLIER,
     ) is PlaybackVerdict.PAUSED
 
 
-@pytest.mark.parametrize(("started_on", "run", "verdict"), [
-    ("one", "one", PlaybackVerdict.ENDED), ("one", "two", PlaybackVerdict.CUT),
-    (None, "two", PlaybackVerdict.ENDED), ("one", None, PlaybackVerdict.ENDED)])
+@pytest.mark.parametrize(("started_on", "since", "verdict"), [
+    (EARLIER, EARLIER, PlaybackVerdict.ENDED), (EARLIER, LATER, PlaybackVerdict.CUT),
+    (None, LATER, PlaybackVerdict.ENDED), (EARLIER, None, PlaybackVerdict.ENDED)])
 def test_silence_on_another_connection_was_CUT_and_on_its_own_it_ENDED(
-    started_on, run, verdict,
+    started_on, since, verdict,
 ) -> None:
     """Only a proven other connection says cut: a track that ended is never begun again."""
     assert judge_playback(
-        previous=None, current=_reading(status="idle", run=run), believed_playing=True,
+        previous=None, current=_reading(status="idle", since=since), believed_playing=True,
         started_on=started_on,
     ) is verdict
 

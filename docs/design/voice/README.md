@@ -91,8 +91,11 @@ boundary like any other.
 - **One owner, two planes.** Nora retains every decision; the controller carries them
   out. A boundary in the code prevents a second connection.
 - A guild has at most one connection, serialised per guild. Each connection has a
-  generation, invalidated on exit, death or replacement; a command, audio or event
-  naming a stale generation cannot act on its successor.
+  generation, invalidated on exit, death, replacement or a move to another voice room; a
+  command, audio or event naming a stale generation cannot act on its successor.
+- Somebody who may move her takes the music along: its list and its pause go on in the new
+  voice room, under the same rule for a room without people, while nothing meant for the
+  room before is said there. In a stage she does not stay.
 - Whether a restart rejoins is durable desired state, and an explicit exit makes it
   idle. After a restart Nora adopts the controller's live connection rather than
   restoring a competing one. A song that was playing may then go on, from its start and
