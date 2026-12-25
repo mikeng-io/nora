@@ -6,6 +6,7 @@ from xml.etree import ElementTree
 
 import pytest
 
+from nora.agent.egress import scan_outside
 from nora.domain.graph_registration import InputScope, inherited_scope, may_disclose
 from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, Lineage, RoomFacts
@@ -135,12 +136,13 @@ OWN_CHAT = RoomFacts(PORTAL, frozenset({PERSON}), "unit", frozenset({PERSON}))
 @pytest.mark.parametrize("exposure", ["location", "internal"])
 def test_a_persons_own_note_is_theirs_to_hear_in_their_web_chat_and_no_other_rooms(exposure):
     note = replace(CLAIM, part="fact", origin_room=None, room_id=None, exposure=exposure,
-                   content="Lives beside the generated pier")
+                   content="Lives beside the generated pier, in the house with the green door")
     with act_event("generated-portal", ActAuthority(OWN_CHAT.unit)):
         line = render_graph_row(note, now=NOW, reading_room=OWN_CHAT, dm_rooms=DM_ROOMS)
         assert note.content in line and "Do not share" not in line
         assert note.content not in internal_corpus()
         assert note.content in corpus_kept_from(location=True)
+        assert scan_outside(note.content) == "internal_exposure"
 
 
 @pytest.mark.parametrize(("change", "room"), [

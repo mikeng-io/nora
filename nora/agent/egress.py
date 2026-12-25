@@ -14,7 +14,12 @@ from functools import lru_cache
 from ..doctrine.loader import Doctrine
 from ..domain.cards import CELL_END
 from ..domain.prompt import escape_attr, undash
-from ..memory import corpus_kept_from, internal_corpus, portal_corpus
+from ..memory import (
+    corpus_kept_from,
+    corpus_kept_from_outside,
+    internal_corpus,
+    portal_corpus,
+)
 from .markdown import strip_markdown
 
 # Match the directory's leading plus and 6 to 15 digits, allowing separators. Use ASCII boundaries
@@ -254,7 +259,8 @@ def _exposed(
 
 def scan_outside(text: str, *, content_checks: bool = True) -> str | None:
     """Screen model-written text before handing it to an outside client."""
-    return internal_span(text) or scan_identifiers(text, content_checks=content_checks)
+    return (_exposed(text, corpus_kept_from_outside())
+            or scan_identifiers(text, content_checks=content_checks))
 
 
 # Member text is XML-escaped, so literal transcript tags indicate leaked prompt markup.

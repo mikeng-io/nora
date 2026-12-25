@@ -22,6 +22,7 @@ from nora.memory.app.act_scope import (
     remember_in_portal,
     remember_internal,
     remember_kept_here,
+    remember_own_note,
 )
 from nora.memory.domain.events import Event, event_in_span
 from nora.memory.domain.exchanges import clip_exchange_text
@@ -518,11 +519,12 @@ def _line(
         mark_pass_do_not_share()
         for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
             remember_internal(mask_coordinates(fragment))
+    elif own:
+        for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
+            remember_own_note(mask_coordinates(fragment))
     else:
         _keep_here((*text_fragments(row.content), render_graph_content(row.content), main),
-                   row.exposure, direct=own or from_direct_room(row, dm_rooms))
-        if own:
-            mark_pass_do_not_share()  # A handoff note of this pass may repeat it elsewhere.
+                   row.exposure, direct=from_direct_room(row, dm_rooms))
     line = f"{handle} {_sentences(parts)}"
     return mask_coordinates(_GRAPH_ID.sub(lambda match: handles.get(match[0], "[reference]"), line))
 
