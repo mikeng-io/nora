@@ -54,6 +54,8 @@ def yields(
     try:
         _git(repo, "fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master")
         newer = _git(repo, "rev-list", "--first-parent", f"{after}..origin/master").split()
+        if not newer:
+            return False
         if not any(needs_full_run(before, sha)
                    for before, sha in zip([*newer[1:], after], newer, strict=True)):
             return False
