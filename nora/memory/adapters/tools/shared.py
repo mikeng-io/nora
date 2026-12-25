@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from nora.memory.domain.admission_ports import Stored
+
 RECALL_LOOKUPS_DEFAULT = 10
 
 RECALL_LOOKUPS_MAX = 30
@@ -102,3 +104,15 @@ _GRAPH_DISPUTE_NOT_FOUND: Mapping[str, str] = MappingProxyType(
         "ID its row starts with, and don't guess one.",
     }
 )
+
+
+def what_is_left(stored: Stored) -> str:
+    """What the writer of a revised claim has yet to say, or may have to take back."""
+    lacks = keeps = ""
+    if stored.unsaid:
+        lacks = (f"Stored without its {' and '.join(stored.unsaid)}. Revise it now with this ID as "
+                 "base, citing the same records, with its title and summary.")
+    if stored.kept is not None:
+        keeps = ("It still says {}: “{}”. If that no longer holds, revise it now with this ID as "
+                 "base and give the value that does, or an empty one.").format(*stored.kept)
+    return " ".join(filter(None, (lacks, keeps)))

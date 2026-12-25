@@ -1,5 +1,65 @@
 # Changelog
 
+## [8.0.14](https://github.com/mikeng-io/nora/compare/v8.0.13...v8.0.14) (2026-12-25)
+
+
+### Features
+
+* **aws:** make a passkey code for a stack from the operator's machine ([1f12c6e](https://github.com/mikeng-io/nora/commit/1f12c6eeb55f4823e806966c41ebe9ad4ab89638))
+* **memory:** a revision keeps every part its writer does not name ([82edae5](https://github.com/mikeng-io/nora/commit/82edae53b54728530dbdcbb215708359ead2b919))
+* **social:** let Nora like a member's post by herself ([c6adcb5](https://github.com/mikeng-io/nora/commit/c6adcb5bd87e1c4f9243b024bae52ade619458ad))
+
+
+### Bug Fixes
+
+* **aws:** refuse a stack's empty flags in place of the installation at home ([210ae6c](https://github.com/mikeng-io/nora/commit/210ae6c937a53a1f69a7ffe114c71785915d7942))
+* **memory:** keep a fact's value aloud, and no end before a beginning ([937c969](https://github.com/mikeng-io/nora/commit/937c9699f0bc4b4e534ab353d3419185acfe3578))
+* **memory:** never change what a revision names ([3e7f428](https://github.com/mikeng-io/nora/commit/3e7f428bbd8cf053784da7e67323ca84ccbe37fe))
+* **memory:** the same day named again never reopens what was called off ([1cdbc00](https://github.com/mikeng-io/nora/commit/1cdbc00ff0f4dae42aa44bfc0b2b0ad40386e8d5))
+* **social:** keep Nora's own likes to likes, and leave a posted loss unspoken ([e2c0483](https://github.com/mikeng-io/nora/commit/e2c048396f0b26019790d7788f735d7332444b9e))
+* **social:** let the reflection open an intention for a like as for a word ([ffbe703](https://github.com/mikeng-io/nora/commit/ffbe7034de012c7bb87926e1881defca0dd0e48c))
+* **social:** say plainly when an act of her own answers a post ([08bfc36](https://github.com/mikeng-io/nora/commit/08bfc36baf3f5fb1ee0e3f845fc1e01eb8c803db))
+
+
+### Performance
+
+* **presence:** tell when a circle was watched without reading every poll ([9b28d85](https://github.com/mikeng-io/nora/commit/9b28d85f25282919da1cbd1f4db8c636f96cf9b0))
+
+## [8.0.13](https://github.com/mikeng-io/nora/compare/v8.0.12...v8.0.13) (2026-12-25)
+
+
+### Features
+
+* **portal:** offer to ask Nora only about what she can answer ([f0145c9](https://github.com/mikeng-io/nora/commit/f0145c9e92b5820f22fe9bd401e0ccb78ac58c30))
+* **social:** like a post without asking to confirm ([6363b29](https://github.com/mikeng-io/nora/commit/6363b29009337edfbe5f9ff9e488ccd42d290477))
+* **web:** introduce a person on a card instead of listing evidence ([b09bab7](https://github.com/mikeng-io/nora/commit/b09bab7ffc1a3884d228bd9f799dd85f73ff5e4e))
+
+
+### Bug Fixes
+
+* **doctrine:** keep the rule on introducing a person neutral ([9f2e308](https://github.com/mikeng-io/nora/commit/9f2e308cee907f22261a88316f79218ada10d1e3))
+* **evals:** read the reminder's trigger through the memory area's root ([8a653fd](https://github.com/mikeng-io/nora/commit/8a653fd441410fdbae0c0dda1e3be81f046c22fc))
+* **instagram:** send a like the way the web client does ([4af9afb](https://github.com/mikeng-io/nora/commit/4af9afbeed8c8e0c54e8cbcf57f08a1a5ea241a2))
+* **instagram:** send the like that the web client sends today ([4a80064](https://github.com/mikeng-io/nora/commit/4a80064c9c2846a958d99a723d75f4163d483407))
+* **memory:** ask no day of a yearly reminder ([9f84dca](https://github.com/mikeng-io/nora/commit/9f84dca54a7ce1fe18eb12e4a6991827de9b9ce2))
+* **memory:** give a yearly reminder without an end ten years ([ee7cb7a](https://github.com/mikeng-io/nora/commit/ee7cb7ab187f0c187f107daae7ea42ea07066724))
+* **memory:** go on from the next day when a repeating reminder is changed ([ff064cb](https://github.com/mikeng-io/nora/commit/ff064cb7e751f07366226432740181508dd17c60))
+* **memory:** keep a person's own notes from outside services ([4609b65](https://github.com/mikeng-io/nora/commit/4609b6511b5cc46fb2f77719ddf79f922a21f6a6))
+* **memory:** keep the reminder's tool text and imports inside the rules ([f455e55](https://github.com/mikeng-io/nora/commit/f455e55fa848fbe667a6a3fa6120740c2bb8ed5f))
+* **memory:** let a monthly reminder say its day of the month ([4084ee3](https://github.com/mikeng-io/nora/commit/4084ee32bf09d4d6be3afe7f985dc8225054e06d))
+* **memory:** let a person hear their own notes in their own web chat ([a2bef17](https://github.com/mikeng-io/nora/commit/a2bef172236bae2fec8db122bb0c767b2a192833))
+* **memory:** show the missing trigger's example on a past day too ([e6a19c8](https://github.com/mikeng-io/nora/commit/e6a19c8cfdad294176d08032f5e7deaf8060b9fd))
+* **memory:** take a changed series' place from its records on every change ([caf6579](https://github.com/mikeng-io/nora/commit/caf6579b0ec263b5140510d481c3bbea18409aa4))
+* **memory:** tell what a changed reminder will send from what is stored ([da48c51](https://github.com/mikeng-io/nora/commit/da48c513bf3448ef57b522ebcb52890bcff30f2d))
+* **portal:** let a place say itself whether Nora can be asked about it ([1d8bcdc](https://github.com/mikeng-io/nora/commit/1d8bcdc82e40acc980d73030ef482fdfdce44698))
+* **social:** count no forwarded link and follow no redirect on a like ([ff8b62d](https://github.com/mikeng-io/nora/commit/ff8b62d31097e5ef351f18f6c9bde3c4d10c1710))
+* **web:** keep the numbers of a card side by side whatever holds them ([2239714](https://github.com/mikeng-io/nora/commit/2239714b2eb4c78c2ef653b62d2db9e20c88ec47))
+
+
+### Performance
+
+* **graph:** keep the question for a page's lines one and the same ([e847bce](https://github.com/mikeng-io/nora/commit/e847bce647d51533229236b42840f90c8d0fe68e))
+
 ## [8.0.12](https://github.com/mikeng-io/nora/compare/v8.0.11...v8.0.12) (2026-12-25)
 
 

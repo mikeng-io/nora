@@ -107,6 +107,13 @@ async def test_an_act_is_found_by_its_executors_key_or_destination(store: ActSto
     assert await store.by_destination("social.action", "elsewhere") is None
 
 
+async def test_a_destination_acted_on_twice_gives_its_newest_act(store: ActStore) -> None:
+    for ordinal in range(2):
+        await store.reserve(_act(ordinal, destination="generated-post"))
+    newest = await store.by_destination("social.action", "generated-post")
+    assert newest is not None and newest.identity == _act(1).identity
+
+
 async def test_the_count_takes_one_executors_acts_of_one_occasion_since_a_time(
     store: ActStore,
 ) -> None:

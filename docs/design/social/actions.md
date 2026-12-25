@@ -117,12 +117,15 @@ or at the host bridge boundary.
 | occasion | Tier 1 (`social_engage`) | Tier 2 (`social_relation`) | Tier 3 (`social_publish`) |
 |---|---|---|---|
 | **reflection (wake)** | never | never | never |
-| **proactive (fire)** | off by default; when explicitly granted by operator policy, restricted strictly to the single **`like`** verb on listed unit members' recorded stream items within a daily budget | never | never |
+| **proactive (fire)** | off by default; when explicitly granted by operator policy, restricted strictly to the single **`like`** verb on listed unit members' recorded stream items, once per item whoever wanted the first, within a daily budget | never | never |
 | **called (asked turn)** | permitted rooms and callers | permitted rooms and callers | permitted rooms and callers |
 | **public summons** | never | never | never (a summons keeps its one reply to a fixed target, sent through the same boundary) |
 
 Reflection passes act only by committing an intention; they never hold a
-mutative social tool ([surface](../cognition/surface.md)).
+mutative social tool ([surface](../cognition/surface.md)). An act of Nora's own
+is chosen there: reflection reads the item and intends the act, the proactive
+pass is shown the item the intention cites, acts on it and ends in silence.
+Whether an item deserves one is her judgement, never a rule in code.
 
 ### 3. Explicit action authority and target provenance (A4 defence)
 

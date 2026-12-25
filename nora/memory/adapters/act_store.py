@@ -83,7 +83,8 @@ class SqlActStore:
                 act.executor, act.trigger_id, act.ordinal, act.act_kind, act.destination,
                 act.unit, act.authority_identity, act.authority_intention, act.origin_room,
                 act.guarantee, act.idempotency_key, act.fulfils,
-            ).where(act.executor == executor, predicate),
+            ).where(act.executor == executor, predicate)
+              .order_by(act.asserted_at.desc(), act.id).limit(1),
             )).mappings().one_or_none()
         if row is None:
             return None
