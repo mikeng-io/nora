@@ -197,6 +197,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--replay", type=Path, help="run a target manifest in order, in one process",
     )
     parser.add_argument(
+        "--listed-skips", action="store_true",
+        help="fail a skip whose reason scripts.listed_skips does not name",
+    )
+    parser.add_argument(
         "--testmon", action="store_true",
         help="record the testmon dependency map (.testmondata) in both phases",
     )
@@ -229,6 +233,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.testmon:
             commands = [[*command, "-p", "scripts.testmon_monitor", "--testmon"]
                         for command in commands]
+        if args.listed_skips:
+            commands = [[*command, "-p", "scripts.listed_skips"] for command in commands]
         if args.fast_class is not None:
             for command in commands:
                 command.extend(["-p", "scripts.ci_fast_tests",
