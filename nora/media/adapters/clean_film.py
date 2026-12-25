@@ -25,6 +25,15 @@ _NO_LANGUAGE = 0x55C4
 #: What a track's table may hold beside what it has to: when each sample is shown, which of them a
 #: player can start at or leave out, and where the sound settles.
 _TABLES = frozenset({b"ctts", b"stss", b"sdtp", b"sgpd", b"sbgp", b"stco", b"co64"})
+#: How long each box of numbers is, so that none has words behind them: always the same, or by its
+#: version, or so many bytes for each row, whose number stands at that place.
+_LONG = {b"vmhd": 12, b"smhd": 8, b"pasp": 8, b"clap": 32, b"btrt": 12, b"fiel": 2, b"mdcv": 24,
+         b"clli": 4, b"amve": 8, b"colr": 11}
+_LONG_BY_VERSION = {b"mvhd": (100, 112), b"tkhd": (84, 96), b"mdhd": (24, 36)}
+_ROWS = {b"stts": (4, 8), b"ctts": (4, 8), b"stss": (4, 4), b"stsc": (4, 12), b"stco": (4, 4),
+         b"co64": (4, 8)}
+#: How far before a place a player has to begin: the only groups a sound track may say it has.
+_GROUPS = (b"roll", b"prol")
 #: What may stand beside the setup of a picture track: its colours, light and shape, in numbers.
 _LOOKS = frozenset({b"colr", b"pasp", b"clap", b"btrt", b"fiel", b"mdcv", b"clli", b"amve"})
 #: The units of a stream that are its pictures and their setup. Notes, among them those a camera
@@ -40,6 +49,10 @@ _MOST_UNITS = 1_000_000
 _AAC = 0x40
 #: The setup of a sound track is a few bytes; a longer one has room for words.
 _MOST_SOUND_SETUP = 16
+#: What one sample of AAC holds at most, in bytes for each channel, and the channels by the number
+#: that stands for them. A film that lists its own channels instead has room for words there.
+_MOST_SOUND = 768
+_CHANNELS = {**{n: n for n in range(1, 7)}, 7: 8, 11: 7, 12: 8, 14: 8}
 _SOUND_ENDS = bytes.fromhex("068080800102")
 
 
@@ -68,6 +81,27 @@ def _boxes(piece: memoryview) -> Iterator[tuple[bytes, memoryview]]:
         at += size
 
 
+def _is_as_long_as_it_says(kind: bytes, inside: memoryview) -> bool:
+    """Whether a box of numbers ends with the last of them; True for every other box."""
+    if kind in _LONG:
+        return len(inside) == _LONG[kind]
+    if kind in _LONG_BY_VERSION:
+        version = _number(inside, 0, 1)
+        return version < 2 and len(inside) == _LONG_BY_VERSION[kind][version]
+    if kind == b"elst":
+        return len(inside) == 8 + _number(inside, 4) * (20 if _number(inside, 0, 1) else 12)
+    if kind in _ROWS:
+        at, each = _ROWS[kind]
+        return len(inside) == at + 4 + each * _number(inside, at)
+    if kind == b"sgpd":  # Its second version, whose rows are two bytes each.
+        return (_number(inside, 0) == 1 << 24 and bytes(inside[4:8]) in _GROUPS
+                and _number(inside, 8) == 2 and len(inside) == 16 + 2 * _number(inside, 12))
+    if kind == b"sbgp":
+        return (_number(inside, 0) == 0 and bytes(inside[4:8]) in _GROUPS
+                and len(inside) == 12 + 8 * _number(inside, 8))
+    return True
+
+
 def _only(
     piece: memoryview, *needed: bytes, beside: frozenset[bytes] = frozenset(),
 ) -> dict[bytes, memoryview]:
@@ -75,6 +109,7 @@ def _only(
     found: dict[bytes, memoryview] = {}
     for kind, inside in _boxes(piece):
         _require(kind not in found and (kind in needed or kind in beside))
+        _require(_is_as_long_as_it_says(kind, inside))
         found[kind] = inside
     _require(all(kind in found for kind in needed))
     return found
@@ -177,7 +212,8 @@ def _descriptor(piece: memoryview, tag: int) -> tuple[memoryview, int]:
     return piece[at:], size
 
 
-def _sound(described: memoryview) -> str:
+def _sound(described: memoryview) -> tuple[str, int]:
+    """What a sound track is encoded with, and how large a sample of it can be."""
     kind, entry = _entry(described)
     _require(kind == b"mp4a" and not any(entry[8:16]))  # Its older form, and no maker's mark.
     told = _only(entry[28:], b"esds", beside=frozenset({b"btrt"}))[b"esds"]
@@ -186,15 +222,31 @@ def _sound(described: memoryview) -> str:
     _require(_number(stream, 2, 1) == 0 and _number(encoded, 0, 1) == _AAC)
     setup, size = _descriptor(encoded[13:], 5)
     _require(size <= _MOST_SOUND_SETUP and setup[size:] == _SOUND_ENDS)
-    how = _number(setup, 0, 1) >> 3
-    return f"mp4a.40.{how if how != 31 else 32 + (_number(setup, 0, 2) >> 5 & 63)}"
+    bits, left = int.from_bytes(setup[:size], "big"), 8 * size
+
+    def _next(many: int) -> int:
+        nonlocal left
+        left -= many
+        _require(left >= 0)
+        return bits >> left & (1 << many) - 1
+
+    how = _next(5)
+    if how == 31:
+        how = 32 + _next(6)
+    if _next(4) == 15:  # A rate of its own.
+        _next(24)
+    channels = _CHANNELS.get(_next(4), 0)
+    _require(channels > 0)
+    return f"mp4a.40.{how}", _MOST_SOUND * channels
 
 
 def _sizes(table: dict[bytes, memoryview]) -> list[int]:
-    """The size of each sample."""
+    """The size of each sample; a film whose samples are all of one size says it once."""
     sizes = table[b"stsz"]
     each, many = _number(sizes, 4), _number(sizes, 8)
-    _require(each == 0 and many <= _MOST_UNITS and len(sizes) == 12 + 4 * many)
+    _require(many <= _MOST_UNITS and len(sizes) == 12 + (0 if each else 4 * many))
+    if each:
+        return [each] * many
     return [_number(sizes, 12 + 4 * n) for n in range(many)]
 
 
@@ -239,6 +291,29 @@ def _pictures_only(
         _require(hevc or _BEGINS in units or (begins is not None and number not in begins))
 
 
+def streamed_and_cut(data: bytes) -> bool:
+    """Whether a film written in pieces, as for streaming, says where to begin or to stop. The tool
+    passes over that there, unlike in a whole one, and what was cut away would play. Raises
+    `UncleanError` for a broken one."""
+    if b"moof" not in data:
+        return False
+    parts = list(_boxes(memoryview(data)))
+    if all(kind != b"moof" for kind, _ in parts):  # Only its pictures hold those letters.
+        return False
+    tracks = [track for kind, movie in parts if kind == b"moov"
+              for name, track in _boxes(movie) if name == b"trak"]
+    for edits in (inside for track in tracks for name, inside in _boxes(track) if name == b"edts"):
+        for name, rows in _boxes(edits):
+            _require(name == b"elst" and _is_as_long_as_it_says(name, rows))
+            wide = 8 if _number(rows, 0, 1) else 4
+            for at in range(8, len(rows), 2 * wide + 4):
+                begins = _number(rows, at + wide, wide)
+                waits = begins == (1 << 8 * wide) - 1  # Nothing is shown for a while.
+                if not waits and (begins or _number(rows, at, wide)):
+                    return True
+    return False
+
+
 def read_back(data: bytes) -> FilmFacts:
     """What a film is that holds one picture track, at most one of sound, and nothing else that
     anybody wrote. Raises `UncleanError` for every other."""
@@ -253,6 +328,7 @@ def read_back(data: bytes) -> FilmFacts:
     _require(sorted(kind for kind, _ in about) in ([b"mvhd"], [b"mvhd", b"udta"]))
     facts, codecs, held = dict(about), {}, 0
     _require(facts.get(b"udta", _NO_NOTES) == _NO_NOTES)
+    _require(_is_as_long_as_it_says(b"mvhd", facts[b"mvhd"]))
     size = (0, 0)
     for track in tracks:
         track_boxes = _only(track, b"tkhd", b"mdia", beside=frozenset({b"edts"}))
@@ -269,6 +345,7 @@ def read_back(data: bytes) -> FilmFacts:
         table = _only(about_media[b"stbl"], b"stsd", b"stts", b"stsc", b"stsz", beside=_TABLES)
         _require((b"stco" in table) != (b"co64" in table))
         sizes = _sizes(table)
+        _require(b"sdtp" not in table or len(table[b"sdtp"]) == 4 + len(sizes))
         held += sum(sizes)
         if what == "video":
             codecs[what], kind, wide = _picture(table[b"stsd"])
@@ -276,7 +353,8 @@ def read_back(data: bytes) -> FilmFacts:
             size = _upright(track_boxes[b"tkhd"])
         else:
             _timeless(track_boxes[b"tkhd"])
-            codecs[what] = _sound(table[b"stsd"])
+            codecs[what], most = _sound(table[b"stsd"])
+            _require(all(size <= most for size in sizes))  # Else it is no sound.
     # And no byte between or behind the samples.
     _require("video" in codecs and held == len(media))
     return FilmFacts(*size, _lasts(facts[b"mvhd"]), ",".join(

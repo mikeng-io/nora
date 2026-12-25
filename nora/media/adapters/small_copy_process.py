@@ -33,6 +33,10 @@ _PICTURE_UNITS = {"h264": "1|5|7|8", "hevc": "0-9|16-21|32-34"}
 #: film just written it begins and ends.
 _SETUP_HEAD, _SETUP_UNITS, _SETUP_WITHIN = 23, (32, 33, 34), 1024 * 1024
 
+#: How many packets of sound may go unheard: the first few only warm a decoder up, and the last may
+#: outlast the pictures. Together less than a tenth of a second.
+_UNHEARD = 4
+
 
 class RefusedError(Exception):
     """The picture gives no copy; `size` is its own upright, when that could be told."""
@@ -109,8 +113,14 @@ def _still(quiet: tuple[str, ...]) -> tuple[bytes, float | None]:
 
 
 def _codecs(quiet: tuple[str, ...]) -> tuple[str | None, bool]:
-    """What the film is encoded with, None where no copy could be played; whether it has sound."""
-    told = json.loads(_tool("ffprobe", *quiet, "-show_streams", "-of", "json", "file:original"))
+    """What the film is encoded with, None where there can be no copy; whether it has sound."""
+    try:
+        told = json.loads(
+            _tool("ffprobe", *quiet, "-show_streams", "-of", "json", "file:original"))
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode < 0:  # Stopped, at a limit: no word on the film.
+            raise
+        return None, False  # Broken, or no MP4 at all, as WebM is.
     films = [one for one in told["streams"] if one["codec_type"] == "video"
              and not one["disposition"]["attached_pic"]]
     sounds = [one for one in told["streams"] if one["codec_type"] == "audio"]
@@ -124,10 +134,34 @@ def _codecs(quiet: tuple[str, ...]) -> tuple[str | None, bool]:
     return codec, bool(sounds)
 
 
+def _left_out(quiet: tuple[str, ...], track: str) -> int:
+    """How many packets of a track the film has and does not show, as after a quick cut."""
+    def _flags(*how: str) -> list[bytes]:
+        return _tool("ffprobe", *quiet, *how, "-select_streams", track, "-show_entries",
+                     "packet=flags", "-of", "csv=p=0", "file:original").split()
+
+    shown, held = _flags(), _flags("-ignore_editlist", "1")
+    return abs(len(held) - len(shown)) + sum(b"D" in flags for flags in shown)
+
+
+def _heard(quiet: tuple[str, ...], name: str) -> bool:
+    """Whether all sound of the new file is sound: a wrong index can name other bytes as some."""
+    try:
+        _tool("ffmpeg", *quiet, "-xerror", "-err_detect", "explode", "-i", f"file:{name}",
+              "-map", "0:a:0", "-f", "null", "-")
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode < 0:
+            raise
+        return False
+    return True
+
+
 def _clean(quiet: tuple[str, ...]) -> str | None:
     """Write the film again as it is encoded, without the rest; the new file, or None for none."""
     codec, sounds = _codecs(quiet)
-    if codec is None:
+    # A copy would hold, and partly play, what somebody cut away before they sent it.
+    if codec is None or _left_out(quiet, "V:0") or (
+            sounds and _left_out(quiet, "a:0") > _UNHEARD):
         return None
 
     def _written_again(original: str, copy: str) -> None:
@@ -137,11 +171,12 @@ def _clean(quiet: tuple[str, ...]) -> str | None:
               *(("-tag:v", "hvc1") if codec == "hevc" else ()), "-write_tmcd", "0",
               "-fflags", "+bitexact", "-movflags", "+faststart", "-f", "mp4", f"file:{copy}")
 
-    _written_again("original", "copy")
-    if codec == "hevc" and _setup_cleaned("copy"):
-        _written_again("copy", "again")
-        return "again"
-    return "copy"
+    name = "copy"
+    _written_again("original", name)
+    if codec == "hevc" and _setup_cleaned(name):
+        name = "again"
+        _written_again("copy", name)
+    return name if not sounds or _heard(quiet, name) else None
 
 
 def _setup_cleaned(name: str) -> bool:

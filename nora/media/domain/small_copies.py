@@ -62,8 +62,8 @@ class Leaving:
 
 
 class CannotBeMadeError(Exception):
-    """The original's own bytes give no small copy, now or later. `size` is its width and height
-    upright, when they could be told all the same."""
+    """The original's own bytes give no such copy, small or clean, now or later. `size` is its
+    width and height upright, when they could be told all the same."""
 
     def __init__(self, size: tuple[int, int] | None = None) -> None:
         super().__init__()

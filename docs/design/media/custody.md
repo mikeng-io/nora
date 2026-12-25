@@ -120,10 +120,14 @@ A **clean film** of each video that a shared room shows is made, kept and let go
   were, stands upright, and has only what a player needs to show them. The notes an encoder or a
   camera put between the pictures are gone too.
 - **It is read back before it is kept**, against a list of what may be in it, not of what may not.
-  Whatever is unknown there gives no film, as does one that no browser plays, or that could not be
-  played right without what was taken out. The video then stays a still.
+  Whatever is unknown there gives no film, as does one that could not be played right without what
+  was taken out. The video then stays a still.
+- **Only H.264 or HEVC, alone or with AAC sound,** gives one. Whether it plays is up to the browser.
+- **What was cut away is never handed on.** Many apps cut a video by marking what to pass over and
+  leave it in the file. Such a video stays a still.
 - What an encoder wrote inside the coded sound itself is not looked for.
-- It takes about as much room as the original, which is kept for Nora and for whoever sent it.
+- It takes about as much room as the original, which Nora keeps for herself: in a shared room its
+  sender, too, is given the clean film.
 
 ## Scope
 

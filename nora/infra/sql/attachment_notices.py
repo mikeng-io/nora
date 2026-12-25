@@ -53,9 +53,9 @@ async def tell_files(
     await _tell_all(conn, kind, *which)
 
 
-async def tell_small_copies(conn: AsyncConnection, originals: Collection[str]) -> None:
+async def tell_media_copies(conn: AsyncConnection, originals: Collection[str]) -> None:
     """Publish that the gallery shows more of each room where somebody sent one of `originals`,
-    the digests of pictures and videos whose small copies were made."""
+    the digests of pictures and videos of which a small copy or a clean film was made."""
     # ponytail: JSON is matched as text, one scan for all of a tick's; an index if that grows.
     named = sa.cast([f"%{sha256}%" for sha256 in originals], pg.ARRAY(sa.Text))
     await _tell_all(conn, ChangeKind.CONTENT_CHANGED, sa.or_(

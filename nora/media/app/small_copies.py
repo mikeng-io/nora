@@ -36,6 +36,8 @@ log = logging.getLogger("nora.media.small_copies")
 TICK_SECONDS = 60.0
 #: The most made in one tick, which also bounds the catch-up over what was held before.
 MADE_A_TICK = 20
+#: The same for the clean films, which are large: small copies must not wait long for them.
+FILMS_A_TICK = 3
 #: Few: whether other rows name the same bytes reads every message that holds a file, each time.
 DELETED_A_TICK = 10
 #: So many originals in a row whose bytes could not be read or written end the tick: the store is
@@ -47,14 +49,17 @@ PUT_GRACE_SECONDS = 3600.0
 
 class SmallCopies(Generic[M]):
     """One kind of copy. `then` is another kind, seen to after this one in the same loop, so that
-    two are never made at once; `counted` is the metric of its outcomes."""
+    two are never made at once; `most` are made in a tick, and `counted` is the metric of its
+    outcomes."""
 
     def __init__(
         self, *, store: SmallCopyStore[M], maker: SmallCopyMaker[M], blobs: BlobStore,
         metrics: Metrics, making: bool, make_seconds: float = MAKE_SECONDS,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-        counted: str = "nora_small_copies_total", then: SmallCopies[Any] | None = None,
+        most: int = MADE_A_TICK, counted: str = "nora_small_copies_total",
+        then: SmallCopies[Any] | None = None,
     ) -> None:
+        self._most = most
         self._counted = counted
         self._then = then
         self._store = store
@@ -73,8 +78,8 @@ class SmallCopies(Generic[M]):
                 try:
                     await kind.tick()
                 except Exception as exc:  # noqa: BLE001 - its traceback could name a picture
-                    log.error("small copies: a tick failed: %s", type(exc).__name__)
-                    self._metrics.inc("nora_errors_total", stage="small_copies")
+                    log.error("media copies: a tick failed: %s", type(exc).__name__)
+                    self._metrics.inc("nora_errors_total", stage="media_copies")
                 kind = kind._then
 
     async def tick(self) -> None:
@@ -99,7 +104,7 @@ class SmallCopies(Generic[M]):
         made: dict[str, str] = {}
         unanswered = 0
         try:
-            for original in await self._store.without_copy(limit=MADE_A_TICK):
+            for original in await self._store.without_copy(limit=self._most):
                 try:
                     sha256 = await self._make(original)
                 except Exception as exc:  # noqa: BLE001 - what is stored is at fault, or its store
@@ -118,8 +123,8 @@ class SmallCopies(Generic[M]):
                 self._metrics.inc(self._counted, len(made), outcome="made")
 
     def _store_failed(self, what: str, exc: Exception) -> None:
-        log.error("small copies: a %s failed: %s", what, type(exc).__name__)
-        self._metrics.inc("nora_errors_total", stage="small_copies")
+        log.error("media copies: a %s failed: %s", what, type(exc).__name__)
+        self._metrics.inc("nora_errors_total", stage="media_copies")
 
     async def _make(self, original: Original) -> str | None:
         """The stored copy's hash, or None; raises what a store does, or a maker unable to start."""

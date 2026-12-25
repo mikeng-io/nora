@@ -412,7 +412,7 @@ WRITE_SQL_OWNERS = {
 } | {
     ("nora.media.adapters.sent_media_store", "SqlSentMedia.page"),
     ("nora.media.adapters.sent_media_store", "SqlSentMedia.medium"),
-    ("nora.infra.sql.attachment_notices", "tell_small_copies"),
+    ("nora.infra.sql.attachment_notices", "tell_media_copies"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._shown"),
     ("nora.media.adapters.small_copy_store", "SqlCleanFilms._shown"),
     ("nora.media.adapters.small_copy_store", "_sent"),

@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from nora.media.adapters.clean_film import UncleanError, read_back
+from nora.media.adapters.clean_film import UncleanError, read_back, streamed_and_cut
 from nora.media.domain.clean_film import MadeFilm
 from nora.media.domain.small_copies import (
     LONG_SIDE,
@@ -53,8 +53,10 @@ class CleanFilmProcess:
     async def make(self, data: bytes, *, video: bool) -> MadeFilm:
         if not video:
             raise CannotBeMadeError
-        _, film = await _made(data, self._memory, video=True, film=True)
         try:
+            if streamed_and_cut(data):
+                raise CannotBeMadeError
+            _, film = await _made(data, self._memory, video=True, film=True)
             # Every unit of a long film is looked at, while others are answered.
             return MadeFilm(film, await asyncio.to_thread(read_back, film))
         except UncleanError as exc:

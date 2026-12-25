@@ -268,8 +268,8 @@ vision_timeout_seconds = 120.0
 sticker_descriptions = true
 small_copies = false          # previews for the portal's gallery, of held posts and of what people sent in
                               # rooms, and a clean copy, about as large as the original, of each video in
-                              # a shared room; turned on, it first works through all already held, 20 of
-                              # each a minute
+                              # a shared room; turned on, it first works through all already held, 20
+                              # previews and 3 videos a minute
 
 comprehension = true
 comprehension_text_model = ""

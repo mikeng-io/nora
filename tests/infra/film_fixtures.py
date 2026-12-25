@@ -24,6 +24,10 @@ DAY = (int(datetime(2031, 2, 2, 20, 5, 6, tzinfo=UTC).timestamp()) + 2082844800)
 _NOTE = f"NOTED {NORTH} {WEST}".encode()
 
 
+#: A bare stream has no times; without these its first picture would count as cut away.
+_TIMED = ("-bsf:v", "setts=ts=N/(10*TB):duration=1/(10*TB)")
+
+
 def ffmpeg(*args: Any) -> None:
     found = shutil.which("ffmpeg")
     if found is None:
@@ -85,6 +89,45 @@ def dolby(film: bytes, profile: int, fits: int) -> bytes:
     return beside_setup(film, _box(b"dvvC" if profile > 7 else b"dvcC", b"\1\0" + says + bytes(19)))
 
 
+def _number(data: bytes, at: int) -> int:
+    return int.from_bytes(data[at:at + 4], "big")
+
+
+def _inside(data: bytes, start: int, end: int) -> dict[bytes, list[tuple[int, int]]]:
+    """Where the boxes between two places begin and end, by their kind."""
+    found: dict[bytes, list[tuple[int, int]]] = {}
+    while start < end:
+        size = _number(data, start)
+        found.setdefault(data[start + 4:start + 8], []).append((start, start + size))
+        start += size
+    return found
+
+
+def cut(film: bytes, *shown: tuple[float, float]) -> bytes:
+    """The film cut without encoding anything again: each of its tracks shows only these pieces,
+    each from a second on and so many seconds long, and all of it is still there."""
+    top = _inside(film, 0, len(film))
+    [(start, end)] = top[b"moov"]
+    movie = _inside(film, start + 8, end)
+    scale = _number(film, movie[b"mvhd"][0][0] + 20)
+    index = film[slice(*movie[b"mvhd"][0])]
+    for first, last in movie[b"trak"]:
+        track = _inside(film, first + 8, last)
+        media = _inside(film, track[b"mdia"][0][0] + 8, track[b"mdia"][0][1])
+        rate, begins = _number(film, media[b"mdhd"][0][0] + 20), 0
+        if b"edts" in track:  # Behind the first pictures' delay, or the sound's first packet.
+            begins = _number(film, track[b"edts"][0][0] + 28)
+        rows = b"".join(
+            int(length * scale).to_bytes(4, "big") + int(begins + at * rate).to_bytes(4, "big")
+            + b"\0\1\0\0" for at, length in shown)
+        edits = _box(b"edts", _box(b"elst", bytes(4) + len(shown).to_bytes(4, "big") + rows))
+        index += _box(b"trak", film[slice(*track[b"tkhd"][0])] + edits
+                      + film[slice(*track[b"mdia"][0])])
+    pieces = film[slice(*movie[b"mvex"][0])] if b"mvex" in movie else b""
+    assert b"moof" in top or top[b"mdat"][0][0] < start, "or its samples would be lost"
+    return film[:start] + _box(b"moov", index + pieces) + film[end:]
+
+
 def iphone(folder: Path, codec: str = "hevc", *, sound: bool = True) -> bytes:
     """A MOV that lies on its side, with a place, a maker, a model and a day, a track of metadata
     over time, words, chapters, a clock and a second track of sound."""
@@ -94,13 +137,13 @@ def iphone(folder: Path, codec: str = "hevc", *, sound: bool = True) -> bytes:
     (folder / "chapters.txt").write_text(
         ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Invented Chapter\n")
     out, heard = folder / "iphone.mov", 1 if sound else 0
-    ffmpeg("-display_rotation", "-90", "-r", "10", "-i", _stream(folder, codec),
+    ffmpeg("-display_rotation", "-90", "-i", _stream(folder, codec),
            *(("-f", "lavfi", "-i", "sine=d=2") if sound else ()),
            "-f", "data", "-i", folder / "gps.bin", "-i", folder / "words.srt",
            "-f", "ffmetadata", "-i", folder / "chapters.txt",
            "-map", "0:v", *(("-map", "1:a", "-map", "1:a") if sound else ()),
            "-map", f"{heard + 1}:d", "-map", f"{heard + 2}:s", "-map_chapters", heard + 3,
-           "-c", "copy", "-c:a", "aac", "-flags:a", "+bitexact", "-c:s", "mov_text",
+           "-c", "copy", *_TIMED, "-c:a", "aac", "-flags:a", "+bitexact", "-c:s", "mov_text",
            *(("-tag:v", "hvc1") if codec == "hevc" else ()), "-tag:d", "gpmd",
            "-timecode", "01:02:03:04", "-metadata", f"com.apple.quicktime.location.ISO6709={PLACE}",
            "-metadata", "com.apple.quicktime.make=InventedMake",
@@ -116,9 +159,9 @@ def iphone(folder: Path, codec: str = "hevc", *, sound: bool = True) -> bytes:
 def android(folder: Path, codec: str = "h264", *, sound: bool = True) -> bytes:
     """An MP4 that lies on its side, with a place, a maker, a model and a day."""
     out = folder / "android.mp4"
-    ffmpeg("-display_rotation", "-90", "-r", "10", "-i", _stream(folder, codec),
-           *(("-f", "lavfi", "-i", "sine=d=2") if sound else ()), "-c", "copy", "-c:a", "aac",
-           "-flags:a", "+bitexact", *(("-tag:v", "hvc1") if codec == "hevc" else ()),
+    ffmpeg("-display_rotation", "-90", "-i", _stream(folder, codec),
+           *(("-f", "lavfi", "-i", "sine=d=2") if sound else ()), "-c", "copy", *_TIMED,
+           "-c:a", "aac", "-flags:a", "+bitexact", *(("-tag:v", "hvc1") if codec == "hevc" else ()),
            "-metadata:s:v", "handler_name=InventedHandler",
            "-metadata", "creation_time=2031-02-02T20:05:06Z", "-movflags", "use_metadata_tags",
            "-metadata", f"location={PLACE}", "-metadata", "com.android.version=99",

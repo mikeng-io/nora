@@ -19,6 +19,7 @@ from nora.media import wire as media_wire
 from nora.media.adapters import small_copy_maker
 from nora.media.adapters.clean_film import UncleanError, read_back
 from nora.media.adapters.small_copy_maker import CleanFilmProcess
+from nora.media.app.small_copies import FILMS_A_TICK
 from nora.media.domain import small_copies as limits
 from nora.media.domain.small_copies import CannotBeMadeError, MakingFailedError
 from tests.infra.film_fixtures import (
@@ -26,8 +27,10 @@ from tests.infra.film_fixtures import (
     NORTH,
     SECRETS,
     WEST,
+    _box,
     android,
     beside_setup,
+    cut,
     dolby,
     ffmpeg,
     frames,
@@ -35,7 +38,18 @@ from tests.infra.film_fixtures import (
 )
 from tests.infra.gallery_rooms_world import DIRECT, ROOM, RoomsWorld
 from tests.infra.gallery_world import FRIENDS, gallery_world, scopes, told
-from tests.infra.test_gallery_rooms import DISCORD, ENDS, WHATSAPP, _keys, _nowhere, _view
+from tests.infra.test_gallery_names import _Heard
+from tests.infra.test_gallery_names import heard as heard
+from tests.infra.test_gallery_rooms import (
+    DISCORD,
+    ENDS,
+    WHATSAPP,
+    _keys,
+    _nowhere,
+    _published,
+    _told,
+    _view,
+)
 
 PHONES = [(iphone, "hevc"), (iphone, "h264"), (android, "h264"), (android, "hevc")]
 
@@ -90,6 +104,8 @@ async def test_a_film_no_browser_could_play_right_gives_none(tmp_path: Path) -> 
     for how in (("-c:v", "mjpeg"), ("-c:v", "libx264", "-c:a", "pcm_s16le")):
         with pytest.raises(CannotBeMadeError):
             await _clean(_of(tmp_path, *how))
+    with pytest.raises(CannotBeMadeError):  # And never tried again.
+        await _clean(_of(tmp_path, "-c:v", "libvpx", "-an", name="film.webm"))
     with pytest.raises(CannotBeMadeError):  # Only Dolby's own notes explain its colours.
         await _clean(dolby(iphone(tmp_path), 5, 0))
     # A player can begin in its middle only by a note, which is taken out.
@@ -98,6 +114,72 @@ async def test_a_film_no_browser_could_play_right_gives_none(tmp_path: Path) -> 
     assert await _clean(_of(tmp_path, *how, groups + "0", seconds=4))
     with pytest.raises(CannotBeMadeError):
         await _clean(_of(tmp_path, *how, groups + "1", seconds=4))
+
+
+_H264 = ("-pix_fmt", "yuv420p", "-c:v", "libx264", "-bf", "2", "-c:a", "aac")
+_KEYED = ("-x264-params", "scenecut=0:keyint=")
+
+
+def _filmed(tmp_path: Path, *more: Any, every: int = 10) -> bytes:
+    """Six seconds as phones encode them; `every` so many pictures a player can begin."""
+    return _of(tmp_path, *_H264, _KEYED[0], f"{_KEYED[1]}{every}", *more, name="film.mp4",
+               seconds=6)
+
+
+@pytest.mark.parametrize("sound", [True, False], ids=["sound", "mute"])
+async def test_a_film_that_was_cut_without_encoding_it_again_gives_none(
+    tmp_path: Path, sound: bool,
+) -> None:
+    mute = () if sound else ("-an",)
+    dense, sparse = _filmed(tmp_path, *mute), _filmed(tmp_path, *mute, every=60)
+    for whole in (dense, sparse, cut(dense, (0, 6))):
+        assert read_back(await _clean(whole)), "or nothing is proved"
+    (tmp_path / "sparse.mp4").write_bytes(sparse)
+    ffmpeg("-ss", "4", "-t", "1", "-i", tmp_path / "sparse.mp4", "-c", "copy", tmp_path / "by.mp4")
+    trimmed = {
+        "by the tool": (tmp_path / "by.mp4").read_bytes(),
+        "at its beginning": cut(dense, (2.5, 3.5)), "at its end": cut(dense, (0, 3.5)),
+        "at both": cut(dense, (1.5, 2)), "in its middle": cut(dense, (0, 1.5), (4.5, 1.5)),
+        # No packet is marked then: only their number tells.
+        "just where a player can begin": cut(_filmed(tmp_path, *mute, "-bf", "0"), (3, 3)),
+    }
+    for how, film in trimmed.items():
+        with pytest.raises(CannotBeMadeError):
+            await _clean(film)
+            pytest.fail(f"cut {how}")
+
+
+async def test_sound_alone_or_a_streamed_film_that_was_cut_gives_none(
+    tmp_path: Path,
+) -> None:
+    whole = _filmed(tmp_path)
+    parts = cut(whole, (0, 3))
+    # The pictures' own marks again, so that only sound is hidden.
+    kept, short = cut(whole, (0, 6)), parts.rindex(b"elst")
+    with pytest.raises(CannotBeMadeError):
+        await _clean(kept[:short] + parts[short:short + 24] + kept[short + 24:])
+    streamed = _filmed(tmp_path, "-movflags", "frag_keyframe+empty_moov+default_base_moof")
+    assert b"moof" in streamed and read_back(await _clean(streamed))
+    for shown in ((0, 3), (2, 2), (2, 0)):  # No length means up to the end.
+        with pytest.raises(CannotBeMadeError):
+            await _clean(cut(streamed, shown))
+
+
+def _sound_index(film: bytes, kind: bytes) -> int:
+    """Where a table of the film's sound begins, which is its second track."""
+    return film.index(kind, film.index(b"soun"))
+
+
+async def test_a_wrong_index_brings_no_other_bytes_in_as_sound(tmp_path: Path) -> None:
+    film = android(tmp_path)
+    place = film.rindex(b"InventedMake")
+    sizes, chunks = _sound_index(film, b"stsz"), _sound_index(film, b"stco")
+    # A piece of the sound is said to be where the phone's maker stands.
+    for chunk in (0, 3):
+        with pytest.raises(CannotBeMadeError):
+            await _clean(_changed(film, chunks + 12 + 4 * chunk, place.to_bytes(4, "big")))
+    with pytest.raises(CannotBeMadeError):  # One sample is said to reach far beyond itself.
+        await _clean(_changed(film, sizes + 16 + 4 * 5, (4000).to_bytes(4, "big")))
 
 
 async def test_a_broken_film_and_a_playlist_give_none(tmp_path: Path) -> None:
@@ -154,6 +236,79 @@ def _in_index(film: bytes, box: bytes) -> bytes:
     return longer[:at - 4 + size] + box + longer[at - 4 + size:]
 
 
+def _run_together(film: bytes, many: int) -> bytes:
+    """The film with nearly all of its first `many` samples of sound said to be the first one."""
+    at = _sound_index(film, b"stsz") + 16
+    whole = sum(int.from_bytes(film[n:n + 4], "big") for n in range(at, at + 4 * many, 4))
+    return _changed(film, at, (whole - many + 1).to_bytes(4, "big")
+                    + (1).to_bytes(4, "big") * (many - 1))
+
+
+def _longer(film: bytes, kind: bytes, parents: tuple[bytes, ...]) -> bytes:
+    """The film with words behind the numbers of its last box of a kind."""
+    at, words = film.rindex(kind) - 4, b"Invented"
+    end = at + int.from_bytes(film[at:at + 4], "big")
+    film = _moved(film[:end] + words + film[end:], len(words))
+    for one in (kind, *parents):
+        at = film.rindex(one, 0, at + 8) - 4
+        film = _changed(film, at, (int.from_bytes(
+            film[at:at + 4], "big") + len(words)).to_bytes(4, "big"))
+    return film
+
+
+#: Every box of numbers, by where it stands.
+_TABLE, _ENTRY = (b"stbl", b"minf", b"mdia", b"trak", b"moov"), (b"avc1", b"stsd")
+NUMBERS = {
+    b"mvhd": (b"moov",), b"tkhd": (b"trak", b"moov"), b"elst": (b"edts", b"trak", b"moov"),
+    b"mdhd": (b"mdia", b"trak", b"moov"), b"vmhd": (b"minf", b"mdia", b"trak", b"moov"),
+    b"smhd": (b"minf", b"mdia", b"trak", b"moov"), b"pasp": _ENTRY + _TABLE,
+    **dict.fromkeys((b"stts", b"ctts", b"stss", b"stsc", b"stsz", b"stco", b"sdtp", b"sgpd",
+                     b"sbgp"), _TABLE),
+    b"btrt": (b"mp4a", b"stsd", *_TABLE),
+}
+
+
+@pytest.mark.parametrize("kind", NUMBERS, ids=bytes.decode)
+async def test_a_box_of_numbers_with_words_behind_them_is_refused(
+    tmp_path: Path, kind: bytes,
+) -> None:
+    # Only the encoder of HEVC says here which pictures nobody else needs.
+    how = ("-c:v", "libx265", "-x265-params", "log-level=error") if kind == b"sdtp" else ()
+    clean = await _clean(_filmed(tmp_path, *how))
+    assert read_back(clean)
+    with pytest.raises(UncleanError):
+        read_back(_longer(clean, kind, NUMBERS[kind]))
+
+
+async def test_a_film_whose_samples_are_all_of_one_size_is_read(tmp_path: Path) -> None:
+    clean = await _clean(android(tmp_path, sound=False))
+    at = clean.index(b"stsz") - 4
+    end, many = at + int.from_bytes(clean[at:at + 4], "big"), int.from_bytes(
+        clean[at + 16:at + 20], "big")
+    sizes = [int.from_bytes(clean[n:n + 4], "big") for n in range(at + 20, end, 4)]
+    media, most = clean.index(b"mdat") + 4, max(sizes) + 8
+    units, start = [], media
+    for size in sizes:  # Each is filled up with one more setup unit of nothing.
+        unit = clean[start:start + size]
+        units.append(unit + (most - size - 4).to_bytes(4, "big") + b"\x68" + bytes(
+            most - size - 5))
+        start += size
+    saved = end - at - 20
+    index = bytearray(clean[:at] + (20).to_bytes(4, "big") + b"stsz" + bytes(4)
+                      + most.to_bytes(4, "big") + many.to_bytes(4, "big") + clean[end:media - 8])
+    for kind in (b"stbl", b"minf", b"mdia", b"trak", b"moov"):
+        box = index.index(kind) - 4
+        index[box:box + 4] = (int.from_bytes(index[box:box + 4], "big") - saved).to_bytes(4, "big")
+    chunks, runs = index.index(b"stco"), index.index(b"stsc")
+    assert int.from_bytes(index[runs + 8:runs + 12], "big") == 1
+    a_chunk = int.from_bytes(index[runs + 16:runs + 20], "big")
+    for chunk in range(int.from_bytes(index[chunks + 8:chunks + 12], "big")):
+        index[chunks + 12 + 4 * chunk:chunks + 16 + 4 * chunk] = (
+            len(index) + 8 + chunk * a_chunk * most).to_bytes(4, "big")
+    film = b"".join(units)
+    assert read_back(bytes(index) + (len(film) + 8).to_bytes(4, "big") + b"mdat" + film)
+
+
 #: Each puts one thing into a clean film that a camera, or another tool, may write there.
 LEFT = {
     "a day of the film": lambda f: _changed(f, f.index(b"mvhd") + 8, DAY),
@@ -163,6 +318,7 @@ LEFT = {
     "a handler's name": lambda f: _changed(f, f.index(b"VideoHandler"), b"InventedMake"),
     "an encoder's name": lambda f: _changed(f, f.index(b"avc1", 40) + 46, b"\x08Invented"),
     "a maker's mark": lambda f: _changed(f, f.index(b"avc1", 40) + 16, b"appl"),
+    "a sample too large for sound": lambda f: _run_together(f, 20),
     "a box in the index": lambda f: _in_index(f, b"\0\0\0\x10uuid" + b"Invented"),
     "words in the notes": lambda f: _changed(f, f.index(b"mdirappl") + 8, b"Inv"),
     "another track": lambda f: _in_index(f, f[f.index(b"trak") - 4:][:int.from_bytes(
@@ -173,7 +329,8 @@ LEFT = {
     + b"Invented" + f[f.index(b"mdat") - 4:],
     "bytes no sample has": lambda f: _changed(f, f.index(b"mdat") - 4, (int.from_bytes(
         f[f.index(b"mdat") - 4:f.index(b"mdat")], "big") + 8).to_bytes(4, "big")) + b"Invented",
-    "a note among the pictures": lambda f: _changed(f, f.index(b"mdat") + 8, b"\x06"),
+    "a note among the pictures": lambda f: _changed(
+        f, int.from_bytes(f[f.index(b"stco") + 12:f.index(b"stco") + 16], "big") + 4, b"\x06"),
     "a note in the setup": lambda f: _changed(f, f.index(b"avcC") + 4 + 8, b"\x06"),
 }
 
@@ -229,6 +386,8 @@ async def test_a_film_that_gives_none_stays_a_still(world: RoomsWorld, tmp_path:
     given = [(await world.one(item["id"]))["payload"] for item in await world.items()]
     assert [(one["full"] is None, one["withheld"]) for one in given] == [
         (True, "may_tell_where"), (True, "may_tell_where"), (False, None)]
+    assert world.world.metrics.get("nora_clean_films_total", outcome="impossible") == 2
+    assert world.world.metrics.get("nora_clean_films_total", outcome="failed") == 0
     assert sorted((row.state, row.attempts) for row in (await world.films()).values()) == [
         ("failed", limits.MOST_ATTEMPTS), ("failed", limits.MOST_ATTEMPTS), ("kept", 0)]
     assert world.world.metrics.get("nora_clean_films_total", outcome="made") == 1
@@ -349,7 +508,8 @@ async def test_none_is_made_of_what_was_meant_to_vanish(
 async def test_the_running_nora_makes_both_kinds_and_one_never_stops_the_other(
     world: RoomsWorld, tmp_path: Path,
 ) -> None:
-    await world.send(android(tmp_path), kind="video/mp4")
+    for n in range(FILMS_A_TICK + 1):  # Bytes behind the film make each another.
+        await world.send(android(tmp_path) + _box(b"free", bytes([n])), kind="video/mp4", ago=n + 1)
     loop = media_wire.small_copies(
         world.engine, blobs=world.blobs, social_off=world.access.social_off_ids,
         metrics=world.world.metrics, making=True)
@@ -368,5 +528,22 @@ async def test_the_running_nora_makes_both_kinds_and_one_never_stops_the_other(
     with pytest.raises(asyncio.CancelledError):
         await loop.run()
     assert await world.small() == {}
-    [row] = (await world.films()).values()
-    assert row.state == "kept"
+    # Few in one tick, because the small copies wait for them.
+    assert [row.state for row in (await world.films()).values()] == ["kept"] * FILMS_A_TICK
+    assert world.world.metrics.get("nora_clean_films_total", outcome="made") == FILMS_A_TICK
+    assert world.world.metrics.get("nora_small_copies_total", outcome="made") == 0
+    assert world.world.metrics.get("nora_errors_total", stage="media_copies") == 1
+
+
+async def test_a_room_is_told_when_a_film_of_its_can_be_played(
+    world: RoomsWorld, heard: _Heard, tmp_path: Path,
+) -> None:
+    film = android(tmp_path)
+    await world.send(film, kind="video/mp4")
+    await world.send(film, by="cy", room=DIRECT["cy"], kind="video/mp4")
+    await _published(world, heard)
+    await world.cleaned()
+    # The holder of a direct room that has the same film is told too, and reads what they had.
+    assert _told(FRIENDS, *ROOM) in await _published(world, heard)
+    await world.cleaned()
+    assert await _published(world, heard) == [], "once"

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.changes import media_changed
 from nora.domain.media import FILES_STAY
 from nora.domain.social_consent import SocialOff, who_is_off
-from nora.infra.sql.attachment_notices import tell_small_copies
+from nora.infra.sql.attachment_notices import tell_media_copies
 from nora.infra.sql.blob_refs import held_elsewhere
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.held_media import shown_media
@@ -74,7 +74,7 @@ class _Copies(Generic[M]):
 
     async def _tell(self, conn: AsyncConnection, originals: tuple[str, ...]) -> None:
         """Say that these have a copy now."""
-        await tell_small_copies(conn, originals)
+        await tell_media_copies(conn, originals)
 
     def _long_ago(self, rest: timedelta) -> sa.ColumnElement[bool]:
         return self._c.tried_at < sa.func.clock_timestamp() - rest

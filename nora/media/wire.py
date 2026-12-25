@@ -441,7 +441,7 @@ def small_copies(engine, *, blobs, social_off, metrics, making) -> Any:
     deletes them; None without bytes."""
     from nora.media.adapters.small_copy_maker import CleanFilmProcess, SmallCopyProcess
     from nora.media.adapters.small_copy_store import SqlCleanFilms, SqlSmallCopies
-    from nora.media.app.small_copies import SmallCopies
+    from nora.media.app.small_copies import FILMS_A_TICK, SmallCopies
 
     if blobs is None:
         return None
@@ -450,4 +450,4 @@ def small_copies(engine, *, blobs, social_off, metrics, making) -> Any:
         blobs=blobs, metrics=metrics, making=making,
         then=SmallCopies(
             store=SqlCleanFilms(engine), maker=CleanFilmProcess(), blobs=blobs, metrics=metrics,
-            making=making, counted="nora_clean_films_total"))
+            making=making, most=FILMS_A_TICK, counted="nora_clean_films_total"))
