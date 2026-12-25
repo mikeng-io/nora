@@ -96,20 +96,25 @@ _UNAVAILABLE_NOTES = {
 }
 
 
-#: Nobody asked, so there is nobody to tell.
+#: In a pass nobody called, there is somebody to tell only when a member asked for it earlier.
+_END = ("Leave the intention to your next reflection. Unless a member asked you for this, end now "
+        "without a message; if one did, tell them.")
 _BY_HERSELF_NOTES = {
-    True: "Done, and that was all there was to do. End now: send no message about it, and leave "
-          "the intention to your next reflection.",
-    False: "It was not done, or that is not known. End now: do not try again, send no message "
-           "about it, and leave the intention to your next reflection.",
+    "done": f"Done. {_END}",
+    "not_done": f"It was not done, or that is not known. Do not try again. {_END}",
+    "duplicate_act": f"You tried exactly this earlier in this turn, and that answer stands. {_END}",
+    "proactive_done_before": f"You acted on this post before, so nothing was done now. {_END}",
+    # Nothing was sent, so naming the post rightly is no second try.
+    "unknown_item_handle": f"Nothing was done: that is not the handle of a post you can act on. "
+                           f"Call once more with the handle of the post that the intention cites, "
+                           f"not the intention's own. If this answer comes again, stop. {_END}",
 }
 
 
-#: Nothing was sent, so naming the post rightly is no second try.
-_NOT_A_POST_NOTE = (
-    "That handle is no post you can act on. If it was the intention's own, call once more with "
-    "the handle of the post it cites. Otherwise end now and send no message about it."
-)
+def _by_herself(status: str, reason: str) -> dict[str, Any]:
+    note = _BY_HERSELF_NOTES.get(reason, _BY_HERSELF_NOTES["not_done"])
+    return {"status": status, "reason": reason,
+            "note": _BY_HERSELF_NOTES["done"] if status == "ok" else note}
 
 
 def _not_done(out: SocialActionResult) -> dict[str, Any]:
@@ -203,7 +208,8 @@ def _make_social_engage(deps: Any):
             return {"status": "unavailable", "note": "That engagement action is not supported."}
         if _private_target(deps, link):
             _record(metrics, "social_engage", "refused", verb=action, reason="egress")
-            return dict(_PRIVATE_TARGET)
+            return (_by_herself("refused", "egress") if _turn_occasion(deps) == "proactive"
+                    else dict(_PRIVATE_TARGET))
         ctx = _build_turn_context(deps)
         resolved_network = _resolve_network(executor, network, tier=1)
         out = await executor.engage(
@@ -211,9 +217,7 @@ def _make_social_engage(deps: Any):
         )
         _record(metrics, "social_engage", out.status, verb=action, reason=out.reason)
         if ctx.occasion == "proactive":
-            note = (_NOT_A_POST_NOTE if out.reason == "unknown_item_handle"
-                    else _BY_HERSELF_NOTES[out.status == "ok"])
-            return {"status": out.status, "reason": out.reason, "note": note}
+            return _by_herself(out.status, out.reason)
         if out.status == "ok":
             return {
                 "status": "ok", "network": out.network, "action": out.verb,
