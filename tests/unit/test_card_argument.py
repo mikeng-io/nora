@@ -129,6 +129,8 @@ def test_the_setting_adds_one_argument_to_a_portal_turn_and_changes_nothing_else
     if platform == PORTAL and called:
         taken = on["message_send"]["inputSchema"]["json"]["properties"].pop("card")
         assert "First send {}" in taken["description"]
+        # An object without named fields reaches Gemini as one that holds a reason and no card.
+        assert taken["type"] == "string"
     assert (on, on_catalogue) == (off, catalogue)
     assert "card" not in off.get("message_send", {}).get("inputSchema", {}).get(
         "json", {}).get("properties", {})
@@ -219,6 +221,13 @@ async def test_a_card_written_before_its_blocks_were_read_comes_back_with_them_o
     read = Turn()
     await read({})
     assert "blocks" not in await read(card(block("Button", text="Pay")))
+
+
+async def test_a_card_written_as_text_goes_like_one_given_as_an_object():
+    turn = Turn()
+    assert await turn(json.dumps(card(block("Note", title="a")))) == {"status": "ok"}
+    [(words, spec)] = turn.said
+    assert words == WORDS and spec["root"]["children"][0]["props"] == {"title": "a"}
 
 
 async def test_a_repaired_card_goes():

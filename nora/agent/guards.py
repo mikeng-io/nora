@@ -53,6 +53,9 @@ from .unsent import UnsentWords
 
 log = logging.getLogger("nora.guards")
 
+#: A send that raised: its act is recorded as uncertain, for nobody saw how it ended.
+_SEND_RAISED = SendResult(ok=False)
+
 class DeliveredObserver(Protocol):
     """Notify engagement only after delivery. Indicator failures must never interrupt the turn."""
 
@@ -135,7 +138,7 @@ class Deliverer(PollActs):
         self._votes = 0
         self._polled = False
         self._unsure_votes: set[str] = set()
-        self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
+        self.send_unresolved = 0  # wire-admitted sends with no recorded outcome, or in doubt
         self.unsent: UnsentWords | None = None  # set by a `message_send` that takes a card
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
@@ -354,9 +357,11 @@ class Deliverer(PollActs):
         return True
 
     def _settled(self, result: SendResult, *, answers: bool) -> bool:
-        """The send has its outcome; an answer that may have arrived stands for unsent words."""
-        self.send_unresolved -= 1
-        arrived = result.ok or getattr(result, "uncertain", False)
+        """Close a send; an answer that may have arrived stays open: recovery never repeats it."""
+        uncertain = getattr(result, "uncertain", False)
+        if not (answers and (uncertain or result is _SEND_RAISED)):
+            self.send_unresolved -= 1
+        arrived = result.ok or uncertain
         if self.unsent is not None and answers and arrived:
             self.unsent.answered()
         return result.ok
@@ -524,7 +529,7 @@ class Deliverer(PollActs):
             result = SendResult(ok=False)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("send raised", error)
-            result = SendResult(ok=False)
+            result = _SEND_RAISED
 
         try:
             if line is None:

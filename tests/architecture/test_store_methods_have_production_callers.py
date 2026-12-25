@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from functools import cache
 from pathlib import Path
 from typing import Literal, NamedTuple, get_args
 
@@ -429,6 +430,7 @@ def _is_protocol(cls: ast.ClassDef) -> bool:
     )
 
 
+@cache
 def _namesakes() -> dict[str, set[str]]:
     """Method names defined on a non-Protocol class OUTSIDE the store package.
 
@@ -458,6 +460,7 @@ class _Site(NamedTuple):
     line: int
 
 
+@cache
 def _call_sites() -> tuple[dict[str, list[_Site]], dict[str, list[_Site]]]:
     """(calls, reads) — attribute accesses on a NAME-BOUND receiver, by name.
 

@@ -1,5 +1,30 @@
 # Changelog
 
+## [8.0.14](https://github.com/mikeng-io/nora/compare/v8.0.13...v8.0.14) (2026-12-25)
+
+
+### Features
+
+* **aws:** make a passkey code for a stack from the operator's machine ([1f12c6e](https://github.com/mikeng-io/nora/commit/1f12c6eeb55f4823e806966c41ebe9ad4ab89638))
+* **memory:** a revision keeps every part its writer does not name ([82edae5](https://github.com/mikeng-io/nora/commit/82edae53b54728530dbdcbb215708359ead2b919))
+* **social:** let Nora like a member's post by herself ([c6adcb5](https://github.com/mikeng-io/nora/commit/c6adcb5bd87e1c4f9243b024bae52ade619458ad))
+
+
+### Bug Fixes
+
+* **aws:** refuse a stack's empty flags in place of the installation at home ([210ae6c](https://github.com/mikeng-io/nora/commit/210ae6c937a53a1f69a7ffe114c71785915d7942))
+* **memory:** keep a fact's value aloud, and no end before a beginning ([937c969](https://github.com/mikeng-io/nora/commit/937c9699f0bc4b4e534ab353d3419185acfe3578))
+* **memory:** never change what a revision names ([3e7f428](https://github.com/mikeng-io/nora/commit/3e7f428bbd8cf053784da7e67323ca84ccbe37fe))
+* **memory:** the same day named again never reopens what was called off ([1cdbc00](https://github.com/mikeng-io/nora/commit/1cdbc00ff0f4dae42aa44bfc0b2b0ad40386e8d5))
+* **social:** keep Nora's own likes to likes, and leave a posted loss unspoken ([e2c0483](https://github.com/mikeng-io/nora/commit/e2c048396f0b26019790d7788f735d7332444b9e))
+* **social:** let the reflection open an intention for a like as for a word ([ffbe703](https://github.com/mikeng-io/nora/commit/ffbe7034de012c7bb87926e1881defca0dd0e48c))
+* **social:** say plainly when an act of her own answers a post ([08bfc36](https://github.com/mikeng-io/nora/commit/08bfc36baf3f5fb1ee0e3f845fc1e01eb8c803db))
+
+
+### Performance
+
+* **presence:** tell when a circle was watched without reading every poll ([9b28d85](https://github.com/mikeng-io/nora/commit/9b28d85f25282919da1cbd1f4db8c636f96cf9b0))
+
 ## [8.0.13](https://github.com/mikeng-io/nora/compare/v8.0.12...v8.0.13) (2026-12-25)
 
 
