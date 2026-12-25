@@ -27,7 +27,12 @@ from nora.domain.lineage import (
 )
 from nora.domain.managed import AccessUnreadError, room_scope_id
 from nora.domain.management import Scope, ScopeKind
-from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
+from nora.memory.domain.retrieval import (
+    ReaderAuthority,
+    ReadingRoom,
+    RetrievalScope,
+    RetrievalUnavailableError,
+)
 
 
 def _rooms(room: RoomFacts) -> frozenset[str]:
@@ -113,6 +118,34 @@ class RetrievalAccess:
             replace(r, persons=snapshot.members[scope.id])
             for r, scope in zip(shared, scopes, strict=True)), snapshot.unknown
 
+    def _audience(self, target: RenderRoom, concerns: frozenset[str]) -> frozenset[str]:
+        people = concerns
+        if target.room is not None:
+            people |= target.room.in_room
+        if target.live is not None:
+            people |= target.live.person_ids
+        audience = frozenset(target.canonical(person) for person in people)
+        if self.access.is_file_backend:
+            return audience | frozenset(
+                alias for person in audience for alias in self.access.former_ids_for(person)
+            )
+        return audience | frozenset(
+            alias for alias in target.aliases if target.canonical(alias) in audience
+        )
+
+    def reuse(
+        self, held: ReaderAuthority, room: ReadingRoom, concerns: frozenset[str],
+        as_of: datetime | None,
+    ) -> tuple[RenderRoom, RetrievalScope, frozenset[str]]:
+        """`authority` from the answer `held`, its audience rebuilt for these `concerns`. One
+        made for another room or instant is refused."""
+        if held.reading != room or held.scope.as_of != as_of:
+            raise RetrievalUnavailableError("reading_authority_mismatch")
+        scope = held.scope
+        if not scope.whole_unit:
+            scope = replace(scope, audience=self._audience(held.target, concerns))
+        return held.target, scope, held.dm_rooms
+
     async def authority(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
     ) -> tuple[RenderRoom, RetrievalScope, frozenset[str]]:
@@ -158,19 +191,6 @@ class RetrievalAccess:
                     for r in rendered.rooms]))
                 # The room it was asked for, and no other person's: a portal room is direct.
                 rooms, dm_rooms = (*rooms, here), dm_rooms | _rooms(here)
-            live = rendered.live
-            people = concerns | here.in_room
-            if live is not None:
-                people |= live.person_ids
-            audience = frozenset(rendered.canonical(person) for person in people)
-            if self.access.is_file_backend:
-                audience |= frozenset(
-                    alias for person in audience for alias in self.access.former_ids_for(person)
-                )
-            else:
-                audience |= frozenset(
-                    alias for alias in rendered.aliases if rendered.canonical(alias) in audience
-                )
             key = room_key(here.platform, here.primary_id or room.conversation_id)
             room_keys = {
                 alias: room_key(r.platform, r.primary_id)
@@ -181,7 +201,8 @@ class RetrievalAccess:
                 if entry_permits(message(alias), rendered, origin=None)
             )
             scope = RetrievalScope(
-                here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
+                here.unit, key, key in dm_rooms, self._audience(rendered, concerns), frozenset(),
+                as_of, room_keys,
                 search_rooms=search_rooms,
                 search_dm_rooms=dm_rooms, document_rooms=self._document_rooms((here,)),
                 unsettled=self._lineage.unsettled(here.unit),

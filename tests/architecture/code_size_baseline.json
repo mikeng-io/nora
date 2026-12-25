@@ -174,7 +174,7 @@
   }
  },
  "nora/domain/ports.py": {
-  "file_lines": 1405
+  "file_lines": 1406
  },
  "nora/domain/profile.py": {
   "file_lines": 1543,
@@ -245,7 +245,7 @@
   "file_lines": 1507
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1376,
+  "file_lines": 1373,
   "functions": {
    "DiscordBridge._observation_events": 200
   }

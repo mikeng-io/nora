@@ -443,6 +443,8 @@ def _complete_push_state(run: dict, jobs: list[dict]) -> str:
     by_name = {job["name"]: job for job in jobs}
     classify = by_name.get("classify", {}).get("conclusion")
     plan = by_name.get("complete-plan", {})
+    if classify == "cancelled" and run["status"] != "completed":
+        return "undecided"  # Its last job still waits for a machine; how it ended is not yet known.
     if classify in ("failure", "cancelled", "timed_out"):
         return "failure"
     if _plan_ran(plan) and (plan.get("conclusion") != "cancelled" or plan.get("started_at")):

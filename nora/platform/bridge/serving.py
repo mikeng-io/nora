@@ -94,7 +94,8 @@ def health_parts(
     hand_over: Mapping[str, Any] | None = None,
 ) -> tuple[HealthPart, ...]:
     """The four parts of a bridge's health, each well (None) or with the one word that says why
-    not. `hand_over` is what the way to Nora reports, nothing for the queue."""
+    not. While the session is away nothing arrives, which is no fault of the capture: Nora takes
+    an ill capture for what a person must mend. `hand_over` is what the way to Nora reports."""
     def _part(name: str, reason: str | None, **more: Any) -> HealthPart:
         state = PartState.OK if reason is None else (
             PartState.DEGRADED if name == HAND_OVER else PartState.UNAVAILABLE)
@@ -105,7 +106,8 @@ def health_parts(
     if refused is not None and not _WORD.fullmatch(refused):
         refused = "refused"
     return (
-        _part(SESSION, session), _part(SIGN_IN, sign_in), _part(CAPTURE, capture),
+        _part(SESSION, session), _part(SIGN_IN, sign_in),
+        _part(CAPTURE, None if session else capture),
         _part(HAND_OVER, refused, set_aside=said.get("set_aside"),
               set_aside_oldest_seconds=said.get("set_aside_oldest_seconds")))
 

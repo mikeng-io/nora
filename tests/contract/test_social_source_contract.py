@@ -89,7 +89,10 @@ class _Bridge:
         app = web.Application()
 
         async def health(_: web.Request) -> web.Response:
-            return web.json_response({"ok": True, "session": self.session})
+            return web.json_response({
+                "ok": True, "session": self.session,
+                "self": {"fbid": "20000001", "igid": _IGID, "username": "example_nora"},
+            })
 
         def route(name: str) -> Any:
             async def handler(_: web.Request) -> web.Response:
@@ -141,6 +144,7 @@ class _InstagramArm(_Arm):
 class _FakeArm(_Arm):
     def __init__(self) -> None:
         self.fake = FakeSocialSource()
+        self.fake.own = Account(id=_IGID, username="example_nora")
         self.fake.probes[_IGID] = _PROBE
         self.fake.stories[_IGID] = StorySnapshot(found=False)
         self.fake.pages[_IGID] = _listed("items_ok.json")
@@ -188,8 +192,9 @@ async def test_an_account_the_platform_does_not_know_is_not_found(arm: _Arm) -> 
     assert isinstance(got, Failed) and got.kind is FailureKind.NOT_FOUND
 
 
-async def test_a_healthy_session_says_so(arm: _Arm) -> None:
+async def test_a_healthy_session_says_so_and_whose_it_is(arm: _Arm) -> None:
     assert await arm.source.healthy() is True
+    assert await arm.source.own_account() == Account(id=_IGID, username="example_nora")
 
 
 async def test_a_checkpointed_session_halts_every_read_and_is_not_healthy(arm: _Arm) -> None:
@@ -199,6 +204,7 @@ async def test_a_checkpointed_session_halts_every_read_and_is_not_healthy(arm: _
     ):
         assert isinstance(got, Failed) and got.kind is FailureKind.HALT
     assert await arm.source.healthy() is False
+    assert await arm.source.own_account() is None
 
 
 async def test_a_rotated_story_query_halts_that_read_only(arm: _Arm) -> None:

@@ -1127,9 +1127,10 @@ class SocialSource(Protocol):
     async def read_item(self, *, ref: ItemRef) -> SocialItem | Failed: ...
 
     async def healthy(self) -> bool:
-        """True only when the login's session is known to be able to read;
-        False when it is not, or when that cannot be told."""
-        ...
+        """Whether the login's session is known to be able to read."""
+
+    async def own_account(self) -> Account | None:
+        """The login's own account, without a call to the network, while its session can read."""
 
 
 @runtime_checkable

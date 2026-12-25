@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts import affected_tests, ci_ledger, ci_ory, testmon_record
+from scripts import affected_tests, ci_ledger, ci_ory, ci_turn, testmon_record
 
 _PORTAL_SHARES = (
     "app/src/lib/documents/",
@@ -177,7 +177,7 @@ def classify(
 
 
 RELEASE_HEAD_REF = "release-please--branches--master--components--nora"
-_RELEASE_WAIT_SECONDS = 25 * 60
+_RELEASE_WAIT_SECONDS = 26 * 60
 
 # Only release metadata changes qualify for the release bypass.
 _RELEASE_FILES = frozenset({
@@ -403,6 +403,9 @@ def _release_verdict(repo: Path, source: str) -> int:
         else:
             print(f"release verdict on {source}: no executed Complete push run", file=sys.stderr)
             return 1
+        if verdict == "failure" and ci_turn.carried_by_a_newer_push(repo, source, complete):
+            print(f"release verdict on {source}: a newer push carries the release")
+            return ci_turn.SUPERSEDED
         if verdict != "pending":
             return 0 if verdict == "success" else 1
         time.sleep(60)
@@ -550,7 +553,8 @@ def _change_reached(repo: Path) -> tuple[list[str] | str, str | None]:
         return affected_tests.ALL, "a scheduled run has no change"
     if event_name == "push":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        base, paths = event["before"], changed_paths(event, repo)
+        base = ci_turn.tested_before(repo, event["before"])
+        paths = changed_paths({"before": base, "after": event["after"]}, repo)
     else:
         base = ("HEAD^1" if os.environ["GITHUB_REF"] == "refs/heads/master"
                 else _git(repo, "merge-base", "origin/master", "HEAD").strip())
@@ -681,14 +685,26 @@ def _verify_workflow(repo: Path, workflow: str) -> bool:
     return verify(plan, needs, JOBS)
 
 
+def _needs_full_run(repo: Path, before: str, after: str) -> bool:
+    event = {"before": before, "after": after}
+    paths = changed_paths(event, repo)
+    docs_only = all(affected_tests._is_doc_or_data(path, repo) for path in paths)
+    return complete_on_push(repo, event, paths, docs_only=docs_only)
+
+
 def _classify_complete(repo: Path, event: dict) -> int:
     complete_push = False
     if os.environ["GITHUB_EVENT_NAME"] == "push":
-        paths = changed_paths(event, repo)
-        docs_only = all(affected_tests._is_doc_or_data(path, repo) for path in paths)
-        complete_push = complete_on_push(repo, event, paths, docs_only=docs_only)
+        complete_push = _needs_full_run(repo, event["before"], event["after"])
         print(f"before={event['before']} after={event['after']} "
               f"complete_push={str(complete_push).lower()}")
+        # A run started again by hand is wanted, whatever master did since.
+        if complete_push and os.environ.get("GITHUB_RUN_ATTEMPT") == "1":
+            current = int(os.environ["GITHUB_RUN_ID"])
+            if ci_turn.yields(
+                repo, event["after"], current, functools.partial(_needs_full_run, repo),
+            ) and ci_turn.leave(repo, current):
+                return 1
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"complete_push={str(complete_push).lower()}", file=output)
     return 0

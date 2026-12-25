@@ -68,7 +68,7 @@ To tell "quiet" from "broken":
    ```
 
 2. Check `GET /health` — `503` means a required health check failed;
-   `200` can still include a degraded platform:
+   `200` can still include a platform that is away:
 
    ```bash
    curl -s http://127.0.0.1:9100/health | python -m json.tool
@@ -88,9 +88,9 @@ To tell "quiet" from "broken":
    **Check `platforms` first, not `sse`.** `sse` is Signal's block and only Signal's;
    it is kept top-level because `/health` is additive-only — removing a key is a
    breaking change for anything reading it. `nora_last_event_age_seconds`
-   stays unlabelled and Signal's for the same reason. `platforms` has one entry per ENABLED platform, and a disconnected, non-degraded
-   platform makes health fail. A degraded adapter is reported in `degraded` and
-   `detail` without making HTTP status fail, so inspect those fields even on 200. A platform that is not enabled is ABSENT from
+   stays unlabelled and Signal's for the same reason. `platforms` has one entry per ENABLED platform. One that is away
+   (`connected: false`, or `degraded`, with the reason in `detail`) does not make the HTTP status fail
+   while another is live, so inspect those fields even on 200. A platform that is not enabled is ABSENT from
    `platforms` entirely; a platform that is enabled and has never connected is present
    with `connected: false`. Those are different facts and the block distinguishes them.
 
@@ -100,8 +100,8 @@ To tell "quiet" from "broken":
    `degraded` ALONE: it hears and sends nothing, the other platforms serve, and
    Nora re-resolves it in the background (every 5 s, backing off to 5 min)
    and promotes it to `live` without a restart. Re-pairing the bridge is the
-   whole fix. A degraded platform alone never makes `/health` `503`; no live platform at
-   all does (docs/design/platform/README.md). A refused credential
+   whole fix. A platform that is degraded, signed out or reconnecting never makes `/health`
+   `503` alone; no live platform at all does (docs/design/platform/README.md). A refused credential
    (401/403), a missing bridge bearer or Redis URL, or an unknown `mode`
    still stops startup: those are configuration, not availability.
 

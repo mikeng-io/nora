@@ -19,8 +19,8 @@ links:
 # Sign-in
 
 Ory Kratos, which already holds the [identity record](../identity/identity.md#where-each-fact-is-held),
-holds the credentials and the session too. The portal has no login of its own. The one proof of
-its visitors that Nora checks herself is a [sign-in code](#a-sign-in-code); Kratos still opens the session.
+holds the credentials and the session too. The portal has no login of its own. Nora herself checks two proofs
+of its visitors, a [sign-in code](#a-sign-in-code) and [Telegram's word](#telegram); Kratos still opens the session.
 Ory Hydra, the [issuer](../api/callers.md#client-sign-in), holds the client sign-ins and tells the
 [apps](../api/callers.md#apps) who somebody is. It asks Nora, who answers from the session.
 
@@ -32,7 +32,7 @@ the same answer whoever it belongs to.
 
 | way in | proves control of |
 |---|---|
-| **Discord** | that account, [at its own sign-in](#at-a-platforms-own-sign-in) |
+| **Discord** or **Telegram** | that account, [at its own sign-in](#at-a-platforms-own-sign-in) |
 | **a sign-in code** | a chat account Nora can write to privately, such as Signal or WhatsApp; she delivers the code there herself |
 | **a passkey** | a device the person added after signing in another way |
 
@@ -47,9 +47,9 @@ the same answer whoever it belongs to.
 
 ## At a platform's own sign-in
 
-The browser goes to the platform's page and comes back to the portal. Kratos holds Nora's
-client there, makes the state and the proof key, and asks the platform which account it was.
-The browser never talks to Kratos: the door hands it what the browser brought back.
+The browser goes to the platform's page and comes back to the portal. At Discord Kratos is Nora's client and
+asks which account it was; at [Telegram](#telegram) the door is. The browser never talks to Kratos: the door
+hands it what the browser brought back.
 
 - **It comes back to the portal's own origin only.** Where Kratos would have it sent anywhere
   else, the way in is unavailable.
@@ -57,9 +57,9 @@ The browser never talks to Kratos: the door hands it what the browser brought ba
   answer fits, signed by the door, so another person's answer slipped into it opens nothing. The
   proof key ties the platform's code to that ceremony, so a code taken from somebody else opens
   nothing either; where a platform is asked without one, the way in is unavailable.
-- **Kratos matches the account; Nora decides.** She keeps the session only if her binding store
+- **At Discord Kratos matches the account; Nora decides.** She keeps the session only if her binding store
   still gives every account it could have been to that person, unchanged since the sign-in.
-- **Kratos names the platform, not the account.** For a person with several accounts there,
+- **There Kratos names the platform, not the account.** For a person with several accounts,
   Nora cannot tell which one it was, so she records none and the session proves no exact one.
 - **The way back leaves nothing.** What fits the answer stays in the one tab that went, and is taken out
   once, by the next page that the tab loads. The app reads the answer out of the address before it draws or
@@ -74,8 +74,21 @@ The browser never talks to Kratos: the door hands it what the browser brought ba
 - A sign-in that is refused or cut off leaves no session anybody holds.
 
 A platform can be a way in only if its sign-in names an account by its
-[permanent identifier](../identity/identity.md#identifiers). Telegram's names it by another
-number and gives the permanent one beside it, which Kratos does not read, so Telegram is none.
+[permanent identifier](../identity/identity.md#identifiers).
+
+### Telegram
+
+Telegram's sign-in names an account by another number and gives the permanent one beside it, which
+Kratos does not read. So the door is Telegram's client itself: it asks Telegram whose answer it was,
+finds the person in her binding store, and has Kratos open the session, as after a right code.
+
+- **Telegram's word is a signed token, and all of it is checked**: that Telegram signed it, for this
+  client, not too long ago, and for the very request this browser made.
+- **Without the permanent number nobody signs in.** A name or the other number never stands in for it.
+- **The session records the exact account** and is proof of it, for [linking](../identity/linking.md) too.
+- **Nothing is kept between leaving and coming back.** Any copy of the door can finish, for ten minutes,
+  what another began. Which answers were used is recorded.
+- Telegram away, or its keys, is unavailable. Her [bridge](../platform/telegram.md) there plays no part.
 
 ## A sign-in code
 
