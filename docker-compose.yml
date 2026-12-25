@@ -1810,8 +1810,7 @@ x-nora-ory:
           allowed_return_urls:
             - http://kratos:4433/
           methods:
-            password:
-              enabled: false
+            password: {enabled: false}
             link:
               enabled: false
             totp:
