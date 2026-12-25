@@ -221,6 +221,9 @@ jobs:
           node-version: '24.22.1'
       - run: npm ci --prefix deploy/whatsapp-bridge
       - run: npm test --prefix deploy/whatsapp-bridge
+      # The other Node service of the backend: the audio controller.
+      - run: npm ci --prefix deploy/voice-sidecar
+      - run: npm test --prefix deploy/voice-sidecar
 
   portal-browser:
     needs: classify

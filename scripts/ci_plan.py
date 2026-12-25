@@ -150,7 +150,10 @@ def classify(
             plan["go"] = plan["codeql-go"] = True
         elif path.startswith("deploy/aws/") and suffix != ".md":
             plan["aws"] = True
-        elif path.startswith("deploy/whatsapp-bridge/") and suffix != ".md":
+        elif (
+            path.startswith(("deploy/whatsapp-bridge/", "deploy/voice-sidecar/"))
+            and suffix != ".md"
+        ):
             plan["whatsapp-bridge"] = plan["codeql-javascript"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue
