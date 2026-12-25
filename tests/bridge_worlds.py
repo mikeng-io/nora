@@ -23,7 +23,6 @@ from aiohttp import web
 
 from nora.domain.api import ContractName, OperationOutcome, OperationRequest
 from nora.domain.operation_records import Ended
-from nora.domain.ports import ResolvedTrack
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.music_queue import SqlMusicQueueStore
@@ -50,7 +49,8 @@ from tests.fakes import (
     FakeDiscordGuild,
     FakeDiscordMember,
 )
-from tests.voice_worlds import OWNER_CREDENTIAL, FakeVoiceController, served
+from tests.unit.test_music_player_manager import _StubSource
+from tests.voice_worlds import OWNER_CREDENTIAL, SONGS, FakeVoiceController, served
 
 GOOD, _GOOD = issue_service_credential()
 OTHER, _OTHER = issue_service_credential()
@@ -251,21 +251,6 @@ class TelegramWorld(World):
         await super()._end_bridge()
 
 
-class _AnySong:
-    """A song for whatever is asked for."""
-
-    async def resolve(self, *, query_or_url: str) -> list[ResolvedTrack]:
-        return [ResolvedTrack(
-            title="A song", stream_url="https://cdn.example/a", duration_seconds=180,
-            source="youtube", source_id="a", locator="locator-a")]
-
-    async def related(self, *, locator: str) -> list[ResolvedTrack]:
-        return []
-
-    async def refresh_session(self) -> None:
-        """There is none to refresh."""
-
-
 class _Counted(VoicePlayer):
     """The player, each thing it does counted as an effect, after whatever was being said."""
 
@@ -329,7 +314,8 @@ class DiscordWorld(World):
             self._controller_url, OWNER_CREDENTIAL)})
         manager = MusicPlayerManager(
             queue_store=SqlMusicQueueStore(self.engine),
-            session_store=SqlMusicSessionStore(self.engine), track_source=_AnySong(),
+            session_store=SqlMusicSessionStore(self.engine),
+            track_source=_StubSource({"a song": SONGS["a"]}),
             idle_timeout_seconds=300.0, spawn=asyncio.ensure_future,
             playback_probe=hub.expected_playback_id, generation_probe=hub.generation_for,
             drop_voice_session=hub.drop, exit_voice_session=hub.exit)
