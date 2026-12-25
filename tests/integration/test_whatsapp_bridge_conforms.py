@@ -391,11 +391,11 @@ async def test_the_bridge_outlives_the_connections_postgres_closes(
             waiting = asyncio.create_task(nora.send(target=TARGET, text="hello"))
             waits = f"{others} '%bridge_action%' AND wait_event_type = 'Lock'"
             await _until(lambda: _closed(waits))
-        assert not (await waiting).ok
+        assert (await waiting).ok  # it was not begun, so it is asked again, and goes out once
         await bridge.ask("POST", "/write", id="3EB0E001", text="first")
         await _came(redis_client, "first")
         assert (await nora.send(target=TARGET, text="hello")).ok
-        assert await bridge.sent() == ["text", "text", "text"]
+        assert await bridge.sent() == ["text"] * 4
         assert await bridge.ask("GET", "/starts") == {"starts": 1}
     await engine.dispose()
 
