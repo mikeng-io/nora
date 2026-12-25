@@ -868,9 +868,9 @@ a.site:hover { border-color: var(--p8); }
 .card .bk-list .bk-row:not(label, :has(.b)) { min-height: 0; padding: 9px 0; }
 .card .bk-section > .bk-plan { margin-top: 6px; }
 /* Two or three numbers alone stand side by side on the narrowest card, each over what it counts. */
-.card > .bk-grid:not(:has(> :nth-child(4)), :has(> * > :not(.bk-figure))) {
+.card > .bk-grid.bk-grid:has(> :is(.bk-panel, .bk-cell)):not(:has(> :nth-child(4)), :has(> * > :not(.bk-figure))) {
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 16px; margin: 0; border: 0; clip-path: none;
-  > * { padding: 0; border: 0; background: none; box-shadow: none; }
+  > :is(.bk-panel, .bk-cell) { padding: 0; border: 0; background: none; box-shadow: none; }
   .bk-figure { gap: 0; }
   .bk-figure > b { order: -1; font-size: 20px; white-space: normal; }
   .bk-figure > .soft { font-size: 13px; }
