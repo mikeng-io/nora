@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.0.17](https://github.com/mikeng-io/nora/compare/v8.0.16...v8.0.17) (2026-12-25)
+
+
+### Features
+
+* **aws:** put CloudFront in front of the web app, so that a visit wakes Nora once ([9e34cda](https://github.com/mikeng-io/nora/commit/9e34cdaffe6c4de2cc985afb12e38b80259b61b3))
+
+
+### Bug Fixes
+
+* **aws:** give AWS the template from a bucket, so that the stack can grow ([45d33aa](https://github.com/mikeng-io/nora/commit/45d33aad4e77d7005f9a8725021be3c2883e3a71))
+* **aws:** keep only answers that hold a file, so that no refusal is everybody's ([f9035dd](https://github.com/mikeng-io/nora/commit/f9035dd69bcb582606ca043b62ab1934540cc3f2))
+
 ## [8.0.16](https://github.com/mikeng-io/nora/compare/v8.0.15...v8.0.16) (2026-12-25)
 
 
