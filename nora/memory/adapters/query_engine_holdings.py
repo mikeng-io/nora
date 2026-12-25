@@ -164,10 +164,11 @@ async def newest_media(
     with some. None is admitted yet, and who may see one is not asked here."""
     m, p, e = MESSAGES.c, METADATA.tables["media_item"].c, EDGE.c
     media, sent = METADATA.tables["media_item"], m.id == p.message_id
-    # Neither a sticker nor the cover of a link takes the place of a picture.
+    # Neither a sticker nor the cover of a link takes the place of a picture. Postgres takes "= 0"
+    # to keep next to nothing, and would then begin with every picture of the unit.
     sticker = sa.func.strpos(sa.func.coalesce(m.body, ""),
                              sa.literal("[sticker ") + sa.func.left(p.sha256, HANDLE_CHARS))
-    here = (p.unit == unit, m.unit == unit, p.state == "live", sticker == 0,
+    here = (p.unit == unit, m.unit == unit, p.state == "live", sticker <= 0,
             p.role.is_distinct_from(COVER_ROLE))
     asked = sa.union_all(
         sa.select(p.graph_id.label("asked"), p.graph_id.label("item"),
