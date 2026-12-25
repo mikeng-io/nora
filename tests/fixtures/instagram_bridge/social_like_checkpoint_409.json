@@ -10,7 +10,7 @@
   "body": {
     "error": {
       "code": "needs_human",
-      "message": "media_like: checkpoint required"
+      "message": "media_like failed (HTTP 400)"
     }
   }
 }

@@ -1,0 +1,72 @@
+package fakeig
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"sync"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+)
+
+// The web client's two like documents, and a clean answer to each, as its own code declares them.
+const (
+	LikeDocument   = "usePolarisLikeMediaLikeMutation"
+	UnlikeDocument = "usePolarisLikeMediaUnlikeMutation"
+
+	LikedJSON   = `{"data":{"xdt_mark_media_like":{"__typename":"XDTMediaDict","id":"1"}},"status":"ok"}`
+	UnlikedJSON = `{"data":{"xdt_api__v1__media__media_id__unlike":{"__typename":"XDTEmptyRecord"}},"status":"ok"}`
+)
+
+// Likes is a gateway's DocIssuer that takes likes and unlikes and records every request. Any
+// other document is answered 400, as IG answers one it does not know.
+type Likes struct {
+	mu     sync.Mutex
+	answer *RESTAnswer
+	calls  []DocRequest
+}
+
+// Answer replaces the clean answer to both documents.
+func (f *Likes) Answer(a RESTAnswer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answer = &a
+}
+
+// Calls is every request so far.
+func (f *Likes) Calls() []DocRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]DocRequest(nil), f.calls...)
+}
+
+func (f *Likes) MakeDocRequest(
+	_ context.Context, endpoint, referer, friendlyName, docID string, variables []byte,
+) (*http.Response, []byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, DocRequest{
+		Endpoint: endpoint, Referer: referer, FriendlyName: friendlyName,
+		DocID: docID, Variables: string(variables),
+	})
+	clean, known := map[string]string{LikeDocument: LikedJSON, UnlikeDocument: UnlikedJSON}[friendlyName]
+	a := RESTAnswer{Body: clean}
+	switch {
+	case !known:
+		a = RESTAnswer{Status: http.StatusBadRequest, Body: `{"errors":[{"message":"unknown document","code":1}]}`}
+	case f.answer != nil:
+		a = *f.answer
+	}
+	if a.Err != nil {
+		return nil, nil, a.Err
+	}
+	if a.Status == 0 {
+		a.Status = http.StatusOK
+	}
+	if a.Status >= 400 {
+		// The live library answers these with an error and the response and body.
+		return &http.Response{StatusCode: a.Status}, []byte(a.Body),
+			fmt.Errorf("%w %d", httpclient.ErrUnexpectedError, a.Status)
+	}
+	return &http.Response{StatusCode: a.Status}, []byte(a.Body), nil
+}

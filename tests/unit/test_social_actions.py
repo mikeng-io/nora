@@ -150,6 +150,9 @@ def _untouched(world: _World) -> bool:
     f"like {_LINK}", f"Please like {_LINK}", f"Nora, like this post: {_LINK}",
     f"{MENTION_PLACEHOLDER} like {_LINK} please", f"can you please like {_LINK}?",
     f"唔該讚好 {_LINK}", f"幫我 like {_LINK}",
+    f"{_LINK} like this", f"{_LINK}\nlike it please", f"{_LINK}?igsh=xyz like", f"{_LINK} 讚好呢個",
+    f"like this {_LINK}", f"like this one: {_LINK}", f"like 呢個 {_LINK}", f"go like {_LINK}",
+    f"can you like {_LINK}", f"can you like this {_LINK}?", f"Nora help me like {_LINK}",
 ])
 async def test_a_whole_message_command_acts_on_exactly_its_target(text: str) -> None:
     world = _World()
@@ -193,6 +196,10 @@ async def test_an_act_outside_a_pass_names_its_full_room_or_neither_room_nor_uni
     f"like {_LINK} and {_OTHER_LINK}",
     f"unlike {_LINK}",
     f"what does {_LINK} say",
+    f"{_LINK} don't like this", f"{_LINK} unlike this", f"{_LINK} 唔好讚好", f"{_LINK} like this?",
+    f"{_LINK} do you like this", f"{_LINK} like this or not", f"{_LINK} people like this",
+    f"{_LINK} {_OTHER_LINK} like this", f"find more {_LINK} like this",
+    f"can you not like {_LINK}", f"would you like {_LINK}", f"does it look like {_LINK}",
 ])
 async def test_anything_but_a_direct_command_only_asks_for_a_confirmation(text: str) -> None:
     world = _World()
@@ -210,6 +217,7 @@ async def test_anything_but_a_direct_command_only_asks_for_a_confirmation(text: 
     ("approve Alice's request", "approve_request", "Bob"),
     ("who should I follow, Alice?", "follow", "Alice"),
     ("唔好 follow Alice", "follow", "Alice"),
+    ("can you follow Alice?", "follow", "Alice"),
 ])
 async def test_a_relation_command_binds_its_verb_and_person(
     text: str, action: str, person: str,

@@ -1,6 +1,7 @@
 package main
 
-// The like, end to end over the wired bridge and a raw-REST fake that records every request.
+// The like, end to end over the wired bridge, a fake that takes likes and a raw-REST fake for the
+// state read. Both record every request.
 
 import (
 	"bytes"
@@ -9,24 +10,38 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
 	"instagram-bridge/internal/app"
 	"instagram-bridge/internal/domain"
+	gateway "instagram-bridge/internal/gateway/instameow"
 	"instagram-bridge/internal/gateway/instameow/fakeig"
 )
 
 const (
-	likesURL     = "https://www.instagram.com/api/v1/web/likes/"
-	mediaInfoURL = "https://www.instagram.com/api/v1/media/"
+	mediaInfoURL    = "https://www.instagram.com/api/v1/media/"
+	testLikeDocID   = "91"
+	testUnlikeDocID = "92"
 )
 
-// likesREST accepts a like and says that the carousel post is liked.
-func likesREST() *fakeig.REST {
+// withLikes sends the bridge's likes to this fake, under two obviously fake doc_ids.
+func withLikes(likes *fakeig.Likes) bridgeOpt {
+	return func(o *gateway.Options) {
+		o.DocIssuer, o.Docs.Like, o.Docs.Unlike = likes, testLikeDocID, testUnlikeDocID
+	}
+}
+
+// likesAnswering is the fake with one answer to every like and unlike.
+func likesAnswering(a fakeig.RESTAnswer) *fakeig.Likes {
+	likes := &fakeig.Likes{}
+	likes.Answer(a)
+	return likes
+}
+
+// likedREST says that the carousel post is liked.
+func likedREST() *fakeig.REST {
 	rest := fakeig.NewREST()
-	rest.Answer("POST "+likesURL, fakeig.RESTAnswer{Body: `{"status":"ok"}`})
 	rest.Answer("GET "+mediaInfoURL, fakeig.RESTAnswer{Body: likedJSON(fakeig.CarouselMediaID, "true")})
 	return rest
 }
@@ -64,32 +79,48 @@ func wantFailure(t *testing.T, rec *httptest.ResponseRecorder, status int, code 
 }
 
 func TestALikeAndAnUnlikeAreEachSentOnceForTheirOwnPost(t *testing.T) {
-	rest := likesREST()
-	b := newTestBridge(t, &fakeIG{}, withREST(rest))
-	for operation, verb := range map[string]string{"media_like": "like", "media_unlike": "unlike"} {
-		before := len(rest.Calls())
+	likes := &fakeig.Likes{}
+	b := newTestBridge(t, &fakeIG{}, withLikes(likes))
+	page := "https://www.instagram.com/p/" + fakeig.CarouselShortcode + "/"
+	for operation, want := range map[string]fakeig.DocRequest{
+		"media_like": {FriendlyName: fakeig.LikeDocument, DocID: testLikeDocID,
+			Variables: `{"container_module":"single_post","media_id":"` + fakeig.CarouselMediaID + `"}`},
+		"media_unlike": {FriendlyName: fakeig.UnlikeDocument, DocID: testUnlikeDocID,
+			Variables: `{"media_id":"` + fakeig.CarouselMediaID + `"}`},
+	} {
+		want.Endpoint, want.Referer = "https://www.instagram.com/graphql/query", page
+		before := len(likes.Calls())
 		rec := act(b, operation, "post:"+fakeig.CarouselShortcode)
 		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"ok":true}` {
 			t.Fatalf("%s answered %d: %s", operation, rec.Code, rec.Body.String())
 		}
-		calls := rest.Calls()[before:]
-		if len(calls) != 1 {
-			t.Fatalf("%s made %d requests, want 1", operation, len(calls))
-		}
-		c := calls[0]
-		if c.Method != http.MethodPost || c.URL != likesURL+fakeig.CarouselMediaID+"/"+verb+"/" || !c.Once {
-			t.Errorf("%s sent %s %s (once=%v)", operation, c.Method, c.URL, c.Once)
-		}
-		form, _ := url.ParseQuery(string(c.Payload))
-		if form.Get("fb_dtsg") == "" || form.Get("jazoest") == "" {
-			t.Errorf("%s left the web client's form tokens out: %v", operation, form)
+		if calls := likes.Calls()[before:]; len(calls) != 1 || calls[0] != want {
+			t.Errorf("%s sent %+v, want one %+v", operation, calls, want)
 		}
 	}
 }
 
+func TestALikeWithoutItsOwnDocumentIsNotSent(t *testing.T) {
+	for name, docs := range map[string]gateway.QueryDocs{
+		"none":             {},
+		"only an unlike":   {Unlike: testUnlikeDocID},
+		"that of a read":   {Story: "1", Like: "1", Unlike: testUnlikeDocID},
+		"that of its undo": {Like: "1", Unlike: "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			likes := &fakeig.Likes{}
+			b := newTestBridge(t, &fakeIG{}, withLikes(likes), withDocs(docs))
+			wantFailure(t, likeOf(b), http.StatusNotImplemented, "unsupported")
+			if n := len(likes.Calls()); n != 0 {
+				t.Fatalf("%d requests reached Instagram", n)
+			}
+		})
+	}
+}
+
 func TestEverythingButALikeIsRefusedWithoutARequest(t *testing.T) {
-	rest := likesREST()
-	b := newTestBridge(t, &fakeIG{}, withREST(rest))
+	likes, rest := &fakeig.Likes{}, likedREST()
+	b := newTestBridge(t, &fakeIG{}, withLikes(likes), withREST(rest))
 	post := "post:" + fakeig.CarouselShortcode
 	for _, operation := range []string{
 		"media_save", "media_unsave", "user_follow", "user_unfollow", "request_approve",
@@ -104,10 +135,10 @@ func TestEverythingButALikeIsRefusedWithoutARequest(t *testing.T) {
 	for _, target := range []string{"", "post:", fakeig.CarouselShortcode, "account:1001", "post:a/b", "post:A"} {
 		wantFailure(t, act(b, "media_like", target), http.StatusBadRequest, "invalid_target")
 	}
-	if n := len(rest.Calls()); n != 0 {
+	if n := len(rest.Calls()) + len(likes.Calls()); n != 0 {
 		t.Fatalf("%d requests reached Instagram", n)
 	}
-	if rec := likeOf(b); rec.Code != http.StatusOK || len(rest.Calls()) != 1 {
+	if rec := likeOf(b); rec.Code != http.StatusOK || len(likes.Calls()) != 1 {
 		t.Fatalf("the control like answered %d", rec.Code)
 	}
 }
@@ -129,12 +160,11 @@ func TestPushbackIsNamedSoThatTheWriteBridgeHalts(t *testing.T) {
 	} {
 		for route, call := range map[string]func(*testBridge) *httptest.ResponseRecorder{"like": likeOf, "state": stateOf} {
 			t.Run(name+" on the "+route, func(t *testing.T) {
-				rest := likesREST()
-				rest.Answer("POST "+likesURL, tc.answer)
+				likes, rest := likesAnswering(tc.answer), likedREST()
 				rest.Answer("GET "+mediaInfoURL, tc.answer)
-				b := newTestBridge(t, &fakeIG{}, withREST(rest))
+				b := newTestBridge(t, &fakeIG{}, withLikes(likes), withREST(rest))
 				wantFailure(t, call(b), tc.status, tc.code)
-				if n := len(rest.Calls()); n != 1 {
+				if n := len(rest.Calls()) + len(likes.Calls()); n != 1 {
 					t.Errorf("%d requests, want 1 and no retry", n)
 				}
 				// A checkpoint on a like is a checkpoint of the one session, messages included.
@@ -152,17 +182,20 @@ func TestOnlyAnAnswerThatProvesItSaysTheLikeDidNotHappen(t *testing.T) {
 		status int
 		code   string
 	}{
-		"no such post":   {fakeig.RESTAnswer{Status: 404, Body: `{}`}, 404, "not_found"},
-		"refused":        {fakeig.RESTAnswer{Status: 400, Body: `{"message":"no","status":"fail"}`}, 422, "refused"},
-		"server error":   {fakeig.RESTAnswer{Status: 500, Body: `{}`}, 502, "uncertain"},
-		"lost":           {fakeig.RESTAnswer{Err: errors.New("connection reset")}, 502, "uncertain"},
-		"not JSON":       {fakeig.RESTAnswer{Body: `<html>`}, 502, "uncertain"},
-		"without status": {fakeig.RESTAnswer{Body: `{}`}, 502, "uncertain"},
+		// About the address, and never told as a missing post.
+		"unknown address":  {fakeig.RESTAnswer{Status: 404, Body: `<html>`}, 422, "refused"},
+		"old document":     {fakeig.RESTAnswer{Status: 400, Body: `{"errors":[{"message":"unknown doc_id"}]}`}, 501, "unsupported"},
+		"refused":          {fakeig.RESTAnswer{Status: 400, Body: `{"message":"no","status":"fail"}`}, 422, "refused"},
+		"server error":     {fakeig.RESTAnswer{Status: 500, Body: `{}`}, 502, "uncertain"},
+		"lost":             {fakeig.RESTAnswer{Err: errors.New("connection reset")}, 502, "uncertain"},
+		"not JSON":         {fakeig.RESTAnswer{Body: `<html>`}, 502, "uncertain"},
+		"old document 200": {fakeig.RESTAnswer{Body: `{"errors":[{"message":"unknown doc_id"}]}`}, 501, "unsupported"},
+		"block in error":   {fakeig.RESTAnswer{Body: `{"errors":[{"message":"x","description":"feedback_required"}]}`}, 403, "writes_blocked"},
+		"an error":         {fakeig.RESTAnswer{Body: `{"data":{"xdt_mark_media_like":null},"errors":[{"message":"no"}]}`}, 502, "uncertain"},
+		"no root":          {fakeig.RESTAnswer{Body: `{"data":{},"status":"ok"}`}, 502, "uncertain"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rest := likesREST()
-			rest.Answer("POST "+likesURL, tc.answer)
-			wantFailure(t, likeOf(newTestBridge(t, &fakeIG{}, withREST(rest))), tc.status, tc.code)
+			wantFailure(t, likeOf(newTestBridge(t, &fakeIG{}, withLikes(likesAnswering(tc.answer)))), tc.status, tc.code)
 		})
 	}
 }
@@ -176,7 +209,7 @@ func TestTheStateReadNeverGuesses(t *testing.T) {
 		"no post":      {`{"items":[],"status":"ok"}`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rest := likesREST()
+			rest := likedREST()
 			rest.Answer("GET "+mediaInfoURL, fakeig.RESTAnswer{Body: tc.body})
 			rec := stateOf(newTestBridge(t, &fakeIG{}, withREST(rest)))
 			if tc.want == "" {
@@ -202,11 +235,11 @@ func TestASessionThatCannotLikeSendsNothing(t *testing.T) {
 		"checkpointed": {withState(domain.StateCheckpointed, "challenge required"), 409, "needs_human"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rest := likesREST()
-			b := newTestBridge(t, &fakeIG{}, withREST(rest), tc.opt)
+			likes, rest := &fakeig.Likes{}, likedREST()
+			b := newTestBridge(t, &fakeIG{}, withLikes(likes), withREST(rest), tc.opt)
 			wantFailure(t, likeOf(b), tc.status, tc.code)
 			wantFailure(t, stateOf(b), tc.status, tc.code)
-			if n := len(rest.Calls()); n != 0 {
+			if n := len(rest.Calls()) + len(likes.Calls()); n != 0 {
 				t.Fatalf("%d requests reached Instagram", n)
 			}
 		})
@@ -215,18 +248,18 @@ func TestASessionThatCannotLikeSendsNothing(t *testing.T) {
 
 func TestAnActionBlockStopsLikesAndCommentsAcrossARestart(t *testing.T) {
 	dir, rest := t.TempDir(), summonsREST()
-	rest.Answer("POST "+likesURL, fakeig.RESTAnswer{Status: 400, Body: `{"message":"feedback_required"}`})
-	b := newTestBridgeWithComments(t, summonsIG(), writesOn(), withREST(rest), withStoreDir(dir))
+	likes := likesAnswering(fakeig.RESTAnswer{Status: 400, Body: `{"message":"feedback_required"}`})
+	b := newTestBridgeWithComments(t, summonsIG(), writesOn(), withLikes(likes), withREST(rest), withStoreDir(dir))
 	summon(t, b)
 	wantFailure(t, likeOf(b), http.StatusForbidden, "writes_blocked")
 
-	rest.Answer("POST "+likesURL, fakeig.RESTAnswer{Body: `{"status":"ok"}`})
-	before := len(rest.Calls())
-	b = newTestBridgeWithComments(t, summonsIG(), writesOn(), withREST(rest), withStoreDir(dir))
+	likes.Answer(fakeig.RESTAnswer{Body: fakeig.LikedJSON})
+	before := len(rest.Calls()) + len(likes.Calls())
+	b = newTestBridgeWithComments(t, summonsIG(), writesOn(), withLikes(likes), withREST(rest), withStoreDir(dir))
 	wantFailure(t, likeOf(b), http.StatusForbidden, "writes_blocked")
 	wantFailure(t, request(t, b, http.MethodPost, commentsPath(fakeig.CarouselShortcode), replyBody(fakeig.MentionCommentID, "hi")),
 		http.StatusForbidden, "writes_blocked")
-	if n := len(rest.Calls()); n != before {
+	if n := len(rest.Calls()) + len(likes.Calls()); n != before {
 		t.Fatalf("%d requests after the block", n-before)
 	}
 }
@@ -241,17 +274,17 @@ func TestABlockOnTheStateReadStopsLikesAndComments(t *testing.T) {
 		"429":   {fakeig.RESTAnswer{Status: 429, Body: `{}`}, http.StatusTooManyRequests, "http_429"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rest := summonsREST()
+			likes, rest := &fakeig.Likes{}, summonsREST()
 			rest.Answer("GET "+mediaInfoURL, tc.answer)
-			b := newTestBridgeWithComments(t, summonsIG(), writesOn(), withREST(rest))
+			b := newTestBridgeWithComments(t, summonsIG(), writesOn(), withLikes(likes), withREST(rest))
 			summon(t, b)
 			wantFailure(t, stateOf(b), tc.status, tc.code)
 
-			before := len(rest.Calls())
+			before := len(rest.Calls()) + len(likes.Calls())
 			wantFailure(t, likeOf(b), http.StatusForbidden, "writes_blocked")
 			wantFailure(t, request(t, b, http.MethodPost, commentsPath(fakeig.CarouselShortcode), replyBody(fakeig.MentionCommentID, "hi")),
 				http.StatusForbidden, "writes_blocked")
-			if n := len(rest.Calls()); n != before {
+			if n := len(rest.Calls()) + len(likes.Calls()); n != before {
 				t.Fatalf("%d requests after the block", n-before)
 			}
 		})
@@ -263,9 +296,15 @@ func TestALikeLeavesNoPostInTheLogOrTheError(t *testing.T) {
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, nil)))
 	defer slog.SetDefault(old)
-	rest := likesREST()
-	rest.Answer("POST "+likesURL, fakeig.RESTAnswer{Err: errors.New(`Post "` + likesURL + fakeig.CarouselMediaID + `/like/": reset`)})
-	out := likeOf(newTestBridge(t, &fakeIG{}, withREST(rest))).Body.String() + logged.String()
+	named := fakeig.CarouselMediaID + " at /p/" + fakeig.CarouselShortcode
+	out := ""
+	for _, answer := range []fakeig.RESTAnswer{
+		{Err: errors.New("reset, sending " + named)},
+		{Body: `{"errors":[{"message":"` + named + `","summary":"` + named + `"}]}`},
+	} {
+		out += likeOf(newTestBridge(t, &fakeIG{}, withLikes(likesAnswering(answer)))).Body.String()
+	}
+	out += logged.String()
 	if !strings.Contains(out, "social route failed") {
 		t.Fatalf("nothing was logged: %s", out)
 	}

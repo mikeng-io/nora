@@ -17,9 +17,10 @@ from nora.social.app.action_policy import ResolvedTarget
 _ADDRESS = re.compile(
     r"(?:(?P<mention>\ufffc|<@!?\d+>|@\d+(?!\w))|@?nora(?=[\s,:\uff0c\uff1a]|$))"
     r"\s*[,:\uff0c\uff1a]?\s*", re.IGNORECASE)
-_ASK = re.compile(r"(?:can|could)\s+you\s+please\s+", re.IGNORECASE)
+_ASK = re.compile(r"(?:can|could)\s+you\s+(?P<please>please\s+)?", re.IGNORECASE)
 _POLITE = re.compile(
-    r"(?:(?:please|pls)\s+|(?:唔該|麻煩你?|麻烦你?|請|请|幫我|帮我|幫手)\s*)+", re.IGNORECASE)
+    r"(?:(?:please|pls|go(?:\s+and)?|help(?:\s+me)?)\s+"
+    r"|(?:唔該|麻煩你?|麻烦你?|請|请|幫我|帮我|幫手)\s*)+", re.IGNORECASE)
 _TAIL = re.compile(
     r"(?:\s*[,\uff0c]?\s*(?:(?<=\s)(?:please|pls|thanks|thank\s+you|thx|for\s+me)"
     r"|唔該|多謝|谢谢|啦|呀|吖))+$", re.IGNORECASE)
@@ -37,7 +38,14 @@ _VERBS: MappingProxyType[WriteCap, re.Pattern[str]] = MappingProxyType({
         (WriteCap.REJECT_REQUEST, "reject|decline|deny", "拒絕|拒绝"),
     )
 })
-_ITEM_LEAD = re.compile(r"(?:this|that|the)\s+(?:post|reel|link)\s*:?\s+", re.IGNORECASE)
+_ITEM_LEAD = re.compile(
+    r"(?:(?:this|that|the)\s+(?:post|reel|link)|this(?:\s+one)?|that(?:\s+one)?|it)\s*:?\s+"
+    r"|(?:呢|這|这|嗰|那)(?:個|个|條|条|篇)\s*:?\s*", re.IGNORECASE)
+#: A link said first, with the verb behind it: «<link> like this».
+_LINK_FIRST = re.compile(
+    r"(?P<link>https?://\S+)\s+(?P<verb>\S.*?)"
+    r"(?:\s+(?:this|that|it)(?:\s+(?:one|post|reel))?|\s*(?:呢|這|这|嗰|那)(?:個|个|條|条|篇))?",
+    re.IGNORECASE)
 _ON_NETWORK = re.compile(r"\s+on\s+(?:instagram|insta|ig)$", re.IGNORECASE)
 _REQUEST_OF = re.compile(
     r"(?:the\s+)?(?:follow\s+)?request\s+(?:from|by|of)\s+(?P<who>.+)"
@@ -67,7 +75,9 @@ def commands(
 ) -> bool:
     """Whether the whole message is one direct command of this verb on this exact target."""
     body = _bare(text, mentions_nora)
-    if ask := _ASK.match(body):
+    ask = _ASK.match(body)
+    # A like is easily taken back, so «can you like …» is a request. A follow needs the «please».
+    if ask and (ask["please"] or verb in TIER1_CAPS):
         body = body[ask.end():].rstrip(" ?\uff1f")
     else:
         if body.endswith(("?", "\uff1f")):
@@ -77,6 +87,8 @@ def commands(
     trimmed = _TAIL.sub("", body).rstrip(" .!\u3002\uff01")
     if trimmed.endswith(("?", "\uff1f")):
         return False
+    if verb in TIER1_CAPS and (first := _LINK_FIRST.fullmatch(trimmed)):
+        trimmed = f"{first['verb']} {first['link']}"
     command = _VERBS[verb].fullmatch(trimmed)
     if command is None:
         return False

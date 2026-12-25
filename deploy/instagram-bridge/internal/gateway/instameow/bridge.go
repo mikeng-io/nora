@@ -71,9 +71,8 @@ type Options struct {
 	// DocIssuer replaces the client's own issuer for the configured GraphQL
 	// documents (docs.go). Nil in production.
 	DocIssuer DocIssuer
-	// Docs is the configured doc_id of each document (docs.go): read from
-	// INSTAGRAM_STORY_DOC_ID and INSTAGRAM_TIMELINE_DOC_ID by main. An empty
-	// one makes that read answer 501.
+	// Docs is the configured doc_id of each document (docs.go), read from
+	// its own variable by main. An empty one makes that call answer 501.
 	Docs QueryDocs
 }
 
