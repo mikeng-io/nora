@@ -86,6 +86,7 @@ async def _looked(scenario, held: HeldLoopTime, nudges: _Counted) -> None:
         return nudges.waiting == 1
 
     await held.until(waits)
+    await SqlGraphStimuli(scenario.engine).read("any")  # What that look started has run by now.
 
 
 @asynccontextmanager
