@@ -597,6 +597,34 @@ async def test_the_room_facing_name_reads_forward_the_callers_scope():
     assert ref is not None and ref.name == NICK
 
 
+class _CountedReads(FakeBindingStore):
+    def __init__(self) -> None:
+        super().__init__()
+        self.resolved: list[str] = []
+
+    async def resolve(self, platform, value):
+        self.resolved.append(value)
+        return await super().resolve(platform, value)
+
+
+async def test_a_transcript_asks_once_who_each_sender_is():
+    """A called turn shows many lines of few people, and each answer is several reads."""
+    from nora.domain.models import DeliveryStatus, TranscriptRow
+
+    store = _CountedReads()
+    services = _services(store)
+    await _person(services)
+    member, stranger, nora = "generated-generated-member-account", "generated-stranger", "nora"
+    rows = tuple(TranscriptRow(
+        id=n, sender_id=sender, sender_name="Generated Platform Name", ts=n, body="generated body",
+        is_nora=sender == nora, delivery_status=DeliveryStatus.SENT, raw_json=None,
+    ) for n, sender in enumerate((member, stranger, nora, member, stranger, member)))
+    named = await services.access.name_transcript(rows, platform="discord", scope=ROOM)
+    assert [row.person_id for row in named] == [PERSON, None, None, PERSON, None, PERSON]
+    assert [row.id for row in named] == [row.id for row in rows]
+    assert store.resolved == [member, stranger]
+
+
 async def test_a_sibling_only_member_is_denied_the_local_scope_profile_edit():
     """Membership in the sibling unit is real — and confers nothing on
     this room's chain: the same operator gate that admits the in-unit

@@ -492,16 +492,14 @@ functions.CfnEventSourceMapping(
     # The least AWS takes. It bounds the bill and the connections to a small database.
     scaling_config=functions.CfnEventSourceMapping.ScalingConfigProperty(maximum_concurrency=2))
 
-# Telegram calls it with each message. Of all the doors in it, only this port has an address, and
-# there nothing of a call is read before Telegram's secret is.
+# Telegram calls it with each message. It loads what records one and nothing else of Nora, and
+# nothing of a call is read before Telegram's secret is.
 record = iam.ManagedPolicy(stack, "RecordMessage", statements=[
-    # She starts only where her bucket is there, and reads who somebody is and what they may do.
-    iam.PolicyStatement(
-        actions=["s3:ListBucket"], resources=[files.bucket_arn], conditions=in_this_account),
-    making("GET/kratos-admin/admin/identities/*", "GET/keto-read/*", "POST/keto-read/*"),
+    # It reads what somebody may do.
+    making("GET/keto-read/*", "POST/keto-read/*"),
     send])
 events = function(
-    "Events", "nora", "work-door", seconds=60, rights=(record,),
+    "Events", "nora.app.telegram_receiver", seconds=60, rights=(record,),
     environment={"AWS_LWA_PORT": "9113"})
 events.add_resource_dependency(schema)
 open_to_all("TelegramAddress", events, "What to give Telegram, with the secret.", "telegram")

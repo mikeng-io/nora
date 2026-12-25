@@ -740,6 +740,8 @@ def main() -> int:
         print("plan=" + json.dumps(plan), file=output)
         print("readers=" + json.dumps(targets), file=output)
         print("docs_only=" + str(docs_only).lower(), file=output)
+        text_only = is_pr and not error and affected_tests.text_only(paths, repo)
+        print("text_only=" + str(text_only).lower(), file=output)
         print("testmon=" + str(testmon).lower(), file=output)
         print("release_eligible=" + str(eligible).lower(), file=output)
         print("selection_error=" + json.dumps(error), file=output)

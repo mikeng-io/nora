@@ -22,7 +22,8 @@ makes:
   (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a reflection,
   a sign-in code. Once an hour a schedule has it look for work whose message was lost.
 - **an address for Telegram** as a fourth function, which
-  [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message.
+  [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message. It
+  records the message and starts her work, and loads nothing else of Nora.
 
 Signal and Discord need a bridge that always runs. The stack has none yet: it would be a second small
 task, at about $13 a month in Singapore.
