@@ -25,7 +25,7 @@ from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps
 from nora.people.adapters.sign_in_api import sign_in_steps
 from nora.platform.bridge import contract as platform
 from nora.web.v1 import ChangesRoute, build_contract_document, measured_health_route
-from scripts.api_contract import PARTS, rendered
+from scripts.api_contract import PARTS, ROOT, read_part, rendered
 
 
 class _StandIn:
@@ -94,3 +94,12 @@ def test_the_private_doors_committed_document_is_what_it_serves() -> None:
 
 def test_the_bridges_committed_document_is_what_the_shared_types_make() -> None:
     _assert_committed("signal-bridge", _platform_contract())
+
+
+def test_the_whatsapp_bridge_carries_the_document_it_serves() -> None:
+    """Its image is built from its own folder alone, so the document lies there too."""
+    copy, current = ROOT / "deploy/whatsapp-bridge/contract.json", rendered(
+        read_part("whatsapp-bridge"))
+    if os.environ.get("NORA_WRITE_PORTAL_CONTRACT") == "1":
+        copy.write_text(current)
+    assert copy.read_text() == current, "rewrite it: make api-contract"

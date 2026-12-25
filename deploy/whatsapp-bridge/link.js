@@ -16,11 +16,11 @@ const TRIES = 6;
 
 function record(root) {
   try {
-    const { current = null, next = null, id = null, state = null } = JSON.parse(
+    const { current = null, next = null, id = null, state = null, at = null } = JSON.parse(
       readFileSync(path.join(root, FILE), 'utf8'));
-    return { current, next, id, state };
+    return { current, next, id, state, at };
   } catch {
-    return { current: null, next: null, id: null, state: null };
+    return { current: null, next: null, id: null, state: null, at: null };
   }
 }
 
@@ -61,6 +61,13 @@ export function numberOf(dir, digits) {
   }
 }
 
+/** How an attempt stands that this process did not begin. One that no phone had taken ended with its
+ * process; of one that was taken and never kept, nobody can say. */
+function toldLater({ next, state }) {
+  if (next) return 'joining';
+  return { begun: 'closed', taken: 'uncertain' }[state] ?? state;
+}
+
 /**
  * One attempt at a time. `open(dir)` makes a socket over a directory, as Baileys has it; `draw(qr)`
  * the rows of its picture. The code is in memory alone and in the answer to whoever asks.
@@ -77,25 +84,37 @@ export class Linking {
 
   /** What became of the attempt `id`, which begins with the first question about it. */
   async ask(id) {
-    if (this.#try?.id === id) {
-      this.#try.asked = this.#now();
-      return { state: this.#try.state, code: this.#try.code };
+    const known = this.peek(id);
+    if (known) {
+      if (this.#try?.id === id) this.#try.asked = this.#now();
+      return known;
     }
-    const was = record(this.#root);
-    if (was.id === id) return { state: was.next ? 'joining' : was.state, code: null };
-    if (!this.#signedOut()) return { state: 'working', code: null };
+    const at = this.#now();
+    if (!this.#signedOut()) return { state: 'working', code: null, at };
     const number = numberOf(this.#dir, this.#digits);
     // Without it nobody could tell whether another account was linked.
-    if (!number) return { state: 'no_number', code: null };
+    if (!number) return { state: 'no_number', code: null, at };
     this.stop();
-    const attempt = { id, number, name: `linked-${this.#now()}`, state: 'starting', code: null,
-      asked: this.#now(), socket: null, taken: false, tries: 0 };
+    // Written down before anything begins, so that no restart makes a second one of it.
+    keep(this.#root, { ...record(this.#root), id, at, state: 'begun' });
+    const attempt = { id, number, name: `linked-${at}`, state: 'starting', code: null, at,
+      asked: at, socket: null, taken: false, tries: 0 };
     this.#try = attempt;
     this.#clear();
     mkdirSync(path.join(this.#root, attempt.name), { mode: 0o700 });
     this.#log('linking again: begun');
     await this.#connect(attempt);
-    return { state: attempt.state, code: attempt.code };
+    return this.peek(id);
+  }
+
+  /** How the attempt `id` stands, without keeping it going; null where there was none. */
+  peek(id) {
+    if (this.#try?.id === id) {
+      const { state, code, at } = this.#try;
+      return { state, code, at };
+    }
+    const was = record(this.#root);
+    return was.id === id ? { state: toldLater(was), code: null, at: was.at } : null;
   }
 
   /** Ends an attempt that nobody asks about any more. */
@@ -129,6 +148,7 @@ export class Linking {
         return this.#end(attempt, 'other_number');
       }
       Object.assign(attempt, { taken: true, state: 'joining', code: null });
+      this.#note(attempt, 'taken');
     });
     socket.ev.on('connection.update', ({ connection, qr }) => {
       if (attempt.socket !== socket) return;
@@ -173,6 +193,16 @@ export class Linking {
     Object.assign(attempt, { state, code: null, socket: null });
     if (socket) this.#hang(socket);
     rmSync(path.join(this.#root, attempt.name), { recursive: true, force: true });
+    this.#note(attempt, state);
+  }
+
+  #note({ id }, state) {
+    try {
+      const was = record(this.#root);
+      if (was.id === id) keep(this.#root, { ...was, state });
+    } catch {
+      this.#log('linking again: how it stands could not be written down', 'WARNING');
+    }
   }
 
   #hang(socket) {

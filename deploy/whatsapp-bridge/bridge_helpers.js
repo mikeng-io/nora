@@ -1,18 +1,11 @@
 /**
- * Pure helpers for the Nora WhatsApp bridge (deploy/whatsapp-bridge/bridge.js).
- *
- * Everything in this module is free of Baileys sockets, HTTP, and wall-clock
- * side effects beyond injected ones, so `bridge.test.mjs` can exercise the
- * parsing/resolution/buffering rules without pairing. Shapes are pinned by
- * docs/design/platform/whatsapp.md — drift there is a
- * contract failure, not a judgment call.
- *
- * Adapted from Hermes' scripts/whatsapp-bridge/ (MIT). Not copied: the
- * long-poll queue (replaced by SSE + drop-and-count buffer), media custody,
- * allowlist/mode gating, polls, and the Hermes env coupling.
+ * Pure helpers of the bridge, free of sockets, HTTP and the clock but for what is injected. Their
+ * shapes are pinned by docs/design/platform/whatsapp.md: drift there is a contract failure.
  */
 
-import { createDecipheriv, hkdfSync, timingSafeEqual } from 'node:crypto';
+// Adapted from Hermes' scripts/whatsapp-bridge/ (MIT).
+
+import { createDecipheriv, hkdfSync } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import qrcode from 'qrcode-terminal';
@@ -446,44 +439,6 @@ function synthesizeEdit(msg, target, decoded) {
         },
       },
     },
-  };
-}
-
-// -- Bounded event buffer with drop-and-count (docs/design/platform/README.md «Inbound v1») ----------
-
-/**
- * While no SSE client is connected, message events sit here (cap 500).
- * Overflow drops the OLDEST and increments the counter — never Hermes'
- * silent messageQueue.shift(). The counter is permanent; /health exposes it.
- */
-export function createEventBuffer(capacity = 500, { onDrop } = {}) {
-  const events = [];
-  let dropped = 0;
-
-  function push(event) {
-    events.push(event);
-    while (events.length > capacity) {
-      events.shift();
-      dropped += 1;
-      if (onDrop) onDrop(dropped);
-    }
-    return dropped;
-  }
-
-  function snapshot() {
-    return events.slice();
-  }
-
-  function clear() {
-    events.length = 0;
-  }
-
-  return {
-    push,
-    snapshot,
-    clear,
-    get size() { return events.length; },
-    get dropped() { return dropped; },
   };
 }
 
@@ -928,25 +883,7 @@ export function ensureDir(dir) {
   mkdirSync(dir, { recursive: true });
 }
 
-// -- Bridge authentication ---------------------------------------------------
-
-/**
- * True only for the compose healthcheck (`GET /health`, no account data) or a
- * request carrying the exact shared bearer. An empty configured token answers
- * false for every non-health route: the bridge refuses to start without one,
- * and this stays fail-closed if that check is ever bypassed.
- */
-export function authorizedBridgeRequest(method, pathname, authorization, token) {
-  if (method === 'GET' && pathname === '/health') return true;
-  if (!token || typeof authorization !== 'string') return false;
-  // Compare BYTE lengths, not JavaScript string lengths. A non-ASCII header can
-  // have the expected string length and a different UTF-8 byte length, and
-  // `timingSafeEqual` throws ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH on that.
-  const got = Buffer.from(authorization, 'utf8');
-  const expected = Buffer.from(`Bearer ${token}`, 'utf8');
-  if (got.length !== expected.length) return false;
-  return timingSafeEqual(got, expected);
-}
+// -- Pairing code -------------------------------------------------------------
 
 /** The pairing QR as rows of 0 and 1, for a page to draw. */
 export function qrRows(qr) {

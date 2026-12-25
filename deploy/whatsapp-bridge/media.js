@@ -1,28 +1,28 @@
 /**
- * Bridge-owned media custody — a durable, content-bound spool on the same
- * volume class as the journal (`NORA_BRIDGE_ATTACH_DIR`, defaulting beside the
- * journal file so one durable mount serves both).
- *
- * - Outbound: `PUT /v1/attachments/{key}` stores raw bytes before the action
- *   that references `key` executes. Identical bytes under the same key are
- *   idempotent; a DIFFERENT body under a taken key is refused (a custody key
- *   is immutable — the wire's "conflicting hash refused").
- * - Inbound: WhatsApp media downloaded at capture lands under a
- *   `sha256[:32]` content key, which becomes the envelope `attachments[].key`
- *   and `media[].platform_id` the app later GETs to copy into its own
- *   content-addressed store.
- * - Bounded: a single body cap; the route answers 413 over it.
- *
- * v1 has no release route — pins live for the volume's life. Key charset is
- * `{1,128}` of `[A-Za-z0-9._~:-]` (covers the client's `out-{action_id}-{i}`
- * form and content hashes); anything else is a 400, never a path.
+ * The files this bridge holds, on the journal's volume (`NORA_BRIDGE_ATTACH_DIR`). What people sent
+ * lies under the bridge's own key, `sha256[:32]`, which the event names; what Nora is about to send
+ * lies under a key she made. A key names one file for good, and nothing here releases one.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import {
+  createReadStream, existsSync, linkSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync,
+} from 'node:fs';
+import { open, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 export const MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024;
 const KEY_RE = /^[A-Za-z0-9._~:-]{1,128}$/;
+/** In the name of a file that is not whole yet; no key can hold it. */
+const PART = '#';
+
+/** Other bytes came than were promised. */
+export class BrokenFile extends Error {}
+/** The key names another file already. */
+export class KeyTaken extends Error {}
+/** More bytes came than one file may have. */
+export class TooLarge extends Error {}
+
+const partName = (target) => `${target}${PART}${process.pid}-${Math.random().toString(36).slice(2)}`;
 
 export function validAttachmentKey(key) {
   return typeof key === 'string' && KEY_RE.test(key) && !key.includes('..');
@@ -56,7 +56,7 @@ export class AttachmentStore {
     if (existsSync(target)) {
       return readFileSync(target).equals(data) ? 'identical' : 'conflict';
     }
-    const tmp = `${target}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`;
+    const tmp = partName(target);
     writeFileSync(tmp, data);
     renameSync(tmp, target);
     return 'created';
@@ -73,7 +73,45 @@ export class AttachmentStore {
     return { key, size: data.length };
   }
 
-  bytes() {
-    try { return statSync(this.dir).size; } catch { return 0; }
+  /** The file under `key`, read through once: `{size, sha256, pieces(start, stop)}`, or null. */
+  async held(key) {
+    if (!this.has(key)) return null;
+    const file = this._path(key);
+    const digest = createHash('sha256');
+    for await (const piece of createReadStream(file)) digest.update(piece);
+    return { size: statSync(file).size, sha256: digest.digest('hex'),
+      pieces: (start, stop) => createReadStream(file, { start, end: stop - 1 }) };
+  }
+
+  /** Hold a file once all of it came and is what it was promised to be; answers its size. */
+  async take(key, sha256, pieces) {
+    if (!validAttachmentKey(key)) throw new Error('invalid attachment key');
+    const target = this._path(key);
+    const tmp = partName(target);
+    const digest = createHash('sha256');
+    let size = 0;
+    try {
+      const file = await open(tmp, 'wx');
+      try {
+        for await (const piece of pieces) {
+          size += piece.length;
+          if (size > this.maxBytes) throw new TooLarge();
+          digest.update(piece);
+          await file.writeFile(piece);
+        }
+      } finally {
+        await file.close();
+      }
+      if (digest.digest('hex') !== sha256) throw new BrokenFile();
+      try {
+        linkSync(tmp, target); // refuses a name that is taken, so two at once are never both new
+      } catch (err) {
+        if (err.code !== 'EEXIST') throw err;
+        if ((await this.held(key)).sha256 !== sha256) throw new KeyTaken();
+      }
+      return size;
+    } finally {
+      await rm(tmp, { force: true });
+    }
   }
 }

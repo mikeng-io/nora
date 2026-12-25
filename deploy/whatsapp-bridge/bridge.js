@@ -1,50 +1,10 @@
 #!/usr/bin/env node
 /**
- * Nora WhatsApp Bridge
- *
- * Node 24 daemon that connects to WhatsApp via Baileys and exposes two
- * surfaces:
- *
- *  - LEGACY (docs/design/platform/whatsapp.md): HTTP + SSE
- *    for the pre-streams app. Kept byte-compatible while the migration runs;
- *    it is not the correctness path.
- *  - DURABLE (docs/design/platform/README.md, frozen nora-bridge-wire v1): every
- *    inbound transition is normalized once, fsync-journaled, dedupe-
- *    enqueued to `nq:in:whatsapp:{account_key}` and may earn a queued
- *    receipt; outbound effects go through the reserved-action API
- *    `POST /v1/actions` backed by Postgres `bridge_action`.
- *
- * Durable mode engages when `NORA_BRIDGE_JOURNAL` is set. It requires
- * `NORA_REDIS_URL` and `NORA_BRIDGE_CORRELATION_KEY` (+`_VERSION`); without
- * `DATABASE_URL` the action API answers 503 rather than execute an
- * unreserved effect.
- *
- * Adapted from Hermes' scripts/whatsapp-bridge/ (MIT). Deliberately NOT
- * copied: express (built-in http instead), long-poll /messages (SSE
- * instead), the silent-overflow messageQueue (drop-and-count instead),
- * media custody, allowlist/mode gating, polls, location, typing, read
- * receipts.
- *
- * Endpoints:
- *   GET  /health      - liveness + drop counter (always 200 while serving)
- *   GET  /events      - SSE stream; replays bounded offline buffer on connect
- *   GET  /self        - the bot's own id forms (503 until socket open)
- *   POST /send        - { jid, text }                         (legacy)
- *   POST /send-media  - { jid, media_type, data_base64, ... } (legacy)
- *   POST /edit        - { jid, id, text }                     (legacy)
- *   POST /react       - { jid, message_id, emoji, remove? }   (legacy)
- *   GET  /metrics     - Prometheus counters (bearer required)
- *   POST /v1/actions                - reserved durable action
- *   GET  /v1/actions/{action_id}    - recorded action state (readback)
- *   GET  /v1/self                   - {platform, primary, aliases[]}
- *   GET  /v1/health                 - {ok, detail, degraded}
- *   POST /v1/reads                  - {op:'roster', params:{conversation_id}}
- *   PUT|GET /v1/attachments/{key}   - custody bytes
- *
- * Usage:
- *   node bridge.js --port 18081 --session /app/session
- *   node bridge.js --pair --session /app/session
+ * Nora's WhatsApp bridge: it holds her account on WhatsApp, through Baileys. README.md beside this
+ * file says what it serves, its settings and how it is run.
  */
+
+// Adapted from Hermes' scripts/whatsapp-bridge/ (MIT).
 
 import http from 'node:http';
 import path from 'node:path';
@@ -56,16 +16,19 @@ import {
 import { createClient } from 'redis';
 import pg from 'pg';
 
-import { readBody, sendJson } from './http_util.js';
 import { Journal, JournalError } from './journal.js';
 import { StreamProducer, streamName } from './queue.js';
 import { Projection } from './projection.js';
 import { AttachmentStore } from './media.js';
 import { ActionStore, receiptIntentIds } from './store.js';
-import { createV1, runAction } from './actions.js';
+import { runAction } from './actions.js';
+import { Callers, registeredIn } from './callers.js';
 import { Linking, confirmSession, dropSession, sessionAt } from './link.js';
 import { initTracing, otlpEndpoint } from './tracing.js';
+import { Operations } from './operations.js';
+import { createPart } from './part.js';
 import { createPipeline } from './pipeline.js';
+import { whatsappReads } from './reads.js';
 import { Metrics, jlog, log } from './obs.js';
 import {
   groupsUpsertObservations,
@@ -78,11 +41,8 @@ import {
 import { conversationIdFor, lidForm, phoneForm, senderForm } from './wa_jid.js';
 
 import {
-  authorizedBridgeRequest,
   buildLidMap,
-  buildMediaPayload,
   cacheEntryMatchesKey,
-  createEventBuffer,
   createRecentMessageCache,
   createReconnectScheduler,
   createSilentLogger,
@@ -93,13 +53,11 @@ import {
   invertLidMap,
   isBesideConversation,
   isGroupJid,
-  isValidTargetJid,
   jidUserDigits,
   normalizeJid,
   qrRows,
   renderQr,
   resolveIdentity,
-  timestampMs,
   withoutMessageSecrets,
 } from './bridge_helpers.js';
 
@@ -118,13 +76,9 @@ const PAIR_MODE = args.includes('--pair');
 // Linking again makes a session beside the one before it (link.js). `fresh`: this one was never open.
 const { dir: SESSION_DIR, fresh: FRESH_SESSION } = PAIR_MODE
   ? { dir: SESSION_ROOT, fresh: false } : sessionAt(SESSION_ROOT);
-// Shared contract name first; the deployed NORA_BRIDGE_TOKEN stays accepted
-// until the root secret projection is renamed with lead coordination.
-const BRIDGE_TOKEN = process.env.NORA_BRIDGE_API_TOKEN || process.env.NORA_BRIDGE_TOKEN || '';
 
-// -- Durable-mode env (docs/design/platform/README.md) ----------------------
+// -- Settings of a bridge that serves (README.md) ---------------------------
 const JOURNAL_PATH = process.env.NORA_BRIDGE_JOURNAL || '';
-const DURABLE = Boolean(JOURNAL_PATH) && !PAIR_MODE;
 const REDIS_URL = process.env.NORA_REDIS_URL || '';
 const CORRELATION_KEY_HEX = process.env.NORA_BRIDGE_CORRELATION_KEY || '';
 const KEY_VERSION = parseInt(process.env.NORA_BRIDGE_CORRELATION_KEY_VERSION || '1', 10) || 1;
@@ -146,30 +100,25 @@ if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0' && URL.canParse(NAMED_ADDRE
   log('NODE_TLS_REJECT_UNAUTHORIZED=0 turns off the server check DATABASE_URL asks for; refusing to start', 'ERROR');
   process.exit(2);
 }
-if (!PAIR_MODE && !BRIDGE_TOKEN) {
-  log('NORA_BRIDGE_API_TOKEN is not set; refusing to start an unauthenticated bridge', 'ERROR');
-  process.exit(2);
-}
-if (DURABLE) {
-  // A half-configured durable bridge is a lie about durability — refuse to
-  // boot rather than journal events that can never reach the stream.
-  if (!REDIS_URL) {
-    log('NORA_BRIDGE_JOURNAL is set but NORA_REDIS_URL is not; refusing to start', 'ERROR');
-    process.exit(2);
-  }
+let callers = null;
+if (!PAIR_MODE) {
+  // A half-configured bridge would take messages in that can never reach Nora: refuse to start,
+  // while nothing was received yet.
+  const refuse = (why) => { log(`${why}; refusing to start`, 'ERROR'); process.exit(2); };
+  if (!JOURNAL_PATH) refuse('NORA_BRIDGE_JOURNAL is not set');
+  if (!REDIS_URL) refuse('NORA_REDIS_URL is not set');
   if (!/^[0-9a-fA-F]+$/.test(CORRELATION_KEY_HEX) || CORRELATION_KEY_HEX.length < 32) {
-    log('NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes); refusing to start', 'ERROR');
-    process.exit(2);
+    refuse('NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes)');
   }
-  if (!ACCOUNT_KEY) {
-    log('NORA_BRIDGE_ACCOUNT_KEY is required in durable mode (opaque account leg); refusing to start', 'ERROR');
-    process.exit(2);
+  if (!ACCOUNT_KEY) refuse('NORA_BRIDGE_ACCOUNT_KEY is not set (opaque account leg)');
+  if (!DATABASE_URL) log('DATABASE_URL is not set: every operation is unavailable', 'WARNING');
+  try {
+    callers = new Callers(registeredIn(process.env));
+  } catch (err) {
+    refuse(`a recogniser is not one (${err.message})`);
   }
-  if (!DATABASE_URL) {
-    log('DATABASE_URL unset — /v1/actions will answer 503 (no durable action reservation)', 'WARNING');
-  }
-} else if (!PAIR_MODE) {
-  log('NORA_BRIDGE_JOURNAL unset — legacy SSE mode (no durable capture)');
+  // Without it she can't be told from anybody else. Capture does not depend on that.
+  if (!callers.knowsNora) log('NORA_BRIDGE_RECOGNISER is not set: not ready, and nobody is answered', 'ERROR');
 }
 
 // -- State ------------------------------------------------------------------
@@ -177,7 +126,6 @@ if (DURABLE) {
 ensureDir(SESSION_ROOT);
 ensureDir(SESSION_DIR);
 
-const STARTED_AT = Date.now();
 let sock = null;
 let connected = false;
 // paired = usable auth state exists. Seeded from the presence of creds.json;
@@ -196,20 +144,7 @@ let phoneToLid = invertLidMap(lidToPhone);
 
 const recentMessages = createRecentMessageCache(1000);
 
-// The drop notice goes to the NEXT connecting SSE client exactly once; the
-// counter itself stays on /health permanently.
-let dropNoticePending = false;
-
-const buffer = createEventBuffer(500, {
-  onDrop: (dropped) => {
-    dropNoticePending = true;
-    log(`event buffer overflow: dropped oldest (dropped_events=${dropped})`, 'WARNING');
-  },
-});
-
-const sseClients = new Set();
-
-// -- Durable capture objects (null in legacy mode) ----------------------------
+// -- Durable capture objects (null while pairing) -----------------------------
 
 const metrics = new Metrics();
 let journal = null;
@@ -248,11 +183,11 @@ function selfAliases() {
 // configured — the callsites then no-op. A batch exporter means an OTLP
 // outage drops spans, never events.
 const tracer = initTracing();
-if (DURABLE && tracer) {
+if (!PAIR_MODE && tracer) {
   log(`otel spans → ${otlpEndpoint().replace(/\/v1\/traces.*$/, '/v1/traces')}`);
 }
 
-// The executor context shared by /v1/actions and the queued-receipt step.
+// The executor context shared by the operations and the queued-receipt step.
 const actionCtx = {
   get sock() { return sock; },
   connected: () => Boolean(sock && connected),
@@ -280,32 +215,6 @@ const obsCtx = {
   recentCache: recentMessages,
   decryptPollVote,
 };
-
-// -- SSE fan-out + buffering (docs/design/platform/README.md «Inbound v1») ------------------------------
-
-function sseWrite(res, event) {
-  res.write(`data: ${JSON.stringify(event)}\n\n`);
-}
-
-function emitEvent(event) {
-  if (sseClients.size > 0) {
-    for (const res of sseClients) {
-      try { sseWrite(res, event); } catch { /* dead socket; close handler cleans up */ }
-    }
-  } else {
-    buffer.push(event);
-  }
-}
-
-function broadcastHeartbeat() {
-  if (sseClients.size === 0) return;
-  const event = { type: 'heartbeat', ts_ms: Date.now(), connected, paired };
-  for (const res of sseClients) {
-    try { sseWrite(res, event); } catch { /* ignore */ }
-  }
-}
-const heartbeatTimer = setInterval(broadcastHeartbeat, 30000);
-heartbeatTimer.unref();
 
 // Refresh the LID map periodically — mapping files can appear at any time.
 const lidScanTimer = setInterval(() => {
@@ -426,7 +335,7 @@ async function startSocket() {
       connected = false;
       if (statusCode === DisconnectReason.loggedOut) {
         // Do NOT delete the session, do NOT reconnect-loop. Keep serving
-        // HTTP so /health can report paired:false and the operator can
+        // HTTP, so its health can say `signed_out` and the operator can
         // re-pair with the foreground command.
         loggedOut = true;
         paired = false;
@@ -532,23 +441,14 @@ async function startSocket() {
           }
         }
       }
-      log(`message id=${event.id || '?'} group=${event.is_group} from_me=${event.from_me} edit=${!!event.edit_of} type=${event.type} media=${(event.media || []).length} buffered=${sseClients.size === 0}`);
-      if (pipeline) {
-        // The durable path owns admission → custody → journal → enqueue →
-        // receipt and emits the legacy SSE event inside, for compat.
-        onChain(() => pipeline.capture(event, source)).catch(captureDied);
-      } else {
-        emitEvent(event);
-      }
+      log(`message id=${event.id || '?'} group=${event.is_group} from_me=${event.from_me} edit=${!!event.edit_of} type=${event.type} media=${(event.media || []).length}`);
+      if (pipeline) onChain(() => pipeline.capture(event, source)).catch(captureDied);
     }
   });
 
   // -- Observation callbacks --------------------------------------------------
-  // The surfaces Baileys already emits but no subscriber used: stub-derived
-  // group deltas, metadata snapshots, join requests, update aggregates and
-  // the history sync whose stanzas carry poll/event message secrets. Each
-  // routes through the SAME durable pipeline — admit → journal → enqueue —
-  // as an observation event, never through a second bus and never an SSE.
+  // Group deltas, metadata snapshots, join requests, update aggregates and the history sync, whose
+  // stanzas carry poll and event secrets: each goes through the SAME pipeline as a message.
   const captureObservations = (events) => {
     for (const obsEvent of events) {
       if (pipeline) {
@@ -694,7 +594,6 @@ async function initDurable() {
       owner: { kind: 'event_receipt', id: event_id, generation: null },
       op: 'react', request, metrics, tracer, parent,
     }),
-    emitLegacy: emitEvent,
     metrics, jlog, tracer,
   });
 
@@ -710,34 +609,6 @@ async function initDurable() {
 }
 
 // -- HTTP surface -------------------------------------------------------------
-
-const MAX_BODY_BYTES = 100 * 1024 * 1024;
-
-async function readJsonBody(req) {
-  const raw = await readBody(req, MAX_BODY_BYTES);
-  if (raw.length === 0) return {};
-  return JSON.parse(raw.toString('utf8'));
-}
-
-function requireSocket(res) {
-  if (!sock || !connected) {
-    sendJson(res, 503, { error: 'not_connected' });
-    return false;
-  }
-  return true;
-}
-
-function validJidOr400(res, jid) {
-  if (typeof jid !== 'string' || !isValidTargetJid(jid)) {
-    sendJson(res, 400, { error: 'invalid jid (must end @s.whatsapp.net, @g.us, or @lid)' });
-    return false;
-  }
-  return true;
-}
-
-function sentResult(sent) {
-  return { ok: true, id: sent?.key?.id || null, timestamp_ms: timestampMs(sent?.messageTimestamp) };
-}
 
 // Serialise sendMessage calls across concurrent HTTP handlers: overlapping
 // sends on one Baileys socket can misroute at the protocol level (Hermes
@@ -760,262 +631,56 @@ function sendWithTimeout(jid, payload, opts = {}) {
   );
 }
 
-function handleEvents(req, res) {
-  res.writeHead(200, {
-    'content-type': 'text/event-stream',
-    'cache-control': 'no-cache',
-    connection: 'keep-alive',
-    'x-accel-buffering': 'no',
-  });
-  res.write(':\n\n');
-
-  if (dropNoticePending && buffer.dropped > 0) {
-    sseWrite(res, { type: 'dropped', dropped_total: buffer.dropped });
-    dropNoticePending = false;
-    log(`sent dropped notice (dropped_total=${buffer.dropped}) to new SSE client`);
-  }
-  // Register BEFORE draining: events that arrive after this point broadcast
-  // live instead of entering the buffer, so snapshot+clear cannot lose one.
-  sseClients.add(res);
-  const replay = buffer.snapshot();
-  buffer.clear();
-  for (const event of replay) {
-    sseWrite(res, event);
-  }
-
-  log(`SSE client connected (clients=${sseClients.size}, replayed=${replay.length})`);
-  req.on('close', () => {
-    sseClients.delete(res);
-    log(`SSE client disconnected (clients=${sseClients.size})`);
-  });
+/** The parts of the bridge's health, each well or with one word for why not
+ * (docs/design/platform/liveness.md). */
+function healthParts() {
+  const part = (id, reason, state = 'unavailable') => ({ id, state: reason ? state : 'ok', reason,
+    last_event_age_seconds: null, set_aside: null, set_aside_oldest_seconds: null });
+  const capture = !pipeline ? part('capture', 'starting')
+    : pipeline.broken ? part('capture', 'journal_broken')
+      : projection.accessUnknown ? part('capture', projection.accessUnknown)
+        : part('capture', projection.stale ? 'list_stale' : null, 'degraded');
+  return [
+    part('session', sock && connected ? null : 'not_connected'),
+    part('sign-in', paired && !loggedOut ? null : 'signed_out'),
+    capture,
+    part('hand-over', redisUp ? null : 'queue_unreachable', 'degraded'),
+  ];
 }
 
-function handleHealth(req, res) {
-  sendJson(res, 200, {
-    ok: true,
-    connected,
-    paired,
-    dropped_events: buffer.dropped,
-    buffered_events: buffer.size,
-    uptime_seconds: Math.floor((Date.now() - STARTED_AT) / 1000),
-  });
-}
-
-function handleSelf(req, res) {
-  if (!requireSocket(res)) return;
-  const me = sock?.user || {};
-  const id = normalizeJid(me.id) || null;
-  const lidJid = normalizeJid(me.lid) || null;
-  // Contract (docs/design/platform/whatsapp.md): `phone` and
-  // `lid` are DIGIT strings — the Python adapter feeds them straight into its
-  // phone_form()/lid_form() normalization. The JID spellings ride along under
-  // their own names for the operator.
-  sendJson(res, 200, {
-    ok: true,
-    jid: id,
-    lid_jid: lidJid,
-    phone: id ? jidUserDigits(id) || null : null,
-    lid: lidJid ? jidUserDigits(lidJid) || null : null,
-    name: me.name || me.verifiedName || null,
-  });
-}
-
-async function handleSend(req, res) {
-  if (!requireSocket(res)) return;
-  const body = await readJsonBody(req);
-  const { jid, text } = body || {};
-  if (!validJidOr400(res, jid)) return;
-  if (typeof text !== 'string' || text.length === 0) {
-    return sendJson(res, 400, { error: 'text is required' });
-  }
-  try {
-    const sent = await sendWithTimeout(jid, { text });
-    if (sent?.key?.id) recentMessages.remember(sent);
-    log(`send ok id=${sent?.key?.id || '?'}`);
-    sendJson(res, 200, sentResult(sent));
-  } catch (err) {
-    sendJson(res, 500, { error: 'bridge operation failed' });
-  }
-}
-
-async function handleSendMedia(req, res) {
-  if (!requireSocket(res)) return;
-  const body = await readJsonBody(req);
-  const { jid, media_type: mediaType, data_base64: dataBase64, filename, caption } = body || {};
-  if (!validJidOr400(res, jid)) return;
-  if (typeof dataBase64 !== 'string' || dataBase64.length === 0) {
-    return sendJson(res, 400, { error: 'data_base64 is required' });
-  }
-  let bufferData;
-  try {
-    bufferData = Buffer.from(dataBase64, 'base64');
-  } catch {
-    return sendJson(res, 400, { error: 'data_base64 is not valid base64' });
-  }
-  if (bufferData.length === 0) {
-    return sendJson(res, 400, { error: 'data_base64 decoded to zero bytes' });
-  }
-  const payload = buildMediaPayload({
-    mediaType,
-    buffer: bufferData,
-    filename: typeof filename === 'string' ? filename : undefined,
-    caption: typeof caption === 'string' && caption ? caption : undefined,
-    mimetype: typeof body.mimetype === 'string' ? body.mimetype : undefined,
-  });
-  if (!payload) {
-    return sendJson(res, 400, { error: 'media_type must be image|video|audio|sticker|document' });
-  }
-  try {
-    const sent = await sendWithTimeout(jid, payload);
-    if (sent?.key?.id) recentMessages.remember(sent);
-    log(`send-media ok kind=${mediaType} bytes=${bufferData.length} id=${sent?.key?.id || '?'}`);
-    sendJson(res, 200, sentResult(sent));
-  } catch (err) {
-    sendJson(res, 500, { error: 'bridge operation failed' });
-  }
-}
-
-async function handleEdit(req, res) {
-  if (!requireSocket(res)) return;
-  const body = await readJsonBody(req);
-  const { jid, id, text } = body || {};
-  if (!validJidOr400(res, jid)) return;
-  if (typeof id !== 'string' || !id) {
-    return sendJson(res, 400, { error: 'id is required' });
-  }
-  if (typeof text !== 'string' || text.length === 0) {
-    return sendJson(res, 400, { error: 'text is required' });
-  }
-  try {
-    await sendWithTimeout(jid, { text, edit: { id, fromMe: true, remoteJid: jid } });
-    log(`edit ok id=${id}`);
-    sendJson(res, 200, { ok: true });
-  } catch (err) {
-    sendJson(res, 500, { error: 'bridge operation failed' });
-  }
-}
-
-async function handleReact(req, res) {
-  if (!requireSocket(res)) return;
-  const body = await readJsonBody(req);
-  const { jid, message_id: messageId, emoji, remove } = body || {};
-  if (!validJidOr400(res, jid)) return;
-  if (typeof messageId !== 'string' || !messageId) {
-    return sendJson(res, 400, { error: 'message_id is required' });
-  }
-  if (!remove && (typeof emoji !== 'string' || emoji.length === 0)) {
-    return sendJson(res, 400, { error: 'emoji is required (or set remove: true)' });
-  }
-  const cached = recentMessages.get(messageId);
-  if (!cached) {
-    return sendJson(res, 404, { error: 'unknown_message' });
-  }
-  try {
-    await sendWithTimeout(jid, { react: { text: remove ? '' : emoji, key: cached.key } });
-    log(`react ok id=${messageId} remove=${!!remove}`);
-    sendJson(res, 200, { ok: true });
-  } catch (err) {
-    sendJson(res, 500, { error: 'bridge operation failed' });
-  }
-}
-
-function healthV1() {
-  const journalBroken = Boolean(pipeline?.broken);
-  const projMissing = Boolean(projection?.accessUnknown);
-  const projStale = Boolean(projection?.stale);
-  const degraded = Boolean(!redisUp || projMissing || projStale || journalBroken);
-  const ok = Boolean(sock && connected && paired && !loggedOut) && !journalBroken;
-  const detail = journalBroken ? 'journal_broken'
-    : !redisUp ? 'redis_down'
-    : projMissing ? 'projection_missing'
-    : projStale ? 'projection_stale' : null;
-  return { ok, detail, degraded, connected, paired };
-}
-
-const handleV1 = createV1({
-  get store() { return actionStore; },
-  ctx: actionCtx,
-  identityMaps: () => ({ lidToPhone, phoneToLid }),
-  tracer,
-  get attachments() { return attachments; },
-  get sock() { return sock; },
-  self: () => {
-    if (!sock || !connected) return null;
-    const s = selfForms();
-    const aliases = [s.phone && phoneForm(s.phone), s.lid && lidForm(s.lid)].filter(Boolean);
-    return {
-      platform: 'whatsapp',
-      primary: aliases[0] || null,
-      aliases,
-      phone: s.phone,
-      lid: s.lid,
-      jid: normalizeJid(sock.user?.id) || null,
-      lid_jid: normalizeJid(sock.user?.lid) || null,
-    };
+const links = PAIR_MODE ? null : new Linking({
+  root: SESSION_ROOT, dir: SESSION_DIR, digits: jidUserDigits, draw: qrRows, log,
+  signedOut: () => !paired,
+  // Nothing listens to what this socket receives: it only links.
+  open: async (dir) => {
+    const { state, saveCreds } = await useMultiFileAuthState(dir);
+    const version = await webVersion();
+    let kept = Promise.resolve();
+    let failed = null;
+    const socket = makeWASocket({ ...(version ? { version } : {}), auth: state,
+      logger: baileysLogger, printQRInTerminal: false, browser: ['Nora', 'Chrome', '120.0'],
+      syncFullHistory: false, markOnlineOnConnect: false });
+    socket.ev.on('creds.update', () => {
+      kept = kept.then(saveCreds).catch((err) => { failed = err; });
+    });
+    return { socket, saved: async () => { await kept; if (failed) throw failed; } };
   },
-  health: healthV1,
-  metrics,
-  links: new Linking({
-    root: SESSION_ROOT, dir: SESSION_DIR, digits: jidUserDigits, draw: qrRows, log,
-    signedOut: () => !paired,
-    // Nothing listens to what this socket receives: it only links.
-    open: async (dir) => {
-      const { state, saveCreds } = await useMultiFileAuthState(dir);
-      const version = await webVersion();
-      let kept = Promise.resolve();
-      let failed = null;
-      const socket = makeWASocket({ ...(version ? { version } : {}), auth: state,
-        logger: baileysLogger, printQRInTerminal: false, browser: ['Nora', 'Chrome', '120.0'],
-        syncFullHistory: false, markOnlineOnConnect: false });
-      socket.ev.on('creds.update', () => {
-        kept = kept.then(saveCreds).catch((err) => { failed = err; });
-      });
-      return { socket, saved: async () => { await kept; if (failed) throw failed; } };
-    },
-    // Compose starts the container again, and the bridge opens the new session.
-    restart: () => process.exit(0),
-  }),
+  // Compose starts the container again, and the bridge opens the new session.
+  restart: () => process.exit(0),
 });
 
-const server = http.createServer(async (req, res) => {
-  let route = `${req.method} ${req.url}`;
-  try {
-    // The guard is inside this try too: a malformed request must answer
-    // (401/400), never reject the handler and take the bridge down.
-    const url = new URL(req.url, 'http://bridge');
-    route = `${req.method} ${url.pathname}`;
-    if (!authorizedBridgeRequest(
-      req.method, url.pathname, req.headers.authorization, BRIDGE_TOKEN,
-    )) {
-      return sendJson(res, 401, { error: 'unauthorized' });
-    }
-    if (DURABLE && url.pathname.startsWith('/v1/') && await handleV1(req, res, url)) return;
-    switch (route) {
-      case 'GET /health': return handleHealth(req, res);
-      case 'GET /events': return handleEvents(req, res);
-      case 'GET /self': return handleSelf(req, res);
-      case 'GET /metrics': {
-        res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4' });
-        return res.end(metrics.text());
-      }
-      case 'POST /send': return await handleSend(req, res);
-      case 'POST /send-media': return await handleSendMedia(req, res);
-      case 'POST /edit': return await handleEdit(req, res);
-      case 'POST /react': return await handleReact(req, res);
-      default:
-        return sendJson(res, 404, { error: 'not_found' });
-    }
-  } catch (err) {
-    log(`request failed: ${err?.name || 'error'}`, 'ERROR');
-    if (!res.headersSent) {
-      const status = err instanceof SyntaxError ? 400 : (err?.message === 'body too large' ? 413 : 500);
-      sendJson(res, status, { error: status === 400 ? 'invalid json body'
-        : status === 413 ? 'body too large' : 'bridge operation failed' });
-    } else {
-      res.end();
-    }
-  }
-});
+const server = PAIR_MODE ? null : http.createServer(createPart({
+  callers,
+  reads: whatsappReads({
+    socket: () => (connected ? sock : null),
+    maps: () => ({ lidToPhone, phoneToLid }),
+    self: () => ({ accounts: [...selfAliases()], name: sock.user?.name || sock.user?.verifiedName }),
+  }),
+  operations: new Operations({ store: () => actionStore, ctx: actionCtx, links, metrics, tracer }),
+  files: () => attachments,
+  health: healthParts,
+  metrics, tracer, log,
+}));
 
 // -- Boot ----------------------------------------------------------------------
 
@@ -1031,7 +696,7 @@ if (!PAIR_MODE) {
 
 // Durable bootstrap BEFORE upstream receive: journal probe → custody dir →
 // projection → Redis → journal replay, all ahead of the first stanza.
-if (DURABLE) {
+if (!PAIR_MODE) {
   await initDurable();
 }
 
@@ -1044,6 +709,6 @@ if (PAIR_MODE) {
 } else if (paired) {
   scheduleReconnect.scheduleReconnect();
 }
-// Unpaired normal boot: serve HTTP with paired:false and wait for the
+// Unpaired normal boot: serve HTTP, say `signed_out` and wait for the
 // operator to run the pairing flow; do not open a socket that would only
 // emit QRs nobody is watching.

@@ -779,8 +779,8 @@ read, and what counts as an error.
 
 The platform bridges expose `/metrics` on their existing private API ports (Signal
 18090, Discord 18093, WhatsApp 18081, Instagram 18082). As at every process it stands
-at the root and asks for no caller, on a network no port of the host reaches; WhatsApp's
-and Instagram's still ask for the shared bearer, which
+at the root and asks for no caller, on a network no port of the host reaches; Instagram's
+still asks for the shared bearer, which
 `nora-observability:scripts/signoz_compose.py` sends to all. The publisher's existing 8091 metrics
 endpoint is also scraped over `signoz-network`.
 

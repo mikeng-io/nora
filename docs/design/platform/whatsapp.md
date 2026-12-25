@@ -62,9 +62,8 @@ confirmed one.
 
 A native event with no clock or with a reused key is kept in a committed-state
 ledger. A true repeat and a stale replay cannot always be told apart; an
-ambiguous event is retained for diagnosis, neither queued nor folded. The
-legacy event stream is only a compatibility surface with a bounded buffer that
-reports overflow; it never establishes complete capture.
+ambiguous event is retained for diagnosis, neither queued nor folded. The queue
+is the one way what people write reaches Nora.
 
 ## Outbound effects and receipts
 

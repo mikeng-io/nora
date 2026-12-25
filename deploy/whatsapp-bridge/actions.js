@@ -1,26 +1,13 @@
 /**
- * The shared `/v1` bridge API (docs/design/platform/README.md «One synchronous wire API»): actions, self,
- * health, reads and attachment custody, all behind the shared bearer.
- *
- * Action truth: `confirmed` means Baileys' sendMessage RESOLVED with a stanza —
- * an HTTP-200-shaped answer, not a guess. `rejected` means the op was refused
- * before any upstream bytes (validation, fence, media custody) — definitely
- * not submitted. `uncertain` means the upstream call may have gone out and the
- * result could not be determined — never resolved to success, never retried
- * blindly. `unsupported` means the platform has no such op.
+ * How each act is done on WhatsApp. `confirmed`: Baileys' sendMessage RESOLVED with a stanza.
+ * `rejected`: refused before any upstream bytes. `uncertain`: it may have gone out and nobody knows
+ * how it ended, so it is never read as success and never done again.
  */
-import { ACTION_OPS, OWNER_KINDS, actionResponse } from './store.js';
-import { isValidTargetJid, isGroupJid, jidUserDigits, buildMediaPayload, jidDomain, timestampMs } from './bridge_helpers.js';
-import { lidForm, phoneForm } from './wa_jid.js';
-import { readBody, sendJson } from './http_util.js';
+import { isValidTargetJid, isGroupJid, jidUserDigits, buildMediaPayload, timestampMs } from './bridge_helpers.js';
+import { lidForm } from './wa_jid.js';
 
 export class ActionRejected extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
-}
-
-/** External error details never enter action results or HTTP responses. */
-export function sanitizeError(_err, kind = 'transport') {
-  return { kind, message: 'bridge operation failed' };
 }
 
 function targetJid(request) {
@@ -173,9 +160,9 @@ export const executors = {
 
   async edit(request, ctx) {
     const jid = targetJid(request);
-    const ref = String(request.message_ref || '');
+    const ref = String(request.message_id || '');
     const text = typeof request.text === 'string' ? request.text : '';
-    if (!ref) throw new ActionRejected('bad_request', 'edit needs message_ref');
+    if (!ref) throw new ActionRejected('bad_request', 'edit needs message_id');
     if (!text) throw new ActionRejected('bad_request', 'edit needs text');
     const sent = await ctx.sendWithTimeout(jid, { text, edit: { id: ref, fromMe: true, remoteJid: jid } });
     return { platform_ref: sent?.key?.id || ref, platform_ms: timestampMs(sent?.messageTimestamp) };
@@ -188,212 +175,64 @@ export const executors = {
   },
 };
 
-function badRequest(res, message) {
-  return sendJson(res, 400, { error: 'bad_request', detail: message });
-}
-
 /**
- * The /v1 action pipeline shared by `POST /v1/actions` and the receipt step:
- * reserve → (fence) → execute → record → respond. `reserve` answers replay
- * and conflict before any upstream call.
+ * Do one act once: write it down, do it, write down how it ended. Answers `{state, platform_ref,
+ * platform_refs, platform_ms, error}`; `unavailable` is said only of what was not begun.
+ * `onReserved` is told when the act is written down, or was before.
  */
-export async function runAction({ store, ctx, actionId, owner, op, request, metrics, tracer, parent = null }) {
+export async function runAction({ store, ctx, actionId, owner, op, request, metrics, tracer, parent = null, onReserved = null }) {
   const span = tracer?.startSpan('bridge.action.attempt', {
     kind: 'producer',
     parent,
     attributes: { 'nora.trace_kind': 'queue', 'bridge.op': op, 'bridge.owner_kind': owner?.kind || 'unknown' },
   });
-  const out = await runActionInner({ store, ctx, actionId, owner, op, request, metrics });
-  span?.setAttribute?.('bridge.action.state', out?.state || 'unavailable');
-  span?.end?.(out?.state === 'confirmed' ? null : out?.state || 'unavailable');
+  const out = await runActionInner({ store, ctx, actionId, owner, op, request, metrics, onReserved });
+  span?.setAttribute?.('bridge.action.state', out.state);
+  span?.end?.(out.state === 'confirmed' ? null : out.state);
   return out;
 }
 
-async function runActionInner({ store, ctx, actionId, owner, op, request, metrics }) {
-  if (!store) {
-    return { action_id: actionId, state: 'unavailable', outcome: null,
-      platform_ref: null, platform_refs: null, platform_ms: null,
-      error: { kind: 'store_unavailable', message: 'bridge_action store not configured' }, _status: 503 };
-  }
-  if (ctx.connected && !ctx.connected()) {
-    // Definitely not submitted — answered BEFORE reserving so no 'started'
-    // row pretends the upstream call may have happened. The caller treats
-    // this as transport-unavailable (retryable upstream), not a rejection.
-    return { action_id: actionId, state: 'unavailable', outcome: null,
-      platform_ref: null, platform_refs: null, platform_ms: null,
-      error: { kind: 'not_connected', message: 'upstream socket is not connected' }, _status: 503 };
-  }
-  let verdict;
-  try {
-    verdict = await store.reserve({ actionId, owner, op, request });
-  } catch (err) {
-    // The reservation never landed — nothing ran, safe to say unavailable.
-    metrics?.inc('bridge_action_total', { op, state: 'unavailable' });
-    return { action_id: actionId, state: 'unavailable', outcome: null,
-      platform_ref: null, platform_refs: null, platform_ms: null,
-      error: { kind: 'store_unavailable', message: sanitizeError(err, 'store').message }, _status: 503 };
-  }
-  if (verdict.verdict === 'conflict') {
-    metrics?.inc('bridge_action_total', { op, state: 'conflict' });
-    return { action_id: actionId, state: 'rejected', outcome: 'rejected',
-      platform_ref: null, platform_refs: null, platform_ms: null,
-      error: { kind: 'conflict', message: 'action_id reused with a different request' } };
-  }
-  if (verdict.verdict === 'replay') {
-    // Covers both a previously recorded result and a row the in-transaction
-    // owner fence just rejected — returned verbatim, never re-executed.
-    if (verdict.row?.state === 'rejected' && verdict.row?.error?.kind === 'fenced') {
-      metrics?.inc('bridge_action_total', { op, state: 'fenced' });
-    }
-    return actionResponse(verdict.row);
-  }
-  // verdict 'execute' — the row is 'started' and owner authorization already
-  // happened inside the reservation transaction.
-  try {
-    const out = await executors[op](request, ctx);
-    await store.finish(actionId, 'confirmed', {
-      platformRef: out.platform_ref, platformMs: out.platform_ms,
-      platformRefs: out.platform_refs });
-    metrics?.inc('bridge_action_total', { op, state: 'confirmed' });
-    return { action_id: actionId, state: 'confirmed', outcome: 'confirmed',
-      platform_ref: out.platform_ref, platform_refs: out.platform_refs ?? null,
-      platform_ms: out.platform_ms, error: null };
-  } catch (err) {
-    if (err instanceof ActionRejected) {
-      const error = { kind: err.kind, message: sanitizeError(err).message };
-      await store.finish(actionId, 'rejected', { error });
-      metrics?.inc('bridge_action_total', { op, state: 'rejected' });
-      return { action_id: actionId, state: 'rejected', outcome: 'rejected',
-        platform_ref: null, platform_refs: null, platform_ms: null, error };
-    }
-    const error = sanitizeError(err);
-    await store.finish(actionId, 'uncertain', { error });
-    metrics?.inc('bridge_action_total', { op, state: 'uncertain' });
-    return { action_id: actionId, state: 'uncertain', outcome: 'uncertain',
-      platform_ref: null, platform_refs: null, platform_ms: null, error };
-  }
-}
+const NOTHING = { platform_ref: null, platform_refs: null, platform_ms: null, error: null };
+const ended = (state, kind) => ({ ...NOTHING, state, error: { kind, message: 'bridge operation failed' } });
 
-/**
- * Route the /v1 surface. `deps`: { store, ctx, attachments, self, health,
- * metrics, sock } — `self` is a callable returning the identity snapshot,
- * `health` likewise. Returns true when it handled the request.
- */
-export function createV1(deps) {
-  return async function handleV1(req, res, url) {
-    const route = `${req.method} ${url.pathname}`;
-    try {
-      switch (true) {
-        case route === 'POST /v1/actions': {
-          const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
-          const { action_id: actionId, owner, op, request } = body || {};
-          if (typeof actionId !== 'string' || !actionId) return badRequest(res, 'action_id required');
-          if (!owner || typeof owner !== 'object' || !OWNER_KINDS.has(owner.kind)
-              || typeof owner.id !== 'string' || !owner.id) {
-            return badRequest(res, 'owner.kind must be work|event_receipt|otp_challenge|live_invocation with an id');
-          }
-          if (owner.kind === 'work' && !Number.isInteger(owner.generation)) {
-            return badRequest(res, 'work owner requires integer generation');
-          }
-          if (typeof op !== 'string' || !ACTION_OPS.has(op) || !executors[op]) {
-            return sendJson(res, 200, { action_id: actionId, state: 'rejected',
-              outcome: 'unsupported', platform_ref: null, platform_refs: null,
-              platform_ms: null,
-              error: { kind: 'unsupported', message: String(op).slice(0, 40) } });
-          }
-          if (typeof request !== 'object' || request === null || Array.isArray(request)) {
-            return badRequest(res, 'request must be an object');
-          }
-          const out = await runAction({ store: deps.store, ctx: deps.ctx,
-            actionId, owner: { kind: owner.kind, id: owner.id, generation: owner.generation ?? null },
-            op, request, metrics: deps.metrics, tracer: deps.tracer,
-            // The caller's W3C context; without a valid one the attempt is a root.
-            parent: req.headers?.['traceparent'] || null });
-          return sendJson(res, out._status || 200, out);
-        }
-        case req.method === 'GET' && url.pathname.startsWith('/v1/actions/'): {
-          const id = decodeURIComponent(url.pathname.slice('/v1/actions/'.length));
-          if (!deps.store) return sendJson(res, 503, { error: 'store_unavailable' });
-          const row = await deps.store.get(id);
-          if (!row) return sendJson(res, 404, { error: 'unknown action' });
-          return sendJson(res, 200, actionResponse(row));
-        }
-        case req.method === 'PUT' && url.pathname.startsWith('/v1/attachments/'): {
-          const key = decodeURIComponent(url.pathname.slice('/v1/attachments/'.length));
-          const data = await readBody(req);
-          try {
-            const r = deps.attachments.put(key, data);
-            if (r === 'conflict') {
-              return sendJson(res, 409, { error: 'attachment key already holds different bytes' });
-            }
-            deps.metrics?.inc('bridge_attachment_put_total', { result: r });
-            return sendJson(res, 201, { ok: true });
-          } catch (err) {
-            const bad = /over bound|invalid/.test(String(err?.message || ''));
-            return sendJson(res, bad ? (String(err.message).includes('bound') ? 413 : 400) : 500,
-              { error: bad ? 'invalid attachment or size' : 'attachment store failed' });
-          }
-        }
-        case req.method === 'GET' && url.pathname.startsWith('/v1/attachments/'): {
-          const key = decodeURIComponent(url.pathname.slice('/v1/attachments/'.length));
-          const data = deps.attachments.read(key);
-          if (data === null) return sendJson(res, 404, { error: 'unknown attachment' });
-          res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': data.length });
-          return res.end(data);
-        }
-        case route === 'GET /v1/self': {
-          const me = deps.self();
-          if (!me) return sendJson(res, 503, { error: 'not_connected' });
-          return sendJson(res, 200, me);
-        }
-        case route === 'GET /v1/health': {
-          return sendJson(res, 200, deps.health());
-        }
-        // Linking the account again. Its answer holds the code to scan, and nothing here logs it.
-        case route === 'POST /v1/links': {
-          const { id } = JSON.parse((await readBody(req)).toString('utf8') || '{}');
-          if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return badRequest(res, 'id required');
-          return sendJson(res, 200, await deps.links.ask(id));
-        }
-        case route === 'POST /v1/reads': {
-          const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
-          if (body.op === 'roster') {
-            const jid = (body.params || {}).conversation_id;
-            if (typeof jid !== 'string' || !isGroupJid(jid)
-                || !deps.ctx.sock || !deps.ctx.connected?.()) {
-              return sendJson(res, 200, { available: false, members: [] });
-            }
-            const meta = await deps.ctx.sock.groupMetadata(jid);
-            const { lidToPhone = {}, phoneToLid = {} } = deps.identityMaps?.() || {};
-            const members = [];
-            for (const p of meta?.participants || []) {
-              // Every form the session knows, so a member registered by phone
-              // still resolves when metadata names them by lid alone.
-              // Explicit metadata forms win; the session map only fills gaps.
-              const explicit = (jid, want) => (jid && jidDomain(jid) === want ? jidUserDigits(jid) : null);
-              let phone = (p.phoneNumber && jidUserDigits(p.phoneNumber))
-                || explicit(p.id, 's.whatsapp.net') || null;
-              let lid = (p.lid && jidUserDigits(p.lid)) || explicit(p.id, 'lid') || null;
-              if (!phone && lid) phone = lidToPhone[lid] || null;
-              if (!lid && phone) lid = phoneToLid[phone] || null;
-              const forms = [phone && phoneForm(phone), lid && lidForm(lid)].filter(Boolean);
-              if (forms.length) members.push(forms);
-            }
-            return sendJson(res, 200, { available: true, members, name: meta?.subject || '' });
-          }
-          return sendJson(res, 404, { error: 'unknown read' });
-        }
-        default:
-          return false;
-      }
-    } catch (err) {
-      if (!res.headersSent) {
-        const status = err instanceof SyntaxError ? 400 : (err?.message === 'body too large' ? 413 : 500);
-        return sendJson(res, status, { error: status === 400 ? 'invalid json body'
-          : status === 413 ? 'body too large' : 'bridge operation failed' });
-      }
-      res.end();
-      return true;
+async function runActionInner({ store, ctx, actionId, owner, op, request, metrics, onReserved }) {
+  const count = (state) => metrics?.inc('bridge_action_total', { op, state });
+  let taken;
+  try {
+    if (!store) throw new Error('no ledger');
+    // Asked while the act is taken: what was done before is told also while WhatsApp is away.
+    taken = await store.reserve({ actionId, owner, op, request, ready: () => ctx.connected?.() !== false });
+  } catch {
+    count('unavailable'); // it was not written down, so nothing was done
+    return ended('unavailable', 'store_unavailable');
+  }
+  onReserved?.();
+  switch (taken.verdict) {
+    case 'replay': {
+      const { state, platform_ref, platform_refs, platform_ms, error } = taken.row;
+      return { state, platform_ref, platform_refs, platform_ms, error };
     }
-  };
+    case 'not_ready': count('unavailable'); return ended('unavailable', 'not_connected');
+    case 'conflict': count('conflict'); return ended('rejected', 'conflict');
+    case 'denied': count('fenced'); return ended('rejected', 'owner');
+    default:
+  }
+  let out;
+  try {
+    const done = await executors[op](request, ctx);
+    out = { ...NOTHING, state: 'confirmed', platform_ref: done.platform_ref,
+      platform_refs: done.platform_refs ?? null, platform_ms: done.platform_ms };
+  } catch (err) {
+    // Refused before any bytes left, or else nobody knows.
+    out = err instanceof ActionRejected ? ended('rejected', err.kind) : ended('uncertain', 'transport');
+  }
+  try {
+    await store.finish(actionId, out.state, { platformRef: out.platform_ref, platformMs: out.platform_ms,
+      platformRefs: out.platform_refs, error: out.error });
+  } catch {
+    // Its row says that it began and not how it ended, so nothing better may be told now.
+    out = ended('uncertain', 'store');
+  }
+  count(out.state);
+  return out;
 }

@@ -207,7 +207,7 @@ jobs:
     needs: classify
     if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,6 +217,10 @@ jobs:
           node-version: '24.22.1'
       - run: npm ci --prefix deploy/whatsapp-bridge
       - run: npm test --prefix deploy/whatsapp-bridge
+      - uses: ./.github/actions/setup-ci-images
+      - uses: ./.github/actions/setup-python-env
+      - name: The API suite against the running bridge
+        run: uv run pytest -q tests/integration/test_whatsapp_bridge_conforms.py
 
   portal-browser:
     needs: classify

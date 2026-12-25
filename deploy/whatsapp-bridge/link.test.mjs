@@ -26,6 +26,8 @@ function phone(dir) {
   return socket;
 }
 
+const how = async (linking, id = ID) => { const { state, code } = await linking.ask(id); return { state, code }; };
+
 function bridge({ me = OURS, signedOut = true } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'link-'));
   writeFileSync(path.join(root, 'creds.json'), JSON.stringify(me ? { me: { id: me } } : {}));
@@ -41,13 +43,13 @@ function bridge({ me = OURS, signedOut = true } = {}) {
 
 test('the same number is linked: the new session is opened next, and the old one is still whole', async () => {
   const { root, linking, sockets, logs, made } = bridge();
-  assert.deepEqual(await linking.ask(ID), { state: 'starting', code: null });
+  assert.deepEqual(await how(linking), { state: 'starting', code: null });
   sockets[0].shows('first');
-  assert.deepEqual(await linking.ask(ID), { state: 'showing', code: ['first'] });
+  assert.deepEqual(await how(linking), { state: 'showing', code: ['first'] });
   sockets[0].shows('second');
   assert.deepEqual((await linking.ask(ID)).code, ['second'], 'a newer code takes its place');
   sockets[0].scans(OURS.replace(':7', ':9'));
-  assert.deepEqual(await linking.ask(ID), { state: 'joining', code: null });
+  assert.deepEqual(await how(linking), { state: 'joining', code: null });
   assert.deepEqual(sessionAt(root), { dir: root, fresh: false }, 'not before it is whole');
   sockets[0].closes();
   await settled();
@@ -70,7 +72,7 @@ test('another number is hung up on before the link is completed, and nothing of 
   await linking.ask(ID);
   sockets[0].shows('code');
   sockets[0].scans('85290000002:3@s.whatsapp.net');
-  assert.deepEqual(await linking.ask(ID), { state: 'other_number', code: null });
+  assert.deepEqual(await how(linking), { state: 'other_number', code: null });
   sockets[0].closes();
   await settled();
   assert.deepEqual([sockets[0].linked, made(), sessionAt(root).dir, sockets.length, state.restarts], [false, [], root, 1, 0]);
@@ -88,10 +90,32 @@ test('a session that never came up gives way to the one before it', async () => 
   assert.equal((await next.ask(ID)).state, 'failed');
 });
 
+test('an attempt this process did not begin is never begun again under the same identity', async () => {
+  const later = (root) => new Linking({ root, dir: root, digits: jidUserDigits, draw: String, log: () => {}, signedOut: () => true, open: () => assert.fail('no second attempt'), restart: () => {} });
+  const shown = bridge();
+  await shown.linking.ask(ID);
+  shown.sockets[0].shows('code');
+  assert.equal((await how(later(shown.root))).state, 'closed', 'no phone had taken it');
+  const taken = bridge();
+  await taken.linking.ask(ID);
+  taken.sockets[0].scans(OURS);
+  assert.equal((await how(later(taken.root))).state, 'uncertain');
+  assert.equal(later(taken.root).peek(OTHER), null);
+});
+
+test('looking at how an attempt stands does not keep it going', async () => {
+  const { linking, state } = bridge();
+  await linking.ask(ID);
+  state.now += UNWATCHED_MS + 1;
+  assert.equal(linking.peek(ID).state, 'starting');
+  linking.sweep();
+  assert.equal(linking.peek(ID).state, 'closed');
+});
+
 test('nothing begins while the link works, or where nobody knows which number it was', async () => {
   for (const [given, state] of [[{ signedOut: false }, 'working'], [{ me: null }, 'no_number']]) {
     const { linking, sockets, made } = bridge(given);
-    assert.deepEqual([await linking.ask(ID), sockets.length, made()], [{ state, code: null }, 0, []]);
+    assert.deepEqual([await how(linking), sockets.length, made()], [{ state, code: null }, 0, []]);
   }
 });
 
@@ -102,10 +126,10 @@ test('new codes come while somebody looks, and end with whoever stopped looking 
   sockets[0].closes();
   await settled();
   sockets[1].shows('two');
-  assert.deepEqual(await linking.ask(ID), { state: 'showing', code: ['two'] });
+  assert.deepEqual(await how(linking), { state: 'showing', code: ['two'] });
   state.now += UNWATCHED_MS + 1;
   linking.sweep();
-  assert.deepEqual([(await linking.ask(ID)), sockets[1].open, made()], [{ state: 'closed', code: null }, false, []]);
+  assert.deepEqual([await how(linking), sockets[1].open, made()], [{ state: 'closed', code: null }, false, []]);
   await linking.ask(OTHER);
   assert.equal(sockets.length, 3);
 });

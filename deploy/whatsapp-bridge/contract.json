@@ -1,0 +1,3786 @@
+{
+ "components": {
+  "schemas": {
+   "ActAuthority": {
+    "additionalProperties": false,
+    "description": "Whose work this is, which the bridge checks against Nora's records before it does it: a\nturn that still holds its work, a line she wrote down before it was sent, or a sign-in code's\nrequest.",
+    "properties": {
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Which claim of the `work` it was, else null.",
+      "title": "Generation"
+     },
+     "id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "work",
+       "live_invocation",
+       "otp_challenge"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "id"
+    ],
+    "title": "ActAuthority",
+    "type": "object"
+   },
+   "AttachedFile": {
+    "additionalProperties": false,
+    "description": "A file the bridge holds already: its bytes were sent before, under `key`.",
+    "properties": {
+     "key": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Key",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "name",
+     "media_type"
+    ],
+    "title": "AttachedFile",
+    "type": "object"
+   },
+   "BlobRef": {
+    "description": "The bytes of a file: the key they are read or sent under, their SHA-256 in hex, their type\nand size, and how large a picture is as it is seen.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "In pixels; null when it is no picture, or unknown.",
+      "title": "Height"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "size": {
+      "title": "Size",
+      "type": "integer"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "In pixels; null when it is no picture, or unknown.",
+      "title": "Width"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "media_type",
+     "size"
+    ],
+    "title": "BlobRef",
+    "type": "object"
+   },
+   "HealthPart": {
+    "description": "Sanitized status of one installation part: no account, handle, path or free text.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "last_event_age_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Last Event Age Seconds"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why it is not well, in one word of the part's own.",
+      "title": "Reason"
+     },
+     "set_aside": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Set Aside"
+     },
+     "set_aside_oldest_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Set Aside Oldest Seconds"
+     },
+     "state": {
+      "$ref": "#/components/schemas/PartState"
+     }
+    },
+    "required": [
+     "id",
+     "state"
+    ],
+    "title": "HealthPart",
+    "type": "object"
+   },
+   "Linking": {
+    "description": "How far linking the account again is, while it goes on.",
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The rows of the code to scan, while it is shown. Never logged.",
+      "title": "Code"
+     },
+     "state": {
+      "enum": [
+       "starting",
+       "showing",
+       "joining"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "state"
+    ],
+    "title": "Linking",
+    "type": "object"
+   },
+   "OperationOutcome": {
+    "description": "Closed set of outcomes for every API operation.",
+    "enum": [
+     "complete",
+     "pending",
+     "denied",
+     "rejected",
+     "unsupported",
+     "incomplete",
+     "uncertain",
+     "unavailable"
+    ],
+    "title": "OperationOutcome",
+    "type": "string"
+   },
+   "OwnAccountItem": {
+    "description": "An account of Nora's on the platform.",
+    "properties": {
+     "accounts": {
+      "description": "Every id the platform knows it by, `id` among them.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Accounts",
+      "type": "array"
+     },
+     "id": {
+      "description": "The platform's own word for it, by which it is mentioned.",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What people see it called, null when it cannot be told.",
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "accounts"
+    ],
+    "title": "OwnAccountItem",
+    "type": "object"
+   },
+   "PagePayload_HealthPart_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/HealthPart"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[HealthPart]",
+    "type": "object"
+   },
+   "PagePayload_OwnAccountItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OwnAccountItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[OwnAccountItem]",
+    "type": "object"
+   },
+   "PagePayload_PlatformActivityItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PlatformActivityItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PlatformActivityItem]",
+    "type": "object"
+   },
+   "PagePayload_PlatformMemberItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PlatformMemberItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PlatformMemberItem]",
+    "type": "object"
+   },
+   "PagePayload_PlatformRoomItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PlatformRoomItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PlatformRoomItem]",
+    "type": "object"
+   },
+   "PagePreview": {
+    "additionalProperties": false,
+    "description": "The card of a link in the text, for a platform whose sender makes it.",
+    "properties": {
+     "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+     },
+     "image_data_uri": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Image Data Uri"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url",
+     "title"
+    ],
+    "title": "PagePreview",
+    "type": "object"
+   },
+   "PartState": {
+    "description": "Health state of one measured installation part.",
+    "enum": [
+     "ok",
+     "degraded",
+     "unavailable"
+    ],
+    "title": "PartState",
+    "type": "string"
+   },
+   "PlatformActivityItem": {
+    "description": "What an account is doing now, as `kind` asked.",
+    "properties": {
+     "custom_status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Custom Status"
+     },
+     "game": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Game"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "online",
+       "in_voice"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "listening": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Listening"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For `in_voice`: the voice room it is in."
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "online",
+         "idle",
+         "dnd",
+         "offline"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For `online`; null when the platform says something else.",
+      "title": "State"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "PlatformActivityItem",
+    "type": "object"
+   },
+   "PlatformMemberItem": {
+    "description": "Somebody in a room. Whoever is told of is told of whole: a list that lacks one is not\ncomplete, and is no list of who is there.",
+    "properties": {
+     "accounts": {
+      "description": "Every id by which the platform may name them in a message, `id` among them.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Accounts",
+      "type": "array"
+     },
+     "bot": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Whether it is an application, null when the platform does not say.",
+      "title": "Bot"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null when the platform does not say.",
+      "title": "Name"
+     },
+     "names": {
+      "description": "Everything they are called there, `name` among it.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "accounts"
+    ],
+    "title": "PlatformMemberItem",
+    "type": "object"
+   },
+   "PlatformOperationItem": {
+    "description": "What became of an operation, on the platform's own answer.",
+    "properties": {
+     "authority": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ActAuthority"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Whose work it was recorded for."
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "linking": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Linking"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of a `relink` that is pending."
+     },
+     "messages": {
+      "description": "The platform's own word for each message it took, in the order they went.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Messages",
+      "type": "array"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why it was not done, or why nobody knows: `rate_limited`, `operation_conflict`, `no_such_file`, or the kind's own word.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "retry_after_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "With `rate_limited`: how long the platform asks to wait, if it said.",
+      "title": "Retry After Seconds"
+     },
+     "sent_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When the platform says it took the first.",
+      "title": "Sent At"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "PlatformOperationItem",
+    "type": "object"
+   },
+   "PlatformRoomItem": {
+    "description": "A room, by the platform's own word for it.",
+    "properties": {
+     "category": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The heading it stands under on its server, null without one.",
+      "title": "Category"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null when it cannot be told.",
+      "title": "Name"
+     },
+     "server": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlatformServer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null on a platform that has none."
+     },
+     "threads": {
+      "description": "The open threads in it that all its members may read.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Threads",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PlatformRoomItem",
+    "type": "object"
+   },
+   "PlatformServer": {
+    "description": "What a platform groups rooms under, such as a Discord server.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PlatformServer",
+    "type": "object"
+   },
+   "QuotedMessage": {
+    "additionalProperties": false,
+    "description": "The message this one answers. `id` is null where the platform has none: there its author\nand the time it was sent name it.",
+    "properties": {
+     "account": {
+      "description": "Who wrote it, by the platform's id; empty when unknown.",
+      "maxLength": 128,
+      "title": "Account",
+      "type": "string"
+     },
+     "id": {
+      "anyOf": [
+       {
+        "maxLength": 256,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Id"
+     },
+     "sent_at": {
+      "description": "To the millisecond, as the platform gave it.",
+      "format": "date-time",
+      "title": "Sent At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "account",
+     "sent_at"
+    ],
+    "title": "QuotedMessage",
+    "type": "object"
+   },
+   "ReadOutcome": {
+    "description": "Closed three-state outcome for every API read.",
+    "enum": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ],
+    "title": "ReadOutcome",
+    "type": "string"
+   },
+   "ReadSourcePayload": {
+    "description": "Wire representation of the read's `from` provenance block.",
+    "properties": {
+     "complete": {
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "failed": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Failed",
+      "type": "array"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "complete"
+    ],
+    "title": "ReadSourcePayload",
+    "type": "object"
+   },
+   "RoomRef": {
+    "description": "A shared room the reader may view, under the id `management` `rooms` gives it; the name is\nnull when it cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "RoomRef",
+    "type": "object"
+   },
+   "ScopeKind": {
+    "description": "Boundary within which an API read was evaluated.",
+    "enum": [
+     "installation",
+     "self"
+    ],
+    "title": "ScopeKind",
+    "type": "string"
+   },
+   "ScopePayload": {
+    "description": "Wire representation of the read's `scope` block.",
+    "properties": {
+     "kind": {
+      "$ref": "#/components/schemas/ScopeKind"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "ScopePayload",
+    "type": "object"
+   },
+   "TextFormat": {
+    "additionalProperties": false,
+    "description": "How a part of the text looks, in UTF-16 code units.",
+    "properties": {
+     "length": {
+      "title": "Length",
+      "type": "integer"
+     },
+     "start": {
+      "title": "Start",
+      "type": "integer"
+     },
+     "style": {
+      "enum": [
+       "bold",
+       "italic"
+      ],
+      "title": "Style",
+      "type": "string"
+     }
+    },
+    "required": [
+     "start",
+     "length",
+     "style"
+    ],
+    "title": "TextFormat",
+    "type": "object"
+   },
+   "TextMention": {
+    "additionalProperties": false,
+    "description": "Somebody named in the text, in UTF-16 code units.",
+    "properties": {
+     "account": {
+      "maxLength": 128,
+      "title": "Account",
+      "type": "string"
+     },
+     "handle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Handle"
+     },
+     "length": {
+      "title": "Length",
+      "type": "integer"
+     },
+     "start": {
+      "title": "Start",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "start",
+     "length",
+     "account"
+    ],
+    "title": "TextMention",
+    "type": "object"
+   },
+   "health.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HealthPart"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[HealthPart]",
+    "type": "object"
+   },
+   "health.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_HealthPart_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[HealthPart]]",
+    "type": "object"
+   },
+   "own_accounts.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_OwnAccountItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[OwnAccountItem]]",
+    "type": "object"
+   },
+   "platform_activity.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PlatformActivityItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PlatformActivityItem]]",
+    "type": "object"
+   },
+   "platform_activity.query": {
+    "additionalProperties": false,
+    "properties": {
+     "collection": {
+      "const": "activity",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "online",
+       "in_voice"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "people": {
+      "items": {
+       "maxLength": 128,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "People",
+      "type": "array"
+     }
+    },
+    "required": [
+     "collection",
+     "kind",
+     "people"
+    ],
+    "type": "object"
+   },
+   "platform_file.envelope": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "default": null,
+      "title": "Payload",
+      "type": "null"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[NoneType]",
+    "type": "object"
+   },
+   "platform_members.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PlatformMemberItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PlatformMemberItem]]",
+    "type": "object"
+   },
+   "platform_members.query": {
+    "additionalProperties": false,
+    "properties": {
+     "collection": {
+      "const": "members",
+      "type": "string"
+     },
+     "cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Room"
+     },
+     "within": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Within"
+     }
+    },
+    "required": [
+     "collection"
+    ],
+    "type": "object"
+   },
+   "platform_operations.edit": {
+    "additionalProperties": false,
+    "description": "Change the text of a message of Nora's.",
+    "properties": {
+     "account": {
+      "default": "",
+      "description": "Who wrote the message, empty when unknown.",
+      "maxLength": 128,
+      "title": "Account",
+      "type": "string"
+     },
+     "authority": {
+      "$ref": "#/components/schemas/ActAuthority"
+     },
+     "direct": {
+      "description": "Whether the room is between Nora and one person.",
+      "title": "Direct",
+      "type": "boolean"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "edit",
+      "title": "Kind",
+      "type": "string"
+     },
+     "room": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Room",
+      "type": "string"
+     },
+     "sent_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When the message was sent, to the millisecond.",
+      "title": "Sent At"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The message, by the platform's own word; null where it has none, and then `account` and `sent_at` name it.",
+      "title": "Subject"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread or topic in the room, else null.",
+      "title": "Thread"
+     }
+    },
+    "required": [
+     "id",
+     "authority",
+     "direct",
+     "room",
+     "subject",
+     "kind",
+     "text"
+    ],
+    "title": "Edit",
+    "type": "object"
+   },
+   "platform_operations.operate": {
+    "additionalProperties": false,
+    "description": "One of the platform's own calls that change a room or a server, from the bridge's table.",
+    "properties": {
+     "authority": {
+      "$ref": "#/components/schemas/ActAuthority"
+     },
+     "call": {
+      "description": "The platform's own name for the call.",
+      "title": "Call",
+      "type": "string"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "operate",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The room or the server it changes.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "values": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        },
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Values",
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "authority",
+     "subject",
+     "call"
+    ],
+    "title": "Operate",
+    "type": "object"
+   },
+   "platform_operations.poll": {
+    "additionalProperties": false,
+    "description": "Ask the room a question with the platform's own poll.",
+    "properties": {
+     "authority": {
+      "$ref": "#/components/schemas/ActAuthority"
+     },
+     "direct": {
+      "description": "Whether the room is between Nora and one person.",
+      "title": "Direct",
+      "type": "boolean"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "poll",
+      "title": "Kind",
+      "type": "string"
+     },
+     "multiple": {
+      "default": false,
+      "title": "Multiple",
+      "type": "boolean"
+     },
+     "options": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Options",
+      "type": "array"
+     },
+     "question": {
+      "title": "Question",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The room, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread or topic in the room, else null.",
+      "title": "Thread"
+     }
+    },
+    "required": [
+     "id",
+     "authority",
+     "direct",
+     "kind",
+     "subject",
+     "question",
+     "options"
+    ],
+    "title": "Poll",
+    "type": "object"
+   },
+   "platform_operations.react": {
+    "additionalProperties": false,
+    "description": "Put Nora's reaction on a message, or take it away.",
+    "properties": {
+     "account": {
+      "default": "",
+      "description": "Who wrote the message, empty when unknown.",
+      "maxLength": 128,
+      "title": "Account",
+      "type": "string"
+     },
+     "authority": {
+      "$ref": "#/components/schemas/ActAuthority"
+     },
+     "direct": {
+      "description": "Whether the room is between Nora and one person.",
+      "title": "Direct",
+      "type": "boolean"
+     },
+     "emoji": {
+      "title": "Emoji",
+      "type": "string"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "react",
+      "title": "Kind",
+      "type": "string"
+     },
+     "remove": {
+      "default": false,
+      "title": "Remove",
+      "type": "boolean"
+     },
+     "room": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Room",
+      "type": "string"
+     },
+     "sent_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When the message was sent, to the millisecond.",
+      "title": "Sent At"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The message, by the platform's own word; null where it has none, and then `account` and `sent_at` name it.",
+      "title": "Subject"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread or topic in the room, else null.",
+      "title": "Thread"
+     }
+    },
+    "required": [
+     "id",
+     "authority",
+     "direct",
+     "room",
+     "subject",
+     "kind",
+     "emoji"
+    ],
+    "title": "React",
+    "type": "object"
+   },
+   "platform_operations.record": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlatformOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PlatformOperationItem]",
+    "type": "object"
+   },
+   "platform_operations.relink": {
+    "additionalProperties": false,
+    "description": "Link the account again after the platform signed it out. Sending the same one again keeps it\ngoing and brings each new code; soon after the last time it ends.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "relink",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "Relink",
+    "type": "object"
+   },
+   "platform_operations.result": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlatformOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "OperationEnvelope[PlatformOperationItem]",
+    "type": "object"
+   },
+   "platform_operations.send": {
+    "additionalProperties": false,
+    "description": "Send a message. One that is longer than the platform allows is sent as several.",
+    "properties": {
+     "attachments": {
+      "items": {
+       "$ref": "#/components/schemas/AttachedFile"
+      },
+      "title": "Attachments",
+      "type": "array"
+     },
+     "authority": {
+      "$ref": "#/components/schemas/ActAuthority"
+     },
+     "direct": {
+      "description": "Whether the room is between Nora and one person.",
+      "title": "Direct",
+      "type": "boolean"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "send",
+      "title": "Kind",
+      "type": "string"
+     },
+     "mentions": {
+      "items": {
+       "$ref": "#/components/schemas/TextMention"
+      },
+      "title": "Mentions",
+      "type": "array"
+     },
+     "preview": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePreview"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "quote": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/QuotedMessage"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "styles": {
+      "items": {
+       "$ref": "#/components/schemas/TextFormat"
+      },
+      "title": "Styles",
+      "type": "array"
+     },
+     "subject": {
+      "description": "The room, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread or topic in the room, else null.",
+      "title": "Thread"
+     }
+    },
+    "required": [
+     "id",
+     "authority",
+     "direct",
+     "kind",
+     "subject",
+     "text"
+    ],
+    "title": "Send",
+    "type": "object"
+   },
+   "platform_operations.show_typing": {
+    "additionalProperties": false,
+    "description": "Show in the room that Nora is writing.",
+    "properties": {
+     "authority": {
+      "$ref": "#/components/schemas/ActAuthority"
+     },
+     "direct": {
+      "description": "Whether the room is between Nora and one person.",
+      "title": "Direct",
+      "type": "boolean"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "show_typing",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The room, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread or topic in the room, else null.",
+      "title": "Thread"
+     }
+    },
+    "required": [
+     "id",
+     "authority",
+     "direct",
+     "kind",
+     "subject"
+    ],
+    "title": "ShowTyping",
+    "type": "object"
+   },
+   "platform_operations.vote": {
+    "additionalProperties": false,
+    "description": "Cast Nora's vote in a poll, in place of the one before.",
+    "properties": {
+     "authority": {
+      "$ref": "#/components/schemas/ActAuthority"
+     },
+     "direct": {
+      "description": "Whether the room is between Nora and one person.",
+      "title": "Direct",
+      "type": "boolean"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "vote",
+      "title": "Kind",
+      "type": "string"
+     },
+     "options": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Options",
+      "type": "array"
+     },
+     "room": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Room",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The poll, as its bridge named it when it was captured.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread or topic in the room, else null.",
+      "title": "Thread"
+     }
+    },
+    "required": [
+     "id",
+     "authority",
+     "direct",
+     "kind",
+     "room",
+     "subject",
+     "options"
+    ],
+    "title": "Vote",
+    "type": "object"
+   },
+   "platform_operations.withdraw": {
+    "additionalProperties": false,
+    "description": "Take a message of Nora's back.",
+    "properties": {
+     "account": {
+      "default": "",
+      "description": "Who wrote the message, empty when unknown.",
+      "maxLength": 128,
+      "title": "Account",
+      "type": "string"
+     },
+     "authority": {
+      "$ref": "#/components/schemas/ActAuthority"
+     },
+     "direct": {
+      "description": "Whether the room is between Nora and one person.",
+      "title": "Direct",
+      "type": "boolean"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "withdraw",
+      "title": "Kind",
+      "type": "string"
+     },
+     "room": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Room",
+      "type": "string"
+     },
+     "sent_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When the message was sent, to the millisecond.",
+      "title": "Sent At"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The message, by the platform's own word; null where it has none, and then `account` and `sent_at` name it.",
+      "title": "Subject"
+     },
+     "thread": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The thread or topic in the room, else null.",
+      "title": "Thread"
+     }
+    },
+    "required": [
+     "id",
+     "authority",
+     "direct",
+     "room",
+     "subject",
+     "kind"
+    ],
+    "title": "Withdraw",
+    "type": "object"
+   },
+   "platform_rooms.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PlatformRoomItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PlatformRoomItem]]",
+    "type": "object"
+   },
+   "platform_rooms.query": {
+    "additionalProperties": false,
+    "properties": {
+     "collection": {
+      "const": "rooms",
+      "type": "string"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Room"
+     },
+     "within": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Within"
+     }
+    },
+    "required": [
+     "collection"
+    ],
+    "type": "object"
+   },
+   "platform_upload.envelope": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BlobRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[BlobRef]",
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "operator": {
+    "description": "The operator's credential, at the host.",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "service": {
+    "description": "The credential of one registered service, which begins with `nora_service_`. It reaches only the contracts, collections and kinds that service is registered for; any other is not found.",
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "description": "The bridge that holds Nora's account on WhatsApp, to Nora herself and to whoever publishes which rooms are allowed.",
+  "title": "Nora API",
+  "version": "1"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/v1/contract": {
+   "get": {
+    "operationId": "get_contract",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      },
+      "description": "OpenAPI 3.1 contract document."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The check of who is calling could not be made."
+     }
+    },
+    "summary": "Read this document: the routes of this door's contracts.",
+    "tags": [
+     "door"
+    ]
+   }
+  },
+  "/v1/platform/blobs/{key}": {
+   "get": {
+    "operationId": "get_platform_file",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "If-None-Match",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "One part: `bytes=first-last`, `first-` or `-count`.",
+      "in": "header",
+      "name": "Range",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "The ETag the part belongs to; any other gets the whole.",
+      "in": "header",
+      "name": "If-Range",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/octet-stream": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       }
+      },
+      "description": "Blob bytes (outcome is ok).",
+      "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Cache-Control": {
+        "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "ETag": {
+        "description": "Quoted content hash.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "206": {
+      "content": {
+       "application/octet-stream": {
+        "schema": {
+         "format": "binary",
+         "type": "string"
+        }
+       }
+      },
+      "description": "The part asked for, after the same access check.",
+      "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Cache-Control": {
+        "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Disposition": {
+        "description": "Whether to show or to save it, and the name it is saved under (RFC 6266).",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "Content-Range": {
+        "description": "`bytes first-last/size`.",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "ETag": {
+        "description": "Quoted content hash.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "304": {
+      "description": "Not modified (matching ETag after access check).",
+      "headers": {
+       "Cache-Control": {
+        "description": "private, no-store",
+        "schema": {
+         "type": "string"
+        }
+       },
+       "ETag": {
+        "description": "Quoted content hash.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Unexpected query parameters."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/platform_file.envelope"
+        }
+       }
+      },
+      "description": "Nothing found (outcome is nothing_found)."
+     },
+     "416": {
+      "description": "The part begins past the end of the bytes.",
+      "headers": {
+       "Content-Range": {
+        "description": "`bytes */size`.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/platform_file.envelope"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Read the bytes of one file by its key, whole or in part.",
+    "tags": [
+     "platform"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collection": "blobs",
+    "x-nora-contract": "platform",
+    "x-nora-kind": "blob",
+    "x-nora-name": "platform_file",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   },
+   "put": {
+    "description": "An upload that is cut off gets no answer and holds nothing; there is no going on from the middle. Send the whole file again under the same key. That is also what to do when an answer was lost: a file already held answers 200 at once, with what it said the first time.",
+    "operationId": "put_platform_upload",
+    "parameters": [
+     {
+      "description": "Made by the client: a new UUID for each file picked. It is what a message names the file by, and it means nothing to anybody else.",
+      "in": "path",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The SHA-256 of the whole file, worked out by the client before it sends: `sha-256=:base64:` (RFC 9530).",
+      "in": "header",
+      "name": "Content-Digest",
+      "required": true,
+      "schema": {
+       "pattern": "^sha-256=:([A-Za-z0-9+/]{43}=):$",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/octet-stream": {
+       "schema": {
+        "format": "binary",
+        "type": "string"
+       }
+      }
+     },
+     "description": "The bytes. Their type is told from them, never from a header.",
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/platform_upload.envelope"
+        }
+       }
+      },
+      "description": "The file is held under the key."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request, or `digest_mismatch`: other bytes came than the digest names."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused for a browser session, or `different_person` when `Nora-Person` names somebody else."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/platform_upload.envelope"
+        }
+       }
+      },
+      "description": "The caller may not send a file here (outcome is nothing_found)."
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "`key_taken`: the caller's key already names another file."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "`payload_too_large`: larger than this Nora takes."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/platform_upload.envelope"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the store, the check of who is calling, or a file that stopped coming. Send it again under the same key."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Send in the bytes of one file, under a key the client made.",
+    "tags": [
+     "platform"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collection": "blobs",
+    "x-nora-contract": "platform",
+    "x-nora-kind": "upload",
+    "x-nora-name": "platform_upload",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/platform/operations": {
+   "post": {
+    "operationId": "submit_platform_operations",
+    "parameters": [
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "discriminator": {
+         "mapping": {
+          "edit": "#/components/schemas/platform_operations.edit",
+          "operate": "#/components/schemas/platform_operations.operate",
+          "poll": "#/components/schemas/platform_operations.poll",
+          "react": "#/components/schemas/platform_operations.react",
+          "relink": "#/components/schemas/platform_operations.relink",
+          "send": "#/components/schemas/platform_operations.send",
+          "show_typing": "#/components/schemas/platform_operations.show_typing",
+          "vote": "#/components/schemas/platform_operations.vote",
+          "withdraw": "#/components/schemas/platform_operations.withdraw"
+         },
+         "propertyName": "kind"
+        },
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/platform_operations.send"
+         },
+         {
+          "$ref": "#/components/schemas/platform_operations.edit"
+         },
+         {
+          "$ref": "#/components/schemas/platform_operations.react"
+         },
+         {
+          "$ref": "#/components/schemas/platform_operations.withdraw"
+         },
+         {
+          "$ref": "#/components/schemas/platform_operations.poll"
+         },
+         {
+          "$ref": "#/components/schemas/platform_operations.vote"
+         },
+         {
+          "$ref": "#/components/schemas/platform_operations.show_typing"
+         },
+         {
+          "$ref": "#/components/schemas/platform_operations.relink"
+         },
+         {
+          "$ref": "#/components/schemas/platform_operations.operate"
+         }
+        ]
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/platform_operations.result"
+        }
+       }
+      },
+      "description": "Operation ended in a final outcome."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed operation request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "enum": [
+            "forbidden",
+            "different_person",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
+           "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor"
+            ],
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/platform_operations.result"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable or uncertain."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Submit one platform operation of the kind in its body.",
+    "tags": [
+     "platform"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-contract": "platform",
+    "x-nora-fresh-proof": [],
+    "x-nora-kind": "operation",
+    "x-nora-name": "platform_operations",
+    "x-nora-operation-kinds": [
+     "send",
+     "edit",
+     "react",
+     "withdraw",
+     "poll",
+     "vote",
+     "show_typing",
+     "relink",
+     "operate"
+    ],
+    "x-nora-outcomes": [
+     "complete",
+     "pending",
+     "denied",
+     "rejected",
+     "unsupported",
+     "incomplete",
+     "uncertain",
+     "unavailable"
+    ],
+    "x-nora-unsupported": [
+     "operate",
+     "vote",
+     "withdraw"
+    ]
+   }
+  },
+  "/v1/platform/operations/{id}": {
+   "get": {
+    "operationId": "get_platform_operations",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/platform_operations.record"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/platform_operations.record"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Read what became of one platform operation by its id.",
+    "tags": [
+     "platform"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collection": "operations",
+    "x-nora-contract": "platform",
+    "x-nora-kind": "operation_record",
+    "x-nora-name": "platform_operations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/platform/own-accounts": {
+   "get": {
+    "operationId": "list_own_accounts",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/own_accounts.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/own_accounts.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "List Nora's own accounts on the platform.",
+    "tags": [
+     "platform"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collection": "own-accounts",
+    "x-nora-contract": "platform",
+    "x-nora-kind": "list",
+    "x-nora-name": "own_accounts",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/platform/queries": {
+   "post": {
+    "operationId": "query_platform",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/platform_rooms.query"
+         },
+         {
+          "$ref": "#/components/schemas/platform_members.query"
+         },
+         {
+          "$ref": "#/components/schemas/platform_activity.query"
+         }
+        ]
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/platform_rooms.list"
+          },
+          {
+           "$ref": "#/components/schemas/platform_members.list"
+          },
+          {
+           "$ref": "#/components/schemas/platform_activity.list"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "anyOf": [
+            {
+             "$ref": "#/components/schemas/platform_rooms.list"
+            },
+            {
+             "$ref": "#/components/schemas/platform_members.list"
+            },
+            {
+             "$ref": "#/components/schemas/platform_activity.list"
+            }
+           ]
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "List activity or members or rooms by what the body names.",
+    "tags": [
+     "platform"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collections": [
+     "activity",
+     "members",
+     "rooms"
+    ],
+    "x-nora-contract": "platform",
+    "x-nora-kind": "query",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/system/health": {
+   "get": {
+    "operationId": "list_health",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/health.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/health.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List how each part of the process that is asked is doing.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "operator",
+     "service"
+    ],
+    "x-nora-collection": "health",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "health",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/system/health/{id}": {
+   "get": {
+    "operationId": "get_health",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/health.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/health.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Read one part of the process by its id.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "operator",
+     "service"
+    ],
+    "x-nora-collection": "health",
+    "x-nora-contract": "system",
+    "x-nora-kind": "item",
+    "x-nora-name": "health",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  }
+ },
+ "security": [
+  {
+   "operator": []
+  },
+  {
+   "service": []
+  }
+ ],
+ "servers": [
+  {
+   "description": "The origin this document was read from.",
+   "url": "/"
+  }
+ ],
+ "tags": [
+  {
+   "description": "A process's health, tools and skills; its queues, reload and pause.",
+   "name": "system"
+  },
+  {
+   "description": "Sends, reactions, reads and custody on one platform account.",
+   "name": "platform"
+  },
+  {
+   "description": "What belongs to no contract: this document, and word of what changed.",
+   "name": "door"
+  }
+ ]
+}

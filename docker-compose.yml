@@ -215,8 +215,8 @@ services:
       # operational constraint 1 as signal-cli above: BuildKit's default
       # bridge cannot resolve deb.debian.org on this host (systemd-resolved
       # stub 127.0.0.53), and this Dockerfile's `apt-get install curl` (the
-      # healthcheck below curls /health; node:24-trixie-slim ships NO curl — the
-      # design review's B1) would otherwise stall/fail the build.
+      # healthcheck below needs it; node:24-trixie-slim ships none) would
+      # otherwise stall/fail the build.
       network: host
     image: whatsapp-bridge:0.1.0
     container_name: whatsapp-bridge
@@ -233,15 +233,15 @@ services:
       - ./state/bridge/whatsapp:/data/bridge
       - bridge-projection:/bridge-projection:ro
     environment:
-      # Shared bearer for Nora's calls to this bridge. Network membership is
-      # not authentication: any co-networked container can reach the account
-      # routes, so the bridge refuses to start without this.
-      - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
+      # What recognises Nora, the projection publisher and, if wanted, the operator. Without the
+      # first the bridge captures as ever and is not ready, and answers nobody.
+      - NORA_BRIDGE_RECOGNISER=${WHATSAPP_BRIDGE_RECOGNISER:-}
+      - NORA_BRIDGE_PROJECTION_RECOGNISER=${WHATSAPP_BRIDGE_PROJECTION_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${NORA_BRIDGE_OPERATOR_RECOGNISER:-}
       # Durable-handoff wiring (docs/design/platform/README.md): the stream the app
       # consumes, its opaque account leg (must equal [platforms.whatsapp]
       # account_key), and the shared event-id correlation key.
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
-      - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN}}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       - NORA_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:?set WHATSAPP_BRIDGE_ACCOUNT_KEY in .env}
@@ -256,12 +256,9 @@ services:
     depends_on: [redis]
     command: ["node", "bridge.js", "--port", "18081", "--session", "/app/session"]
     healthcheck:
-      # Proves the bridge's HTTP layer serves. It CANNOT prove the WhatsApp
-      # websocket is alive — same lesson the signal-cli healthcheck comment
-      # above records. The real detector lives one layer up: the bridge emits
-      # SSE heartbeats, Nora's /health publishes the per-platform
-      # last_event_age_seconds, and deploy/watchdog.sh alerts on it aging.
-      test: ["CMD-SHELL", "curl -fsS -m 5 http://127.0.0.1:18081/health || exit 1"]
+      # 503 while nobody could tell Nora from anybody else. It says nothing of WhatsApp's own
+      # connection: that is `system/health`, which Nora reads and reports for the platform.
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18081/ready"]
       interval: 60s
       timeout: 10s
       start_period: 60s

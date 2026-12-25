@@ -51,7 +51,7 @@ REUSE_RECIPES = {
     'face-recogniser': '70e18df0c17c3c9bf3c6abd8461700b360f1613f975c6f57f8bec35a4d3624f8',
     'signal-bridge': '3938fae9fb74de2d66214df3218dbf92f0aad42f4f73b181b6a3368860ee6096',
     'discord-bridge': '5aa1966ed2611435e29f0c526d2028ae557b9d194ffb0b6adc4c5fd848739416',
-    'whatsapp-bridge': '73a302ae2b447581a6449623d13e6a7a05f4c5d17ae63b296c181557fdc82e3f',
+    'whatsapp-bridge': '666941f37a6238faaea6005cfaad3c0cacada9b28442e42efc10aa7177aa40cc',
     'instagram-bridge': '8260aedbc41b5701b9bed60228eac011cebecf692de5d09988918051d685be0a',
     'bridge-projection': 'd967f3b75341102f1d3d0d983104467d62f45b416d55051ca70c4e02fb8fc80d',
 }
