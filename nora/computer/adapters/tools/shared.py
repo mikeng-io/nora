@@ -59,9 +59,9 @@ def _computer_status(status: SandboxStatus, *, found: bool) -> str:
     return mapped.get(status, "unavailable")
 
 
-def _with_about(bounds: ComputerToolSettings, note: str) -> str:
-    """`note`, and what is different about this computer, where something is."""
-    return f"{note} {bounds.about}" if bounds.about else note
+def _about(bounds: ComputerToolSettings) -> str:
+    """What a note goes on with about this computer, where something is different about it."""
+    return f" {bounds.about}" if bounds.about else ""
 
 
 def _clip(text: str, limit: int) -> tuple[str, bool]:
