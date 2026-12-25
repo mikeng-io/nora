@@ -5,8 +5,8 @@ try {
   if (who && !/^\/(sign-in|approve|privacy|terms|self-service)(\/|$)/.test(location.pathname)) {
     const talk = localStorage.getItem(`nora/${who}/talk`), map = /^\/(circle|graph)(\/|$)/.test(location.pathname);
     of.opening = map ? "map" : "list";
-    // An app that never comes is not waited for.
-    setTimeout(() => { delete of.opening; }, 20_000);
+    // An app that never comes is not waited for. One that is here takes the shape away itself.
+    setTimeout(() => { if (!document.getElementById("root")?.firstChild) delete of.opening; }, 20_000);
     // As src/conversation/state.ts decides it: the conversation beside the page takes some of its width.
     if (!map && matchMedia("(min-width: 1100px)").matches && (talk ? talk === "open" : matchMedia("(min-width: 1440px)").matches)) of.dock = "";
   }

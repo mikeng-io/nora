@@ -26,6 +26,16 @@ test("the shape is shown to whoever was last here, on every page that needs sign
   expect(opens("/")).toEqual([undefined, false]);
 });
 
+test("it is given up where the app never comes, and stands on where the app only waits for Nora", () => {
+  vi.useFakeTimers();
+  const root = Object.assign(document.createElement("div"), { id: "root" });
+  document.body.append(root);
+  const after = (drawn: boolean) => { root.replaceChildren(...(drawn ? [document.createElement("p")] : [])); opens("/"); vi.advanceTimersByTime(21_000); return of.opening; };
+  expect([after(false), after(true)]).toEqual([undefined, "list"]);
+  root.remove();
+  vi.useRealTimers();
+});
+
 test("it leaves room for the conversation where that will stand beside the page", () => {
   const left = (kept: string | null, width: number, to = "/") => { if (kept) localStorage.setItem("nora/person-you/talk", kept); else localStorage.removeItem("nora/person-you/talk"); return opens(to, width)[1]; };
   expect([left(null, 1500), left(null, 1200), left("open", 1200), left("shut", 1500), left("open", 900), left("open", 1500, "/circle")]).toEqual([true, false, true, false, false, false]);
