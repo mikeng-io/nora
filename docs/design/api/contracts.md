@@ -31,11 +31,11 @@ for its own part, by [one standard](README.md#one-standard-many-servers).
 | `files` | documents, their revisions, exports and media | the app | people, MCP |
 | `management` | identities, accounts, sessions, rooms, resources and access statements | the management service, in the app | people, the operator at installation level |
 | `system` | a process's health, tools and skills; its queues, reload and pause | every process of Nora's | people; the operator for anything that changes a process |
-| `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app, the [projection publisher](../platform/README.md#inbound) for reads |
+| `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app, the [projection publisher](../platform/README.md#inbound) for `own-accounts` and `rooms` alone |
 | `sources` | reading outside on Nora's behalf, and the social writes that go out the same way | each reader, writer and collector | the app |
 | `voice` | a voice connection, what it plays and what it reports ([voice](../voice/README.md)); the [player](../voice/music.md) on it; a [venue](../web/venue.md) session | each audio controller, and the process that owns its connection and its player | the app, the process that owns the connection, the controller for its reports only, people for their own part in a venue only |
 | `music` | the [music a group plays](../web/music.md): its list, the songs it has played, finding one and its sound | the app | people |
-| `computer` | the [computer](../computer/README.md)'s commands, browser and exports | the computer's own service | the app |
+| `computer` | the [computer](../computer/README.md)'s commands, files and browser | the computer's own service | the app |
 
 **People** means a signed-in person, through the portal, the command line or any other
 client: the contract does not know which. What they reach is decided by
@@ -68,12 +68,13 @@ of several owners; a collection is never shared by two.
 | `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes` | `register`, `profile`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `register_room`, `rename_room`, `remove_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), [`acknowledge_recognition`](../media/consent.md#whose-yes-it-takes), [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent), and [`relink`](../platform/whatsapp.md#linking-again) | people |
 | | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
 | `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `setups`, `tools`, `skills`, `queues`; `page-faults` and `page-visits`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
-| `platform` | `accounts`, Nora's own on the platform; `rooms`, with their `members` as a sub-collection; `activity`, who is online or in a voice room | `send`, `edit`, `react`, `withdraw`, `poll`, `vote`, `show_typing`, `relink`, [`operate`](../platform/administration.md) | the shared runtime |
+| `platform` | `own-accounts`, Nora's on the platform; `rooms`, `members`; `activity`, who is online or in a voice room | `send`, `edit`, `react`, `withdraw`, `poll`, `vote`, `show_typing`, `relink`, [`operate`](../platform/administration.md) | the shared runtime |
 | `sources` | `posts`, with their `comments` as a sub-collection; `profiles`, `stories`, `mentions`, `follow-requests` | [`engage`, `relate`, `publish`](../social/actions.md#risk-tiers-and-canonical-tool-surface) | social |
 | | `places` and `memberships` at the position provider | `refresh`, a position | location |
-| `voice` | `connections`; `queues`, one for each player; `venue-sessions` | `join`, `leave`, `say`, `play`, `stop`, `pause`, `resume`, `set_volume`, `add`, `go_past`, `put_next`, `remove`, `report` | voice |
+| `voice` | `connections`, at the controller; `venue-sessions` | `join`, `leave`, `say`, `play` and `stop` one sound, `pause`, `resume`, `set_volume` | voice |
+| | `lists`, one for each player | `add`, `go_past`, `put_next`, `remove`, `clear`, `pause`, `resume`, `set_volume`; `playback_event`, from the controller | voice |
 | `music` | `lists`, one for a unit; `songs`, with their loudness; the sound of a song on the caller's list, under its [blob key](conventions.md#paths-and-methods) | `add`, `go_past`, `pause`, `resume`, `put_next`, `remove`, `play_on` a device, `stop_on` it, `report` | music |
-| `computer` | `sessions`, `files` | `run`, `write`, `edit`, `import`, `browse`, `cancel` | computer |
+| `computer` | `terminals`, `files` | `run`, `write`, `edit`, `import`, `browse`; `cancel`, which ends a command or a browser | computer |
 
 A name in code type is the word the path, the notices, the queries and the operations use, by
 the [rules for names](conventions.md#names). The [contract document](conventions.md#versions)
@@ -213,18 +214,20 @@ never reads the graph, and what it needs arrives in the operation it was given.
   `vote` as *unsupported* in its document, so Nora offers none there.
 - **Each serves `system` for itself**: its health, its queues and what is set aside. Whether
   it lives and is ready stays at the root, for the deployment.
-- On `platform`, *complete* says that the platform took it. The [act](../cognition/acts.md)
-  counts once observe has recorded it, and only that is shown to a person.
-- `show_typing` is a [report](conventions.md#operations) of where Nora is now: the latest
-  replaces the one before, and none is kept.
-- What only a platform's own word can name, such as a post's link or somebody's handle, is asked
-  for by a [query](conventions.md#paths-and-methods).
+- On `platform`, *complete* rests on the platform's own answer that it took it. The
+  [act](../cognition/acts.md) counts once observe has recorded it, and only that is shown to a
+  person.
+- `show_typing` is a [report](conventions.md#operations) of where Nora is now: only the latest is
+  kept, in memory.
+- **A bridge and a reader know no id of Nora's.** What they read is named by the platform's own
+  word, so it is asked for by a [query](conventions.md#paths-and-methods).
 - A social write passes the [action boundary](../social/actions.md), which checks it again
-  for itself. **A halt belongs to the account**, not to the process that met it: every way of
-  writing on that account answers *rejected* while it stands, with the halt as its reason. It is
-  read as the account's health and cleared by the operator, through `system`.
-- The computer keeps the record of an operation as long as it keeps what the operation did. Its
-  file bytes and what a command wrote are read under their [blob
+  for itself. **Every social write goes through the social writer**, the public reply included,
+  so one halt and one count hold for the account. While a halt stands each answers *rejected*,
+  with the halt as its reason. It is read in the writer's health, and the operator clears it
+  there, through `system`. A message in a room is no social write and goes on.
+- Reading back an *uncertain* social write asks the platform whether the state it wanted holds.
+- The computer's file bytes and what a command wrote are read under their [blob
   key](conventions.md#paths-and-methods); a browser is a stream that `browse` opens.
 - **The admission projection is not in the API.** It is a file the publisher leaves for each
   bridge, because a bridge has to know who is admitted while Nora is away.

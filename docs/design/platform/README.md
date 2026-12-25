@@ -48,7 +48,8 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    resource registry by the same code the app uses to judge them, and
    limited to the registered group rooms with who may speak in each, the senders
    allowed a direct room, the account's own aliases and deterministic trigger
-   facts. A room outside it produces no journal entry, no media and no queued
+   facts. The publisher asks the bridge for what only the platform knows: Nora's own account
+   there and a server's channels. A room outside it produces no journal entry, no media and no queued
    work, with two exceptions that carry text alone and never enter a transcript: an
    [administration request](../identity/administration.md#registering-a-room) from an
    account the projection lists as allowed to register rooms, and a private message whose
@@ -126,8 +127,8 @@ destroyed disk, or exactly-once effects a destination cannot provide.
 
 Every send, reaction and edit is an [act](../cognition/acts.md) with a stable
 identity reserved before the platform call. The bridge returns one of
-*confirmed*, *rejected* (definitely not submitted, with whether a retry may
-help), *unsupported* or *uncertain*. An uncertain act is never resent; it is
+*complete* (the platform took it), *rejected* (definitely not submitted, with whether a
+retry may help), *unsupported* or *uncertain*, as [Nora's API](../api/conventions.md#operations) names them. An uncertain act is never resent; it is
 read back through its identity where the platform allows, and is otherwise
 unknown. A work-bound action is fenced by its owner's generation, so a reclaimed
 lane cannot repeat an effect under a stale claim.
@@ -136,7 +137,7 @@ lane cannot repeat an effect under a stale claim.
   bridge is refused before any effect.
 - Quote and reaction references are opaque and typed per platform. One
   platform's handle is never derived from another's.
-- A reply that spans several native posts keeps every confirmed handle in send
+- A reply that spans several native posts keeps every handle the platform gave in send
   order, and any of them resolves to the same recorded message. A rejected or
   uncertain delivery mints no handle and claims no count.
 - A decoration a platform cannot show degrades to plain text; unsupported media
@@ -148,7 +149,7 @@ lane cannot repeat an effect under a stale claim.
   a member asks for it, and a proactive pass when its due intention does. Each
   platform's own limits are checked before the call, and a platform that cannot
   carry the act refuses it before any effect.
-  A confirmed poll or vote of hers is captured by its bridge as the
+  A poll or vote of hers that the platform took is captured by its bridge as the
   [observation](observations.md) a member's would be.
 - Roster, channel and presence reads carry their observation time. A roster
   that cannot be read in full is unavailable, never a smaller list.

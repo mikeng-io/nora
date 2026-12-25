@@ -37,9 +37,10 @@ The API is a **federation**. What is one is the standard; what is many is who se
   people call.
 - **Nothing stands in front of them.** A caller goes to the process that does the work, so one
   that is down takes only its own contract with it.
-- **A name means one thing in all of them.** Two processes that serve the same contract, as
-  the bridges do, serve the same document, but for what each says it does not offer. What one
-  cannot do is *unsupported*, said beforehand in its document and again when it is asked.
+- **A name means one thing within a contract**, whoever serves it. Two processes that serve the
+  same part, as the bridges do, serve the same document, but for what each says it does not
+  offer. What one cannot do is *unsupported*, said beforehand in its document and again when it
+  is asked.
 - **One description is put together from the parts** when Nora is built, and the build fails
   where two parts disagree on a name or a shape. Clients in Nora's own code are generated from
   it or checked against it. The public door serves the part of it that its callers may call,
@@ -73,9 +74,8 @@ The API is a **federation**. What is one is the standard; what is many is who se
   unavailable, never empty.
 - **One contract document, put together from every server's.** Every client is generated from
   it or checked against it, so a drift fails the build.
-- **No dialect.** A process of Nora's that is asked over a network answers by the standard. What
-  she runs but did not write keeps its own protocol [behind an
-  adapter](contracts.md#between-noras-own-parts).
+- **No dialect.** A process of Nora's that is asked over a network answers by the standard, but
+  for [models behind an adapter and what others send](contracts.md#between-noras-own-parts).
 - **No private shortcut.** Something a caller needs and cannot get is an addition to a
   contract, available to every caller allowed to call it.
 
@@ -101,7 +101,5 @@ Areas and layers are [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depen
 - **A federation, not a gateway.** A gateway would be a second hop, a second owner of every
   access decision and one place whose failure takes everything. A standard without a gateway
   gives a caller the same thing, one way to ask, and leaves each part to stand alone.
-- **A federation, not separate interfaces.** Left to itself each process grows its own words for
-  an outcome, a repeat and a failure, and every caller learns all of them.
 - **The command line proves it.** A second caller with no screens shows at once when an
   answer was shaped for a page.

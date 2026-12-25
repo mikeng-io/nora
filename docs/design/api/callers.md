@@ -80,7 +80,8 @@ request names the portal's own configured origin. One that names another, or non
 ## Her services
 
 A **service** is a process of Nora's own that calls her API in its own name: a bridge, a
-collector, the wake gate, an audio controller, and the app where it calls theirs. It is
+collector, the wake gate, an audio controller, the projection publisher, and the app where it calls
+theirs. It is
 part of the installation and never an identity. It holds no session, client sign-in or
 grant, and [access](../identity/access.md) is never asked about it.
 
@@ -91,10 +92,9 @@ grant, and [access](../identity/access.md) is never asked about it.
   with `nora auth`, a [host command](#the-command-line), when the service is set up. It is
   kept among the installation's [secrets](../../operations/configuration.md). The
   deployment gives each service its own and no other, and never the operator's.
-- **No process holds another's credential.** A process that serves a contract is given
-  what recognises the callers that contract names, and no more. What recognises a
-  credential can never be presented as it, so a process that is compromised can call as
-  itself and as nobody else.
+- **A credential is good at one server only.** Whoever calls several processes, the operator
+  included, holds one for each, and each process is given only what recognises its own callers.
+  So one that is compromised can present nothing it was shown, or holds, anywhere else.
 - **No operation issues, shows or replaces one.** Nothing a person, an MCP client or
   another service can do through the API yields a service credential.
 - **Replacing one is the deployment's.** The operator replaces the secret, and the service

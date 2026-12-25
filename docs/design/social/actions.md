@@ -91,8 +91,8 @@ or at the host bridge boundary.
 - Mutative operations cross a separate authenticated write boundary with its
   own frozen positive write allowlist, independent argument validation and
   dedicated credential scope where the platform supports it. It is a process of
-  its own, holding its halt and its counts, and runs only where social actions
-  are enabled.
+  its own, holding the account's halt and its counts, and runs only where some social
+  write is enabled, the public reply among them.
 - Where a platform (such as Instagram) shares one authenticated session across
   messaging, reads and writes, its bridge serves writes as a separate surface
   with a bearer of their own: the shared bearer opens no write, and the write
@@ -103,8 +103,7 @@ or at the host bridge boundary.
   caller (A5 in [security](../security/README.md)), the write bridge
   independently verifies a narrowly scoped, short-lived, non-replayable
   **action authorisation** bound to the account, network, verb, exact canonical
-  target, occasion and act identity before executing any write — matching the
-  public summons writer's independent verification.
+  target, occasion and act identity before executing any write.
 - **Anti-ban controls and durable halt.** Each write boundary enforces hard
   per-account, per-verb ceilings by hour and by day, with spacing and jitter,
   counted durably so that a restart opens no new allowance. An act that would
@@ -120,7 +119,7 @@ or at the host bridge boundary.
 | **reflection (wake)** | never | never | never |
 | **proactive (fire)** | off by default; when explicitly granted by operator policy, restricted strictly to the single **`like`** verb on listed unit members' recorded stream items within a daily budget | never | never |
 | **called (asked turn)** | permitted rooms and callers | permitted rooms and callers | permitted rooms and callers |
-| **public summons** | never | never | never (summons keeps its own single fixed-target reply path) |
+| **public summons** | never | never | never (a summons keeps its one reply to a fixed target, sent through the same boundary) |
 
 Reflection passes act only by committing an intention; they never hold a
 mutative social tool ([surface](../cognition/surface.md)).
