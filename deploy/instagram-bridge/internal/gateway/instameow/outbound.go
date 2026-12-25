@@ -181,7 +181,7 @@ func sendText(
 		req.ReplyToMessageID = &replyTo
 		req.RepliedToItemID = &replyTo
 	}
-	resp, err := call(ctx, "instagram.SendMessage", nil, func(ctx context.Context) (*slidetypes.SendTextResponse, error) {
+	resp, err := callOnce(ctx, "instagram.SendMessage", func(ctx context.Context) (*slidetypes.SendTextResponse, error) {
 		resp, err := cli.SendMessage(ctx, req)
 		if err != nil {
 			// Sanitized BEFORE it reaches call(): endUpstream records whatever
@@ -289,7 +289,7 @@ func sendMedia(
 	if replyTo != "" {
 		req.ReplyToMessageID = &replyTo
 	}
-	sent, err := call(ctx, "instagram.SendMedia", nil, func(ctx context.Context) (*slidetypes.SendMediaResponse, error) {
+	sent, err := callOnce(ctx, "instagram.SendMedia", func(ctx context.Context) (*slidetypes.SendMediaResponse, error) {
 		sent, err := cli.SendMedia(ctx, req)
 		if err != nil {
 			return nil, newSendError(err, "media message")
@@ -350,7 +350,7 @@ func sendReaction(
 			ThreadID:       shortThreadID,
 		},
 	}
-	resp, err := call(ctx, "instagram.SendReaction", nil, func(ctx context.Context) (*slidetypes.SendReactionResponse, error) {
+	resp, err := callOnce(ctx, "instagram.SendReaction", func(ctx context.Context) (*slidetypes.SendReactionResponse, error) {
 		return cli.SendReaction(ctx, req)
 	})
 	if err != nil {

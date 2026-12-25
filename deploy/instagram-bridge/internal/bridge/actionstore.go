@@ -589,7 +589,7 @@ func (s *ActionStore) pendingOutbound(ctx context.Context, q querier, conversati
 // it does not have at all is in no other room.
 func (s *ActionStore) InAnotherRoom(ctx context.Context, messageID, room string) (bool, error) {
 	var here, somewhere bool
-	// A send of hers may be several messages. The two halves of each part have an index of their own.
+	// A send of hers may be several messages. Each half of this has an index.
 	const has = `(platform_message_id = $2 OR (is_nora = 1 AND platform_message_ids_json ? $2))`
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM messages
 		 WHERE platform = $1 AND conversation_id = $3 AND `+has+`)`,

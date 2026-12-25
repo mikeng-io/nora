@@ -1,29 +1,19 @@
-"""The seam between parser, fetcher and custody.
-
-The parser's tests, and the custody stage's tests (which run against a fake
-source keyed by `platform_id`), each pass on their own end; neither can see
-whether the two connect. So this file asserts the one thing neither end can: an
-Instagram image event, taken through the real parser,
-the real fetcher and the real custody stage, ends up as a label AND a handle
-in the body — R-90, on the platform that did not have it.
-
-The CDN is a loopback server here; the allowlist is pointed at its host, since
-a real `scontent.*.fbcdn.net` socket cannot be opened from a test. What that
-leaves unproven is stated rather than papered over: that the live CDN answers
-these urls unauthenticated is a measurement taken outside this suite (200 with no
-cookies, no user-agent, no referer), not something any test here can re-derive.
-"""
+"""An image the bridge tells of by its address, through the real fetcher and the real custody
+stage, becomes a label and a handle in the body. The CDN is a loopback server."""
 
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
+from typing import Any
 
 from aiohttp import web
 
+from nora.domain.media import MediaRef
+from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import media as media_stage
 from nora.obs.metrics import Metrics
 from nora.platform.instagram.media import InstagramMediaSource
-from nora.platform.instagram.parser import parse_event
 from nora.platform.registry import MediaSourceRegistry
 from nora.testing import FakeBlobStore
 
@@ -35,19 +25,14 @@ PHOTO_SHA = hashlib.sha256(PHOTO).hexdigest()
 ROOM = "1183780976338188"
 
 
-def _event(media: dict | None, text: str = "睇下") -> dict:
-    return {
-        "kind": "message",
-        "room_id": ROOM,
-        "message_id": "mid.$gAASG4nvQLWim9MCLrWgw3tChgAAq",
-        "sender": {"fbid": "186217604552756", "username": "example_handle"},
-        "from_me": False,
-        "timestamp_ms": 1789985625166,
-        "text": text,
-        "mentions": [],
-        "reply_to": None,
-        "media": media,
-    }
+def _message(url: str = "", text: str = "睇下 [image]", **media: Any) -> NormalizedMessage:
+    """What the bridge makes of a message with one file; one without an address has no bytes."""
+    ref = MediaRef(platform_id="", media_type="image/*",
+                   fetch_token=f"attachment:{url}" if url else "")
+    return NormalizedMessage(
+        platform="instagram", conversation_id=ROOM, conversation_type="group",
+        sender_id="100000000000002", sender_name="example_handle", timestamp=1789985625166,
+        body=text, message_id="mid.$generated", raw={}, media=(replace(ref, **media),))
 
 
 async def _cdn(aiohttp_server, *, body: bytes = PHOTO):
@@ -64,12 +49,7 @@ async def test_an_instagram_image_ends_up_with_a_label_AND_a_handle(aiohttp_serv
     arrived with nothing Nora could resolve."""
     server = await _cdn(aiohttp_server)
     url = server.make_url("/v/t51.2885-15/photo.jpg")
-    message = parse_event(_event({
-        "kind": "image", "url": str(url),
-        "attachment_fbid": "970288316113989", "width": 720, "height": 960,
-    }))
-    assert message is not None
-    assert message.body == "睇下 [image]", "the parser writes the placeholder"
+    message = _message(str(url), platform_id="970288316113989")
 
     metrics = Metrics()
     blobs = FakeBlobStore()
@@ -90,15 +70,11 @@ async def test_an_instagram_image_ends_up_with_a_label_AND_a_handle(aiohttp_serv
 async def test_the_stored_type_is_ground_from_the_bytes_not_left_a_wildcard(
     aiohttp_server,
 ):
-    """The wire carries no mimetype, so the parser records `image/*` — true,
-    and unusable by the one consumer that does not classify it but declares
-    it. Custody grounds it against the bytes, so what reaches the comprehension
-    pass is a container a decoder can act on."""
+    """The bridge can say only `image/*`, which the comprehension pass cannot
+    declare to a model. Custody reads the type from the bytes."""
     server = await _cdn(aiohttp_server)
     url = server.make_url("/v/t51.2885-15/photo.jpg")
-    message = parse_event(_event({"kind": "image", "url": str(url)}))
-    assert message is not None
-    assert message.media[0].media_type == "image/*"
+    message = _message(str(url))
 
     out = await media_stage.run(
         message=message,
@@ -117,10 +93,7 @@ async def test_one_time_media_is_recorded_and_never_fetched(aiohttp_server):
     no handle, because Nora does not hold it — and the loss is counted with a
     reason that says «nothing to fetch», not «the CDN failed»."""
     server = await _cdn(aiohttp_server)
-    message = parse_event(_event({
-        "kind": "one_time", "url": None, "one_time": True, "view_mode": 0,
-    }, text=""))
-    assert message is not None
+    message = _message(text="[file]", media_type="")
 
     metrics = Metrics()
     out = await media_stage.run(
@@ -145,8 +118,7 @@ async def test_an_image_from_a_host_the_allowlist_refuses_never_gains_a_handle(
     must not leave a handle claiming custody Nora does not have."""
     server = await _cdn(aiohttp_server)
     url = server.make_url("/v/t51.2885-15/photo.jpg")
-    message = parse_event(_event({"kind": "image", "url": str(url)}))
-    assert message is not None
+    message = _message(str(url))
 
     metrics = Metrics()
     out = await media_stage.run(

@@ -89,7 +89,7 @@ type asked struct {
 const defaultPageLimit = 25
 
 func (p *Part) query(w http.ResponseWriter, r *http.Request, caller Caller) {
-	raw, said, ok := body(w, r, maxQueryBody)
+	said, ok := body(w, r, maxQueryBody)
 	if !ok {
 		return
 	}
@@ -103,7 +103,7 @@ func (p *Part) query(w http.ResponseWriter, r *http.Request, caller Caller) {
 		return
 	}
 	var q asked
-	if !contract.accepts("platform_"+collection+".query", said) || json.Unmarshal(raw, &q) != nil {
+	if !contract.accepts("platform_"+collection+".query", said) || !into(said, &q) {
 		badRequest(w)
 		return
 	}
@@ -203,25 +203,22 @@ func afterCursor(cursor *string) (string, bool) {
 }
 
 // healthParts is the bridge's own health, by the names every bridge uses
-// (docs/design/platform/liveness.md). A lost socket is `capture`'s: nothing is being read, while a
-// send still goes out over plain HTTPS.
+// (docs/design/platform/liveness.md). Nora takes an ill `capture` for what a person must mend, so a
+// lost socket, which comes back by itself, is the session's alone.
 func (p *Part) healthParts() []healthPart {
 	now := p.App.Health()
-	var session, signIn, capture string
+	var session, signIn string
 	switch {
 	case now.State == domain.StateCheckpointed:
 		session, signIn = "checkpointed", "checkpointed"
 	case now.State != domain.StateAuthenticated && now.Detail != app.DetailStarting:
 		session, signIn = "signed_out", "signed_out"
-	case now.State != domain.StateAuthenticated:
-		session = app.DetailStarting
-	case !now.HasClient:
+	case now.State != domain.StateAuthenticated, !now.HasClient, !now.Connected:
 		session = "reconnecting"
 	}
-	if capture = p.NotCapturing(); capture == "" {
-		if capture = session; capture == "" && !now.Connected {
-			capture = "socket_down"
-		}
+	capture := p.NotCapturing()
+	if capture == "" {
+		capture = signIn
 	}
 	part := func(id, reason string) healthPart {
 		if reason == "" {

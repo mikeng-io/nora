@@ -177,13 +177,13 @@ func (p *Part) submit(w http.ResponseWriter, r *http.Request, caller Caller) {
 		refuse(w, http.StatusForbidden, "different_person")
 		return
 	}
-	raw, said, ok := body(w, r, maxOperationBody)
+	said, ok := body(w, r, maxOperationBody)
 	if !ok {
 		return
 	}
 	kind, _ := said["kind"].(string)
 	var op operation
-	if !contract.accepts("platform_operations."+kind, said) || json.Unmarshal(raw, &op) != nil {
+	if !contract.accepts("platform_operations."+kind, said) || !into(said, &op) {
 		badRequest(w)
 		return
 	}

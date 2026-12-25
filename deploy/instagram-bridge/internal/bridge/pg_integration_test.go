@@ -331,7 +331,16 @@ func TestPGBeginAnswersWhatBecameOfAnAct(t *testing.T) {
 		t.Fatal(err)
 	}
 	begin("reserved, and its work ended", old, BeginDenied)
-	if _, err := pool.Exec(ctx, `UPDATE bridge_work SET state='running'`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE bridge_work SET state='running', generation=4`); err != nil {
+		t.Fatal(err)
+	}
+	begin("under a claim that is over", old, BeginDenied)
+	later := old
+	later.OwnerGeneration = intPtr(4)
+	if row := begin("reserved under the claim before this one", later, BeginReplay); row.State != ActionPrepared {
+		t.Fatalf("row = %+v", row)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE bridge_work SET generation=3`); err != nil {
 		t.Fatal(err)
 	}
 	begin("reserved and never started", old, BeginExecute)

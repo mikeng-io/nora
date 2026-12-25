@@ -1,18 +1,8 @@
 package bridge
 
-// Inbound normalization: one instameow SSE event (the 03-transport-contract
-// shape, arrived as `any` on the sink) → one nora-bridge-wire v1 envelope.
-// The semantics are ported 1:1 from nora/platform/instagram/parser.py — the
-// bridge parses upstream ONCE (the comprehend-once rule) and the app
-// rehydrates the typed value; it never re-interprets `raw`.
-//
-// `message` is serialized exactly as the lead's rehydrate.py reads it:
-// platform, conversation_id, conversation_type, sender_id, sender_name,
-// timestamp, body, raw, mentions, quote, media, message_id, media_blobs,
-// external_files, voice, thread, edit_of, touch — plus `reaction`, which the
-// frozen wire field list names (the lead's deserializer reads `touch`; both
-// are emitted until the two contract texts agree).
-
+// Inbound normalization: one instameow event becomes one nora-bridge-wire v1 envelope.
+// Nora takes the typed value (nora/platform/bridge/rehydrate.py) and never goes back to `raw`.
+// `reaction` stands beside `touch` with the same content.
 import (
 	"crypto/sha256"
 	"encoding/hex"

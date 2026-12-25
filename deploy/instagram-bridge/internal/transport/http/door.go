@@ -207,26 +207,33 @@ func (p *Part) document(w http.ResponseWriter, _ *http.Request, _ Caller) {
 }
 
 // body reads a JSON object of at most limit bytes and answers itself when there is none.
-func body(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, object, bool) {
+func body(w http.ResponseWriter, r *http.Request, limit int64) (object, bool) {
 	raw, status := readBody(w, r, limit, bodyReadTimeout)
 	switch status {
 	case http.StatusOK:
 	case http.StatusRequestEntityTooLarge:
 		refuse(w, status, "payload_too_large")
-		return nil, nil, false
+		return nil, false
 	case http.StatusServiceUnavailable:
 		refuse(w, status, outcomeUnavailable)
-		return nil, nil, false
+		return nil, false
 	default:
 		badRequest(w)
-		return nil, nil, false
+		return nil, false
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	var said object
 	if !utf8.Valid(raw) || decoder.Decode(&said) != nil || said == nil || decoder.More() {
 		badRequest(w)
-		return nil, nil, false
+		return nil, false
 	}
-	return raw, said, true
+	return said, true
+}
+
+// into puts what was checked into the struct it is done from. It never reads the body again: of a
+// field that stands there twice, only the one that was checked is done.
+func into(said object, op any) bool {
+	raw, err := json.Marshal(said)
+	return err == nil && json.Unmarshal(raw, op) == nil
 }

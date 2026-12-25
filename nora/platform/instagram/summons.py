@@ -10,7 +10,6 @@ from typing import Any
 
 from ...domain.instagram_links import SHORTCODE_RE, is_handle
 from ...domain.summons import SummonsCard
-from .ids import conversation_id_for
 
 #: The one event kind this module reads.
 SUMMONS_KIND = "summons"
@@ -30,6 +29,11 @@ _MIN_RECEIVED_MS = 1_577_836_800_000
 
 def _decimal(value: Any) -> str:
     return value if isinstance(value, str) and _DECIMAL_RE.fullmatch(value) else ""
+
+
+def _room(value: Any) -> str:
+    """The short thread id as it is: policy compares it whole."""
+    return value.strip() if isinstance(value, str) else ""
 
 
 def parse_summons(event: Any) -> SummonsCard | None:
@@ -66,7 +70,7 @@ def parse_summons(event: Any) -> SummonsCard | None:
     resolved = resolved and bool(shortcode) and bool(media_id)
     return SummonsCard(
         message_id=message_id,
-        room_id=conversation_id_for(event.get("room_id")),
+        room_id=_room(event.get("room_id")),
         sender_igid=_decimal(sender.get("igid")),
         sender_username=username if isinstance(username, str) and is_handle(username) else "",
         text=text[:_MAX_TEXT] if isinstance(text, str) else "",

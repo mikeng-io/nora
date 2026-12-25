@@ -175,6 +175,9 @@ var notDone = []string{"checkpoint", "unavailable", "too_large", "unsupported", 
 // never written to, whatever broke.
 func failed(err error) ending {
 	reason := failureOf(err)
+	if errors.Is(err, domain.ErrRepeated) {
+		return uncertain(reason, "a request that was sent again was refused, and the first may have been carried out")
+	}
 	if slices.Contains(notDone, reason) {
 		return rejected(reason, "it was not done")
 	}

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -530,11 +531,11 @@ func TestHealthSaysWhichPartIsWrong(t *testing.T) {
 		want    string
 	}{
 		"all is well":  {session: signedIn, want: "capture=ok hand-over=ok session=ok sign-in=ok"},
-		"starting":     {session: domain.Session{State: domain.StateLoggedOut, Detail: app.DetailStarting}, want: "capture=starting hand-over=ok session=starting sign-in=ok"},
+		"starting":     {session: domain.Session{State: domain.StateLoggedOut, Detail: app.DetailStarting}, want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
 		"signed out":   {session: domain.Session{State: domain.StateLoggedOut}, want: "capture=signed_out hand-over=ok session=signed_out sign-in=signed_out"},
 		"a challenge":  {session: domain.Session{State: domain.StateCheckpointed}, want: "capture=checkpointed hand-over=ok session=checkpointed sign-in=checkpointed"},
-		"no client":    {session: signedInWith(func(s *domain.Session) { s.HasClient = false }), want: "capture=reconnecting hand-over=ok session=reconnecting sign-in=ok"},
-		"no socket":    {session: signedInWith(func(s *domain.Session) { s.Connected = false }), want: "capture=socket_down hand-over=ok session=ok sign-in=ok"},
+		"no client":    {session: signedInWith(func(s *domain.Session) { s.HasClient = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
+		"no socket":    {session: signedInWith(func(s *domain.Session) { s.Connected = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
 		"no journal":   {session: signedIn, capture: "journal_unwritable", want: "capture=journal_unwritable hand-over=ok session=ok sign-in=ok"},
 		"nobody is in": {session: signedIn, capture: "no_admission_list", want: "capture=no_admission_list hand-over=ok session=ok sign-in=ok"},
 	} {
@@ -660,6 +661,23 @@ func TestHowAnActEnds(t *testing.T) {
 }
 
 // Whatever Instagram did, an end that could not be written down is not known, and is not repeated.
+// Whatever a repeated request was refused with, the first may have been carried out.
+func TestARefusalOfARepeatedRequestIsUncertain(t *testing.T) {
+	for _, kind := range domain.Kinds {
+		refusal := domain.Classify(kind, errors.New("refused"))
+		for _, c := range []struct {
+			err  error
+			want string
+		}{{refusal, "rejected"}, {errors.Join(refusal, domain.ErrRepeated), "uncertain"}} {
+			w := newWorld(t, func(w *world, _ *domain.Session) { w.chat.errs = map[int]error{0: c.err} })
+			outcome, _ := w.submit(t, sending("a"))
+			if outcome != c.want && (outcome != "unsupported" || !errors.Is(kind, domain.ErrUnsupported)) {
+				t.Errorf("%v: %s, want %s", c.err, outcome, c.want)
+			}
+		}
+	}
+}
+
 func TestAnEndThatIsNotWrittenDownIsUncertain(t *testing.T) {
 	w := newWorld(t, func(w *world, _ *domain.Session) { w.ledger.finishErr = errors.New("the database left") })
 	for range 2 {
@@ -716,6 +734,78 @@ func TestTheSameOperationAtTheSameTimeIsDoneOnce(t *testing.T) {
 	}
 	if went := w.chat.went(); len(went) != 1 {
 		t.Errorf("went out: %v", went)
+	}
+}
+
+// The second of two at once waits until the first is written down, or it would find nothing and do it
+// too. It waits no longer than whoever sent it.
+func TestTheSecondWaitsUntilTheFirstIsWrittenDown(t *testing.T) {
+	var now begun
+	first, ok := now.enter(t.Context(), "a")
+	if !ok || !first.first {
+		t.Fatal("the first was not let in")
+	}
+	leaving, leave := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer leave()
+	if _, ok := now.enter(leaving, "a"); ok {
+		t.Fatal("the second was let in before the first was written down")
+	}
+	second := make(chan *entry)
+	go func() {
+		mine, _ := now.enter(t.Context(), "a")
+		second <- mine
+	}()
+	select {
+	case <-second:
+		t.Fatal("the second did not wait")
+	case <-time.After(50 * time.Millisecond):
+	}
+	first.written()
+	if mine := <-second; mine == nil || mine.first {
+		t.Fatalf("the second is told it is the first: %+v", mine)
+	}
+	first.leave()
+	if third, _ := now.enter(t.Context(), "a"); !third.first {
+		t.Fatal("nobody does it any more, and a third is not let in as the first")
+	}
+}
+
+// Of a field that stands twice, the one that was checked is the one that is done, with nothing of the
+// other left in it.
+func TestADoubledFieldIsDoneAsItWasChecked(t *testing.T) {
+	w := newWorld(t)
+	mention := func(more map[string]any) string {
+		one := map[string]any{"start": 0, "length": 5, "account": "100000000000002"}
+		maps.Copy(one, more)
+		raw, _ := json.Marshal([]any{one})
+		return string(raw)
+	}
+	body := strings.TrimSuffix(sending("a"), "}") + `,"mentions":` + mention(map[string]any{"handle": "one_example"}) +
+		`,"mentions":` + mention(nil) + "}"
+	if outcome, _ := w.submit(t, body); outcome != "complete" {
+		t.Fatalf("outcome = %s", outcome)
+	}
+	if went := w.chat.went(); !slices.Equal(went, []string{"text hello there"}) {
+		t.Errorf("went out: %v", went)
+	}
+}
+
+// A file whose bytes are no longer those that were taken in is neither read nor sent.
+func TestAFileThatChangedIsNotGivenOut(t *testing.T) {
+	w := newWorld(t)
+	w.hold(t, fileKey, []byte("one"))
+	if err := os.WriteFile(filepath.Join(w.files, fileKey+".bin"), []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, state := w.part.held(fileKey); state != "unavailable" {
+		t.Errorf("held: %s", state)
+	}
+	if status, said := w.ask(t, "nora", http.MethodGet, "/v1/platform/blobs/"+fileKey, ""); status != http.StatusServiceUnavailable {
+		t.Errorf("read: %d %v", status, said)
+	}
+	outcome, item := w.submit(t, sending("a", with("attachments", []any{attachment(fileKey, "1.png", "image/png")})))
+	if outcome != "rejected" || item["reason"] != "no_such_file" || len(w.chat.went()) != 0 {
+		t.Errorf("sent: %s %v %v", outcome, item, w.chat.went())
 	}
 }
 

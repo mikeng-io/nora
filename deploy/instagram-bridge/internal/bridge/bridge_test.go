@@ -758,7 +758,12 @@ func TestSinkEmitEnqueuesThenReceipts(t *testing.T) {
 		t.Fatalf("admission_rev = %v", env["admission_rev"])
 	}
 	// Receipt after enqueue, once.
-	for i := 0; i < 50 && len(receiptCalls) == 0; i++ {
+	receipts := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(receiptCalls)
+	}
+	for i := 0; i < 50 && receipts() == 0; i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
 	mu.Lock()

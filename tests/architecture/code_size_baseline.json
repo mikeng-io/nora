@@ -1117,9 +1117,6 @@
  "tests/unit/test_ingest_stages.py": {
   "comment_blocks": 1
  },
- "tests/unit/test_instagram_parser.py": {
-  "comment_blocks": 3
- },
  "tests/unit/test_instagram_read_readings.py": {
   "internal_docstrings": 1
  },
