@@ -62,7 +62,11 @@ def _gateway(context: Path, short_idle: bool) -> str:
         check=True,
         capture_output=True,
     )
-    return tag
+    client = docker.from_env()
+    try:
+        return client.images.get(tag).id  # Another run may move the tag later.
+    finally:
+        client.close()
 
 
 @pytest.fixture(scope="module")
@@ -72,11 +76,13 @@ def images(tmp_path_factory):
     with ThreadPoolExecutor(3) as pool:
         prober = pool.submit(_downloader, root / "downloader")
         gateways = [pool.submit(_gateway, root / "gateway", short) for short in (False, True)]
-        built = prober.result(), [tag.result() for tag in gateways]
-    yield built
-    client = docker.from_env()
-    client.images.remove(built[0])
-    client.close()
+    image = prober.result()
+    try:
+        yield image, [gateway.result() for gateway in gateways]
+    finally:
+        client = docker.from_env()
+        client.images.remove(image)
+        client.close()
 
 
 @pytest.mark.parametrize("short_idle", [False, True], ids=["production", "idle-1s"])
