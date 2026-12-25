@@ -25,6 +25,7 @@ from uuid import uuid4
 import aiohttp
 import pytest
 
+from nora.access import IdentityAccess
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.clients import run_get, run_login, run_logout, signed_in_token
 from nora.clients.login import _file_for, _unregister
@@ -38,6 +39,8 @@ from nora.domain.management import (
     LifecycleAction,
     LinkSide,
     Operation,
+    Scope,
+    ScopeKind,
     Target,
     TargetKind,
 )
@@ -48,6 +51,7 @@ from nora.obs.metrics import Metrics
 from nora.people import KratosSessionAuthority
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.people.app.managed import ManagedServices
+from nora.people.app.managed_authority import AuthorityService
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeLinkRequests, FakeTopologySource
 from nora.testing.proof_authority import FakeProofAuthority
@@ -68,6 +72,8 @@ from tests.unit.test_link_publication import _requested as request_link
 pytestmark = pytest.mark.integration
 
 PORTAL = "https://portal.example"
+MEMBER_OF = Scope(ScopeKind.UNIT, "unit")
+ROOM_OF_IT = Scope(ScopeKind.ROOM, "room")
 HAND_OFF = "/v1/sign-in/issuer"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
@@ -126,6 +132,7 @@ class _World:
     stale: _Browser  # alpha, at a door where a proof is fresh for one millisecond
     kratos_url: str
     registry: KratosIdentityRegistry
+    topology: FakeTopologySource
 
     async def status_with(self, credential: str) -> int:
         async with self.http.get(f"{self.server}/v1/management/identities",
@@ -174,6 +181,8 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                     http, admin_url=kratos.admin_url, external_id=person, username=name)
                 await _register_binding(bindings, person_id=person,
                                         kratos_identity_id=kratos_id, account_val=f"d-{name}")
+                await bindings.set_membership(
+                    person_id=person, scope=MEMBER_OF, member=True, source="test")
             alpha, _ = await _mint_session(http, public_url=kratos.public_url, username="alpha")
             beta, _ = await _mint_session(http, public_url=kratos.public_url, username="beta")
             sessions = KratosSessionAuthority(public=KratosPublicClient(http, kratos.public_url),
@@ -182,6 +191,13 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
             server = f"http://127.0.0.1:{port}"
 
             issuer = HydraClient(http, hydra.admin_url)
+            topology = FakeTopologySource(rooms={ROOM_OF_IT.id: MEMBER_OF.id},
+                                          units={MEMBER_OF.id: "home"}, workspaces={"home"})
+            registry = KratosIdentityRegistry(KratosClient(http, kratos.admin_url))
+            access = IdentityAccess(
+                bindings=bindings, topology=topology, registry=registry,
+                authority=AuthorityService(
+                    bindings, FakeStatementRecord(), FakeGrantStore(), topology))
 
             def door(fresh_seconds: float) -> Any:
                 return build_public_door(
@@ -191,6 +207,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                         statements=FakeStatementRecord(), fresh_proof_seconds=fresh_seconds),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                     portal_origin=portal, issuer=issuer, apps=apps,
+                    in_a_unit=access.in_a_unit,
                     issuer_url=(told or {}).get("URLS_SELF_ISSUER", hydra.public_url),
                     resource_url=server,
                     fresh_proof_seconds=fresh_seconds, statements=FakeStatementRecord())
@@ -202,7 +219,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                              _Browser(http, server, beta),
                              _Browser(http, f"http://127.0.0.1:{stale_port}", alpha),
                              kratos.public_url,
-                             KratosIdentityRegistry(KratosClient(http, kratos.admin_url)))
+                             registry, topology)
             finally:
                 for runner in runners:
                     await runner.cleanup()

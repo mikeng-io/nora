@@ -232,7 +232,7 @@ exchanges the code from its own server, because the issuer answers no other site
 |---|---|
 | change the redirect address | `hydra delete oauth2-client <id>` in the same container, create it again, change the entry; on another host everybody is a stranger to the app |
 | take the app away | delete the client and the entry; whoever is in the app stays there until its own session ends |
-| see why somebody is refused | `hydra get oauth2-client <id> --format json-pretty` in the same container, against the options above |
+| see why somebody is refused | they need a current membership of some unit, or of a room in one; if everybody is refused, `hydra get oauth2-client <id> --format json-pretty` in the same container, against the options above |
 
 ## On AWS
 

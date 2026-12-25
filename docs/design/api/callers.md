@@ -183,6 +183,12 @@ It signs them in with standard OpenID Connect at the same [issuer](#client-sign-
 who somebody is. It is not a caller: it asks Nora for nothing, and nothing it is given opens a
 door of hers.
 
+- **Who may come in follows from Nora.** She consents only for somebody who is active and has a
+  current membership in any unit, as everywhere at Nora: on the unit's own list or a room's of it,
+  while the settings name it. Which one does not matter, and an app keeps no list of people. Where
+  none is found and one could not be read, the answer is unavailable, never a yes.
+- **A guest of an app is nobody to Nora.** An app may let somebody in without a sign-in. They have no
+  identity, number or name from her, she is never asked about them, and the app answers for them.
 - **The installation names it**, in its settings: its id at the issuer, its name, the address of
   its page and the one address people are sent back to. Another app is one more entry.
 - **It is told two things.** A number made for this app out of the person's id, so that it is never
@@ -203,7 +209,8 @@ door of hers.
 - **It is no client sign-in.** The person has approved nothing, so it is not among their devices, and
   the issuer remembers no yes: each sign-in asks Nora again who is there.
 - **Being signed in to an app is the app's own.** Nora ends no session of an app and does not know
-  of one. Suspending somebody stops their next sign-in, not the one they are in.
+  of one. Suspending somebody, or the end of their last membership, stops their next
+  sign-in, not the one they are in.
 
 ## The portal
 

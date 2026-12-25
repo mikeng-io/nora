@@ -631,6 +631,7 @@ def public_door(parts: DoorParts) -> web.Application:
         traces=PageTraces(portal_origin=parts.portal_origin, session_cookie=SESSION_COOKIE_NAME)
         if parts.page_visits else None,
         issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url, apps=parts.apps,
+        in_a_unit=access.in_a_unit,
         statements=managed.statements,
         fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,
     )
