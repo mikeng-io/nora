@@ -10,6 +10,7 @@ from aws_cdk import (
     Acknowledgment,
     App,
     ArnFormat,
+    CfnCondition,
     CfnCustomResource,
     CfnOutput,
     CfnParameter,
@@ -305,6 +306,20 @@ sign_in = ecs.FargateService(
     circuit_breaker=ecs.DeploymentCircuitBreaker(rollback=True),
     cloud_map_options=ecs.CloudMapOptions(
         container=router, container_port=8080, dns_record_type=discovery.DnsRecordType.SRV))
+
+# For a test the task runs on capacity that AWS has to spare and may take back. All else is the same.
+mode = CfnParameter(
+    stack, "Mode", default="live", allowed_values=["live", "test"],
+    description="test runs the sign-in service on Fargate Spot. It stays as the stack was made.")
+CfnCondition(stack, "Test", expression=Fn.condition_equals(mode, "test"))
+for made, setting, in_test, in_live in (
+    (cluster, "CapacityProviders", ["FARGATE_SPOT"], Fn.ref("AWS::NoValue")),
+    (sign_in, "CapacityProviderStrategy", [{"CapacityProvider": "FARGATE_SPOT", "Weight": 1}],
+     Fn.ref("AWS::NoValue")),
+    (sign_in, "LaunchType", Fn.ref("AWS::NoValue"), "FARGATE"),  # AWS refuses it beside the other
+):
+    made.node.default_child.add_property_override(
+        setting, {"Fn::If": ["Test", in_test, in_live]})
 
 api = gateway.HttpApi(
     stack, "SignInApi", default_authorizer=authorizers.HttpIamAuthorizer())
