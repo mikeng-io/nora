@@ -89,8 +89,8 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   }, [held, id, asked, gone, !graph]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { just.current = undefined; }, [asked]);
   const away = !!asked;
-  // What goes on is named by the list that Threads shows, however much of the picture is there.
-  const { items, all, error } = useThreads(), matters = all ? items : error ? null : undefined;
+  // What goes on is named by the list that Threads shows, however much of the picture is there; not by a part of that list.
+  const { items, all, error, partly } = useThreads(), matters = all && !partly ? items : error || partly ? null : undefined;
   useEffect(() => held?.name(matters), [held, matters]);
   const talking = talk.open.use();
   const words = useRowWords();

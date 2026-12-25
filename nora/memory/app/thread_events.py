@@ -13,7 +13,7 @@ from nora.memory.app.thread_shape import Shape
 from nora.memory.domain.events import Event, PartOfDay, event_in_span, matter_event
 from nora.memory.domain.matters import PLAN
 from nora.memory.domain.query_engine import GraphRow
-from nora.memory.domain.threads import is_open, is_past
+from nora.memory.domain.threads import is_open, is_past, said_at
 from nora.memory.domain.time_trigger import aware_instant
 
 log = logging.getLogger("nora.memory.threads")
@@ -44,6 +44,12 @@ def span(row: GraphRow) -> tuple[datetime | None, datetime | None]:
     return aware_instant(image.get("valid_from")), aware_instant(image.get("valid_to"))
 
 
+def _only_noted(row: GraphRow) -> bool:
+    """Whether a claim's span says only when it was noted: it had begun then, and has no end."""
+    (begins, ends), told = span(row), said_at(row)
+    return begins is not None and ends is None and told is not None and begins <= told
+
+
 def lies_in(
     row: GraphRow, event: Event | None, walk: Walk, since: datetime | None,
     until: datetime | None,
@@ -69,15 +75,17 @@ def event_of(
     return matter_event(
         next(filter(None, (held_event(step, walk) for step in steps)), None), own,
         [event for part in parts if is_open(part) and not is_past(part, (), now)
-         and (event := held_event(part, walk))], ZONE)
+         and not _only_noted(part) and (event := held_event(part, walk))],
+        ZONE, noted=_only_noted(anchor))
 
 
 def each_once(
     events: Mapping[str, Event | None], rows: Iterable[GraphRow], shape: Shape, now: datetime,
 ) -> frozenset[str]:
     """Which of the rows are told of by themselves in what is coming: one matter is one event, so a
-    step or a part of the same days is told with its matter."""
+    step or a part of the same days is told with its matter, and so is one that says no day."""
     days = {key: event.days(ZONE) for key, event in events.items() if event}
     return frozenset(row.graph_id for row in rows if not any(
-        matter.graph_id in days and days[matter.graph_id] == days.get(row.graph_id)
+        matter.graph_id in days and (
+            days[matter.graph_id] == days.get(row.graph_id) or _only_noted(row))
         for matter in shape.inside(row, now)))

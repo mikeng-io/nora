@@ -174,18 +174,25 @@ def event_in_span(
 
 
 def matter_event(
-    step: Event | None, own: Event | None, parts: Collection[Event], zone: str,
+    step: Event | None, own: Event | None, parts: Collection[Event], zone: str, *,
+    noted: bool = False,
 ) -> Event | None:
-    """When and where a matter takes place, all that is told of it together: on the day that its
-    next step says, else on its own, else on the one day its open parts agree on; at the most exact
-    time any of them has for that day; and where the step says."""
+    """When a matter takes place: as its next step or it itself says, else on the one day its open
+    parts agree on, never at the hour of one. Its place is the step's. `noted`: its own time only
+    says when it was told, and gives way to that day."""
     days = {told: held for told in (step, own, *parts) if told and (held := told.days(zone))}
-    settled = next((days[told] for told in (step, own) if told in days), None)
-    agreed = {settled} if settled else set(days.values())
-    if len(agreed) != 1:
+    said = [told for told in (step, own) if told in days]
+    agreed = {days[part] for part in parts if part in days}
+    if len(agreed) == 1 and (not said or (noted and said == [own])):
+        [(first, last)] = agreed
+        when = Event(day=first, zone=zone, until=None if last == first else datetime.combine(
+            last + timedelta(days=1), time.min, ZoneInfo(zone)))
+    elif said:
+        when = max((told for told in said if days[told] == days[said[0]]), key=lambda told: (
+            told.since is not None, told.until is not None and told.since is None,
+            told.part_of_day is not None))
+    else:
         return step or own
-    when = max((told for told, held in days.items() if held in agreed), key=lambda told: (
-        told.since is not None, told.until is not None, told.part_of_day is not None))
     return when if step is None or step is when else replace(
         when, places=step.places, created_by=step.created_by)
 

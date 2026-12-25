@@ -272,6 +272,31 @@ async def test_many_who_ask_at_once_where_a_code_can_go_cost_one_look() -> None:
     assert len(looks) == 1
 
 
+async def test_a_look_that_takes_longer_than_it_is_kept_still_serves_the_next(monkeypatch) -> None:
+    looks = []
+
+    async def _slow() -> tuple[str, ...]:
+        looks.append(1)
+        await asyncio.sleep(0.05)
+        return ("signal",)
+
+    async def _hangs() -> tuple[str, ...]:
+        await asyncio.Event().wait()
+        return ("signal",)
+
+    def _sign_in(well, kept: float) -> CodeSignIn:
+        return CodeSignIn(
+            codes=_StubSignInCodes(), opener=FakeSessionOpener(FakeSessionAuthority()),
+            account_sessions=AccountSessions(FakeBindingStore(), FakeIdentityRegistry()),
+            platforms=CODE_PLATFORMS, well=well, well_for_seconds=kept)
+
+    slow = _sign_in(_slow, 0.04)
+    assert set(await asyncio.gather(*(slow.sendable() for _ in range(10)))) == {("signal",)}
+    assert len(looks) == 1
+    monkeypatch.setattr("nora.people.app.sign_in._LOOK_SECONDS", 0.01)
+    assert await _sign_in(_hangs, 60).sendable() == ()
+
+
 async def test_malformed_body_is_400_and_large_body_is_refused_before_read_whole() -> None:
     app, _, _, _, _, codes, _, _ = await _make_world()
     runner = await serve(app, 0, host="127.0.0.1")
