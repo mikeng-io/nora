@@ -185,6 +185,18 @@ async def test_document_publish_returns_a_finding_for_an_internal_quote(written:
         assert (await publish(spec=_doc(PUBLIC)))["status"] == "ok"
 
 
+async def test_a_document_quotes_nothing_internal_in_a_diagram_whatever_its_marks():
+    said = "Ada's key, Ben's key: both hang in the hall's cupboard, on Cleo's hook."
+    label = "".join(f"#{ord(letter)};" for letter in said)
+    spec = _doc(PUBLIC)
+    spec["root"]["children"] = [{"type": "Mermaid", "props": {
+        "caption": "c", "source": f'flowchart LR\n  A["{label}"]'}}]
+    with act_event("pass-1", _authority("called")):
+        _show(said)
+        assert (await _tools(_service())["document_publish"](spec=spec))["findings"] == [
+            "Remove the quoted internal material."]
+
+
 def test_internal_corpus_exists_only_in_the_pass_that_rendered_the_row():
     _show()
     assert internal_span(PRIVATE) is None

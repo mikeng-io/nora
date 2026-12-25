@@ -616,8 +616,8 @@ class DocumentService:
             )
         if not checked.ok or checked.document is None:
             return PublishResult("refused", findings=checked.findings)
-        said = (checked.text, *text_fragments(checked.document))
-        if any(internal_span(form) for text in said for form in (text, as_drawn(text))):
+        said = "\n".join(text_fragments(checked.document))
+        if any(map(internal_span, dict.fromkeys((checked.text, said, as_drawn(said))))):
             finding = Finding("", "internal_exposure", "Remove the quoted internal material.")
             return PublishResult("refused", findings=(finding,))
 

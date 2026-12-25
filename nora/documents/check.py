@@ -538,7 +538,7 @@ def _markdown(text: str) -> str:
     text = _REFERENCE.sub(" ", text)
     text = _LINK.sub(r"\1", text)
     text = _AUTOLINK.sub(" ", text)
-    return _squash(_MARKDOWN_NOISE.sub(" ", as_drawn(text)))
+    return _squash(_MARKDOWN_NOISE.sub(" ", as_drawn(text, diagram=False)))
 
 
 def _diagram(text: str) -> str:

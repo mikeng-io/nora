@@ -9,15 +9,27 @@ import pytest
 from nora.documents.check import check_document
 
 
-@pytest.mark.parametrize("block", [
-    {"type": "Markdown", "props": {
-        "text": "Bring the b&#108;ue **cab**inet `k`ey &amp; the send_list"}},
-    {"type": "Mermaid", "props": {
-        "caption": "c", "source": 'flowchart LR\n  A["Bring the b#108;ue <b>cab</b>inet key '
-                                  '#amp; the send_list"]'}},
-], ids=["Markdown", "Mermaid"])
-def test_the_text_says_what_the_page_shows(block: dict[str, Any]) -> None:
+def _text(block: dict[str, Any]) -> str:
     result = check_document({"version": 1, "root": {
         "type": "Page", "props": {"title": "T"}, "children": [block]}})
     assert result.ok, result.summary()
-    assert "Bring the blue cabinet key & the send_list" in result.text
+    return result.text
+
+
+@pytest.mark.parametrize("block", [
+    {"type": "Markdown", "props": {
+        "text": "Bring the b&#108;ue **cab**inet `k`ey &amp; the send_list"}},
+    {"type": "Accordion", "props": {"items": [{
+        "title": "Before", "text": "Bring the b&#x6C;ue cab*in*et key &amp; the send_list"}]}},
+    {"type": "Mermaid", "props": {
+        "caption": "c", "source": 'flowchart LR\n  A["Bring the b#108;ue <b>cab</b>inet key '
+                                  '#amp; the send_list"]'}},
+], ids=["Markdown", "Accordion", "Mermaid"])
+def test_the_text_says_what_the_page_shows(block: dict[str, Any]) -> None:
+    assert "Bring the blue cabinet key & the send_list" in _text(block)
+
+
+def test_prose_that_only_resembles_a_reference_stays_as_it_is() -> None:
+    said = f"See #1234; then ticket #12; and ?a=1&region=hk&copy=2 and &#{'1' * 5000};"
+
+    assert said in _text({"type": "Markdown", "props": {"text": said}})
