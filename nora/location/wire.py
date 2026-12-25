@@ -15,6 +15,7 @@ from nora.location.adapters.place_store import SqlPlaceStore
 from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.location.adapters.tools import build as _build
 from nora.location.adapters.tools import scoped as _scoped
+from nora.location.app.asked_about import AskedAboutPlaces
 from nora.location.app.days import DaySources
 from nora.location.app.place_ids import PlaceNames, place_names
 from nora.location.app.places import (
@@ -163,6 +164,13 @@ def door_places(
                        member_units=member_units, location_unit=location_unit)
     return DoorPlaces(reads=reads, audience=PlaceChangeAudience(reads),
                       operations=PlaceOperations(store=store, reads=reads))
+
+
+def asked_about(
+    reads: PlaceReads, *, primary_unit: Callable[[], str | None],
+    screen: Callable[[str], str | None],
+) -> AskedAboutPlaces:
+    return AskedAboutPlaces(reads=reads, primary_unit=primary_unit, screen=screen)
 
 
 def unit_places(engine: Any) -> Callable[[str], Awaitable[tuple[UnitPlace, ...]]]:

@@ -19,7 +19,6 @@ from nora.agent.whereis import STALE_AFTER_MS
 from nora.app.api import (
     build_private_door,
     build_public_door,
-    location_unit_for,
     private_routes,
     public_routes,
 )
@@ -331,7 +330,7 @@ async def _async_return(value: Any) -> Any:
     return value
 
 
-async def test_public_routes_partial_dependencies_and_location_unit_for() -> None:
+async def test_public_routes_partial_dependencies_and_location_unit() -> None:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     topology = FakeTopologySource(rooms={}, units={}, workspaces=set())
@@ -380,9 +379,9 @@ async def test_public_routes_partial_dependencies_and_location_unit_for() -> Non
             ),
         ),
     )
-    assert location_unit_for(policy, "signal", "r-on") == "family"
-    assert location_unit_for(policy, "signal", "r-off") is None
-    assert location_unit_for(policy, "signal", "unknown") is None
+    assert policy.location_unit("signal", "r-on") == "family"
+    assert policy.location_unit("signal", "r-off") is None
+    assert policy.location_unit("signal", "unknown") is None
 
 
 async def test_states_staleness_driving_and_multi_circle_isolation(aiohttp_client: Any) -> None:

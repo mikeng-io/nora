@@ -368,8 +368,19 @@
     "type": "object"
    },
    "ChangeItem": {
-    "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded.",
+    "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded. Changes of\none act have the same `act`; null where what took a statement back is not recorded.",
     "properties": {
+     "act": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Act"
+     },
      "action": {
       "enum": [
        "speak",
@@ -441,7 +452,8 @@
      "effect",
      "source",
      "changed_at",
-     "changed_by"
+     "changed_by",
+     "act"
     ],
     "title": "ChangeItem",
     "type": "object"
@@ -3381,6 +3393,21 @@
       "title": "Outcome",
       "type": "string"
      },
+     "proofs": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/SubjectProofItem"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Proofs"
+     },
      "reason": {
       "anyOf": [
        {
@@ -3408,7 +3435,8 @@
          "invalid_statement",
          "subject_without_second_factor",
          "last_administrator",
-         "own_last_management_action"
+         "own_last_management_action",
+         "subject_proofs_unconfirmed"
         ],
         "type": "string"
        },
@@ -4032,7 +4060,7 @@
        }
       ],
       "default": null,
-      "description": "What it is called now: a thread's sentence, a row's words or a document's title, cut short; null when the reader may not see it, it is gone, it has no words, or too much hangs on it to settle. A thread or a row of an affiliate unit has none; a document has one wherever the reader may read it. A person and a place have no name here yet.",
+      "description": "What it is called now: a thread's sentence, a row's words, a document's title, or a person's or a place's name, cut short; null when the reader may not see it, it is gone, it has no words, or too much hangs on it to settle. A thread or a row of an affiliate unit has none; any other has one wherever the reader may see it.",
       "title": "Name"
      }
     },
@@ -7787,7 +7815,7 @@
       "title": "First Recorded At"
      },
      "id": {
-      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions` or `activity`. A part that is switched off is not there, and neither is `messages` where no chat platform has a bridge of its own.",
+      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions`, `activity` or `social` (whether she can read Instagram). A part that is switched off is not there, and neither is `messages` where no chat platform has a bridge of its own.",
       "title": "Id",
       "type": "string"
      },
@@ -8801,6 +8829,35 @@
      "until"
     ],
     "title": "Stay",
+    "type": "object"
+   },
+   "SubjectProofItem": {
+    "description": "One strong proof of somebody else, as far as they need to recognise it: the word they gave\nit stays theirs.",
+    "properties": {
+     "added_at": {
+      "format": "date-time",
+      "title": "Added At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "passkey",
+       "second_factor"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "added_at"
+    ],
+    "title": "SubjectProofItem",
     "type": "object"
    },
    "SystemSkill": {
@@ -10885,6 +10942,7 @@
      "collection": {
       "enum": [
        "accounts",
+       "changes",
        "client-sign-ins",
        "identities",
        "links",
@@ -13141,6 +13199,25 @@
       "minLength": 1,
       "title": "Subject",
       "type": "string"
+     },
+     "their_proofs": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 256,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxItems": 100,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "For a subject's first management action: which of the `proofs` that `subject_proofs_unconfirmed` named they told the caller are theirs. Every other one is removed first, and the subject is signed out everywhere.",
+      "title": "Their Proofs"
      }
     },
     "required": [
@@ -16808,7 +16885,10 @@
       "type": "string"
      },
      "provider": {
-      "const": "discord",
+      "enum": [
+       "discord",
+       "telegram"
+      ],
       "title": "Provider",
       "type": "string"
      },
@@ -16847,7 +16927,10 @@
     "description": "Begins a sign-in at a platform's own page; it names nobody.",
     "properties": {
      "provider": {
-      "const": "discord",
+      "enum": [
+       "discord",
+       "telegram"
+      ],
       "title": "Provider",
       "type": "string"
      }

@@ -112,6 +112,7 @@ from nora.people.app.proofs import OwnProofs as OwnProofs
 from nora.people.app.provider_sign_in import ProviderSignIn as ProviderSignIn
 from nora.people.app.recognition import RecognitionOff as RecognitionOff
 from nora.people.app.recognition import RecognitionOperations as RecognitionOperations
+from nora.people.app.replaced_sessions import ReplacedSessions as ReplacedSessions
 from nora.people.app.room_invocation import (
     Clarify as Clarify,
 )

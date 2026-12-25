@@ -469,8 +469,7 @@ def test_automatic_release_verdict_precedes_branch_creation_and_uses_the_job_tok
     script = prepare["run"]
     gate = (
         'if [ "$EVENT" = push ]; then\n'
-        '  GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source"\n'
-        "fi"
+        '  GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source" || {\n'
     )
     assert (
         script.index("python3 -m scripts.release_plan")
@@ -540,6 +539,8 @@ state.setdefault("judged", []).append(source)
 path.write_text(json.dumps(state))
 if state.get("red"):
     sys.exit("Complete verdict: failure")
+if state.get("newer"):
+    sys.exit(3)
 """)
     binary = harness / "bin"
     binary.mkdir()
@@ -678,7 +679,7 @@ def test_workflow_refuses_replaced_pr_head_before_enabling_auto_merge(repo, work
     assert not json.loads(workflow_repo.read_text()).get("queued")
 
 
-@pytest.mark.parametrize("case", ["red", "green", "ineligible", "owner"])
+@pytest.mark.parametrize("case", ["red", "green", "newer", "ineligible", "owner"])
 def test_prepare_shell_gates_only_eligible_pushes(repo, workflow_repo, monkeypatch, case):
     if case != "ineligible":
         commit(repo, "nora/first.py", "fix: repair the first behavior")
@@ -689,12 +690,13 @@ def test_prepare_shell_gates_only_eligible_pushes(repo, workflow_repo, monkeypat
         monkeypatch.setenv("EVENT", "workflow_dispatch")
         monkeypatch.setenv("RELEASE_BUMP", "patch")
         monkeypatch.setenv("RELEASE_CANDIDATE", source)
-    workflow_repo.write_text(json.dumps({"red": case in ("red", "ineligible", "owner")}))
+    workflow_repo.write_text(json.dumps({
+        "red": case in ("red", "ineligible", "owner"), "newer": case == "newer"}))
 
     result = run_plan_shell()
     state = json.loads(workflow_repo.read_text())
     assert result.returncode == (1 if case == "red" else 0), result.stderr
-    assert state.get("judged", []) == ([source] if case in ("red", "green") else [])
+    assert state.get("judged", []) == ([source] if case in ("red", "green", "newer") else [])
     eligible = str(case != "ineligible").lower()
     assert f"eligible={eligible}" in Path(os.environ["GITHUB_OUTPUT"]).read_text().splitlines()
     branch = run("ls-remote", "origin", os.environ["PR_HEAD"])

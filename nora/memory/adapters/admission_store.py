@@ -87,6 +87,7 @@ from nora.memory.domain.skill_admission import (
     skill_content,
     skill_inventory_refusal,
 )
+from nora.memory.domain.time_trigger import missed_field, starts_anew
 
 
 class SqlAdmissionStore:
@@ -307,6 +308,7 @@ class SqlAdmissionStore:
         skill_rules: SkillRules | None = None, within: AsyncConnection | None = None,
     ) -> None:
         semantic_at = _write_clock(self._engine, context)
+        _refuse_missed(decision, semantic_at or datetime.now(UTC))
         write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
         row, edges = _serialize(decision, write_context)
         if semantic_at is not None and "ended_at" in row:
@@ -551,6 +553,17 @@ async def _dependency(
         ))
 
 
+def _refuse_missed(decision: Admitted, now: datetime) -> None:
+    """Refuse a newly set time that is past or lacks its weekday; a revision may restate one."""
+    held = decision.base.trigger if decision.base is not None else None
+    if field := missed_field(decision.row.trigger, now, held):
+        raise AdmissionWriteRefusedError(Refusal("invalid_field", field))
+    data = fields(decision.proposal)
+    if (isinstance(data, CreateIntention) and data.without_weekday
+            and starts_anew(decision.row.trigger, held)):
+        raise AdmissionWriteRefusedError(Refusal("no_weekday", "trigger.at"))
+
+
 def _write_clock(engine: AsyncEngine, context: PassContext) -> datetime | None:
     clock = engine.get_execution_options().get("semantic_clock")
     semantic_at = context.clock or (clock() if clock is not None else None)
@@ -647,14 +660,16 @@ def _serialize(
 
 def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
     guard = "done_when" if proposal.form == "achieve" else "holds_while"
-    drop = proposal.drop_when
+    condition, drop = proposal.condition, proposal.drop_when
+    if condition is None:
+        raise ValueError("admission leaves no intention without a condition")
     return {
         "content": proposal.content,
         "owner": decision.owner,
         "owed_to": decision.owed_to,
         "form": proposal.form,
-        guard: proposal.condition.value,
-        f"{guard}_form": proposal.condition.form,
+        guard: condition.value,
+        f"{guard}_form": condition.form,
         "drop_when": drop.value if drop else None,
         "drop_when_form": drop.form if drop else None,
         "trigger": proposal.trigger,

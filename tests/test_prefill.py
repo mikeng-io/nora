@@ -420,7 +420,7 @@ def test_the_clock_line_names_its_zone_and_the_place_it_is_named_for():
     from zoneinfo import ZoneInfo
 
     now = datetime(2026, 9, 23, 23, 7, tzinfo=ZoneInfo("Asia/Hong_Kong"))
-    assert "2026-09-23T23:07+08:00 (Asia/Hong_Kong)" in _body(_ctx(), now=now)
+    assert "Wed 2026-09-23T23:07+08:00 (Asia/Hong_Kong)" in _body(_ctx(), now=now)
 
 
 def test_the_production_clock_is_named_from_the_process_zone(monkeypatch):
@@ -433,9 +433,9 @@ def test_the_production_clock_is_named_from_the_process_zone(monkeypatch):
     from nora.agent.prefill import _now_line
     monkeypatch.setenv("TZ", "Asia/Hong_Kong")
     local = datetime(2026, 9, 23, 23, 7, tzinfo=timezone(timedelta(hours=8), "HKT"))
-    assert _now_line(local) == "2026-09-23T23:07+08:00 (Asia/Hong_Kong)\n"
+    assert _now_line(local) == "Wed 2026-09-23T23:07+08:00 (Asia/Hong_Kong)\n"
     elsewhere = datetime(2026, 9, 23, 15, 7, tzinfo=UTC)
-    assert _now_line(elsewhere) == "2026-09-23T15:07+00:00\n"
+    assert _now_line(elsewhere) == "Wed 2026-09-23T15:07+00:00\n"
 
 
 def test_a_zone_that_names_an_offset_renders_no_place():

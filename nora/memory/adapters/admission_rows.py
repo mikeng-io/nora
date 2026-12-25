@@ -32,7 +32,12 @@ from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_item_writes import held_place
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
-from nora.memory.domain.admission_proposals import IdentityAuthor, RowFacts, SourceReference
+from nora.memory.domain.admission_proposals import (
+    Condition,
+    IdentityAuthor,
+    RowFacts,
+    SourceReference,
+)
 from nora.memory.domain.events import Event
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
@@ -217,7 +222,14 @@ class SqlAdmissionRows:
             event=Event.from_json(row.get("event")) if table == "intention" else None,
             finished_job=bool(row.get("finished_job")),
             on_nora_message=bool(row.get("on_nora_message")), words=_words(row),
+            condition=_held_condition(row) if table == "intention" else None,
         )
+
+
+def _held_condition(row: sa.RowMapping) -> Condition | None:
+    guard = "done_when" if row["form"] == "achieve" else "holds_while"
+    form = row[f"{guard}_form"]
+    return Condition(form, row[guard]) if form is not None else None
 
 
 def _words(row: sa.RowMapping) -> str | None:
@@ -305,7 +317,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
     if table.name in ("intention", "messages"):
         needed.append(table.c["content" if table.name == "intention" else "body"].label("words"))
     if table.name == "intention":
-        needed.extend((table.c.done_when, table.c.holds_while))
+        needed.extend((table.c.done_when, table.c.holds_while,
+                       table.c.done_when_form, table.c.holds_while_form))
     if table.name == "claim":
         needed.append(_about_nora_only(table).label("about_nora_only"))
     if table.name == "fetched_pages":

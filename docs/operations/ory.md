@@ -520,6 +520,40 @@ To switch it off, empty `sign_in_providers`, take the file from `compose.d/` and
 do it before `deploy_ory` is switched off. The credentials stay in Kratos and sign nobody in
 without a provider.
 
+### Signing in with Telegram
+
+Kratos has no part in it: the public door is Telegram's client itself
+([design](../design/web/sign-in.md#telegram)). It takes a bot, which may be the one Nora writes with;
+people see that bot's name and picture when they are asked.
+
+1. In Telegram, open the **@BotFather** app, choose the bot, then **Login Widget**.
+2. A bot that signed people in the older way is first switched to **OpenID Connect** there.
+3. Under **Allowed URLs** add `https://<portal>/self-service/methods/oidc/callback`, with the exact
+   `[api.public] portal_origin` in the place of `https://<portal>`. Telegram sends nobody anywhere else:
+   until it is there, its page says `redirect_uri required`.
+4. Leave **Advanced** on `RS256`; Nora takes no other signature.
+5. Put the **Client ID** and **Client Secret** it shows in `secret.toml` as `AUTH_TELEGRAM_ID` and
+   `AUTH_TELEGRAM_SECRET`.
+6. Add `"telegram"` to `[identity.managed] sign_in_providers` and restart the public door.
+
+The door asks `https://oauth.telegram.org` for `/token` and `/.well-known/jwks.json`, and nothing else
+of Telegram's. A client that Telegram does not know and a Telegram that does not answer are logged
+without any of what they said. A token that does not fit is logged with the name of the claim, such as
+`id missing` or `nonce wrong`, never with a value. A new secret ends the sign-ins under way, which
+begin again.
+
+The two credentials also switch on the older portal's own Telegram sign-in (`app`, where
+`[identity] backend` is `managed`), as Discord's are one pair for both:
+
+| to switch | do |
+|---|---|
+| this one off | take `"telegram"` out of `sign_in_providers`; the older portal's stays |
+| both off | take the two credentials out of `secret.toml` |
+| this one on alone | put them under other names, and name those in `[identity.managed] telegram_client_id_env` and `telegram_client_secret_env` |
+
+The older portal comes back to `/api/auth/callback/telegram` on its own address. Until that is under
+**Allowed URLs** too, its button leads nowhere.
+
 ## Keto
 
 Nora publishes to Keto through `PATCH /admin/relation-tuples` (204 on commit;

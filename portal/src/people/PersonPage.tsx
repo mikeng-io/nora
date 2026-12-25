@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
-import { refers } from "../api/messages";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { known, useWeek, type Week } from "../circle/data";
@@ -78,7 +77,7 @@ export function PersonPage({ id }: { id: string }) {
               <h1>{mine ? person.name ?? t("nav.you") : nameOf(person)}</h1>
               {track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />}
             </div>
-            {refers("person") && !mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
+            {!mine && <button className="b" onClick={() => askAbout({ kind: "person", id, label: nameOf(person) })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>}

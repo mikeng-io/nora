@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -21,6 +22,7 @@ from nora.config import load
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.platform.telegram.webhook import SECRET_HEADER
 from nora.testing.telegram_bot_api import FakeBotApi
 from tests.integration.test_work_door import make as make
@@ -221,6 +223,32 @@ async def test_a_call_waits_for_telegram_to_say_who_the_bot_is(called, telegram,
         assert await posted == 200
     finally:
         await receiver.shutdown()
+
+
+@pytest.mark.parametrize(("away", "recorded"), [
+    ("refuses the token", "signed_out"), ("refuses the call", "down"), ("never answers", "down")])
+async def test_a_sweep_records_whether_telegram_is_there_now(called, telegram, away, recorded):
+    """No loop runs here, and the status page tells of Telegram by this record alone."""
+    token = telegram.token
+    async with called.door(telegram=TelegramInside(api_base=telegram.url, port=0)) as door:
+        async def swept() -> list[str]:
+            door.process._read_at = 0.0  # a minute later
+            assert (await door.ask({"kind": "sweep"}))[0] == 200
+            async with door.deps.bridge_runtime.store._engine.connect() as conn:
+                return list(await conn.scalars(sa.select(SOURCE_HEALTH.c.outcome).where(
+                    SOURCE_HEALTH.c.source == "telegram").order_by(SOURCE_HEALTH.c.id)))
+
+        assert await swept() == ["up"]
+        api = door.process._telegram._bridge.api
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            if away == "refuses the token":
+                telegram.token = "another"  # noqa: S105 — so the bot's own is refused
+            else:
+                port = silent.getsockname()[1] if away == "never answers" else 9
+                api._base_url = f"http://127.0.0.1:{port}"
+            assert await swept() == ["up", recorded]
+        telegram.token, api._base_url = token, telegram.url
+        assert (await swept())[-1] == "up"
 
 
 async def test_the_receivers_command_reports_errors_and_ends_when_it_cannot_start(

@@ -4,13 +4,11 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from types import MappingProxyType
 from typing import Any, Literal
 from uuid import UUID
 
@@ -25,9 +23,6 @@ from nora.domain.api import (
 from nora.domain.authentication import HeldProof, OpenedSession, ProofCeremony, ProofKind
 from nora.domain.changes import Change, management_notice
 from nora.domain.managed import (
-    OperationConflictError,
-    OperationJournalState,
-    OperationRecord,
     Outcome,
     OutcomeStatus,
     Verdict,
@@ -37,10 +32,12 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import account_of_session, active_canonical_person
-from nora.people.app.fresh_proof import FreshProof
+from nora.people.app.fresh_proof import FreshProof, FreshProofUnavailableError
 from nora.people.app.own_operations import Applied, submit_own
 from nora.people.app.proof_records import (
     account_counts,
+    claim_first,
+    claim_id,
     held_by,
     holds_management,
     record_passkey_session,
@@ -166,7 +163,8 @@ class OwnProofs:
     ) -> Outcome:
         # Kratos takes one answer several times at once, and its flow id in several spellings:
         # the first one here wins.
-        if not await self._claim(_claim_id("ceremony", uuid.UUID(ceremony).hex)):
+        if not await claim_first(
+                self._bindings, claim_id("ceremony", uuid.UUID(ceremony).hex)):
             return denied("refused")
         holder = opened.session.external_id
         if not holder:
@@ -264,14 +262,15 @@ class OwnProofs:
             return denied("refused")
         answered = await self._proofs.prove_second_factor(app.holder, code)
         if answered.status in (OutcomeStatus.COMPLETE, OutcomeStatus.DENIED):
-            await self._claim(free)
+            await claim_first(self._bindings, free)
         if answered.status is OutcomeStatus.COMPLETE:
-            await self._claim(_code_id(owner, code, now // _CODE_SECONDS))
+            await claim_first(
+                self._bindings, _code_id(owner, code, now // _CODE_SECONDS))
         return answered
 
     async def _free_try(self, person_id: str, now: int) -> str | None:
         for number in range(_TRIES):
-            claim = _claim_id(person_id, "try", str(now // _STRETCH_SECONDS), str(number))
+            claim = claim_id(person_id, "try", str(now // _STRETCH_SECONDS), str(number))
             if await self._bindings.operation(claim) is None:
                 return claim
         return None
@@ -281,18 +280,6 @@ class OwnProofs:
             if await self._bindings.operation(_code_id(person_id, code, stretch)) is not None:
                 return True
         return False
-
-    async def _claim(self, claim_id: str) -> bool:
-        """Whether this call is the first to record `claim_id`: only one ever is."""
-        try:
-            written = await self._bindings.record_operation(OperationRecord(
-                claim_id, "proof-claim", OperationJournalState.COMPLETE,
-                MappingProxyType({}), snapshot=MappingProxyType({"by": uuid.uuid4().hex})))
-        except OperationConflictError:
-            return False
-        if written.status is not OutcomeStatus.COMPLETE:
-            raise RuntimeError("a claim could not be recorded")
-        return True
 
     # ------------------------------------------------------------------ holding them
 
@@ -351,6 +338,8 @@ class OwnProofs:
             if isinstance(answer, Mapping) and not owner_checked_at_creation(
                     answer["response"]["attestationObject"]):
                 return OperationOutcome.REJECTED, "proof_refused"
+            if not await self._still_proved(caller):
+                return OperationOutcome.UNAVAILABLE, None
             through = None if caller.session_id is None else await account_of_session(
                 self._bindings, caller.session_id)
             if through is not None and not await account_counts(self._bindings, through):
@@ -365,7 +354,8 @@ class OwnProofs:
                 return OperationOutcome.UNAVAILABLE, None
             if isinstance(answer, str):  # it set the app up, and is no proof on top of that
                 now = int(self._clock().timestamp())
-                await self._claim(_code_id(person_id, answer, now // _CODE_SECONDS))
+                await claim_first(
+                    self._bindings, _code_id(person_id, answer, now // _CODE_SECONDS))
             _, after = await self._proofs.held(person_id)
             new = {p.id for p in after or ()} - {p.id for p in before}
             if not new:
@@ -379,6 +369,13 @@ class OwnProofs:
         return await self._told(caller, await submit_own(
             caller, kind=ADD_PROOF, operation_id=operation_id, subject=ceremony, apply=_apply,
             bindings=self._bindings, observed_at=self._clock()))
+
+    async def _still_proved(self, caller: Caller) -> bool:
+        """Whether a proof is fresh at this change's turn: a management action may have come."""
+        try:
+            return await self._fresh_proof.missing_step(caller) is None
+        except FreshProofUnavailableError:
+            return False
 
     async def remove(
         self, caller: Caller, *, operation_id: UUID, proof_id: str,
@@ -450,10 +447,5 @@ def _person(caller: Caller) -> str | None:
     return caller.person_id if caller.kind is CallerKind.PERSON else None
 
 
-def _claim_id(*parts: str) -> str:
-    raw = "\x1f".join(parts)
-    return "proof-claim:" + hashlib.sha256(raw.encode()).hexdigest()
-
-
 def _code_id(person_id: str, code: str, stretch: int) -> str:
-    return _claim_id(person_id, "code", code, str(stretch))
+    return claim_id(person_id, "code", code, str(stretch))
