@@ -1842,7 +1842,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .gflag[data-on] { pointer-events: auto; }
 .gflag:hover b { color: var(--copper-t); }
 
-.ghead { position: absolute; z-index: 1; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: 128px; pointer-events: none; opacity: 0; translate: 0 8px; transition: opacity .24s var(--in), translate .24s var(--in); }
+.ghead { position: absolute; z-index: 1; left: calc(var(--west) + 30px); right: calc(var(--east) + 20px); bottom: calc(96px + var(--legend, 32px)); pointer-events: none; opacity: 0; visibility: hidden; translate: 0 8px; transition: opacity .24s var(--in), translate .24s var(--in), visibility 0s .24s; }
 .graph:is(:not([data-near]), [data-bare])[data-state=whole] .ghead, .graph[data-far][data-state=whole] .legend { opacity: 1; visibility: visible; translate: 0; transition: opacity .6s var(--in), translate .6s var(--in); }
 .ghead::before { content: ""; position: absolute; z-index: -1; inset: -56px auto -30px calc(var(--west) * -1 - 30px); width: calc(var(--west) + 470px); background: radial-gradient(closest-side, color-mix(in oklab, var(--canvas) 94%, transparent) 62%, transparent); }
 .ghead h1 { width: fit-content; font-size: clamp(32px, 3.1cqw, 48px); line-height: 1; letter-spacing: calc(-.035em * var(--tight)); }
@@ -1870,6 +1870,8 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .gtop > * { pointer-events: auto; white-space: nowrap; }
 .gtop .sp { flex: 1; pointer-events: none; }
 .gzoom { display: flex; gap: 4px; }
+.gtop > :not(.sp), .gzoom > * { flex: none; }
+.graph[data-tight] .gzoom { display: none; }
 .gonly { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; height: 40px; pointer-events: auto; padding: 0 2px 0 8px; border-radius: 99px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font-weight: 500; }
 .gonly > span:not(.av) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gonly :is(.av, .nv) { flex: none; width: 24px; height: 24px; } .gonly .nv { padding: 3px; }
@@ -1993,6 +1995,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .facepick button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
 .facepick:has([aria-pressed=true]) button:not([aria-pressed=true]) .av { opacity: .45; }
 .facepick .av { width: 28px; height: 28px; }
+.onlyone { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0 4px; font-weight: 500; }
 .glist .gm { margin-top: 2px; }
 .graph:not([data-state=whole]) .glist { visibility: hidden; }
 .graph[data-listed] :is(.gtop, .gtime, .legend) { left: calc(var(--west) + 366px); }

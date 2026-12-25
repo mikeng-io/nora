@@ -49,7 +49,7 @@ beforeEach(() => {
   listed = { items: [], error: new Error("not read"), all: false, partly: false };
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "performance"] });
-  vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: () => void) {} observe() { this.call(); } disconnect() {} unobserve() {} });
+  vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: (all: { target: Element }[]) => void) {} observe(target: Element) { this.call([{ target }]); } disconnect() {} unobserve() {} });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(surface);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     return this.classList.contains("convo") ? new DOMRect(1050, 0, 390, 900) : new DOMRect(0, 0, 1440, 900);
@@ -698,7 +698,13 @@ test("coming nearer by keyboard keeps the row that was walked to where it is", a
 
 test("where nothing can be drawn a row is still laid out for the room there is", async () => {
   const sized = new Set<() => void>();
-  vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: () => void) {} observe() { sized.add(this.call); this.call(); } disconnect() { sized.delete(this.call); } unobserve() {} });
+  vi.stubGlobal("ResizeObserver", class {
+    private readonly again = new Set<() => void>();
+    constructor(private readonly call: (all: { target: Element }[]) => void) {}
+    observe(target: Element) { const say = () => this.call([{ target }]); sized.add(say); this.again.add(say); say(); }
+    disconnect() { this.again.forEach((say) => sized.delete(say)); }
+    unobserve() {}
+  });
   vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
   await open(matter(), { row: "belief" });
   expect([find(".graph").hasAttribute("data-gone"), find(".graph").hasAttribute("data-slim")]).toEqual([true, false]);

@@ -66,7 +66,7 @@ name leads to that person's or that room's own page.
   for, the soonest due first, while the moment shown is now. They are what
   [anchors a thread](threads.md#what-a-thread-is-made-of), by the same names as on the home page.
   The first of them stand beside the picture as well, by name and by when, as the way in for whoever
-  does not know yet where to look.
+  does not know yet where to look. A phone has no room for them beside the picture, and leaves them out.
 - **One person or one room** can be looked at alone: its rows stay and the rest is a faint ground,
   in the picture and in the list. A strip's name, a face, a person's page and a room's page all lead there.
 - **Coming nearer** turns the cloth to face the reader, days become hours, and rows begin to
@@ -74,7 +74,8 @@ name leads to that person's or that room's own page.
   than a day filling the page, so it never stops in front of empty cloth.
 - **Under a hand** a row lights all that led to it and all that came of it; the rest steps back, and the
   nearest of what is lit is named. A card beside it says what the row is, its words, whose and when it is, how sure
-  Nora is, how many messages it rests on and which matter it is part of. What cannot be seen is not counted.
+  Nora is, how many messages it rests on and which matter it is part of. How many
+  messages is said only when all of them have been read; otherwise the card leaves it out.
 - **Opened**, a row is read: its words, when it was, how she came to it and how sure she is. Its
   threads leave the picture and run to the words of what it rests on and what rests on it, and
   each of those opens in turn. It names the threads it is part of, and each leads to its own page.

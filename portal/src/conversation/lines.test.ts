@@ -59,3 +59,7 @@ it("says what was passed on by its own words, else by whose it is, and drops mar
   expect(["[shared story]", " [embed] ", "[shared story] nice"].map(onlyShared)).toEqual([true, true, false]);
   expect(piecesOf("[shared reel by @cook https://example.org/r/1]")).toMatchObject([{ leads: "https://example.org/r/1" }]);
 });
+
+it("marks inside a word or a sum are no marks for what is heavy", () => {
+  expect(["2**10 vs 2**20", "the **blue** key", "**all of it**, now"].map(shortly)).toEqual(["2**10 vs 2**20", "the blue key", "all of it, now"]);
+});

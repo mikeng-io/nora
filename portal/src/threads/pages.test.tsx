@@ -379,6 +379,38 @@ test("a long list is parted by when its threads last changed, and can be read fo
   expect(box.querySelector(".facepick [aria-pressed=true]")!.getAttribute("aria-label")).toBe("Only Theo");
 });
 
+/** Threads of one person each, a page of them for each list of names. */
+const pagesOf = (...pages: { id: string; name: string | null }[][]) => answers((path, { cursor }) => {
+  const n = Number(cursor ?? 0);
+  return path === LIST ? ok({ ...page(pages[n]!.map((who, i) => ({ ...sample("thread-taipei"), id: `t${n}-${i}`, title: `${who.name} ${n}-${i}`, people: [who] }))), next_cursor: pages[n + 1] ? `${n + 1}` : null }) : undefined;
+});
+
+test("a list that is read for one person says so however short it is, and leads back to everyone's", async () => {
+  pagesOf([people.theo, people.mei, people.mei]);
+  await show(() => <ThreadsPage who={people.theo.id} />);
+  await sees(() => expect(titles()).toEqual(["Theo 0-0"]));
+  expect(box.querySelector(".onlyone")!.textContent).toBe("Only TheoShow everyone's");
+});
+
+test("whoever no thread that was read is about is named, and nobody else's threads stand under that name", async () => {
+  pagesOf([people.mei], [people.theo]);
+  await show(() => <ThreadsPage who={people.theo.id} />);
+  await sees(() => expect(box.querySelector(".onlyone")?.textContent).toBe("None of these threads is about Theo.Show everyone's"));
+  expect(titles()).toEqual([]);
+  await press("More threads");
+  await sees(() => expect(titles()).toEqual(["Theo 1-0"]));
+});
+
+test("more threads of which none is about the one who is chosen leave the page and the keyboard where they are", async () => {
+  pagesOf([people.theo], [people.mei], [people.mei]);
+  await show(() => <ThreadsPage who={people.theo.id} />);
+  await sees(() => expect(titles()).toEqual(["Theo 0-0"]));
+  await press("More threads");
+  await sees(() => expect(api.GET).toHaveBeenCalledWith(LIST, expect.objectContaining({ params: { query: expect.objectContaining({ cursor: "1" }) } })));
+  await act(async () => { await new Promise((go) => setTimeout(go, 50)); });
+  expect([titles(), document.activeElement!.textContent]).toEqual([["Theo 0-0"], "More threads"]);
+});
+
 test("the course of a thread runs from the first words to what is next, and each thing with a row leads to its place in the graph", () => {
   const said = (id: string, days: number, more: object) => ({ id, text: id, at: new Date(nowMs() + days * 86_400_000).toISOString(), by: people.mei, part: null, state: null, reasoning: null, items_since: null, title: null, summary: null, form: "message", by_nora: false, room: null, attached: [], ...more });
   const whole = {

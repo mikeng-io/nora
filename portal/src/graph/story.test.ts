@@ -100,6 +100,11 @@ test("what has no words is not told, whether or not that was read yet", async ()
 test("what a row hangs together with is counted from what can be seen: messages under it, notes over it and the matter it is part of", async () => {
   const tied = async (rows: Holding[], id: string) => { const all = await graphOf(rows); all.of("aim")!.matter = {} as ThreadItem; const { said, notes, matters } = tiesOf(all.of(id)!); return [said, notes, ids(matters)]; };
   expect(await tied(matter(), "belief")).toEqual([2, 2, ["aim"]]);
-  // One message nobody may see any more is not counted, and nothing says that there was another.
-  expect(await tied(matter().filter((r) => r.id !== "asked"), "belief")).toEqual([1, 2, ["aim"]]);
+  // A message that nobody may see is not named either, and nothing says that there was another. One that is named and not there yet leaves the number out.
+  const talk = change("talk", { lines: line("cites", "agreed") });
+  expect(await tied(talk.filter((r) => r.id !== "asked"), "belief")).toEqual([1, 2, ["aim"]]);
+  expect(await tied(matter().filter((r) => r.id !== "asked"), "belief")).toEqual([0, 2, ["aim"]]);
+  // What she looked up, and what somebody pinned, are no messages.
+  const more = change("belief", { lines: line("cites", "talk", "looked", "pin") });
+  expect(await tied([...more, row("looked", "item", "page", 7), row("pin", "item", "change", 7, { what: "pinned" })], "belief")).toEqual([2, 2, ["aim"]]);
 });

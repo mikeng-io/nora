@@ -11,6 +11,7 @@ import type { Held } from "./holdings";
 import { DAY, dueOf, mattersOf, NORA, STRIP, type Graph, type Knot } from "./model";
 import type { Scene } from "./scene";
 import { firstOf, ticksOf } from "./ticks";
+import { headOf } from "./head";
 import { labelOf, mute } from "./words";
 
 const TICKS = 14, TAGS = 22;
@@ -87,8 +88,8 @@ function placer(g: Graph, say: Held["say"], root: { current: HTMLDivElement | nu
     const taken: { x: number; y: number; w: number; h: number }[] = [];
     const free = (x: number, y: number, w: number, h: number) => !taken.some((o) => x < o.x + o.w + 10 && o.x < x + w + 10 && y < o.y + o.h + 4 && o.y < y + h);
     // The words the page begins with lie over the far end of the cloth.
-    const head = near < 1.25 ? root.current?.parentElement?.querySelector<HTMLElement>(".ghead") : null;
-    if (head) { const { offsetLeft: x, offsetTop: y, offsetWidth: w, offsetHeight: h } = head; taken.push({ x, y, w: Math.min(w, 400), h }); }
+    const head = near < 1.25 ? headOf(root.current?.parentElement) : null;
+    if (head) taken.push({ x: head.left, y: head.top, w: head.right - head.left, h: head.bottom - head.top });
     let over = Infinity;
     all(".glane").forEach((el) => {
       const z = Number(el.dataset.lane) + STRIP / 2;

@@ -183,8 +183,8 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const steps = (e: KeyboardEvent) => {
     if (!graph || !ready || knot || told) return;
     late.current = null;
-    // Only what is there at the moment shown can be walked to.
-    const there = (k: Knot) => k.t <= ready.moment;
+    // Only what is there at the moment shown, and is not stepped back, can be walked to.
+    const there = (k: Knot) => k.t <= ready.moment && !k.faint;
     const here = over ?? mattersOf(graph).find(there) ?? graph.knots.findLast(there);
     const beside = (by: 1 | -1) => { const same = graph.knots.filter((k) => k.row.kind === here?.row.kind && there(k)); return same[same.indexOf(here!) + by]; };
     const first = (k: Knot | undefined, way: "before" | "after") => k?.[way].map((l) => (way === "before" ? l.from : l.to)).find(there);
@@ -229,7 +229,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
         <header className="ghead">
           <h1>{t("graph.title")}</h1>
           {graph ? (bare ? why : <p>{t(hers ? "graph.leadHers" : "graph.lead")}</p>) : !read.error && <Coming />}
-          {!bare && !gone && <Going matters={going} waits={matters.known === undefined} lit={over?.row.id} light={light} open={openMatter} />}
+          {!bare && !gone && <Going matters={going} every={!!matters.known && !who && !room && new Set(going.map((m) => m.unit)).size < 2} waits={matters.known === undefined} lit={over?.row.id} light={light} open={openMatter} />}
         </header>
         {graph && !bare && <div className="gkinds legend" role="group" aria-label={t("graph.kinds")} onPointerLeave={() => setHovered(null)}>
           {[...kinds].reverse().map((k) => (
@@ -307,5 +307,7 @@ function fitted(root: HTMLElement): Room {
   const { read, free, ...room } = roomIn(root);
   root.toggleAttribute("data-slim", read < TWO_COLUMNS);
   root.toggleAttribute("data-tight", free < BUTTONS);
+  // The kinds take a second line where there is little room, and the words above them make way.
+  root.style.setProperty("--legend", `${root.querySelector<HTMLElement>(":scope > .legend")?.offsetHeight || 32}px`);
   return room;
 }

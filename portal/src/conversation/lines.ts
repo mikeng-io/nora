@@ -80,7 +80,7 @@ export const onlyShared = (text: string): boolean => piecesOf(text).every((p) =>
 export const shortly = (text: string): string =>
   piecesOf(text).map((p) => {
     if (p.leads !== undefined) return p.caption ?? p.text;
-    if (!p.address) return p.text.replace(/(\*\*|``?`?)(?=\S)([^\n]*?\S)\1/g, "$2");
+    if (!p.address) return p.text.replace(/(?<![\p{L}\p{N}])(\*\*|``?`?)(?=\S)([^\n]*?\S)\1(?![0-9])/gu, "$2");
     const { site, page } = placeOf(p.text);
     return page ? `${site} · ${page}` : site;
   }).join("").trim();

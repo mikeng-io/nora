@@ -1,23 +1,20 @@
 // What goes on, by name: the way into the picture, and what there is to read while it is still being drawn.
-import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useMemo } from "react";
 import type { ThreadItem } from "../api/client";
 import { tn, t } from "../i18n";
 import { useNow } from "../now";
 import { Waiting } from "../shell/states";
 import { threadName } from "../threads/called";
-import { listedThreads, stepsOf, useThreads } from "../threads/data";
+import { stepsOf, useThreads } from "../threads/data";
 import { threadTime } from "../threads/when";
 import { age, clock } from "../time";
 
 const FEW = 4;
 
-/** The matters that go on in every group of theirs: `known` once all are read, `null` when they cannot be or only a part of them came, and until then what another page had read. */
+/** The matters that go on in every group of theirs: `known` once all are read, and `null` when they cannot be or only a part of them came. */
 export function useMatters(): { shown: ThreadItem[]; known: ThreadItem[] | null | undefined } {
-  const { items, all, error, partly } = useThreads(), client = useQueryClient();
-  const early = useMemo(() => listedThreads(client), [client]);
-  return { shown: all || items.length ? items : early, known: all && !partly ? items : error || partly ? null : undefined };
+  const { items, all, error, partly } = useThreads();
+  return { shown: items, known: all && !partly ? items : error || partly ? null : undefined };
 }
 
 /** When a matter is, or how long ago something came of it. */
@@ -29,8 +26,8 @@ export function useMatterTime() {
   };
 }
 
-/** The first few of them. One under a hand is `lit` in the picture, and one that is lit there stands out here. */
-export function Going({ matters, waits, lit, light, open }: { matters: ThreadItem[]; waits: boolean; lit: string | undefined; light: (anchor: string | null) => void; open: (anchor: string) => void }) {
+/** The first few of them, and the way to Threads, which is told by a number only where `every` one of those is counted. One under a hand is `lit` in the picture, and one that is lit there stands out here. */
+export function Going({ matters, every, waits, lit, light, open }: { matters: ThreadItem[]; every: boolean; waits: boolean; lit: string | undefined; light: (anchor: string | null) => void; open: (anchor: string) => void }) {
   const when = useMatterTime();
   if (!matters.length) return waits ? <div className="ggoing"><Waiting what={t("read.threads")} like="line" many={FEW} /></div> : null;
   return (
@@ -47,7 +44,7 @@ export function Going({ matters, waits, lit, light, open }: { matters: ThreadIte
           );
         })}
       </ul>
-      {matters.length > FEW && <Link className="small soft" to="/" viewTransition>{tn("graph.allGoing", matters.length)}</Link>}
+      {(matters.length > FEW || !every) && <Link className="small soft" to="/" viewTransition>{every ? tn("graph.allGoing", matters.length) : t("graph.toThreads")}</Link>}
     </nav>
   );
 }

@@ -17,7 +17,7 @@ import { useNow } from "../now";
 import { First, NoRooms } from "../shell/First";
 import { FacePick } from "../shell/FacePick";
 import { jump } from "../shell/Jump";
-import { Avatars, useNames } from "../shell/people";
+import { Avatars, nameOf, useNames } from "../shell/people";
 import { Waiting } from "../shell/states";
 import { Pull } from "../thread/Pull";
 import { age, calendarDay, clock } from "../time";
@@ -114,17 +114,20 @@ function UnitThreads({ threads, who }: { threads: ReturnType<typeof useThreads>;
 
   const items = shown.map((id) => byId.get(id)).filter((th): th is ThreadItem => !!th);
   const go = useNavigate(), faces = useMemo(() => facesOf([...byId.values()]), [byId]);
-  const only = faces.some((p) => p.id === who) ? who : undefined, those = only ? items.filter((th) => th.people.some((p) => p.id === only)) : items;
+  const those = who ? items.filter((th) => th.people.some((p) => p.id === who)) : items;
+  // Whoever is chosen is named, though no thread that was read so far is about them.
+  const known = useQuery(q.people).data?.payload?.items, chosen = who ? faces.find((p) => p.id === who) ?? known?.find((p) => p.id === who) ?? { id: who, name: null } : null;
+  const pick = (id: string | null) => void go({ to: "/", search: (s) => ({ ...s, who: id ?? undefined }), replace: true, resetScroll: false });
   const rooms = new Set(items.map((th) => th.room?.id)).size > 1;
   const now = useNow();
   const partly = threads.data?.pages.some((page) => page.payload?.complete === false);
 
-  /** How many threads there were when more were asked for. The keyboard goes on at the first that came, since the button may be gone by then. */
+  /** How many threads there were when more were asked for. The keyboard goes on at the first of them that is shown, since the button may be gone by then. */
   const asker = useRef<HTMLButtonElement>(null), before = useRef<number | null>(null);
   useEffect(() => {
     if (before.current === null || items.length <= before.current) return;
     const came = new Set(items.slice(before.current).map((th) => th.id));
-    if ([document.body, asker.current].includes(document.activeElement as HTMLButtonElement)) [...list.current!.querySelectorAll<HTMLElement>(".row")].find((r) => came.has(r.dataset.id!))!.querySelector<HTMLElement>(".open")!.focus({ preventScroll: true });
+    if ([document.body, asker.current].includes(document.activeElement as HTMLButtonElement)) [...list.current!.querySelectorAll<HTMLElement>(".row")].find((r) => came.has(r.dataset.id!))?.querySelector<HTMLElement>(".open")!.focus({ preventScroll: true });
     before.current = null;
   }, [items.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const more = () => {
@@ -152,7 +155,8 @@ function UnitThreads({ threads, who }: { threads: ReturnType<typeof useThreads>;
           <button className="b pri" onClick={toTalk}><MessageCircle className="i" aria-hidden="true" />{t("threads.begin")}</button>
         </First>
       )}
-      {items.length > ONE_LOOK && <FacePick faces={faces} who={only} label={t("threads.filter")} pick={(id) => void go({ to: "/", search: (s) => ({ ...s, who: id ?? undefined }), replace: true, resetScroll: false })} />}
+      {items.length > ONE_LOOK && <FacePick faces={faces} who={who} label={t("threads.filter")} pick={pick} />}
+      {chosen && threads.data && <p className="onlyone" role="status">{t(those.length ? "graph.only" : "threads.noneOf", { name: nameOf(chosen) })}<button className="b sm" onClick={() => pick(null)}>{t("threads.everyone")}</button></p>}
       <div className="both-lists" ref={list}>
         {WHOSE.map(([whose, name]) => {
           const mine = those.filter((th) => th.whose === whose), spells = mine.length > ONE_LOOK ? SPELLS.map((spell) => [spell, mine.filter((th) => spellOf(th, now) === spell)] as const) : [[null, mine] as const];
@@ -161,7 +165,7 @@ function UnitThreads({ threads, who }: { threads: ReturnType<typeof useThreads>;
               <h2 className="going">{t(name)}</h2>
               {spells.map(([spell, rows]) => rows.length > 0 && (
                 <Fragment key={spell}>
-                  {spell && <p className="spell" id={`${whose}-${spell}`}>{t(`threads.when.${spell}`)}<span aria-hidden="true">{rows.length}</span></p>}
+                  {spell && <p className="spell" id={`${whose}-${spell}`}>{t(`threads.when.${spell}`)}{!threads.hasNextPage && <span aria-hidden="true">{rows.length}</span>}</p>}
                   <ol className="line threads" data-spell={spell ?? undefined} aria-labelledby={spell ? `${whose}-${spell}` : undefined}>
                     {rows.map((th, i) => <ThreadRow key={th.id} thread={th} now={now} rooms={rooms} first={!i} last={i === rows.length - 1} />)}
                   </ol>
