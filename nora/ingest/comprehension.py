@@ -236,8 +236,8 @@ class MediaComprehension:
                     TRACE_KIND: "generation",
                     "nora.loop": "ingest",
                     "nora.pass_kind": "comprehend",
+                    # Not the room: the span above says it, where it is nobody's number.
                     "nora.platform": platform,
-                    "nora.conversation_id": conversation_id,
                     "nora.media_label": subject.label,
                     "nora.media_handle": subject.blob.handle,
                 },

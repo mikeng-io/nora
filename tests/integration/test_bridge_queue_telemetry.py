@@ -148,9 +148,9 @@ async def _work_row(store, work_id: int):
             BRIDGE_WORK.c.id == work_id))).mappings().one()
 
 
-def _jaeger_search(operation: str, timeout: float = 15.0) -> list[dict]:
+def _jaeger_search(operation: str, timeout: float = 15.0, *, at_least: int = 1) -> list[dict]:
     """Every span with this operation name the service exported — polled,
-    since Jaeger indexes asynchronously."""
+    since Jaeger indexes asynchronously, until `at_least` so many came."""
     deadline = time.monotonic() + timeout
     while True:
         try:
@@ -160,7 +160,7 @@ def _jaeger_search(operation: str, timeout: float = 15.0) -> list[dict]:
                 url, timeout=5).read())["data"]
             spans = [s for t in data for s in t["spans"]
                      if s["operationName"] == operation]
-            if spans:
+            if len(spans) >= at_least:
                 return spans
         except (OSError, ValueError, KeyError):
             pass
@@ -238,7 +238,9 @@ async def test_a_message_is_one_trace_through_a_killed_and_a_second_attempt(
 
     # ---- Jaeger readback, not local exporter counts -----------------------
     assert a_rec["trace_id"] == b_rec["trace_id"] == producer_trace
-    await asyncio.to_thread(_jaeger_search, "engagement")
+    await asyncio.to_thread(_jaeger_search, "engagement", at_least=2)
+    # An attempt's span ends after what ran in it, so both have to be there too.
+    await asyncio.to_thread(_jaeger_search, "queue.attempt", at_least=3)
     spans = {s["spanID"]: s for s in _jaeger_trace(producer_trace)["spans"]}
 
     def above(span: dict) -> dict | None:

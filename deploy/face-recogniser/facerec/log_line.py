@@ -34,3 +34,6 @@ def write_log_lines(service: str) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(LogLine(service))
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    # They write each address they ask, and a signed one lets anybody in who reads it.
+    for client in ("httpx", "httpx2"):
+        logging.getLogger(client).setLevel(logging.WARNING)

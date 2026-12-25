@@ -45,7 +45,7 @@ from nora.domain.social_stream import (
 )
 from nora.infra.sql.social_stream import Backfill, Relist, SqlSocialStreamStore
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import poll_span
+from nora.obs.tracing import failed, poll_span
 
 log = logging.getLogger("nora.app.social_poller")
 
@@ -196,6 +196,7 @@ class SocialPoller:
                 stop = await self._poll(member)
             except Exception:
                 log.exception("social poll of one member failed; the tick continues")
+                failed("member_poll_failed")
                 self._metrics.inc("nora_errors_total", stage="social_poller")
                 continue
             if stop is not None:
@@ -968,6 +969,8 @@ class SocialPoller:
 
     def _skip(self, reason: SkipReason) -> None:
         self._metrics.inc("nora_social_poll_skipped_total", network=self._network, reason=reason)
+        if reason in ("roster_unavailable", "bridge_unavailable"):
+            failed(reason)
 
     def _backfill_item(self, origin: str, outcome: BackfillItemOutcome) -> None:
         if origin == "backfill":

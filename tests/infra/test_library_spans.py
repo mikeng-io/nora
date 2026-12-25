@@ -13,6 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import aiohttp
+import botocore.exceptions
+import httpx
 import pytest
 import redis.asyncio as aioredis
 import sqlalchemy as sa
@@ -196,6 +198,19 @@ async def test_a_failed_request_leaves_without_its_address(leaving, server):
     assert not spans[0].status.is_ok
     assert [dict(event.attributes) for event in spans[0].events] == [
         {"exception.type": "aiohttp.client_exceptions.TooManyRedirects"}]
+
+
+@pytest.mark.parametrize("error", [
+    httpx.ConnectError, urllib3.exceptions.LocationParseError,
+    lambda text: botocore.exceptions.EndpointConnectionError(endpoint_url=text)])
+async def test_an_address_in_an_error_leaves_no_span_of_ours(leaving, error):
+    address = f"https://api.example.org/bot{BOT_TOKEN}/get?to={PHONE}"
+    with pytest.raises(Exception, match="example"), leaving.work():
+        raise error(address)
+    told = str([(span.status.description, [dict(event.attributes) for event in span.events])
+                for span in leaving.all()])
+    assert "exception.type" in told
+    assert not any(private in told for private in (BOT_TOKEN, PHONE, "api.example.org"))
 
 
 async def test_the_trace_context_goes_to_our_own_services_only(leaving, server):

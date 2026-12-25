@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from nora.domain.ports import Roster, RosterSource
 from nora.domain.resource_registry import Conversation, fold_room_name
 from nora.infra.sql.room_names import SqlRoomNames
-from nora.obs.tracing import poll_span
+from nora.obs.tracing import failed, poll_span
 from nora.policy import Policy
 
 log = logging.getLogger("nora.app.room_names")
@@ -82,6 +82,7 @@ class RoomRounds:
                 await source.roster(conversation_id=chat)
             except Exception as exc:  # noqa: BLE001 — the other rooms are still read
                 log.warning("a room's members were not read (%s)", type(exc).__name__)
+                failed("roster_unread")
             await self._sleep(BETWEEN_ROOMS_SECONDS)
 
 

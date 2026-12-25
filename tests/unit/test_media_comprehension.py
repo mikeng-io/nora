@@ -452,6 +452,8 @@ async def test_the_read_is_in_the_trace_of_the_message_that_brought_the_file(exp
     assert read.parent.span_id == brought.context.span_id
     assert read.end_time > brought.end_time
     assert read.attributes[TRACE_KIND] == "generation"
+    # In a private chat the room is somebody's number.
+    assert "nora.conversation_id" not in read.attributes
 
 
 async def test_a_read_that_failed_is_an_error_with_its_reason(exported_spans):

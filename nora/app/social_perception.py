@@ -25,7 +25,7 @@ from nora.domain.social_stream import (
 from nora.infra.sql.social_stream import SqlSocialStreamStore, Unperceived
 from nora.ingest.comprehension import MediaComprehension, Perceived, Subject
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import poll_span
+from nora.obs.tracing import TRACE_KIND, poll_span
 
 log = logging.getLogger("nora.app.social_perception")
 
@@ -79,7 +79,7 @@ class SocialPerception:
         while True:
             await self._sleep(self._tick_seconds)
             try:
-                with poll_span("social.perceive"):
+                with poll_span("social.perceive", **{TRACE_KIND: "generation"}):
                     await self.tick()
             except Exception:
                 log.exception("social perception tick failed")

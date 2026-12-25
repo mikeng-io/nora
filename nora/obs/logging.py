@@ -156,6 +156,7 @@ def _trace_ids(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> d
 
 
 def _shared_processors(service: str, secrets: list[str]) -> list[_Processor]:
+    redact = _make_redactor(secrets)
     return [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_logger_name,
@@ -167,11 +168,12 @@ def _shared_processors(service: str, secrets: list[str]) -> list[_Processor]:
         _named(service),
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
-        # Split after format_exc_info creates the exception text or the derived fields will be
-        # missing. Redaction can run on either side because it visits every key.
+        # The exception's text is split after format_exc_info made it, and redacted before that too:
+        # the last line of a secret of many lines is no longer that secret.
+        redact,
         _exception_fields,
         _severity_number,
-        _make_redactor(secrets),
+        redact,
     ]
 
 

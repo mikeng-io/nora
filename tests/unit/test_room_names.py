@@ -9,6 +9,7 @@ import pytest
 
 from nora.app.room_names import NamingRoster, RoomNames, RoomRounds
 from nora.domain.ports import Roster
+from nora.obs.tracing import poll_span
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Policy, PolicyError, load_policy
 from nora.testing.fakes import FakeRosterSource
@@ -141,7 +142,7 @@ async def test_a_read_keeps_the_names_once_and_is_never_changed_by_a_failure_to(
 
 
 async def test_a_round_reads_each_room_and_a_server_once_though_one_of_them_fails(
-    tmp_path: Any,
+    tmp_path: Any, exported_spans: Any,
 ) -> None:
     class _Broken(FakeRosterSource):
         async def roster(self, *, conversation_id: str) -> Roster:
@@ -151,8 +152,11 @@ async def test_a_round_reads_each_room_and_a_server_once_though_one_of_them_fail
 
     server = FakeRosterSource(platform="discord")
     policy = _policy(tmp_path, _channels({"1": "general", "2": "rules"}))
-    await RoomRounds(
-        policy, {"signal": _Broken(), "discord": server}, sleep=_no_wait).once()
+    with poll_span("rooms.read"):
+        await RoomRounds(
+            policy, {"signal": _Broken(), "discord": server}, sleep=_no_wait).once()
+    (round_,) = exported_spans.get_finished_spans()
+    assert (round_.status.is_ok, round_.attributes["error.type"]) == (False, "roster_unread")
     assert len(server.calls) == 1
     assert server.calls[0].startswith(f"{GUILD}/")
 

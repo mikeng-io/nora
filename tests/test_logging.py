@@ -36,14 +36,15 @@ class _Stdout:
         return self.read_text().splitlines()
 
 
-def _configure(tmp_path):
+def _configure(tmp_path, *secrets):
     from tests.builders import make_logging_config
 
     out = _Stdout()
     cfg = make_logging_config()
     stack = ExitStack()
     stack.enter_context(patch("sys.stdout", out.buffer))
-    setup_logging(service="nora", level=cfg.level, format=cfg.format, secrets=["sk-live-x"])
+    setup_logging(service="nora", level=cfg.level, format=cfg.format,
+                  secrets=list(secrets or ["sk-live-x"]))
     stack.close()
     return out
 
@@ -100,6 +101,30 @@ def test_the_services_with_an_image_of_their_own_write_the_same_record():
     assert line.pop("timestamp").endswith("Z")
     assert line == {"level": "WARNING", "severity_number": 13, "service.name": "stt",
                     "logger": "stt", "message": "said so"}
+
+
+def test_the_services_with_an_image_of_their_own_never_write_the_addresses_they_ask(monkeypatch):
+    """A model is fetched by a signed address, which lets in anybody who reads it."""
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [])
+    was = {name: logging.getLogger(name).level for name in ("", "httpx", "httpx2")}
+    try:
+        runpy.run_path("deploy/stt/log_line.py")["write_log_lines"]("stt")
+        assert root.isEnabledFor(logging.INFO)
+        assert not any(logging.getLogger(n).isEnabledFor(logging.INFO) for n in ("httpx", "httpx2"))
+    finally:
+        for name, level in was.items():
+            logging.getLogger(name).setLevel(level)
+
+
+def test_the_last_line_of_a_secret_of_many_lines_is_not_the_type_of_an_error(tmp_path):
+    lines = "-----BEGIN KEY-----\nZmlyc3QtaGFsZg\nbGFzdC1oYWxm"
+    path = _configure(tmp_path, lines)
+    try:
+        raise ValueError(lines)
+    except ValueError:
+        logging.getLogger("nora.test").exception("failed")
+    assert "bGFzdC1oYWxm" not in path.read_text()
 
 
 def test_formatter_includes_the_tagging_path_fields(tmp_path):

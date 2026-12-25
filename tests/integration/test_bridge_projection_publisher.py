@@ -332,7 +332,7 @@ def test_entry_refuses_without_account_key(tmp_path: Path):
         cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 2
-    assert "ACCOUNT_KEY" in result.stderr
+    assert "ACCOUNT_KEY" in result.stdout
     assert not list(out_dir.iterdir())   # nothing published, nothing guessed
 
 
