@@ -335,10 +335,10 @@ def portal_overlay(overlay: dict, origin: str, credentials: dict[str, str], *, o
 
 
 def keep_host_logging(overlay: dict, release: dict) -> dict:
-    """Where a host's own Compose file says how a service logs, the release's part does not.
-    It is added last, so it would win."""
+    """Where a host's own Compose file names a service's log driver, the release's part says
+    nothing of its log. It is added last, so it would win."""
     for name, service in overlay['services'].items():
-        if release.get('services', {}).get(name, {}).get('logging'):
+        if release.get('services', {}).get(name, {}).get('logging', {}).get('driver'):
             service.pop('logging', None)
     return overlay
 

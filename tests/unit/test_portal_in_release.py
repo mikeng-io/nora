@@ -203,6 +203,10 @@ def test_where_the_host_says_how_the_door_logs_the_release_does_not(host: Host):
     services = host.deploy()["services"]
     assert services["public-door"]["logging"] == journal
     assert services["portal"]["logging"]["driver"] == "json-file"
+    # Options alone are no choice of a log: the release's driver and its limits stay.
+    del journal["driver"]
+    kept = host.deploy()["services"]["public-door"]["logging"]
+    assert kept["driver"] == "json-file" and kept["options"]["max-size"] == "10m"
 
 
 WITH_ISSUER = f"""{ON}url = "{ORIGIN}"
