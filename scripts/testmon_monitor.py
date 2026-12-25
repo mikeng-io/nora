@@ -7,9 +7,11 @@ of SQLAlchemy to our files when a greenlet switches."""
 from __future__ import annotations
 
 import sys
+from types import CodeType
 
 import pytest
 from coverage import Coverage
+from coverage.sysmon import SysMonitor
 from testmon import testmon_core
 
 
@@ -22,6 +24,7 @@ def _use_monitoring(cov: Coverage) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     core = testmon_core.force_context_capable_core
     start = testmon_core.TestmonCollector.start_testmon
+    line = SysMonitor.sysmon_line_lines
 
     def start_testmon(
         self: testmon_core.TestmonCollector, test_name: str, next_test_name: str | None = None,
@@ -29,10 +32,19 @@ def pytest_configure(config: pytest.Config) -> None:
         start(self, test_name, next_test_name)
         sys.monitoring.restart_events()
 
+    def sysmon_line_lines(self: SysMonitor, code: CodeType, line_number: int) -> object:
+        # testmon starts a new monitor every 250 tests. Code that was suspended then, such as a
+        # fixture before its teardown, only goes on and never starts under the new one.
+        if id(code) not in self.code_infos:
+            self.sysmon_py_start(code, 0)
+        return line(self, code, line_number)
+
     def restore() -> None:
+        SysMonitor.sysmon_line_lines = line
         testmon_core.force_context_capable_core = core
         testmon_core.TestmonCollector.start_testmon = start
 
     testmon_core.force_context_capable_core = _use_monitoring
     testmon_core.TestmonCollector.start_testmon = start_testmon
+    SysMonitor.sysmon_line_lines = sysmon_line_lines
     config.add_cleanup(restore)

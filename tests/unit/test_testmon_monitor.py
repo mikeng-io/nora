@@ -79,6 +79,42 @@ def test_a_line_an_earlier_test_ran_is_recorded_for_the_later_one_too(tmp_path):
     }
 
 
+def test_code_that_waits_while_the_recorder_starts_anew_is_recorded_when_it_goes_on(tmp_path):
+    """testmon starts its recorder anew after a batch of tests, here after each two."""
+    (tmp_path / "conftest.py").write_text(
+        "from testmon import testmon_core\n\ntestmon_core.TEST_BATCH_SIZE = 2\n",
+    )
+    (tmp_path / "shared.py").write_text(
+        "def cleaned():\n    return 1\n\n\ndef fixture():\n    yield\n    cleaned()\n\n\n"
+        "def steps():\n    yield 1\n    yield 2\n\n\n"
+        "def closed():\n    try:\n        yield\n    finally:\n        print()\n",
+    )
+    ran = _recorded(tmp_path, """
+        import pytest
+
+        import shared
+
+        steps, closed = shared.steps(), shared.closed()
+        fixture = pytest.fixture(scope="module", autouse=True)(shared.fixture)
+
+        def test_first():
+            next(steps), next(closed)
+
+        @pytest.mark.parametrize("number", range(4))
+        def test_between(number):
+            pass
+
+        def test_goes_on():
+            next(steps)
+
+        def test_last():
+            closed.close()
+    """)
+    assert ran["test_between[3]"].get("shared.py", set()) == set()
+    assert ran["test_goes_on"]["shared.py"] == {"steps"}
+    assert ran["test_last"]["shared.py"] == {"closed", "fixture", "cleaned"}
+
+
 def test_code_behind_a_greenlet_switch_is_not_booked_to_the_file_that_called_it(tmp_path):
     """SQLAlchemy's async engine switches greenlets in the middle of a call. coverage's C tracer
     then wrote the lines of the one file into the record of the other."""
