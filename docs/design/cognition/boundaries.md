@@ -80,7 +80,8 @@ people's responses to her acts, never only her own earlier words.
   origin: it may be shown to the model in the unit's other rooms, marked with
   that origin and marked not to be shared regardless of its exposure. In its
   holder's own direct rooms, its [portal room](../identity/direct-messages.md#the-portal-room)
-  included, its origin adds no mark, and its exposure still may; on the portal, a claim
+  included, its origin adds no mark, and its exposure still may, except for a fact, trait
+  or guess about the portal's owner alone, which is theirs to hear there; on the portal, a claim
   from a direct room is shown only to that direct room's owner, and a claim resting on
   presence only when the presence is that owner's alone. Doctrine governs whether
   anything drawn from it is said in another room; that rule is doctrine, not a
