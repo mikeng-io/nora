@@ -1294,9 +1294,8 @@ class DiscordBridge:
         """Nora's id and handle, None until the client that lives now, no earlier one, is told."""
         if self._told is None or self._told is not self.current_client():
             return None
-        user = getattr(self._told, "user", None)
-        return self.self_id, render_handle(
-            getattr(user, "name", None), getattr(user, "discriminator", None))
+        user = self._told.user
+        return self.self_id, render_handle(user.name, getattr(user, "discriminator", None))
 
     async def health(self) -> tuple[HealthPart, ...]:
         client = self.current_client()
