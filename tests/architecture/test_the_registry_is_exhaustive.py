@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.architecture.source_scan import trees
+
 ROOT = Path(__file__).resolve().parents[2]
 
 #: Every module that declares a `_BLOCKS` table, FOUND, not listed: a list of
@@ -32,11 +34,9 @@ ROOT = Path(__file__).resolve().parents[2]
 #: absence is `nora/agent/prefill.py`, see the module docstring.
 def _declared_occasions() -> tuple[str, ...]:
     found = []
-    for path in sorted((ROOT / "nora").rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
+    for rel, tree in trees("_BLOCKS"):
         if rel == "nora/agent/prefill.py":
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
         if any(
             isinstance(node, ast.AnnAssign)
             and isinstance(node.target, ast.Name) and node.target.id == "_BLOCKS"

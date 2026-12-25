@@ -4,7 +4,10 @@ Escaping markup alone cannot stop a forged second line."""
 from __future__ import annotations
 
 import ast
+from functools import cache
 from pathlib import Path
+
+from tests.architecture.source_scan import trees
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -187,6 +190,7 @@ def _collapses(exprs) -> bool:
     )
 
 
+@cache
 def _discovered() -> dict[tuple[str, str, str], int]:
     """Every f-string interpolation under `nora/` that renders a row's body,
     mapped to the line it is on. Collapsed ones are excluded — the question is
@@ -278,13 +282,9 @@ def test_the_collapse_is_reachable_from_every_layer_that_renders():
     import collections
 
     packages: collections.Counter[str] = collections.Counter()
-    for path in _modules():
-        rel = path.relative_to(ROOT)
-        if rel.parts[1] == "domain":
-            continue
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:                                # pragma: no cover
+    for rel, tree in trees(*_DIRECT_COLLAPSERS):
+        package = rel.split("/")[1]
+        if package == "domain":
             continue
         calls = sum(
             isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
@@ -292,7 +292,7 @@ def test_the_collapse_is_reachable_from_every_layer_that_renders():
             for n in ast.walk(tree)
         )
         if calls:
-            packages[rel.parts[1]] += calls
+            packages[package] += calls
     assert packages, (
         "NO package outside nora/domain calls `one_line` by hand any more: every "
         "renderer reaches the collapse through `render_rows`. That is this "
