@@ -528,6 +528,7 @@ func TestHealthSaysWhichPartIsWrong(t *testing.T) {
 	for name, c := range map[string]struct {
 		session domain.Session
 		capture string
+		young   bool
 		want    string
 	}{
 		"all is well": {session: signedIn, want: "capture=ok hand-over=ok session=ok sign-in=ok"},
@@ -536,14 +537,25 @@ func TestHealthSaysWhichPartIsWrong(t *testing.T) {
 		"a challenge": {session: domain.Session{State: domain.StateCheckpointed}, want: "capture=ok hand-over=ok session=checkpointed sign-in=checkpointed"},
 		"no client":   {session: signedInWith(func(s *domain.Session) { s.HasClient = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
 		"no socket":   {session: signedInWith(func(s *domain.Session) { s.Connected = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
-		"no journal":  {session: signedIn, capture: "journal_unwritable", want: "capture=journal_unwritable hand-over=ok session=ok sign-in=ok"},
-		"no socket and no journal": {session: signedInWith(func(s *domain.Session) { s.Connected = false }), capture: "journal_unwritable",
+		"no journal":  {session: signedIn, capture: "journal_broken", want: "capture=journal_broken hand-over=ok session=ok sign-in=ok"},
+		"no socket and no journal": {session: signedInWith(func(s *domain.Session) { s.Connected = false }), capture: "journal_broken",
+			want: "capture=journal_broken hand-over=ok session=reconnecting sign-in=ok"},
+		"no socket and no admission list": {session: signedInWith(func(s *domain.Session) { s.Connected = false }), capture: "no_admission_list",
+			want: "capture=no_admission_list hand-over=ok session=reconnecting sign-in=ok"},
+		"the first list is still being written": {session: domain.Session{State: domain.StateLoggedOut, Detail: app.DetailStarting}, capture: "no_admission_list", young: true,
 			want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
+		"no journal right after the start": {session: domain.Session{State: domain.StateLoggedOut, Detail: app.DetailStarting}, capture: "journal_broken", young: true,
+			want: "capture=journal_broken hand-over=ok session=reconnecting sign-in=ok"},
+		"signed out and no journal": {session: domain.Session{State: domain.StateLoggedOut}, capture: "journal_broken",
+			want: "capture=ok hand-over=ok session=signed_out sign-in=signed_out"},
 		"nobody is in": {session: signedIn, capture: "no_admission_list", want: "capture=no_admission_list hand-over=ok session=ok sign-in=ok"},
 	} {
 		w := newWorld(t, func(w *world, now *domain.Session) {
 			*now = c.session
 			w.part.NotCapturing = func() string { return c.capture }
+			if c.young {
+				w.part.StartedAt = time.Now()
+			}
 		})
 		_, said := w.ask(t, "operator", http.MethodGet, "/v1/system/health", "")
 		got := []string{}

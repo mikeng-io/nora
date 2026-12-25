@@ -48,6 +48,8 @@ type Part struct {
 	Metrics *bridge.Metrics
 	// NotCapturing is the one word for why what arrives cannot be kept, "" while it can.
 	NotCapturing func() string
+	// StartedAt is when the program began.
+	StartedAt time.Time
 
 	begun   begun
 	threads singleflight.Group

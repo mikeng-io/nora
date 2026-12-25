@@ -205,13 +205,19 @@ func (s *Sink) Healthy() bool { return s.healthy.Load() }
 // source at all).
 func (s *Sink) UpstreamOK() bool { return s.NotCapturing() == "" }
 
+// Why nothing can be kept, in the words of the bridge's health.
+const (
+	JournalBroken   = "journal_broken"
+	NoAdmissionList = "no_admission_list"
+)
+
 // NotCapturing is the one word for why nothing can be kept, "" while it can.
 func (s *Sink) NotCapturing() string {
 	switch {
 	case !s.healthy.Load():
-		return "journal_unwritable"
+		return JournalBroken
 	case s.projection == nil || !s.projection.SeenValid():
-		return "no_admission_list"
+		return NoAdmissionList
 	}
 	return ""
 }

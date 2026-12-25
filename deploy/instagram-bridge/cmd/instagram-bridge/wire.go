@@ -66,7 +66,7 @@ func wire(o gateway.Options, startedAt time.Time, comments app.CommentPolicy, d 
 	gw.UpstreamGate(sink.UpstreamOK)
 	part := &httptransport.Part{
 		App: svc, Callers: callers, Custody: d.custody, Metrics: d.metrics,
-		NotCapturing: sink.NotCapturing,
+		NotCapturing: sink.NotCapturing, StartedAt: startedAt,
 	}
 	if d.actions != nil { // a nil store in the interface would not be nil
 		part.Store = d.actions

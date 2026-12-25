@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"instagram-bridge/internal/app"
+	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
 )
 
@@ -202,9 +203,13 @@ func afterCursor(cursor *string) (string, bool) {
 	return place.After, true
 }
 
+// firstList is how long the publisher may take to write the first list of allowed rooms. It starts
+// after the bridges, and only a new installation has none from before.
+const firstList = 2 * time.Minute
+
 // healthParts is the bridge's own health, by the names every bridge uses
-// (docs/design/platform/liveness.md). While the session is away nothing arrives, which is no fault
-// of the capture: Nora takes an ill capture for what a person must mend.
+// (docs/design/platform/liveness.md). Nora takes an ill capture for what a person must mend. It
+// keeps the socket closed itself, so it is told beside a lost socket, not beside a lost sign-in.
 func (p *Part) healthParts() []healthPart {
 	now := p.App.Health()
 	var session, signIn string
@@ -217,8 +222,11 @@ func (p *Part) healthParts() []healthPart {
 		session = "reconnecting"
 	}
 	capture := ""
-	if session == "" {
+	if signIn == "" {
 		capture = p.NotCapturing()
+	}
+	if capture == bridge.NoAdmissionList && time.Since(p.StartedAt) < firstList {
+		capture = ""
 	}
 	part := func(id, reason string) healthPart {
 		if reason == "" {
