@@ -222,8 +222,10 @@ Nobody can sign in to the web app from this stack yet. Passkeys are still set up
 sign-in code goes only by Signal or WhatsApp, which this stack does not run. Telegram is not affected.
 
 A new AWS account may run only 10 functions at once, which also protects the database. An older one
-may run 1,000, and Neon's smallest database takes about 105 connections. On such an account, keep
-the web API to 5 at once; the stack leaves this as you set it:
+may run 1,000, and Neon's smallest database takes about 105 connections. Her work may run 20 times at
+once, and a run that reads many rooms opens more than 5 connections, so an installation with many busy
+rooms needs a larger database. On an older account, also keep the web API to 5 at once; the stack leaves
+this as you set it:
 
 ```bash
 aws lambda put-function-concurrency --reserved-concurrent-executions 5 --function-name "$(
@@ -269,6 +271,7 @@ aws sqs send-message --queue-url WORK_QUEUE --message-group-id sweep \
 ```
 
 At most twenty pieces of work run at once, each for at most 30 minutes, and one room's follow each other.
+On a new account it is ten, shared with the web API and Telegram's messages.
 When a run ends without knowing what is left, the work stays recorded: the room's next message or the
 hourly look takes it up. When a run is cut off, by its limit or a crash, AWS tries its message once more
 after 30 minutes, and work under the same key waits until then.

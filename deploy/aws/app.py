@@ -521,7 +521,7 @@ Validations.of(work).acknowledge(Acknowledgment(
 functions.CfnEventSourceMapping(
     stack, "WorkFromQueue", function_name=work_version.ref, event_source_arn=queue.queue_arn,
     batch_size=1,
-    # It bounds the connections to a small database. It must stay far above what runs at once: near
+    # It bounds how many runs use the database at once. It must stay far above what does run: near
     # its limit AWS takes a message and holds it, with its whole room, until a long run has ended.
     scaling_config=functions.CfnEventSourceMapping.ScalingConfigProperty(maximum_concurrency=20))
 
