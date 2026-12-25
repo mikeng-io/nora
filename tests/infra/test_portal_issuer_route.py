@@ -210,7 +210,8 @@ def test_the_image_carries_the_way_to_the_issuer_where_the_release_names_it():
     [folder], files = {route.rpartition("/")[0] for route in named}, [
         f"deploy/portal/{route.rpartition('/')[2]}" for route in named]
     [copied] = [line.split()[2:] for line in RECIPE.read_text().splitlines()
-                if line.startswith("COPY --chmod=644 deploy/portal/") and line.endswith(f" {folder}/")]
+                if line.startswith("COPY --chmod=644 deploy/portal/")
+                and line.endswith(f" {folder}/")]
     assert copied == ["deploy/portal/Caddyfile", *files, f"{folder}/"]
     kept = RECIPE.with_name("Dockerfile.dockerignore").read_text().splitlines()
     assert {f"!{file}" for file in files} <= set(kept)
