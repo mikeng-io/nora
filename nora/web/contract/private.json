@@ -1088,7 +1088,8 @@
       "name": "id",
       "required": true,
       "schema": {
-       "format": "uuid",
+       "maxLength": 128,
+       "minLength": 1,
        "type": "string"
       }
      }

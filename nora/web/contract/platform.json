@@ -3189,7 +3189,7 @@
       "name": "id",
       "required": true,
       "schema": {
-       "format": "uuid",
+       "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
        "type": "string"
       }
      }
