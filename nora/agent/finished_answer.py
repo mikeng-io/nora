@@ -13,7 +13,7 @@ MADE_BY_CODE = "made_by_code_"
 
 async def send_finished_answer(agent: Any, text: str) -> str | None:
     """Run one `message_send` with exactly `text`, under the turn's own guards and records. Returns
-    its status, None where a guard refused it."""
+    its status, None where a guard vetoed the call or it raised."""
     call = {"toolUseId": f"{MADE_BY_CODE}{uuid4().hex}", "name": "message_send",
             "input": {"text": text}}
     # The loop runs a call that already ends its messages, and one turn is over before it could ask

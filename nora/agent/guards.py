@@ -357,7 +357,7 @@ class Deliverer(PollActs):
         return True
 
     def _settled(self, result: SendResult, *, answers: bool) -> bool:
-        """Close a send; an answer that may have arrived stays open, so that nothing repeats it."""
+        """Close a send; an answer that may have arrived stays open: recovery never repeats it."""
         uncertain = getattr(result, "uncertain", False)
         if not (answers and (uncertain or result is _SEND_RAISED)):
             self.send_unresolved -= 1

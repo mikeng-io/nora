@@ -3,6 +3,7 @@ changes within a turn."""
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import logging
 import time
@@ -41,8 +42,8 @@ DEFAULT_DRAFT_LIMITS: dict[str, int] = {
     "turns": 1, "output_tokens": 4_000, "total_tokens": 1_100_000,
 }
 
-# What a send needs of the turn's time: with less, the turn's end could cancel it on the wire.
-# Recovery then delivers the answer after the turn.
+# What a send made by code needs, and what it must leave of the turn's time: the end of the turn
+# would take the words with it, while a call ended before that leaves them to recovery.
 SEND_SECONDS = 5.0
 
 # Keep these cap reasons aligned with engagement delivery without importing across layers.
@@ -240,20 +241,21 @@ class LiveAgentRunner:
     ) -> str:
         """Send the answer she finished; return the text that recovery may still deliver."""
         left = seconds_left()
+        limit = None if left is None else left - SEND_SECONDS
         if (not text.strip() or guard.cancelled_model_call or not guard.answer_still_owed
                 or guard.words_unsent or guard.send_in_doubt
-                or (left is not None and left <= SEND_SECONDS)):
+                or (limit is not None and limit < SEND_SECONDS)):
             return text
         try:
-            status = await send_finished_answer(agent, text)
-        except Exception:
-            log.exception("a finished answer could not be given to message_send")
-            return text
+            status = await asyncio.wait_for(send_finished_answer(agent, text), limit)
+        except Exception as exc:  # noqa: BLE001 — with TimeoutError; her words must outlive it
+            log.warning("a finished answer was not sent by code (%s)", type(exc).__name__)
+            status = None
         owed = guard.answer_still_owed
         self._metrics.inc(
             "nora_finished_answers_total", platform=platform,
             outcome="in_doubt" if guard.send_in_doubt else "not_sent" if owed else "sent",
         )
         annotate(**{"nora.message_send_made_by_code": True})
-        # Kept back by a check or a person it stays unsaid; `unavailable` judged nothing.
-        return "" if owed and status != "unavailable" else text
+        # Only these judged the words or were a person's stop. Recovery may send them after the rest.
+        return "" if owed and status in ("refused", "held_for_review") else text

@@ -192,6 +192,15 @@ async def test_only_a_send_that_judged_nothing_leaves_the_words_to_recovery(stat
     assert model.sent == ["It is a heron."] and len(model.seen) == 1
 
 
+async def test_a_call_vetoed_for_its_count_leaves_the_words_to_recovery():
+    """Her one call was refused with more to follow, so the turn goes on without a send left."""
+    model = _ScriptedModel([("tool", "message_send"), ("text", "It is a heron.")],
+                           reply_send_input='{"text": "sent answer", "more": true}')
+    ended = await _invoke(model, follow_up=None, answer_owed=True, answers="refused")
+    assert ended == ("end_turn", "It is a heron.")
+    assert model.sent == ["sent answer"]
+
+
 async def test_a_turn_that_may_stay_silent_sends_nothing_by_itself():
     model = _ScriptedModel([("text", "It is a heron.")])
     assert await _invoke(model, follow_up=None) == ("end_turn", "It is a heron.")

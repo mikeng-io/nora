@@ -3,8 +3,10 @@ model again: the real pipeline, runner, loop, guards, tool and deliverer; the mo
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterable
+from functools import partial
 from typing import Any
 
 import pytest
@@ -12,7 +14,9 @@ from strands.models.model import Model
 
 from nora.agent import factory
 from nora.agent.finished_answer import MADE_BY_CODE
+from nora.agent.guards import Deliverer
 from nora.agent.registry import ToolRegistry
+from nora.app import agent_runner
 from nora.app.agent_runner import LiveAgentRunner
 from nora.domain.ports import SendResult
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
@@ -186,6 +190,66 @@ async def test_the_text_of_a_cancelled_call_is_not_her_answer():
     model = ScriptedModel([{"text": f"{REFUSED} {i}"} for i in range(cap)])
     room, metrics, _, _ = await _turn(model)
     assert room.texts == [] and _made(metrics, "not_sent") == 0
+
+
+@pytest.fixture
+def short_turn(monkeypatch) -> dict[str, float]:
+    """A turn that leaves the call 1.5 s before the half second it must keep free."""
+    monkeypatch.setattr(agent_runner, "SEND_SECONDS", 0.5)
+    return {"timeout_seconds": 2.0}
+
+
+def _slow_first(monkeypatch, wait) -> None:
+    """What `message_send` waits for before the wire, the first time it is asked."""
+    ready, asked = Deliverer._hold_confirmed, []
+
+    async def slow(self):
+        asked.append(self)
+        if len(asked) == 1:
+            await wait()
+        return await ready(self)
+
+    monkeypatch.setattr(Deliverer, "_hold_confirmed", slow)
+
+
+async def test_a_call_that_waits_too_long_before_the_wire_leaves_the_words_to_recovery(
+    monkeypatch, short_turn,
+):
+    late = asyncio.Event()
+    _slow_first(monkeypatch, late.wait)
+    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER), **short_turn)
+    late.set()
+    await asyncio.sleep(0.05)  # The call was ended: what it waited for sends nothing afterwards.
+    assert len(room.texts) == 1 and trace.outcome == "recovered"
+    assert _made(metrics, "not_sent") == 1
+
+
+async def test_a_call_that_waits_within_its_time_sends_the_answer(monkeypatch, short_turn):
+    _slow_first(monkeypatch, partial(asyncio.sleep, 0.05))
+    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER), **short_turn)
+    assert len(room.texts) == 1 and trace.outcome == TOOL_DELIVERY_OUTCOME
+    assert _made(metrics, "sent") == 1
+
+
+async def test_a_call_ended_on_the_wire_is_not_repeated(short_turn):
+    class Hanging(Room):
+        async def send(self, **kwargs: Any) -> SendResult:
+            await super().send(**kwargs)
+            return await asyncio.Event().wait()
+
+    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER), Hanging(), **short_turn)
+    assert len(room.texts) == 1 and trace.outcome != "recovered"
+    assert _made(metrics, "in_doubt") == 1
+
+
+async def test_a_call_that_broke_before_the_wire_leaves_the_words_to_recovery(monkeypatch):
+    async def broken():
+        raise RuntimeError("no hold to read")
+
+    _slow_first(monkeypatch, broken)
+    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER))
+    assert len(room.texts) == 1 and trace.outcome == "recovered"
+    assert _made(metrics, "not_sent") == 1
 
 
 async def test_with_no_time_left_for_a_send_recovery_delivers_after_the_turn():

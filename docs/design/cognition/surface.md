@@ -73,7 +73,7 @@ work was declared. When she finishes an answer someone is owed and does not send
 it, code makes that call with exactly her words. The call is her act like any
 other, under the same guards and records, and its id says that code made it.
 Where the call cannot run or the platform refuses it, recovery delivers the
-words over that same calling-room route; a send in doubt is never repeated. Naming
+words over that same calling-room route, and never repeats a send in doubt. Naming
 another room invokes the relay permit and disclosure guard. The relay is
 attributed to the asker and leaves an answer owed in the calling room. A turn
 opened by a relay may answer locally but cannot name a relay destination.
