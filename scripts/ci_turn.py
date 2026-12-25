@@ -66,11 +66,15 @@ def yields(
     return True
 
 
-def leave(repo: Path, current: int) -> int:
+def leave(repo: Path, current: int) -> bool:
     """Cancel this run, which says it proved nothing: a success or a skip would say otherwise."""
-    testmon_record._gh(repo, "run", "cancel", str(current))
-    time.sleep(25)
-    return 1
+    try:
+        testmon_record._gh(repo, "run", "cancel", str(current))
+    except Exception as error:  # noqa: BLE001 - a run that cannot leave tests everything
+        print(f"could not leave: {type(error).__name__}")
+        return False
+    time.sleep(75)  # The cancel ends this job well before.
+    return True
 
 
 def tested_before(repo: Path, before: str) -> str:
@@ -81,8 +85,8 @@ def tested_before(repo: Path, before: str) -> str:
             repo, "rev-list", "--first-parent", "--max-count=20", before,
         ).split():
             complete = reports.base_push_runs(sha).get(ci_ledger.COMPLETE_WORKFLOW, {})
-            if (complete.get("conclusion") != "cancelled"
-                    and complete.get("state") != "intentional skip"):
+            if (complete.get("state") == "executed"
+                    and complete.get("conclusion") != "cancelled"):
                 return sha
     except Exception as error:  # noqa: BLE001 - the push's own change is still known
         print(f"earlier full runs unavailable: {type(error).__name__}")
@@ -90,8 +94,11 @@ def tested_before(repo: Path, before: str) -> str:
 
 
 def carried_by_a_newer_push(repo: Path, source: str, complete: dict) -> bool:
-    """Whether the source's full run stepped aside; the newer push prepares the release."""
-    if complete.get("conclusion") != "cancelled":
+    """Whether the source's full run stepped aside; the newer push prepares the release.
+
+    A run stopped by its time limit is cancelled too, but it had begun its tests.
+    """
+    if complete.get("conclusion") != "cancelled" or complete.get("state") != "failure":
         return False
     tip = _git(repo, "ls-remote", "origin", "refs/heads/master").split()
     return bool(tip) and tip[0] != source

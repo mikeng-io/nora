@@ -16,7 +16,7 @@ concurrency:
 jobs:
   classify:
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 2
     permissions:
       contents: read
       actions: write # A push whose code a newer push also tests cancels its own run.

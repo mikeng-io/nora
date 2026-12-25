@@ -57,9 +57,12 @@ def _github(monkeypatch, runs):
             return ""
         endpoint = args[1].partition("/actions/")[2]
         if endpoint.startswith("runs/"):
-            tests = began[int(endpoint.split("/")[1]) - 2]
+            number = int(endpoint.split("/")[1]) - 2
+            tests = began[number]
+            left = not tests and listed[number]["conclusion"] == "cancelled"
             return json.dumps({"jobs": [
-                {"name": "classify", "conclusion": "success", "status": "completed"},
+                {"name": "classify", "conclusion": "cancelled" if left else "success",
+                 "status": "completed"},
                 {"name": "complete-plan", "status": "completed",
                  "conclusion": "success" if tests else "skipped"},
             ]})
@@ -102,6 +105,16 @@ def test_a_push_leaves_its_run_to_a_newer_one_only_while_another_works(
     assert ci_plan.main() == 0, "a run started again by hand always tests"
 
 
+def test_a_run_that_cannot_cancel_itself_tests_everything(master, monkeypatch):
+    repo, _ = master
+
+    def refuse(*_):
+        raise RuntimeError("502")
+
+    monkeypatch.setattr(ci_plan.testmon_record, "_gh", refuse)
+    assert ci_turn.leave(repo, OWN) is False
+
+
 def test_newer_pushes_of_text_alone_take_no_run_over(master, monkeypatch):
     repo, shas = master
     _github(monkeypatch, {"f" * 40: BUSY})
@@ -119,21 +132,25 @@ def test_a_run_that_cannot_ask_tests_everything(master, monkeypatch):
     assert ci_turn.tested_before(repo, shas[2]) == shas[2]
 
 
-def test_a_full_run_answers_for_the_pushes_left_to_it(master, monkeypatch):
+@pytest.mark.parametrize("left", [
+    ("completed", "cancelled", False), ("completed", "cancelled", True), WAITING,
+], ids=["left", "timed-out", "not-begun"])
+def test_a_full_run_answers_for_the_pushes_without_one(master, monkeypatch, left):
     repo, shas = master
     _github(monkeypatch, {
-        shas[0]: DONE, shas[1]: ("completed", "cancelled", False),
+        shas[0]: DONE, shas[1]: left,
         shas[2]: ("completed", "success", False),
     })
     assert ci_turn.tested_before(repo, shas[2]) == shas[0]
 
 
-@pytest.mark.parametrize(("push", "conclusion", "code"), [
-    (1, "cancelled", ci_turn.SUPERSEDED), (3, "cancelled", 1), (1, "failure", 1),
-], ids=["left-to-a-newer", "newest", "red"])
+@pytest.mark.parametrize(("push", "conclusion", "began", "code"), [
+    (1, "cancelled", False, ci_turn.SUPERSEDED), (3, "cancelled", False, 1),
+    (1, "cancelled", True, 1), (1, "failure", True, 1),
+], ids=["left-to-a-newer", "newest", "timed-out", "red"])
 def test_a_release_waits_for_the_newer_push_only_when_its_run_was_left(
-    master, monkeypatch, push, conclusion, code,
+    master, monkeypatch, push, conclusion, began, code,
 ):
     repo, shas = master
-    _github(monkeypatch, {shas[push]: ("completed", conclusion, conclusion == "failure")})
+    _github(monkeypatch, {shas[push]: ("completed", conclusion, began)})
     assert ci_plan._release_verdict(repo, shas[push]) == code

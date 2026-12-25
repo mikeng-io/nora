@@ -174,7 +174,7 @@ def classify(
 
 
 RELEASE_HEAD_REF = "release-please--branches--master--components--nora"
-_RELEASE_WAIT_SECONDS = 25 * 60
+_RELEASE_WAIT_SECONDS = 26 * 60
 
 # Only release metadata changes qualify for the release bypass.
 _RELEASE_FILES = frozenset({
@@ -700,8 +700,8 @@ def _classify_complete(repo: Path, event: dict) -> int:
             current = int(os.environ["GITHUB_RUN_ID"])
             if ci_turn.yields(
                 repo, event["after"], current, functools.partial(_needs_full_run, repo),
-            ):
-                return ci_turn.leave(repo, current)
+            ) and ci_turn.leave(repo, current):
+                return 1
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"complete_push={str(complete_push).lower()}", file=output)
     return 0
