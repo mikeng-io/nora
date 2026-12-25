@@ -28,7 +28,7 @@
  "tests/architecture/test_no_module_level_mutable_singletons.py": 2,
  "tests/architecture/test_no_retained_per_tag_state.py": 1,
  "tests/architecture/test_one_name_space_per_prompt.py": 3,
- "tests/architecture/test_only_two_paths_can_send.py": 3,
+ "tests/architecture/test_only_two_paths_can_send.py": 2,
  "tests/architecture/test_outbound_offsets_are_computed_last.py": 3,
  "tests/architecture/test_port_fakes_live_in_nora_testing.py": 1,
  "tests/architecture/test_release_config_matches_the_repo.py": 1,
