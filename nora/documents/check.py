@@ -22,6 +22,8 @@ from typing import Any, Literal, cast
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
+from nora.domain.drawn import as_drawn
+
 MAX_BYTES = 256 * 1024
 CARD_MAX_BYTES = 16 * 1024  # a page of messages carries and screens every card on it
 MAX_NODES = 500
@@ -518,7 +520,7 @@ def _strip_ansi(document: Any) -> Finding | None:
 _LINK = re.compile(r"\[([^\[\]]*)\]\([^()]*\)")
 _REFERENCE = re.compile(r"(?m)^[ \t]*\[[^\[\]]*\]:[ \t]*\S+.*$")
 _AUTOLINK = re.compile(r"<[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]*>|\b(?:https?|ftp)://\S+")
-_MARKDOWN_NOISE = re.compile(r"(?m)^[ \t]*(?:[#>]+|[-*+]|\d+\.)[ \t]+|[*_`~|]+")
+_MARKDOWN_NOISE = re.compile(r"(?m)^[ \t]*\d+\.[ \t]+|[~|]+")
 _DIAGRAM_STYLE = re.compile(r"(?m)^[ \t]*(?:style|classDef|linkStyle|class)\b.*$")
 _DIAGRAM_HEAD = re.compile(
     r"^(?:flowchart|graph|sequenceDiagram|stateDiagram-v2|stateDiagram|classDiagram|erDiagram|gantt"
@@ -536,13 +538,13 @@ def _markdown(text: str) -> str:
     text = _REFERENCE.sub(" ", text)
     text = _LINK.sub(r"\1", text)
     text = _AUTOLINK.sub(" ", text)
-    return _squash(_MARKDOWN_NOISE.sub(" ", text))
+    return _squash(_MARKDOWN_NOISE.sub(" ", as_drawn(text)))
 
 
 def _diagram(text: str) -> str:
     text = _DIAGRAM_STYLE.sub(" ", text)
     text = _DIAGRAM_HEAD.sub(" ", text, count=1)
-    return _squash(_DIAGRAM_NOISE.sub(" ", text))
+    return _squash(_DIAGRAM_NOISE.sub(" ", as_drawn(text)))
 
 
 def _strings(kind: str, p: dict[str, Any]) -> list[str]:

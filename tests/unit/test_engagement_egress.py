@@ -170,11 +170,16 @@ async def test_relay_refuses_an_internal_quote_before_speaking():
     assert fire.spoken[0][2].endswith(PUBLIC)
 
 
-async def test_document_publish_returns_a_finding_for_an_internal_quote():
+@pytest.mark.parametrize("written", [
+    PRIVATE, "".join(f"&#{ord(letter)};" for letter in PRIVATE),
+], ids=["as it is", "in character references"])
+async def test_document_publish_returns_a_finding_for_an_internal_quote(written: str):
     publish = _tools(_service())["document_publish"]
+    spec = _doc(PUBLIC)
+    spec["root"]["children"] = [{"type": "Markdown", "props": {"text": written}}]
     with act_event("pass-1", _authority("called")):
         _show()
-        refused = await publish(spec=_doc(PRIVATE))
+        refused = await publish(spec=spec)
         assert refused["status"] == "bad_arguments"
         assert refused["findings"] == ["Remove the quoted internal material."]
         assert (await publish(spec=_doc(PUBLIC)))["status"] == "ok"

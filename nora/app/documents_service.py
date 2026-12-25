@@ -30,6 +30,7 @@ from nora.domain.documents import (
     is_handle,
     may_read,
 )
+from nora.domain.drawn import as_drawn
 from nora.domain.lineage import room_key
 from nora.domain.ports import MediaObjectStore, RecordStore
 from nora.memory import ActAuthority, EffectRecorder, Outcome
@@ -615,7 +616,8 @@ class DocumentService:
             )
         if not checked.ok or checked.document is None:
             return PublishResult("refused", findings=checked.findings)
-        if any(map(internal_span, (checked.text, *text_fragments(checked.document)))):
+        said = (checked.text, *text_fragments(checked.document))
+        if any(internal_span(form) for text in said for form in (text, as_drawn(text))):
             finding = Finding("", "internal_exposure", "Remove the quoted internal material.")
             return PublishResult("refused", findings=(finding,))
 
