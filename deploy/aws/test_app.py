@@ -527,7 +527,7 @@ def test_the_queue_starts_her_work_one_message_at_a_time_and_seldom_twice(templa
     started = dict(_only(template, "AWS::Lambda::EventSourceMapping")["Properties"])
     assert _named(template, started.pop("EventSourceArn")) == "Queue"
     assert started == {"FunctionName": {"Ref": "WorkVersion"}, "BatchSize": 1,
-                       "ScalingConfig": {"MaximumConcurrency": 2}}
+                       "ScalingConfig": {"MaximumConcurrency": 20}}
     told = work["Environment"]["Variables"]
     assert told["AWS_LWA_PASS_THROUGH_PATH"] == "/work"
     # With it a failure would hide the message, and hold back its room, for half an hour.
