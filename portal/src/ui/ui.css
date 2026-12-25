@@ -60,3 +60,5 @@
   [data-slot]:is([data-slot=input], [data-slot=input-group-control]) { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { [data-slot] { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
+/* What is on is indigo all over the web app; copper is what can be pressed. */
+[data-slot=switch][data-checked] { background: var(--indigo); }
