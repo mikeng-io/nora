@@ -184,7 +184,9 @@ async def test_a_story_read_leaves_its_receipt_alone(spans, monkeypatch, latest,
     ("media_fetch", {"code": "", "question": f"{QUESTION}, see instagram.com/stories/{OWNER}/12/"}),
     ("web_fetch", {"url": f"https://www.instagram.com/stories/{OWNER}/123/"}),
     ("social_fetch", {"person": OWNER, "what": " Stories"}),
-], ids=["looked-at", "fetched", "misspelt"])
+    ("media_fetch", {"code": f"\n{CODE}", "question": QUESTION}),
+    ("web_fetch", {"url": f"[this](https://www.instagram.com/stories/{OWNER}/123/)睇下"}),
+], ids=["looked-at", "fetched", "misspelt", "code-after-newline", "link-in-words"])
 async def test_a_story_asked_of_the_wrong_tool_keeps_no_subject(spans, name, asked):
     _, saved = await _turn([(name, asked)], [("message_send", {"text": REPLY})], "done")
     exported = _exported(spans)
@@ -197,6 +199,7 @@ async def test_a_story_asked_of_the_wrong_tool_keeps_no_subject(spans, name, ask
     ("social_fetch", {"person": OWNER, "what": "profile"}),
     ("social_read", {"person": OWNER, "what": "story"}),
     ("web_fetch", {"url": "https://example.test/stories/a/1/"}),
+    ("reminder_create", {"text": f"6pm, see https://www.instagram.com/stories/{OWNER}/1/"}),
 ])
 def test_what_is_not_a_live_story_read(name, asked):
     assert not asks_for_story(name, asked)

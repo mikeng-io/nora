@@ -13,16 +13,15 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from nora.domain.instagram_links import is_story_frame_code, link_shape
+from nora.domain.instagram_links import is_story_frame_code
 
 STORY_RECEIPT = {"source_kind": "instagram_story"}
 
 #: What reads an account by name. `instagram_read` is retired; saved turns still name it.
 _ACCOUNT_READS = frozenset({"social_fetch", "instagram_read"})
-#: Words sent to a person are theirs, whatever they name.
-_DELIVERY = "message_send"
-#: Found without its host's front part, so a long text is searched once.
-_STORIES_LINK = re.compile(r"instagram\.com/stories/[^\s\"\\]+", re.IGNORECASE)
+#: Where a call says what it wants opened or asked. Words it writes or sends are elsewhere.
+_ASKED = ("code", "url", "link", "question", "query")
+_STORY_LINK = re.compile(r"instagram\.com/stories/[\w.]", re.IGNORECASE)
 
 #: True while a story's own pictures are being looked at.
 _LOOKING: ContextVar[bool] = ContextVar("nora_story_look", default=False)
@@ -45,13 +44,14 @@ def looking_at_story() -> bool:
 def asks_for_story(name: str, arguments: object) -> bool:
     """The call alone names a story, so one with no story result is still caught: refused, failed,
     or a story link or frame code handed to a tool that does not open them."""
-    if name == _DELIVERY or not isinstance(arguments, dict):
+    if not isinstance(arguments, dict):
         return False
     if name in _ACCOUNT_READS and str(arguments.get("what")).strip().lower().startswith("stor"):
         return True
-    text = json.dumps(arguments, ensure_ascii=False, default=str)
-    return is_story_frame_code(text) or any(
-        link_shape(f"https://{link}") == "story" for link in _STORIES_LINK.findall(text)
+    asked = [arguments.get(key) for key in _ASKED]
+    return any(
+        is_story_frame_code(value) or _STORY_LINK.search(value) is not None
+        for value in asked if isinstance(value, str)
     )
 
 
