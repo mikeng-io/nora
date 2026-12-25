@@ -153,7 +153,7 @@ pool and does not check who the server is. Three settings change that.
 | setting | default | meaning |
 |---|---|---|
 | `[store] migrate_at_start` | `true` | `false`: no process migrates; each only reads the schema's revision when it starts |
-| `[store] keep_connections` | `true` | `false`: a connection closes after use, so none stays open while a process is idle, and one the server ended is never used again. The pool's limit still holds |
+| `[store] keep_connections` | `true` | `false`: a connection closes after use, and one used for recorded work or a Telegram call when that ends, so none stays open while a process is idle, and one the server ended is never used again. The pool's limit still holds |
 | `?sslmode=verify-full` at the end of the database address | absent | the server must prove its certificate and its name, or Nora does not connect |
 
 The two `[store]` settings hold for Nora, presence, analytics, the Discord

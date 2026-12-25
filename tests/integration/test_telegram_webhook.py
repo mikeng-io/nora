@@ -21,7 +21,15 @@ from nora.platform.telegram.webhook import SECRET_HEADER
 from nora.testing.telegram_bot_api import FakeBotApi
 from tests.integration.test_work_door import make as make
 from tests.integration.test_work_door_kinds import model as model
-from tests.integration.work_door_world import ACCOUNT, KEY, ROOM, SENDER, World, states
+from tests.integration.work_door_world import (
+    ACCOUNT,
+    KEY,
+    ROOM,
+    SENDER,
+    World,
+    open_connections,
+    states,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -66,6 +74,18 @@ async def _post(port: int, sent: dict[str, Any], secret: str | None = SECRET) ->
 
 def _said(telegram: FakeBotApi) -> list[tuple[int, str]]:
     return [(sent["params"]["chat_id"], sent["params"]["text"]) for sent in telegram.sent]
+
+
+async def test_taking_an_update_leaves_no_connection_open(called, telegram):
+    text = called.config.read_text()
+    called.config.write_text(text.replace("[store]\n", "[store]\nkeep_connections = false\n"))
+    inside = TelegramInside(api_base=telegram.url, port=0)
+    async with called.door(telegram=inside) as door:
+        engine, opened = door.deps.bridge_runtime.store._engine, []
+        sa.event.listen(engine.sync_engine, "connect", lambda conn, _: opened.append(conn))
+        assert await _post(inside.port, update(41, "@nora_test_bot are you coming?")) == 200
+        assert len(opened) == 1
+        assert await open_connections(called) == 0
 
 
 async def test_a_message_to_nora_is_answered_once_and_the_same_update_again_does_nothing(
