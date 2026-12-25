@@ -78,7 +78,7 @@ worth keeping.
   nobody replied to that answer within a day, or when it closed an achieve
   intention achieved. An ordinary request has no verdict of its own, so an
   answer left standing is the evidence that it worked. Learn proposes a learned skill citing
-  several such deeds, each answering a different request, or one plus a
+  several such deeds, each answering a different request or closing a different intention, or one plus a
   member's later message teaching or correcting how to do it. A request is not
   teaching, and a message, page or tool result alone never grounds one.
 - **Code admits what it can check.** The cited deeds exist in the unit, count as
@@ -125,7 +125,8 @@ so Nora learns to make suggestions worth taking, not to raise her reply rate.
 ## Signals, strongest first
 
 1. A person's correction aimed at Nora: enough alone to ground a lesson.
-2. A verdict: whether what she set out to do happened.
+2. A verdict: whether what she set out to do happened, or what a check outside her found. With nobody
+   there this is the strongest, and enough ([purpose](purpose.md#changing-herself)).
 3. Reception — replies, reactions, edits: how an act was received, never
    whether it was right.
 4. Nora's own words ground nothing beyond that she said them.

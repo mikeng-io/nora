@@ -24,7 +24,7 @@ tools and reports once when it ends. The room hears the result from Nora.
 
 | part | is |
 |---|---|
-| **the tools** | start, list, read and cancel a job; each is a delegation or a read, and only a turn in a room calls them |
+| **the tools** | start, list, read and cancel a job; each is a delegation or a read, called by a turn in a room, or by a pass that works under a [purpose](../cognition/purpose.md) |
 | **the sub-agent** | a background agent of Nora's own, built per job from the brief, with no voice and no memory of people; it runs on Nora's side and starts computer tasks for any untrusted code |
 | **the executor** | runs the job to its end and records its outcome as an item, as every executor does |
 | **the worker** | an optional coding harness that is not Nora and does the multi-step computer work for the sub-agent ([worker](worker.md)) |
@@ -51,7 +51,7 @@ distinguishable from "Nora assumed". The brief is kept whole.
 ## Reach
 
 - **One room, fixed at launch.** The job's room and requester are written by code from the launching
-  pass. The job has no send path of any kind: its result reaches that room only, through Nora. To
+  pass; one started under a purpose has neither and reports to its intention, which no room hears of by itself. The job has no send path of any kind: its result reaches that room only, through Nora. To
   share it elsewhere, someone asks Nora in a turn, under her guards. A document it publishes follows
   the [document's own audience](../documents/lifecycle.md#owner-and-audience): it belongs to the job's
   room, and is shared with the unit only when a person asks.

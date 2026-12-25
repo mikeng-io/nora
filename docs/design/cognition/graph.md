@@ -165,8 +165,8 @@ it when she decides and revises it when the decision changes; an intention witho
 refused. Its conditions say when it ends, never what it is for. The sentence records her
 decision and is evidence of nothing else.
 
-An intention names its **owner** (Nora, or the person whose request she holds)
-and who it is **owed to**, and has one of two **forms**:
+An intention is Nora's. It is **owed to** the person she gave her word, or to nobody when it is her
+[own idea](promises.md), and has one of two **forms**:
 
 - **achieve** — closes when its **done-when** condition is met by the recorded
   witness its form requires (the conditions table below);
@@ -249,8 +249,8 @@ A condition in none of these forms is **untyped** and cannot close
 mechanically. An untyped achieve intention must carry a deadline; when it
 passes, the intention ends unknown, never leaked. An untyped maintain intention
 must carry a deadline in its drop-when; each review keeps or drops it
-explicitly, and at the deadline it ends dropped; a typed one carries such a deadline too. Untyped conditions are counted
-as loose.
+explicitly, and at the deadline it ends dropped; a typed one carries such a deadline too, and a
+[purpose](purpose.md) the end it was given. Untyped conditions are counted as loose.
 
 An intention has at most one scheduled delivery at a time, and every delivery
 passes the unit-wide arbitration in [the loops](loop.md). An intention grants
@@ -286,7 +286,7 @@ presentation.
 | memory-graph entity and relation | entity; claim, or an observed or computed edge |
 | note (an open matter) | achieve intention |
 | memo (a settled matter) | a closed intention, kept with its verdict |
-| commitment | achieve intention owed to a person |
+| commitment, Nora's [promise](promises.md) | intention owed to a person |
 | decision | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
 | reminder | the scheduled delivery of an intention |
 | event, a gathering | an item once it happens; before it, a claim about the plan, and the event of Nora's intention for her own part |

@@ -28,7 +28,7 @@ rows belong together beyond the edges they already have.
 
 | whose | anchor |
 |---|---|
-| **ours**, the people's | an open [situation](../cognition/claims.md#situations) that is a plan, a question or ongoing and hangs under no other open one; or an open intention that holds an [event](../agenda/README.md#an-event) and rests on no such situation |
+| **ours**, the people's | an open [situation](../cognition/claims.md#situations) that is a plan, a question, a [promise](../cognition/promises.md) or ongoing and hangs under no other open one; or an open intention that holds an [event](../agenda/README.md#an-event) and rests on no such situation |
 | **Nora's** | any other open intention that serves no open intention and rests on no such situation: what she promised, prepares or watches |
 
 - An intention that rests on a matter of ours is that matter's **next step**, not a row

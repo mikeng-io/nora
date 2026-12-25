@@ -186,7 +186,8 @@ ends, so the next pass already has it.
   page or event itself.
 - **Scope is its room's.** It inherits every limit of the items it folds, and a
   direct room's deed stays in that room. A reflection pass that worked for the
-  whole unit has no room, and neither has its deed: only reflection reads it.
+  whole unit has no room, and neither has its deed: reflection reads it, and its account is
+  shown to the unit's members when they [come back](purpose.md#limits).
 - **Its account is shown; the rest stays internal.** A deed is internal because
   it is Nora's record of her own work for the next pass and reflection, and it links
   items, such as a handoff note, that are delivered to nobody

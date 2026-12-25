@@ -35,6 +35,8 @@
 | design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons and learned skills graded by consequences |
 | design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
+| design | [design/cognition/promises.md](design/cognition/promises.md) | belief, promise and intention told apart: who gave their word to whom, how it stands and what ends it |
+| design | [design/cognition/purpose.md](design/cognition/purpose.md) | how Nora goes on when nobody speaks: purposes, what takes a person's place, and how she changes herself |
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |

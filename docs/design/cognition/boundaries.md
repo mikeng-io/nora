@@ -38,8 +38,9 @@ authored text, the scope of every row, and what may leave Nora.
 ## Nora as an entity
 
 Nora is an entity like any other. Her acts are items, beliefs about her are
-claims, and her commitments are intentions. Her profile and lessons need
-people's responses to her acts, never only her own earlier words.
+claims, and her commitments are intentions. Her profile and lessons need an
+answer to her acts from outside her, a person's or a check's, never only her own
+earlier words.
 
 ## Scope
 
@@ -102,7 +103,7 @@ people's responses to her acts, never only her own earlier words.
   - It rests on that person's act and reaches intentions alone. What Nora concludes by
     herself from a portal room changes no row of another room, and a matter begun in a
     direct room belongs to it.
-- **Separate purposes are separate agents**, each with its own units — never a
+- **Separate audiences are separate agents**, each with its own units — never a
   private silo inside one Nora.
 - **Public surfaces without a unit** — a public comment summons — read and
   write no graph state: no prefetch, no intentions, no claims. They keep their own

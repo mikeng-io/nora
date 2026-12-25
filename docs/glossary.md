@@ -69,6 +69,7 @@
 | case version | the explicit version of one case that a run plan binds and comparison requires to be equal |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | case world | the dependency bindings, endpoints, transports and handles a case declares for its isolated world |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | change notice | word that something in a contract changed for this caller, naming the contract, the collection and whether content or access changed, and nothing else |  | [design/api/conventions.md](design/api/conventions.md) |
+| change to herself | a revision of a lesson, a skill, a schedule or a setting of her own, tried against a check she cannot alter and kept only if it does better |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
 | check expectation | a deterministic outcome or tools assertion in an expectation |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | checkpoint | a job's own record of what is done, doing, next and decided, kept apart from what code observed |  | [design/subagents/README.md](design/subagents/README.md) |
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
@@ -191,6 +192,7 @@
 | lease | exclusive hold on the resource being changed, not on a room |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
 | leftovers | what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; its deed carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | lesson | a claim about how to act in a unit, induced from several verdicts or one correction and graded by its later consequences |  | [design/cognition/learning.md](design/cognition/learning.md) |
+| limits | what the operator set beforehand for work nobody watches: what it may spend, touch and say, and how often |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
 | lineage | the source restrictions a derived row inherits from what it cites, deciding which rooms may be shown it and checked when context is assembled |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | link code | a short-lived, single-use code a person carries from one of their accounts to another, which brings the two into one link request and approves nothing |  | [design/identity/linking.md](design/identity/linking.md) |
 | link handle | the short code that stands in a message for a file link and holds nothing of the file |  | [design/computer/external-files.md](design/computer/external-files.md) |
@@ -241,6 +243,8 @@
 | orchestrator |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
 | outage | a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| outside | whatever can answer Nora that is not Nora: a person, a test, a measurement, a source, a finished job, the clock |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
+| own idea | an intention Nora told nobody, owed to nobody, which she may let go without a word |  | [design/cognition/promises.md](design/cognition/promises.md) |
 | page fault | that a page of the portal broke, what kind of error and where in the program, told to Nora in words of the portal's own |  | [design/web/README.md](design/web/README.md) |
 | page visit | one opening of a page until it can be used, with the requests it made for that, told to Nora in patterns and numbers |  | [design/web/README.md](design/web/README.md) |
 | paper and thread | the visual system's North Star: ivory paper, indigo ink and a copper thread running through both, the colours of her clothes |  | [design/appearance/README.md](design/appearance/README.md) |
@@ -269,12 +273,14 @@
 | proactive | acting when nobody asked: a pass started when the delivery trigger of Nora's own intention, a time or a typed condition, holds; it re-judges the room and delivers or stays silent |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | profile | the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | progress | which step a running pass is at, named in plain words and never with its content |  | [design/web/chat.md](design/web/chat.md) |
+| promise | somebody's own word to somebody that they will do, give or keep to something; it stands until it is kept, let go, taken back or overtaken |  | [design/cognition/promises.md](design/cognition/promises.md) |
 | proof ceremony | one challenge a person's device answers once, to sign in, or to become a new strong proof |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | proven case | a case whose required proof exists for each check kind it uses, with per-case proof when it declares a world or a seed, or when all of its expectations are judged |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | provenance trailers |  |  | [engineering/documents.md](engineering/documents.md) |
 | provider sign-in | the one-time grant that gives Nora's account read-only access to a file provider |  | [operations/external-files-sign-in.md](operations/external-files-sign-in.md) |
 | public summons | a mention on a social network that opens an occasion with no room and no memory, and at most one public reply |  | [design/social/README.md](design/social/README.md) |
 | public web read | a web search or page fetch whose result is untrusted public material with its source and age |  | [design/social/public-web.md](design/social/public-web.md) |
+| purpose | a maintain intention that work comes from while it holds, with what good looks like, the check that shows it, its limits and what ends it |  | [design/cognition/purpose.md](design/cognition/purpose.md) |
 | query engine | the one component every graph read goes through; it applies authority, scope, forget requests, revisions, time and work bounds in one place |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
 | quiet | what is said of an open matter that nobody spoke of for a month: it leaves the list, and stays open for whatever comes in about it |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | R-n | a behavioural rule that must hold, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
@@ -343,7 +349,7 @@
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
 | social router | the single choke point that resolves a named person, handle or link to one network subject before any read or action |  | [design/social/README.md](design/social/README.md) |
 | song position tag | the position in the backing track stamped on each frame of a singer's voice, by which listeners place it instead of by arrival time |  | [design/web/venue.md](design/web/venue.md) |
-| sort | what a situation asks of people: a plan, a question, something ongoing, or only noticed |  | [design/cognition/claims.md](design/cognition/claims.md) |
+| sort | what a situation asks of people: a plan, a question, something ongoing, a promise, or only noticed |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | source document |  |  | [engineering/documents.md](engineering/documents.md) |
 | source wake rule | the per-source wake cadence, batching, cooldown and daily cap resolved by longest-prefix match inside the wake evaluator |  | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) |
 | space | one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |

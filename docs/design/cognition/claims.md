@@ -4,7 +4,7 @@ subject: "what a claim holds and is shown by, what something new does to it, sup
 owns:
   - profile: "the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed"
   - situation: "a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part"
-  - sort: "what a situation asks of people: a plan, a question, something ongoing, or only noticed"
+  - sort: "what a situation asks of people: a plan, a question, something ongoing, a promise, or only noticed"
   - label: "what a claim is found and shown by: its title and summary, for a fact or a trait its subject, attribute and value, and for a situation when, where, who, its result and what is open; made from the belief and never evidence of anything"
   - title: "what a claim is called, in a few words"
   - summary: "what a claim says holds now and what is still open, in one or two plain sentences"
@@ -63,9 +63,10 @@ household and a project:
 | **plan** | an event or a piece of work ahead: a dinner, a trip, a release |
 | **question** | something to be decided or answered |
 | **ongoing** | something that goes on over time and that people deal with: a move, a search, a repair, a negotiation |
+| **promise** | somebody's word to somebody, or a request that waits for an answer ([promises](promises.md)) |
 | **noticed** | everything else: what was shared, recommended, felt, joked or reported, and what is over |
 
-The first three are **matters**: they still want something, and only they are shown to people as
+All but the last are **matters**: they still want something, and only they are shown to people as
 [threads](../web/threads.md). The sort restates the content like its other parts, so one that is
 missing never refuses the claim; it then counts as noticed, unless it is still to begin or to end
 or an open intention rests on it. What was only noticed is over from the start: it ends when it
@@ -165,6 +166,7 @@ made from the one above it:
 | **why** | the reason for it, or for its last change | facts and situations |
 | **result** | how it turned out | situations |
 | **open** | what is still to be settled | situations |
+| **from**, **to**, **how it stands** | whose word it is, whom it is owed, and whether it is asked, given, missed or ended, and by whom | promises |
 | **waits for** | what has to happen first, [linked](graph.md#rows-edges-and-two-axes) where Nora holds it | situations |
 
 - **The attributes are one vocabulary, held in one place.** Each word says what kind its value is
@@ -176,6 +178,8 @@ made from the one above it:
   nowhere is kept as the writer said it and offered to the next writer, so that a new field needs
   no code ([emergence](emergence.md)). The kind of its value is read from the value itself, and it
   counts as one that may have several.
+- **A part of the label is worth having where code or a page acts on it.** For answering a question
+  the belief does as well alone, so nothing is made a part only so that it is written down.
 - **What a situation leaves unsaid stays empty** and is not guessed or listed as unknown. Whether it
   is ahead, went ahead or was called off is read from its day, its end and its result.
 - **A trait has the same shape**: what somebody likes, dislikes, does as a habit or aims at, with

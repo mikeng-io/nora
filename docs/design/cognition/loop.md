@@ -267,12 +267,12 @@ answers it and opens or revises an intention, the intention comes due, and the
 pass that takes it up leaves the next deed, linked to it.
 
 - **Every step has a cause outside itself**: a time that came, something a
-  person said or did, a job that finished. A deed of the reflection loop starts
-  nothing; reflection meets its earlier work as open intentions and their deeds.
+  person said or did, a job that finished, a result. A deed of the reflection loop starts
+  nothing by itself; reflection meets its earlier work as open intentions and their deeds.
 - **Moving a date without news is counted and bounded.** News is an item from a
   person, a source or a finished job, recorded after the revision being
   replaced; her own attempts, failures and deeds are not news. News resets the
-  count. At the bound the intention ends, or asks the person it is owed to.
+  count. At the bound the intention ends, or asks the person it is owed to; a [purpose](purpose.md) looks less often instead.
 - **A due intention is never left unresolved.** A proactive pass that ends
   without fulfilling, moving or dropping it says so in its deed, which a wake
   must answer.
@@ -289,8 +289,8 @@ Together the loops take in any stimulus, keep concerns that never finish,
 reach outward and take their results back in.
 
 **Stimuli**: every change [observation](observation.md#stimuli) lists. Code
-surfaces a stimulus; the model decides whether it means anything. Nothing calls a model
-because a clock advanced.
+surfaces a stimulus; the model decides whether it means anything. The clock alone calls no model;
+a time that made an intention due does, with or without people ([purpose](purpose.md)).
 
 **Watches**: a maintain intention names outside sources; code polls them while
 it holds; results enter through observe, where code alone decides what fires.
