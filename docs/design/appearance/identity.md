@@ -32,10 +32,10 @@ someone, and there is no real Nora behind her: she is never captioned as a
 | surface | form |
 |---|---|
 | site and portal illustration, reactions, stickers, runtime self-images | Mini |
-| cinematic art: the site's world, the social banner | Mini, in dimensional soft materials in the Lingnan mountain-and-sea world |
+| cinematic art: the site's world, the social banner, her social profile picture | Mini, in dimensional soft materials in the Lingnan mountain-and-sea world |
 | her live form on the site | Mini, a layered 2D rig |
 | adult illustration | the adult form, 2D anime |
-| every icon: beside the wordmark, the favicon, the app icon, her avatar among people, her social and project avatars | the clasp emblem, not her |
+| every icon: beside the wordmark, the favicon, the app icon, her avatar among people in the interface, the project's avatar | the clasp emblem, not her |
 | 3D of either form | modeling references only ([modeling](modeling.md)) |
 
 ## Recognition anchors
@@ -69,8 +69,10 @@ size and stands on any ground. The stamens are her thread inside the flower.
   between them; the stamens curl to one side. Five equal petals turned about a centre
   read as a pinwheel and as the Hong Kong flag; pointed lobes on a stalk read as a leaf.
 - **It is the only icon:** beside the NORA wordmark, in every icon slot, and as the avatar that marks
-  her words and her place among people. No portrait is cut down into an icon, no second mark or
-  monogram exists, and the emblem is never given a face.
+  her words and her place among people in the interface. No portrait is cut down into an icon, no
+  second mark or monogram exists, and the emblem is never given a face.
+- **A social profile picture is not an icon.** It shows her, from the cinematic master, because
+  her face reads as more real there than a mark does.
 - **Browser-tab sizes use the same flower drawn heavier** (`assets/nora-emblem-small.svg`), so the cut stays open.
 - **A platform that forbids transparency** gets a full-bleed paper square with the emblem inside,
   never a circle.
@@ -96,8 +98,10 @@ that drifts is regenerated, never used.
 
 A new visual direction changes the canonical bytes, the appearance summary, the
 runtime handle and every derivative that claims to be current, together, as
-one reviewed identity change. An inventory records each master, its derivative
-recipes, its consumers and its history, keeping accepted source art distinct
-from web copies, textures and old exports. Repository synchronisation is not
+one reviewed identity change. Her masters have one home, the private
+art repository; every other surface holds a copy that is checked against its
+master and never edited in place. An inventory records each master, its
+derivative recipes, its copies and its history, keeping accepted source art
+distinct from web copies, textures and old exports. Repository synchronisation is not
 media ingest or external publication, and a historical export never silently
 becomes canon.
