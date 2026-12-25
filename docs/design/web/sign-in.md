@@ -36,11 +36,12 @@ provider account that no identity holds is refused, with the same answer whoever
 | **a passkey** | a device the person added after signing in another way |
 
 - Nora provides Kratos with the accounts her [binding store](../identity/identity.md#where-each-fact-is-held)
-  holds. A binding that ends takes its way in with it, and ends the sessions it opened.
+  holds. A binding that ends takes its way in with it, and ends the sessions it
+  opened.
 - Nora records which account each session was opened with, where [that can be
   told](#at-a-platforms-own-sign-in). Where an act needs proof of one exact account, as
-  [linking](../identity/linking.md) does, a session opened another way is not that proof. The one exception is
-  an [administrator's own side of a link](../identity/linking.md#carrying-a-code).
+  [linking](../identity/linking.md) does, a session opened another way is not that proof. The one
+  exception is an [administrator's own side of a link](../identity/linking.md#carrying-a-code).
 
 ## At a platform's own sign-in
 
@@ -65,8 +66,8 @@ hands it what the browser brought back.
   back to a tab that began nothing, or loads the page again is told so and finds the ways in again.
 - An unknown account, somebody suspended and an old, used or foreign answer are refused in the
   same words. A platform or a Kratos that does not answer is unavailable.
-- **It is a first way in, as a sign-in code is.** Signing in with it again is [fresh proof](#fresh-proof) for
-  a person without a second factor or a passkey, and never for one who has either.
+- **It is a first way in, as a sign-in code is.** Signing in with it again is [fresh proof](#fresh-proof)
+  for a person without a second factor or a passkey, and never for one who has either.
 - A sign-in that is refused or cut off leaves no session anybody holds.
 
 A platform can be a way in only if its sign-in names an account by its
@@ -155,12 +156,12 @@ this installation offers, the same for everybody and never whether somebody has 
 The steps are only those in use: signing in, proving again, the OAuth requests a client signs in with, the
 issuer's hand-offs to Nora, and the one that an app's server calls. Three need the browser's session and
 answer for its person only: proving again, the opening of a ceremony that adds a proof, and the hand-offs.
-Adding and removing a proof are `management` operations, with [fresh proof](#fresh-proof). Signing out, and
-ending a session or a client sign-in from You, is not a step: it is the `management` operation [end a
-session](../api/contracts.md#who-owns-what) (see [fresh proof](#fresh-proof)). Everything else Kratos offers a
-person, including registering, editing the record and attaching a provider account, is closed. Attaching an
-account is a [link](../identity/linking.md), which needs both holders; a settings page that could do it alone
-would go around that consent.
+Adding and removing a proof are `management` operations, with [fresh proof](#fresh-proof). Signing out,
+and ending a session or a client sign-in from You, is not a step: it is the `management` operation [end a
+session](../api/contracts.md#who-owns-what) (see [fresh proof](#fresh-proof)). Everything else Kratos
+offers a person, including registering, editing the record and attaching a provider account, is closed.
+Attaching an account is a [link](../identity/linking.md), which needs both holders; a settings page that
+could do it alone would go around that consent.
 
 ## Handing somebody on
 
@@ -224,9 +225,8 @@ While somebody looks for a code in their chat, the tab keeps which one was asked
 account. It goes once it is used, and stays good when the platform that brought it stops. Beside it
 the page says, to everybody alike, what to check when no code comes.
 
-A number is given as its country and the number as people write it there, and one that its country
-cannot have is refused by the page, before anything is sent. The device remembers the country, never
-the number.
+A number is given as its country and the number as people write it there, and one that its country cannot
+have is refused by the page, before anything is sent. The device remembers the country, never the number.
 
 ## The session
 
@@ -236,32 +236,28 @@ the number.
   and the device that was told of Nora's messages goes with it. Other browsers keep theirs. Where the old
   one cannot be ended, the new sign-in stands and it is tried again for about an hour, while the
   door stays up.
-- It belongs to the browser and is never readable by the page. Another client of Nora's
-  API, such as the [command line](../api/callers.md#the-command-line), holds a
-  [client sign-in](../api/callers.md#client-sign-in) instead, approved in the browser and
-  ended from You. An [app](../api/callers.md#apps) keeps a session of its own, which Nora neither sees
-  nor ends.
+- It belongs to the browser and is never readable by the page. Another client of Nora's API, such as the
+  [command line](../api/callers.md#the-command-line), holds a [client
+  sign-in](../api/callers.md#client-sign-in) instead, approved in the browser and ended from You. An
+  [app](../api/callers.md#apps) keeps a session of its own, which Nora neither sees nor ends.
 - A session says who a person is. It grants nothing: what they may see or do is
   asked of [access](../identity/access.md) each time.
 
 ## Fresh proof
 
-Some acts must not be possible on a phone left on a table. Every management operation a
-person makes needs fresh proof, except ending their own session or client sign-in,
-turning their own [recognition](../media/recognition.md#boundaries) or
-[social reading](../identity/identity.md#social-consent) off, choosing how they are
-drawn, and removing a [notified device](chat.md#notifications) or storing the new address its own
-browser was given.
-Approving a client sign-in, forgetting, unlinking, and adding or removing a strong proof also
-need it. A management operation asked for in a chat is proved by its own message instead, and
-is limited to [what a chat may change](../identity/administration.md#what-it-may-change).
-Fresh proof is a proof made moments ago. A person who has set up a second factor or a
-passkey proves themselves again with it; for one who has not, a
-[sign-in code](#a-sign-in-code) does. A missing or old proof asks for one and names every step
-that would do for this person at this door; it is never waived because the check could not be made. What was
-asked is not recorded until then, so the same request is sent again after the proof. Whoever wants
-to change somebody's access and has neither a passkey nor a second factor is told so before any
-proof is asked for.
+Some acts must not be possible on a phone left on a table. Every management operation a person makes needs
+fresh proof, except ending their own session or client sign-in, turning their own
+[recognition](../media/recognition.md#boundaries) or [social
+reading](../identity/identity.md#social-consent) off, choosing how they are drawn, and removing a
+[notified device](chat.md#notifications) or storing the new address its own browser was given. Approving a
+client sign-in, forgetting, unlinking, and adding or removing a strong proof also need it. A management
+operation asked for in a chat is proved by its own message instead, and is limited to [what a chat may
+change](../identity/administration.md#what-it-may-change). Fresh proof is a proof made moments ago. A
+person who has set up a second factor or a passkey proves themselves again with it; for one who has not, a
+[sign-in code](#a-sign-in-code) does. A missing or old proof asks for one and names every step that would
+do for this person at this door; it is never waived because the check could not be made. What was asked is
+not recorded until then, so the same request is sent again after the proof. Whoever wants to change
+somebody's access and has neither a passkey nor a second factor is told so before any proof is asked for.
 
 The page asks over what the person was doing, offers each step that was named and no other, and then
 goes on by itself. Proving it again opens no session, so the page stays theirs. What goes on names the
@@ -282,11 +278,10 @@ the phone receives it.
 - Removing the last one is refused while any management action is allowed to them, even one
   denied elsewhere, and when that cannot be read.
 - From then on its fresh proof is one of those, and so is the proof for adding another.
-- The first administrator's is set up with the operator at the host, and so is a
-  replacement when every one is lost. Without one, every act that needs fresh proof is
-  refused, adding a proof too, and the refusal says that it is set up at the host. So it is
-  for whoever manages and has one only from an identity that was linked into theirs. When
-  what somebody may do cannot be read, the act is unavailable.
+- The first administrator's is set up with the operator at the host, and so is a replacement when every
+  one is lost. Without one, every act that needs fresh proof is refused, adding a proof too, and the
+  refusal says that it is set up at the host. So it is for whoever manages and has one only from an
+  identity that was linked into theirs. When what somebody may do cannot be read, the act is unavailable.
 
 Ending one's own session or client sign-in, signing out included, needs none: it only takes
 access away, so a borrowed device gains nothing by it. Turning recognition or social reading
@@ -295,6 +290,5 @@ somebody is drawn takes nothing and gives nothing, and their next choice undoes 
 
 ## When it is down
 
-An identity service that cannot answer is **unavailable**, not signed out. The
-portal says it cannot check who you are and keeps what you typed. It never falls
-back to an older answer or another list of people.
+An identity service that cannot answer is **unavailable**, not signed out. The portal says it cannot check
+who you are and keeps what you typed. It never falls back to an older answer or another list of people.

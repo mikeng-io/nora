@@ -111,6 +111,46 @@ async def test_absent_readback_does_not_reject_an_inflight_post():
         await server.close()
 
 
+@pytest.mark.parametrize("act", ["send", "poll"])
+@pytest.mark.parametrize(("state", "in_doubt"), [
+    ("prepared", True), ("started", True), ("unavailable", True),
+    ("conflict", False), ("denied", False),
+])
+async def test_an_act_still_under_way_is_in_doubt_and_not_failed(act, state, in_doubt):
+    asked: list[str] = []
+
+    async def post(request: web.Request) -> web.Response:
+        asked.append("post")
+        assert request.transport is not None
+        request.transport.close()
+        return web.Response()
+
+    async def get(request: web.Request) -> web.Response:
+        asked.append("get")
+        return web.json_response({"state": state})
+
+    app = web.Application()
+    app.router.add_post("/v1/actions", post)
+    app.router.add_get("/v1/actions/{action_id}", get)
+    async with TestServer(app) as server:
+        adapter = BridgeAdapter(
+            "signal", BridgeEndpoint(str(server.make_url("")).rstrip("/"), "synthetic"),
+            owner=ActionOwner("work", "w-1", 1))
+        room = ConversationTarget("signal", "synthetic-room", "group")
+        try:
+            made = (adapter.send(target=room, text="reply") if act == "send" else
+                    adapter.poll(target=room, question="when", options=("a", "b"), multiple=False))
+            if in_doubt:
+                result = await made
+                assert not result.ok and result.uncertain
+            else:
+                with pytest.raises(BridgeUnavailableError, match=f"{act} left {state}"):
+                    await made
+            assert asked == ["post", "get"]
+        finally:
+            await adapter.close()
+
+
 @pytest.mark.parametrize("discord", [False, True])
 @pytest.mark.parametrize("warm", [False, True])
 async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, warm):
