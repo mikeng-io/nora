@@ -22,10 +22,11 @@ from tests.infra.test_room_busy import service, slots
 from tests.test_room_tools import _call
 
 WAKE = replace(CONTEXT, occasion="wake", writer="reflection")
+IN_CHINESE = replace(SCOPE, language="yue-Hant")
 BASIS = {"reasoning": "deduced", "confidence": "high"}
 
 
-def surface(scenario, language=""):
+def surface(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     return wire.WakeToolSurface(
@@ -35,7 +36,7 @@ def surface(scenario, language=""):
             platform=platform, conversation_id=id_, roster_source=None, access=access,
         ),
         Metrics(), content_checks=False, offered=wire.WAKE_TOOLS,
-        allowed_operations=wire.WAKE_OPERATIONS, language=language,
+        allowed_operations=wire.WAKE_OPERATIONS,
     )
 
 
@@ -78,10 +79,10 @@ async def test_propose_reads_the_new_claim_and_its_topic_depth_one(scenario):
         assert {entity["id"], claim["id"]} <= pass_shown()
 
 
-async def test_a_claim_in_another_language_is_stored_and_asked_for_once_in_the_set_one(scenario):
+async def test_a_claim_in_another_language_is_stored_and_asked_for_once_in_the_groups(scenario):
     await scenario.item("observed-source")
     await scenario.entity("entity-person", pointer_kind="identity", pointer_ref=PERSON)
-    [tool] = [tool for tool in surface(scenario, "yue-Hant-HK").bind(SCOPE, NOW, lambda: None)
+    [tool] = [tool for tool in surface(scenario).bind(IN_CHINESE, NOW, lambda: None)
               if tool.tool_name == "graph_propose"]
     english = claim_payload(about=[about("entity-person")], content="Generated dinner.")
 

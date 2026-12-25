@@ -14,7 +14,7 @@ workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required
 |---|---|---|---|
 | **CI** automatic baseline | every PR and master push | on a PR, static checks and component jobs by changed path; on a master push, every job except `graph-reader-pins` and `codeql-python`; both with the fast backend baseline below | its component is not selected |
 | **Affected** | a non-draft PR, on open, push, reopen or ready | the tests the PR's diff affects, sharded; ALL when a dependency record the change needs is missing or selection fails | draft or release PR |
-| **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch on `master` only | every backend test, sharded; it publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only; a push that a newer one includes, while another full run is at work or an older one is about to be |
+| **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch on `master` only | every backend test, sharded; it publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only; a push that a newer one includes, while another full run is at work or an older one is about to be. The newest push's run stops those between it and the oldest at work |
 | **CI** dispatch, `default` | manual, at any branch or ref | every backend test, plus browser and Ory journeys with longer timeouts | — |
 | **CI** dispatch, `named` | manual, with up to 50 failed test IDs | only the named failures, validated against hosted failures, optionally repeated | — |
 
@@ -33,8 +33,9 @@ seconds of total JUnit time, setup included, on the newest qualifying master Com
 published a record, tests at those levels without a record, and the plumbing
 guards. It fails if no qualifying record exists or it collects fewer than 90%
 of the recorded fast IDs that still exist; IDs a deletion is proven to remove
-leave the denominator. Release PRs use the automatic baseline and never wait for
-a full run. Automatic success does not attest to complete acceptance.
+leave the denominator. A release PR changes only the version, so when
+CI and Complete passed on the code under it, by the rule that starts a release, it runs the text
+checks alone; otherwise it uses the automatic baseline. It never waits for a full run. Automatic success does not attest to complete acceptance.
 
 The automatic baseline targets three minutes with a five-minute upper bound
 ([ADR 0038](../adr/0038-bound-automatic-validation-and-run-full-tests-on-demand.md)).

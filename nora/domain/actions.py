@@ -33,3 +33,7 @@ class ActionOwner:
             raise ValueError(f"unknown owner kind {d.get('kind')!r}")
         return cls(kind=d["kind"], id=str(d["id"]),
                    generation=d.get("generation"))
+
+
+class NeverSentError(RuntimeError):
+    """A send that raised before anything could reach anybody: a failure, not a send in doubt."""

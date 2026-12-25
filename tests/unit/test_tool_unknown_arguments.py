@@ -13,6 +13,7 @@ import pytest
 from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_hooks import unknown_arguments_veto
 from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, ScriptedTurn
 
@@ -198,3 +199,14 @@ async def test_a_well_formed_retry_runs_normally_after_a_veto():
 
     assert calls == [{"text": "hi"}]
     assert guard.counts.get("echo", 0) == 1
+
+
+@pytest.mark.parametrize(("given", "taken"), [
+    ({"reason": "to see the time"}, True), ({"room": "another"}, False),
+    ({"reason": "x", "room": "another"}, False)])
+def test_a_tool_that_takes_nothing_is_called_with_the_reason_a_gateway_adds(given, taken):
+    """Where a tool has arguments of its own, a reason is refused as any other unknown one."""
+    veto = unknown_arguments_veto("member_list", given, {"member_list": frozenset()})
+    assert (veto is None) is taken
+    assert unknown_arguments_veto(
+        "place_read", given, {"place_read": frozenset({"name"})}) is not None

@@ -71,7 +71,8 @@ _NOT_DOCUMENT_READERS = frozenset({
     "tests/architecture/test_graph_query_reader_base.py",
 })
 
-# The checks of the text itself. A pull request of text alone runs these in `contracts`.
+# The checks of the text itself. A pull request of text alone runs these in `contracts`, and so
+# does a release's, which changes only the version and the changelog.
 TEXT_CHECKS = (
     "tests/architecture/test_agent_skills.py",
     "tests/architecture/test_contribution_content.py",
@@ -89,6 +90,7 @@ TEXT_CHECKS = (
     "tests/architecture/test_pr_text_before_posting.py",
     "tests/architecture/test_pr_triage.py",
     "tests/architecture/test_profile_vocabulary.py",
+    "tests/architecture/test_release_config_matches_the_repo.py",
     "tests/architecture/test_release_plan.py",
     "tests/architecture/test_root_docs_are_instructions.py",
     "tests/test_architecture_doc.py",

@@ -625,6 +625,8 @@ class GitHubReports:
             for past in past_runs:
                 if len(history) >= 3 and past["run_attempt"] <= 1:
                     continue
+                if past["event"] == "push" and past["conclusion"] == "cancelled":
+                    continue  # Stopped for a newer push. It says nothing of any test.
                 day = _run_order(past)[0].date()
                 try:
                     if not self.complete_level(past):

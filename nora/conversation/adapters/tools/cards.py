@@ -32,13 +32,14 @@ class _Given:
 
     @classmethod
     def __get_pydantic_json_schema__(cls, _schema: Any, _handler: Any) -> dict[str, Any]:
-        return {"anyOf": [{"additionalProperties": True, "type": "object"}, {"type": "string"},
-                          {"type": "null"}]}
+        # Text alone: a gateway in front of Gemini gives an object without named fields one of its
+        # own, and then no card can be written. An object given all the same is taken.
+        return {"anyOf": [{"type": "string"}, {"type": "null"}]}
 
 
 CARD_ARGUMENT = Annotated[
     _Given,
-    "Optional card shown under the text, as one JSON object: options side by side, a plan, a "
+    "Optional card shown under the text, one JSON object as text: options side by side, a plan, a "
     "chart, pictures, who somebody is, or the way to a thread, person or document. First send {} "
     "without a text to read its blocks; nothing is sent then. The text must read complete without "
     "it.",

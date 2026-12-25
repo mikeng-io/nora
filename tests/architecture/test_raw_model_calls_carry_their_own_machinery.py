@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.architecture.source_scan import trees
+
 ROOT = Path(__file__).resolve().parents[2]
 
 #: What the SDK path provides and a raw call must therefore provide itself.
@@ -38,12 +40,7 @@ def _enclosing_functions_with_raw_calls(
     """
     base = root if root is not None else ROOT
     found: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
-    for path in sorted((base / "nora").rglob("*.py")):
-        rel = path.relative_to(base).as_posix()
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:                                # pragma: no cover
-            continue
+    for rel, tree in trees("completions", root=base):
         for node in ast.walk(tree):
             if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue

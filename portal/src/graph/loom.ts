@@ -120,7 +120,7 @@ void main() {
     // Something on its way: a light that runs along what has not come down yet.
     float run = smoothstep(.13, 0., abs(fract(u - time * .09 + luck(6.)) - .5));
     own = mix(inks[${INK.copper}], inks[${INK.paper}], run * .42);
-    strength = max(strength, .9);
+    strength = max(strength, min(.9, strength * 1.8));
   }
   float seen = fade * step(p.z, 50.) * step(.001, drawn * how.z);
   tint = shade > 0. ? vec4(inks[${INK.shade}], shade * air(p.z) * seen * (1. - back)) : vec4(own, strength * mix(air(p.z), 1., flat_) * mix(1., .5, back) * seen);
