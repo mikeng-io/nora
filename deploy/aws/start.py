@@ -2,9 +2,12 @@
 
 import json
 import os
+import random
 import runpy
+import ssl
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -16,6 +19,26 @@ import tomlkit
 
 HERE = Path("/tmp/nora")  # noqa: S108 -- the only place a function can write
 FILES = ("config.toml", "identity.toml", "policy.toml", "secret.toml")
+#: More than any correction of the wall clock, less than any snapshot waits.
+HELD_SECONDS = 1.0
+
+_running = time.monotonic
+_ahead = _seen = time.time() - _running()
+_reading = threading.RLock()
+
+
+def monotonic() -> float:
+    """The running clock, moved on by the time this process was held in a snapshot, when it stands
+    still: an old right or a dead connection would look new. Copies of one snapshot would also draw
+    the same random numbers, of which the ids of traces are made."""
+    global _ahead, _seen
+    with _reading:
+        before, _seen = _seen, time.time() - _running()
+        if (held := _seen - before) > HELD_SECONDS:
+            random.seed()
+            ssl.RAND_add(os.urandom(32), 32)
+            _ahead += held
+        return _running() + _ahead
 
 
 def _put(into: dict, values: dict) -> None:
@@ -61,10 +84,10 @@ def write_files() -> None:
     """The installer's four files, with what only the stack knows put into config.toml."""
     secrets = boto3.client("secretsmanager")
 
-    def secret(name: str) -> str:
-        return secrets.get_secret_value(SecretId=os.environ[name])["SecretString"]
+    def secret(name: str, **which: str) -> str:
+        return secrets.get_secret_value(SecretId=os.environ[name], **which)["SecretString"]
 
-    files = json.loads(secret("FILES_SECRET"))
+    files = json.loads(secret("FILES_SECRET", VersionId=os.environ["FILES_VERSION"]))
     if missing := [name for name in FILES if name not in files]:
         raise ValueError(f"the secret with Nora's files has no {', '.join(missing)}")
     config = tomllib.loads(files["config.toml"])
@@ -129,6 +152,13 @@ class DeployStep(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+def run(module: str, *arguments: str) -> None:
+    """Nora's command in this process, because a second Python would load again what this holds."""
+    time.monotonic = monotonic  # before any of hers takes the name
+    sys.argv = [module, "--config", str(HERE / "config.toml"), *arguments]
+    runpy.run_module(module, run_name="__main__", alter_sys=True)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["migrate"]:
         HTTPServer(("127.0.0.1", 8080), DeployStep).serve_forever()
@@ -136,6 +166,4 @@ if __name__ == "__main__":
         write_files()
     except Exception as exc:  # a line in the log, never a traceback with a value in it
         sys.exit(_said(exc))
-    # In this process, because a second Python would load again what this one holds.
-    sys.argv = [sys.argv[1], "--config", str(HERE / "config.toml"), *sys.argv[2:]]
-    runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)
+    run(*sys.argv[1:])

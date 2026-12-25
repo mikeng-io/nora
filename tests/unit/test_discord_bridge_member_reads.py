@@ -23,6 +23,7 @@ from nora.platform.discord.bridge_control import (
 from nora.platform.discord.discord_presence import DiscordActivity, DiscordPresence
 from nora.platform.discord.voice_presence import DiscordVoicePresence
 from tests.fakes import FakeDiscordClient, FakeDiscordGuild, FakeDiscordMember
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 TOKEN = "unit-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
 GUILD = "100000000000000001"

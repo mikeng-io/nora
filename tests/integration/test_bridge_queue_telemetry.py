@@ -632,7 +632,8 @@ async def test_collector_outage_leaves_work_and_ack_identical(
         resource=Resource.create({"service.name": "outage"}))
     request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(
-        OTLPSpanExporter(endpoint="http://localhost:1/v1/traces")))
+        # Every span is exported inline, so the default ten seconds of retries is paid each time.
+        OTLPSpanExporter(endpoint="http://localhost:1/v1/traces", timeout=0.1)))
     monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
     store, _, stream = bridge
     env = _envelope("outage is silent", 2005)

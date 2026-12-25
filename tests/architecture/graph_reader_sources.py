@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import io
 import subprocess
 import tarfile
@@ -63,6 +64,9 @@ def snapshot_launch_discoveries(
 def _reader_modules(sources: dict[str, str]) -> dict[str, ast.Module]:
     available = {name: ast.parse(source, filename=name.replace(".", "/") + ".py")
                  for name, source in sources.items()}
+    for name, tree in available.items():
+        # One text parses to one tree, and hashing it costs far less than dumping the tree.
+        tree._scan_digest = hashlib.blake2b(sources[name].encode(), digest_size=16).hexdigest()
     selected = {name for name in available if not name.startswith("scripts.")
                 or name == "scripts.__init__"}
     scripts = {name for name in available if name.startswith("scripts.")}

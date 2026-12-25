@@ -15,6 +15,7 @@ from aiohttp import web
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+from evals import journey_graph
 from evals.case import Stimulus, World, load_corpus
 from evals.leak_scan import scan_requests
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
@@ -428,6 +429,8 @@ async def test_a_wait_that_never_settles_is_an_error(
         await asyncio.Future()
 
     monkeypatch.setattr(WakePoller, "poll", stalled_poll)
+    # The wait's bound allows one real Observe minute, which a stalled poll only sits out.
+    monkeypatch.setattr(journey_graph, "TICK_SECONDS", 5)
     run = runner(clean_pg_url, pg_template, GeneratedModel(), tmp_path, overrides={
         "cognition.tick_seconds": 0.25,
         "cognition.session_timeout_seconds": 1,

@@ -2,6 +2,8 @@
 
 import json
 import re
+import subprocess
+import sys
 import tomllib
 from base64 import b64decode
 from pathlib import Path
@@ -42,8 +44,8 @@ def test_the_template_stands_alone(written, template):
         "EC2::RouteTable", "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
         "EC2::SubnetRouteTableAssociation", "EC2::VPC", "EC2::VPCGatewayAttachment",
         "ECS::Cluster", "ECS::Service", "ECS::TaskDefinition", "IAM::ManagedPolicy",
-        "IAM::Policy", "IAM::Role", "Lambda::EventSourceMapping", "Lambda::Function",
-        "Lambda::Permission", "Lambda::Url", "Scheduler::Schedule", "SQS::Queue",
+        "IAM::Policy", "IAM::Role", "Lambda::Alias", "Lambda::EventSourceMapping", "Lambda::Function",
+        "Lambda::Permission", "Lambda::Url", "Lambda::Version", "Scheduler::Schedule", "SQS::Queue",
         "CloudFormation::CustomResource", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
         "SecretsManager::Secret", "ServiceDiscovery::PrivateDnsNamespace",
         "ServiceDiscovery::Service"}
@@ -117,7 +119,8 @@ def test_the_outputs_are_the_config_and_each_policy(template):
 
 
 def test_the_database_address_is_not_shown(template):
-    assert set(template["Parameters"]) == {"DatabaseAddress", "ImageUri", "NoraFiles"}
+    assert set(template["Parameters"]) == {
+        "DatabaseAddress", "ImageUri", "NoraFiles", "FilesVersion"}
     address = template["Parameters"]["DatabaseAddress"]
     assert (address["Type"], address["NoEcho"]) == ("String", True)
     assert "Default" not in address and "ROLE:PASSWORD@HOST" in address["ConstraintDescription"]
@@ -280,8 +283,15 @@ def test_the_services_are_the_ones_deploy_ory_pins_and_sets(containers):
         key, name = {"kratos": ("url", "identity.schema.json"),
                      "keto": ("location", "namespaces.ts")}[service]
         held = file[service](made).pop(key)
-        lines = (line.strip() for line in (ORY / service / name).read_text().splitlines())
-        assert b64decode(held.removeprefix("base64://")).decode().split("\n") == [*filter(None, lines)]
+        text = b64decode(held.removeprefix("base64://")).decode()
+        whole = (ORY / service / name).read_text()
+        if service == "keto":
+            assert "//" not in text  # a rule behind it would be off
+            whole = re.sub(r"//.*", "", whole)
+        if service == "kratos":
+            assert json.loads(text) == json.loads(whole)
+        for part in (r"\w+|[^\w\s]", r'"[^"]*"'):  # no two words run together, no text changed
+            assert service == "kratos" or re.findall(part, text) == re.findall(part, whole)
         del wanted["dsn"], file[service](wanted)[key]
         assert made == wanted
         assert "--dev" not in containers[service]["Command"][0]
@@ -346,6 +356,7 @@ def test_each_function_runs_the_image_given_outside_the_network(template):
         # Names of secrets, never what is in them.
         plain = each["Environment"]["Variables"]
         assert plain["FILES_SECRET"] == {"Ref": "NoraFiles"}
+        assert plain["FILES_VERSION"] == {"Ref": "FilesVersion"}  # a snapshot reads it only once
         assert _named(template, plain["DATABASE_SECRET"]) == "DatabaseAddressSecret"
     kept = _only(template, "AWS::Logs::LogGroup", "FunctionLog")
     assert (kept["Properties"], kept["DeletionPolicy"]) == ({"RetentionInDays": 30}, "Retain")
@@ -425,6 +436,60 @@ def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):
         assert template["Resources"][name]["DependsOn"] == ["Schema"]
 
 
+def test_her_work_is_started_once_her_sign_in_service_can_answer(template):
+    """To publish it is to start her, which fails without that service, and with it the first
+    deploy: the task, the way to it through the gateway, and the port that lets the gateway in."""
+    waits = set(template["Resources"]["WorkVersion"]["DependsOn"])
+    needed = {name for kind in ("ECS::Service", "ApiGatewayV2::Route", "ApiGatewayV2::Stage",
+                                "ApiGatewayV2::Integration", "EC2::SecurityGroupIngress")
+              for name in _all(template, f"AWS::{kind}")}
+    assert len(needed) == 11 and needed <= waits
+
+
+def test_a_version_is_made_again_when_the_template_changes_what_it_is_made_of(tmp_path, template):
+    """CloudFormation makes one only for another description."""
+    app = Path(__file__).with_name("app.py")
+
+    def described(old: str, new: str) -> list[dict]:
+        text = app.read_text()
+        assert text.count(old) == 1, old
+        (tmp_path / "app.py").write_text(
+            f"__file__ = {str(app)!r}\n" + text.replace(old, new))
+        subprocess.run([sys.executable, "app.py"], cwd=tmp_path, check=True)
+        made = json.loads((tmp_path / "cdk.out/Nora.template.json").read_text())["Resources"]
+        return [made[f"{name}Version"]["Properties"]["Description"] for name in ("Work", "Events")]
+
+    work, events = described("import hashlib", "import hashlib  # nothing else")
+    assert [work, events] == [template["Resources"][f"{name}Version"]["Properties"]["Description"]
+                              for name in ("Work", "Events")]
+    for old, new, of_both in (
+            ("memory=512", "memory=1024", False), ("seconds=60, memory", "seconds=59, memory", False),
+            ('"AWS_LWA_PORT": "9113"', '"OTHER": "9113"', False),
+            ('stack, f"{name}Role"', 'stack, f"{name}Self"', True),
+            ("log_group=function_log.", "log_group=spans.", True)):
+        now = described(old, new)
+        assert now[1] != events and (now[0] != work) == of_both, old
+
+
+def test_what_answers_a_message_starts_from_a_snapshot_that_a_change_replaces(template):
+    """AWS keeps a snapshot of a published version alone, and one is never changed: CloudFormation
+    makes another when its description does."""
+    made = _functions(template)
+    assert {name for name, each in made.items() if "SnapStart" in each} == {"Work", "Events"}
+    said = []
+    for name in ("Work", "Events"):
+        assert made[name]["SnapStart"] == {"ApplyOn": "PublishedVersions"}
+        version = template["Resources"][f"{name}Version"]["Properties"]
+        assert version["FunctionName"] == {"Ref": name}
+        (itself, *rest) = version["Description"]["Fn::Join"][1]
+        assert rest == [{"Ref": "FilesVersion"}, " ", {"Ref": "ImageUri"}]
+        said.append(itself)
+    assert re.fullmatch(r"[0-9a-f]{8} ", said[0]) and said[0] != said[1]
+    assert _only(template, "AWS::Lambda::Alias")["Properties"] == {
+        "Name": "now", "FunctionName": {"Ref": "Events"},
+        "FunctionVersion": {"Fn::GetAtt": ["EventsVersion", "Version"]}}
+
+
 def test_only_the_web_api_and_telegram_have_an_address_and_it_is_open_to_all(template):
     """Each decides by itself whom it answers. Her work and the migration have none."""
     made = _functions(template)
@@ -434,11 +499,12 @@ def test_only_the_web_api_and_telegram_have_an_address_and_it_is_open_to_all(tem
     assert made["Events"]["Environment"]["Variables"]["AWS_LWA_PORT"] == "9113"
     addresses = [each["Properties"] for each in _all(template, "AWS::Lambda::Url").values()]
     allowed = [each["Properties"] for each in _all(template, "AWS::Lambda::Permission").values()]
-    here = [{"Fn::GetAtt": [name, "Arn"]} for name in ("PublicDoor", "Events")]
+    door = {"Fn::GetAtt": ["PublicDoor", "Arn"]}
     assert addresses == [
-        {"AuthType": "NONE", "InvokeMode": "RESPONSE_STREAM", "TargetFunctionArn": here[0]},
-        {"AuthType": "NONE", "TargetFunctionArn": here[1]}]
-    assert allowed == [each for function in here for each in (
+        {"AuthType": "NONE", "InvokeMode": "RESPONSE_STREAM", "TargetFunctionArn": door},
+        {"AuthType": "NONE", "Qualifier": "now", "TargetFunctionArn": {"Ref": "Events"}}]
+    assert template["Resources"]["EventsUrl"]["DependsOn"] == ["EventsNow"]
+    assert allowed == [each for function in (door, {"Ref": "EventsNow"}) for each in (
         {"Action": "lambda:InvokeFunctionUrl", "FunctionName": function,
          "FunctionUrlAuthType": "NONE", "Principal": "*"},
         {"Action": "lambda:InvokeFunction", "FunctionName": function,
@@ -460,7 +526,7 @@ def test_the_queue_starts_her_work_one_message_at_a_time_and_seldom_twice(templa
     assert queue == {"FifoQueue": True, "MessageRetentionPeriod": 3600, "VisibilityTimeout": 1800}
     started = dict(_only(template, "AWS::Lambda::EventSourceMapping")["Properties"])
     assert _named(template, started.pop("EventSourceArn")) == "Queue"
-    assert started == {"FunctionName": {"Ref": "Work"}, "BatchSize": 1,
+    assert started == {"FunctionName": {"Ref": "WorkVersion"}, "BatchSize": 1,
                        "ScalingConfig": {"MaximumConcurrency": 2}}
     told = work["Environment"]["Variables"]
     assert told["AWS_LWA_PASS_THROUGH_PATH"] == "/work"

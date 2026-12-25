@@ -28,13 +28,10 @@ def _explicit_event_environment(monkeypatch):
         (["app/src/page.tsx"], {"portal", "codeql-javascript"}, {"python"}),
         (["deploy/instagram-bridge/main.go"], {"go", "codeql-go"}, {"python"}),
         (["deploy/http-egress/main.go"], {"go", "codeql-go"}, {"python"}),
-        (["deploy/aws/app.py"], {"aws", "contracts"}, set(ci_plan.JOBS) - {"aws", "contracts"}),
+        (["deploy/aws/app.py"], {"aws", "contracts", "codeql-python"},
+         set(ci_plan.JOBS) - {"aws", "contracts", "codeql-python"}),
         (["deploy/aws/uv.lock"], {"aws", "dependency-review"}, {"python", "ory"}),
         (["deploy/aws/README.md"], {"contracts"}, set(ci_plan.JOBS) - {"contracts"}),
-        *[
-            ([f"deploy/whatsapp-bridge/{name}"], {"whatsapp-bridge", "codeql-javascript"}, set())
-            for name in ("bridge.js", "bridge_helpers.js", "bridge.test.mjs")
-        ],
         (["uv.lock"], {"python", "dependency-review", "codeql-python"}, {"portal"}),
         (["app/package-lock.json"], {"portal", "dependency-review"}, {"go"}),
         (
@@ -512,7 +509,7 @@ _SERVICE_JOBS = {"ory", "ory-journey", "portal-browser", "graph-reader-pins"}
     ("nora/policy.py", _SERVICE_JOBS),
     ("nora/web/otp.py", _SERVICE_JOBS),
     ("nora/people/app/holder_link.py", _SERVICE_JOBS),
-    ("deploy/ory/compose.yaml", _SERVICE_JOBS),
+    ("deploy/ory/compose.yaml", _SERVICE_JOBS - {"graph-reader-pins"}),
     ("uv.lock", _SERVICE_JOBS - {"graph-reader-pins"}),
 ])
 def test_a_service_job_runs_when_the_diff_hits_its_paths(path, selected):
