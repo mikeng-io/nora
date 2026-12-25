@@ -116,7 +116,7 @@ def test_workflow_join_and_trust_boundary():
     assert ci["concurrency"]["cancel-in-progress"] == (
         "${{ github.event_name == 'pull_request' }}"
     )
-    for key in ("github.workflow", "github.event_name", "github.sha"):
+    for key in ("github.workflow", "github.event_name == 'push' && 'master'", "github.sha"):
         assert key in ci["concurrency"]["group"]
     assert jobs["checks"]["if"] == "${{ always() && inputs.level != 'named' }}"
     # `always()` outlives a cancel, so a replaced run would keep every job it had waiting.

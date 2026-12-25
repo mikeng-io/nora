@@ -377,8 +377,13 @@ def _base_run(repo: Path, sha: str) -> dict[str, dict]:
 def _release_verdict(repo: Path, source: str) -> int:
     """One look, made again whenever a master run of CI or Complete ends."""
     history = _git(repo, "rev-list", "--first-parent", "--end-of-options", source, "--")
+    newest_ci: dict = {}
     for sha in history.splitlines():
         runs = _base_run(repo, sha)
+        if sha == source:
+            newest_ci = runs.get(ci_ledger.CI_WORKFLOW, {})
+        elif newest_ci and runs.get(ci_ledger.CI_WORKFLOW, {}).get("conclusion") == "cancelled":
+            runs[ci_ledger.CI_WORKFLOW] = newest_ci  # It ran every job on this code and more.
         complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
         state = complete.get("state", "undecided")
         verdict = base_run_verdict(runs) if state == "executed" else {
