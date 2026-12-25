@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { RECOGNISER_ENV } from './callers.js';
 import { BrokenFile, KeyTaken, TooLarge } from './media.js';
 import { NoSuchThing } from './reads.js';
-import { Malformed, bodies } from './schema.js';
+import { Malformed, bodies, reader } from './schema.js';
 import { parseTraceparent } from './tracing.js';
 
 export const DOCUMENT = JSON.parse(readFileSync(new URL('./contract.json', import.meta.url), 'utf8'));
@@ -98,6 +98,9 @@ export function createPart({ callers, reads, operations, files, health, metrics,
   const operationBodies = bodies(DOCUMENT, '/v1/platform/operations', 'kind');
   const queryBodies = bodies(DOCUMENT, '/v1/platform/queries', 'collection');
   const unsupported = new Set(DOCUMENT.paths['/v1/platform/operations'].post['x-nora-unsupported']);
+
+  const [{ schema: idOfRecord }] = DOCUMENT.paths['/v1/platform/operations/{id}'].get.parameters;
+  const operationId = reader(idOfRecord, DOCUMENT.components.schemas);
 
   const failed = (outcome) => outcome === 'unavailable' || outcome === 'uncertain';
 
@@ -278,7 +281,7 @@ export function createPart({ callers, reads, operations, files, health, metrics,
       'GET /v1/platform/own-accounts': () => list(req, res, ['platform', 'own-accounts'], () => reads['own-accounts']()),
       'POST /v1/platform/queries': () => query(req, res, caller),
       'POST /v1/platform/operations': () => submit(req, res, caller),
-      'GET /v1/platform/operations/{id}': () => record(req, res, caller, id),
+      'GET /v1/platform/operations/{id}': () => record(req, res, caller, operationId(id)),
       'GET /v1/platform/blobs/{id}': () => file(req, res, id),
       'PUT /v1/platform/blobs/{id}': () => take(req, res, id),
     }[route];

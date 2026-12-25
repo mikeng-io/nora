@@ -128,7 +128,8 @@ test('what a caller may not send is a bad request, and nothing is asked or done'
     query('members', { room: ROOM, cursor: 'e30' }), query('members', { room: ROOM, cursor: '!' }), query('rooms', { room: ROOM, more: 1 }),
     act({ kind: 'delete' }), act({ text: 7 }), act({ to: ROOM }), act({ id: 'a/b' }), act({ authority: { kind: 'nobody', id: '1' } }),
     ask('POST', '/v1/platform/operations', '{'), ask('POST', '/v1/platform/operations', 'null'),
-    ask('GET', '/v1/platform/own-accounts?limit=1'),
+    ask('GET', '/v1/platform/own-accounts?limit=1'), ask('GET', '/v1/platform/operations/bridge-projection%2Fa1'),
+    ask('GET', '/v1/platform/operations/%21'),
   ]);
   assert.deepEqual(answers.map(({ status, json }) => [status, json]), answers.map(() => [400, { error: 'bad_request' }]));
   assert.equal(world.asked, 0);

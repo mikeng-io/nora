@@ -575,13 +575,14 @@ class _Examination:
         if refused is not None and (
                 refused["outcome"] != "rejected" or not (refused["payload"] or {}).get("reason")
                 or await self._effects() != before or await ask.send(body) != first):
-            self._fault("conflict", ask.where, "the same identity with another effect is "
-                                               "`rejected` with a reason, and changes nothing")
+            self._fault("conflict", ask.where, "another effect is `rejected` with a reason")
 
     async def _read_back(self, ask: _Operation, body: Json, first: Json) -> Json | None:
         own = await ask.read(body["id"])
         if not _tells(own, first["outcome"]):
             self._fault("read-back", ask.where, "whoever sent it reads how it ended")
+        if (await self._ask("GET", f"{ask.path}/%21", ask.credential))[0] != 400:
+            self._fault("read-back", ask.where, "an id that is not of the documented form is 400")
         unknown = await ask.read(str(uuid4()))
         others = await ask.read(body["id"], self._server.other)
         if others is None or others["outcome"] != "nothing_found" or unknown != others:
@@ -602,8 +603,7 @@ class _Examination:
         if theirs is not None and (
                 theirs["outcome"] != "complete" or await ask.read(body["id"]) != record
                 or (counted and await self._effects() != before + 1)):
-            self._fault("another caller", ask.where, "an identity is its caller's alone, and "
-                                                     "takes nothing from anybody else's")
+            self._fault("another caller", ask.where, "an identity is its caller's alone")
 
     async def _earlier_run(self, ask: _Operation, sample: Sample, entry: Entry) -> None:
         """One made for a run that has ended may have been done by it, and is not done now."""

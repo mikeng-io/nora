@@ -40,7 +40,7 @@ function requestOf(op) {
   }
 }
 
-/** An identity is its caller's alone; `/` is in no operation's id. */
+/** An identity is its caller's alone; `/` is in no id the document allows. */
 const actionId = (caller, id) => (caller.name === NORA.name ? id : `${caller.name}/${id}`);
 
 const plain = { reason: null, authority: null, messages: [], sent_at: null, retry_after_seconds: null, linking: null };
@@ -129,7 +129,6 @@ export class Operations {
   /** The record of an identity, for the caller it was recorded for; null where there is none.
    * Throws when it can't be read. The bridge's own acts, such as a receipt, are nobody's. */
   async read(caller, operationId) {
-    if (operationId.includes('/')) return null;
     const id = actionId(caller, operationId);
     const linking = this.#deps.links.peek(id);
     return linking ? linkItem(operationId, linking) : this.#record(id, operationId);
