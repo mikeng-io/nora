@@ -38,10 +38,13 @@ import { Waiting } from "./states";
 import { onceDone } from "../testWait";
 
 let box: HTMLElement, root: Root, client: QueryClient;
+const offered = async () => { const [, path, answer] = routes.find(([, path]) => path.test("/v1/system/installations"))!; return (await answer(path.exec("/v1/system/installations")!, new Request(location.origin), new URL(location.origin))).json(); };
 async function show(what: () => ReactNode) {
   const top = createRootRoute({ staticData: { called: "Nora" } }), at = createRoute({ getParentRoute: () => top, path: "/", staticData: { called: "Nora" }, component: what });
   const router = createRouter({ routeTree: top.addChildren([at]), history: createMemoryHistory() });
   client = newCache();
+  // The frame has read what the installation offers before a page of it is drawn.
+  client.setQueryData(q.installation.queryKey, await offered() as never);
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>); });
 }
 const count = (what: string) => box.querySelectorAll(what).length;
@@ -220,7 +223,7 @@ test.each(PAGES)("$page: what is still to come, what is nothing and what cannot 
   if (!parts) return;
   for (const how of ["late", "unread", "nothing"] as const) {
     demo.answers.set(how);
-    await act(async () => void client.resetQueries({ predicate: (q) => !main!.test(q.queryKey.join()) }));
+    await act(async () => void client.resetQueries({ predicate: ({ queryKey: [of, ...key] }) => of !== "installation" && !main!.test([of, ...key].join()) }));
     await pass(100);
     if (how === "late") expect(await rounds()).toEqual(parts.late);
     else expect(seen()).toEqual({ late: [], nothing: [], unread: [], [how]: parts[how] });

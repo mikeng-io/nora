@@ -26,7 +26,7 @@ class RecognitionCliError(Exception):
 def add_persons_subcommand(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     parent: argparse.ArgumentParser,
-    *, pending: Command, recognise: Command, scan_limit: int,
+    *, pending: Command, scan_limit: int,
 ) -> None:
     """Register `nora persons`."""
     persons = subparsers.add_parser(
@@ -53,6 +53,18 @@ def add_persons_subcommand(
         help="counts only, changes nothing: the rooms that hold an unregistered account, and the "
              "members that including them would cover",
     ).set_defaults(func=recognition_check)
+
+
+async def recognise(args: argparse.Namespace) -> int:
+    """`nora persons recognise`."""
+    from nora.app.cli import CliError, _config, _database_url, _persons
+
+    cfg = _config(args)
+    try:
+        print(await turn_on_for(cfg, _database_url(cfg), _persons(cfg), args.person_id))
+    except RecognitionCliError as exc:
+        raise CliError(str(exc)) from exc
+    return 0
 
 
 async def recognition_check(args: argparse.Namespace) -> int:

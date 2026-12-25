@@ -96,6 +96,7 @@
 | design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, files sent in it, asking about what is on screen, progress and notifications |
 | design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
 | design | [design/web/graph.md](design/web/graph.md) | the graph place: what Nora holds for one person, drawn as cloth and thread along time, and how one thing in it is told |
+| design | [design/web/host-proofs.md](design/web/host-proofs.md) | strong proofs at the host: what whoever runs Nora does with a person's passkeys that the portal cannot do safely |
 | design | [design/web/manage.md](design/web/manage.md) | Manage, the place where somebody who looks after a unit sees what was given to whom in it, and changes it |
 | design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
 | design | [design/web/music.md](design/web/music.md) | the group's music in the portal: one device plays it aloud and everyone adds to it |

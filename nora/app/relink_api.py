@@ -3,16 +3,14 @@ again with a code that only their own browser can open (docs/design/web/manage.m
 
 from __future__ import annotations
 
-import logging
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from nora.app.status_api import ByManagement
+from nora.app.status_api import ByManagement, refused_to_manage
 from nora.domain.api import (
-    Caller,
     CallerKind,
     ContractName,
     OperationAnswer,
@@ -24,12 +22,9 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
-from nora.domain.managed import OutcomeStatus
 from nora.infra.sql.relinks import OPEN_STATES, Relink, RelinkState, SqlRelinks
 from nora.web.v1 import OperationKindSpec, OperationRoute
 from nora.web.v1.operations import FreshProofCheck
-
-log = logging.getLogger("nora.app.relink_api")
 
 _SOURCE = "management.relink"
 _SELF = Scope(kind=ScopeKind.SELF)
@@ -95,28 +90,15 @@ def relink_operations_route(
         return OperationAnswer(outcome=outcome, payload=payload, observed_at=datetime.now(UTC),
                                source=_SOURCE, scope=_SELF)
 
-    async def _theirs(caller: Caller) -> OperationOutcome | None:
-        async def _said(theirs: bool) -> bool:
-            return theirs
-
-        try:
-            outcome, theirs = await by_management(caller, _said)
-        except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
-            log.error("who may link again is unavailable: %s", type(exc).__name__)
-            return OperationOutcome.UNAVAILABLE
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return OperationOutcome.UNAVAILABLE
-        return None if theirs else OperationOutcome.DENIED
-
     async def _refused_first(request: OperationRequest) -> OperationAnswer[RelinkItem] | None:
-        refused = await _theirs(request.caller)
+        refused = await refused_to_manage(request.caller, by_management)
         return None if refused is None else _answer(refused)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[RelinkItem]:
         body, person = request.payload, request.caller.person_id
         if not isinstance(body, RelinkOperation):
             raise TypeError("unexpected relink payload")
-        refused = await _theirs(request.caller)
+        refused = await refused_to_manage(request.caller, by_management)
         if refused is not None or person is None:
             return _answer(refused or OperationOutcome.DENIED)
         found = await store.ask_relink(body.id, person_id=person, key=body.key)
@@ -130,7 +112,8 @@ def relink_operations_route(
             asked = UUID(request.item_id or "")
         except ValueError:
             asked = None
-        allowed = None if asked is None or person is None else await _theirs(request.caller)
+        allowed = (None if asked is None or person is None
+                   else await refused_to_manage(request.caller, by_management))
         if allowed is OperationOutcome.UNAVAILABLE:
             return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=now,
                         source=_SOURCE, scope=_SELF, failed_sources=(_SOURCE,), complete=False)

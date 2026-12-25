@@ -20,6 +20,7 @@ from nora.domain.api import (
     Caller,
     CallerKind,
     ContractName,
+    OperationOutcome,
     Page,
     Read,
     ReadOutcome,
@@ -66,6 +67,24 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 #: releasing what a manager is shown (`nora.people.read_by_management`).
 ByManagement = Callable[
     [Caller, Callable[[bool], Awaitable[Any]]], Awaitable[tuple[Outcome, Any | None]]]
+
+
+async def refused_to_manage(
+    caller: Caller, by_management: ByManagement,
+) -> OperationOutcome | None:
+    """How an operation of `caller` ends where they do not manage what `by_management` asks, or
+    where that cannot be told; None when they do."""
+    async def _said(theirs: bool) -> bool:
+        return theirs
+
+    try:
+        outcome, theirs = await by_management(caller, _said)
+    except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
+        log.error("who manages is unavailable: %s", type(exc).__name__)
+        return OperationOutcome.UNAVAILABLE
+    if outcome.status is not OutcomeStatus.COMPLETE:
+        return OperationOutcome.UNAVAILABLE
+    return None if theirs else OperationOutcome.DENIED
 
 
 class HealthHistory(Protocol):

@@ -167,3 +167,25 @@ def test_a_release_waits_for_the_newer_push_only_when_its_run_was_left(
     repo, shas = master
     _github(monkeypatch, {shas[push]: ("completed", conclusion, began)})
     assert ci_plan._release_verdict(repo, shas[push]) == code
+
+
+@pytest.mark.parametrize(("newest", "before", "code"), [
+    (("completed", "success"), "cancelled", 0), (("completed", "failure"), "cancelled", 1),
+    (("queued", None), "cancelled", ci_turn.LATER), (None, "cancelled", 1),
+    (("completed", "success"), "failure", 1),
+], ids=["newest-passed", "newest-red", "newest-waits", "newest-missing", "earlier-red"])
+def test_the_newest_ci_run_answers_for_one_cancelled_before_it(
+    master, monkeypatch, newest, before, code,
+):
+    repo, shas = master
+    ci, complete = ci_plan.ci_ledger.WORKFLOWS
+    done = {"id": 1, "status": "completed", "conclusion": "success"}
+    runs = {
+        shas[2]: {complete: done | {"state": "intentional skip", "shards_requested": False}},
+        shas[1]: {complete: done | {"state": "executed", "shards_requested": True},
+                  ci: done | {"conclusion": before}},
+    }
+    if newest:
+        runs[shas[2]][ci] = {"id": 2, "status": newest[0], "conclusion": newest[1]}
+    monkeypatch.setattr(ci_plan, "_base_run", lambda repo, sha: runs[sha])
+    assert ci_plan._release_verdict(repo, shas[2]) == code

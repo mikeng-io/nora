@@ -106,7 +106,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "extraction", "extraction_attempt", "extraction_claim", "extraction_queue", "face_operation",
     "face_reference", "face_refusal", "face_weighed", "fact",
     "fact_asserter", "fact_candidate", "fact_entity", "fact_premise", "fetched_pages",
-    "file_uploads", "geocode_cache", "instagram_summons", "intention_stop",
+    "feature_change", "file_uploads", "geocode_cache", "instagram_summons", "intention_stop",
     "language_observation", "legacy_entity",
     "legacy_graph_arrival", "legacy_graph_refusal", "legacy_memory_work_item",
     "legacy_relation", "legacy_relation_evidence", "lesson", "lesson_revision",

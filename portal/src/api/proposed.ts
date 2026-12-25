@@ -10,7 +10,7 @@ export type Read<T> = { outcome: Outcome; when: string; payload: T | null };
 /** How somebody proves again that it is them: by signing in, or with the passkey or second factor that they set up. */
 export type ProofStep = "sign_in" | "second_factor";
 /** Each thing that can be shown for it, as Nora's sign-in steps name them. */
-export type ProofWay = "code" | "passkey" | "second_factor";
+export type ProofWay = "code" | "passkey" | "second_factor" | "host_code";
 /** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old; `atHost`, that whoever runs Nora has to set up the first one with them. */
 export type Act = { outcome: "complete" | "incomplete" | "denied" | "rejected" | "unavailable"; reason?: string; step?: ProofStep; steps?: ProofWay[]; atHost?: true };
 

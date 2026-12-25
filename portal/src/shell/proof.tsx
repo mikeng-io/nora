@@ -75,6 +75,12 @@ export function ProofAsked() {
 
 function Ways({ ways, signIn, atHost, done }: Wanted & { done: () => void }) {
   const passkey = ways.includes("passkey"), here = ways.filter((w) => w !== "passkey" || canPasskey());
+  if (atHost && ways.includes("host_code")) return (
+    <>
+      <p>{t("proof.atHost")}</p>
+      <AppCode host go={t("proof.code")} check={(code) => prove({ kind: "host_code", code })} done={done} />
+    </>
+  );
   if (signIn) return <BySignIn codes={ways.includes("code")} done={done} />;
   if (!here.length) return <p role="status">{t(atHost ? "proof.atHost" : passkey ? "proof.oldBrowser" : "proof.noWay")}</p>;
   return (

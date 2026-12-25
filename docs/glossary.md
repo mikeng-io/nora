@@ -147,6 +147,7 @@
 | exposure | which already-built blocks reach the model, decided after retrieval |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | facts resolver | a named production reader that reconstructs required facts without inline production rows |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | fails closed | a guard or step that cannot decide blocks the whole delivery or leaves its input pending, and an unavailable read is unknown, never absence |  | [design/cognition/README.md](design/cognition/README.md) |
+| feature | a part of everybody's web app that is off until whoever looks after the primary unit switches it on |  | [design/web/manage.md](design/web/manage.md) |
 | federation | one standard for every interface of Nora's, served by many processes, with nothing in front of them |  | [design/api/README.md](design/api/README.md) |
 | fetch backend | one of the ordered adapters a page fetch runs through, a self-hosted scraper first and a hosted provider after it |  | [design/social/public-web.md](design/social/public-web.md) |
 | file adapter | the one component per provider that recognises its links and reads its files |  | [design/computer/external-files.md](design/computer/external-files.md) |
@@ -167,6 +168,7 @@
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
 | holdings | what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; a shape without words, and the words by id |  | [design/api/contracts.md](design/api/contracts.md) |
 | home room | a unit's one designated room, through whose roster a unit-wide room-scoped read resolves |  | [design/identity/rooms.md](design/identity/rooms.md) |
+| host code | a one-time code the operator makes at the host and hands over in person, with which somebody who manages and holds no strong proof sets one up |  | [design/web/host-proofs.md](design/web/host-proofs.md) |
 | identifier kind |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | identity | the stable registered subject Nora recognises across every platform, room and unit, to which admitted accounts resolve; humans, agents and bots share one model |  | [design/identity/identity.md](design/identity/identity.md) |
 | identity area |  |  | [design/identity/README.md](design/identity/README.md) |
@@ -370,7 +372,7 @@
 | tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
-| This Nora | the part of Manage that tells whoever looks after the primary unit how this installation is connected, which models it uses and what is switched on |  | [design/web/manage.md](design/web/manage.md) |
+| This Nora | the part of Manage that tells whoever looks after the primary unit how this installation is connected, which models it uses and what is switched on, and where they switch a feature of the web app |  | [design/web/manage.md](design/web/manage.md) |
 | thread | one matter between people that still wants something or is still to come, or one thing Nora owes or follows, presented from the rows connected to it, which nothing writes |  | [design/web/threads.md](design/web/threads.md) |
 | Thread Rule | copper means something will happen: an action you can take or something Nora will do, never decoration |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | threads surface | Threads as a public summons surface served through its own bridge, with a read-only reader beside it |  | [design/social/threads.md](design/social/threads.md) |

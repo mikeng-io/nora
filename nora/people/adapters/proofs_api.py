@@ -149,8 +149,16 @@ class ProofBySecondFactor(_Closed):
     code: AppCode
 
 
+class ProofByHostCode(_Closed):
+    """With the code that whoever runs Nora made at the host for them. It counts once."""
+
+    kind: Literal["host_code"]
+    code: Annotated[str, Field(min_length=1, max_length=32)]
+
+
 class ProofRequest(RootModel[Annotated[
-    ProofByCode | ProofByPasskey | ProofBySecondFactor, Field(discriminator="kind")]]):
+    ProofByCode | ProofByPasskey | ProofBySecondFactor | ProofByHostCode,
+    Field(discriminator="kind")]]):
     """One of the `steps` that a `fresh_proof_required` named."""
 
 
@@ -271,6 +279,8 @@ def proof_steps(
                 caller, ceremony=shown.ceremony, assertion=shown.credential.model_dump())
         elif isinstance(shown, ProofBySecondFactor):
             proved = await proofs.prove_by_second_factor(caller, code=shown.code)
+        elif isinstance(shown, ProofByHostCode):
+            proved = await proofs.prove_by_host_code(caller, code=shown.code)
         elif codes is None:
             return SignInStepResult(status=503)
         else:
