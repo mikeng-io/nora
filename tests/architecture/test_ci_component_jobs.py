@@ -19,16 +19,28 @@ from scripts import ci_plan
     ("deploy/portal/Caddyfile", {"portal-static"}),
     (".release-please-manifest.json", {"portal-static"}),
     ("deploy/ory/compose.yaml", {"ory", "ory-journey", "portal-browser", "aws"}),
-    ("deploy/postgres/image", {"aws"}),
+    ("deploy/postgres/image", {"aws", "ory", "ory-journey", "portal-browser"}),
     ("config.example.toml", {"aws"}),
     ("Makefile", {"python"}),
     ("plugins/hk/nora_hk/weather/records.py", {"python", "codeql-python"}),
-    (".github/workflows/affected.yml", {"codeql-actions"}),
+    ("tests/fixtures/group_music.json", {"portal-static", "python"}),
+    (".github/workflows/affected.yml", {"codeql-actions", "dependency-review"}),
     (".github/dependabot.yml", {"codeql-actions"}),
 ])
 def test_a_path_starts_only_the_jobs_that_read_it(path, jobs):
     plan = ci_plan.classify([path])
     assert {job for job, selected in plan.items() if selected} == {"contracts", *jobs}
+
+
+@pytest.mark.parametrize(("path", "scanner"), [
+    ("deploy/computer/computerd.py", "codeql-python"),
+    ("voice-lab/server.py", "codeql-python"),
+    ("deploy/voice-sidecar/src/auth.mjs", "codeql-javascript"),
+    ("deploy/computer/requirements.txt", "dependency-review"),
+])
+def test_a_scanner_reads_its_kind_of_file_in_every_folder(path, scanner):
+    plan = ci_plan.classify([path])
+    assert {job for job, selected in plan.items() if selected} == {"contracts", scanner}
 
 
 def test_the_document_corpus_starts_both_web_apps():

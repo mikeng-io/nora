@@ -69,7 +69,12 @@ _GRAPH_READER_PATHS = (
 )
 # What a component's own build or tests read outside its folder.
 _READ_BY = {
-    "portal-static": ("deploy/portal/", "nora/documents/", ".release-please-manifest.json"),
+    "portal-static": (
+        "deploy/portal/", "nora/documents/", ".release-please-manifest.json",
+        "tests/fixtures/group_music.json",
+    ),
+    "ory": ("deploy/postgres/",),
+    "portal-browser": ("deploy/postgres/",),
     "aws": ("deploy/ory/", "deploy/postgres/", "config.example.toml"),
 }
 # No component job builds or tests these. The backend tests that open one still run: Affected
@@ -80,6 +85,8 @@ _NO_COMPONENT = (
     "config.example.toml", "identity.example.toml", "policy.example.toml", "secret.example.toml",
     "release-please-config.json", ".release-please-manifest.json",
 )
+# The scanners read the whole repository, so they go by the kind of file, wherever it is.
+_JAVASCRIPT = frozenset({".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"})
 _ACTIONS_ONLY = (".github/workflows/", ".github/dependabot.yml")
 _EVERY_JOB = (".github/workflows/ci.yml", "scripts/ci_plan.py", "scripts/ci_ory.py")
 COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
@@ -120,9 +127,14 @@ def classify(
             "package-lock.json",
             "go.mod",
             "go.sum",
-        }
-        if dependency:
+        } or (name.startswith("requirements") and suffix == ".txt")
+        # GitHub reads a workflow as a manifest of the actions it uses.
+        if dependency or path.startswith(".github/workflows/"):
             plan["dependency-review"] = True
+        if suffix == ".py":
+            plan["codeql-python"] = True
+        if suffix in _JAVASCRIPT:
+            plan["codeql-javascript"] = True
         web_job = (
             "portal" if path.startswith("app/")
             else "portal-static" if path.startswith("portal/") else None
@@ -130,11 +142,7 @@ def classify(
         if web_job:
             if suffix != ".md" or dependency:
                 plan[web_job] = True
-                if (
-                    suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"}
-                    or dependency
-                    or name.endswith("config.json")
-                ):
+                if dependency or name.endswith("config.json"):
                     plan["codeql-javascript"] = True
         elif (
             path.startswith(("deploy/instagram-bridge/", "deploy/http-egress/")) and suffix != ".md"
@@ -154,11 +162,8 @@ def classify(
             "nora/", "evals/", "tests/", "scripts/", "plugins/", "Makefile",
         )) or path in _PYTHON_DEPS:
             plan["python"] = True
-            # Runtime Markdown changes behavior but is not Python source.
-            if suffix == ".py" or dependency:
+            if dependency:
                 plan["codeql-python"] = True
-            if suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"}:
-                plan["codeql-javascript"] = True
         else:  # The build and analyzer policy under `.github/`, and what no list knows.
             plan = dict.fromkeys(JOBS, True)
             break

@@ -88,7 +88,8 @@ random, can show as `ESCAPED`: check the runs before it counts against the selec
 
 A component job runs on a pull request for its own folder and for what its build or tests read
 elsewhere, as `scripts/ci_plan.py` lists. That file also lists the paths no component reads, such
-as a Dockerfile or `docker-compose.yml`. A path in no list starts every job. All but the last run on every
+as a Dockerfile or `docker-compose.yml`. The security scanners go by the kind of file, in every
+folder. A path in no list starts every job. All but the last run on every
 master push.
 
 ## Records and limits
