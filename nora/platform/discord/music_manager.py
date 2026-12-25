@@ -18,11 +18,7 @@ from nora.domain.music import (
     MusicSessionStore,
     QueuedTrack,
 )
-from nora.domain.playback_liveness import (
-    PlaybackReading,
-    PlaybackVerdict,
-    judge_playback,
-)
+from nora.domain.playback_liveness import PlaybackVerdict
 from nora.domain.ports import TrackSource
 from nora.domain.prompt import one_line
 from nora.infra.voice.http_controller import VoiceControllerRefused, VoiceControllerUncertain
@@ -36,6 +32,7 @@ from nora.platform.discord.music_player import (
     VoiceSession,
     _PendingPlay,
 )
+from nora.platform.discord.music_watch import MusicWatch, PeopleIn, ReadPlayback, WatchActs
 
 log = logging.getLogger("nora.music")
 
@@ -56,16 +53,6 @@ DropVoiceSession = Callable[[str], None]
 # (`VoiceControllerHub.exit` in production) — the channel-emptied policy
 # for a session that has NO music player (voice-only: leaving IS exiting).
 ExitVoiceSession = Callable[[str], Awaitable[bool]]
-
-#: Reads one guild's live playback state off the audio-controller. `None`
-#: when no session is wired (tests, or a deployment with no voice).
-ReadPlayback = Callable[[str], Awaitable[PlaybackReading]]
-#: Whether anybody is in a voice channel, None while nobody can tell.
-PeopleIn = Callable[[str], bool | None]
-
-# Poll twice within the controller's 60 s start deadline so missing audio is detected within a
-# minute.
-_LIVENESS_POLL_SECONDS = 30.0
 
 # Two retries cover an expired CDN address and a refreshed source session. Bound retries so a dead
 # track cannot hold the guild in silence.
@@ -100,7 +87,6 @@ class MusicPlayerManager:
         self._autoplay_enabled = autoplay_enabled
         self._autoplay_prewarm_seconds = autoplay_prewarm_seconds
         self._playback_probe = playback_probe
-        self._read_playback = read_playback
         # Optional on purpose: every other collaborator here is injected the
         # same way, and a manager built without metrics must still run.
         self._metrics = metrics
@@ -109,14 +95,11 @@ class MusicPlayerManager:
         self._exit_voice_session = exit_voice_session
         self._players: dict[str, MusicPlayer] = {}
         self._idle_tasks: dict[str, asyncio.Task[None]] = {}
-        # The previous liveness reading per guild — the position DELTA is the
-        # measurement, so one sample is never enough to call a track wedged.
-        self._last_reading: dict[str, PlaybackReading] = {}
         # Remember completed playback IDs because the outbox retries unanswered deliveries and a
         # duplicate must not advance twice.
         self._finish_consumed: dict[str, str] = {}
-        self._liveness_task: asyncio.Task[None] | None = None
-        self._people_in: PeopleIn = lambda _channel_id: None
+        self._watch = MusicWatch(self._players, read_playback, metrics, WatchActs(
+            ended=self.on_track_finished, failed=self.on_stream_failed, gone=self.on_voice_death))
         self._notify: dict[str, Notify] = {}
         # The stale-stream retry budget: guild -> (locator, attempts spent).
         # One entry per guild, replaced whenever a different track fails, so
@@ -655,136 +638,12 @@ class MusicPlayerManager:
     # --- liveness ----------------------------------------------------------
 
     def start_liveness_watch(self, people_in: PeopleIn) -> None:
-        """Poll controller progress because boot and conflict reads cannot detect a later playback
-        stall. `people_in` says whether there is anybody to play for."""
-        self._people_in = people_in
-        if self._read_playback is None or self._liveness_task is not None:
-            return
-        self._liveness_task = self._spawn(self._liveness_loop())
-
-    async def _liveness_loop(self) -> None:
-        while True:
-            await self._clock_sleep(_LIVENESS_POLL_SECONDS)
-            try:
-                await self.reconcile_liveness()
-            except Exception:
-                log.exception("music liveness poll failed")
+        """Begin to look at what the controllers play, once however often it is asked."""
+        self._watch.start(people_in, spawn=self._spawn, clock_sleep=self._clock_sleep)
 
     async def reconcile_liveness(self) -> dict[str, PlaybackVerdict]:
-        """One pass over every guild nora believes is playing.
-
-        Returns the verdict per guild so a caller (and a test) can read what
-        happened without scraping logs."""
-        if self._read_playback is None:
-            return {}
-        verdicts: dict[str, PlaybackVerdict] = {}
-        for guild_id in list(self._players):
-            verdicts[guild_id] = await self._reconcile_guild(guild_id)
-        return verdicts
-
-    async def _reconcile_guild(self, guild_id: str) -> PlaybackVerdict:
-        read_playback = self._read_playback
-        if read_playback is None:
-            return PlaybackVerdict.OK
-        player = self._players.get(guild_id)
-        if player is None:
-            self._last_reading.pop(guild_id, None)
-            return PlaybackVerdict.OK
-        status = await player.status()
-        believed_playing = status.now_playing is not None
-        if not believed_playing:
-            # Nothing is claimed, so there is nothing to falsify — and the
-            # delta must not carry across a gap in which no track was live.
-            self._last_reading.pop(guild_id, None)
-            if self._metrics is not None:
-                # Drop the belief to 0 rather than leaving the last value
-                # standing: a stale 1 here would keep the divergence alert
-                # firing forever after a track legitimately ended.
-                self._metrics.gauge("nora_music_expected_playing", 0.0, guild_id=guild_id)
-                self._metrics.gauge("nora_music_controller_playing", 0.0, guild_id=guild_id)
-            return PlaybackVerdict.OK
-
-        started = player.started
-        if started is None:
-            return PlaybackVerdict.OK  # it is on its way, and nobody has claimed yet that it plays
-        current = await read_playback(guild_id)
-        previous = self._last_reading.get(guild_id)
-        verdict = judge_playback(
-            previous=previous,
-            current=current,
-            believed_playing=True,
-            believed_paused=bool(status.paused),
-            started_on=started.run,
-        )
-        # UNKNOWN keeps the previous reading: a single unreachable poll must
-        # not reset the delta and hand the next poll a free pass.
-        if verdict is not PlaybackVerdict.UNKNOWN or not current.connected:
-            self._last_reading[guild_id] = current
-        self._record_liveness(guild_id, verdict)
-        if (started.playback is None and current.playback_id is not None
-                and current.run == started.run and player.started is started):
-            player.learn_playback(current.playback_id)
-        await self._act_on_verdict(guild_id, verdict, current, previous, player, started)
-        return verdict
-
-    def _record_liveness(self, guild_id: str, verdict: PlaybackVerdict) -> None:
-        """Publish both gauges. Unknown playback must not read as zero, which means stopped."""
-        metrics = self._metrics
-        if metrics is None:
-            return
-        try:
-            metrics.inc("nora_music_liveness_total", guild_id=guild_id, verdict=verdict.value)
-            metrics.gauge("nora_music_expected_playing", 1.0, guild_id=guild_id)
-            if verdict is PlaybackVerdict.UNKNOWN:
-                return
-            playing = 1.0 if verdict in (PlaybackVerdict.OK, PlaybackVerdict.PAUSED) else 0.0
-            metrics.gauge("nora_music_controller_playing", playing, guild_id=guild_id)
-        except Exception:  # telemetry must never break playback
-            log.exception("music liveness metrics failed for guild %s", guild_id)
-
-    async def _act_on_verdict(
-        self,
-        guild_id: str,
-        verdict: PlaybackVerdict,
-        current: PlaybackReading,
-        previous: PlaybackReading | None,
-        player: MusicPlayer,
-        started: Started,
-    ) -> None:
-        if verdict in (PlaybackVerdict.OK, PlaybackVerdict.PAUSED):
-            return
-        if verdict is PlaybackVerdict.UNKNOWN:
-            # Loud but inert. "I could not check" is not evidence of silence,
-            # and acting on it would tear down live audio over a blip.
-            log.warning(
-                "music liveness for guild %s: UNKNOWN — the controller could not be "
-                "read (reachable=%s connected=%s status=%s); belief left untouched",
-                guild_id, current.reachable, current.connected, current.status,
-            )
-            return
-        log.warning(
-            "music liveness for guild %s: %s — controller status=%s position_ms=%s "
-            "(was %s) autopaused=%s subscribers=%s; treating it as a failed stream",
-            guild_id, verdict.value.upper(), current.status, current.position_ms,
-            previous.position_ms if previous is not None else None,
-            current.autopaused, current.subscribers,
-        )
-        if verdict is PlaybackVerdict.ENDED:
-            await self.on_track_finished(guild_id, started=started)
-            return
-        if verdict is PlaybackVerdict.GONE:
-            await self.on_voice_death(guild_id, generation=started.run)
-            return
-        if verdict is PlaybackVerdict.CUT and not self._people_in(player.voice_channel_id):
-            # Nothing starts in an empty room. Somebody may come back before the controller
-            # leaves it, so the next look asks again.
-            log.info("music of guild %s was cut off and nobody is there to hear it", guild_id)
-            return
-        await self.on_stream_failed(
-            guild_id,
-            playback_id=current.playback_id,
-            reason=f"liveness-{verdict.value}", started=started,
-        )
+        """One look at every guild with a player, and what was found."""
+        return await self._watch.look()
 
     async def _idle_disconnect_after_timeout(self, guild_id: str) -> None:
         await self._clock_sleep(self._idle_timeout_seconds)

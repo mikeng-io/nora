@@ -155,14 +155,14 @@ async def test_what_the_watch_saw_of_a_song_is_not_held_against_the_next_one(wor
     controller, player = world
     await _add(player, "a", "b", "c")
     ended, controller.playback = controller.playback, None
-    look = player.manager._read_playback
+    look = player.manager._watch._read_playback
 
     async def _overtaken(guild: str):
         seen = await look(guild)
         await player.report("track_finished", playback=ended)
         return seen
 
-    player.manager._read_playback = _overtaken
+    player.manager._watch._read_playback = _overtaken
     await _looks(player, 1)
 
     assert await _now(player) == ("playing", "Song b", ["Song c"])

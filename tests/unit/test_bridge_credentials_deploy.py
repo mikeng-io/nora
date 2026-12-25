@@ -42,3 +42,8 @@ def test_nora_has_the_audio_controllers_credential_only_where_she_asks_them(mode
     assert "VOICE_CONTROLLER_CREDENTIAL=${VOICE_CONTROLLER_CREDENTIAL:-}" in (
         _SERVICES["discord-bridge"]["environment"])
     assert not named or given["discord-bridge"]["environment"] == {name: "made-up"}
+
+
+@pytest.mark.parametrize("platform", ["WHATSAPP", "INSTAGRAM"])
+def test_the_operator_setting_of_every_other_bridge_is_a_credential_too(platform):
+    assert f"{platform}_BRIDGE_OPERATOR_RECOGNISER" in NATIVE_CREDENTIALS

@@ -22,7 +22,7 @@ from nora.platform.discord import music_messages as m
 from nora.platform.discord.channels import is_voice_channel
 from nora.platform.discord.command_acts import DiscordCommandActs, command_event
 from nora.platform.discord.discord_commands import DiscordCommands
-from nora.platform.discord.music_manager import Connect, MusicPlayerManager, PeopleIn
+from nora.platform.discord.music_manager import Connect, MusicPlayerManager
 from nora.platform.discord.music_notify import (
     ClientGetter,
     ResolveMusicChannel,
@@ -30,6 +30,7 @@ from nora.platform.discord.music_notify import (
     no_music_channel,
 )
 from nora.platform.discord.music_player import PlayerStatus, PlayOutcome, VoiceSession
+from nora.platform.discord.music_watch import PeopleIn
 from nora.platform.discord.voice_gate import voice_join_decision
 
 log = logging.getLogger("nora.music")

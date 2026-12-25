@@ -315,12 +315,14 @@ class _FakeSpeaker:
     """The minimal shape `DiscordAdapter._send_voice` reads — same seam the
     production wiring uses (`nora.infra.tts.MiniMaxTtsSpeaker`)."""
 
-    def __init__(self, result: SpeakResult) -> None:
-        self.result = result
+    def __init__(self, result: SpeakResult, *, meanwhile=None) -> None:
+        self.result, self.meanwhile = result, meanwhile
         self.calls: list[str] = []
 
     async def speak(self, *, text: str, voice: str = "") -> SpeakResult:
         self.calls.append(text)
+        if self.meanwhile is not None:
+            await self.meanwhile()
         return self.result
 
 
@@ -391,13 +393,9 @@ async def test_a_reply_is_said_in_the_room_it_was_heard_in_or_written(aiohttp_se
         controller.restart()
         await hub.checked("111")
 
-    class _WhileItIsMade(_FakeSpeaker):
-        async def speak(self, *, text: str, voice: str = "") -> SpeakResult:
-            if moved != "before":
-                await _move()
-            return await super().speak(text=text)
-
-    speaker = _WhileItIsMade(SpeakResult(available=True, audio=b"mp3", media_type="audio/mpeg"))
+    speaker = _FakeSpeaker(
+        SpeakResult(available=True, audio=b"mp3", media_type="audio/mpeg"),
+        meanwhile=None if moved == "before" else _move)
     if moved == "before":
         await _move()
 

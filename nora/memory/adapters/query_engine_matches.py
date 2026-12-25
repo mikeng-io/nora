@@ -12,6 +12,7 @@ from nora.infra.sql.audit import _latest_edit
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
+    ENTITY,
     GRAPH_EXCHANGE,
     GRAPH_SEARCH,
     REGISTRY,
@@ -26,6 +27,7 @@ from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, cont
 from nora.memory.adapters.query_engine_search import _search_scope, called_text
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
+from nora.memory.domain.graph import ClaimPart
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
 from nora.memory.domain.registration import (
     EPISODE_SOURCES,
@@ -33,9 +35,11 @@ from nora.memory.domain.registration import (
     SEARCHABLE_SOURCES,
 )
 from nora.memory.domain.retrieval import (
+    CLAIM_SHARES,
     DEFAULT_EXACT_SEARCH_SOURCES,
     SEARCH_KINDS,
     Candidates,
+    ClaimShare,
     RetrievalAnchors,
     RetrievalUnavailableError,
 )
@@ -359,29 +363,54 @@ async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[st
 
 
 async def claim_seeds(read: SqlGraphRead, subjects: tuple[str, ...], limit: int) -> Candidates:
+    """The claims about `subjects`, each share of them within its own places."""
     if not subjects:
         return Candidates()
+    found: list[str] = []
+    cut: set[ClaimShare] = set()
+    async with asyncio.timeout_at(read._deadline):
+        for share, (parts, portion) in CLAIM_SHARES.items():
+            places = max(1, int(limit * portion))
+            held: list[str] = []
+            about = _claims_about(read, subjects, parts, rooms_only=share == "situations")
+            async for keys in _stream(read, about):
+                batch, _ = await _admitted(read, keys)
+                states = {row.graph_id: row.state for row in batch}
+                held.extend(key for key in keys
+                            if states.get(key) in ("live", "awaiting_weighing"))
+                if len(held) > places:
+                    cut.add(share)
+                    break
+            found.extend(held[:places])
+    return Candidates(tuple(found), cut=frozenset(cut))
+
+
+def _claims_about(
+    read: SqlGraphRead, subjects: tuple[str, ...], parts: tuple[ClaimPart, ...], *,
+    rooms_only: bool,
+) -> sa.Select[Any]:
+    """The newest claims, a turn for each subject and part, so none crowds out another."""
     c, e = CLAIM.c, EDGE.c
-    about = sa.select(e.src_id).where(
+    about = sa.select(e.src_id, e.dst_id).where(
         e.unit == read.unit, e.dst_id.in_(subjects), e.type == "about",
         e.state == "live", graph_visible(EDGE), not_about_sighting(e),
+        # Only what is about a room says where its conversation stands, so only that is shown.
+        *((e.dst_id.in_(sa.select(ENTITY.c.id).where(
+            ENTITY.c.unit == read.unit, ENTITY.c.pointer_kind == "room")),) if rooms_only else ()),
     ).distinct().subquery()
     claim = sa.select(c.id, c.part, c.asserted_at).where(
         c.unit == read.unit, c.id == about.c.src_id, c.state.in_(("live", "awaiting_weighing")),
+        c.part.in_(parts),
         sa.func.coalesce(c.occurred_at, c.asserted_at) <= read._time.seed_end,
         graph_visible(CLAIM),
     ).limit(1).lateral()
-    # Where a quiet room stands is old by nature, so newer facts never push it past the limit.
-    query = sa.select(claim.c.id).select_from(about.join(claim, sa.true())).order_by(
-        (claim.c.part == "situation").desc(), claim.c.asserted_at.desc(), claim.c.id,
+    turn = sa.func.row_number().over(
+        partition_by=(about.c.dst_id, claim.c.part),
+        order_by=(claim.c.asserted_at.desc(), claim.c.id),
     )
-    found: list[str] = []
-    async with asyncio.timeout_at(read._deadline):
-        async for keys in _stream(read, query):
-            batch, _ = await _admitted(read, keys)
-            found.extend(
-                row.graph_id for row in batch if row.state in ("live", "awaiting_weighing")
-            )
-            if len(found) > limit:
-                return Candidates(tuple(found[:limit]), cause="claims_rows")
-    return Candidates(tuple(found))
+    turns = sa.select(claim.c.id, claim.c.asserted_at, turn.label("turn")).select_from(
+        about.join(claim, sa.true()),
+    ).subquery()
+    return sa.select(turns.c.id).group_by(turns.c.id, turns.c.asserted_at).order_by(
+        sa.func.min(turns.c.turn), turns.c.asserted_at.desc(), turns.c.id,
+    )

@@ -276,8 +276,8 @@ async def bridge(world, clean_pg_url):
                  projection=projection, producer=producer)
     yield world
     await bridge.close()
-    if manager._liveness_task is not None:
-        manager._liveness_task.cancel()
+    if manager._watch._task is not None:
+        manager._watch._task.cancel()
     await engine.dispose()
     await controller.close()
     await rest.close()
