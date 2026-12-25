@@ -49,6 +49,11 @@ class RetrievalAccess:
             if room.persons and (managed or room.persons <= people) for cid in room.ids
         )
 
+    async def _held(self, room: RoomFacts) -> RoomFacts:
+        """A direct room with its holder as its people: its member list may name nobody."""
+        holder = await self.access.direct_owner(room.platform, room.primary_id)
+        return replace(room, persons=frozenset({holder} if holder is not None else ()))
+
     async def unit_room_index(
         self, unit: str,
     ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]:
@@ -147,6 +152,9 @@ class RetrievalAccess:
                 alias for r in rooms if r.ids & direct[r.platform] for alias in _rooms(r)
             )
             if here.platform == PORTAL:
+                rendered = replace(rendered, rooms=tuple([
+                    await self._held(r) if room_key(r.platform, r.primary_id) in dm_rooms else r
+                    for r in rendered.rooms]))
                 # The room it was asked for, and no other person's: a portal room is direct.
                 rooms, dm_rooms = (*rooms, here), dm_rooms | _rooms(here)
             live = rendered.live
