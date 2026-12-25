@@ -1,5 +1,5 @@
 """Case bridges serve the `platform` contract over the case's ledger, and the health its world
-declares. Discord tells the private channel snapshot; Instagram serves its direct mode's `/health`.
+declares. Discord tells the private channel snapshot.
 Room members are read from the recorded roster, never a bridge. Undeclared requests fail the
 trial."""
 
@@ -160,7 +160,7 @@ class BridgeStubs:
 
     def add_routes(
         self, platform: str, app: web.Application, *,
-        direct: bool, fallback_handle: str | None = None, recorded: bool = False,
+        fallback_handle: str | None = None, recorded: bool = False,
     ) -> None:
         """The platform's declared responses, ahead of any recorded catch-all.
 
@@ -169,10 +169,6 @@ class BridgeStubs:
         state = self.transports.get(platform, "up")
         handle = self.handles.get(platform, fallback_handle)
         if state not in _HEALTH:  # `not_running`: the adapter is absent, nothing answers
-            return
-        if platform == "instagram" and direct:
-            if handle is not None:
-                app.router.add_get("/health", self._instagram_health(state, handle))
             return
         account = None if handle is None else OwnAccountItem(
             id=handle, name=None, accounts=[handle])
@@ -187,17 +183,6 @@ class BridgeStubs:
         if platform == "discord" and not recorded:
             # No voice session exists in a replayed world, so its state is unknown.
             app.router.add_post("/v1/music/{op}", self._music_unavailable)
-
-    @staticmethod
-    def _instagram_health(state: str, handle: str) -> Callable[[web.Request], Any]:
-        async def health(request: web.Request) -> web.Response:
-            return web.json_response({
-                "session": "authenticated" if state == "up" else state,
-                "self": {"username": handle.lstrip("@"), "fbid": "1"},
-            })
-
-        return health
-
 
 async def _image_provider_unavailable(_request: web.Request) -> web.Response:
     return web.Response(status=503, text="no image provider in evaluation")
@@ -224,8 +209,7 @@ def stub_services(
         path = f"platforms.{name}.base_url"
         if platform.enabled and path not in apps:
             apps[path] = app = web.Application()
-            bridge.add_routes(name, app, direct=platform.mode == "direct",
-                              fallback_handle=handles.get(name, f"eval-self-{name}"))
+            bridge.add_routes(name, app, fallback_handle=handles.get(name, f"eval-self-{name}"))
     unavailable = web.Application()
     unavailable.router.add_get("/.well-known/openid-configuration", _image_issuer_discovery)
     unavailable.router.add_route("*", "/{tail:.*}", _image_provider_unavailable)

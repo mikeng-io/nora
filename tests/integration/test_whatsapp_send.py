@@ -110,29 +110,3 @@ async def test_a_missing_id_does_not_make_a_partial_send_retryable(bridge) -> No
     assert not res.ok and res.uncertain and not res.retryable
     assert res.platform_message_ids == ()
     assert len(box["calls"]) == 2
-
-
-async def test_an_instagram_confirmation_without_id_still_blocks_partial_retry() -> None:
-    from nora.platform.instagram.send import InstagramSender
-
-    calls = []
-
-    async def handle(request: web.Request) -> web.Response:
-        body = await request.json()
-        calls.append(body)
-        if len(calls) == 1 and body == {"text": "caption"}:
-            return web.json_response({"timestamp_ms": 1790000000000})
-        if len(calls) == 2 and isinstance(body.get("media"), dict):
-            return web.json_response({"error": {"code": "reconnecting"}}, status=503)
-        return web.json_response({"error": {"code": "bad_request"}}, status=400)
-
-    app = web.Application()
-    app.router.add_post("/threads/example-thread/messages", handle)
-    async with TestServer(app) as server:
-        sender = InstagramSender(str(server.make_url("")))
-        result = await sender.send(
-            ConversationTarget("instagram", "example-thread", "group"),
-            "caption", attachments=(PNG,))
-    assert len(calls) == 2
-    assert not result.ok and result.uncertain and not result.retryable
-    assert result.platform_message_ids == ()

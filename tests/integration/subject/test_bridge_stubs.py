@@ -18,7 +18,6 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.platform.bridge.client import BridgeAdapter, file_key
-from nora.platform.instagram.self_id import derive_identity, read_username
 from nora.subject.bridge_stubs import BridgeStubs
 from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.eval_evidence import read_events
@@ -32,9 +31,9 @@ async def _get(url: str, path: str) -> tuple[int, dict | None]:
         return response.status, (await response.json() if response.status == 200 else None)
 
 
-def _app(stubs: BridgeStubs, platform: str, *, direct: bool = False) -> web.Application:
+def _app(stubs: BridgeStubs, platform: str) -> web.Application:
     app = web.Application()
-    stubs.add_routes(platform, app, direct=direct)
+    stubs.add_routes(platform, app)
     return app
 
 
@@ -55,36 +54,6 @@ async def test_health_and_identity_answer_from_the_declared_transport(clean_pg_u
             assert (await adapter.resolve_identity()).primary == "generated-self"
         finally:
             await adapter.close()
-
-
-async def test_instagram_direct_mode_serves_the_health_body_production_derives_identity_from(
-    clean_pg_url, monkeypatch,
-):
-    monkeypatch.setenv("NORA_BRIDGE_TOKEN", "generated-token")
-    stubs = BridgeStubs({"instagram": "up"}, {"instagram": "@generated.handle"})
-    async with IsolatedServices(
-        database_url=clean_pg_url,
-        applications={"platforms.instagram.base_url": _app(stubs, "instagram", direct=True)},
-    ) as env:
-        url = env.urls["platforms.instagram.base_url"]
-        primary, identifiers = await derive_identity(url)
-        assert primary == "1" and identifiers
-        assert await read_username(url) == "generated.handle"
-
-
-async def test_an_instagram_session_that_needs_a_person_is_not_authenticated(
-    clean_pg_url, monkeypatch,
-):
-    monkeypatch.setenv("NORA_BRIDGE_TOKEN", "generated-token")
-    from nora.platform.instagram.self_id import InstagramIdentityError
-
-    stubs = BridgeStubs({"instagram": "needs_a_person"}, {"instagram": "generated.handle"})
-    async with IsolatedServices(
-        database_url=clean_pg_url,
-        applications={"platforms.instagram.base_url": _app(stubs, "instagram", direct=True)},
-    ) as env:
-        with pytest.raises(InstagramIdentityError, match="needs_a_person"):
-            await derive_identity(env.urls["platforms.instagram.base_url"])
 
 
 async def test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call(clean_pg_url, tmp_path):
@@ -264,7 +233,7 @@ def test_a_transport_that_is_not_running_serves_no_route():
 
 def test_an_instagram_adapter_that_is_not_running_serves_no_health():
     stubs = BridgeStubs({"instagram": "not_running"}, {"instagram": "generated.handle"})
-    assert list(_app(stubs, "instagram", direct=True).router.routes()) == []
+    assert list(_app(stubs, "instagram").router.routes()) == []
 
 
 def test_a_declaration_outside_the_known_transports_is_refused():
@@ -373,7 +342,7 @@ async def test_a_recorded_discord_read_wins_over_the_snapshot(clean_pg_url):
     }).playback()
     stubs = BridgeStubs({"discord": "up"}, {}, {"100": {"200": "snapshot-room"}})
     apps = playback.applications(before=lambda _service, app: stubs.add_routes(
-        "discord", app, direct=False, recorded=True))
+        "discord", app, recorded=True))
     env = IsolatedServices(database_url=clean_pg_url, applications=apps, promote_denials=True)
     playback.bind(env)
     async with env:

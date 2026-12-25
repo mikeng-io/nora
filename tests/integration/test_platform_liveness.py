@@ -27,7 +27,6 @@ from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import BridgeDiscordAdapter
-from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.registry import (
     AdapterRegistry,
 )
@@ -139,7 +138,6 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
         "signal": SignalAdapter("http://127.0.0.1:1", "+852999", metrics=Metrics()),
         "discord": DiscordAdapter("tok"),
         "whatsapp": WhatsAppAdapter("http://127.0.0.1:1"),
-        "instagram": InstagramAdapter("http://127.0.0.1:1"),
     }
     upstreams = {name: _Upstream() for name in direct}
     for name, adapter in direct.items():

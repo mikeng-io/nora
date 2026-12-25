@@ -22,7 +22,7 @@ async def test_a_degraded_signal_still_composes_with_another_platform_live(cfg, 
     degraded, Instagram live and her Signal account unknown (`None`, never a
     placeholder)."""
     from nora.domain.ports import PlatformIdentity
-    from nora.platform.instagram.adapter import InstagramAdapter
+    from nora.platform.bridge.client import BridgeAdapter
     from nora.platform.signal.adapter import SignalAdapter
 
     async def signal_down(self):
@@ -31,8 +31,10 @@ async def test_a_degraded_signal_still_composes_with_another_platform_live(cfg, 
     async def instagram_up(self):
         return PlatformIdentity(platform="instagram", primary="18247361241432477")
 
+    monkeypatch.setenv("INSTAGRAM_BRIDGE_CREDENTIAL", "generated-credential")
+    monkeypatch.setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
     monkeypatch.setattr(SignalAdapter, "resolve_identity", signal_down)
-    monkeypatch.setattr(InstagramAdapter, "resolve_identity", instagram_up)
+    monkeypatch.setattr(BridgeAdapter, "resolve_identity", instagram_up)
 
     deps = await build_dependencies(override_config(cfg, {
         "platforms.instagram.enabled": True,

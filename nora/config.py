@@ -132,7 +132,7 @@ class InstagramPlatformConfig(BaseModel):
 
     enabled: bool = False
     base_url: str = "http://instagram-bridge:18082"
-    mode: Literal["direct", "bridge"] = "direct"
+    mode: Literal["bridge"] = "bridge"  # the one way there is
     account_key: str = "default"
     credential_env: str = "INSTAGRAM_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
 

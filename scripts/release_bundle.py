@@ -52,7 +52,7 @@ REUSE_RECIPES = {
     'signal-bridge': '3938fae9fb74de2d66214df3218dbf92f0aad42f4f73b181b6a3368860ee6096',
     'discord-bridge': '5aa1966ed2611435e29f0c526d2028ae557b9d194ffb0b6adc4c5fd848739416',
     'whatsapp-bridge': '73a302ae2b447581a6449623d13e6a7a05f4c5d17ae63b296c181557fdc82e3f',
-    'instagram-bridge': '8260aedbc41b5701b9bed60228eac011cebecf692de5d09988918051d685be0a',
+    'instagram-bridge': '50166e262042865efc2198708e8fb953f2a742cf570e93b15994d5d62f8007fd',
     'bridge-projection': 'd967f3b75341102f1d3d0d983104467d62f45b416d55051ca70c4e02fb8fc80d',
 }
 

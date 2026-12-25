@@ -212,7 +212,11 @@ func (p *Part) record(ctx context.Context, caller Caller, op *operation) (string
 		return outcomeUncertain, nil // whoever sent it left while the first was being written down
 	}
 	defer mine.leave()
-	outcome, row, err := p.Store.Begin(ctx, op.act(actionID))
+	// From here on it goes on to its end, whether or not anybody still waits for the answer.
+	ctx = context.WithoutCancel(ctx)
+	beginning, cancel := context.WithTimeout(ctx, recordBudget)
+	outcome, row, err := p.Store.Begin(beginning, op.act(actionID))
+	cancel()
 	if err != nil {
 		slog.ErrorContext(ctx, "action store unavailable", "step", "begin")
 		return outcomeUnavailable, nil
@@ -229,8 +233,7 @@ func (p *Part) record(ctx context.Context, caller Caller, op *operation) (string
 		return item.Outcome, item
 	}
 	mine.written()
-	// From here on it may have happened, whether or not anybody still waits for the answer.
-	return p.carryOut(context.WithoutCancel(ctx), actionID, op)
+	return p.carryOut(ctx, actionID, op)
 }
 
 func (p *Part) carryOut(ctx context.Context, actionID string, op *operation) (string, *operationItem) {

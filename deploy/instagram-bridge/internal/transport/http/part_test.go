@@ -115,9 +115,17 @@ type fakeLedger struct {
 	deny      bool
 	finishErr error
 	beginErr  error
+	slow      chan struct{} // when set, what holds up the writing down
 }
 
-func (f *fakeLedger) Begin(_ context.Context, a bridge.Act) (bridge.BeginOutcome, *bridge.ActionRow, error) {
+func (f *fakeLedger) Begin(ctx context.Context, a bridge.Act) (bridge.BeginOutcome, *bridge.ActionRow, error) {
+	if f.slow != nil {
+		select {
+		case <-ctx.Done():
+			return 0, nil, ctx.Err()
+		case <-f.slow:
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.beginErr != nil {
@@ -647,27 +655,42 @@ func TestTheSameOperationAtTheSameTimeIsDoneOnce(t *testing.T) {
 	}
 }
 
-// Whoever asked may leave: the act goes on and is written down.
+// Whoever asked may leave, whatever the bridge is at: the act goes on and is written down, and
+// until then it reads back as pending.
 func TestAnActGoesOnWithoutWhoeverAskedForIt(t *testing.T) {
-	w := newWorld(t, func(w *world, _ *domain.Session) { w.chat.slow = make(chan struct{}) })
-	ctx, leave := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer leave()
-	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, w.url+"/v1/platform/operations", strings.NewReader(sending("a")))
-	request.Header.Set("Authorization", "Bearer "+credentialOf("nora"))
-	if _, err := http.DefaultClient.Do(request); err == nil {
-		t.Fatal("it was answered before it was done")
-	}
-	close(w.chat.slow)
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		_, said := w.ask(t, "nora", http.MethodGet, "/v1/platform/operations/a", "")
-		if payload, _ := said["payload"].(map[string]any); payload["outcome"] == "complete" {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("read back: %v", said)
-		}
-		time.Sleep(5 * time.Millisecond)
+	for name, holdUp := range map[string]func(*world, chan struct{}){
+		"while it is written down": func(w *world, slow chan struct{}) { w.ledger.slow = slow },
+		"while instagram does it":  func(w *world, slow chan struct{}) { w.chat.slow = slow },
+	} {
+		t.Run(name, func(t *testing.T) {
+			slow := make(chan struct{})
+			w := newWorld(t, func(w *world, _ *domain.Session) { holdUp(w, slow) })
+			ctx, leave := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			defer leave()
+			request, _ := http.NewRequestWithContext(ctx, http.MethodPost, w.url+"/v1/platform/operations", strings.NewReader(sending("a")))
+			request.Header.Set("Authorization", "Bearer "+credentialOf("nora"))
+			if _, err := http.DefaultClient.Do(request); err == nil {
+				t.Fatal("it was answered before it was done")
+			}
+			became := func() any {
+				_, said := w.ask(t, "nora", http.MethodGet, "/v1/platform/operations/a", "")
+				payload, _ := said["payload"].(map[string]any)
+				return payload["outcome"]
+			}
+			time.Sleep(50 * time.Millisecond) // the server learns that its caller left
+			if is := became(); w.ledger.slow == nil && is != "pending" {
+				t.Errorf("before its end it is %v", is)
+			}
+			close(slow)
+			for deadline := time.Now().Add(3 * time.Second); became() != "complete"; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("read back: %v", became())
+				}
+			}
+			if went := w.chat.went(); len(went) != 1 {
+				t.Errorf("went out: %v", went)
+			}
+		})
 	}
 }
 

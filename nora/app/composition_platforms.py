@@ -218,7 +218,7 @@ class AdaptersWiring:
 async def adapters(
     cfg: Any, discord_box: Any, discord_token: Any, metrics: Any,
     music_manager: Any, persons: Any, resolve_music_channel: Any, speaker: Any,
-    summons_inbox: Any, voice_guild_ids: Any, voice_hub: Any, engine: Any,
+    voice_guild_ids: Any, voice_hub: Any, engine: Any,
     owner: Any = None, signal_consent: Any = None, access: Any = None, loops: bool = True,
 ) -> AdaptersWiring:
     # Bridge misconfiguration (no bearer, no Redis URL) is refused before any
@@ -257,7 +257,6 @@ async def adapters(
                 lambda account: scope.person_id("discord", account),
             ),
             discord_control_effects=memory.EffectRecorder(memory.wire.act_envelope(engine)),
-            instagram_summons=summons_inbox,
             bridge_token=cfg.credentials.get(cfg.bridges.token_env, ""),
             bridge_credentials={
                 name: bridge_endpoint(cfg, name).token for name in bridged},
@@ -362,14 +361,7 @@ def policies(
 
             rosters["discord"] = DiscordRoster(discord_token)
     if "instagram" in registry:
-        # Build even for degraded Instagram sessions because authentication can recover without
-        # restart.
-        from nora.platform.instagram.roster import InstagramRoster
-
-        rosters["instagram"] = (
-            BridgeRoster("instagram", bridge_endpoint(cfg, "instagram"))
-            if cfg.platforms.instagram.mode == "bridge"
-            else InstagramRoster(cfg.platforms.instagram.base_url))
+        rosters["instagram"] = BridgeRoster("instagram", bridge_endpoint(cfg, "instagram"))
     if "telegram" in registry:
         # A bot cannot list a group's members: a group's roster is unavailable, never smaller.
         from nora.platform.telegram.roster import TelegramRoster
