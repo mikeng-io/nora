@@ -291,7 +291,7 @@ async def test_a_stored_plan_is_given_its_place_and_hour_and_keeps_its_place_whe
 ):
     dinner = await _plan(world, "claim:dinner", "Dinner", valid_from=_start(DAY),
                          valid_to=_end(DAY))
-    hall, seven = {"name": "Cedar Hall", "search": "Cedar Hall Kyoto"}, _start(DAY) + timedelta(
+    hall, seven = {"name": "Cedar Hall", "town": "Kyoto"}, _start(DAY) + timedelta(
         hours=19)
     plan = tmp_path / "places.json"
     plan.write_text(json.dumps({"days": [{

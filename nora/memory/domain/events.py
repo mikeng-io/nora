@@ -63,22 +63,22 @@ class EventPlace:
     name: str
     circle_id: str | None = None
     place_id: str | None = None
-    #: Of a plan's own place: what a map is searched for, whether that was done, and the latitude
+    #: Of a plan's own place: its town, whether a map was searched for the two, and the latitude
     #: and longitude of the one place that fits.
-    search: str | None = None
+    town: str | None = None
     looked_up: bool = False
     point: tuple[float, float] | None = None
 
     def to_json(self) -> dict[str, object]:
         held = {"name": self.name, "circle": self.circle_id, "place": self.place_id,
-                "search": self.search, "looked_up": self.looked_up or None,
+                "town": self.town, "looked_up": self.looked_up or None,
                 "point": self.point and list(self.point)}
         return {key: value for key, value in held.items() if value is not None}
 
     @classmethod
     def from_json(cls, held: Mapping[str, Any]) -> EventPlace:
         point = held.get("point")
-        return cls(held["name"], held.get("circle"), held.get("place"), held.get("search"),
+        return cls(held["name"], held.get("circle"), held.get("place"), held.get("town"),
                    bool(held.get("looked_up")), point and (float(point[0]), float(point[1])))
 
 

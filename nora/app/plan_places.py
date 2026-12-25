@@ -56,10 +56,10 @@ class PlanPlaces:
             if plan is None:
                 self._failed.clear()
                 return
-            found: dict[str | None, tuple[float, float] | None] = {
-                place.search: await self._found(place.name, place.search, known)
+            found: dict[tuple[str, str | None], tuple[float, float] | None] = {
+                (place.name, place.town): await self._found(place.name, place.town, known)
                 for place in plan.places
-                if place.search and not place.looked_up and place.place_id is None}
+                if place.town and not place.looked_up and place.place_id is None}
             await self._plans.keep(plan.unit, plan.id, found)
         except Exception as exc:
             log.warning("a plan's place could not be looked up: %s", type(exc).__name__,
@@ -72,21 +72,16 @@ class PlanPlaces:
             self._task = None
 
     async def _found(
-        self, name: str, search: str, known: Iterable[str],
+        self, name: str, town: str, known: Iterable[str],
     ) -> tuple[float, float] | None:
-        town = _town(name, search)
-        if town is None or _holds(f"{name} {town}".casefold(), known):
+        if not _is_a_town(town) or _holds(f"{name} {town}".casefold(), known):
             return None
         return await self._search(name, town)
 
 
-def _town(name: str, search: str) -> str | None:
-    """What a search says beside the name; None where it is not a town, as a date or a sentence."""
-    called = r"[\W_]*".join(re.escape(c) for c in name if c.isalnum())
-    before, *after = re.split(called, search, maxsplit=1, flags=re.IGNORECASE) if called else ("",)
-    town = " ".join(f"{before} {' '.join(after)}".split()).strip(" ,.-")
-    fits = after and town and len(town) <= _TOWN_MAX and not re.search(r"\d", town)
-    return town if fits else None
+def _is_a_town(said: str) -> bool:
+    """Not a date, a number or a sentence, which a writer may have put there."""
+    return len(said) <= _TOWN_MAX and re.search(r"\d", said) is None
 
 
 def _names(known: Iterable[PersonRef]) -> frozenset[str]:

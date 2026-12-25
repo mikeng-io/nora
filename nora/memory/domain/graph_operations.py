@@ -64,7 +64,7 @@ class SkillInput(TypedDict):
 
 class PlaceInput(TypedDict):
     name: str
-    search: NotRequired[str]
+    town: NotRequired[str]
 
 
 class ClaimFields(EvidenceInput):

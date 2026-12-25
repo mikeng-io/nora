@@ -30,8 +30,8 @@ class SavedPlaceNames(Protocol):
         self, unit: str, room: str | None, names: tuple[str, ...],
     ) -> Mapping[str, tuple[str, str]] | None:
         """The circle, empty for one a person saved for the unit, and id of the one saved place each
-        name is, among those `room` may be told of. A name of none or of several is left out, and
-        so is one that cannot be told and where somebody lives. None when they cannot be read."""
+        name is, as `room` may be told. Both empty: a saved place not to be told, as a home. A name
+        of none is left out. None when they cannot be read."""
         ...
 
 
@@ -117,9 +117,11 @@ class IntentionEvents:
         found = await places.named(row.unit, row.origin_room, names) if names else {}
         if found is None:  # the names stand alone, and one of them may be a home: ask no map
             found, said = {}, tuple([
-                place if place.looked_up else replace(place, search=None) for place in said])
-        return tuple([replace(place, circle_id=circle or None, place_id=key or None)
-                      for place in said for circle, key in (found.get(place.name, ("", "")),)])
+                place if place.looked_up else replace(place, town=None) for place in said])
+        return tuple([
+            EventPlace(place.name) if found.get(place.name) == ("", "")
+            else replace(place, circle_id=circle or None, place_id=key or None)
+            for place in said for circle, key in (found.get(place.name, ("", "")),)])
 
 
 def _carrying(choice: Admitted, event: Event) -> Admitted:

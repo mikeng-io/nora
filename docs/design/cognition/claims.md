@@ -180,9 +180,9 @@ the one before it:
 - **What kind a value is of is read from the value**: words, a day, a measure, a link, another entity.
   So a page can draw one it never saw.
 - **A place is what it was called.** Which saved place that is, code keeps beside it as with an
-  [event](../agenda/README.md#an-event). For any other the writer may say what to look for on a map,
-  the place and its town, and says nothing of somebody's home. It is [looked
-  up](../location/README.md#place-resolution) once, and shown on the map when one place fits.
+  [event](../agenda/README.md#an-event). For any other the writer may say the town, so that a map can
+  find it, and never for somebody's home. It is [looked up](../location/README.md#place-resolution)
+  once, and shown on the map when one place fits.
 - **What comes back is one fact, whoever's word it is.** Code reads the next time from it. A time that
   differs is a situation of that day; the fact stays as it is, and a time nobody spoke of says nothing.
 - **The pass that writes a claim writes its label.** The **reviser** gives a claim the parts it was left

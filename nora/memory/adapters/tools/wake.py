@@ -138,8 +138,8 @@ _PART_FIELDS = {
     ),
     "places": (
         "Where a plan takes place, or each place while the choice is open. name: as people call "
-        "it. search: what one would type into a map, the place and its town, such as Cedar Hall "
-        "Kyoto; leave it out for somebody's home and where the town is not known."
+        "it, without its town, such as Cedar Hall. town: the town it is in, such as Kyoto, so "
+        "that a map can find it; leave it out for somebody's home and where it is not known."
     ),
 }
 

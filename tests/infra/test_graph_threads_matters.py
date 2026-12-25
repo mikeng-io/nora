@@ -301,11 +301,11 @@ async def test_what_a_thread_comes_from_is_single_messages_by_person_room_and_ti
 
 
 async def test_a_thread_tells_where_its_plan_is_and_never_where_a_home_is(world):
-    found = {"name": "Cedar Hall", "search": "Cedar Hall Kyoto", "looked_up": True,
+    found = {"name": "Cedar Hall", "town": "Kyoto", "looked_up": True,
              "point": list(POINT)}
     at = datetime.now(UTC) + timedelta(days=3)
     await _note(world, "claim:dinner", "Dinner", "plan", valid_from=at,
-                places=[found, {"name": "at Ada's", "search": f"Ada {CANARY}"}])
+                places=[found, {"name": "at Ada's", "town": CANARY}])
     await _note(world, "claim:open", "Lunch", "plan", places=[
         found, {**found, "circle": "not theirs", "place": "p9"}])
     dinner, lunch = sorted(await _listed(world), key=lambda thread: thread.title)

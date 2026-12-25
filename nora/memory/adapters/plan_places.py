@@ -17,7 +17,7 @@ from nora.memory.domain.events import EventPlace, places_from_json
 from nora.memory.domain.matters import PLAN
 
 _TO_LOOK_UP = sa.cast(
-    "$[*] ? (exists(@.search) && !exists(@.looked_up) && !exists(@.place))", JSONPATH)
+    "$[*] ? (exists(@.town) && !exists(@.looked_up) && !exists(@.place))", JSONPATH)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +48,8 @@ class SqlPlansToPlace:
                          for row in rows)
 
     async def keep(
-        self, unit: str, id_: str, found: Mapping[str | None, tuple[float, float] | None],
+        self, unit: str, id_: str,
+        found: Mapping[tuple[str, str | None], tuple[float, float] | None],
     ) -> bool:
         """Store what each search gave; False when the plan says none of them any more."""
         c = CLAIM.c
@@ -58,8 +59,8 @@ class SqlPlansToPlace:
                 c.unit == unit, c.id == id_, c.state.in_(STANDS), visible_to_reads(CLAIM),
             ).with_for_update())
             was = places_from_json(held)
-            now = tuple(replace(place, looked_up=True, point=found[place.search])
-                        if place.search in found and not place.looked_up else place
+            now = tuple(replace(place, looked_up=True, point=found[place.name, place.town])
+                        if (place.name, place.town) in found and not place.looked_up else place
                         for place in was)
             if now == was:
                 return False

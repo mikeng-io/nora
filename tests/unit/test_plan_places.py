@@ -11,21 +11,21 @@ from nora.memory.domain.events import Event, EventPlace, event_in_span, matter_e
 from tests.unit.test_graph_row_render import CLAIM, RENDER
 from tests.unit.test_revisions import _revised
 
-HALL = {"name": "Cedar Hall", "search": "Cedar Hall Kyoto"}
+HALL = {"name": "Cedar Hall", "town": "Kyoto"}
 FOUND = {**HALL, "looked_up": True, "point": [35.0, 135.7]}
 
 
 @pytest.mark.parametrize(("said", "names"), [
-    ([HALL], [("Cedar Hall", "Cedar Hall Kyoto")]),
+    ([HALL], [("Cedar Hall", "Kyoto")]),
     ([{"name": "Ada's"}, {"name": " Cedar  Hall "}, {"name": "cedar hall"}],
      [("Ada's", None), ("Cedar Hall", None)]),
-    ([{"name": ""}, {"search": "Kyoto"}, "Cedar Hall", {"name": "x" * 121}], []),
+    ([{"name": ""}, {"town": "Kyoto"}, "Cedar Hall", {"name": "x" * 121}], []),
     ("Cedar Hall", []), (None, []),
     ([{"name": f"Place {n}"} for n in range(9)], [(f"Place {n}", None) for n in range(8)]),
 ], ids=["with its town", "each once", "what does not fit", "no list", "nothing", "eight at most"])
 def test_a_place_is_what_it_was_called(said, names):
     places = claim_parts({"places": said}, "situation").places
-    assert [(place.name, place.search) for place in places] == names
+    assert [(place.name, place.town) for place in places] == names
     assert claim_parts({"places": said}, "fact").places == ()
 
 
@@ -34,11 +34,11 @@ def test_a_place_is_what_it_was_called(said, names):
     ({"valid_from": "2026-10-10T00:00+08:00"}, [FOUND]),
     ({"places": [{"name": "cedar hall"}]}, [FOUND]),
     ({"places": [HALL]}, [FOUND]),
-    ({"places": [{"name": "Cedar Hall", "search": "Cedar Hall Osaka"}]},
-     [{"name": "Cedar Hall", "search": "Cedar Hall Osaka"}]),
+    ({"places": [{"name": "Cedar Hall", "town": "Osaka"}]},
+     [{"name": "Cedar Hall", "town": "Osaka"}]),
     ({"places": [{"name": "Elm House"}, HALL]}, [{"name": "Elm House"}, FOUND]),
     ({"places": []}, []),
-], ids=["not named", "another day", "the same name", "the same search", "another town",
+], ids=["not named", "another day", "the same name", "the same town", "another town",
         "one more to choose from", "taken away"])
 def test_a_plan_keeps_its_place_and_what_was_found_of_it(said, kept):
     now, _ = _revised("situation", {"places": [FOUND]}, **said)
@@ -56,7 +56,7 @@ def test_what_the_event_leaves_open_the_plan_says():
     for said, shown in (("cedar hall", hall), ("Elm House", EventPlace("Elm House"))):
         step = Event(since=hour.since, places=(EventPlace(said),))
         assert matter_event(step, plan, (), "UTC").places == (shown,)
-    unfound = replace(hall, point=None)  # what to search for is still told
+    unfound = replace(hall, point=None)  # its town is still told
     assert matter_event(replace(hour, places=(EventPlace("Cedar Hall"),)), Event(
         places=(unfound,)), (), "UTC").places == (unfound,)
 

@@ -444,7 +444,7 @@ class ThreadReads:
         """Its point and what to search for; a saved place says neither, for it may be hidden."""
         if place.place_id is not None:
             return None, None
-        return place.point, place.search and self._guard.safe_text(place.search)
+        return place.point, place.town and self._guard.safe_text(f"{place.name} {place.town}")
 
     def _event(
         self, draft: _Draft, people: Mapping[str, ActivePerson], places: Mapping[PlaceKey, str],

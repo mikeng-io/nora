@@ -86,13 +86,13 @@ def _part_of_day(said: object) -> PartOfDay | None:
 
 
 def _places(said: object) -> tuple[EventPlace, ...]:
-    """Each place once, by the name it was given, with what to search a map for."""
+    """Each place once, by the name it was given, with the town it is in."""
     named: dict[str, EventPlace] = {}
     for one in said if isinstance(said, list) else ():
         name = _line(one.get("name"), PLACE_NAME_MAX) if isinstance(one, Mapping) else None
         if name is not None:
             named.setdefault(name.casefold(), EventPlace(
-                name, search=_line(one.get("search"), PLACE_NAME_MAX)))
+                name, town=_line(one.get("town"), PLACE_NAME_MAX)))
     return tuple(named.values())[:MAX_PLACES]
 
 

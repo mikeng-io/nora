@@ -19,7 +19,10 @@ SAME_PLACE_METRES = 150.0
 _KIND = re.compile(r"^.*?(?:[:\uff1a]|\s-\s)\s*")
 #: The service answers any of these with an error.
 _NOT_ASKED = re.compile(r"[^\w\s'&.,-]")
-_COUNTRY = re.compile(r"香港(?!仔)|\bhong\s*kong\b|\bhk\b", re.IGNORECASE)
+#: What people add to a town, or a listing to a name.
+_COUNTRY = re.compile(r"香港(?![仔島])|\bhong\s*kong\b(?!\s*island)|\bhk\b", re.IGNORECASE)
+_REGION = re.compile(
+    r"新界|九龍(?![城塘灣])|\bnew territories\b|\bkowloon\b(?!\s*(?:city|tong|bay))", re.IGNORECASE)
 #: "Tai Po Road" runs through other towns.
 _NO_ROAD = r"(?!\s*(?:道|路|街|徑|公路|road\b|rd\b|street\b|st\b|highway\b|path\b))"
 
@@ -31,9 +34,10 @@ class HKGovPlaceSearch:
     async def __call__(self, name: str, town: str) -> tuple[float, float] | None:
         """The one place of that name in that town; None for none or several, and without a town.
         Raises OSError when nothing answers."""
-        town = _COUNTRY.sub(" ", town)
+        town = _REGION.sub(" ", _COUNTRY.sub(" ", town))
         if not _key(name) or not _key(town):
             return None
+        name = re.sub(rf"[\W_]*{_town(town).pattern}[\W_]*$", "", name, flags=re.IGNORECASE) or name
         # The search reads "Cedar BBQ" as two words and does not find "CEDARBBQ" by them.
         said, there = (" ".join(_NOT_ASKED.sub(" ", one).split()) for one in (name, town))
         for called in dict.fromkeys((said, "".join(said.split()))):

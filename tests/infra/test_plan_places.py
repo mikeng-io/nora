@@ -16,12 +16,12 @@ from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import AT, PERSON, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
-HALL = {"name": "Cedar Hall", "search": "Cedar Hall Kyoto"}
+HALL = {"name": "Cedar Hall", "town": "Kyoto"}
 POINT = (35.01, 135.76)
 ADA = (PersonRef("ada", "Ada"),)
-ADAS = {"name": "ada屋企", "search": "ada屋企 京都"}
-WHEN = {"name": "Cedar Hall", "search": "Cedar Hall Kyoto 27/11"}
-OTHER_WORDS = {"name": "Cedar Hall", "search": "dinner in Kyoto"}
+ADAS = {"name": "ada屋企", "town": "京都"}
+WHEN = {"name": "Cedar Hall", "town": "Kyoto 27/11"}
+SENTENCE = {"name": "Cedar Hall", "town": "Kyoto, for dinner with everybody from the office"}
 #: Said in one line: the day and the hour, the town and the place, how many for now, and booked.
 SAID = "27/11 1900 Kyoto Cedar Hall, 9 people (for now), booked"
 
@@ -88,13 +88,13 @@ async def test_a_place_is_looked_up_once_and_stays_when_the_plan_moves(scenario)
     ({}, (PersonRef("x", "Hall"),), POINT, 0, {**HALL, "looked_up": True}),
     ({"places": [ADAS]}, ADA, POINT, 0, {**ADAS, "looked_up": True}),
     ({"places": [WHEN]}, ADA, POINT, 0, {**WHEN, "looked_up": True}),
-    ({"places": [OTHER_WORDS]}, ADA, POINT, 0, {**OTHER_WORDS, "looked_up": True}),
+    ({"places": [SENTENCE]}, ADA, POINT, 0, {**SENTENCE, "looked_up": True}),
     ({"places": [{"name": "at Ada's"}]}, ADA, POINT, 0, {"name": "at Ada's"}),
     ({"valid_from": "2020-11-27T00:00+08:00", "valid_to": "2020-11-27T23:59+08:00"}, ADA, POINT, 0,
      HALL),
     ({"sort": "ongoing"}, ADA, POINT, 0, HALL),
 ], ids=["none or several", "the map is away", "nobody is known yet", "somebody's name",
-        "a name against chinese", "a day beside the town", "not the place that was named", "a home",
+        "a name against chinese", "a day beside the town", "more than a town", "a home",
         "over", "no plan"])
 async def test_no_point_is_kept_and_nothing_sent_that_should_not_be(
     scenario, parts, known, answer, asked, held,
@@ -110,7 +110,7 @@ async def test_one_that_gets_no_answer_does_not_keep_the_next_waiting(scenario):
     later = datetime(2030, 11, 27, tzinfo=UTC)
     for key, name in (("first", "Elm House"), ("second", "Cedar Hall")):
         await scenario.claim(key, **plan, valid_from=later, places=[
-            {"name": name, "search": f"{name} Kyoto"}])
+            {"name": name, "town": "Kyoto"}])
         later += timedelta(days=1)
 
     async def search(name, _town):
@@ -140,8 +140,9 @@ async def test_a_plan_that_is_not_read_is_not_looked_up(scenario):
 
 @pytest.mark.parametrize(("saved", "held"), [
     ({"Cedar Hall": ("circle", "p1")}, {**HALL, "circle": "circle", "place": "p1"}),
+    ({"Cedar Hall": ("", "")}, {"name": "Cedar Hall"}),
     (None, {"name": "Cedar Hall"}),
-], ids=["a saved place", "the saved places cannot be read"])
+], ids=["a saved place", "somebody's home", "the saved places cannot be read"])
 async def test_no_map_is_asked_for_a_place_somebody_saved(scenario, saved, held):
     async def names(_unit, _circles, _names):
         if saved is None:
@@ -155,7 +156,7 @@ async def test_no_map_is_asked_for_a_place_somebody_saved(scenario, saved, held)
 
 
 async def test_beside_a_saved_place_only_the_other_is_looked_up(scenario):
-    saved = {"name": "Elm House", "search": "Elm House Kyoto", "place": "p1"}
+    saved = {"name": "Elm House", "town": "Kyoto", "place": "p1"}
     day = datetime(2030, 11, 27, tzinfo=UTC)
     for n, places in enumerate(([saved], [saved, HALL])):
         await scenario.claim(f"plan-{n}", **SHOWN, part="situation", sort="plan", places=places,

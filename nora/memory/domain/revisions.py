@@ -68,10 +68,10 @@ def left_unsaid(proposal: Proposal) -> tuple[tuple[str, ...], tuple[str, str] | 
 def _as_found(
     named: tuple[EventPlace, ...], held: tuple[EventPlace, ...],
 ) -> tuple[EventPlace, ...]:
-    """The named places, each with what was found of it while the same is searched for."""
+    """The named places, each with what was found of it while it is in the same town."""
     before = {place.name.casefold(): place for place in held}
     return tuple(was if (was := before.get(place.name.casefold())) is not None
-                 and place.search in (None, was.search) else place for place in named)
+                 and place.town in (None, was.town) else place for place in named)
 
 
 def _begins_anew(begins: datetime | None, held: Mapping[str, Any]) -> bool:
