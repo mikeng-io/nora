@@ -117,6 +117,11 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
             "positions",
             tuple(HealthTrack("presence", circle) for circle in presence.managed_circle_ids),
             silence, silence + _POSITIONS_BACKOFF_MS, everyone="state"))
+    if cfg.social.poll.enabled and cfg.social.instagram.enabled:
+        silence = _silence(cfg.social.poll.tick_seconds)
+        parts.append(RecordedPart(
+            "social", (HealthTrack("social.instagram", STATUS_SCOPE),), silence, silence,
+            everyone="state"))
     # Discord is read wherever its platform is on, Steam where `[online]` is. Not for everyone: a
     # fault shows only while somebody linked an account there, and so tells of them.
     activity = [name for name, read in (("discord", "discord" in on), ("steam", cfg.online.enabled))
@@ -136,9 +141,9 @@ class RecordedHealthPart(BaseModel):
 
     id: str = Field(
         description="`platform.<name>`, `messages` (whether they are taken up and worked on, "
-        "not whether her model answers), `model` (whether it answers her), `positions` or "
-        "`activity`. A part that is switched off is not there, and neither is `messages` where no "
-        "chat platform has a bridge of its own.")
+        "not whether her model answers), `model` (whether it answers her), `positions`, "
+        "`activity` or `social` (whether she can read Instagram). A part that is switched off is "
+        "not there, and neither is `messages` where no chat platform has a bridge of its own.")
     state: PartState = Field(
         description="`unknown` when its last sign of life is too old, or it has no record.")
     reason: FaultReason | None = Field(description="Null where the record does not say.")

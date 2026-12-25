@@ -7666,7 +7666,7 @@
       "title": "First Recorded At"
      },
      "id": {
-      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions` or `activity`. A part that is switched off is not there, and neither is `messages` where no chat platform has a bridge of its own.",
+      "description": "`platform.<name>`, `messages` (whether they are taken up and worked on, not whether her model answers), `model` (whether it answers her), `positions`, `activity` or `social` (whether she can read Instagram). A part that is switched off is not there, and neither is `messages` where no chat platform has a bridge of its own.",
       "title": "Id",
       "type": "string"
      },
