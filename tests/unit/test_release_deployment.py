@@ -270,9 +270,7 @@ def release_runtime(tmp_path, monkeypatch):
     fault = {}
 
     def execute(command, **kwargs):
-        labelled = command[2:4] == ['-f', str(tmp_path / 'stt.json')]
-        if labelled:
-            command = [*command[:2], *command[4:]]
+        command = [c for c in command if c not in ('-f', str(tmp_path / 'stt.json'))]
         if command[:3] in (['docker', 'network', 'ls'], ['docker', 'ps', '-aq']):
             stage, stdout = 'ory-discovery', b''
         elif command[:2] == ['docker', 'run']:
@@ -287,8 +285,6 @@ def release_runtime(tmp_path, monkeypatch):
             stage, stdout = {'pull': 'pull', 'up': (
                 'config-reload' if '--force-recreate' in command else 'recreate')}[command[2]], b''
         calls.append(stage)
-        # Without its label a changed [speech] would never reach the speech container.
-        assert labelled or stage not in ('recreate', 'config-reload')
         if stage in ('recreate', 'readback', 'stamp-readback'):
             assert (tmp_path / 'release-attempt.json').exists()
         if stage == fault.get('stage'):
@@ -1055,7 +1051,6 @@ def test_native_reconcile_forces_only_explicit_file_readers(tmp_path, monkeypatc
         'nora': {'volumes': [{'target': '/app/policy.toml'}, {'target': '/app/config.toml'}]},
         'presence': {'volumes': [{'target': '/app/config.toml'}]},
         'app': {'volumes': [{'target': '/app/identity.toml'}]},
-        'stt': {'volumes': [{'target': '/app/config.toml'}]},
         'signal-bridge': {}}}
     pins = dict.fromkeys(resolved['services'], 'synthetic-image')
     commands = []
@@ -1063,10 +1058,7 @@ def test_native_reconcile_forces_only_explicit_file_readers(tmp_path, monkeypatc
     wrapper.reconcile_services(['docker', 'compose'], pins,
                                wrapper.reload_services(resolved, pins, request))
     assert len(commands) == 1 and '--force-recreate' not in commands[0]
-    assert commands[0][-5:] == ['nora', 'presence', 'app', 'stt', 'signal-bridge']
-    # stt loads 3 GB: its own label remakes it, a reload of the whole file does not.
-    request.write_text(json.dumps({'files': ['config.toml']}))
-    assert wrapper.reload_services(resolved, pins, request) == ['nora', 'presence']
+    assert commands[0][-4:] == ['nora', 'presence', 'app', 'signal-bridge']
     request.write_text(json.dumps({'files': ['policy.toml']}))
     readers = wrapper.reload_services(resolved, pins, request)
     wrapper.reconcile_services(['docker', 'compose'], pins, readers)

@@ -121,6 +121,17 @@ def test_only_its_own_settings_remake_the_speech_container(tmp_path):
         assert label(changed) != before
 
 
+def test_a_reload_of_the_settings_leaves_the_speech_container_running(tmp_path):
+    from scripts.komodo_deploy import reload_services
+
+    request = tmp_path / "config-reload.json"
+    request.write_text(json.dumps({"files": ["config.toml"]}))
+    reads = {"volumes": [{"target": "/app/config.toml"}]}
+    services = {"nora": reads, "stt": reads, "app": {}}
+    images = dict.fromkeys(services, "synthetic-image")
+    assert reload_services({"services": services}, images, request) == ["nora"]
+
+
 def test_device_overlay_cpu_needs_no_render_node(tmp_path):
     from scripts.komodo_deploy import stt_overlay
 
