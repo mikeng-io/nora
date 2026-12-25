@@ -16,6 +16,7 @@ from nora.memory.wire import SqlPastDays
 
 BEGIN, GAP = 1_790_000_000_000, 900_000
 END = BEGIN + 60 * GAP
+GOOD = ("presence", "poll", "ok", False)
 
 
 @pytest.fixture
@@ -37,27 +38,44 @@ def _unbroken(moments: list[int]) -> tuple[tuple[int, int], ...]:
     return tuple(spans)
 
 
-async def test_the_unbroken_times_are_those_of_every_good_poll(engine: Any) -> None:
-    random.seed(20261226)
-    kinds = (("presence", "poll", "ok", False),) * 12 + (
-        ("presence", "poll", "timeout", False), ("presence", "transition", "ok", False),
-        ("presence", "poll", "ok", True), ("signal", "poll", "ok", False))
-    rows, good = [], {"c1": [], "c2": [], "never read": []}
-    for circle in ("c1", "c2"):
-        at = BEGIN - 4 * GAP
-        while at < END + 4 * GAP:
-            source, event, outcome, revoked = random.choice(kinds)
-            rows.append({"source": source, "scope": circle, "event": event, "outcome": outcome,
-                         "revoked": revoked, "at_ms": at})
-            if (source, event, outcome, revoked) == kinds[0] and BEGIN - GAP <= at <= END + GAP:
-                good[circle].append(at)
-            at += random.choice((0, 7_000, 7_000, 60_000, GAP // 2, GAP - 1, GAP, GAP + 1, 3 * GAP))
+async def _polled(engine: Any, rows: list[dict[str, Any]], *circles: str) -> Any:
     async with engine.begin() as conn:
         await conn.execute(sa.insert(SOURCE_HEALTH), rows)
+    return (await SqlPastDays(engine).readings(
+        [EpisodeTarget("ann", ("ann",), circle, "family") for circle in circles],
+        BEGIN, END, now_ms=END + 9 * GAP, poll_gap_ms=GAP)).polled
 
-    found = await SqlPastDays(engine).readings(
-        [EpisodeTarget("ann", ("ann",), circle, "family") for circle in good],
-        BEGIN, END, now_ms=END + 9 * GAP, poll_gap_ms=GAP)
+
+def _row(circle: str, at: int, kind: tuple[str, str, str, bool] = GOOD) -> dict[str, Any]:
+    return {"scope": circle, "at_ms": at,
+            **dict(zip(("source", "event", "outcome", "revoked"), kind, strict=True))}
+
+
+async def test_the_unbroken_times_are_those_of_every_good_poll(engine: Any) -> None:
+    rng = random.Random(20261226)
+    kinds = (GOOD,) * 12 + (
+        ("presence", "poll", "timeout", False), ("presence", "transition", "ok", False),
+        ("presence", "poll", "ok", True), ("signal", "poll", "ok", False))
+    rows: list[dict[str, Any]] = []
+    good: dict[str, list[int]] = {"c1": [], "c2": []}
+    for circle in good:
+        at = BEGIN - 4 * GAP
+        while at < END + 4 * GAP:
+            kind = rng.choice(kinds)
+            rows.append(_row(circle, at, kind))
+            if kind == GOOD and BEGIN - GAP <= at <= END + GAP:
+                good[circle].append(at)
+            at += rng.choice((0, 7_000, 7_000, 60_000, GAP // 2, GAP - 1, GAP, GAP + 1, 3 * GAP))
 
     assert len(_unbroken(good["c1"])) > 5
-    assert found.polled == {c: _unbroken(good[c]) for c in ("c1", "c2")}
+    assert await _polled(engine, rows, *good, "never read") == {
+        circle: _unbroken(moments) for circle, moments in good.items()}
+
+
+async def test_a_poll_on_the_edge_counts_and_one_beyond_it_does_not(engine: Any) -> None:
+    first, last = BEGIN - GAP, END + GAP
+    found = await _polled(engine, [
+        *(_row("begins", at) for at in (first - 1, first, first + GAP, first + GAP + 1)),
+        *(_row("ends", at) for at in (last, last + 1)),
+    ], "begins", "ends")
+    assert found == {"begins": ((first, first + GAP + 1),), "ends": ((last, last),)}
