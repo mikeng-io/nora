@@ -53,6 +53,27 @@ def test_resolve_headers_parses_the_otel_header_env_shape(monkeypatch):
     assert resolve_otlp_headers("NORA_TEST_OTLP_HEADERS") == {"authorization": "Basic abc123"}
 
 
+@pytest.mark.parametrize("value", [
+    "Authorization=Basic made-up", "Authorization=Basic made-up,x-ok=1",
+])
+def test_a_header_that_cannot_be_read_is_named_as_missing_and_never_quoted(
+    monkeypatch, caplog, value,
+):
+    monkeypatch.setenv("NORA_TEST_OTLP_HEADERS", value)
+    assert "authorization" not in resolve_otlp_headers("NORA_TEST_OTLP_HEADERS")
+    assert "a header for the trace collector is left out" in caplog.text
+    assert "made-up" not in caplog.text
+
+
+def test_a_collector_nobody_answers_at_does_not_stop_the_start(registered_trace_providers):
+    """The replay of a leaked exporter begins here: only a network one shows in a later test."""
+    start_tracing(
+        make_tracing_config(
+            enabled=True, exporter="otlp_http", endpoint="http://127.0.0.1:1/v1/traces"),
+        service_name="nora", service_version="", environment="", credentials={})
+    assert len(registered_trace_providers) == 1
+
+
 def test_starting_registers_a_provider_that_keeps_every_root_and_names_its_session(
     tmp_path, registered_trace_providers,
 ):

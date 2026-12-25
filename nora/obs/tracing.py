@@ -32,6 +32,8 @@ from .span_content import request_as_told
 from .trace_context import CHOSEN, ChoosesTraces
 
 log = logging.getLogger("nora.tracing")
+# The library quotes a header that it cannot read, credential and all.
+logging.getLogger(parse_env_headers.__module__).addFilter(lambda _record: False)
 
 # Private, process-local context; never propagated as network baggage.
 EVAL_EVIDENCE_KEY = "nora.eval.evidence"
@@ -433,7 +435,10 @@ def resolve_otlp_headers(
     raw = values.get(headers_env, "")
     if not raw:
         return None
-    return dict(parse_env_headers(raw))
+    headers = dict(parse_env_headers(raw))
+    if len(headers) < len([part for part in raw.split(",") if part.strip()]):
+        log.warning("a header for the trace collector is left out: its value is not URL-encoded")
+    return headers
 
 
 def trace_attributes(ctx, doctrine) -> dict:
