@@ -107,9 +107,11 @@ async def test_a_claim_in_another_language_is_stored_and_asked_for_once_in_the_s
     ({}, ("plan", True, True)),
     ({"citations": ["observed-source"]}, ("plan", True, True)),
     ({"valid_from": "2026-10-09"}, ("plan", True, False)),
+    ({"part_of_day": "morning"}, ("plan", True, True)),
     ({"part": "situation", **BASIS, "citations": ["observed-source", "later-source"]},
      (None, False, False)),
-], ids=["cites nothing", "the same evidence", "another day", "new evidence"])
+], ids=["cites nothing", "the same evidence", "another day", "another part of the day",
+        "new evidence"])
 async def test_a_claim_said_again_on_the_same_evidence_keeps_what_was_not_repeated(
     scenario, change, kept,
 ):

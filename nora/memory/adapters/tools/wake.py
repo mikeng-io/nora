@@ -218,8 +218,8 @@ def _pass_context() -> PassContext | None:
 #: What a claim said again never takes from the first time: its words are new, and the store
 #: carries its links.
 _SAID_AGAIN = frozenset({"content", "title", "summary", "about", "ref", "apart"})
-#: When a claim holds is said whole or not at all.
-_WHEN = frozenset({"valid_from", "valid_to", "part_of_day"})
+#: What belongs to the first day, so a new first day comes without them.
+_WITH_ITS_DAY = frozenset({"valid_to", "part_of_day"})
 
 
 def _cited(raw: Mapping) -> set[str]:
@@ -234,7 +234,7 @@ def _with_the_rest(raw: Any, asked: Mapping[str, Mapping]) -> Any:
     first = asked.get(resolve_graph_handle(str(raw.get("base"))))
     if first is None or not _cited(raw) <= _cited(first):
         return raw
-    new = _SAID_AGAIN | (_WHEN if _WHEN & raw.keys() else frozenset())
+    new = _SAID_AGAIN | (_WITH_ITS_DAY if "valid_from" in raw else frozenset())
     return {**{name: said for name, said in first.items() if name not in new}, **raw}
 
 
