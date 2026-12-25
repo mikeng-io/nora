@@ -84,7 +84,12 @@ her away, nothing goes out, and an answer that is in doubt is never sent again.
 
 **On a host with the release wrapper**, for both directions:
 
-1. Set the new credentials, and turn `nora-release-poll` off.
+1. Turn `nora-release-poll` off. [Replace the installed wrapper](configuration.md#host-migration-and-installed-files)
+   with this release's, and set the two pairs of every platform in use: `<PLATFORM>_BRIDGE_CREDENTIAL`
+   and `_RECOGNISER`, `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `_RECOGNISER`. This wrapper names
+   what is missing before it replaces anything, and the release can be tried again. An older one
+   notices only Nora's own credential: a bridge without its recogniser stays unhealthy, Nora is not
+   started, and the same release is blocked for a second try.
 2. `docker stop nora`. Her own time to stop applies, so an answer she is sending still goes out.
 3. Run `DeployStack` with the release. The wrapper pulls and checks everything, then replaces it
    with one `up`. Compose starts Nora only when Signal and every other bridge of the release is
@@ -92,6 +97,12 @@ her away, nothing goes out, and an answer that is in doubt is never sent again.
 4. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
 
 If the wrapper refuses the release before it replaces anything, `docker start nora` ends the pause.
+
+With `[identity] backend = "managed"`, a server that is allowed as a whole has no rooms on the list
+from the start of the new publisher until the Discord bridge has answered it, because managed grants
+never rest on an earlier list. With the wrapper's one `up`, a bridge that is logged in already drops what
+people write there in that time, and counts it. In the order by hand below the bridge answers
+before the publisher starts, so this does not happen.
 
 Back to a release from before the `platform` contract, its publisher empties the list of a server
 that is allowed as a whole until it has asked the Discord bridge. For a second or two after the login

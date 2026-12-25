@@ -99,9 +99,9 @@ from .voice_presence import DiscordVoicePresence
 log = logging.getLogger("discord-bridge")
 PLATFORM = "discord"
 OFFERS = frozenset({"send", "react", "edit", "show_typing", "poll"})
-#: The same as the ledger's rows call them.
 #: Its own addresses, which the shared token opens and no contract holds.
 _BESIDE = ("/v1/music/", "/v1/voice/")
+#: The same as `OFFERS`, as the ledger's rows call them.
 ACTIONS = OFFERS - {"show_typing"} | {"typing"}
 
 # A spoken reply is a handful of seconds of PCM — the app's `_send_voice`

@@ -153,6 +153,14 @@ def _file_senders(policy: Any, persons: Persons, platform: str) -> AdmittedSende
     })))
 
 
+def _whole_server_senders(entry: Any, persons: Persons) -> tuple[str, ...]:
+    """Whom the entry of a whole server admits, in every room that has no entry of its own."""
+    if entry.persons is None:
+        return (EVERY_SENDER,)
+    return tuple(sorted({sid for pid in entry.persons
+                         for sid in persons.platform_ids(entry.platform, pid)}))
+
+
 def _semantic(
     *, cfg: Any, policy: Any, senders: AdmittedSenders, platform: str,
     account_key: str, self_aliases: frozenset[str], ack_emoji: str,
@@ -454,10 +462,18 @@ class ProjectionPublisher:
         except (OSError, ValueError):
             return False
         now = self._units(semantic)
-        whole = {c.guild: c.unit for c in self._reloads.policy.conversations
+        whole = {c.guild: c for c in self._reloads.policy.conversations
                  if c.platform == self.platform and c.guild in unread}
-        return all(unit == now.get(room, whole.get(room.partition("/")[0]))
-                   for room, unit in units.items())
+        if any(unit != now.get(room, getattr(whole.get(room.partition("/")[0]), "unit", None))
+               for room, unit in units.items()):
+            return False
+        # Whoever may write in the whole server now, for a room that has no entry of its own.
+        granted = {guild: _whole_server_senders(entry, self._reloads.persons)
+                   for guild, entry in whole.items()}
+        named = semantic["room_receipt_senders"]
+        return all(set(senders) == set(named.get(room, granted[guild]))
+                   for room, senders in held["room_receipt_senders"].items()
+                   if (guild := room.partition("/")[0]) in unread)
 
     def _of_unread(self, semantic: dict[str, Any]) -> dict[str, Any] | None:
         """What to publish beside a server never read; None leaves the list on disk as it is."""

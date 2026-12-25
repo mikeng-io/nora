@@ -856,6 +856,9 @@ picker; neither setting enables or chooses the agent's reaction.
 | NORA_COMPUTER_TOKEN | credentials | host lifecycle resolves only this key; forwards only COMPUTERD_TOKEN | authenticated computer lifecycle status, then existing command canary |
 | operational script credential reads | common resolver | host-local Python process | synthetic/offline input tests; never print resolved mappings |
 
+Each process compares only the credentials it holds itself, so one that is used for two callers in
+different processes is noticed by nobody: print a new pair for each row.
+
 Existing Compose owns native image mappings; `scripts/secret_delivery.py` adds
 configured aliases to Nora, presence and analytics, plus the app backend, selected
 authentication issuer/signing key and OTP bearer. The public API door is given the

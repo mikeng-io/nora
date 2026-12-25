@@ -1252,7 +1252,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 1,
-  "file_lines": 1346
+  "file_lines": 1377
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,
