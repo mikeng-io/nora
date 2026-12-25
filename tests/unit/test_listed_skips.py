@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import listed_skips
+from scripts import listed_skips, pytest_gate
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,6 +49,15 @@ def test_a_skip_fails_unless_its_reason_is_listed(tmp_path, workers):
 def test_a_file_that_skips_itself_fails_too(tmp_path):
     out = _run(tmp_path, 'pytest.skip("needs a tool", allow_module_level=True)')
     assert "1 error" in out and "Skipped on a hosted machine: needs a tool." in out, out
+
+
+def test_every_phase_of_a_run_that_asks_for_it_has_the_rule(monkeypatch):
+    commands = []
+    monkeypatch.setattr(pytest_gate, "_run", lambda command, env: commands.append(command) or 0)
+    targets = ["tests/unit/test_listed_skips.py", pytest_gate.TIMING_TESTS[0]]
+    assert pytest_gate.main(["--listed-skips", *targets]) == 0
+    assert len(commands) == 2
+    assert all("scripts.listed_skips" in command for command in commands)
 
 
 def test_both_kinds_of_hosted_shard_ask_for_it():
