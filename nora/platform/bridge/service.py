@@ -20,7 +20,7 @@ from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.actions import stored_request, validate_owner
 from nora.platform.bridge.envelope import Envelope, canonical_digest
 from nora.platform.bridge.intake import EventSetAside, IntakeProducer
-from nora.platform.bridge.journal import Journal
+from nora.platform.bridge.journal import Journal, JournalError
 from nora.platform.bridge.projection import BridgePlacementError
 from nora.platform.bridge.queue import StreamProducer
 
@@ -234,6 +234,9 @@ class JournalPublisher:
             again = len(self._journal.recover())
         while not self._stop.is_set():
             records = self._journal.recover()
+            if self._journal.broken:  # a quiet platform writes nothing that would show it mended
+                with contextlib.suppress(JournalError):
+                    self._journal.probe()
             blocked = False
             while self._offset < len(records):
                 rec = records[self._offset]

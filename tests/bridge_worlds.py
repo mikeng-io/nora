@@ -32,6 +32,7 @@ from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.intake import IntakeSettings
+from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.operations import BridgeActionRecords
 from nora.platform.bridge.service import DurableActionService
 from nora.platform.bridge.serving import NORA, PROJECTION, Beside
@@ -325,6 +326,7 @@ class DiscordWorld(World):
             voice_guild_ids=frozenset({GUILD}),
             client=FakeDiscordClient([guild]), bot_token=_BOT_TOKEN, api_base=self.platform_url,
             correlation_key=b"made-up-key", custody_dir=self.kept / "attachments",
+            journal=Journal(self.kept / "journal.jsonl"),
             projection=lambda: {"enabled": True, "rooms": [ROOMS["discord"]],
                                 "room_receipt_senders": {ROOMS["discord"]: ["*"]}},
             metrics=Metrics())

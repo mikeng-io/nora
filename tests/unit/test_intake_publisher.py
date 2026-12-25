@@ -19,7 +19,7 @@ from nora.platform.bridge.intake import (
     IntakeUnavailableError,
     inbound_route,
 )
-from nora.platform.bridge.journal import Journal
+from nora.platform.bridge.journal import Journal, JournalError
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.bridge.service import (
     JournalCaptureSink,
@@ -271,3 +271,21 @@ def test_a_set_aside_entry_after_a_torn_line_starts_a_line_of_its_own(tmp_path) 
     held = IntakeSpool(tmp_path / "spool").set_aside_entries()
     assert [e.get("reason") for e in held] == [None, "broken", "too_large"]
     assert "unreadable" in held[0]
+
+
+async def test_a_journal_that_was_mended_is_told_so_though_nobody_writes(tmp_path) -> None:
+    bridge = Bridge(tmp_path, complete)
+    path = bridge.journal._path
+    bridge.journal.probe()
+    path.chmod(0o444)
+    with pytest.raises(JournalError):
+        bridge.journal.probe()
+    path.chmod(0o644)
+    task = asyncio.create_task(bridge.publisher.run())
+    try:
+        async with asyncio.timeout(5):
+            while bridge.journal.broken:  # noqa: ASYNC110 — the journal tells nobody
+                await asyncio.sleep(0.01)
+    finally:
+        bridge.publisher.stop()
+        task.cancel()

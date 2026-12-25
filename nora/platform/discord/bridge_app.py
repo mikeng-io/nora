@@ -46,7 +46,7 @@ from nora.platform.bridge.service import (
     commit_transition,
     resolve_clockless_transition,
 )
-from nora.platform.bridge.serving import Beside, bridge_part, health_parts
+from nora.platform.bridge.serving import JOURNAL_BROKEN, Beside, bridge_part, health_parts
 from nora.web.v1 import HealthPart
 from nora.web.v1.services import Services
 
@@ -1260,6 +1260,7 @@ class DiscordBridge:
         return health_parts(
             session=None if ready else "gateway_down",
             sign_in="token_refused" if self._token_refused else None,
+            capture=JOURNAL_BROKEN if self._journal is not None and self._journal.broken else None,
             hand_over=self._publisher.report() if self._publisher is not None else None)
 
     def _member_rows(self, guild_id: str) -> list[dict] | None:

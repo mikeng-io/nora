@@ -16,6 +16,7 @@ from nora.domain.api import PartState
 from nora.domain.self_presence import transport_state
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.bridge.contract import CAPTURE, SESSION
+from nora.platform.bridge.journal import JournalError
 from nora.platform.bridge.serving import health_parts
 from nora.platform.discord.listener import token_refused
 from tests.bridge_worlds import GOOD, WORLDS, World
@@ -49,6 +50,28 @@ async def test_a_dropped_connection_is_told_as_one_that_comes_back(
                 world.bridge.state = "called"
             assert transport_state(await nora.health()) == "up"
             await _drop(world)
+            assert transport_state(await nora.health()) == "reconnecting"
+        finally:
+            await nora.close()
+
+
+@pytest.mark.parametrize("platform", sorted(WORLDS))
+async def test_a_broken_journal_needs_a_person_while_the_platform_is_away_too(
+    platform: str, clean_pg_url: str, tmp_path: Path,
+) -> None:
+    async with WORLDS[platform](clean_pg_url, tmp_path) as world:
+        nora = BridgeAdapter(platform, BridgeEndpoint(await world.start(), GOOD))
+        journal = world.bridge._journal if platform == "discord" else world.bridge.journal
+        try:
+            await _drop(world)
+            journal.probe()
+            assert transport_state(await nora.health()) == "reconnecting"
+            journal._path.chmod(0o444)
+            with pytest.raises(JournalError):
+                journal.probe()
+            assert transport_state(await nora.health()) == "needs_a_person"
+            journal._path.chmod(0o644)
+            journal.probe()
             assert transport_state(await nora.health()) == "reconnecting"
         finally:
             await nora.close()
@@ -99,10 +122,11 @@ def test_only_a_gateway_that_does_not_take_the_token_refuses_it(code: int, refus
     assert token_refused(closed) is refused
 
 
-def test_capture_is_not_blamed_while_the_session_is_away() -> None:
+def test_while_the_session_is_away_only_a_broken_journal_is_blamed_on_capture() -> None:
     def states(**said: str | None) -> tuple[PartState, PartState]:
         parts = {part.id: part.state for part in health_parts(**said)}  # type: ignore[arg-type]
         return parts[SESSION], parts[CAPTURE]
 
     assert states(session="away", capture="not_reading") == (PartState.UNAVAILABLE, PartState.OK)
+    assert states(session="away", capture="journal_broken") == (PartState.UNAVAILABLE,) * 2
     assert states(session=None, capture="not_reading") == (PartState.OK, PartState.UNAVAILABLE)

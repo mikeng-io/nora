@@ -210,7 +210,7 @@ function socketHarness({
     return id;
   };
   const bridge = runInNewContext(`
-    let sock, lidToPhone, phoneToLid, connected = false, paired = true, loggedOut = false, openedOnce = false;
+    let sock, lidToPhone, phoneToLid, connected = false, paired = true, loggedOut = false, openedOnce = false, journalBroken = false;
     ${socketCode}
     ({ startSocket, scheduleReconnect, status: () => ({ connected, paired, loggedOut }) })
   `, {

@@ -36,3 +36,31 @@ def test_journal_preflight_fails_closed(tmp_path) -> None:
     blocked.write_text("x")
     with pytest.raises(JournalError):
         Journal(blocked / "j.jsonl").probe()
+
+
+def test_a_journal_is_broken_from_a_failed_write_until_the_next_good_one(tmp_path) -> None:
+    path = tmp_path / "j.jsonl"
+    journal = Journal(path)
+    journal.append({"n": 1})
+    assert not journal.broken
+    path.chmod(0o444)
+    with pytest.raises(JournalError):
+        journal.append({"n": 2})
+    assert journal.broken
+    path.chmod(0o644)
+    with path.open("ab") as fh:  # what a full disk leaves of a line
+        fh.write(b'9 1 {"n":')
+    journal.append({"n": 3})
+    assert not journal.broken
+    assert [r["n"] for r in journal.recover()] == [1, 3]
+
+
+def test_a_journal_that_cannot_be_read_stays_broken_though_it_can_be_written(tmp_path) -> None:
+    path = tmp_path / "j.jsonl"
+    path.write_bytes(b"GARBAGE\n")
+    journal = Journal(path)
+    journal.probe()
+    with pytest.raises(JournalError):
+        journal.recover()
+    journal.probe()
+    assert journal.broken

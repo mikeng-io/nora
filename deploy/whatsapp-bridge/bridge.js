@@ -134,6 +134,8 @@ let connected = false;
 // cleared if WhatsApp tells us loggedOut; set on connection open.
 let paired = existsSync(path.join(SESSION_DIR, 'creds.json'));
 let loggedOut = false;
+let journalBroken = false;
+const JOURNAL_RETRY_MS = 10_000;
 let openedOnce = false;
 
 // LID <-> phone maps, rebuilt from session files on creds.update and
@@ -271,7 +273,7 @@ async function webVersion() {
 async function startSocket() {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
   const version = await webVersion();
-  if (loggedOut) return;
+  if (loggedOut || journalBroken) return;
 
   const socket = makeWASocket({
     ...(version ? { version } : {}),
@@ -351,7 +353,7 @@ async function startSocket() {
         }
         log('LOGGED OUT by WhatsApp — session kept on disk; re-pair with: node bridge.js --pair', 'ERROR');
         if (PAIR_MODE) process.exit(1);
-      } else {
+      } else if (!journalBroken) {
         log(`connection closed (reason=${statusCode ?? 'unknown'}); reconnecting with backoff`, 'WARNING');
         scheduleReconnect.scheduleReconnect();
       }
@@ -515,18 +517,28 @@ function ambiguousFor(msg, opened) {
   };
 }
 
-/**
- * A JournalError anywhere in the capture path means durable capture is
- * broken: stop upstream (close the socket) and exit — the supervisor's
- * restart re-runs the journal preflight, which keeps the bridge down while
- * the volume stays broken. Never drop the oldest, never keep receiving.
- */
+/** Nothing can be kept: receive nothing more, and stay up so that the health can say why. Once the
+ * journal can be written again the bridge ends, and Compose starts it anew. */
+async function untilJournalMended() {
+  journalBroken = true;
+  scheduleReconnect.cancel();
+  try { sock?.end(); } catch { try { sock?.ws?.close(); } catch { /* already gone */ } }
+  for (;;) {
+    await new Promise((resolve) => { setTimeout(resolve, JOURNAL_RETRY_MS); });
+    try {
+      journal.recover();
+      journal.probe();
+      process.exit(1);
+    } catch { /* still broken */ }
+  }
+}
+
 function captureDied(err) {
   if (err instanceof JournalError) {
-    log(`CAPTURE JOURNAL BROKEN — stopping upstream and exiting: ${err.message}`, 'ERROR');
+    if (journalBroken) return;
+    log(`CAPTURE JOURNAL BROKEN — stopping upstream: ${err.message}`, 'ERROR');
     jlog('capture.halt', { reason: 'journal_broken' });
-    try { sock?.end(); } catch { try { sock?.ws?.close(); } catch { /* already gone */ } }
-    setTimeout(() => process.exit(1), 300).unref();
+    untilJournalMended();
     return;
   }
   log(`capture pipeline error: ${err?.name || 'error'}`, 'ERROR');
@@ -542,7 +554,7 @@ async function initDurable() {
     journal.probe();
   } catch (err) {
     log(`journal preflight failed (${err?.message || err}); refusing upstream`, 'ERROR');
-    process.exit(2);
+    await untilJournalMended();
   }
   attachments = new AttachmentStore(ATTACH_DIR);
   actionCtx.attachments = attachments;
@@ -660,7 +672,7 @@ const server = PAIR_MODE ? null : http.createServer(createPart({
   operations: new Operations({ store: () => actionStore, ctx: actionCtx, links, metrics, tracer }),
   files: () => attachments,
   health: () => healthParts({ signedIn: paired && !loggedOut, connected: Boolean(sock && connected),
-    broken: Boolean(pipeline?.broken), unknown: projection?.accessUnknown ?? null,
+    broken: journalBroken, unknown: projection?.accessUnknown ?? null,
     stale: Boolean(projection?.stale), queue: redisUp }),
   metrics, tracer, log,
 }));
@@ -680,7 +692,11 @@ if (!PAIR_MODE) {
 // Durable bootstrap BEFORE upstream receive: journal probe → custody dir →
 // projection → Redis → journal replay, all ahead of the first stanza.
 if (!PAIR_MODE) {
-  await initDurable();
+  // A journal that can't be replayed is as broken as one that can't be written.
+  await initDurable().catch((err) => {
+    if (!(err instanceof JournalError)) throw err;
+    captureDied(err);
+  });
 }
 
 if (PAIR_MODE) {

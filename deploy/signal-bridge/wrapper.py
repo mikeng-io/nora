@@ -7,6 +7,7 @@ after a restart retains uncertainty.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -66,7 +67,12 @@ from nora.platform.bridge.service import (
     receipt_intent_ids,
     receipt_via,
 )
-from nora.platform.bridge.serving import bridge_part, health_parts, services_from_env
+from nora.platform.bridge.serving import (
+    JOURNAL_BROKEN,
+    bridge_part,
+    health_parts,
+    services_from_env,
+)
 from nora.platform.signal.bridge_reads import SignalReads
 from nora.platform.signal.media import SignalMediaSource
 from nora.platform.signal.parser import parse_event, parse_observations
@@ -78,6 +84,7 @@ from nora.web.v1.services import Services
 
 log = logging.getLogger("signal-bridge")
 PLATFORM = "signal"
+JOURNAL_RETRY_SECONDS = 10.0
 OFFERS = frozenset({"send", "react", "poll", "vote"})
 
 
@@ -568,9 +575,10 @@ class Bridge:
             files=self._custody_files.files(), health=self.health, metrics=self._metrics)
 
     async def health(self) -> tuple[HealthPart, ...]:
-        """Broken capture ends the process, so while it answers, only the daemon can be away."""
+        """The daemon is stopped while the journal is broken, so both are told then."""
         return health_parts(
             session=None if await self.reads.reached() else "daemon_unreachable",
+            capture=JOURNAL_BROKEN if self.journal.broken else None,
             hand_over=self._publisher.report())
 
     def _receipt_intent_ids(self) -> frozenset[str]:
@@ -609,9 +617,6 @@ def _bootstrap_secrets() -> list[str]:
 
 async def supervise() -> None:
     cfg = BridgeConfig.from_env()
-    journal = Journal(cfg.journal_path)
-    # Preflight BEFORE the child may receive a byte — every restart, not once.
-    journal.probe()
     cfg.attach_dir.mkdir(parents=True, exist_ok=True)
     engine = start_database(cfg.database_url, **database_use_from_env(os.environ))
     bridge = Bridge(
@@ -619,6 +624,29 @@ async def supervise() -> None:
         effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)),
     )
     replay_task = asyncio.ensure_future(bridge.replay_journal())
+    runner = web.AppRunner(bridge.routes(), access_log=None)
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", cfg.port).start()  # noqa: S104 — private nora network, token-authed
+    try:
+        # Preflight BEFORE the child may receive a byte — every restart, not once.
+        bridge.journal.probe()
+        await _receive(cfg, bridge)
+    except JournalError:
+        log.error("capture journal broken — signal-cli does not run")
+        # Signal keeps what comes meanwhile. Its health says why until the journal is mended.
+        while bridge.journal.broken:
+            await asyncio.sleep(JOURNAL_RETRY_SECONDS)
+            with contextlib.suppress(JournalError):
+                bridge.journal.recover()
+                bridge.journal.probe()
+    finally:
+        bridge.stop_replay()
+        replay_task.cancel()
+    sys.exit(1)
+
+
+async def _receive(cfg: BridgeConfig, bridge: Bridge) -> None:
+    """Run signal-cli and capture what it receives; it never outlives the capture."""
     child = await asyncio.create_subprocess_exec(
         # The daemon asks for no token, so it listens on loopback only. Without the two log
         # options it writes each message it receives, and numbers, into the container's log.
@@ -626,23 +654,15 @@ async def supervise() -> None:
         "daemon", "--http", "127.0.0.1:18080", "--receive-mode", "on-start",
         "--no-receive-stdout")
     try:
-        app = bridge.routes()
-        runner = web.AppRunner(app, access_log=None)
-        await runner.setup()
-        await web.TCPSite(runner, "0.0.0.0", cfg.port).start()  # noqa: S104 — private nora network, token-authed
         await bridge.capture()
-    except (JournalError, OSError) as exc:
-        log.error("capture journal broken — stopping upstream: %s",
-                  type(exc).__name__)
+    except OSError as exc:
+        log.error("capture stopped, and signal-cli with it: %s", type(exc).__name__)
     finally:
-        bridge.stop_replay()
-        replay_task.cancel()
         child.terminate()
         try:
             await asyncio.wait_for(child.wait(), timeout=10)
         except TimeoutError:
             child.kill()
-    sys.exit(1)
 
 
 def main() -> None:

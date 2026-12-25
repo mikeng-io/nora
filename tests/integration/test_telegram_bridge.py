@@ -356,12 +356,12 @@ async def test_a_journal_that_cannot_append_stops_reading_and_confirms_nothing(w
     world.cfg().journal_path.chmod(0o444)
     uid = world.fake.push(message=_message(GROUP, "cannot be held"))
     await _until(lambda: task.done())
-    assert bridge.state == "journal_failed"
+    assert bridge.state == "journal_broken"
     assert uid in world.fake.pending_ids, "the update was never confirmed"
     assert all(o is None or o <= uid for o in world.fake.offsets)
     client = await world.client(bridge)
     capture = (await _health(client))["capture"]
-    assert (capture["state"], capture["reason"]) == ("unavailable", "journal_failed")
+    assert (capture["state"], capture["reason"]) == ("unavailable", "journal_broken")
     # Positive control: a writable journal takes the same update and confirms it.
     await bridge.close()  # the operator recreates the bridge
     world.cfg().journal_path.chmod(0o644)

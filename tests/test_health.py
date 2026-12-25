@@ -254,7 +254,7 @@ class _Told:
 _WELL = {"connected": True}
 _RECONNECTING = {"connected": False, "detail": "reconnecting"}
 _SIGNED_OUT = {"connected": False, "signed_out": True, "detail": "signed_out"}
-_NOT_CAPTURING = {"connected": True, "degraded": True, "detail": "journal_failed"}
+_NOT_CAPTURING = {"connected": True, "degraded": True, "detail": "journal_broken"}
 
 
 @pytest.mark.parametrize(("signal", "instagram", "status"), [

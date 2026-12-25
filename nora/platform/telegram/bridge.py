@@ -47,7 +47,7 @@ from nora.platform.bridge.service import (
     JournalPublisher,
     admitted,
 )
-from nora.platform.bridge.serving import bridge_part, health_parts
+from nora.platform.bridge.serving import JOURNAL_BROKEN, bridge_part, health_parts
 from nora.web.v1 import HealthPart
 from nora.web.v1.services import Services
 
@@ -68,7 +68,7 @@ _MAX_BACKOFF_SECONDS = 60.0
 
 ReadingState = Literal[
     "starting", "standby", "reading", "called", "unreachable", "token_refused",
-    "conflict", "journal_failed", "admission_unavailable",
+    "conflict", "journal_broken", "admission_unavailable",
 ]
 READING_STATES: frozenset[str] = frozenset(get_args(ReadingState))
 
@@ -204,13 +204,15 @@ class TelegramBridge:
     async def capture(self) -> None:
         """Read until stopped. Returns when reading must stop for good in this process."""
         await self._own_journal()
+        with contextlib.suppress(JournalError):
+            self.journal.probe()  # a broken one is told while Telegram is still away
         try:
             if not await self.identify():
                 return
             self.journal.probe()
             await self._read()
         except JournalError as exc:
-            self.state = "journal_failed"
+            self.state = "journal_broken"
             log.error("telegram journal cannot append; reading stopped: %s",
                       type(exc).__name__)
 
@@ -341,7 +343,8 @@ class TelegramBridge:
         away = self.state in ("starting", "unreachable") or refused
         return health_parts(
             session=self.state if away else None, sign_in="token_refused" if refused else None,
-            capture=None if reading else self.conflict or self.state,
+            capture=JOURNAL_BROKEN if self.journal.broken else (
+                None if reading else self.conflict or self.state),
             hand_over=self._publisher.report())
 
     async def own_accounts(self) -> Sequence[OwnAccountItem] | None:

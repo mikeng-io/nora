@@ -547,6 +547,8 @@ func TestHealthSaysWhichPartIsWrong(t *testing.T) {
 		"no journal right after the start": {session: domain.Session{State: domain.StateLoggedOut, Detail: app.DetailStarting}, capture: "journal_broken", young: true,
 			want: "capture=journal_broken hand-over=ok session=reconnecting sign-in=ok"},
 		"signed out and no journal": {session: domain.Session{State: domain.StateLoggedOut}, capture: "journal_broken",
+			want: "capture=journal_broken hand-over=ok session=signed_out sign-in=signed_out"},
+		"signed out and no admission list": {session: domain.Session{State: domain.StateLoggedOut}, capture: "no_admission_list",
 			want: "capture=ok hand-over=ok session=signed_out sign-in=signed_out"},
 		"nobody is in": {session: signedIn, capture: "no_admission_list", want: "capture=no_admission_list hand-over=ok session=ok sign-in=ok"},
 	} {

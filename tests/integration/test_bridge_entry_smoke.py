@@ -23,7 +23,7 @@ from uuid import uuid4
 
 import aiohttp
 
-from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.web.v1.services import issue_service_credential
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -212,6 +212,40 @@ def test_signal_wrapper_reaches_the_cli_boundary(
     # The preflight probed the journal before ever touching the binary.
     journal = Path(env["NORA_BRIDGE_JOURNAL"])
     assert journal.parent.exists()
+
+
+async def test_signal_wrapper_tells_a_broken_journal_and_never_starts_signal_cli(
+        clean_pg_url, _redis_container, tmp_path):
+    env, argv = _compose_run(
+        clean_pg_url, _redis_url(_redis_container), tmp_path,
+        service="signal-bridge", entry=WRAPPER, needs_config_mount=False)
+    folder = Path(env["NORA_BRIDGE_JOURNAL"]).parent
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    folder.write_text("in the way")
+    proc = await asyncio.create_subprocess_exec(
+        *argv, cwd=REPO_ROOT, env=env,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    health = None
+    try:
+        async with asyncio.timeout(30), BridgeCalls(BridgeEndpoint(
+                f"http://127.0.0.1:{env['NORA_BRIDGE_PORT']}", CREDENTIAL)) as calls:
+            while health is None:
+                assert proc.returncode is None, "it ended before it could tell"
+                try:
+                    health = await calls.health()
+                except BridgeUnavailableError:
+                    await asyncio.sleep(0.1)
+        assert (health["session"]["reason"], health["capture"]["reason"]) == (
+            "daemon_unreachable", "journal_broken")
+        folder.unlink()  # mended: it ends, and Compose starts it anew
+        async with asyncio.timeout(30):
+            out, err = await proc.communicate()
+        assert (proc.returncode, b"journal broken" in out) == (1, True)
+        assert b"FileNotFoundError" not in err, "signal-cli, which is not here, was started"
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
 
 
 def test_discord_entry_refuses_without_account_key(

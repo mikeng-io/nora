@@ -89,7 +89,7 @@ identity is never reused, because a re-paired account can be a different one.
   |---|---|
   | `session` | the platform cannot be reached with Nora's account now |
   | `sign-in` | the platform shut her account out, until a person opens it again |
-  | `capture` | the session is well, and yet what arrives cannot be kept or is not being read |
+  | `capture` | the session is well, and yet what arrives cannot be kept or is not being read; a broken journal is told while the session is away too, because no return of the platform mends it |
   | `hand-over` | Nora refuses the installation, so the journal is held; it also says how many events are [set aside](README.md#inbound) |
 
   A bridge that nobody can ask, because a caller's credential was never given to it, is not

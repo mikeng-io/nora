@@ -41,6 +41,8 @@ RECOGNISER_ENV = "NORA_BRIDGE_RECOGNISER"
 SHARED_ENV = ("NORA_BRIDGE_API_TOKEN", "NORA_BRIDGE_TOKEN")
 PROJECTION_RECOGNISER_ENV = "NORA_BRIDGE_PROJECTION_RECOGNISER"
 OPERATOR_RECOGNISER_ENV = "NORA_BRIDGE_OPERATOR_RECOGNISER"
+#: The capture's word for a journal that cannot be written or read.
+JOURNAL_BROKEN = "journal_broken"
 
 _WORD = re.compile(r"[a-z][a-z0-9_]*")
 _NAMES = {"signal": "Signal", "discord": "Discord", "whatsapp": "WhatsApp",
@@ -94,8 +96,8 @@ def health_parts(
     hand_over: Mapping[str, Any] | None = None,
 ) -> tuple[HealthPart, ...]:
     """The four parts of a bridge's health, each well (None) or with the one word that says why
-    not. While the session is away nothing arrives, which is no fault of the capture: Nora takes
-    an ill capture for what a person must mend. `hand_over` is what the way to Nora reports."""
+    not. Nora takes an ill capture for what a person must mend, so while the session is away only
+    a broken journal is told, which its return does not mend."""
     def _part(name: str, reason: str | None, **more: Any) -> HealthPart:
         state = PartState.OK if reason is None else (
             PartState.DEGRADED if name == HAND_OVER else PartState.UNAVAILABLE)
@@ -107,7 +109,7 @@ def health_parts(
         refused = "refused"
     return (
         _part(SESSION, session), _part(SIGN_IN, sign_in),
-        _part(CAPTURE, None if session else capture),
+        _part(CAPTURE, None if session and capture != JOURNAL_BROKEN else capture),
         _part(HAND_OVER, refused, set_aside=said.get("set_aside"),
               set_aside_oldest_seconds=said.get("set_aside_oldest_seconds")))
 

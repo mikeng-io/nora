@@ -208,8 +208,8 @@ func afterCursor(cursor *string) (string, bool) {
 const firstList = 2 * time.Minute
 
 // healthParts is the bridge's own health, by the names every bridge uses
-// (docs/design/platform/liveness.md). Nora takes an ill capture for what a person must mend. It
-// keeps the socket closed itself, so it is told beside a lost socket, not beside a lost sign-in.
+// (docs/design/platform/liveness.md). A broken journal is told whatever else is wrong. Without a
+// list of who is admitted it keeps the socket closed itself: told, but not beside a lost sign-in.
 func (p *Part) healthParts() []healthPart {
 	now := p.App.Health()
 	var session, signIn string
@@ -221,11 +221,8 @@ func (p *Part) healthParts() []healthPart {
 	case now.State != domain.StateAuthenticated, !now.HasClient, !now.Connected:
 		session = "reconnecting"
 	}
-	capture := ""
-	if signIn == "" {
-		capture = p.NotCapturing()
-	}
-	if capture == bridge.NoAdmissionList && time.Since(p.StartedAt) < firstList {
+	capture := p.NotCapturing()
+	if capture == bridge.NoAdmissionList && (signIn != "" || time.Since(p.StartedAt) < firstList) {
 		capture = ""
 	}
 	part := func(id, reason string) healthPart {
