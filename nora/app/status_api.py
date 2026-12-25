@@ -53,6 +53,8 @@ _PLATFORM = "platform."
 #: More than a few readings missed, and never less than an ordinary restart takes.
 _READINGS_MISSED = 4
 _SHORTEST_SILENCE_MS = 300_000
+#: How often a Nora who waits for nothing is asked to sweep, which is when she reads a platform.
+_SWEEP_SECONDS = 3600
 #: The longest a location circle that failed waits before it is read again
 #: (`nora.presence.collector.MAX_BACKOFF_SECONDS`).
 _POSITIONS_BACKOFF_MS = 3_600_000
@@ -100,10 +102,14 @@ def _silence(pace_seconds: float) -> int:
 
 def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     """The parts of this installation that are switched on and leave a record, by id."""
-    on = {name for name, platform in cfg.platforms if platform.enabled}
+    enabled = {name: platform for name, platform in cfg.platforms if platform.enabled}
+    on = enabled.keys()
     silence = _silence(STEADY_READING_INTERVAL_MS / 1000)
-    parts = [RecordedPart(f"{_PLATFORM}{name}", (HealthTrack(name),), silence, silence,
-                          everyone="state_and_since") for name in on]
+    parts = []
+    for name, platform in enabled.items():
+        kept = _silence(_SWEEP_SECONDS) if getattr(platform, "webhook", False) else silence
+        parts.append(RecordedPart(f"{_PLATFORM}{name}", (HealthTrack(name),), kept, kept,
+                                  everyone="state_and_since"))
     parts.append(RecordedPart("model", (HealthTrack(MODEL, STATUS_SCOPE),), silence, silence,
                               everyone="state_and_since"))
     if bridge_platforms(cfg.platforms):
