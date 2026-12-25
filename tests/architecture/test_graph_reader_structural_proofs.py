@@ -31,9 +31,11 @@ DELIVERY_PROJECTIONS = {
         "id", "unit", "act_id", "act_kind", "verdict", "authority_intention", "destination",
         "asserted_at", "fulfils",
     },
-    Site("nora.memory.adapters.act_store", "SqlActStore._find", "39b6b014eac3c33c63df"): {
-        "executor", "destination", "authority_identity", "authority_intention", "trigger_id",
-        "origin_room", "guarantee", "unit", "act_kind", "ordinal", "idempotency_key", "fulfils",
+    # The time and the id only order the acts of one destination.
+    Site("nora.memory.adapters.act_store", "SqlActStore._find", "840451e1aab048a0644e"): {
+        "id", "asserted_at", "executor", "destination", "authority_identity",
+        "authority_intention", "trigger_id", "origin_room", "guarantee", "unit", "act_kind",
+        "ordinal", "idempotency_key", "fulfils",
     },
     # The about-link reads only pointer keys and the planes it inherits.
     Site("nora.memory.adapters.admission_store", "_computed_about", "98356b8fe82e6d0b1735"): {
