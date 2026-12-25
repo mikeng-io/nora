@@ -468,4 +468,3 @@ def platform_files(files: BridgeFiles) -> BlobRoute:
         media_types=(FILE_MEDIA_TYPE,), handler=files.read,
         upload=BlobUpload(stable_name="platform_upload", callers=SERVICES, item_type=BlobRef,
                           max_bytes=files.max_bytes, handler=files.take))
-
