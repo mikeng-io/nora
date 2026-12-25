@@ -111,3 +111,20 @@ async def test_a_send_that_raised_is_recorded_as_uncertain(doctrine):
     assert not await _say(deliverer)
     assert deliverer.last_outcome == "send_uncertain" and deliverer.send_unresolved == 1
     assert [row["delivery_status"] for row in store.rows] == [DeliveryStatus.UNCERTAIN]
+
+
+class _OutcomeLost:
+    """The app takes the message, then the database cannot record how the act ended."""
+
+    async def run(self, _executor: Any, _target: Any, _event: Any, _ordinal: int,
+                  invoke: Any, **_kw: Any) -> None:
+        assert (await invoke()).ok
+        raise RuntimeError("database down")
+
+
+async def test_a_message_the_app_took_is_in_doubt_when_its_act_cannot_be_recorded(doctrine):
+    store = FakeRecordStore()
+    store.delivery_acts = _OutcomeLost()  # type: ignore[attr-defined]
+    answer = await _call(_tools(_deliverer(doctrine, _Answers(SendResult(ok=True)), store=store)),
+                         "message_send", text="Dinner is at seven")
+    assert answer["status"] == "held_for_review" and "may or may not" in answer["note"]

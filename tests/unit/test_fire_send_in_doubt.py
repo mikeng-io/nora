@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from nora.app import fire as fire_module
 from nora.domain.ports import SendResult
 from nora.testing import FakeAgentRunner
@@ -10,20 +12,28 @@ from tests.unit.test_fire_path import metrics as metrics
 from tests.unit.test_fire_path import persons as persons
 
 
-class _RaisesOnce(_FireAdapter):
-    """The first send raises after the platform had it; the next would go out."""
+class _InDoubtOnce(_FireAdapter):
+    """The platform has the first message, but how it ended is not known; the next would go out."""
+
+    def __init__(self, ending: SendResult | Exception) -> None:
+        super().__init__()
+        self._ending = ending
 
     async def send(self, **kwargs) -> SendResult:
         await super().send(**kwargs)
-        if len(self.sent) == 1:
-            raise RuntimeError("lost")
-        return SendResult(ok=True)
+        if len(self.sent) > 1:
+            return SendResult(ok=True)
+        if isinstance(self._ending, Exception):
+            raise self._ending
+        return self._ending
 
 
+@pytest.mark.parametrize("ending", [SendResult(ok=False, uncertain=True), RuntimeError("lost")],
+                         ids=["uncertain", "raised"])
 async def test_a_send_in_doubt_is_not_recovered_from_the_turns_prose(
-    persons, doctrine_store, metrics,
+    persons, doctrine_store, metrics, ending,
 ):
-    adapter = _RaisesOnce()
+    adapter = _InDoubtOnce(ending)
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
         adapter=adapter, runner=FakeAgentRunner(_send_turns("The job is ready")),
