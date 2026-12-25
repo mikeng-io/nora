@@ -375,6 +375,29 @@ async def test_a_delivered_fire_turn_retains_its_trace(persons, doctrine_store, 
     assert trace.sent_message_ids
 
 
+class _RaisesOnce(_FireAdapter):
+    """The first send raises after the platform had it; the next would go out."""
+
+    async def send(self, **kwargs) -> SendResult:
+        await super().send(**kwargs)
+        if len(self.sent) == 1:
+            raise RuntimeError("lost")
+        return SendResult(ok=True)
+
+
+async def test_a_send_in_doubt_is_not_recovered_from_the_turns_prose(
+    persons, doctrine_store, metrics,
+):
+    adapter = _RaisesOnce()
+    path = _fire_path(
+        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
+        adapter=adapter, runner=FakeAgentRunner(_send_turns("The job is ready")),
+    )
+    assert await path.speak(_job_occasion()) != fire_module.SENT
+    assert adapter.texts == ["The job is ready"]
+    assert metrics.get("nora_recovered_replies_total") == 0
+
+
 async def test_a_fire_turn_cut_off_between_messages_is_counted_as_partial(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:

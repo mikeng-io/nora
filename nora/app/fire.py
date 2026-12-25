@@ -820,6 +820,7 @@ class FirePath:
             # and falsely mark delivery.
             and not guard.cancelled_model_call
             and not deliverer.delivered
+            and not deliverer.send_unresolved  # it may be these very words, already there
             and final_text.strip()
             and await send_message_text(deliverer, final_text, source="recovered")
         ):

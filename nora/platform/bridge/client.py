@@ -260,9 +260,9 @@ class BridgeAdapter(DegradeLatch):
             try:
                 await self._put_bytes(f"/v1/attachments/{key}", a.content)
             except BridgeUnavailableError as exc:
-                if exc.status == 413:
-                    return SendResult(ok=False)
-                raise
+                # The message itself was never submitted, so this is no send in doubt.
+                log.warning("attachment not taken by the bridge: %s", exc)
+                return SendResult(ok=False)
             keys.append({"key": key, "file_name": a.filename,
                          "media_type": a.media_type})
         request: dict[str, Any] = {

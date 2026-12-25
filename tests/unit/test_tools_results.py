@@ -151,13 +151,17 @@ async def test_a_gif_the_platform_refuses_still_sends_her_words(wiring):
     assert await _call(tools["message_send"], text="係囉") == {"status": "ok"}
     assert sink.texts == ["係囉"]
 
-async def test_her_words_do_not_follow_a_gif_that_may_have_arrived(wiring):
+@pytest.mark.parametrize("mode", ["with", "alone"])
+@pytest.mark.parametrize("raised", [False, True], ids=["uncertain", "raised"])
+async def test_her_words_do_not_follow_a_gif_that_may_have_arrived(wiring, raised, mode):
     """They went out as its caption: sent again, the room could read them twice."""
     sends = []
 
     class _MayHaveArrived(SinkSender):
         async def send(self, target, text, *_args, **_kw):
             sends.append(text)
+            if raised:
+                raise RuntimeError("lost")
             return SendResult(ok=False, uncertain=True)
 
     deliverer = Deliverer(
@@ -169,11 +173,12 @@ async def test_her_words_do_not_follow_a_gif_that_may_have_arrived(wiring):
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=deliverer,
         metrics=Metrics(), room=wiring["room"],
-        giphy_source=_GifSource(), reaction_picker=_Picker(_nod("with")),
+        giphy_source=_GifSource(), reaction_picker=_Picker(_nod(mode)),
         image_generator=_ImageGenerator(),
     )}
     answer = await _call(tools["message_send"], text="係囉")
-    assert sends == ["係囉"]
+    assert sends == ["係囉" if mode == "with" else ""]
+    assert deliverer.send_unresolved == 1  # so no recovery says the words either
     assert answer["status"] == "held_for_review" and "may or may not" in answer["note"]
     picture = await _call(tools["image_create"], prompt="a cat")
     assert picture["status"] == "held_for_review" and "may or may not" in picture["note"]
