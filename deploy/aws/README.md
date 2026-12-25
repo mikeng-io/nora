@@ -280,8 +280,10 @@ or the stack is deleted and made again, the address is another one and every pas
 new `PublicDoorAddress`, the old address answers no more, and later updates keep the new one. Afterwards:
 
 - Put the new address under Telegram's **Allowed URLs**, as above. Until then nobody signs in there.
-- Everybody signs in at Telegram's page again and adds a new passkey, because the old ones fit the old
-  address alone. For somebody who manages something, `remove` the old one and make a `code`, as above.
+- For everybody who had a passkey, `remove` it first (`show` gives its id): until then Nora asks for it, and no
+  browser can give it at the new address. Then they sign in at Telegram's page and add a new one. Somebody who
+  manages something also needs a `code`, as above.
+- A copy of the web app on a home screen stays at the old address: put it there again.
 
 `TelegramAddress`, to which Telegram sends the messages, stays as it was.
 
