@@ -92,6 +92,8 @@ class ActPass:
     #: What may be said in this pass's room and not in every other: true where only a room
     #: without location is closed to it.
     kept_here: dict[str, bool] = field(default_factory=dict)
+    #: A person's own restricted notes: theirs to hear, and no outside service's.
+    own_notes: set[str] = field(default_factory=set)
     #: Every word a portal pass was shown: another room hears none of it as written.
     portal_words: set[str] = field(default_factory=set)
     #: The line of Nora's that the message calling a portal pass answers.
@@ -138,6 +140,15 @@ def remember_kept_here(text: str, *, location: bool) -> None:
     active = _active_pass.get()
     if active is not None and text:
         active.kept_here[text] = location and active.kept_here.get(text, True)
+
+
+def remember_own_note(text: str) -> None:
+    """Note words that only the person they are about may hear, in their own web chat."""
+    active = _active_pass.get()
+    if active is not None and text:
+        active.own_notes.add(text)
+        active.kept_here[text] = False
+        active.saw_do_not_share = True  # A handoff note of this pass may repeat them.
 
 
 def remember_in_portal(text: str) -> None:
@@ -221,6 +232,12 @@ async def record_pass_handoff_note(text: str) -> bool:
 def internal_corpus() -> frozenset[str]:
     active = _active_pass.get()
     return frozenset(active.internal) if active is not None else frozenset()
+
+
+def corpus_kept_from_outside() -> frozenset[str]:
+    """What this pass may hand to no outside service."""
+    active = _active_pass.get()
+    return frozenset(active.internal | active.own_notes) if active is not None else frozenset()
 
 
 def corpus_kept_from(*, location: bool) -> frozenset[str]:
