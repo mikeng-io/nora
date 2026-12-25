@@ -1,7 +1,8 @@
 """Put the one description of Nora's API together from every server's committed contract document
 (docs/design/api/README.md «One standard, many servers»).
 
-usage: python -m scripts.api_contract   # print it, or say which two servers disagree
+usage: python -m scripts.api_contract            # print it, or say which two servers disagree
+       python -m scripts.api_contract --copies   # write each copy an image is built with
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import copy
 import json
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,11 @@ PARTS: dict[str, Path] = {
     "private-door": _CONTRACTS / "private.json",
     "voice-controller": ROOT / "deploy" / "voice-sidecar" / "contract.json",
     **dict.fromkeys(BRIDGES, _CONTRACTS / "platform.json"),
+}
+
+#: The document of a server whose image is built from its own directory alone, beside its code.
+COPIES: dict[str, Path] = {
+    "instagram-bridge": ROOT / "deploy/instagram-bridge/internal/transport/http/contract.json",
 }
 
 #: A path that says one thing to people and another to Nora's own network, with the word its second
@@ -278,7 +284,11 @@ def rendered(document: Mapping[str, Any]) -> str:
     return json.dumps(document, indent=1, sort_keys=True) + "\n"
 
 
-def main() -> int:
+def main(arguments: Sequence[str] = ()) -> int:
+    if list(arguments) == ["--copies"]:
+        for server, copy_of in COPIES.items():
+            copy_of.write_text(rendered(read_part(server)))
+        return 0
     try:
         print(rendered(put_together(read_parts())), end="")
     except DisagreementError as exc:
@@ -288,4 +298,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

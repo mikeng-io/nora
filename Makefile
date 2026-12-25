@@ -205,6 +205,7 @@ schema-parity:
 api-contract:
 	NORA_WRITE_PORTAL_CONTRACT=1 uv run python -m scripts.pytest_gate tests/web/test_portal_contract.py
 	uv run python -m scripts.api_contract > /dev/null
+	uv run python -m scripts.api_contract --copies
 
 # --- live evals (docs/operations/eval-sop.md "What gates a change"; they need the model
 # and run on the deploy host, never part of the gate) ---

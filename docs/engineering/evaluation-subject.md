@@ -222,8 +222,7 @@ never set it, because they measure her real budget.
 Every case enters through the front door. The admitted forms are a production
 bridge message envelope on the platform's journaled stream, a scheduled wake
 or timer that production itself fires, and the direct platform event stream
-where production uses one, including Instagram SSE in direct mode. No
-entry-specific driver, forced wake or copied production reply measures the
+where production uses one. No entry-specific driver, forced wake or copied production reply measures the
 canonical suite.
 
 A bridge stub serves the platform bridge boundary from the case world's

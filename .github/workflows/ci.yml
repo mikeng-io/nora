@@ -293,6 +293,15 @@ jobs:
         working-directory: ${{ matrix.module }}
       - run: go test ./...
         working-directory: ${{ matrix.module }}
+      - uses: ./.github/actions/setup-ci-images
+        if: matrix.module == 'deploy/instagram-bridge'
+      - uses: ./.github/actions/setup-python-env
+        if: matrix.module == 'deploy/instagram-bridge'
+      - name: The platform contract, over the running bridge
+        if: matrix.module == 'deploy/instagram-bridge'
+        env:
+          NORA_TEST_GO: '1'
+        run: uv run python -m scripts.pytest_gate tests/integration/test_instagram_bridge_conforms.py
 
   aws:
     needs: classify

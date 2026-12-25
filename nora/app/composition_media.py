@@ -20,7 +20,6 @@ from nora.infra.blobs.cipher import BlobCipher
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeMediaSource
 from nora.platform.discord.media import DiscordMediaSource
-from nora.platform.instagram.media import InstagramMediaSource
 from nora.platform.registry import MediaSourceRegistry
 from nora.platform.signal.media import SignalMediaSource
 
@@ -337,13 +336,7 @@ async def _build_media_custody(
                 if cfg.platforms.whatsapp.mode == "bridge"
                 else []
             ),
-            (
-                BridgeMediaSource("instagram", bridge_endpoint(cfg, "instagram"))
-                if cfg.platforms.instagram.mode == "bridge"
-                else InstagramMediaSource(
-                    timeout_seconds=media.timeout_seconds, max_bytes=media.max_bytes
-                )
-            ),
+            BridgeMediaSource("instagram", bridge_endpoint(cfg, "instagram")),
         ]
     )
     blobs = await _build_blob_store(cfg, cipher=cipher)

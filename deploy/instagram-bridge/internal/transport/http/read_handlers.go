@@ -17,23 +17,7 @@ import (
 // The refusal messages are FIXED: the parsers' own error text quotes the raw
 // input, and a path segment is whatever a caller typed.
 
-const (
-	invalidThreadMessage = "thread_fbid must be a positive decimal thread id (the SHORT id)"
-	invalidIGIDMessage   = "igid must be a positive decimal instagram account id"
-)
-
-// threadFromPath parses `{thread_fbid}`, answering 400 itself when it does not
-// parse. The LONG thread id is all digits and is refused here too: it
-// overflows int64, and a room key in the wrong id space is exactly the
-// mistake ThreadFBID exists to stop.
-func threadFromPath(w http.ResponseWriter, r *http.Request) (domain.ThreadFBID, bool) {
-	room, err := domain.ParseThreadFBID(r.PathValue("thread_fbid"))
-	if err != nil {
-		invalidRequest(w, invalidThreadMessage)
-		return domain.ThreadFBID{}, false
-	}
-	return room, true
-}
+const invalidIGIDMessage = "igid must be a positive decimal instagram account id"
 
 func igidFromPath(w http.ResponseWriter, r *http.Request) (domain.IGID, bool) {
 	igid, err := domain.ParseIGID(r.PathValue("igid"))
@@ -42,25 +26,6 @@ func igidFromPath(w http.ResponseWriter, r *http.Request) (domain.IGID, bool) {
 		return domain.IGID{}, false
 	}
 	return igid, true
-}
-
-// handleRoster answers GET /threads/{thread_fbid}/members.
-//
-// A GET on the thread's own path, because it is a read with no side effect.
-// The room key is the SHORT thread id, exactly as every other route takes it;
-// the long id never crosses this boundary in either direction. Fail closed:
-// never a 200 with a partial answer.
-func (s *Server) handleRoster(w http.ResponseWriter, r *http.Request) {
-	room, ok := threadFromPath(w, r)
-	if !ok {
-		return
-	}
-	thread, err := s.app.Members(r.Context(), room)
-	if err != nil {
-		failEnvelope(r.Context(), w, "roster", err, "thread_fbid", room.String())
-		return
-	}
-	writeJSON(w, http.StatusOK, rosterOf(room.String(), thread))
 }
 
 // handleProfile answers GET /accounts/{igid}: the account, and the outcome of
@@ -103,9 +68,7 @@ func (s *Server) handleStory(w http.ResponseWriter, r *http.Request) {
 // countTags counts one item's tag or mention state at /metrics, never a
 // handle. A re-read of the same item counts again.
 func (s *Server) countTags(of string, t domain.Tags) {
-	if s.v1 != nil {
-		s.v1.Metrics.Count("item_" + of + "_" + string(t.State))
-	}
+	s.metrics.Count("item_" + of + "_" + string(t.State))
 }
 
 // maxCursorLength bounds `?after=`. The cursor is Instagram's opaque

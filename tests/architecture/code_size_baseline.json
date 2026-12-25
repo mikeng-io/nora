@@ -128,9 +128,9 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1060,
+  "file_lines": 1059,
   "functions": {
-   "_compose_dependencies": 736
+   "_compose_dependencies": 735
   }
  },
  "nora/app/computer_queue.py": {
@@ -291,6 +291,7 @@
   "comment_blocks": 1
  },
  "scripts/ci_plan.py": {
+  "file_lines": 803,
   "internal_docstrings": 2
  },
  "scripts/engineering_dispatch.py": {
@@ -539,7 +540,7 @@
   "internal_docstrings": 1
  },
  "tests/contract/test_reaction_contract.py": {
-  "internal_docstrings": 2
+  "internal_docstrings": 1
  },
  "tests/contract/test_reminder_store_contract.py": {
   "comment_blocks": 3,
@@ -547,15 +548,14 @@
   "internal_docstrings": 1
  },
  "tests/contract/test_roster_source_contract.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 2
+  "internal_docstrings": 1
  },
  "tests/contract/test_search_provider_contract.py": {
   "comment_blocks": 1,
   "internal_docstrings": 1
  },
  "tests/contract/test_send_contract.py": {
-  "internal_docstrings": 2
+  "internal_docstrings": 1
  },
  "tests/contract/test_social_provider_contract.py": {
   "comment_blocks": 3
@@ -798,7 +798,7 @@
   "internal_docstrings": 3
  },
  "tests/test_composition.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 2,
   "internal_docstrings": 2
  },
  "tests/test_config.py": {
@@ -900,8 +900,7 @@
   "comment_blocks": 2
  },
  "tests/test_platform_registry.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "tests/test_policy.py": {
   "comment_blocks": 1
@@ -1111,17 +1110,8 @@
  "tests/unit/test_ingest_stages.py": {
   "comment_blocks": 1
  },
- "tests/unit/test_instagram_bridge_contract.py": {
-  "internal_docstrings": 2
- },
- "tests/unit/test_instagram_parser.py": {
-  "comment_blocks": 3
- },
  "tests/unit/test_instagram_read_readings.py": {
   "internal_docstrings": 1
- },
- "tests/unit/test_instagram_roster.py": {
-  "comment_blocks": 1
  },
  "tests/unit/test_instagram_search_tool.py": {
   "internal_docstrings": 2
@@ -1132,9 +1122,6 @@
  "tests/unit/test_instagram_social_client.py": {
   "comment_blocks": 1,
   "internal_docstrings": 3
- },
- "tests/unit/test_instagram_summons_event.py": {
-  "internal_docstrings": 1
  },
  "tests/unit/test_judge_source_names_speakers.py": {
   "comment_blocks": 1
@@ -1200,7 +1187,7 @@
  },
  "tests/unit/test_outbound_composer.py": {
   "comment_blocks": 1,
-  "file_lines": 855,
+  "file_lines": 803,
   "internal_docstrings": 2
  },
  "tests/unit/test_persons_former_ids.py": {

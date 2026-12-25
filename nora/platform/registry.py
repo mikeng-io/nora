@@ -15,7 +15,6 @@ from typing import Any
 from nora.domain.live import LiveSet
 from nora.domain.platform_state import PLATFORM_STATES, PlatformState
 from nora.domain.ports import MediaSource, PlatformAdapter, PlatformIdentity
-from nora.domain.summons import SummonsSink
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.memory import EffectRecorder
 from nora.platform.bridge.client import (
@@ -33,7 +32,6 @@ from nora.platform.discord.bridge_control import (
 from nora.platform.discord.command_acts import DiscordCommandActs
 from nora.platform.discord.music_manager import MusicPlayerManager
 from nora.platform.discord.music_notify import ResolveMusicChannel, no_music_channel
-from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.signal.account import AccountError, derive_account
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.signal.self_id import MetricsSink
@@ -118,7 +116,6 @@ class BuildContext:
     resolve_music_channel: ResolveMusicChannel = no_music_channel
     discord_command_acts: DiscordCommandActs | None = None
     discord_control_effects: EffectRecorder | None = None
-    instagram_summons: SummonsSink | None = None
     dm_recipients: Mapping[str, Set[str]] = field(default_factory=dict)
     dm_gates: Mapping[str, Callable[[str], Awaitable[bool]]] = field(default_factory=dict)
     signal_consent: Callable[
@@ -204,11 +201,7 @@ async def _build_whatsapp(cfg: Any, ctx: BuildContext) -> Built:
 
 
 async def _build_instagram(cfg: Any, ctx: BuildContext) -> Built:
-    if is_bridge(cfg):
-        return Built(BridgeAdapter(
-            "instagram", ctx.bridge("instagram", cfg)), bridge=True)
-    return Built(InstagramAdapter(cfg.base_url, summons=ctx.instagram_summons),
-                 bridge=False)
+    return Built(BridgeAdapter("instagram", ctx.bridge("instagram", cfg)), bridge=True)
 
 
 async def _build_telegram(cfg: Any, ctx: BuildContext) -> Built:
@@ -293,7 +286,6 @@ class AdapterRegistry:
         resolve_music_channel: ResolveMusicChannel = no_music_channel,
         discord_command_acts: DiscordCommandActs | None = None,
         discord_control_effects: EffectRecorder | None = None,
-        instagram_summons: SummonsSink | None = None,
         dm_recipients: Mapping[str, Set[str]] | None = None,
         signal_consent: Callable[
             [str], Callable[[dict], Awaitable[bool]] | None
@@ -315,7 +307,6 @@ class AdapterRegistry:
             resolve_music_channel=resolve_music_channel,
             discord_command_acts=discord_command_acts,
             discord_control_effects=discord_control_effects,
-            instagram_summons=instagram_summons,
             dm_recipients=dm_recipients or {}, dm_gates=dm_gates or {},
             signal_consent=signal_consent,
             bridge_credentials=bridge_credentials or {},

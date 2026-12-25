@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/gateway/instameow/fakeig"
 	"instagram-bridge/internal/session"
-	"instagram-bridge/internal/stream"
 
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
@@ -95,7 +95,7 @@ func summonsBridge(t *testing.T, ig *fakeIG) (*Bridge, *fakeRecorder) {
 	t.Helper()
 	b := NewBridge(Options{
 		Store:  session.Store{Dir: t.TempDir()},
-		Sink:   stream.NewHub(),
+		Sink:   &fakeig.Events{},
 		State:  domain.StateAuthenticated,
 		Self:   domain.Self{FBID: "18247361241432477", IGID: "79597894900", Username: "not_____nora"},
 		Client: ig,
@@ -115,19 +115,10 @@ func deliver(t *testing.T, b *Bridge, msg *slidetypes.Message) {
 	b.summonsInflight.Wait()
 }
 
-// events is every buffered SSE event, decoded, in order.
+// events is every event emitted, decoded, in order.
 func events(t *testing.T, b *Bridge) []map[string]any {
 	t.Helper()
-	_, replay, _, _ := hubOf(b).Subscribe()
-	out := make([]map[string]any, 0, len(replay))
-	for _, raw := range replay {
-		var ev map[string]any
-		if err := json.Unmarshal(raw, &ev); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, ev)
-	}
-	return out
+	return emitted(b).Decoded()
 }
 
 func summonsEvents(t *testing.T, b *Bridge) []map[string]any {
@@ -217,7 +208,7 @@ func TestASummonsCardResolvesThroughTheRefetch(t *testing.T) {
 			// it is made, the only event emitted is the ordinary message.
 			recordedBeforeEmit := false
 			rec.onRecord = func() {
-				_, buffered, _, _ := hubOf(b).Stats()
+				buffered := len(events(t, b))
 				recordedBeforeEmit = buffered == 1
 			}
 			deliver(t, b, liveCard(t, cardText))
@@ -365,7 +356,7 @@ func TestASharedPostTaggingHerIsNotASummons(t *testing.T) {
 			ig := &fakeIG{ThreadMessages: []*slidetypes.Message{refetched(t, "https://www.instagram.com/p/"+cardCode+"/")}}
 			b, rec := summonsBridge(t, ig)
 			deliver(t, b, msg)
-			all := events(t, b) // the replay is drained by reading it: read once
+			all := events(t, b)
 			if len(ig.GetThreadIDs) != 0 || len(rec.calls()) != 0 {
 				t.Errorf("%d read(s), %d record(s); want none", len(ig.GetThreadIDs), len(rec.calls()))
 			}

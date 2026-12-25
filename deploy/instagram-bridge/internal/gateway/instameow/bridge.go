@@ -28,11 +28,11 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
 
-// EventSink is where inbound events go: the SSE hub. It drops rather than
-// blocks, because instameow dispatches deltas on the socket's own goroutine.
+// EventSink is where inbound events go: the durable capture. It must not wait
+// for whoever reads them, because instameow dispatches deltas on the socket's
+// own goroutine.
 type EventSink interface {
 	Emit(event any)
-	HasClients() bool
 }
 
 // errNotConnected is the session being (re)established: expected to heal, so
@@ -133,12 +133,6 @@ func classifyAuthError(err error) domain.SessionState {
 }
 
 const (
-	// heartbeatInterval feeds the consumer's `last_event_age_seconds`, which
-	// is the REAL socket-death detector. A container healthcheck can only
-	// prove the HTTP layer serves; it cannot prove the Instagram socket is
-	// alive. Same lesson the signal-cli and whatsapp-bridge compose comments
-	// both record.
-	heartbeatInterval = 30 * time.Second
 	// cookieFlushInterval persists the jar while the process runs, because
 	// Instagram rotates values inside a live session.
 	cookieFlushInterval = 5 * time.Minute
@@ -462,16 +456,9 @@ func (b *Bridge) ensureSession(ctx context.Context, libLog zerolog.Logger) error
 	return nil
 }
 
-// onEvent is instameow's single callback for everything the session does.
-// Nothing here may block: every branch either mutates a mutex-guarded field or
-// hands a serialized event to the hub, which drops rather than blocks.
-//
-// It is NOT single-goroutine. Deltas and Connected/Disconnected arrive on the
-// realtime socket's loop, TypingNotification on the stream-controller socket's
-// — a second connection with a second loop — and AuthError is dispatched from
-// whichever HTTP request goroutine got the rejection. Two branches can
-// therefore run at once, which is why every write below goes through the
-// bridge mutex and why writeAtomic may not use a shared temp name.
+// onEvent is instameow's one callback, called from several goroutines at once: each socket's loop,
+// and whichever HTTP request got an AuthError. So nothing here may block, every write goes through
+// the mutex, and writeAtomic may not share a temporary name.
 func (b *Bridge) onEvent(ctx context.Context, evt slidetypes.ClientEvent) error {
 	switch e := evt.(type) {
 	case *slidetypes.Connected:
@@ -570,11 +557,8 @@ func (b *Bridge) sessionRejected(ctx context.Context, err error) {
 	}
 }
 
-// emitDelta maps one delta onto the SSE stream. Deltas whose type carries no
-// meaning for Nora (read receipts, folder moves, mute changes, thread pins)
-// fall through and emit nothing: forwarding them would age
-// `last_event_age_seconds` on traffic that is not conversation, which is the
-// one thing that detector must not be fooled by.
+// emitDelta hands one delta to capture. One that means nothing to Nora (a read receipt, a folder
+// move, a mute, a pin) emits nothing: it is no conversation, and must not look like one.
 func (b *Bridge) emitDelta(d *slidetypes.Delta) {
 	room := d.ThreadIGID // JSON tag `thread_fbid`: the SHORT id, despite the name
 	own := b.ownFBID()
@@ -679,26 +663,6 @@ func (b *Bridge) emitTyping(t *slidetypes.TypingNotification) {
 		ev.RoomID = room
 	}
 	b.sink.Emit(ev)
-}
-
-func (b *Bridge) heartbeat(ctx context.Context) {
-	ticker := time.NewTicker(heartbeatInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if !b.sink.HasClients() {
-				continue
-			}
-			state, _, connected, _ := b.snapshot()
-			b.sink.Emit(&heartbeatEvent{
-				Kind: kindHeartbeat, TSMS: time.Now().UnixMilli(),
-				Connected: connected, Session: state,
-			})
-		}
-	}
 }
 
 func (b *Bridge) setJar(jar *cookies.Cookies) {

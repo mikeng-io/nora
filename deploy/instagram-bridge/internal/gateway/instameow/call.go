@@ -36,8 +36,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 
 	"instagram-bridge/internal/domain"
 	"instagram-bridge/internal/observability"
@@ -62,6 +64,25 @@ func call[T any](
 	out, err := fn(ctx)
 	endUpstream(s, err)
 	return out, classify(err)
+}
+
+// callOnce is call for what must not happen twice. The library repeats a request by itself after a
+// 5xx or a silence, so a failure is marked ErrRepeated when one had gone out before the last.
+func callOnce[T any](ctx context.Context, span string, fn func(context.Context) (T, error)) (T, error) {
+	var written, repeated atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GetConn: func(string) {
+			if written.Load() {
+				repeated.Store(true)
+			}
+		},
+		WroteHeaders: func() { written.Store(true) },
+	})
+	out, err := call(ctx, span, nil, fn)
+	if err != nil && repeated.Load() {
+		err = errors.Join(err, domain.ErrRepeated)
+	}
+	return out, err
 }
 
 // graphQLIssuer is the one method the raw path needs off

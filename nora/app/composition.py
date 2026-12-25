@@ -466,7 +466,6 @@ async def _compose_dependencies(
         persons=persons_view,
         resolve_music_channel=resolve_music_channel,
         speaker=speaker,
-        summons_inbox=summons_inbox,
         voice_guild_ids=voice_guild_ids,
         voice_hub=voice_hub,
         owner=owner,

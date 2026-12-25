@@ -260,18 +260,25 @@ func (c *Custody) Get(key string) (*CustodyRecord, []byte, bool) {
 	return rec, data, true
 }
 
-// Stat reports the custody record when BOTH sides of key exist on disk and
-// the stored bytes still hash to the recorded sha256 — the crash-recovery
-// check the replay path uses: an object spooled before a crash is reused,
-// never re-fetched through its (possibly expired) upstream URL. A partial
-// or corrupt spool reports absent so the caller fetches as usual.
+// Stat reports the record of a file whose bytes are there and still those that were taken in. It
+// reads them through, and never holds them all. Whatever is not whole is reported absent, so a
+// replay fetches it again and reuses what was kept before a crash.
 func (c *Custody) Stat(key string) (*CustodyRecord, bool) {
-	rec, data, ok := c.Get(key)
-	if !ok {
+	if !ValidKey(key) {
 		return nil, false
 	}
-	sum := sha256.Sum256(data)
-	if rec.SHA256 != hex.EncodeToString(sum[:]) {
+	rec, err := c.load(key)
+	if err != nil {
+		return nil, false
+	}
+	file, err := os.Open(c.binPath(key))
+	if err != nil {
+		return nil, false
+	}
+	defer file.Close()
+	sum := sha256.New()
+	size, err := io.Copy(sum, file)
+	if err != nil || size != rec.Size || rec.SHA256 != hex.EncodeToString(sum.Sum(nil)) {
 		return nil, false
 	}
 	return rec, true

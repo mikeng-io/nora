@@ -27,7 +27,6 @@ from nora.domain.ports import PlatformAdapter, ReactionResult
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.discord.adapter import DiscordAdapter
-from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.whatsapp.adapter import WhatsAppAdapter
 from nora.testing import FakeAdapter
@@ -42,10 +41,6 @@ DISCORD_MESSAGE = "100000000000000208"
 
 WHATSAPP_GROUP = ConversationTarget("whatsapp", "152099000000000000@g.us", "group")
 
-#: The SHORT thread id. On the reaction route that is load-bearing rather than
-#: merely matching upstream: a reaction addressed with the LONG one is accepted
-#: with a 200 and is absent from the thread afterwards.
-INSTAGRAM_GROUP = ConversationTarget("instagram", "1183780976338188", "group")
 INSTAGRAM_MESSAGE = "mid.$gAASG4nvQLWim9MCLrWgw3tChgAAq"
 
 GROUP = ConversationTarget("signal", "Z3JvdXA=", "group")
@@ -63,23 +58,6 @@ async def _whatsapp_adapter(aiohttp_server, *, status: int = 200):
     app.router.add_post("/react", handler)
     server = await aiohttp_server(app)
     return WhatsAppAdapter(str(server.make_url("")).rstrip("/"))
-
-
-async def _instagram_adapter(aiohttp_server, *, status: int = 200):
-    """An `InstagramAdapter` pointed at a stand-in for the bridge's
-    `PUT /threads/{thread_fbid}/messages/{message_id}/reaction`,
-    answering `{confirmed}` with no `ok`, and the error envelope on failure."""
-    async def handler(request: web.Request) -> web.Response:
-        if status != 200:
-            return web.json_response(
-                {"error": {"code": "internal", "message": "boom"}}, status=status,
-            )
-        return web.json_response({"confirmed": True})
-
-    app = web.Application()
-    app.router.add_put("/threads/{thread_fbid}/messages/{message_id}/reaction", handler)
-    server = await aiohttp_server(app)
-    return InstagramAdapter(str(server.make_url("")).rstrip("/"))
 
 
 async def _discord_adapter(aiohttp_server, *, status: int = 204):
@@ -112,7 +90,7 @@ async def _signal_adapter(aiohttp_server, *, status: int = 200):
     return SignalAdapter(str(server.make_url("")).rstrip("/"), "+15550000000", metrics=Metrics())
 
 
-@pytest.fixture(params=["signal", "discord", "whatsapp", "instagram", "fake"])
+@pytest.fixture(params=["signal", "discord", "whatsapp", "fake"])
 async def working(request, aiohttp_server):
     """An adapter whose platform accepts the reaction."""
     if request.param == "signal":
@@ -121,12 +99,10 @@ async def working(request, aiohttp_server):
         return await _discord_adapter(aiohttp_server)
     if request.param == "whatsapp":
         return await _whatsapp_adapter(aiohttp_server)
-    if request.param == "instagram":
-        return await _instagram_adapter(aiohttp_server)
     return FakeAdapter(account="+15550000000")
 
 
-@pytest.fixture(params=["signal", "discord", "whatsapp", "instagram", "fake"])
+@pytest.fixture(params=["signal", "discord", "whatsapp", "fake"])
 async def broken(request, aiohttp_server):
     """An adapter whose platform HAS reactions but rejects this one."""
     if request.param == "signal":
@@ -140,11 +116,6 @@ async def broken(request, aiohttp_server):
         # 500 — the bridge itself failed the call. Same distinction: the
         # platform CAN react; this attempt was refused.
         return await _whatsapp_adapter(aiohttp_server, status=500)
-    if request.param == "instagram":
-        # 500 — the bridge's own fail-closed default for a refusal it cannot
-        # classify. Same distinction: the platform CAN react; this attempt was
-        # refused.
-        return await _instagram_adapter(aiohttp_server, status=500)
     return FakeAdapter(account="+15550000000", react_fails=True)
 
 
@@ -156,14 +127,11 @@ def _target_for(adapter):
         return DISCORD_GROUP
     if platform == "whatsapp":
         return WHATSAPP_GROUP
-    if platform == "instagram":
-        return INSTAGRAM_GROUP
     return GROUP
 
 
 @pytest.mark.parametrize(
-    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, BridgeAdapter,
-             FakeAdapter],
+    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, BridgeAdapter, FakeAdapter],
 )
 def test_react_matches_the_port_signature(impl):
     """Keyword-only after self, per `tests/test_ports.py`'s convention, and
@@ -179,15 +147,14 @@ def test_react_matches_the_port_signature(impl):
 
 
 @pytest.mark.parametrize(
-    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, InstagramAdapter, BridgeAdapter,
-             FakeAdapter],
+    "impl", [SignalAdapter, DiscordAdapter, WhatsAppAdapter, BridgeAdapter, FakeAdapter],
 )
 def test_every_implementation_is_a_platform_adapter(impl):
     if impl is SignalAdapter:
         instance = impl("http://x", "+1", metrics=Metrics())
     elif impl is DiscordAdapter:
         instance = impl("tok")
-    elif impl in (WhatsAppAdapter, InstagramAdapter):
+    elif impl is WhatsAppAdapter:
         instance = impl("http://x")
     elif impl is BridgeAdapter:
         instance = impl("telegram", BridgeEndpoint("http://x", "t"))

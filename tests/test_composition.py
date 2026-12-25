@@ -21,8 +21,8 @@ from nora.domain.models import NormalizedMessage
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.media.app.small_copies import SmallCopies
 from nora.memory import DeliveryArbitration
+from nora.platform.bridge.client import BridgeMediaSource
 from nora.platform.discord.media import DiscordMediaSource
-from nora.platform.instagram.media import InstagramMediaSource
 from nora.platform.registry import MediaSourceRegistry
 from nora.platform.signal.media import SignalMediaSource
 from tests.builders import override_config
@@ -300,13 +300,9 @@ async def test_a_valid_key_turns_media_custody_on_with_an_encrypting_store(cfg, 
     assert isinstance(deps.ingest._media_sources, MediaSourceRegistry)
     assert isinstance(deps.ingest._media_sources.for_platform("signal"), SignalMediaSource)
     assert isinstance(deps.ingest._media_sources.for_platform("discord"), DiscordMediaSource)
-    # Instagram is wired UNCONDITIONALLY, like its two siblings: without a
-    # fetcher here `nora.ingest.stages.media` counts every Instagram
-    # attachment `not_supported` and records a bare `[image]` with no handle,
-    # which is exactly what the live room saw.
-    assert isinstance(
-        deps.ingest._media_sources.for_platform("instagram"), InstagramMediaSource,
-    )
+    # Instagram is wired whether or not it is enabled: without a source every attachment is
+    # counted `not_supported` and is a bare `[image]` with no handle.
+    assert isinstance(deps.ingest._media_sources.for_platform("instagram"), BridgeMediaSource)
     assert isinstance(deps.ingest._blobs, FilesystemBlobStore)
     # A story frame's bytes are deleted only once an operator turns it on.
     assert deps.story_expiry is None, "[social] story_expiry_enabled is off by default"
@@ -351,14 +347,15 @@ async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypat
     assert deps.story_expiry._blobs is deps.ingest._blobs
 
 
-async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg):
+async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg, monkeypatch):
     """ONE ROSTER PER PLATFORM: Instagram's is built even for a DEGRADED adapter.
 
     Without one `member_list` is `unavailable`, `location_read` refuses and mentions stay plain
     text; a checkpoint clears without restart. The READ fails closed."""
     from nora.platform.bridge.client import BridgeRoster
-    from nora.platform.instagram.roster import InstagramRoster
 
+    monkeypatch.setenv("INSTAGRAM_BRIDGE_CREDENTIAL", "generated-credential")
+    monkeypatch.setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
     deps = await build_dependencies(override_config(cfg, {
         "platforms.instagram.enabled": True,
         "platforms.instagram.base_url": "http://127.0.0.1:1",
@@ -369,7 +366,7 @@ async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg)
     assert "instagram" in deps.registry
     assert deps.registry.get("instagram").degraded, "the fixture cannot reach a bridge"
     roster = deps.engagement._rosters.get("instagram")
-    assert isinstance(roster, InstagramRoster)
+    assert isinstance(roster, BridgeRoster)
     assert roster.platform == "instagram"
     # Not Signal's, which has never heard of an Instagram thread id and would
     # answer `available=False` forever — fail-closed, and therefore invisible.
