@@ -76,6 +76,9 @@ jobs:
           ref: master
           fetch-depth: 0
           persist-credentials: false
+      - name: End the fetch that a stopped checkout leaves running
+        if: steps.checkout.outcome != 'success'
+        run: pkill -9 '^git' || true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome != 'success'
         timeout-minutes: 2
