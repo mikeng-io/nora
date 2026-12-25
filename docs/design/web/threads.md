@@ -136,6 +136,10 @@ drawing serves a thread, a belief under You and the graph.
   person said in a row is one group.
 - A picture or a film is its thumbnail with who sent it, a link its title and its site, a place or a trip
   a line with a pin, and what Nora counted or worked out one plain sentence with her mark.
+- What a message was sent with stands beside its words: a picture as itself, a film as a still with its length.
+  Opened, each is what the [gallery](gallery.md#what-it-shows) opens. The list of threads shows the newest one of a thread at most.
+- The gallery alone says who may see a picture, and is asked again as its bytes are read. One that somebody may not see is not
+  hinted at, here or in the graph, and one that is held no more leaves its words. This goes on while the gallery is switched off.
 - The newest first, a few of them, and the rest one step deeper.
 - What cannot be shown is left out: no id, no internal kind and no empty row.
 

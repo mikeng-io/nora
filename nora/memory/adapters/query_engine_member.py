@@ -452,14 +452,15 @@ class _MemberSession(SqlGraphRead):
         return GraphReadResult("ok", tuple((key, *fact) for key, fact in facts.items()))
 
     async def message_media(
-        self, native_ids: tuple[int, ...],
+        self, native_ids: tuple[int, ...] = (), *, graph_ids: tuple[str, ...] = (),
     ) -> GraphReadResult[MessageMedia]:
         """The pictures and films the messages of admitted rows carried, none admitted yet."""
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
         try:
             async with asyncio.timeout_at(self._deadline):
-                found = await message_media(self._conn, self._unit, native_ids)
+                found = await message_media(
+                    self._conn, self._unit, native_ids, graph_ids=graph_ids)
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         return GraphReadResult("ok", found)
@@ -591,9 +592,9 @@ class SqlMemberRead:
         return await self._session.holding_messages(native_ids)
 
     async def message_media(
-        self, native_ids: tuple[int, ...],
+        self, native_ids: tuple[int, ...] = (), *, graph_ids: tuple[str, ...] = (),
     ) -> GraphReadResult[MessageMedia]:
-        return await self._session.message_media(native_ids)
+        return await self._session.message_media(native_ids, graph_ids=graph_ids)
 
     async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
         return await self._session.told_as(graph_ids)

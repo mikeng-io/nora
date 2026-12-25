@@ -11,9 +11,15 @@ from nora.domain.media import parse_media_type
 from nora.domain.sent import SentKind, SentThing, words_and_sent
 from nora.memory.app.api_reads import Unsettled
 from nora.memory.app.member_reads import raw_text
-from nora.memory.domain.query_engine import GraphReadResult, GraphRow, MemberGraphRead
+from nora.memory.domain.query_engine import (
+    GraphReadResult,
+    GraphRow,
+    MemberGraphRead,
+)
 
 T = TypeVar("T")
+#: What is shown as a picture; a sticker is not.
+PICTURES: frozenset[SentKind] = frozenset({"image", "gif", "video"})
 Sent = Mapping[str, tuple[SentThing, ...]]
 
 
@@ -47,7 +53,8 @@ async def sent_with(read: MemberGraphRead, rows: Iterable[GraphRow]) -> Sent:
     shows = {row.graph_id: row for row in (*opened, *pictures.values())}
     at = {(one.message, one.handle): shows.get(one.graph_id) for one in held}
     sent = {key: tuple(
-        replace(thing, description=_shown(at.get((native, thing.handle))) or thing.description)
+        replace(thing, description=_shown(at.get((native, thing.handle))) or thing.description,
+                carrier=key)
         if native is not None and thing.handle else thing for thing in things)
         for key, (native, things) in messages.items()}
     marked = {one.graph_id: one for one in held}
@@ -55,8 +62,27 @@ async def sent_with(read: MemberGraphRead, rows: Iterable[GraphRow]) -> Sent:
         one = marked.get(key)
         sent[key] = (SentThing(
             one.kind if one and one.kind else _kind_of(row), _shown(row),
-            one.handle if one else ""),)
+            one.handle if one else "", one.carrier if one else ""),)
     return sent
+
+
+async def one_picture(
+    read: MemberGraphRead, rows: Mapping[str, Iterable[GraphRow]],
+) -> dict[str, SentThing]:
+    """By each key the picture or film of the first of its `rows` that came with one; the rows
+    need no content."""
+    asked = {row.graph_id for said in rows.values() for row in said
+             if row.source in ("messages", "media_item")}
+    held = _settled(await read.message_media(graph_ids=tuple(sorted(asked)))) if asked else ()
+    pictures: dict[str, SentThing] = {}
+    for one in held:
+        if one.kind is None or one.kind in PICTURES:
+            thing = SentThing(one.kind or "image", None, one.handle, one.carrier)
+            for key in (one.graph_id, one.carrier):
+                pictures.setdefault(key, thing)
+    found = {key: next((pictures[row.graph_id] for row in said if row.graph_id in pictures), None)
+             for key, said in rows.items()}
+    return {key: thing for key, thing in found.items() if thing is not None}
 
 
 def _settled(found: GraphReadResult[T]) -> tuple[T, ...]:

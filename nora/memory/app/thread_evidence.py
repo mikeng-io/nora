@@ -6,10 +6,11 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 
+from nora.domain.sent import SentThing
 from nora.memory.app.member_reads import NORA, Walk
-from nora.memory.app.sent_things import carried_by
+from nora.memory.app.sent_things import carried_by, one_picture
 from nora.memory.app.thread_shape import linked
-from nora.memory.domain.query_engine import GraphRow
+from nora.memory.domain.query_engine import GraphRow, ReadProjection
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
 
 #: What a thread may show of a row it reaches: never a pass's output, act or deed item.
@@ -18,6 +19,10 @@ _RAW_WORDS = frozenset({"messages", "graph_exchange", "media_item"})
 #: The most rows one thread shows, the newest first.
 MOST = 60
 _OLDEST = datetime.min.replace(tzinfo=UTC)
+
+
+def _newest(row: GraphRow) -> tuple[datetime, str]:
+    return row.event_time or row.asserted_at or _OLDEST, row.graph_id
 
 
 def shows(read: MemberRead, row: GraphRow, also: Collection[str] = ()) -> bool:
@@ -52,9 +57,47 @@ async def evidence_of(
             and shows(read, row, ("media_item",))
             and (row.source != "media_item" or (
                 pictures.get(row.graph_id) in there - told))]
-    kept.sort(key=lambda row: (row.event_time or row.asserted_at or _OLDEST, row.graph_id),
-              reverse=True)
+    kept.sort(key=_newest, reverse=True)
     return tuple(kept[:MOST])
+
+
+async def one_picture_each(
+    read: MemberRead, cited: Mapping[str, Collection[GraphRow]],
+) -> dict[str, SentThing]:
+    """By thread the newest picture among what the rows it cites came with, for a list. It walks
+    by itself: where a bound cuts it a thread has none, and the list is no less complete."""
+    walk = Walk()
+    talks = {row.graph_id for rows in cited.values() for row in rows
+             if row.source == "graph_exchange"}
+    said: dict[str, set[str]] = {}
+    for edge in (await linked(read, walk, sorted(talks), ("cites",)))[0] if talks else ():
+        said.setdefault(edge.source, set()).add(edge.target)
+    keys = tuple(sorted(set().union(*said.values()))) if said else ()
+    opened = {row.graph_id: row for row in walk.take(
+        await read.open_rows(keys, projection="structure"))} if keys else {}
+    rows = {}
+    for thread, direct in cited.items():
+        reached = {row.graph_id: row for row in direct}
+        for talk in reached.keys() & said.keys():
+            reached |= {key: opened[key] for key in said[talk] if key in opened}
+        rows[thread] = sorted(
+            (row for row in reached.values() if shows(read, row, ("media_item",))),
+            key=_newest, reverse=True)
+    return await one_picture(read, rows)
+
+
+async def closers_of(
+    read: MemberRead, walk: Walk, ended: list[GraphRow], projection: ReadProjection,
+) -> dict[str, GraphRow]:
+    """What closed each of `ended`, by its id."""
+    if not ended:
+        return {}
+    edges, _ = await read.edge_batch(tuple(row.graph_id for row in ended), ("closed_by",))
+    by = {edge.source: edge.target for edge in (row.edge for row in walk.take(edges))
+          if edge is not None and edge.type == "closed_by"}
+    rows = {row.graph_id: row for row in walk.take(
+        await read.open_rows(tuple(by.values()), projection=projection))}
+    return {source: rows[target] for source, target in by.items() if target in rows}
 
 
 def form_of(row: GraphRow) -> str | None:

@@ -3,6 +3,7 @@ and the room, or the owner of a direct one. It takes no lock."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import Any
 
@@ -86,6 +87,11 @@ def after_place(after: FilePlace) -> tuple[sa.ColumnElement[bool], ...]:
 
 def the_file(key: FileKey) -> tuple[sa.ColumnElement[bool], ...]:
     return _M.graph_id == _ITEM + key.message, sa.literal(key.position) == POSITION
+
+
+def of_these(messages: Collection[str]) -> sa.ColumnElement[bool]:
+    """The files of these messages, each named as in a `FileKey`."""
+    return _M.graph_id == sa.any_(text_array(sorted(_ITEM + one for one in messages)))
 
 
 def unowned(scope: FileScope, kind: sa.ColumnElement[bool]) -> sa.Select[Any]:

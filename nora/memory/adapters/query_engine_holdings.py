@@ -131,20 +131,27 @@ async def message_facts(
 
 
 async def message_media(
-    conn: AsyncConnection, unit: str, native_ids: tuple[int, ...],
+    conn: AsyncConnection, unit: str, native_ids: tuple[int, ...] = (), *,
+    graph_ids: tuple[str, ...] = (),
 ) -> tuple[MessageMedia, ...]:
-    """The live pictures and films of the messages `native_ids` names, each with what its
-    message calls it. Of the message's own words nothing leaves here."""
+    """The live pictures and films of the messages `native_ids` names, or of the messages and
+    pictures `graph_ids` names, each with what its message calls it. Of the message's own words
+    nothing leaves here."""
     m, p = MESSAGES.c, METADATA.tables["media_item"].c
+    of = p.message_id.in_(native_ids) if not graph_ids else p.graph_id.in_(sa.union_all(
+        sa.select(p.graph_id).where(p.unit == unit, p.graph_id.in_(graph_ids)),
+        sa.select(p.graph_id).join(MESSAGES, m.id == p.message_id).where(
+            m.unit == unit, m.graph_id.in_(graph_ids))))
     found = await conn.execute(sa.select(
         p.message_id, p.graph_id, sa.func.left(p.sha256, HANDLE_CHARS), m.body,
+        m.graph_id.label("carrier"),
     ).join(MESSAGES, m.id == p.message_id).where(
-        p.unit == unit, m.unit == unit, p.message_id.in_(native_ids), p.state == "live"))
+        p.unit == unit, m.unit == unit, of, p.state == "live").order_by(p.graph_id))
     return tuple(
         MessageMedia(native, graph_id, handle, next(
             (thing.kind for thing in words_and_sent(body or "")[1] if thing.handle == handle),
-            None))
-        for native, graph_id, handle, body in found)
+            None), carrier or "")
+        for native, graph_id, handle, body, carrier in found)
 
 
 async def media_shown(
