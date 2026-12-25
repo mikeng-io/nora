@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, MapPin, MessageCircle } from "lucide-react";
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { refers } from "../api/messages";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
@@ -27,6 +27,9 @@ import { ThreadLinks } from "../threads/ThreadLinks";
 import { noMap, NotYet } from "./parts";
 import { Statistics } from "./Statistics";
 
+/** How long the page waits to know whether there is a map, in ms. After that it may come late and move the page once. */
+const MAP_WAIT = 1_500;
+
 /** One person as the viewer may know them: where they are, their day, and what the two share. */
 export function PersonPage({ id }: { id: string }) {
   const read = useQuery(q.person(id));
@@ -45,7 +48,8 @@ export function PersonPage({ id }: { id: string }) {
   const places = week.read.places.filter((p) => [...p.people, p.saved_by].some((b) => b?.id === id));
   const shared = rooms.data?.payload?.items ?? [];
   /** On a phone their map stands above all the rest, so until it is known whether there is one only shapes stand under their name. */
-  const placing = usePeople().isPending;
+  const asked = usePeople().isPending, [enough, setEnough] = useState(false), placing = asked && !enough;
+  useEffect(() => { const timer = setTimeout(() => setEnough(true), MAP_WAIT); return () => clearTimeout(timer); }, []);
   /** What is coming stands above the threads, so both come at once and neither moves the other. */
   const waits = placing || first(coming) || (!threads.all && !threads.error && theirs.length === 0);
   const about = (
@@ -101,7 +105,7 @@ export function PersonPage({ id }: { id: string }) {
                 </section>
               )}
               <section className="blk">
-                <h2>{t(mine ? "circle.rooms" : "person.rooms")}</h2>
+                {!placing && <h2>{t(mine ? "circle.rooms" : "person.rooms")}</h2>}
                 <ReadNotice error={rooms.error} what={t("read.rooms")} />
                 {(placing || rooms.isPending) && <Waiting what={t("read.rooms")} many={1} />}
                 {!placing && !shared.length && rooms.data && <p className="soft">{t("read.nothing")}</p>}
