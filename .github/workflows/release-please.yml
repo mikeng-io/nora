@@ -1,10 +1,15 @@
-# Automatic patch preparation waits for Complete on the newest tested source commit.
+# A patch is prepared when CI and Complete have both passed on the newest tested source commit:
+# each of them starts this workflow as it ends, so no machine stands waiting for them.
 # release-please alone publishes, independently of preparation.
 # Publication feeds the existing release-images -> deployments -> Komodo lane.
 name: release-please
 
 on:
   push:
+    branches: [master]
+  workflow_run:
+    workflows: [CI, Complete]
+    types: [completed]
     branches: [master]
   workflow_dispatch:
     inputs:
@@ -28,15 +33,18 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release-please
-  cancel-in-progress: false
-
 jobs:
   release-please:
-    if: github.repository == 'mikeng-io/nora' && github.ref == 'refs/heads/master'
+    # A fork may call its branch master too.
+    if: >-
+      github.repository == 'mikeng-io/nora' && github.ref == 'refs/heads/master' &&
+      github.event.workflow_run.event != 'pull_request'
+    # On the job, where a run that is skipped cannot take the place of one that waits.
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
@@ -90,7 +98,7 @@ jobs:
       # Publish BEFORE planning: retry a merged-but-unpublished PR before considering
       # another version, and fetch its new tag before computing the remaining range.
       - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
-        if: github.event_name == 'push' || inputs.action == 'publish'
+        if: github.event_name != 'workflow_dispatch' || inputs.action == 'publish'
         id: release
         with:
           token: ${{ steps.app.outputs.token }}
@@ -99,7 +107,7 @@ jobs:
           skip-github-pull-request: true
       - name: Open or update the release PR from the complete unreleased range
         id: plan
-        if: github.event_name == 'push' || inputs.action == 'prepare'
+        if: github.event_name != 'workflow_dispatch' || inputs.action == 'prepare'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           ACTIONS_TOKEN: ${{ github.token }}
@@ -126,11 +134,11 @@ jobs:
           python3 -m scripts.release_plan "${args[@]}" --out "$RUNNER_TEMP/release" > "$RUNNER_TEMP/plan.txt"
           cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
           grep -qx 'eligible=true' "$RUNNER_TEMP/plan.txt" || exit 0
-          # Only automatic preparation waits. The job token reads Actions for this command.
-          if [ "$EVENT" = push ]; then
+          # Only the owner goes past the verdict. The job token reads Actions for this command.
+          if [ "$EVENT" != workflow_dispatch ]; then
             GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source" || {
               verdict=$?
-              # 3: a newer push tests this code too, and its own run prepares the release.
+              # 3: its runs are not over, or a newer push has them. One that ends starts this again.
               [ "$verdict" -eq 3 ] && exit 0
               exit "$verdict"
             }

@@ -425,11 +425,18 @@ def release_workflow():
 
 def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merge():
     workflow = release_workflow()
-    assert set(workflow[True]) == {"push", "workflow_dispatch"}
+    assert set(workflow[True]) == {"push", "workflow_run", "workflow_dispatch"}
+    # Each run whose verdict counts starts it as it ends.
+    assert workflow[True]["workflow_run"] == {
+        "workflows": ["CI", "Complete"], "types": ["completed"], "branches": ["master"],
+    }
     assert workflow[True]["push"] == {"branches": ["master"]}
-    assert workflow["concurrency"] == {"group": "release-please", "cancel-in-progress": False}
     job = workflow["jobs"]["release-please"]
-    assert job["if"] == "github.repository == 'mikeng-io/nora' && github.ref == 'refs/heads/master'"
+    assert "concurrency" not in workflow, "a skipped run would take the place of one that waits"
+    assert job["concurrency"] == {"group": "release-please", "cancel-in-progress": False}
+    assert job["if"] == (
+        "github.repository == 'mikeng-io/nora' && github.ref == 'refs/heads/master' && "
+        "github.event.workflow_run.event != 'pull_request'")
     steps = job["steps"]
     app = next(s for s in steps if s.get("id") == "app")
     assert app["with"]["repositories"] == "${{ github.event.repository.name }}"
@@ -444,10 +451,10 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
     publish = next(s for s in steps if s.get("id") == "release")
     prepare = next(s for s in steps if s.get("id") == "plan")
     assert steps.index(publish) < steps.index(prepare)
-    assert publish["if"] == "github.event_name == 'push' || inputs.action == 'publish'"
+    assert publish["if"] == "github.event_name != 'workflow_dispatch' || inputs.action == 'publish'"
     assert publish["with"]["skip-github-pull-request"] is True
     assert publish["with"]["token"] == "${{ steps.app.outputs.token }}"  # noqa: S105
-    assert prepare["if"] == "github.event_name == 'push' || inputs.action == 'prepare'"
+    assert prepare["if"] == "github.event_name != 'workflow_dispatch' || inputs.action == 'prepare'"
     script = prepare["run"]
     assert script.index("git fetch --tags") < script.index("python3 -m scripts.release_plan")
     assert "git checkout --detach origin/master" in script
@@ -468,7 +475,7 @@ def test_automatic_release_verdict_precedes_branch_creation_and_uses_the_job_tok
     prepare = next(step for step in job["steps"] if step.get("id") == "plan")
     script = prepare["run"]
     gate = (
-        'if [ "$EVENT" = push ]; then\n'
+        'if [ "$EVENT" != workflow_dispatch ]; then\n'
         '  GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source" || {\n'
     )
     assert (
@@ -477,7 +484,7 @@ def test_automatic_release_verdict_precedes_branch_creation_and_uses_the_job_tok
         < script.index(gate)
         < script.index("git switch -C")
     )
-    assert job["timeout-minutes"] == 30
+    assert job["timeout-minutes"] == 10
     assert job["permissions"]["actions"] == "read"
     assert prepare["env"]["ACTIONS_TOKEN"] == "${{ github.token }}"  # noqa: S105
     assert prepare["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"  # noqa: S105
@@ -539,7 +546,7 @@ state.setdefault("judged", []).append(source)
 path.write_text(json.dumps(state))
 if state.get("red"):
     sys.exit("Complete verdict: failure")
-if state.get("newer"):
+if state.get("later"):
     sys.exit(3)
 """)
     binary = harness / "bin"
@@ -679,28 +686,30 @@ def test_workflow_refuses_replaced_pr_head_before_enabling_auto_merge(repo, work
     assert not json.loads(workflow_repo.read_text()).get("queued")
 
 
-@pytest.mark.parametrize("case", ["red", "green", "newer", "ineligible", "owner"])
+@pytest.mark.parametrize("case", ["red", "green", "a run ended", "later", "ineligible", "owner"])
 def test_prepare_shell_gates_only_eligible_pushes(repo, workflow_repo, monkeypatch, case):
     if case != "ineligible":
         commit(repo, "nora/first.py", "fix: repair the first behavior")
         commit(repo, "nora/second.py", "fix: repair the second behavior")
     source = commit(repo, "docs/note.md", "docs: explain setup")
     run("push", "origin", "master")
+    if case == "a run ended":
+        monkeypatch.setenv("EVENT", "workflow_run")
     if case == "owner":
         monkeypatch.setenv("EVENT", "workflow_dispatch")
         monkeypatch.setenv("RELEASE_BUMP", "patch")
         monkeypatch.setenv("RELEASE_CANDIDATE", source)
     workflow_repo.write_text(json.dumps({
-        "red": case in ("red", "ineligible", "owner"), "newer": case == "newer"}))
+        "red": case in ("red", "ineligible", "owner"), "later": case == "later"}))
 
     result = run_plan_shell()
     state = json.loads(workflow_repo.read_text())
     assert result.returncode == (1 if case == "red" else 0), result.stderr
-    assert state.get("judged", []) == ([source] if case in ("red", "green", "newer") else [])
+    assert state.get("judged", []) == ([source] if case in ("red", "green", "a run ended", "later") else [])
     eligible = str(case != "ineligible").lower()
     assert f"eligible={eligible}" in Path(os.environ["GITHUB_OUTPUT"]).read_text().splitlines()
     branch = run("ls-remote", "origin", os.environ["PR_HEAD"])
-    if case in ("green", "owner"):
+    if case in ("green", "a run ended", "owner"):
         assert branch.startswith(state["queued"][0]["head"])
         assert state["pr_calls"] == ["list", "create", "view", "merge"]
         changelog = (repo / "CHANGELOG.md").read_text()
