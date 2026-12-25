@@ -153,7 +153,8 @@ class PlaceReads:
             first, residents = held[0], _residents(held, homes, reach)
             shown.append(ShownPlace(
                 id=place, name=first.name, lat=first.lat, lng=first.lng, radius_m=first.radius_m,
-                room=reach.room_of(first.scope), kind="home" if residents else "saved",
+                room=reach.room_of(first.scope), units=frozenset(row.unit for row in held),
+                kind="home" if residents else "saved",
                 people=tuple((person, names[person]) for person in residents)))
         return sorted(shown, key=lambda place: place.id)
 

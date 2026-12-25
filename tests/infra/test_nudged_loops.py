@@ -46,7 +46,7 @@ from tests.infra.test_retrieval_scope import AT, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import claim_store, stimulus
 
-NOON = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+NOON = datetime(2098, 1, 1, 12, 0, tzinfo=UTC)
 #: Whether what records the work says so.
 SAID = pytest.mark.parametrize("said", [True, False], ids=["nudged", "not nudged"])
 

@@ -6,7 +6,6 @@ import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type C
 import { flushSync } from "react-dom";
 import { sampled } from "../api/demo";
 import { api, read } from "../api/client";
-import { refers } from "../api/messages";
 import type { AskedAbout } from "../api/proposed";
 import { q } from "../api/queries";
 import { t, type MessageKey } from "../i18n";
@@ -200,7 +199,7 @@ function Pointing({ idle }: { /** Closes the list while there is nothing in it t
 
 /** Reads the names there are to point at, and gives those of what she can be asked about. The list is another at every drawing, so what it is given to must not draw this again. */
 const Names = memo(function Names({ give }: { give: (named: ReturnType<typeof useNamed>) => void }) {
-  const { known, waits, error, partly } = useNamed(KINDS.filter(refers));
+  const { known, waits, error, partly } = useNamed(KINDS);
   useEffect(() => give({ known: known.filter((r) => r.asks), waits, error, partly }), [known, waits, error, partly, give]);
   return null;
 });

@@ -7,10 +7,8 @@ import functools
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
-import time
 import tomllib
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -177,7 +175,6 @@ def classify(
 
 
 RELEASE_HEAD_REF = "release-please--branches--master--components--nora"
-_RELEASE_WAIT_SECONDS = 26 * 60
 
 # Only release metadata changes qualify for the release bypass.
 _RELEASE_FILES = frozenset({
@@ -377,38 +374,36 @@ def _base_run(repo: Path, sha: str) -> dict[str, dict]:
     return reports.base_push_runs(sha)
 
 
-def _release_timeout(_signum, _frame):
-    raise TimeoutError(f"{_RELEASE_WAIT_SECONDS // 60}-minute wait bound reached")
-
-
 def _release_verdict(repo: Path, source: str) -> int:
+    """One look, made again whenever a master run of CI or Complete ends."""
     history = _git(repo, "rev-list", "--first-parent", "--end-of-options", source, "--")
-    while True:
-        for sha in history.splitlines():
-            runs = _base_run(repo, sha)
-            complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
-            state = complete.get("state", "undecided")
-            verdict = base_run_verdict(runs) if state == "executed" else {
-                "intentional skip": "skipped", "failure": "failure", "undecided": "pending",
-            }[state]
-            automatic = runs.get(ci_ledger.CI_WORKFLOW, {})
-            print(
-                f"release verdict on {sha}: CI={automatic.get('id')} Complete={complete.get('id')} "
-                f"(CI {automatic.get('conclusion')}, Complete {complete.get('conclusion')}) "
-                f"state={state} verdict={verdict}",
-                flush=True,
-            )
-            if state != "intentional skip":
-                break
-        else:
-            print(f"release verdict on {source}: no executed Complete push run", file=sys.stderr)
-            return 1
-        if verdict == "failure" and ci_turn.carried_by_a_newer_push(repo, source, complete):
-            print(f"release verdict on {source}: a newer push carries the release")
-            return ci_turn.SUPERSEDED
-        if verdict != "pending":
-            return 0 if verdict == "success" else 1
-        time.sleep(60)
+    for sha in history.splitlines():
+        runs = _base_run(repo, sha)
+        complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
+        state = complete.get("state", "undecided")
+        verdict = base_run_verdict(runs) if state == "executed" else {
+            "intentional skip": "skipped", "failure": "failure", "undecided": "pending",
+        }[state]
+        if verdict == "pending" and len(runs) == 1 and all(
+            run.get("status") == "completed" for run in runs.values()
+        ):
+            verdict = "failure"  # One push starts both. The other was never made, so none will end.
+        automatic = runs.get(ci_ledger.CI_WORKFLOW, {})
+        print(
+            f"release verdict on {sha}: CI={automatic.get('id')} Complete={complete.get('id')} "
+            f"(CI {automatic.get('conclusion')}, Complete {complete.get('conclusion')}) "
+            f"state={state} verdict={verdict}",
+            flush=True,
+        )
+        if state != "intentional skip":
+            break
+    else:
+        print(f"release verdict on {source}: no executed Complete push run", file=sys.stderr)
+        return 1
+    if verdict == "failure" and ci_turn.carried_by_a_newer_push(repo, source, complete):
+        print(f"release verdict on {source}: a newer push carries the release")
+        return ci_turn.LATER
+    return {"success": 0, "pending": ci_turn.LATER}.get(verdict, 1)
 
 
 def _covered(selected, node_file: str) -> bool:
@@ -728,16 +723,11 @@ def main() -> int:
             return 1
     repo = Path.cwd()
     if len(sys.argv) == 3 and sys.argv[1] == "release-verdict":
-        previous = signal.signal(signal.SIGALRM, _release_timeout)
-        signal.alarm(_RELEASE_WAIT_SECONDS)
         try:
             return _release_verdict(repo, sys.argv[2])
         except _LEDGER_ERRORS as exc:
             print(f"release verdict on {sys.argv[2]} unavailable: {exc}", file=sys.stderr)
             return 1
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, previous)
     if sys.argv[1:2] == ["verify"] and len(sys.argv) == 3:
         try:
             return 0 if _verify_workflow(repo, sys.argv[2]) else 1

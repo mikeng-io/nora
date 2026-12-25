@@ -1451,6 +1451,9 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .leave[data-gives] { background: var(--p4); }
 .will { display: grid; gap: 2px; font-weight: 550; line-height: 1.45; overflow-wrap: anywhere; }
 .will + p { margin-top: 4px; }
+.theirs { display: grid; margin-top: 6px; }
+.theirs label { display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding-block: 11px; line-height: 1.4; cursor: pointer; }
+.theirs input { flex: none; inline-size: 18px; block-size: 18px; accent-color: var(--copper); translate: 0 3px; }
 .maybe-off { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
 .maybe-off p { flex: 1 1 220px; }
 .row1 strong { color: var(--ink); font-weight: 550; }

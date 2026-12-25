@@ -356,6 +356,32 @@ async def test_malformed_body_is_400_and_large_body_is_refused_before_read_whole
         await runner.cleanup()
 
 
+async def test_signing_in_again_ends_the_session_the_browser_held_and_a_refused_try_ends_none(
+    aiohttp_client: Any,
+) -> None:
+    app, _, _, authority, _, codes, _, _ = await _make_world()
+    client = await aiohttp_client(app)
+
+    async def sign_in(challenge: str, code: str, held: str | None = None) -> tuple[int, str]:
+        _seed_code(codes, challenge, "112233")
+        cookie = {} if held is None else {"Cookie": f"{SESSION_COOKIE_NAME}={held}"}
+        answer = await client.post(
+            "/v1/sign-in/session", json={"challenge_id": challenge, "code": code},
+            headers={"Origin": PORTAL_ORIGIN, **cookie})
+        given = answer.cookies.get(SESSION_COOKIE_NAME)
+        return answer.status, given.value if given is not None else ""
+
+    def live() -> set[str]:
+        return {token for token, session in authority.by_token.items() if session.active}
+
+    _, elsewhere = await sign_in("chal-phone", "112233")
+    _, first = await sign_in("chal-first", "112233")
+    assert (await sign_in("chal-wrong", "000000", held=first))[0] == 401
+    assert live() == {elsewhere, first}
+    status, second = await sign_in("chal-second", "112233", held=first)
+    assert (status, live()) == (200, {elsewhere, second})
+
+
 async def test_cookie_attributes_header_conflict_and_private_door_cookie_isolation(
     aiohttp_client: Any,
 ) -> None:
