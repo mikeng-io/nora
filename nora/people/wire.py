@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     )
     from nora.domain.management import Scope
     from nora.infra.ory import HydraClient, KratosClient, OrySession
+    from nora.people.app.asked_about import AskedAboutPeople
     from nora.people.app.holder_link import HolderLinkService
     from nora.people.app.link_notices import LinkNoticeDelivery, LinkNotices
     from nora.people.app.managed import ManagedServices
@@ -313,6 +314,15 @@ def door_people(
         ChangeFeed.MANAGED: ManagedChangeAudience(
             topology=services.topology, authority=services.authority),
     }, SqlMemberLists(engine))
+
+
+def asked_about(
+    reach: PeopleInReach, *, primary_unit: Callable[[], str | None],
+    screen: Callable[[str], str | None],
+) -> AskedAboutPeople:
+    from nora.people.app.asked_about import AskedAboutPeople
+
+    return AskedAboutPeople(reach=reach, primary_unit=primary_unit, screen=screen)
 
 
 def portal_links(

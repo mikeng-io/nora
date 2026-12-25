@@ -27,16 +27,16 @@ def read_about(raw_json: str | None) -> AboutReference | None:
     return AboutReference(held["kind"], held["id"]) if isinstance(held, dict) else None
 
 
-#: Why nothing is shown of a reference: it could not be read; it is gone, or not to be shown here,
-#: which are never told apart; or its kind has nothing to read yet.
-AboutMissing = Literal["unread", "not_shown", "nothing_to_read"]
+#: Why nothing is shown of a reference: it could not be read; or it is gone, or not to be shown
+#: here, which are never told apart.
+AboutMissing = Literal["unread", "not_shown"]
 
 
 @dataclass(frozen=True, slots=True)
 class AskedAbout:
     """What a reference names, as its person may see it in their portal room now."""
 
-    #: Its sentence, its words or its title; None for a row that has no words of its own.
+    #: Its sentence, its words, its title or its name; None for a row that has no words of its own.
     text: str | None = None
     #: Set when it did not resolve, and then nothing else is.
     missing: AboutMissing | None = None

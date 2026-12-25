@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from uuid import UUID
 
-from nora.agent.egress import mask_coordinates
+from nora.agent.egress import released
 from nora.domain.asked_about import AboutReference, AskedAbout, short_name
 from nora.domain.documents import DocumentStore, DocumentSummary, RoomKey, may_read
 from nora.domain.lineage import PORTAL
@@ -45,9 +45,7 @@ class AskedAboutDocuments:
                           by=summary.created_by)
 
     def _title(self, summary: DocumentSummary) -> str | None:
-        """Its title as any other text is released: coordinates masked, then screened."""
-        masked = mask_coordinates(summary.title)
-        return None if self._screen(masked) else masked
+        return released(summary.title, self._screen)
 
     async def _readable(
         self, viewer: str, about: Iterable[AboutReference],

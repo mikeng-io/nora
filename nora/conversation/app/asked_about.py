@@ -1,5 +1,5 @@
 """Ask the owner of each kind of thing a portal message may be about. A kind nobody owns here is a
-wiring gap and raises; a person and a place have no owner that can be asked yet."""
+wiring gap and raises."""
 
 from __future__ import annotations
 
@@ -17,9 +17,6 @@ from nora.domain.asked_about import (
 
 T = TypeVar("T")
 
-#: Taken and kept, but not resolved: who may see whom, and saved places, have no read to ask.
-NOT_READ_YET: frozenset[AboutKind] = frozenset({"person", "place"})
-
 
 def about_names(owners: Mapping[AboutKind, AboutNames]) -> AboutNames:
     """The names of whatever a page's lines were asked about, each owner asked once."""
@@ -29,8 +26,7 @@ def about_names(owners: Mapping[AboutKind, AboutNames]) -> AboutNames:
     ) -> Mapping[AboutReference, str]:
         asked: dict[AboutNames, set[AboutReference]] = {}
         for ref in about:
-            if ref.kind not in NOT_READ_YET:
-                asked.setdefault(_owner(owners, ref.kind), set()).add(ref)
+            asked.setdefault(_owner(owners, ref.kind), set()).add(ref)
         found = await asyncio.gather(
             *(owner(viewer, frozenset(refs), room) for owner, refs in asked.items()))
         return {ref: name for names in found for ref, name in names.items()}
@@ -42,8 +38,6 @@ def about_reader(owners: Mapping[AboutKind, AboutReader]) -> AboutReader:
     """What the message a turn answers was asked about, from the owner of its kind."""
 
     async def _read(viewer: str, room: str, about: AboutReference) -> AskedAbout | None:
-        if about.kind in NOT_READ_YET:
-            return AskedAbout(missing="nothing_to_read")
         return await _owner(owners, about.kind)(viewer, room, about)
 
     return _read

@@ -128,7 +128,6 @@ from nora.people import (
     unavailable_sign_in_steps,
     viewer_scopes,
 )
-from nora.policy import Policy
 from nora.web.v1 import (
     BlobRoute,
     ChangeHub,
@@ -282,14 +281,6 @@ def build_public_door(
     return app
 
 
-def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> str | None:
-    """Return a room's unit when the policy explicitly enables location disclosure, else None."""
-    convo = policy.conversation(platform, conversation_id)
-    if convo is None or convo.location is not True or not convo.unit:
-        return None
-    return convo.unit
-
-
 def recognition(
     *, engine: Any, bindings: BindingStore, settings: Any, included: Any = None,
     units_of: Any = None,
@@ -430,7 +421,7 @@ def public_routes(
     routes += _message_routes(
         direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
         screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
-        bindings=bindings, topology=topology, authority=authority,
+        bindings=bindings, topology=topology, authority=authority, people=people, places=places,
     )
     routes += _draft_routes(
         drafts=drafts, direct_access=direct_access, screen=screen, topology=topology,
@@ -456,6 +447,7 @@ def _message_routes(
     transcript: TranscriptRows | None, screen: Callable[[str], str | None] | None,
     owed_turns: OwedTurns | None, graph: Any, documents: DocumentStore | None,
     bindings: BindingStore, topology: TopologySource | None, authority: AuthorityService | None,
+    people: DoorPeople | None, places: DoorPlaces | None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """A person's own messages with Nora, or none where the door has no transcript."""
     if direct_access is None and transcript is None and owed_turns is None:
@@ -468,7 +460,8 @@ def _message_routes(
         access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
         turns=owed_turns, about_names=door_names(
             graph=graph, documents=documents, bindings=bindings, topology=topology,
-            authority=authority, primary_unit=primary_unit, screen=screen),
+            authority=authority, primary_unit=primary_unit, screen=screen,
+            people=people and people.reach, places=places and places.reads),
     ),)
 
 
