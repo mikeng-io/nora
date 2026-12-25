@@ -140,7 +140,7 @@ test("the page of somebody says where they are and how their day went, as the ma
   const near = (p: { items: any[] }) => ({ items: p.items.map((i) => (i.person.id === "person-theo" ? { ...i, since: since(2), place: { id: "home", name: "Home" } } : i)) });
   await open("person", "person-theo", { real: true, before: instead({ [POSITIONS]: near, [STAYS]: () => ({ items: [stay("Home", 2, 0), stay("Office", 5, 2)] }) }) });
   await sees(() => expect(page()).toEqual([["Theo"], [expect.stringMatching(/^At Home · 2 h · Seen just now$/)], ["Coming up", "Threads", "Today", "Time", "Places", "Rooms you share"], true, []]));
-  expect([all(".top button"), all(".note")]).toEqual([[], []]);
+  expect([all(".top button"), all(".note")]).toEqual([["Ask Nora about them"], []]);
   await act(async () => root.unmount());
   vi.resetModules();
   // Where they are now was said under the name already.
@@ -204,7 +204,7 @@ test("a person of today is read from Nora: their name, the rooms shared with the
   for (const [id, heads, named] of [["person-theo", "Rooms you share", ["#general", "Flat 12", "Sunday hikers"]], ["person-mei", "Rooms you share", ["#general", "Sunday hikers"]], ["person-you", "Rooms", ["#general", "Flat 12", "Sunday hikers"]]] as const) {
     await open("person", id, { real: true });
     await sees(() => expect(rows(heads).sort()).toEqual(named));
-    expect([rows("Places"), all(".note, .top button")]).toEqual([{ "person-theo": ["Flat 12"], "person-mei": [], "person-you": ["Flat 12", "Tide Coffee"] }[id], []]);
+    expect([rows("Places"), all(".note, .top button")]).toEqual([{ "person-theo": ["Flat 12"], "person-mei": [], "person-you": ["Flat 12", "Tide Coffee"] }[id], id === "person-you" ? [] : ["Ask Nora about them"]]);
     await act(async () => root.unmount());
     vi.resetModules();
   }
