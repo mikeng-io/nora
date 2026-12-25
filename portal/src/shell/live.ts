@@ -12,7 +12,7 @@ const READS: Record<Topic, string[][]> = {
   drafts: [["draft"]],
   offers: [["offer"], ["thread"], ["threads"], ["room-threads"], ["map", "events"], ["graph"]],
   you: [["claims"], ["sessions"], ["clients"], ["proofs"], ["accounts"], ["links"], ["choices"], ["recognition"], ["notified-devices"], ["references"]],
-  manage: [["health"], ["managed"]],
+  manage: [["health"], ["managed"], ["installation"]],
   documents: [["documents"], ["files"]],
   positions: [["positions"], ["health"]],
   people: [["people"]],

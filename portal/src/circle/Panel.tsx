@@ -16,7 +16,7 @@ import { Avatar, Avatars, hue, list, useNames } from "../shell/people";
 import { RoomLine, useRoomName } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
-import { galleryOpen } from "../pictures/data";
+import { useGallery } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { Add } from "./Add";
 import { Pin } from "../shell/drawings";
@@ -113,7 +113,7 @@ const Partly = ({ week, day }: { week: Week; day: number }) => {
 
 function Everyone({ week }: { week: Week }) {
   const { day, hidden: off, live } = view.use();
-  const { people: all, complete, isPending } = usePeople();
+  const { people: all, complete, isPending } = usePeople(), gallery = useGallery();
   const where = useWhereNow();
   const now = useInstant();
   const names = useNames();
@@ -192,7 +192,7 @@ function Everyone({ week }: { week: Week }) {
       })}
       {!off.includes("places") && week.places === "partly" && <p className="small soft">{t("read.partly")}</p>}
       {/* The newest pictures are of no day gone by. */}
-      {galleryOpen && !away && <Strip />}
+      {gallery && !away && <Strip />}
       <Rooms />
       {!away && <NotYet week={week} />}
     </>

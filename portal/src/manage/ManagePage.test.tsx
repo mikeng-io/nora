@@ -1228,12 +1228,41 @@ test("how this Nora is set up is there for whoever looks after the primary unit,
   const ways = [...box.querySelectorAll(".wayin")].map((w) => [w.querySelector("b")!.textContent, w.querySelector(".st")!.textContent]);
   expect(ways).toEqual([["Signal", "Connected"], ["WhatsApp", "Needs you"], ["Discord", "Connected"], ["Instagram", "Switched off"], ["Telegram", "Connected"], ["Life360", "Connected"]]);
   expect(box.textContent).toContain("Talkingtalker-large");
-  // All of it is to read, but for the WhatsApp that was signed out.
-  expect([...box.querySelectorAll("input, [role=switch], .wayin button")].map((b) => b.textContent)).toEqual(["Link again"]);
+  // All of it is to read, but for the feature that is switched here and the WhatsApp that was signed out.
+  expect([...box.querySelectorAll("input, [role=switch], .wayin button")].map((b) => b.getAttribute("aria-labelledby") ?? b.textContent)).toEqual(["feature-gallery", "Link again"]);
   await act(async () => root!.unmount());
   box.remove();
   await open("nora", { places: (all) => all.map((p) => ({ ...p, primary: p.kind === "unit" ? false : null })) });
-  expect([box.querySelector(".wayin"), box.querySelector(".tabs")!.textContent, box.querySelectorAll(".soul").length > 0]).toEqual([null, "PeopleRooms", true]);
+  expect([box.querySelector(".wayin, [role=switch]"), box.querySelector(".tabs")!.textContent, box.querySelectorAll(".soul").length > 0]).toEqual([null, "PeopleRooms", true]);
+});
+
+const lever = () => box.querySelector<HTMLElement>("[aria-labelledby=feature-gallery]");
+const gallery = () => [lever()?.getAttribute("aria-checked"), lever()?.closest(".kept")!.querySelector("span:last-child")!.textContent];
+
+test("the pictures are switched for everybody once somebody proved who they are, and it is said by whom", async () => {
+  await open("nora", { until: ".wayin" });
+  const { sampleState } = await import("../api/sample/state");
+  sampleState.signedInAgain = false;
+  expect(gallery()).toEqual(["true", expect.stringMatching(/^On since .*, by Theo$/)]);
+  await press(lever());
+  await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
+  expect([sampleState.gallery.on, lever()!.getAttribute("aria-checked")]).toEqual([true, "true"]);
+  await press(button(box, "leave"));
+  sampleState.signedInAgain = true;
+  await sees(() => expect(lever()!.hasAttribute("disabled")).toBe(false));
+  await press(lever());
+  await sees(() => expect(gallery()).toEqual(["false", expect.stringMatching(/^Off since .*, by Ines$/)]));
+  expect(sampleState.gallery.on).toBe(false);
+});
+
+test("a switch that Nora refuses stays as it stands, and that is said", async () => {
+  await open("nora", { until: ".wayin" });
+  const { routes } = await import("../api/sample/fetch");
+  const door = routes.find(([method, path]) => method === "POST" && path.test("/v1/management/operations"))!;
+  door[2] = () => new Response(JSON.stringify({ outcome: "denied", when: "2026-10-25T08:00:00Z", payload: null }), { headers: { "Content-Type": "application/json" } });
+  await press(lever());
+  await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toBeTruthy());
+  expect(lever()!.getAttribute("aria-checked")).toBe("true");
 });
 
 /** Presses *Link again* as somebody who proved who they are, and has the page look for the `looks`th time. */

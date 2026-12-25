@@ -129,6 +129,7 @@ export function setupList() {
     connections: [way("signal", "connected", 24 * 6, 0.2), sampleState.linkedAgain ? way("whatsapp", "connected", 0, 5.4) : way("whatsapp", "needs_you", 5, 5.4), way("discord", "connected", 31, 1.5), way("instagram", "off", null, null), way("telegram", "connected", 24 * 12, 24 * 2), way("life360", "connected", 24 * 3, null)],
     models: [{ job: "talking", name: "talker-large" }, { job: "remembering", name: "thinker-small" }, { job: "looking", name: "looker-1" }, { job: "listening", name: "hearer-2" }, { job: "speaking", name: "speaker-hd" }],
     parts: [...on.map((id) => ({ id, on: true })), ...off.map((id) => ({ id, on: false }))], plugins: ["hiking-weather"],
+    features: [{ id: "gallery", on: sampleState.gallery.on, changed_by: { id: people[sampleState.gallery.by].id, name: people[sampleState.gallery.by].name }, changed_at: sampleState.gallery.since ?? ago(24 * 2) }],
   };
   return ok(page([item], "id"));
 }

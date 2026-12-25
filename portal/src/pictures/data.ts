@@ -1,11 +1,14 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, useQuery } from "@tanstack/react-query";
 import { api, read, type Schemas } from "../api/client";
-import { sampled } from "../api/demo";
+import { q } from "../api/queries";
 import { inLanguage } from "../i18n";
 import { now } from "../now";
 
-/** Whether anything leads to the pictures. With real data they are kept back until the operator opens them; the page itself stays whole. */
-export const galleryOpen = sampled;
+/** Whether there is a page of the pictures, as it was switched under Manage. Undefined until that is known, and where Nora cannot tell there is none. */
+export function useGallery(): boolean | undefined {
+  const { data, isPending } = useQuery(q.installation);
+  return isPending ? undefined : !!data?.payload?.items[0]?.features?.includes("gallery");
+}
 
 export type Item = Schemas["MediaItem"];
 /** What the page shows, as its address holds it. The words somebody looks for stay out of it. */

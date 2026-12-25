@@ -18,7 +18,7 @@ import { useNow } from "../now";
 import { Avatar, hue, nameOf } from "../shell/people";
 import { RoomLine } from "../shell/rooms";
 import { useMe } from "../shell/session";
-import { galleryOpen } from "../pictures/data";
+import { useGallery } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
 import { useThreads } from "../threads/data";
 import { first, NotThere, Waiting } from "../shell/states";
@@ -34,7 +34,7 @@ const MAP_WAIT = 1_500;
 export function PersonPage({ id }: { id: string }) {
   const read = useQuery(q.person(id));
   const me = useMe()?.person;
-  const mine = id === me?.id;
+  const mine = id === me?.id, gallery = useGallery();
   const rooms = useQuery(mine ? q.rooms : q.roomsWith(id));
   const coming = useQuery(q.mapEvents);
   const week = useWeek([0]);
@@ -93,7 +93,7 @@ export function PersonPage({ id }: { id: string }) {
                 </section>
               )}
               {waits ? <section className="blk" key="coming"><Waiting what={t(first(coming) ? "read.events" : "read.threads")} many={3} /></section> : about}
-              {galleryOpen && !placing && <Strip person={id} />}
+              {gallery && !placing && <Strip person={id} />}
             </div>
             <div className="side">
               {placing ? <div className="scene"><Waiting what={t("read.map")} like="map" /></div> : (
