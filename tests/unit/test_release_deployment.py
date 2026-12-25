@@ -270,6 +270,9 @@ def release_runtime(tmp_path, monkeypatch):
     fault = {}
 
     def execute(command, **kwargs):
+        labelled = command[2:4] == ['-f', str(tmp_path / 'stt.json')]
+        if labelled:
+            command = [*command[:2], *command[4:]]
         if command[:3] in (['docker', 'network', 'ls'], ['docker', 'ps', '-aq']):
             stage, stdout = 'ory-discovery', b''
         elif command[:2] == ['docker', 'run']:
@@ -284,6 +287,8 @@ def release_runtime(tmp_path, monkeypatch):
             stage, stdout = {'pull': 'pull', 'up': (
                 'config-reload' if '--force-recreate' in command else 'recreate')}[command[2]], b''
         calls.append(stage)
+        # Without its label a changed [speech] would never reach the speech container.
+        assert labelled or stage not in ('recreate', 'config-reload')
         if stage in ('recreate', 'readback', 'stamp-readback'):
             assert (tmp_path / 'release-attempt.json').exists()
         if stage == fault.get('stage'):

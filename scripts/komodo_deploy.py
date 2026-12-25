@@ -164,7 +164,7 @@ def stt_overlay(config: Path, directory: Path,
         if not stat.S_ISCHR(node.st_mode):
             raise ValueError('STT Vulkan render node is not a character device')
         service |= {'devices': [f'{render}:{render}:rw'], 'group_add': [str(node.st_gid)]}
-    overlay = directory / 'stt-device.json'
+    overlay = directory / 'stt.json'
     overlay.write_text(json.dumps({'services': {'stt': service}}))
     overlay.chmod(0o600)
     return ['-f', str(overlay)]

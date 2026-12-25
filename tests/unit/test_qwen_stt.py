@@ -116,7 +116,9 @@ def test_only_its_own_settings_remake_the_speech_container(tmp_path):
 
     before = label('[speech.wake]\nstt_model="sensevoice"\n[llm]\neffort="low"\n')
     assert label('[llm]\neffort="high"\n[speech.wake]\nstt_model="sensevoice"\n') == before
-    assert label('[speech.wake]\nstt_model="other"\n[llm]\neffort="low"\n') != before
+    for changed in ('[speech.wake]\nstt_model="other"\n',
+                    '[speech.wake]\nstt_model="sensevoice"\n[speech.stt]\ntimeout_seconds=9\n'):
+        assert label(changed) != before
 
 
 def test_device_overlay_cpu_needs_no_render_node(tmp_path):
