@@ -97,7 +97,7 @@ export function Accounts() {
       {closed && <p ref={note} tabIndex={-1} className="note" role="status">{t(`link.closed.${closed.how}`, { other: closed.other })}</p>}
       <Held read={accounts} what={t("read.accounts")}>{(all) => <ul className="rows">{all.items.map((a) => <li key={a.id}><OneAccount account={a} opened={(link) => { forget(); setOpened(link); }} others={all.items.filter((b) => b !== a)} /></li>)}</ul>}</Held>
       {forAll && <p className="small soft">{t(`link.why.${forAll}`)}</p>}
-      {forAll === "second_factor_needed" && proofs.data && <button className="b sm" onClick={() => void prove()}>{t("link.prove")}</button>}
+      {forAll === "second_factor_needed" && proofs.data?.payload && <button className="b sm" onClick={() => void prove()}>{t("link.prove")}</button>}
     </Pane>
   );
 }

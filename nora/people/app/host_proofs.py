@@ -154,9 +154,9 @@ class HostProofs:
         return outcome, made[0] if made else None
 
     async def _signed_out(self, person_id: str) -> Outcome:
-        if not await _keep(self._bindings, person_id, _USED):
-            return unavailable("unrecorded")
-        return await end_every_sign_in(self._bindings, self._registry, person_id)
+        ended = await end_every_sign_in(self._bindings, self._registry, person_id)
+        return ended if await _keep(self._bindings, person_id, _USED) else unavailable(
+            "unrecorded")
 
     async def _recorded(
         self, kind: str, person_id: str, by: str, act: Callable[[], Awaitable[Outcome]],

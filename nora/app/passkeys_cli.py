@@ -20,8 +20,10 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.people import HostProofs, managed_services, ory_session
 from nora.policy import Policy
 
+_UNREAD = "it could not be read just now; try again"
 _HALF_DONE = ("it could not be finished just now. Part of it may be done, and they may still be "
-              "signed in somewhere: run the same command again until it says that it is done")
+              "signed in somewhere: run the same command again until it says that they are signed "
+              "out everywhere")
 
 
 class PasskeysCliError(Exception):
@@ -97,9 +99,10 @@ async def carry_out(
     person = await named(bindings, args.person)
     who, name = person.person_id, person.display_name or person.person_id
     if args.passkeys_command == "show":
-        outcome, held = await host.held(who)
-        _checked(outcome, {})
-        return [_line(proof) for proof in held or ()] or [f"{name} has set up none"]
+        _, held = await host.held(who)
+        if held is None:
+            raise PasskeysCliError(_UNREAD)
+        return [_line(proof) for proof in held] or [f"{name} has set up none"]
     by = (await named(bindings, args.by)).person_id
     if person.lifecycle is not PersonLifecycle.ACTIVE:
         raise PasskeysCliError(f"{name} is suspended and cannot sign in; let them in again first")

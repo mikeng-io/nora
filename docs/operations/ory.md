@@ -435,7 +435,7 @@ A person is named by id or by their exact name, and `--by` is who you are: the j
   another with one of their own, or as somebody who lost theirs.
 
 A command that says it could not be finished may have done a part: run the same one again until it says
-it is done, for until then somebody may still be signed in. Somebody suspended is let in again first.
+they are signed out everywhere, for until then somebody may still be signed in. Somebody suspended is let in again first.
 
 Say the code to the person face to face or in a call, never in a chat. They sign in as always, choose
 to add a passkey under You, and type it when Nora asks. It works once, for that person alone, for ten
