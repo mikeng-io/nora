@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
+import yaml
 
-from scripts import ci_plan
+from scripts import ci_plan, ci_turn
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _release_repo(
@@ -111,6 +115,19 @@ def test_a_release_repeats_no_job_that_passed_on_the_same_code(
     assert values["text_only"] == str(short).lower()
     assert (planned == {"contracts"}) is short
     assert asked == ([] if edits else [event["pull_request"]["base"]["sha"]])
+
+
+def test_a_release_verdict_that_hangs_is_no():
+    started = time.monotonic()
+    assert not ci_turn.holds(lambda: time.sleep(30) or 0, seconds=0.05)
+    assert time.monotonic() - started < 10
+
+
+def test_the_job_that_asks_for_the_verdict_can_read_runs():
+    job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["classify"]
+    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    plan = next(step for step in job["steps"] if step.get("id") == "plan")
+    assert plan["env"]["GH_TOKEN"] == "${{ github.token }}"  # noqa: S105 - the expression, no secret
 
 
 @pytest.mark.parametrize("extra", [

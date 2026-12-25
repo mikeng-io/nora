@@ -6,6 +6,7 @@ most of an hour. A later push's run tests the same code and more.
 
 from __future__ import annotations
 
+import signal
 import subprocess
 import time
 from collections.abc import Callable
@@ -97,13 +98,25 @@ def tested_before(repo: Path, before: str) -> str:
     return before
 
 
-def holds(verdict: Callable[[], int]) -> bool:
-    """Whether a release verdict says yes. Without an answer it does not."""
+class NoAnswerInTimeError(Exception):
+    """GitHub took longer than the job that asks can wait."""
+
+
+def holds(verdict: Callable[[], int], seconds: float = 15) -> bool:
+    """Whether a release verdict says yes. Without an answer in time it does not."""
+    def late(*_: object) -> None:
+        raise NoAnswerInTimeError
+
+    before = signal.signal(signal.SIGALRM, late)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
         return verdict() == 0
     except Exception as error:  # noqa: BLE001 - what cannot be told is not passed
         print(f"release verdict unavailable: {type(error).__name__}")
         return False
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
 
 
 def carried_by_a_newer_push(repo: Path, source: str, complete: dict) -> bool:
