@@ -133,7 +133,7 @@ class Play(_OnRun):
 
     kind: Literal["play"]
     address: Annotated[str, StringConstraints(min_length=1, max_length=16384)] = Field(
-        description="Where the sound is read from. Never logged and never told again.")
+        description="Where the sound is read from. What follows its `?` is never logged.")
     seekable: bool = Field(
         default=True, description="Whether it goes on from where it was after Nora spoke over it.")
 
