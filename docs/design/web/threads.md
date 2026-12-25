@@ -90,7 +90,7 @@ The thread is the anchor and what its edges reach, within the read's bounds.
   4. the thread's address, so the order is total.
 - **What is coming.** The list may be asked for the open threads whose event lies in a span
   of time, in the order the events begin. From now on, that is what is coming; a plan is in it by
-  its day, and a thread that says no time is not. One matter is one event: its steps and its parts
+  its day or the day it is due by, and a thread that says no time is not. One matter is one event: its steps and its parts
   of the same day are told with it, under its name and with the people of all of them. A part on
   another day is told by itself, and so is one whose matter the reader may not see.
 - A list of threads is paged by [cursor](../api/conventions.md#paging) in that order.

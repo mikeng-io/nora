@@ -199,8 +199,9 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
 - **What code does not keep** is the old title and summary, and a value that is no longer so, whose
   evidence stays with the version that said it. Where a new one is missing the claim goes back, and
   after that it stays empty. The versions before stay readable with their days.
-- **What will only be so from a later day is a plan for that day.** The held claim says what is so now,
-  and is revised when the day has come.
+- **What will only be so from a later day is a plan for that day.** The held claim says what is so now.
+  When the day has come it is revised on the words that made the plan, unless something since says
+  otherwise.
 - **What comes from where the held claim may not show is never put into it**, a direct room above all.
   It is a claim of its own, made from its own evidence alone, and says nothing of the held one.
 - **What does not fit goes back to the writer once**, with their own words. If it does not return, it is
