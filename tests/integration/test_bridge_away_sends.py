@@ -239,6 +239,8 @@ async def test_who_she_is_there_stays_known_while_the_bridge_is_away() -> None:
             await adapter.resolve_identity()
         await away.come()
         known = await adapter.bind_owner(None).resolve_identity()
+        away.bridge.said.account = None  # up again, and its platform does not know it yet
+        assert await adapter.resolve_identity() == known
         await away.go()
         assert await adapter.resolve_identity() == known
         assert await adapter.bind_owner(None).resolve_identity() == known

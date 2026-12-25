@@ -234,12 +234,13 @@ class BridgeAdapter(DegradeLatch):
         try:
             accounts = await self._calls.own_accounts()
         except BridgeUnavailableError as exc:
-            if isinstance(exc, NeverSentError) and root._known is not None:
-                return root._known  # away, as at every release: the act itself waits for it
             if exc.status == 503 and await self._refused_there():
                 # A setting to be put right: no waiting cures it.
                 raise BridgeUnavailableError(
                     "the platform refused the bridge's token", status=403) from exc
+            if root._known is not None and (
+                    exc.status == 503 or isinstance(exc, NeverSentError)):
+                return root._known  # away or signing in: the act itself waits for that
             raise
         primary = accounts[0].get("id") if accounts else None
         if not isinstance(primary, str) or not primary.strip():
