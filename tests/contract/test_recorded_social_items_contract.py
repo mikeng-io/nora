@@ -9,7 +9,7 @@ in the fake as absences, so the SQL filters are what the suite measures.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Collection
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
@@ -37,13 +37,21 @@ _ROWS = {
     "other_network": ("68", "threads", "thread_post", "alex"),
     "not_a_media_id": ("generated", "instagram", "post", "alex"),
     "other_unit": ("69", "instagram", "post", "blake"),
+    "story": ("70", "instagram", "story_frame", "alex"),
+    "opted_out_story": ("71", "instagram", "story_frame", "casey"),
+    "nobodys_story": ("72", "instagram", "story_frame", "blake"),
 }
+_ACCOUNTS = {"alex": "1001", "casey": "1003", "blake": "not-an-account-id"}
+_ENDS = _AT + timedelta(days=1)
+_STORY = ResolvedSocialItem("instagram", "story:70_1001", "alex", expires_at=_ENDS)
 _FOUND = {
     ("unit-1", "post"): ResolvedSocialItem("instagram", "post:BA", "alex"),
     ("unit-2", "post"): ResolvedSocialItem("instagram", "post:BA", "alex"),
     ("unit-1", "reel"): ResolvedSocialItem("instagram", "post:BB", "alex"),
     ("unit-2", "reel"): ResolvedSocialItem("instagram", "post:BB", "alex"),
     ("unit-2", "other_unit"): ResolvedSocialItem("instagram", "post:BF", "blake"),
+    ("unit-1", "story"): _STORY,
+    ("unit-2", "story"): _STORY,
 }
 
 
@@ -69,8 +77,9 @@ async def _write(engine: AsyncEngine) -> dict[tuple[str, str], str]:
         RegistrationScope(policy, people), _Revisions()))
     for item_id, network, kind, person in _ROWS.values():
         await store.insert_item(SocialItem(
-            network=network, item_id=item_id, account=f"account-{person}", kind=kind,
-            taken_at=_AT, expires_at=None, caption="generated", alt_text=None, media=(),
+            network=network, item_id=item_id, account=_ACCOUNTS[person], kind=kind,
+            taken_at=_AT, expires_at=_ENDS if kind == "story_frame" else None,
+            caption="generated", alt_text=None, media=(),
             counts=ItemCounts(),
         ), person=person, origin="poll", seen_at=_AT)
     await store.record_state(
@@ -115,7 +124,7 @@ async def world(
         await engine.dispose()
 
 
-async def test_only_a_readable_post_or_reel_resolves_and_only_in_its_own_unit(
+async def test_only_a_readable_post_reel_or_story_resolves_and_only_in_its_own_unit(
     world: _World,
 ) -> None:
     items, ids = world

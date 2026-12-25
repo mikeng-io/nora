@@ -1,4 +1,5 @@
-"""A member's post, the reflection that intends a like, and the pass of her own that gives it.
+"""A member's post or story, the reflection that intends a like, and the pass of her own that
+gives it.
 
 The models are scripted, but each takes its handles from the prompt it was really shown."""
 
@@ -45,6 +46,7 @@ from tests.infra.test_wake_runner import WakeModel, runner
 
 _CAPTION = "First pot from the new kiln!"
 _CONTENT = "Like the post about the first pot, with no message, because they waited weeks for it."
+_STORY_ENDS = AT + timedelta(hours=24)
 
 
 class _Wake(WakeModel):
@@ -84,8 +86,9 @@ class _World:
     off: set[str] = field(default_factory=set)
     reflected: set[str] = field(default_factory=set)
 
-    async def start(self) -> None:
+    async def start(self, *, story: bool = False) -> None:
         scenario = self.scenario
+        kind = "story_frame" if story else "post"
         bind_sql_clock(scenario.engine, lambda: self.now)
         rooms = tuple(replace(room, proactive=True) for room in scenario.policy.rooms())
         scenario.policy = Policy(rooms, _by_id={(r.platform, a): r for r in rooms for a in r.ids})
@@ -94,8 +97,9 @@ class _World:
             RegistrationScope(scenario.policy, scenario.persons),
             RuntimeRevisions({}, scenario.policy, scenario.persons), clock=lambda: self.now)
         await SqlSocialStreamStore(scenario.engine, registration=registration).insert_item(
-            SocialItem(network="instagram", item_id="64", account="generated", kind="post",
-                       taken_at=AT, expires_at=None, caption=_CAPTION, alt_text=None, media=()),
+            SocialItem(network="instagram", item_id="64", account="1001", kind=kind,
+                       taken_at=AT, expires_at=_STORY_ENDS if story else None, caption=_CAPTION,
+                       alt_text=None, media=()),
             person=PERSON, origin="poll", seen_at=AT)
         self.bridge = FakeSocialActionAdapter()
         self.executor = SocialActionExecutor(
@@ -181,3 +185,20 @@ async def test_a_member_who_turned_social_reading_off_meanwhile_gets_no_like(
     world.off.add(PERSON)
     answer, sent = await world.come_due()
     assert (answer["status"], sent, world.liked()) == ("nothing_found", [], [])
+
+
+@pytest.mark.parametrize("ended", [False, True], ids=["up", "ended"])
+async def test_a_members_story_gets_its_like_only_while_it_is_up(
+    scenario: Scenario, ended: bool,
+) -> None:
+    world = _World(scenario)
+    await world.start(story=True)
+    if ended:
+        world.now = _STORY_ENDS - timedelta(minutes=15)  # Reflected on 5 minutes before the end.
+    prompt = await world.intend()
+    [shown] = [line for line in prompt.splitlines() if _CAPTION in line]
+    assert "Social story frame" in shown and "Up until" in shown
+
+    answer, sent = await world.come_due()
+    assert sent == [] and answer["status"] == ("refused" if ended else "ok")
+    assert world.liked() == ([] if ended else [(WriteCap.LIKE, "story:64_1001")])

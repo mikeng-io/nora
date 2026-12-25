@@ -1,18 +1,21 @@
-"""Verify that a graph item is a member's post or reel this unit recorded and may still read."""
+"""Verify that a graph item is a member's post, reel or story that this unit recorded and may
+still read."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Set
+from collections.abc import Callable, Mapping, Set
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.instagram_links import shortcode_of
-from nora.domain.social_actions import ResolvedSocialItem
+from nora.domain.social_actions import STORY_ID_RE, ResolvedSocialItem
 from nora.domain.social_consent import SocialOff
 from nora.memory.adapters.query_engine import open_mechanical_graph
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalUnavailableError
+from nora.memory.domain.time_trigger import aware_instant
 
 
 class SqlRecordedSocialItems:
@@ -41,15 +44,28 @@ class SqlRecordedSocialItems:
                 row.source != "social_item" or row.state != "live" or row.revoked
                 or row.deleted_source
                 or image.get("network") != "instagram"
-                or image.get("source_kind") not in ("post", "reel")
             ):
                 continue
-            person, code = str(image.get("person") or ""), shortcode_of(str(image.get("item_id")))
-            if person and code is not None and not await self._is_off(person):
-                return ResolvedSocialItem("instagram", f"post:{code}", person)
+            item = _target(image)
+            if item is not None and not await self._is_off(item.author_person_id):
+                return item
         return None
 
     async def _is_off(self, person: str) -> bool:
         """Raises when the person's live choice cannot be read: the item is then unreadable."""
         off = self._opted_out if self._social_off is None else await self._social_off((person,))
         return person in off
+
+
+def _target(image: Mapping[str, Any]) -> ResolvedSocialItem | None:
+    """What a recorded item is on Instagram. A story needs its account's id and its end."""
+    person, media = str(image.get("person") or ""), str(image.get("item_id"))
+    code, kind = shortcode_of(media), image.get("source_kind")
+    if not person or code is None:
+        return None
+    if kind in ("post", "reel"):
+        return ResolvedSocialItem("instagram", f"post:{code}", person)
+    story, ends = f"{media}_{image.get('account')}", aware_instant(image.get("expires_at"))
+    if kind == "story_frame" and ends is not None and STORY_ID_RE.fullmatch(story):
+        return ResolvedSocialItem("instagram", f"story:{story}", person, expires_at=ends)
+    return None

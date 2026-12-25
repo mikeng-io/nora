@@ -7,7 +7,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +35,7 @@ _AUTH, _SECRET, _WRITE = "generated-write-token", "generated-secret", "generated
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
 _ROOM, _UNIT = "17000000000000001", "unit-1"
 _LINK, _OTHER = "https://www.instagram.com/p/ABC123/", "https://www.instagram.com/p/OTHER1/"
+_STORY = "story:64_10000"
 _PEOPLE = {name: PersonRef(name, name.title()) for name in ("alice", "casey", "dana")}
 
 
@@ -105,8 +106,10 @@ class _Nora:
                 "instagram", frozenset({_ROOM}), frozenset({"alice", "casey"}), unit=_UNIT),)),
             cfg, self.people, act_envelope=self.envelope, metrics=Metrics(),
             recorded_items=FakeRecordedSocialItems({
-                (_UNIT, f"graph-{who}"): ResolvedSocialItem("instagram", f"post:{who.upper()}", who)
-                for who in _PEOPLE}),
+                (_UNIT, "graph-story"): ResolvedSocialItem(
+                    "instagram", _STORY, "alice", expires_at=datetime.now(UTC) + timedelta(days=1)),
+                **{(_UNIT, f"graph-{who}"): ResolvedSocialItem(
+                    "instagram", f"post:{who.upper()}", who) for who in _PEOPLE}}),
         ).social_actions
 
     def turn(self, said: NormalizedMessage | None, *, caller: str = "casey") -> Any:
@@ -128,7 +131,7 @@ class _Nora:
             "identity", "policy"))
 
         async def engage(action: str = "like", **target: str) -> dict[str, Any]:
-            shown = frozenset(f"graph-{who}" for who in _PEOPLE)
+            shown = frozenset(f"graph-{what}" for what in (*_PEOPLE, "story"))
             with act_pass(authority, self.envelope, shown=shown):
                 return await tools["social_engage"](action=action, **target)
 
@@ -238,6 +241,23 @@ async def test_by_herself_she_likes_a_members_post_within_the_days_budget(
         spent = await nora.turn(None)(item_handle="graph-casey")
         assert spent["reason"] == "proactive_budget_spent"
     assert instagram.asked == [("like", "post:ALICE")]
+
+
+async def test_a_story_is_liked_and_unliked_by_the_handle_of_its_record(
+    example_config: Any, tmp_path: Path,
+) -> None:
+    instagram = _Instagram()
+    async with _installation(tmp_path, example_config, instagram) as nora:
+        for verb in ("like", "unlike"):
+            answer = await nora.turn(_said(f"{verb} that story"))(verb, item_handle="graph-story")
+            assert answer["status"] == "ok"
+            assert instagram.liked == ({_STORY} if verb == "like" else set())
+        saved = await nora.turn(_said("save that story"))("save", item_handle="graph-story")
+        assert saved["reason"] == "unsupported"
+        instagram.says["act"] = "social_story_gone_404"
+        gone = await nora.turn(_said("like that story"))(item_handle="graph-story")
+        assert gone["status"] == "nothing_found"
+    assert instagram.asked == [("like", _STORY), ("unlike", _STORY), ("like", _STORY)]
 
 
 @pytest.mark.parametrize("pushback", [

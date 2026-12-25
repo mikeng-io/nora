@@ -14,11 +14,17 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from nora.agent.toolkit.clock import utc_now
-from nora.domain.instagram_links import instagram_post_code, is_handle, is_shortened_or_redirect
+from nora.domain.instagram_links import (
+    instagram_post_code,
+    is_handle,
+    is_shortened_or_redirect,
+    shortcode_of,
+)
 from nora.domain.lineage import room_key
 from nora.domain.observations import object_handle
 from nora.domain.ports import InstagramAccountLookup, SocialSubjectIndex
 from nora.domain.social_actions import (
+    STORY_CAPS,
     TIER1_CAPS,
     TIER2_MUTATIVE_CAPS,
     ActionAuthority,
@@ -219,8 +225,8 @@ class SocialActionExecutor:
         if denied := self._check_common_permits(network=network, tier=1, verb=verb, ctx=ctx):
             return denied
         resolved = await self._resolve_engage_target(
-            network=network, link=(link or "").strip(), item_handle=(item_handle or "").strip(),
-            ctx=ctx,
+            network=network, verb=verb, link=(link or "").strip(),
+            item_handle=(item_handle or "").strip(), ctx=ctx,
         )
         if isinstance(resolved, SocialActionResult):
             return self._finish(resolved, ctx)
@@ -293,12 +299,12 @@ class SocialActionExecutor:
         )
 
     async def _resolve_engage_target(
-        self, *, network: str, link: str, item_handle: str, ctx: TurnActionContext
+        self, *, network: str, verb: WriteCap, link: str, item_handle: str, ctx: TurnActionContext
     ) -> ResolvedTarget | SocialActionResult:
         if bool(link) == bool(item_handle):
             return SocialActionResult("unavailable", "need_one_target", network)
         if item_handle:
-            return await self._resolve_recorded_item(network, item_handle, ctx)
+            return await self._resolve_recorded_item(network, verb, item_handle, ctx)
         if is_shortened_or_redirect(link):
             return SocialActionResult("refused", "redirect_or_shortener", network)
         if network != "instagram":
@@ -314,7 +320,7 @@ class SocialActionExecutor:
         )
 
     async def _resolve_recorded_item(
-        self, network: str, item_handle: str, ctx: TurnActionContext
+        self, network: str, verb: WriteCap, item_handle: str, ctx: TurnActionContext
     ) -> ResolvedTarget | SocialActionResult:
         """Only an item this pass was shown resolves, and the record says whose it is."""
         if self._recorded_items is None or ctx.unit_id is None:
@@ -329,6 +335,11 @@ class SocialActionExecutor:
             return SocialActionResult("unavailable", "no_recorded_items", network)
         if item is None or item.network != network:
             return SocialActionResult("nothing_found", "unknown_item_handle", network)
+        if item.expires_at is not None:
+            if verb not in STORY_CAPS:
+                return SocialActionResult("unavailable", "unsupported", network, verb.value)
+            if self._clock() >= item.expires_at:
+                return SocialActionResult("refused", "story_ended", network, verb.value)
         member = await self._unit_member(item.author_person_id, ctx)
         return ResolvedTarget(
             canonical_target_id=item.canonical_target_id,
@@ -626,10 +637,14 @@ class SocialActionExecutor:
 def _shown_facts(authority: ActionAuthority) -> dict[str, object]:
     """What an outcome may say. Her graph shows it to models, so no account id enters."""
     kind, _, value = authority.canonical_target_id.partition(":")
-    target = f"post:{value}" if kind == "post" else (
-        authority.target_label or object_handle(
+    if kind == "post":
+        target = f"post:{value}"
+    elif kind == "story":  # Its author's account id follows the media id.
+        target = f"story:{shortcode_of(value.partition('_')[0])}"
+    else:
+        target = authority.target_label or object_handle(
             "profile", authority.canonical_target_id,
-            account_key=f"{authority.network}:{authority.account}"))
+            account_key=f"{authority.network}:{authority.account}")
     return {"network": authority.network, "verb": authority.verb.value, "target": target}
 
 

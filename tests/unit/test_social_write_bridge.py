@@ -207,6 +207,9 @@ async def test_a_token_is_bound_signed_and_unexpired(tmp_path: Path) -> None:
             assert await _act(client, {**_body(), field: value}) == (403, "binding_mismatch")
         for target in ("https://www.instagram.com/p/ABC123/", "account:1001", "post:../escape"):
             assert (await _act(client, _body(target=target)))[0] == 400
+        for verb, target in (("save", "story:64_1001"), ("follow", "story:64_1001"),
+                             ("like", "story:64"), ("like", "story:64_1001_5")):
+            assert await _act(client, _body(verb, target)) == (400, "invalid_target")
         assert await _act(client, _body("comment")) == (403, "verb_not_allowed")
         assert backend.calls == []
         assert await _act(client, _body()) == (200, "ok")

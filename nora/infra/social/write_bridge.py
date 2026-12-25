@@ -25,6 +25,8 @@ from nora.domain.instagram_links import SHORTCODE_RE, is_handle
 from nora.domain.social_actions import (
     HALT_CODES,
     INSTAGRAM_RATE_LIMITS,
+    STORY_CAPS,
+    STORY_ID_RE,
     ActionToken,
     ActProgress,
     RateLimit,
@@ -142,6 +144,8 @@ def validate_canonical_target(network: str, verb: str, canonical_target_id: str)
     prefix, sep, value = canonical_target_id.partition(":")
     if not sep or not value or "/" in value or "\\" in value or ".." in value:
         return False
+    if prefix == "story":
+        return verb in STORY_CAPS and STORY_ID_RE.fullmatch(value) is not None
     if verb in _ENGAGE_VERBS:
         return prefix == "post" and SHORTCODE_RE.fullmatch(value) is not None
     if verb in _RELATION_VERBS:

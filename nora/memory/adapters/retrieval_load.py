@@ -125,7 +125,8 @@ def _social_content(image: Mapping[str, Any], target: RenderRoom | None) -> dict
     """`target` None is a unit read: no room sees it, and a citing row keeps the place limit."""
     kind = image.get("source_kind")
     content: dict[str, object] = {"kind": kind}
-    content.update({key: image[key] for key in ("caption", "alt_text") if image.get(key)})
+    content.update({key: image[key] for key in ("caption", "alt_text", "expires_at")
+                    if image.get(key)})
     if ((place := image.get("location")) and (person := image.get("person"))
             and (target is None or location_shown(person, target))):
         content["location"] = place

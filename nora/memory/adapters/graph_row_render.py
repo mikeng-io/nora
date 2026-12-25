@@ -123,6 +123,8 @@ def _item(row: RetrievedRow, now: datetime) -> str:
                     parts.append(" — ".join(str(word) for word in words if word))
         elif media:
             parts.append(str(media))
+        if ends := aware_instant(data.get("expires_at")):
+            parts.append(f"{'Up until' if now < ends else 'Ended at'} {when(ends, now)}")
         return _sentences([*parts, _said_beside(data)])
     if row.source == "fetched_pages":
         return f"Page read at {data.get('url') or 'an unknown address'}"

@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import secrets
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -57,6 +59,10 @@ TIER2_MUTATIVE_CAPS: frozenset[WriteCap] = frozenset(
 )
 TIER2_CAPS: frozenset[WriteCap] = TIER2_MUTATIVE_CAPS | frozenset({WriteCap.LIST_REQUESTS})
 MUTATIVE_CAPS: frozenset[WriteCap] = TIER1_CAPS | TIER2_MUTATIVE_CAPS
+#: What a story takes; only a post can be saved.
+STORY_CAPS: frozenset[WriteCap] = frozenset({WriteCap.LIKE, WriteCap.UNLIKE})
+#: A story frame as Instagram writes its id, `<media id>_<owner's account id>`.
+STORY_ID_RE = re.compile(r"[1-9][0-9]{0,19}_[1-9][0-9]{0,18}")
 
 
 class ActionFailureKind(StrEnum):
@@ -417,17 +423,19 @@ class RequestsReadResult:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedSocialItem:
-    """One member's recorded post or reel, as the social stream's record names it."""
+    """One member's recorded post, reel or story, as the social stream's record names it."""
 
     network: str
     canonical_target_id: str
     author_person_id: str
+    #: When a story ends; None for what stays.
+    expires_at: datetime | None = None
 
 
 @runtime_checkable
 class RecordedSocialItems(Protocol):
-    """Resolve a graph item to a post or reel this unit recorded and may still read. Hidden,
-    gone, opted-out and other units' items answer None."""
+    """Resolve a graph item to a post, reel or story this unit recorded and may still read. Hidden,
+    gone, opted-out and other units' items answer None; an ended story answers with its end."""
 
     async def recorded_item(
         self, *, graph_id: str, unit: str,
@@ -474,6 +482,8 @@ __all__ = [
     "INSTAGRAM_WRITE_CAPS",
     "MUTATIVE_CAPS",
     "REFUSAL_CODES",
+    "STORY_CAPS",
+    "STORY_ID_RE",
     "TIER1_CAPS",
     "TIER2_CAPS",
     "TIER2_MUTATIVE_CAPS",

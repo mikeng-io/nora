@@ -331,6 +331,10 @@ def test_an_unlabelled_exchange_keeps_the_entire_line_including_a_colon():
 @pytest.mark.parametrize(("source", "data", "expected"), [
     ("social_item", {"kind": "post", "caption": "A view", "alt_text": "Water"},
      "Social post. A view. Image description Water."),
+    ("social_item", {"kind": "story_frame", "expires_at": "2099-01-01T04:00:00+00:00"},
+     "Social story frame. Up until"),
+    ("social_item", {"kind": "story_frame", "expires_at": "2001-01-01T04:00:00+00:00"},
+     "Social story frame. Ended at"),
     ("nora_pass_output", {"output_kind": "silence", "silence_reason": "Already answered"},
      "Your previous decision. Decision silence. Silent because Already answered."),
     ("nora_act", {"act_kind": "send", "executor": "delivery"},

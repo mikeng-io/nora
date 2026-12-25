@@ -49,7 +49,7 @@ networks are added:
 
 | tier | canonical tool | operations | primary risk |
 |---|---|---|---|
-| **Tier 1 — Engagement** | **`social_engage`** | `like`, `unlike`, `save`, `unsave` | low-blast-radius, reversible, no free-text egress |
+| **Tier 1 — Engagement** | **`social_engage`** | `like`, `unlike` on a post, reel or story; `save`, `unsave` on a post or reel | low-blast-radius, reversible, no free-text egress |
 | **Tier 2 — Relationship** | **`social_relation`** | `follow`, `unfollow`, `approve_request`, `reject_request`, plus `list_requests` (read) | alters who Nora follows or who may view her account |
 | **Tier 3 — Publication** | **`social_publish`** | `comment`, `reply`, `post`, `repost` | permanent public voice, stranger audience, free-text egress |
 
@@ -162,7 +162,10 @@ Enforcement matrix for called turns:
 
 - **Tier 1 (`social_engage`)** requires a permitted caller plus `unit_member` or
   `user_explicit` provenance and asks for no confirmation; `untrusted_external`
-  targets are always refused.
+  targets are always refused. A story is named only by the handle of its record,
+  never by a link. It ends: the executor refuses one past its recorded end, and
+  the write bridge looks at the story before the act and sends nothing to one
+  that is no longer up.
 - **Tier 2 (`social_relation`)** executes directly in an asked turn only with
   exact action authority and resolved `unit_member` provenance (for example, a
   member explicitly asking Nora to approve their linked account's follow
