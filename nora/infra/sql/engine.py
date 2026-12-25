@@ -40,17 +40,17 @@ class _Pieces:
     running: int = 0
     idle: set[Any] = field(default_factory=set)  # `ConnectionPoolEntry`, typed as read-only
 
-    def taken(self, _connection: Any, entry: sa.pool.ConnectionPoolEntry, _proxy: Any) -> None:
+    def _taken(self, _connection: Any, entry: sa.pool.ConnectionPoolEntry, _proxy: Any) -> None:
         self.idle.discard(entry)
 
-    def returned(self, _connection: Any, entry: sa.pool.ConnectionPoolEntry) -> None:
+    def _returned(self, _connection: Any, entry: sa.pool.ConnectionPoolEntry) -> None:
         """Close it unless work is under way; its pool entry opens a new one when next used."""
         if self.running:
             self.idle.add(entry)
         else:
             entry.invalidate()
 
-    async def close_idle(self) -> None:
+    async def _close_idle(self) -> None:
         """Emptied before anything waits, so whoever takes an entry meanwhile opens a new one."""
         closing = [entry.driver_connection for entry in self.idle if entry.dbapi_connection]
         for entry in self.idle:
@@ -167,8 +167,8 @@ def create_sql_engine(
     engine = _async_engine(url, session_settings or {}, **options)
     if not keep_connections:
         _PIECES[engine.sync_engine] = pieces = _Pieces()
-        sa.event.listen(engine.sync_engine, "checkout", pieces.taken)
-        sa.event.listen(engine.sync_engine, "checkin", pieces.returned)
+        sa.event.listen(engine.sync_engine, "checkout", pieces._taken)
+        sa.event.listen(engine.sync_engine, "checkin", pieces._returned)
     return engine
 
 
@@ -187,7 +187,7 @@ async def one_piece_of_work(engine: AsyncEngine) -> AsyncIterator[None]:
     finally:
         pieces.running -= 1
         if not pieces.running:
-            await pieces.close_idle()
+            await pieces._close_idle()
 
 
 def reading(engine: AsyncEngine) -> AsyncEngine:
