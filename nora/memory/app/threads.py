@@ -48,7 +48,7 @@ from nora.memory.app.sent_things import Sent, said_in, screened, sent_with
 from nora.memory.app.thread_events import each_once, event_of, held_event, lies_in, span
 from nora.memory.app.thread_evidence import NORA, author_of, evidence_of, form_of, shows
 from nora.memory.app.thread_shape import chains_of, linked, shape_of, with_matters
-from nora.memory.domain.events import Event, EventKey, PartOfDay
+from nora.memory.domain.events import Event, EventKey, EventPlace, PartOfDay
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.matters import stated_sort
 from nora.memory.domain.member_scope import shared_room
@@ -440,6 +440,12 @@ class ThreadReads:
             log.warning("%s: places withheld, error=%s", _SOURCE, type(exc).__name__)
             return {}
 
+    def _found(self, place: EventPlace) -> tuple[tuple[float, float] | None, str | None]:
+        """Its point and what to search for; a saved place says neither, for it may be hidden."""
+        if place.place_id is not None:
+            return None, None
+        return place.point, place.search and self._guard.safe_text(place.search)
+
     def _event(
         self, draft: _Draft, people: Mapping[str, ActivePerson], places: Mapping[PlaceKey, str],
     ) -> ShownEvent | None:
@@ -450,8 +456,7 @@ class ThreadReads:
             since=event.since, until=event.until, day=event.day, part_of_day=event.part_of_day,
             places=tuple(ShownPlace(
                 places.get((place.circle_id or "", place.place_id or "")),
-                self._guard.safe_text(place.name), place.point,
-                place.search and self._guard.safe_text(place.search)) for place in event.places),
+                self._guard.safe_text(place.name), *self._found(place)) for place in event.places),
             created_by=people.get(event.created_by) if event.created_by else None,
         )
 

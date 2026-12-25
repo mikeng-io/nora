@@ -28,10 +28,10 @@ PlaceNames = Callable[
 class SavedPlaceNames(Protocol):
     async def named(
         self, unit: str, room: str | None, names: tuple[str, ...],
-    ) -> Mapping[str, tuple[str, str]]:
+    ) -> Mapping[str, tuple[str, str]] | None:
         """The circle, empty for one a person saved for the unit, and id of the one saved place each
         name is, among those `room` may be told of. A name of none or of several is left out, and
-        so is one that cannot be told and where somebody lives."""
+        so is one that cannot be told and where somebody lives. None when they cannot be read."""
         ...
 
 
@@ -115,6 +115,9 @@ class IntentionEvents:
     ) -> tuple[EventPlace, ...]:
         names = tuple(place.name for place in said)
         found = await places.named(row.unit, row.origin_room, names) if names else {}
+        if found is None:  # the names stand alone, and one of them may be a home: ask no map
+            found, said = {}, tuple([
+                place if place.looked_up else replace(place, search=None) for place in said])
         return tuple([replace(place, circle_id=circle or None, place_id=key or None)
                       for place in said for circle, key in (found.get(place.name, ("", "")),)])
 

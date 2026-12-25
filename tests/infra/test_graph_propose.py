@@ -26,11 +26,11 @@ IN_CHINESE = replace(SCOPE, language="yue-Hant")
 BASIS = {"reasoning": "deduced", "confidence": "high"}
 
 
-def surface(scenario):
+def surface(scenario, **admitting):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     return wire.WakeToolSurface(
-        service(scenario, slots(scenario)),
+        service(scenario, slots(scenario), **admitting),
         wire.graph_read_tools(scenario.engine, access, lineage, None, None),
         lambda platform, id_: Room(
             platform=platform, conversation_id=id_, roster_source=None, access=access,
@@ -54,8 +54,8 @@ def about(target="generated-topic"):
     return {"target": target, **BASIS}
 
 
-async def propose(scenario, operations):
-    tool = next(tool for tool in surface(scenario).bind(SCOPE, NOW, lambda: None)
+async def propose(scenario, operations, **admitting):
+    tool = next(tool for tool in surface(scenario, **admitting).bind(SCOPE, NOW, lambda: None)
                 if tool.tool_name == "graph_propose")
     return await _call(tool, operations=operations)
 

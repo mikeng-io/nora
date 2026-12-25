@@ -180,7 +180,8 @@ class ThreadPlace(BaseModel):
         "Where a public place is that nobody saved, as Nora found it by its name and town; null "
         "when she found none, or more than one."))
     search: str | None = Field(None, description=(
-        "What to search a map for: the place and its town. Null for one that no map would know."))
+        "What to search a map for: the place and its town. Null for a saved place, and for one "
+        "that no map would know."))
 
 
 class ThreadEvent(BaseModel):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 import sqlalchemy as sa
@@ -31,12 +31,15 @@ class SqlPlansToPlace:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def to_place(self, limit: int) -> Sequence[PlanToPlace]:
-        """The next ones first; a plan that is over needs no place on a map."""
+    async def to_place(
+        self, limit: int, *, besides: Collection[str] = (),
+    ) -> Sequence[PlanToPlace]:
+        """The next ones first, without `besides`; a plan that is over needs no place on a map."""
         c = CLAIM.c
         async with self._engine.connect() as conn:
             rows = await conn.execute(sa.select(c.unit, c.id, c.places).where(
                 c.sort == PLAN, c.state.in_(STANDS), c.places.is_not(None),
+                c.id.not_in(besides),
                 sa.or_(c.valid_to.is_(None), c.valid_to > sa.func.now()),
                 c.exposure != "operator", visible_to_reads(CLAIM),
                 sa.func.jsonb_path_exists(c.places, _TO_LOOK_UP),

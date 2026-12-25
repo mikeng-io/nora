@@ -13,6 +13,7 @@ from nora.memory.adapters.matters import open_matters
 from nora.memory.adapters.threads_api import _to_detail, _to_item
 from nora.memory.domain.threads import thread_address
 from tests.infra.test_graph_threads import (
+    CANARY,
     DM_A,
     DM_B,
     GROUP_KEY,
@@ -304,12 +305,15 @@ async def test_a_thread_tells_where_its_plan_is_and_never_where_a_home_is(world)
              "point": list(POINT)}
     at = datetime.now(UTC) + timedelta(days=3)
     await _note(world, "claim:dinner", "Dinner", "plan", valid_from=at,
-                places=[found, {"name": "at Ada's"}])
-    await _note(world, "claim:open", "Lunch", "plan", places=[found])
+                places=[found, {"name": "at Ada's", "search": f"Ada {CANARY}"}])
+    await _note(world, "claim:open", "Lunch", "plan", places=[
+        found, {**found, "circle": "not theirs", "place": "p9"}])
     dinner, lunch = sorted(await _listed(world), key=lambda thread: thread.title)
     assert [place.model_dump() for place in dinner.event.places] == [
         {"id": None, "name": "Cedar Hall", "search": "Cedar Hall Kyoto",
          "point": {"lat": POINT[0], "lng": POINT[1]}},
         {"id": None, "name": "at Ada's", "search": None, "point": None}]
     assert dinner.event.since == at
-    assert (lunch.event.since, lunch.event.date, len(lunch.event.places)) == (None, None, 1)
+    assert (lunch.event.since, lunch.event.date, len(lunch.event.places)) == (None, None, 2)
+    hidden = lunch.event.places[1]
+    assert (hidden.id, hidden.point, hidden.search) == (None, None, None)

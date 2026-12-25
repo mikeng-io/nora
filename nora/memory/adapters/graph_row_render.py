@@ -196,6 +196,8 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
             open_end = held.since is not None and held.until is None
             parts.append(f"Valid from {when(held.since, now)}" if open_end
                          else f"Valid {_time_said(held, now)}")
+        elif row.valid_to:
+            parts.append(f"Valid until {when(row.valid_to, now)}")
         if held.places:
             parts.append(f"Takes place {_where(held)}")
     elif row.valid_to:

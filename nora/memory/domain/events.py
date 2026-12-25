@@ -224,10 +224,10 @@ def matter_event(
 
 
 def _where(step: Event | None, own: Event | None) -> tuple[EventPlace, ...]:
-    """The places a step says, each with the point that the matter's own place of that name has."""
+    """The places a step says, each with what the matter's own place of that name knows."""
     held = own.places if own else ()
-    points = {place.name.casefold(): place for place in held if place.point is not None}
-    return tuple(place if place.place_id else points.get(place.name.casefold(), place)
+    known = {place.name.casefold(): place for place in held}
+    return tuple(place if place.place_id else known.get(place.name.casefold(), place)
                  for place in step.places) if step and step.places else held
 
 

@@ -56,6 +56,9 @@ def test_what_the_event_leaves_open_the_plan_says():
     for said, shown in (("cedar hall", hall), ("Elm House", EventPlace("Elm House"))):
         step = Event(since=hour.since, places=(EventPlace(said),))
         assert matter_event(step, plan, (), "UTC").places == (shown,)
+    unfound = replace(hall, point=None)  # what to search for is still told
+    assert matter_event(replace(hour, places=(EventPlace("Cedar Hall"),)), Event(
+        places=(unfound,)), (), "UTC").places == (unfound,)
 
 
 def test_nora_reads_the_place_and_never_its_point():
@@ -67,3 +70,5 @@ def test_nora_reads_the_place_and_never_its_point():
     assert "35.0" not in said and "Kyoto" not in said
     off = render_graph_row(replace(row, valid_to=at - timedelta(days=6)), **RENDER)
     assert "Ended at 2026-10-03" in off and "Valid" not in off
+    undated = render_graph_row(replace(row, valid_from=None, valid_to=at), **RENDER)
+    assert "Valid until 2026-10-09" in undated and "Takes place" in undated

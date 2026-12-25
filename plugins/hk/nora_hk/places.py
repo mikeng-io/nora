@@ -6,6 +6,7 @@ show on any map with the source named."""
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 import aiohttp
@@ -14,18 +15,30 @@ from .grid import from_grid
 
 #: One venue may be listed at its gate and at its counter.
 SAME_PLACE_METRES = 150.0
+#: What a listing says before the name: "Wi-Fi.HK Hotspot Locations: Cedar Hall".
+_KIND = re.compile(r"^.*?(?:[:\uff1a]|\s-\s)\s*")
+#: The service answers any of these with an error.
+_NOT_ASKED = re.compile(r"[^\w\s'&.,-]")
+_COUNTRY = re.compile(r"香港(?!仔)|\bhong\s*kong\b|\bhk\b", re.IGNORECASE)
+#: "Tai Po Road" runs through other towns.
+_NO_ROAD = r"(?!\s*(?:道|路|街|徑|公路|road\b|rd\b|street\b|st\b|highway\b|path\b))"
 
 
 class HKGovPlaceSearch:
     def __init__(self, *, url: str, timeout_seconds: float) -> None:
         self._url, self._timeout = url, aiohttp.ClientTimeout(total=timeout_seconds)
 
-    async def __call__(self, name: str, search: str) -> tuple[float, float] | None:
-        """The one place of that name in that town; None for none or several, and for a name with
-        no town, which may be an area or have a namesake. Raises OSError when nothing answers."""
+    async def __call__(self, name: str, town: str) -> tuple[float, float] | None:
+        """The one place of that name in that town; None for none or several, and without a town.
+        Raises OSError when nothing answers."""
+        town = _COUNTRY.sub(" ", town)
+        if not _key(name) or not _key(town):
+            return None
         # The search reads "Cedar BBQ" as two words and does not find "CEDARBBQ" by them.
-        for asked in dict.fromkeys((search, search.replace(name, "".join(name.split())))):
-            if (point := _one_place(await self._found(asked), name, search)) is not None:
+        said, there = (" ".join(_NOT_ASKED.sub(" ", one).split()) for one in (name, town))
+        for called in dict.fromkeys((said, "".join(said.split()))):
+            if (point := _one_place(
+                    await self._found(f"{called} {there}"), name, town)) is not None:
                 return point
         return None
 
@@ -42,26 +55,39 @@ class HKGovPlaceSearch:
             raise OSError(f"the map search did not answer: {type(exc).__name__}") from exc
 
 
-def _one_place(found: Any, name: str, search: str) -> tuple[float, float] | None:
-    called = _key(name)
-    words = (_key(word).replace(called, "") for word in search.split())
-    town = [word for word in words if word not in called]
-    if not called or not town:
-        return None
+def _one_place(found: Any, name: str, town: str) -> tuple[float, float] | None:
+    called, there = _key(name), _town(town)
     fits, exact = [], []
     for row in found if isinstance(found, list) else ():
-        names = [_key(row.get(field)) for field in ("nameZH", "nameEN")]
-        about = "".join(names) + "".join(_key(row.get(field)) for field in (
-            "addressZH", "addressEN", "districtZH", "districtEN"))
-        if any(called in one for one in names) and all(word in about for word in town):
-            at = float(row["x"]), float(row["y"])
-            fits.append(at)
-            if called in names:
-                exact.append(at)
+        listed = [str(row.get(field) or "") for field in ("nameZH", "nameEN")]
+        if not any(called in _names(one) for one in listed) or not any(
+                there.search(str(row.get(field) or "")) for field in (
+                    "districtZH", "districtEN", "addressZH", "addressEN")):
+            continue
+        at = float(row["x"]), float(row["y"])
+        fits.append(at)
+        if called in map(_key, (*listed, *(_COUNTRY.sub(" ", one) for one in listed))):
+            exact.append(at)
     fits = exact or fits
     if not fits or any(math.dist(fits[0], at) > SAME_PLACE_METRES for at in fits):
         return None
     return from_grid(*fits[0])
+
+
+def _names(listed: str) -> set[str]:
+    """What a listing calls the place: its whole name, or the Chinese or the Latin half of it."""
+    bare = _KIND.sub("", listed)
+    said = {_key(listed), _key(bare), _key(_COUNTRY.sub(" ", bare))}
+    halves = {"".join(c for c in one if c.isascii() is latin)
+              for one in said for latin in (True, False)
+              if re.search(r"[a-z]", one) and re.search(r"[^\W\d_a-z]", one)}
+    return (said | {half for half in halves if not half.isdigit()}) - {""}
+
+
+def _town(said: str) -> re.Pattern[str]:
+    """The town as one phrase, "Shatin" as "Sha Tin", and never inside "Tsim Sha Tsui"."""
+    phrase = r"[\W_]*".join(map(re.escape, _key(said)))
+    return re.compile(rf"(?<![a-z]){phrase}(?![a-z]){_NO_ROAD}", re.IGNORECASE)
 
 
 def _key(said: object) -> str:
