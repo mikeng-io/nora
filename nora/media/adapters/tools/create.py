@@ -540,10 +540,8 @@ async def _image_create__store_blob(c):
             None,
             {
                 "status": "unavailable",
-                "note": unsent_note(
-                    c.deliverer, "I made the image but couldn't send "
-                    "it to this chat. Say so plainly, and do not pretend it arrived."
-                ),
+                "note": "I made the image but couldn't send it to this chat. " + unsent_note(
+                    c.deliverer, "Say so plainly, and do not pretend it arrived."),
             },
         )
     return (False, None, None)
