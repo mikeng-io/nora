@@ -315,6 +315,14 @@ def _add_sub_collection_paths(
         }
 
 
+def _what_is_asked(collections: Sequence[str], routes: Sequence[CollectionRoute[Any]]) -> str:
+    """The summary of a contract's queries: by words, or by what else a body names."""
+    by_words = all("words" in route.query_body_type.model_fields
+                   for route in routes if route.query_body_type is not None)
+    return (f"Search {' or '.join(collections)} by words." if by_words
+            else f"List {' or '.join(collections)} by what the body names.")
+
+
 def _add_contract_query_paths(
     paths: dict[str, Any],
     schemas: dict[str, Any],
@@ -335,7 +343,7 @@ def _add_contract_query_paths(
         paths[f"/v1/{contract.value}/queries"] = {
             "post": {
                 "operationId": f"query_{contract.value}",
-                "summary": f"Search {' or '.join(collections)} by words.",
+                "summary": _what_is_asked(collections, [route for route, _ in entries]),
                 "x-nora-contract": contract.value,
                 "x-nora-collections": collections,
                 "x-nora-callers": callers,
@@ -358,10 +366,10 @@ def build_contract_document(
     blobs: Sequence[BlobRoute] = (),
     changes: ChangesRoute | None = None,
     reports: Sequence[ReportRoute] = (),
-    session_cookie: str | None = None,
+    session_cookie: str | None = None, about: str | None = None,
 ) -> dict[str, Any]:
     """Generate the OpenAPI 3.1 contract document from declared routes and item types; the door
-    that takes people's `session_cookie` is the public one."""
+    that takes people's `session_cookie` is the public one. `about` says what this server is."""
     schemas: dict[str, Any] = {}
     paths: dict[str, Any] = {
         CONTRACT_PATH: {
@@ -407,7 +415,8 @@ def build_contract_document(
         )
         if list_params:
             list_op["parameters"] = list_params
-        paths[route.list_path] = {"get": list_op}
+        if route.list_handler is not None:
+            paths[route.list_path] = {"get": list_op}
 
         if route.item_path is not None:
             detail_type: Any = route.effective_detail_type
@@ -456,4 +465,4 @@ def build_contract_document(
         "info": {"title": "Nora API", "version": "1"},
         "paths": paths,
         "components": {"schemas": close_operation_kind_names(schemas, operations)},
-    }, ways_in(session_cookie))
+    }, ways_in(session_cookie), about)

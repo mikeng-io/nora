@@ -11,17 +11,13 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, tzinfo
 from typing import Final, Literal
-from zoneinfo import ZoneInfo
 
-from nora.domain.time_text import ZONE
 from nora.memory.domain.situation_ends import EXCHANGE_AGE
 
 PLAN: Final = "plan"
 SORTS: Final = (PLAN, "question", "ongoing", "noticed")
 MATTERS: Final = SORTS[:3]
-#: The sorts that are about something to come, which is over at some time.
-AHEAD: Final = SORTS[:2]
-#: A plan or a question without an end is over once nothing was said of it for so long.
+#: A matter without an end leaves the list so long after its day and the last word about it.
 SILENT_FOR: Final = EXCHANGE_AGE
 _PIECES = re.compile(r"[\u3400-\u9fff]+|\d+(?:\.\d+)+|[^\W_\u3400-\u9fff]+")
 
@@ -47,22 +43,16 @@ def is_matter(
     return held or any(at is not None and at > now for at in (valid_from, valid_to))
 
 
-def is_over(
-    sort: str | None, valid_from: datetime | None, valid_to: datetime | None,
-    last_said: datetime | None, now: datetime, *, held: bool = False,
+def on_list(
+    valid_from: datetime | None, valid_to: datetime | None, last_said: datetime | None,
+    now: datetime, *, held: bool = False,
 ) -> bool:
-    """Whether an open matter is no longer shown as one: its time has passed, or it is a plan or a
-    question without an end that nothing was said of for long, or a plan nothing was said of since
-    the day it began on, and no open intention rests on it."""
+    """Whether an open matter is shown as one: until its end, and without one until it is quiet,
+    unless an open intention rests on it."""
     if valid_to is not None:
-        return valid_to <= now
-    if sort not in AHEAD or held or last_said is None:
-        return False
-    if sort == PLAN and valid_from is not None:
-        day_over = last_day(valid_from + timedelta(microseconds=1), ZoneInfo(ZONE))[1]
-        if last_said <= day_over <= now:
-            return True
-    return last_said <= now - SILENT_FOR
+        return valid_to > now
+    return held or last_said is None or max(
+        last_said, valid_from or last_said) > now - SILENT_FOR
 
 
 @dataclass(frozen=True, slots=True)

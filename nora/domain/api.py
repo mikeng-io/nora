@@ -193,6 +193,14 @@ class OperationOutcome(StrEnum):
 OPERATION_OUTCOMES: tuple[str, ...] = tuple(outcome.value for outcome in OperationOutcome)
 
 
+class PartState(StrEnum):
+    """Health state of one measured installation part."""
+
+    OK = "ok"
+    DEGRADED = "degraded"
+    UNAVAILABLE = "unavailable"
+
+
 class CallerKind(StrEnum):
     """Closed set of authenticated caller kinds accepted by the API."""
 
@@ -204,20 +212,22 @@ class CallerKind(StrEnum):
 SERVICE_CREDENTIAL_PREFIX = "nora_service_"
 _SERVICE_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 _OPERATION_KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_COLLECTION_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 _RECOGNISER_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
 class ServiceRegistration:
-    """One of Nora's own services as the installation registers it: the contracts it may reach,
-    the `contract.kind` operations it may submit, and the sources and platform account it speaks
-    for. It is never an identity, and nothing it sends widens it."""
+    """One of Nora's own services, never an identity: the contracts it may reach, the
+    `contract.kind`s it may submit, whom it speaks for, and the `contract.collection`s it may
+    read (None is all of its contracts). Nothing it sends widens it."""
 
     name: str
     contracts: frozenset[ContractName]
     kinds: frozenset[str] = frozenset()
     sources: frozenset[str] = frozenset()
     platform_account: str | None = None
+    collections: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not _SERVICE_NAME_RE.fullmatch(self.name):
@@ -235,6 +245,11 @@ class ServiceRegistration:
             if ContractName(contract) not in self.contracts:
                 raise ValueError(f"service {self.name!r}: kind {qualified!r} needs "
                                  f"{contract!r} among its contracts")
+        for qualified in self.collections or ():
+            contract, _, collection = qualified.partition(".")
+            if not _COLLECTION_RE.fullmatch(collection) or contract not in self.contracts:
+                raise ValueError(f"service {self.name!r}: collection {qualified!r} is not "
+                                 "`contract.collection` of one of its contracts")
         if any(not s.strip() for s in self.sources):
             raise ValueError(f"service {self.name!r} names an empty source")
         if self.platform_account is not None and not self.platform_account.strip():
@@ -244,9 +259,22 @@ class ServiceRegistration:
         """Whether this service may call `contract` at all, reads included."""
         return contract in self.contracts
 
+    def reads(self, contract: ContractName, collection: str) -> bool:
+        """Whether this service may read `collection` of `contract`, by its address or a query."""
+        return self.reaches(contract) and (
+            self.collections is None or f"{contract.value}.{collection}" in self.collections)
+
     def submits(self, contract: ContractName, kind: str) -> bool:
         """Whether this service may submit operations of `kind` in `contract`."""
         return f"{contract.value}.{kind}" in self.kinds
+
+
+def recogniser_digest(name: str, recogniser: str) -> bytes:
+    """The digest a `sha256:` recogniser names; a missing or malformed one is refused by `name`."""
+    if not isinstance(recogniser, str) or not _RECOGNISER_RE.fullmatch(recogniser):
+        raise ValueError(f"{name}: its recogniser is missing or is not "
+                         "`sha256:` and 64 lowercase hex digits")
+    return bytes.fromhex(recogniser.removeprefix("sha256:"))
 
 
 def recognise_services(
@@ -260,10 +288,7 @@ def recognise_services(
         name = registration.name
         if any(known.name == name for _, known in entries):
             raise ValueError(f"service {name!r} is registered twice")
-        if not isinstance(recogniser, str) or not _RECOGNISER_RE.fullmatch(recogniser):
-            raise ValueError(f"service {name!r}: its recogniser is missing or is not "
-                             "`sha256:` and 64 lowercase hex digits")
-        digest = bytes.fromhex(recogniser.removeprefix("sha256:"))
+        digest = recogniser_digest(f"service {name!r}", recogniser)
         if digest in names:
             raise ValueError(f"services {names[digest]!r} and {name!r} share one credential")
         names[digest] = name

@@ -41,7 +41,7 @@ bounds. Passes differ only in those.
 
 **One renderer per kind.** Each record has the same reading
 in every block and read tool result. It renders messages and other items,
-claims (facts, traits, guesses, situations and lessons), intentions, outcomes
+claims (facts, traits, guesses, situations and lessons, each under its [label](claims.md#the-label)), intentions, outcomes
 that close them, aggregates including exchanges, entities and relationships.
 Each row gives a handle to cite and states what the record means in plain
 sentences, including in read and search results.

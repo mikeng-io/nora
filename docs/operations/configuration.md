@@ -153,7 +153,7 @@ pool and does not check who the server is. Three settings change that.
 | setting | default | meaning |
 |---|---|---|
 | `[store] migrate_at_start` | `true` | `false`: no process migrates; each only reads the schema's revision when it starts |
-| `[store] keep_connections` | `true` | `false`: a connection closes after use, so none stays open while a process is idle, and one the server ended is never used again. The pool's limit still holds |
+| `[store] keep_connections` | `true` | `false`: a connection closes after use, and one used for recorded work or a Telegram call when that ends, so none stays open while a process is idle, and one the server ended is never used again. The pool's limit still holds |
 | `?sslmode=verify-full` at the end of the database address | absent | the server must prove its certificate and its name, or Nora does not connect |
 
 The two `[store]` settings hold for Nora, presence, analytics, the Discord
@@ -581,7 +581,7 @@ start:
 
 ## Claims without a title
 
-`[cognition.reviser]` gives stored claims the [title, summary, attribute and value](../design/cognition/claims.md#the-parts-of-a-claim)
+`[cognition.reviser]` gives stored claims the [title, summary, attribute and value](../design/cognition/claims.md#the-label)
 they lack. It is off unless `enabled = true`. On, it asks the reflection's own model
 about at most ten claims at a time, only while no reflection pass runs or waits. It never
 changes what a claim says.
@@ -773,8 +773,8 @@ aws_log_group = "/nora/spans"
 ```
 
 The address names the region, and each request is signed for it as the process's own role. The log
-stream is the name of the process, `nora` or `public-door`; X-Ray makes it. You make the log group,
-in the same region, because X-Ray refuses spans for one that is not there.
+stream is the name of the process: `nora`, `public-door` or `telegram-receiver`. X-Ray makes it.
+You make the log group, in the same region, because X-Ray refuses spans for one that is not there.
 
 - **Before each answer,** the process sends the spans it holds, since AWS may freeze it afterwards.
   That waits for at most 2 seconds. Spans that cannot be sent are logged and dropped, and the work

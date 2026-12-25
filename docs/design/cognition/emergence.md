@@ -41,6 +41,10 @@ recorded outcome.
   formula or recommendation type in code. A domain needs grounded content:
   items about its candidates, claims about its people, verdicts of what was
   proposed.
+- **No list of what to check.** Which matters call for the weather, a route or somebody's diet is
+  never written down for her, in code or in doctrine: a list covers what its author thought of. What
+  she can reach decides what she can think of, so a poor suggestion is answered by a missing link, a
+  missing piece or a tool that describes itself badly, before any instruction grows.
 
 **The reading that would reopen this**: a domain's suggestions stay poor
 however much evidence accumulates; its vocabulary is then authored as doctrine
