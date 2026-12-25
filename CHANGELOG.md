@@ -1,5 +1,46 @@
 # Changelog
 
+## [8.0.12](https://github.com/mikeng-io/nora/compare/v8.0.11...v8.0.12) (2026-12-25)
+
+
+### Features
+
+* **auth:** look after a person's passkeys at the host ([63f3e9d](https://github.com/mikeng-io/nora/commit/63f3e9d88ff1c5e28e171f173164d2616f12bf62))
+* **aws:** open the web app at the stack's own address ([838f6fb](https://github.com/mikeng-io/nora/commit/838f6fbc3996e3ccd912e8a21ecc808bc56ca688))
+* **management:** record which features of the web app are switched on ([95a9995](https://github.com/mikeng-io/nora/commit/95a9995d603d39087e42344478f2765f57fc8495))
+* **portal:** switch the gallery under Manage while the app is open ([6f09513](https://github.com/mikeng-io/nora/commit/6f09513d91f81277540f9d3fc0f9c165594e9180))
+
+
+### Bug Fixes
+
+* **auth:** finish a removal at the host that stopped halfway ([7e43b0e](https://github.com/mikeng-io/nora/commit/7e43b0e24fd8cbab9feec64d2b1b1042425938fe))
+* **auth:** say plainly how a command at the host ended ([0525873](https://github.com/mikeng-io/nora/commit/0525873ce6f5bc3064864c0634897cc802d7fab5))
+* **deploy:** keep the speech recogniser running through a settings reload ([e197ed3](https://github.com/mikeng-io/nora/commit/e197ed3e1243f0b8a283780a5f98781721bbc7fe))
+* **documents:** keep the document checker free of other packages ([c9212ee](https://github.com/mikeng-io/nora/commit/c9212ee12dc1a4f23280ab411eec038a45097ee6))
+* **documents:** leave a number after # in prose as it is ([3b4b86a](https://github.com/mikeng-io/nora/commit/3b4b86aba6d155fcf433271b81bd0b20eafeda0a))
+* **documents:** read diagrams and cards exactly as before ([221ad51](https://github.com/mikeng-io/nora/commit/221ad517c7a2dd67db5cb893fbc930ec1dfaa88b))
+* **documents:** screen a document as its page draws it ([ba63c4d](https://github.com/mikeng-io/nora/commit/ba63c4d8ea549c5fb0341a0cde2575edeecfb627))
+* **documents:** screen the words of a document with its marks apart ([deef144](https://github.com/mikeng-io/nora/commit/deef144166bea538d55e6b45e0aa0c99175b5857))
+* **documents:** take the marks of prose before its references ([6ca6062](https://github.com/mikeng-io/nora/commit/6ca6062b19648b55198539e96438c6819d3eecb8))
+* **infra:** give the pool its place back when a close is cancelled ([f96e854](https://github.com/mikeng-io/nora/commit/f96e8543a2f188c8212aae733ff823f28b2bb621))
+* **memory:** a note said again in the set language keeps the rest of it ([c62475d](https://github.com/mikeng-io/nora/commit/c62475db2595f709aa3c42cbf8a9148ab70ef7f0))
+* **memory:** explain the set language only where it is shown ([bfeb0a4](https://github.com/mikeng-io/nora/commit/bfeb0a4f7b09e908d4a8eb46761be32ead04b9ec))
+* **memory:** fill in the rest only when the same evidence is said again ([9829b20](https://github.com/mikeng-io/nora/commit/9829b200027a3fa7158183e075ea15f0679a8300))
+* **memory:** keep the day when only its part or its end is said again ([af10e2b](https://github.com/mikeng-io/nora/commit/af10e2bb2dddeb2294500e343e1fab23e7c71ad9))
+* **memory:** take what a note leaves out as a whole, and record the language rule ([ab12dc1](https://github.com/mikeng-io/nora/commit/ab12dc1c0d4e371b71d2df5b26f1a5b1b651d6c5))
+* **memory:** write what Nora notes in her set language ([779804c](https://github.com/mikeng-io/nora/commit/779804cd1036ecb542a677a4d398ea3f62022df5))
+* **portal:** ask again in small pages where a large one lacks lines ([65cca61](https://github.com/mikeng-io/nora/commit/65cca61f6fc5bce63bb74136a5bb8ac174dfcd78))
+* **portal:** let no app wait for whether the gallery is on ([bbb1c6a](https://github.com/mikeng-io/nora/commit/bbb1c6a7c1c11ed8b88ec01aee4e257387252154))
+
+
+### Performance
+
+* **aws:** send the web app's pages before Nora is loaded ([d02dffb](https://github.com/mikeng-io/nora/commit/d02dffb45d0aafee09b7055953b05db51cd5fca6))
+* **ci:** go through each test file once per selection ([6804d8c](https://github.com/mikeng-io/nora/commit/6804d8c2f33657e36e6a3860ad60749d9c26293f))
+* **memory:** ask for the question's vector before the memory is read ([a654f71](https://github.com/mikeng-io/nora/commit/a654f71d89ed415274e7ecd6231e41f00c9e74b8))
+* **memory:** read every kind of claim for a pass in one statement ([1d692b8](https://github.com/mikeng-io/nora/commit/1d692b819fb0523851d1b70adb53dec501194ad8))
+* **portal:** read the graph in fewer, larger questions ([308de33](https://github.com/mikeng-io/nora/commit/308de333f7f03207c1c0b5e029a1602e15378592))
+
 ## [8.0.11](https://github.com/mikeng-io/nora/compare/v8.0.10...v8.0.11) (2026-12-25)
 
 
