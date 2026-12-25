@@ -363,6 +363,14 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
             if name != "discord-bridge":
                 assert "/ready" in after["healthcheck"]["test"][-1]
                 before["healthcheck"]["test"] = after["healthcheck"]["test"]
+    before, after = (model["services"]["instagram-bridge"] for model in (old_model, new_model))
+    if "NORA_BRIDGE_RECOGNISER" not in before["environment"]:
+        # Instagram's own credentials too; the shared bearer stays, for its social addresses.
+        for caller in ("", "PROJECTION_", "OPERATOR_"):
+            assert after["environment"].pop(f"NORA_BRIDGE_{caller}RECOGNISER") == ""
+        assert after["healthcheck"]["test"] == [
+            "CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18082/ready"]
+        before["healthcheck"]["test"] = after["healthcheck"]["test"]
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "

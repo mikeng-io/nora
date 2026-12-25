@@ -101,6 +101,9 @@ Each line of credentials is a pair that `nora auth service` prints, used in one 
 | a voice | `VOICE_OWNER_CREDENTIAL` and `VOICE_OWNER_RECOGNISER` |
 | a voice | `VOICE_WAKE_CREDENTIAL`, and its recogniser as `NORA_SERVICE_VOICE_WAKE` |
 
+Empty `[speech.tts] sidecars` where no voice is used: that list alone decides whether the wrapper
+asks for the credentials of a voice.
+
 `NORA_BRIDGE_TOKEN` stays: Instagram's social addresses, the sound for the wake gate and Nora's own
 `/app/v1/bridge/` still take it.
 
