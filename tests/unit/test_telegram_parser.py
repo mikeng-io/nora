@@ -19,6 +19,7 @@ from nora.platform.telegram.parser import (
     parse_update,
     utf16_slice,
 )
+from nora.social.app.action_policy import extract_instagram_post_codes
 
 BOT = BotSelf(user_id=7000000001, usernames=frozenset({"nora_test_bot"}))
 USER = {"id": 5000000101, "is_bot": False, "first_name": "Ash", "last_name": "Example"}
@@ -206,6 +207,14 @@ def test_a_forwarded_message_is_marked_and_its_mention_does_not_address_her():
     forwarded = _captured(_msg(**fields, forward_origin=origin))
     assert (forwarded.body, forwarded.mentions) == (f"[forwarded message] {text}", frozenset())
     assert _captured(_msg(**fields)).mentions == {"7000000001"}  # positive control
+
+
+def test_a_post_linked_in_a_forward_is_not_named_by_who_forwards_it():
+    fields = {"text": "https://www.instagram.com/p/ABC123/ like it"}
+    origin = {"type": "hidden_user", "sender_user_name": "Somebody", "date": 1766000000}
+    assert extract_instagram_post_codes(
+        _captured(_msg(**fields, forward_origin=origin)).body) == frozenset()
+    assert extract_instagram_post_codes(_captured(_msg(**fields)).body) == {"ABC123"}
 
 
 def test_a_channels_post_in_its_discussion_group_is_the_channel_speaking():

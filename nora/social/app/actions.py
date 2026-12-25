@@ -210,7 +210,6 @@ class SocialActionExecutor:
         ctx: TurnActionContext,
         link: str | None = None,
         item_handle: str | None = None,
-        confirmation_id: str | None = None,
     ) -> SocialActionResult:
         """Execute a Tier 1 engagement mutation (`like`, `unlike`, `save`, `unsave`)."""
         if verb not in TIER1_CAPS:
@@ -219,17 +218,14 @@ class SocialActionExecutor:
             )
         if denied := self._check_common_permits(network=network, tier=1, verb=verb, ctx=ctx):
             return denied
-        link, item_handle = (link or "").strip(), (item_handle or "").strip()
-        resolved = None
-        if link or item_handle or not confirmation_id:
-            resolved = await self._resolve_engage_target(
-                network=network, link=link, item_handle=item_handle, ctx=ctx
-            )
+        resolved = await self._resolve_engage_target(
+            network=network, link=(link or "").strip(), item_handle=(item_handle or "").strip(),
+            ctx=ctx,
+        )
         if isinstance(resolved, SocialActionResult):
             return self._finish(resolved, ctx)
         return await self._authorize_and_run(
-            network=network, verb=verb, target=resolved,
-            ctx=ctx, confirmation_id=confirmation_id,
+            network=network, verb=verb, target=resolved, ctx=ctx, confirmation_id=None,
         )
 
     async def relation(
@@ -310,7 +306,8 @@ class SocialActionExecutor:
         code = instagram_post_code(link)
         if code is None:
             return SocialActionResult("refused", "invalid_target_link", network)
-        explicit = code in extract_instagram_post_codes(ctx.user_message_text)
+        explicit = any(code in extract_instagram_post_codes(text)
+                       for text in (ctx.user_message_text, *ctx.earlier_texts))
         return ResolvedTarget(
             canonical_target_id=f"post:{code}",
             provenance="user_explicit" if explicit else "untrusted_external",
@@ -466,8 +463,10 @@ class SocialActionExecutor:
             caller=ctx.caller_id, account=adapter.account, network=network, verb=verb,
             canonical_target_id=target.canonical_target_id, target_label=target.label,
         )
-        stranger_relation = verb not in TIER1_CAPS and target.provenance != "unit_member"
-        if (not stranger_relation and not ctx.mentions_others
+        if verb in TIER1_CAPS:
+            # Easily taken back, and asked for by a permitted caller on a post they named.
+            return authority
+        if (target.provenance == "unit_member" and not ctx.mentions_others
                 and commands(
                     ctx.user_message_text, verb, target, mentions_nora=ctx.mentions_nora)):
             return authority
