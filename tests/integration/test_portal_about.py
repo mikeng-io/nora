@@ -396,6 +396,13 @@ async def test_a_belief_from_ones_own_direct_room_is_shown(about):
     assert f'subject="{PERSON}"' in _head(prompt) and 'state="current"' in _head(prompt)
 
 
+async def test_a_belief_from_anothers_direct_room_is_not_shown(about):
+    await about.send({"kind": "row", "id": await _belief(
+        about, room=DM[OTHER], identities=[PERSON])})
+
+    assert SAID not in _block(await about.prompt())
+
+
 async def test_a_document_of_the_portal_room_is_shown_by_its_title(about):
     key = await about.document(SAID, platform=PORTAL, room=PERSON)
 
