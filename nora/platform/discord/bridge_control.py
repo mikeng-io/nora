@@ -134,7 +134,8 @@ class BridgeControlClient:
                 outcome, result = await self.calls.submit(operation, contract="voice")
             except BridgeUnavailableError as exc:
                 if exc.status is not None and exc.status < 500:
-                    return VoiceAnswer(Voiced.REFUSED, "not_served")
+                    return VoiceAnswer(
+                        Voiced.UNKNOWN if reached else Voiced.REFUSED, "not_served")
                 if not reached and isinstance(exc.__cause__, aiohttp.ClientConnectorError):
                     return VoiceAnswer(Voiced.REFUSED, "nobody_answers")
                 outcome, result, reached = "", {}, True
@@ -183,6 +184,8 @@ class BridgeMusicTool:
 
     @staticmethod
     def _told(answer: VoiceAnswer) -> MusicToolOutcome:
+        if answer.ended is Voiced.UNKNOWN:
+            return MusicToolOutcome(status="unavailable", uncertain=True)
         if answer.ended is not Voiced.DONE:
             reason = answer.reason or ""
             return MusicToolOutcome(

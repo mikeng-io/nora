@@ -1235,6 +1235,8 @@ class MusicToolOutcome:
     note: str = ""
     # The songs that come next, first to last, as far as they are told.
     upcoming: tuple[str, ...] = ()
+    # It may have been done, or may still be under way: never told as not done.
+    uncertain: bool = False
 
 
 @runtime_checkable

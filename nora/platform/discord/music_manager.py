@@ -120,6 +120,9 @@ class MusicPlayerManager:
         # Serialize lookup, connection and enqueue across awaits so concurrent plays cannot race.
         self._guild_locks: dict[str, asyncio.Lock] = {}
 
+    def has_session(self, guild_id: str) -> bool:
+        return guild_id in self._players
+
     async def play(
         self,
         *,

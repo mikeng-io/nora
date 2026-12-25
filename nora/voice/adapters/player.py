@@ -63,10 +63,9 @@ def _told(outcome: MusicToolOutcome) -> Ended:
         song = (None if outcome.title is None or outcome.url is None
                 else {"title": outcome.title, "address": outcome.url})
         return Ended(OperationOutcome.COMPLETE, said={"song": song, "waits": outcome.queued})
-    reason = _NOTES.get(outcome.note)
-    # A failure on the way may have left a part of it done; every other reason came before it.
-    known = reason is not None and reason != "join_failed"
-    return Ended(OperationOutcome.REJECTED if known else OperationOutcome.UNCERTAIN, reason)
+    reason = None if outcome.uncertain else _NOTES.get(outcome.note)
+    return Ended(OperationOutcome.UNCERTAIN if reason is None else OperationOutcome.REJECTED,
+                 reason)
 
 
 class VoiceEvents:

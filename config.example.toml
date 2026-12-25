@@ -65,7 +65,6 @@ base_url = "http://telegram-bridge:18094"  # the bridge holds the bot token; the
 # [bridges]
 
 # redis_url_env = "NORA_REDIS_URL"
-# token_env = "NORA_BRIDGE_TOKEN"   # the Discord bridge's player and voice alone
 # lease_seconds = 300
 
 [llm]

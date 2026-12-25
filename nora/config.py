@@ -144,8 +144,6 @@ class BridgesConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     redis_url_env: str = "NORA_REDIS_URL"
-    # The bearer of the player's and the voice's addresses on the Discord bridge.
-    token_env: str = "NORA_BRIDGE_TOKEN"   # noqa: S105 — names a variable
     lease_seconds: int = 300
 
 

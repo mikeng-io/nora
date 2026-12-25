@@ -36,9 +36,7 @@ _NOTHING_CAME = MusicToolOutcome(
     note=f"Nothing came back for that. There may be no such song of up to {LONGEST_SECONDS // 60} "
          "minutes, or the music service did not answer.")
 _NONE_THERE = MusicToolOutcome(status="nothing_found", note="No song waits at that place now.")
-_UNCERTAIN = MusicToolOutcome(
-    status="unavailable",
-    note="It is not known whether that was done. Read what is on before trying again.")
+_UNCERTAIN = MusicToolOutcome(status="unavailable", uncertain=True)
 _NO_DEVICE = ("No device is playing it: say that somebody has to press Play here on the Music "
               "page, on the device the sound should come from.")
 _PAUSED = "The music is paused."

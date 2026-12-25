@@ -169,13 +169,17 @@ class VoiceControllerClient:
                         str((result or {}).get("reason") or outcome))
                 if status in (400, 401, 403, 404, 413):
                     # Nobody would do it differently a second time: a setting is wrong.
-                    raise VoiceControllerUnavailable(f"{kind} -> {status}")
+                    raise self._unended(reached, f"{kind} -> {status}")
                 reached = reached or outcome == "pending"
                 if clock() + pause >= until:
-                    wrong = VoiceControllerUncertain if reached else VoiceControllerUnavailable
-                    raise wrong(f"{kind}: no end was told")
+                    raise self._unended(reached, f"{kind}: no end was told")
                 await asyncio.sleep(pause)
                 pause = min(2 * pause, _LONGEST_PAUSE_SECONDS)
+
+    @staticmethod
+    def _unended(reached: bool, said: str) -> VoiceControllerError:
+        """Not done only while nothing of it can have reached the controller."""
+        return VoiceControllerUncertain(said) if reached else VoiceControllerUnavailable(said)
 
     async def _came_too_late(self, session: aiohttp.ClientSession, operation: str) -> bool:
         """Whether its run had ended before it came, which only the controller's record says."""
