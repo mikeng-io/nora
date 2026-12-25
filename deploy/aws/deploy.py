@@ -556,10 +556,11 @@ class Installation:
         ran = self.in_her_environment(
             "scripts/managed_identity_handoff.py", *given, may_fail=True, **env)
         if ran.returncode and "different-import" in ran.stdout:
-            say("People: these files were not handed over. The database has a handover from other "
-                "ones, and whether that one finished is not known here. When she knows the people, "
-                "there is nothing to do. When she does not, put back identity.toml and policy.toml "
-                "as they were the first time and type the same command again.")
+            say("People: nothing was handed over now. identity.toml or policy.toml is not, letter for "
+                "letter, what the database's handover was begun with; a new comment is enough for "
+                "that. Whether that handover finished is not known here. When she knows the people, "
+                "there is nothing to do. When she does not, put both files back as they were then "
+                "and type the same command again.")
         elif ran.returncode:
             raise Stopped(f"{ran.stdout}The people in identity.toml and policy.toml could not be "
                           "handed over. docs/engineering/managed-identity-handoff.md says more.")

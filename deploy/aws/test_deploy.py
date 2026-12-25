@@ -183,7 +183,8 @@ def test_a_handover_from_other_files_is_no_failure_and_is_not_called_finished(de
     desk.tools.answer({"handoff.py apply": (2, "refused: different-import")})
     make("up")
     said = capsys.readouterr().out
-    assert "whether that one finished is not known" in said and "Nora is up." in said
+    assert "Whether that handover finished is not known" in said and "Nora is up." in said
+    assert "a new comment is enough" in said  # it goes by the files' letters, not by the people
     assert "People: handed over" not in said
     desk.tools.answer({"handoff.py apply": (3, "unavailable: target-check")})
     with pytest.raises(SystemExit, match="unavailable: target-check"):
