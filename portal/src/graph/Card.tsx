@@ -11,6 +11,24 @@ import { noted, quoted, useRowWords, Words, wordsOf } from "./words";
 
 /** How far from its row the card stands, and how wide it may be, in px. */
 const OFF = 20, WIDE = 320;
+/** How far from the heading it stays, in px. */
+const GAP = 10;
+
+type Box = { left: number; top: number; right: number; bottom: number };
+/** Where a card may stand so that the heading can still be read: where it would, else above the heading, else beside it. Where neither has room it stands as high as it may. */
+export function clearOf(head: Box | null, [left, top]: readonly [number, number], [wide, high]: readonly [number, number], end: number, least: number): [number, number] {
+  if (!head || left >= head.right || left + wide <= head.left || top >= head.bottom || top + high <= head.top) return [left, top];
+  const above = head.top - high - GAP;
+  return above < least && head.right + GAP + wide <= end ? [head.right + GAP, top] : [left, Math.max(least, above)];
+}
+
+/** The heading with its text and its list, as far as they reach; nothing while it is away. */
+function headed(graph: HTMLElement | null): Box | null {
+  const head = graph?.querySelector<HTMLElement>(":scope > .ghead");
+  if (!head || (graph!.hasAttribute("data-near") && !graph!.hasAttribute("data-bare"))) return null;
+  const right = Math.max(0, ...[...head.children].map((e) => (e as HTMLElement).offsetLeft + (e as HTMLElement).offsetWidth));
+  return { left: head.offsetLeft, top: head.offsetTop, right: head.offsetLeft + right, bottom: head.offsetTop + head.offsetHeight };
+}
 
 /** What a row rests on and what came of it, counted from what is there to be seen: messages under it, notes over it, and the matters it is part of. */
 export function tiesOf(k: Knot) {
@@ -39,7 +57,8 @@ export function Card({ knot: k, came, aside, scene: s, onScene }: { knot: Knot; 
       const high = el.offsetHeight, flips = x + OFF + WIDE > width - right && x - OFF - WIDE > left;
       if (aside) return void (el.style.transform = `translate(${(width - right - el.offsetWidth - 16).toFixed(1)}px, ${top}px)`);
       const from = Math.min(Math.max(x + (flips ? -OFF - el.offsetWidth : OFF), left + 8), width - right - el.offsetWidth - 8);
-      el.style.transform = `translate(${from.toFixed(1)}px, ${Math.min(Math.max(top - 6, y - 30), height - bottom - high + 20).toFixed(1)}px)`;
+      const at = clearOf(headed(el.parentElement), [from, Math.min(Math.max(top - 6, y - 30), height - bottom - high + 20)], [el.offsetWidth, high], width - right - 8, top - 6);
+      el.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px)`;
       // Beside a row that left the free part of the page there is nothing to say.
       el.style.visibility = x >= left && x <= width - right && y >= 0 && y <= height - bottom + 40 ? "" : "hidden";
     };
