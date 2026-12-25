@@ -340,7 +340,8 @@ class DiscordWorld(World):
         app = bridge.routes()
         self._running.append(asyncio.create_task(bridge.start()))
         async with asyncio.timeout(10):
-            while not bridge.self_id or (  # noqa: ASYNC110 — the bridge tells nobody
+            # Until it has taken up its connections it takes no event of a controller, on purpose.
+            while not (bridge.self_id and hub.adopted) or (  # noqa: ASYNC110 — it tells nobody
                     self.controller.room is not None and not manager.has_session(GUILD)):
                 await asyncio.sleep(0.01)
         if self.controller.room is None:  # once: a later start takes up what there is

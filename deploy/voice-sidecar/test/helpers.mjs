@@ -225,6 +225,7 @@ export async function makeHarness(options = {}) {
   pump.stats = () => ({ backlog_dropped: 0, no_listener_dropped: 0 });
 
   const joinCalls = [];
+  const movedTo = [];
   const joinVoice = async (channelId) => {
     joinCalls.push(channelId);
     if (options.joinGate) await options.joinGate();
@@ -235,6 +236,7 @@ export async function makeHarness(options = {}) {
       player,
       bus,
       pump,
+      moved: (to) => movedTo.push(to),
       leave: async () => {
         leaveCount += 1;
         if (options.leaveGate) await options.leaveGate();
@@ -328,6 +330,7 @@ export async function makeHarness(options = {}) {
     connection: told,
     join,
     joinCalls,
+    movedTo,
     entersStateCalls,
     statePath,
     setFetchBehavior: (fn) => {

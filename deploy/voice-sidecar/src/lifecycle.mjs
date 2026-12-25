@@ -65,14 +65,19 @@ export function createLifecycle({
   let emptyChannelTimer = null; // clock.setTimeout handle for docs/design/voice/README.md «Connection lifecycle»'s grace period, or null when unarmed
   let stateWriteOk = true;
 
-  async function persist(state) {
-    try {
-      await stateStore.write(state);
-      stateWriteOk = true;
-    } catch (err) {
-      stateWriteOk = false;
-      log('error', { event: 'state_store_write_failed', error: String(err?.message ?? err) });
-    }
+  // One after the other, so that what was wanted last is what a restart finds.
+  let written = Promise.resolve();
+  function persist(state) {
+    written = written.then(async () => {
+      try {
+        await stateStore.write(state);
+        stateWriteOk = true;
+      } catch (err) {
+        stateWriteOk = false;
+        log('error', { event: 'state_store_write_failed', error: String(err?.message ?? err) });
+      }
+    });
+    return written;
   }
 
   async function join(targetChannelId) {

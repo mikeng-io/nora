@@ -265,12 +265,6 @@ class HttpVoiceSession:
             self.adopt(connection)
         return connection.playback
 
-    async def _was_moved(self) -> bool:
-        """After an ended run: whether it is the same connection in another room, taken up now."""
-        run = self._run
-        await self.read_playback()
-        return self._run != run
-
     async def renew(self, *, room: str | None = None) -> bool:
         """Adopt the connection that took the place of an ended one, in `room` alone if one is
         named. False without one: to go on then could bring a sound back that was stopped."""
@@ -325,10 +319,14 @@ class HttpVoiceSession:
         self.playback_id = None
 
     async def _end(self, kind: str) -> None:
+        sent = self._run
         try:
-            await self._client.submit(kind, self._guild_id, self._run)
+            await self._client.submit(kind, self._guild_id, sent)
         except RunEnded:
-            if await self._was_moved():
+            # She may have been moved, and whoever looks first takes up the new run.
+            if self._run == sent:
+                await self.read_playback()
+            if self._run != sent:
                 return await self._end(kind)
             log.info("%s for guild %s: its connection had ended already", kind, self._guild_id)
 

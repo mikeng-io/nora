@@ -128,6 +128,31 @@ async def test_stopping_and_leaving_a_connection_that_ended_are_done(world):
     assert fake.room == ROOM, "the connection that is there now is somebody else's to end"
 
 
+@pytest.mark.parametrize("kind", ["stop", "disconnect"])
+async def test_after_a_move_a_stop_holds_also_when_somebody_else_saw_the_move_first(
+        world, monkeypatch, kind):
+    """The watch looks between the controller's «that run has ended» and its reading here."""
+    fake, client = world
+    session = await _joined(fake, client)
+    await session.play("https://cdn.example/a")
+    submit = client.submit
+
+    async def _overtaken(*args, **said):
+        try:
+            return await submit(*args, **said)
+        except RunEnded:
+            await session.read_playback()
+            raise
+
+    monkeypatch.setattr(client, "submit", _overtaken)
+    fake.move("333333333333333333")
+
+    await getattr(session, kind)()
+
+    assert fake.playback is None
+    assert (fake.room is None) is (kind == "disconnect")
+
+
 async def test_a_refusal_keeps_its_reason_and_is_not_asked_again(world):
     fake, client = world
     session = await _joined(fake, client)

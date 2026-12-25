@@ -67,6 +67,7 @@ test('moved to another voice room she stays there with her music: a new run of t
   const now = await h.connection();
   assert.deepEqual([now.state, now.room.id, now.since], ['connected', 'another', before.since]);
   assert.notEqual(now.run, run);
+  assert.deepEqual(h.movedTo, ['another'], 'what she hears is told as heard there');
   assert.deepEqual([now.sounding.state, now.sounding.playback], ['playing', sound.playback]);
   assert.deepEqual([h.leaves(), sound.proc.signals], [0, []]);
   assert.ok(await until(() => JSON.parse(readFileSync(h.statePath, 'utf8')).channel_id === 'another'));
@@ -126,6 +127,21 @@ test('moved to a room without people she leaves it after the same minute as any 
   h.clock.advance(1_000);
   assert.ok(await until(() => h.leaves() > 0));
   assert.deepEqual(h.delivered.map((e) => [e.event, e.room]), [['room_emptied', 'another']]);
+  await h.close();
+});
+
+test('moved and sent away at once, she stays away after a restart: the later wish is kept last', async () => {
+  const kept = [];
+  const stateStore = { write: async (state) => {
+    if (state.channel_id === 'another') await new Promise((resolve) => setTimeout(resolve, 30));
+    kept.push(state);
+  } };
+  const h = await makeHarness({ stateStore });
+  await h.join();
+  moveHer(h, 'another');
+  assert.equal((await h.send('leave')).outcome, 'complete');
+  assert.ok(await until(() => kept.length === 3));
+  assert.deepEqual(kept.at(-1), { desired: 'idle' });
   await h.close();
 });
 

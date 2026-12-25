@@ -772,10 +772,10 @@ def test_the_door_uses_the_credential_beside_the_config_it_was_started_with(
     (tmp_path / "config.toml").write_text(example_config_path.read_text("utf-8"), "utf-8")
     (tmp_path / "secret.toml").write_text(
         f'[credentials]\n{OPERATOR_TOKEN_ENV} = "{OP_TOKEN}"\n', "utf-8")
-    opened: list[tuple[str, str]] = []
+    opened: list[tuple[str, str, str]] = []
 
-    async def _open(_deps: Any, *, token: str, services: Any) -> None:
-        opened.append((token, repr(services)))
+    async def _open(_deps: Any, *, host: str, token: str, services: Any) -> None:
+        opened.append((host, token, repr(services)))
 
     async def _serve(_app: Any, _port: int) -> None:
         return None
@@ -784,7 +784,7 @@ def test_the_door_uses_the_credential_beside_the_config_it_was_started_with(
     monkeypatch.setattr(main_module, "serve", _serve)
     cfg = load(tmp_path / "config.toml", require_secrets=False)
     asyncio.run(main_module.App(cfg=cfg, deps=SimpleNamespace())._serve_http(object()))  # type: ignore[arg-type]
-    assert opened == [(OP_TOKEN, "Services()")]
+    assert opened == [("127.0.0.1", OP_TOKEN, "Services()")]
 
 
 def test_the_command_finds_the_credential_when_the_config_path_names_the_home(

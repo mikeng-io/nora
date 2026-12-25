@@ -95,7 +95,9 @@ boundary like any other.
   command, audio or event naming a stale generation cannot act on its successor.
 - Somebody who may move her takes the music along: its list and its pause go on in the new
   voice room, under the same rule for a room without people, while nothing meant for the
-  room before is said there. In a stage she does not stay.
+  room before is said there. In a stage she does not stay. Two limits are accepted: a
+  controller that starts anew before the player has noticed the move ends the music, and
+  when both processes start anew at once, the player looks in the room it saved before the move.
 - Whether a restart rejoins is durable desired state, and an explicit exit makes it
   idle. After a restart Nora adopts the controller's live connection rather than
   restoring a competing one. A song that was playing may then go on, from its start and
