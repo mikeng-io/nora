@@ -136,7 +136,7 @@ TOOLS = {
         level=3,
     ),
     "social_publish": NativeTool(
-        1,
+        2,  # The second is for the one call more that a wrong handle's answer asks for.
         tool_class="noticed",
         for_people=ForPeople(
             "social", "Comment on a post",
