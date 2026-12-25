@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
-from scripts.api_contract import PARTS, ROOT, WHOLE
+from scripts.api_contract import PARTS, ROOT, put_together, read_parts
 
 DESIGN = ROOT / "docs" / "design" / "api"
 
@@ -258,7 +258,8 @@ class _Reading:
             return
         contract, collection, rest = parts[1], parts[2], parts[3:]
         if collection in ("queries", "operations", "blobs"):
-            fits = {"queries": [[]], "operations": [[], ["{id}"]], "blobs": [["{key}"]]}
+            fits: dict[str, list[list[str]]] = {
+                "queries": [[]], "operations": [[], ["{id}"]], "blobs": [["{key}"]]}
             if rest not in fits[collection]:
                 self._fault(path, f"`{collection}` has no path like this below it")
             return
@@ -518,5 +519,4 @@ def served_document() -> dict[str, Any]:
 
 def whole_document() -> dict[str, Any]:
     """The one description of Nora's API, put together from every server's document."""
-    document: dict[str, Any] = json.loads(WHOLE.read_text())
-    return document
+    return put_together(read_parts())

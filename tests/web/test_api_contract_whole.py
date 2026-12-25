@@ -1,21 +1,22 @@
 """The one description of Nora's API is put together from every server's document, and the build
-fails where it is old or two servers disagree (`scripts/api_contract.py`)."""
+fails where two servers disagree (`scripts/api_contract.py`)."""
 
 from __future__ import annotations
 
 import copy
+import itertools
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import pytest
 
+from nora.web.v1 import HealthPart, build_contract_document, measured_health_route
 from scripts.api_contract import (
     PARTS,
-    WHOLE,
     DisagreementError,
     put_together,
     read_parts,
-    rendered,
 )
 
 Document = dict[str, Any]
@@ -51,11 +52,6 @@ def _bridge(*, unsupported: tuple[str, ...] = ()) -> Document:
     }, "components": {"schemas": {
         "ops.send": _kind("send"), "ops.vote": _kind("vote"),
         "ops.result": {"type": "object"}, "Account": {"type": "object"}}}}
-
-
-def test_the_committed_whole_is_what_the_parts_say_now() -> None:
-    assert WHOLE.read_text() == rendered(put_together(read_parts())), (
-        "rewrite it: make api-contract")
 
 
 def test_the_public_part_is_a_true_part_of_the_whole() -> None:
@@ -108,6 +104,37 @@ def test_how_each_server_is_signed_in_to_is_said_of_its_own_routes() -> None:
         {"session": []}, {"service": []}]
 
 
+def _with_health(document: Document) -> Document:
+    """A bridge's document, with the health every server serves for itself."""
+    route = measured_health_route(_measure, source="bridge")
+    own = build_contract_document((route,))
+    return {**document,
+            "paths": {**document["paths"], **{
+                path: entry for path, entry in own["paths"].items() if "health" in path}},
+            "components": {"schemas": {
+                **document["components"]["schemas"], **own["components"]["schemas"]}}}
+
+
+async def _measure() -> tuple[datetime, tuple[HealthPart, ...]]:
+    raise AssertionError("a document reads nothing")
+
+
+def test_two_bridges_join_both_doors_in_any_order() -> None:
+    parts = {**read_parts(), "first": _with_health(_bridge()),
+             "second": _with_health(_bridge(unsupported=("vote",)))}
+    for order in itertools.permutations(parts):
+        whole = put_together({server: parts[server] for server in order})
+
+        health = whole["paths"]["/v1/system/health"]["get"]
+        assert set(health["x-nora-servers"]) == set(parts)
+        assert health["x-nora-callers"] == ["operator", "person", "service"]
+        assert whole["paths"]["/v1/platform/operations"]["post"]["x-nora-unsupported"] == {
+            "second": ["vote"]}
+        assert sorted(str(form) for form in health["responses"]["200"]["content"][
+            "application/json"]["schema"]["anyOf"]) == sorted(
+                str({"$ref": REF + name}) for name in ("health.list", "measured_health.list"))
+
+
 def _another_shape(document: Document) -> None:
     document["components"]["schemas"]["Account"]["properties"] = {"id": {"type": "string"}}
 
@@ -125,6 +152,12 @@ def _another_name_for_a_kind(document: Document) -> None:
     body["discriminator"]["mapping"]["send"] = REF + "other.send"
 
 
+def _a_body_without_a_name(document: Document) -> None:
+    body = document["paths"]["/v1/platform/operations"]["post"]["requestBody"]["content"][
+        "application/json"]["schema"]
+    body["oneOf"][0] = {"type": "object", "properties": {"kind": {"const": "send"}}}
+
+
 def _one_name_for_two_routes(document: Document) -> None:
     paths = document["paths"]
     paths["/v1/platform/rooms"] = paths.pop("/v1/platform/own-accounts")
@@ -134,8 +167,9 @@ def _one_name_for_two_routes(document: Document) -> None:
     (_another_shape, "`Account` has another shape"),
     (_another_answer, "describe it differently, in parameters"),
     (_another_name_for_a_kind, "`send` has two shapes"),
+    (_a_body_without_a_name, "give each kind's a name"),
     (_one_name_for_two_routes, "are both called `list_own_accounts`"),
-], ids=["a shape", "a filter", "a kind's name", "a route's name"])
+], ids=["a shape", "a filter", "a kind's name", "a body's name", "a route's name"])
 def test_two_parts_that_disagree_are_not_put_together(
     change: Callable[[Document], None], message: str,
 ) -> None:

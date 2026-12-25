@@ -9,12 +9,16 @@ check: that list is never a pass. It really sends the operations it is given sam
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
+import hashlib
 import json
 import re
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlencode
 from uuid import uuid4
 
 import aiohttp
@@ -35,16 +39,36 @@ _METHODS = ("get", "post", "put", "patch", "delete")
 _PLATFORM_CONTRACTS = {"platform", "sources"}
 _NO_PLATFORM_WORD = {"cursor", "limit", "since", "until", "date", "state"}
 _EARLIER_RUN = "a-run-that-has-ended"
-_PENDING_TRIES = 50
+_NOT_FOUND = (404, {"error": "not_found"})
+_MOST_PAGES = 200
 
 
 @dataclass(frozen=True)
 class Sample:
-    """An operation of one kind the suite may send: a whole body under an identity of its own each
-    time, and the same identity with another effect."""
+    """An operation of one kind the suite may send, which this server can do: a whole body under an
+    identity of its own each time, and the same identity with another effect."""
 
     fresh: Callable[[], Json]
     changed: Callable[[Json], Json]
+    #: Why two callers never mint one identity of this kind, where the caller does not choose it.
+    not_chosen: str | None = None
+
+
+@dataclass(frozen=True)
+class Narrow:
+    """A service registered for the same contracts, for no kind, and for these collections alone,
+    each a `contract.collection`."""
+
+    credential: str
+    reads: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class File:
+    """A file the server holds: the key it is read under, and its bytes, two at least."""
+
+    key: str
+    content: bytes
 
 
 @dataclass(frozen=True)
@@ -60,12 +84,19 @@ class Server:
     foreign: str
     #: By `contract.kind`.
     operations: Mapping[str, Sample] = field(default_factory=dict)
-    #: By `contract/collection`, the body of a query without its `collection`.
+    #: By `contract.collection`, the body of a query without its `collection`.
     queries: Mapping[str, Json] = field(default_factory=dict)
+    narrow: Narrow | None = None
+    #: By contract.
+    files: Mapping[str, File] = field(default_factory=dict)
     #: How many effects it has had so far, told by whatever stands in for the outside.
     effects: Callable[[], Awaitable[int]] | None = None
     #: Ends the process and starts it over what it keeps; the address it then has.
     restart: Callable[[], Awaitable[str]] | None = None
+    #: The next effect happens, and the process ends before it hears so.
+    lose_the_next_answer: Callable[[], Awaitable[None]] | None = None
+    #: Seconds an operation may stay `pending`, and an effect may take to happen.
+    patience: float = 5.0
 
 
 @dataclass
@@ -110,6 +141,7 @@ class _Examination:
         await self._who_asks()
         await self._undescribed()
         self._platform_words()
+        await self._narrow_registration()
         for where, path, entry in self._entries("x-nora-kind"):
             await self._route(where, path, entry)
         await self._health()
@@ -143,6 +175,19 @@ class _Examination:
     async def _effects(self) -> int:
         return 0 if self._server.effects is None else await self._server.effects()
 
+    def _body_forms(self, entry: Entry) -> list[Json]:
+        """What its body may be, one for each kind or collection; none where it is no JSON."""
+        content = entry.get("requestBody", {}).get("content", {}).get("application/json")
+        return [] if content is None else content["schema"].get("oneOf", [content["schema"]])
+
+    def _body_of(self, entry: Entry, word: str, said: str) -> Json:
+        """The shape of the body whose `word`, a kind or a collection, is `said`."""
+        for form in self._body_forms(entry):
+            shape = self._schemas.get(form.get("$ref", "").rsplit("/", 1)[-1], form)
+            if shape.get("properties", {}).get(word, {}).get("const") == said:
+                return shape
+        return {}
+
     # The document.
 
     def _valid(self) -> None:
@@ -169,6 +214,8 @@ class _Examination:
             if set(entry.get("x-nora-unsupported", ())) - set(
                     entry.get("x-nora-operation-kinds", ())):
                 self._fault("document", where, "a kind that is unsupported is described as well")
+            if any("$ref" not in form for form in self._body_forms(entry)):
+                self._fault("document", where, "each body it takes is a shape with a name")
 
     async def _served_document(self) -> None:
         credential = next(iter(self._server.credentials.values()))
@@ -199,11 +246,41 @@ class _Examination:
         for where, path, _entry in self._entries():
             for who, credential in strangers.items():
                 method = where.split(" ", 1)[0]
-                body = None if method == "GET" else {}
+                body: Json | None = None if method == "GET" else {}
                 answer = await self._ask(method, _filled(path), credential, body)
                 if answer != (401, {"error": "unauthorized"}):
                     self._fault("caller", where, f"{who} is told only that it is not signed in, "
                                                  f"and was answered {answer[0]}")
+
+    async def _narrow_registration(self) -> None:
+        """A service reaches what it is registered for, and the rest does not exist for it."""
+        narrow, before = self._server.narrow, await self._effects()
+        if narrow is None:
+            self._unchecked("registration", "no credential of a service that may do less")
+            return
+        for where, path, entry in self._entries("x-nora-kind"):
+            kind, contract = entry["x-nora-kind"], entry.get("x-nora-contract")
+            if "service" not in entry.get("x-nora-callers", ()):
+                continue
+            asked: list[tuple[str, bool, Json | None]] = []
+            if kind == "operation":
+                asked = [(name, False, sample.fresh()) for name in entry["x-nora-operation-kinds"]
+                         if (sample := self._server.operations.get(f"{contract}.{name}"))]
+            elif kind == "query":
+                asked = [(name, f"{contract}.{name}" in narrow.reads, {"collection": name, **body})
+                         for name in entry["x-nora-collections"]
+                         if (body := self._server.queries.get(f"{contract}.{name}")) is not None]
+            elif kind in _READS - {"operation_record"}:
+                collection = path.split("/")[3]
+                asked = [(collection, f"{contract}.{collection}" in narrow.reads, None)]
+            for name, allowed, body in asked:
+                answer = await self._ask(
+                    where.split(" ", 1)[0], _filled(path), narrow.credential, body)
+                if (answer == _NOT_FOUND) is allowed or answer[0] == 401:
+                    self._fault("registration", f"{where} {name}", "a service is answered within "
+                                "its registration, and as if the rest were not there")
+        if await self._effects() != before:
+            self._fault("registration", "operations", "a kind it is not registered for was done")
 
     def _platform_words(self) -> None:
         """A platform's own word for a thing is asked for in a query's body, never in an address."""
@@ -257,22 +334,110 @@ class _Examination:
             await self._queries(where, path, entry, credential)
         elif kind not in _READS:
             self._unchecked(where, f"the suite has no check of `{kind}`")
-        elif any(p.get("required") for p in entry.get("parameters", ()) if p["in"] == "query"):
-            self._unchecked(where, "it needs a filter")
         else:
-            answer = await self._ask("GET", _filled(path), credential)
-            if self._fits(where, entry, answer) and "{" in path \
-                    and answer[1]["outcome"] not in ("nothing_found", "unavailable"):
+            await self._read(where, path, entry, credential)
+
+    async def _read(self, where: str, path: str, entry: Entry, credential: str) -> None:
+        asked = {p["name"]: p for p in entry.get("parameters", ()) if p["in"] == "query"}
+        if any(p.get("required") for p in asked.values()):
+            self._unchecked(where, "it needs a filter")
+            return
+        if filters := sorted(set(asked) - {"cursor", "limit"}):
+            self._unchecked(where, f"its filters are not tried: {', '.join(filters)}")
+        answer = await self._ask("GET", _filled(path), credential)
+        if not self._fits(where, entry, answer):
+            return
+        if "{" in path:
+            if answer[1]["outcome"] not in ("nothing_found", "unavailable"):
                 self._fault("envelope", where, "what does not exist is nothing found")
+            if entry["x-nora-kind"] in ("sub_list", "sub_item"):
+                self._unchecked(where, "it is asked for only below something that does not exist")
+            elif entry["x-nora-kind"] == "blob":
+                await self._bytes(where, path, entry, credential)
+            return
+        if "cursor" in asked:
+            await self._pages(where, asked["limit"]["schema"]["maximum"], lambda page: self._ask(
+                "GET", f"{path}?{urlencode(page)}", credential))
+        if f"{path}/{{id}}" in self._document["paths"]:
+            await self._item(f"{path}/{{id}}", credential, answer[1])
+
+    async def _item(self, path: str, credential: str, listed: Json) -> None:
+        """What a list names is read by its id."""
+        where, entry = f"GET {path}", self._document["paths"][path]["get"]
+        items = (listed["payload"] or {}).get("items") or []
+        if not items:
+            self._unchecked(where, "the list is empty, so nothing is read by its id")
+            return
+        named = items[0].get("id")
+        answer = await self._ask("GET", path.replace("{id}", str(named)), credential)
+        if self._fits(where, entry, answer) and (
+                (answer[1]["payload"] or {}).get("id", named) != named
+                or answer[1]["outcome"] != "ok"):
+            self._fault("item", where, "what the list names is found by its id")
+
+    async def _bytes(self, where: str, path: str, entry: Entry, credential: str) -> None:
+        """A file is its own bytes, whole or a part of them, under their hash."""
+        file = self._server.files.get(entry["x-nora-contract"])
+        if file is None:
+            self._unchecked(where, "no sample of a file")
+            return
+        address = self._address.rstrip("/") + re.sub(r"\{[^}]+\}", file.key, path)
+        for part, status, wanted in ((None, 200, file.content),
+                                     ("bytes=1-1", 206, file.content[1:2])):
+            headers = {"Authorization": f"Bearer {credential}"} | (
+                {} if part is None else {"Range": part})
+            async with self._session.get(address, headers=headers) as answer:
+                right = (answer.status, await answer.read()) == (status, wanted)
+                if not right or hashlib.sha256(file.content).hexdigest() not in (
+                        answer.headers.get("ETag", "")):
+                    self._fault("bytes", where, "a file is read whole or in part, as it is, with "
+                                                "its hash as the ETag")
+
+    async def _pages(
+        self, where: str, most: int, ask: Callable[[Json], Awaitable[tuple[int, Any]]],
+    ) -> None:
+        """Followed one at a time, a collection is what one large page says it is."""
+        def _page(answer: tuple[int, Any]) -> tuple[list[Any], str | None]:
+            payload = (answer[1] or {}).get("payload") or {}
+            return payload.get("items", []), payload.get("next_cursor")
+
+        whole, _ = _page(await ask({"limit": most}))
+        if len(whole) < 2:
+            self._unchecked(where, "it holds fewer than two, so its pages are not followed")
+            return
+        walked: list[Any] = []
+        page: Json = {"limit": 1}
+        for _ in range(_MOST_PAGES):
+            items, cursor = _page(await ask(page))
+            walked += items
+            if len(items) > 1 or cursor is None or len(walked) >= len(whole):
+                break
+            page = {"limit": 1, "cursor": cursor}
+        if walked != whole:
+            self._fault("paging", where, "its cursor leads through all of it, once and in order, "
+                                         "by no more than `limit` at a time")
+        if (await ask({"cursor": "not a cursor"}))[0] != 400:
+            self._fault("paging", where, "a cursor it did not give is refused with 400")
 
     async def _queries(self, where: str, path: str, entry: Entry, credential: str) -> None:
         for collection in entry["x-nora-collections"]:
-            body = self._server.queries.get(f"{entry['x-nora-contract']}/{collection}")
+            here = f"{where} {collection}"
+            body = self._server.queries.get(f"{entry['x-nora-contract']}.{collection}")
             if body is None:
-                self._unchecked(f"{where} {collection}", "no sample of a query")
+                self._unchecked(here, "no sample of a query")
                 continue
-            self._fits(f"{where} {collection}", entry, await self._ask(
-                "POST", path, credential, {"collection": collection, **body}))
+            sent = {"collection": collection, **body}
+            if not self._fits(here, entry, await self._ask("POST", path, credential, sent)):
+                continue
+            takes = self._body_of(entry, "collection", collection).get("properties", {})
+            if "cursor" in takes:
+                await self._pages(here, takes["limit"]["maximum"], functools.partial(
+                    self._query, path, credential, sent))
+
+    async def _query(
+        self, path: str, credential: str, sent: Json, page: Json,
+    ) -> tuple[int, Any]:
+        return await self._ask("POST", path, credential, {**sent, **page})
 
     async def _health(self) -> None:
         """A process answers for itself, with at least one part."""
@@ -303,15 +468,17 @@ class _Examination:
                 continue
             if self._server.effects is None:
                 self._unchecked(here, "nobody counts its effects, so one done twice is not seen")
+            bound = "run" in self._body_of(entry, "kind", kind).get("required", ())
             sent = await self._sent_twice(ask, sample)
             if sent is None:
                 continue
             await self._another_effect(ask, sample, *sent)
-            await self._read_back(ask, *sent)
-            bound = self._names_a_run(entry, kind)
+            record = await self._read_back(ask, *sent)
+            await self._another_caller(ask, sample, sent[0], record)
             if bound:
                 await self._earlier_run(ask, sample, entry)
-            await self._after_a_restart(ask, bound, *sent)
+            await self._after_a_restart(ask, bound, *sent, record)
+            await self._stopped_during_it(ask, sample)
 
     async def _unsupported(self, ask: _Operation, sample: Sample) -> None:
         before = await self._effects()
@@ -329,6 +496,11 @@ class _Examination:
             return None
         if first["outcome"] == "unsupported":
             self._fault("unsupported", ask.where, "say in the document that it is not offered")
+            return None
+        done = await self._effects() - before
+        if first["outcome"] != "complete" or (self._server.effects is not None and done != 1):
+            self._fault("done", ask.where, f"what it can do is done once and ends `complete`: it "
+                                           f"ended `{first['outcome']}` and was done {done} times")
             return None
         if await ask.send(body) != first:
             self._fault("repeat", ask.where, "the same identity gives the same record")
@@ -352,7 +524,7 @@ class _Examination:
             self._fault("conflict", ask.where, "the same identity with another effect is "
                                                "`rejected` and changes nothing")
 
-    async def _read_back(self, ask: _Operation, body: Json, first: Json) -> None:
+    async def _read_back(self, ask: _Operation, body: Json, first: Json) -> Json | None:
         own = await ask.read(body["id"])
         if own is None or own["outcome"] != "ok" or own["payload"].get(
                 "outcome", first["outcome"]) != first["outcome"]:
@@ -362,14 +534,23 @@ class _Examination:
         if others is None or others["outcome"] != "nothing_found" or unknown != others:
             self._fault("read-back", ask.where, "another caller finds nothing, exactly as of an "
                                                 "identity nobody sent")
+        return own
 
-    def _names_a_run(self, entry: Entry, kind: str) -> bool:
-        body = entry["requestBody"]["content"]["application/json"]["schema"]
-        for form in body.get("oneOf", [body]):
-            schema = self._schemas[form["$ref"].rsplit("/", 1)[1]]
-            if schema["properties"]["kind"].get("const") == kind:
-                return "run" in schema.get("required", ())
-        return False
+    async def _another_caller(
+        self, ask: _Operation, sample: Sample, body: Json, record: Json | None,
+    ) -> None:
+        """The same identity from another caller is another operation."""
+        if sample.not_chosen is not None:
+            self._unchecked(ask.where, f"one identity from two callers: {sample.not_chosen}")
+            return
+        before = await self._effects()
+        theirs = await ask.send(body, self._server.other)
+        counted = self._server.effects is not None
+        if theirs is not None and (
+                theirs["outcome"] != "complete" or await ask.read(body["id"]) != record
+                or (counted and await self._effects() != before + 1)):
+            self._fault("another caller", ask.where, "an identity is its caller's alone, and "
+                                                     "takes nothing from anybody else's")
 
     async def _earlier_run(self, ask: _Operation, sample: Sample, entry: Entry) -> None:
         """One made for a run that has ended may have been done by it, and is not done now."""
@@ -399,7 +580,7 @@ class _Examination:
         return found
 
     async def _after_a_restart(
-        self, ask: _Operation, bound: bool, body: Json, first: Json,
+        self, ask: _Operation, bound: bool, body: Json, first: Json, record: Json | None,
     ) -> None:
         if self._server.restart is None:
             self._unchecked(ask.where, "the suite cannot start it again, so what it still knows "
@@ -407,12 +588,41 @@ class _Examination:
             return
         before = await self._effects()
         self._address = await self._server.restart()
+        # Whoever sent one that is bound to a run sends it again and does not read it back.
+        known = bound or await ask.read(body["id"]) == record
         again = await ask.send(body)
         right = again == first or (
             bound and again is not None and again["outcome"] == "uncertain")
-        if not right or await self._effects() != before:
+        if not known or not right or await self._effects() != before:
             self._fault("restart", ask.where, "one sent again after a restart is not done again, "
-                                              "and is answered as its record stands")
+                                              "and is answered and read back as it was")
+
+    async def _stopped_during_it(self, ask: _Operation, sample: Sample) -> None:
+        """The process ends after the effect and before it could say so."""
+        lose, restart = self._server.lose_the_next_answer, self._server.restart
+        if lose is None or restart is None or self._server.effects is None:
+            self._unchecked(ask.where, "the suite cannot stop it during the effect, so whether "
+                                       "the identity was written down first is not seen")
+            return
+        body, before = sample.fresh(), await self._effects()
+        await lose()
+        lost = asyncio.create_task(ask.raw(body))
+        try:
+            async with asyncio.timeout(self._server.patience):
+                while await self._effects() == before:  # noqa: ASYNC110 — another process's
+                    await asyncio.sleep(0.01)
+            self._address = await restart()
+        except TimeoutError:
+            self._fault("stopped", ask.where, "the effect it was to be stopped during never came")
+            return
+        finally:
+            lost.cancel()
+            with contextlib.suppress(asyncio.CancelledError, aiohttp.ClientError):
+                await lost
+        again = await ask.send(body)
+        if (again or {}).get("outcome") != "uncertain" or await self._effects() != before + 1:
+            self._fault("stopped", ask.where, "one begun without an end is `uncertain`, and is not "
+                                              "done again: its identity is written down first")
 
 
 @dataclass(frozen=True)
@@ -425,17 +635,21 @@ class _Operation:
     entry: Entry
     credential: str
 
-    async def send(self, body: Json) -> Json | None:
-        """How it ended; one that is pending is read back until it has, for a few seconds."""
-        answer = await self.examination._ask("POST", self.path, self.credential, body)
+    async def raw(self, body: Json, credential: str | None = None) -> tuple[int, Any]:
+        """The answer as it came."""
+        return await self.examination._ask(
+            "POST", self.path, credential or self.credential, body)
+
+    async def send(self, body: Json, credential: str | None = None) -> Json | None:
+        """How it ended; one that is pending is read back until it has, for `patience`."""
+        answer = await self.raw(body, credential)
         if not self.examination._fits(self.where, self.entry, answer):
             return None
         said = _standing(answer[1])
-        for _ in range(_PENDING_TRIES):
-            if said["outcome"] != "pending":
-                break
-            await asyncio.sleep(0.1)
-            record = (await self.read(body["id"]) or {}).get("payload") or {}
+        until = asyncio.get_running_loop().time() + self.examination._server.patience
+        while said["outcome"] == "pending" and asyncio.get_running_loop().time() < until:
+            await asyncio.sleep(0.05)
+            record = (await self.read(body["id"], credential) or {}).get("payload") or {}
             if record.get("outcome", "pending") != "pending":
                 said = {"outcome": record["outcome"], "payload": record}
         return said

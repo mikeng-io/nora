@@ -59,7 +59,9 @@ class FileOperationRecords:
         key, mine = (json.dumps(request.caller.actor), str(body.id)), object()
         first = self._in_flight.setdefault(key, mine) is mine
         try:
-            digest = operation_digest(body.model_dump(mode="json"))
+            # What was sent, never a default: a later release may add one, and the same bytes are
+            # then still the same operation.
+            digest = operation_digest(body.model_dump(mode="json", exclude_unset=True))
             subject = getattr(body, "subject", None)
             try:
                 held = await self._write(
@@ -104,7 +106,7 @@ class FileOperationRecords:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             with closing(sqlite3.connect(self._path, timeout=5)) as db, db:
                 db.row_factory = sqlite3.Row
-                db.execute("PRAGMA synchronous = FULL")
+                db.execute("PRAGMA synchronous = EXTRA")  # FULL may undo one on a power cut
                 db.execute(_TABLE)
                 return work(db)
         return await asyncio.get_running_loop().run_in_executor(self._thread, _run)

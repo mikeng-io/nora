@@ -119,5 +119,7 @@ def links_route(
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="links", stable_name="links",
+        summary="List the open requests to link another account with one of the caller's.",
+        item_name="link request",
         item_type=LinkItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, item_handler=_get)

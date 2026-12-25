@@ -65,4 +65,6 @@ def measured_health_route(
 
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="health", stable_name="health",
+        summary="List how each part of the process that is asked is doing.",
+        item_name="part of the process",
         item_type=HealthPart, callers=callers, list_handler=_list, item_handler=_get)

@@ -131,6 +131,7 @@ def statistics_route(
 
     return CollectionRoute(
         contract=ContractName.PRESENCE, collection="statistics", stable_name="statistics",
+        summary="Sum up how people spent a day, or a window of days.",
         item_type=Statistics, callers=frozenset({CallerKind.PERSON}), query_type=DayParams,
         list_handler=_statistics, paged=False,
         description="How each person spent the window, summed over their stays and trips. "

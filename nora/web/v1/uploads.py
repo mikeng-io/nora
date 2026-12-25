@@ -90,6 +90,7 @@ def upload_path_entry(
 
     return {
         "operationId": f"put_{upload.stable_name}",
+        "summary": "Send in the bytes of one file, under a key the client made.",
         "x-nora-contract": contract.value,
         "x-nora-collection": "blobs",
         "x-nora-name": upload.stable_name,

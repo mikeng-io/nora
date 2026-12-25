@@ -116,6 +116,9 @@ A read ends in one of three outcomes:
 - What a caller may not see is *nothing found*, exactly as what does not exist. The
   answer does not say that something was left out.
 - A read that stopped at a bound says it is partial and where it stopped.
+- Over HTTP, *unavailable* and *uncertain* are answered 503 with the same parts as any other
+  answer. Nobody known is 401 with `{"error": "unauthorized"}` and nothing else; what a known caller
+  has no route to is 404 with `{"error": "not_found"}`.
 - Any answer may be asked for again with the version the caller holds. One that has
   not changed answers so, without its payload. Access is checked first.
 
@@ -150,6 +153,9 @@ A read ends in one of three outcomes:
   end is *uncertain*. Where the effect ends with the process, as a sound does, the operation names
   instead the run it was made for. One made for an earlier run has no effect now and is *uncertain*,
   because that run may have done it. A process that can do neither does not offer the kind.
+  A collection of the same contract names the run there is now, as `connections` does for each
+  connection, idle ones too. After a restart whoever sent such an operation sends it again and does
+  not read it back: the new run would find nothing, and that would not be true.
 - **One identity, one owner.** A contract may gather kinds of
   [several owners](contracts.md#who-owns-what). Each keeps the records of its own kinds,
   and the door finds the owner that holds an identity by asking each of them. A
@@ -252,5 +258,9 @@ a process serves, never written by hand.
 
 - It is an OpenAPI document that any common tool can read: each route says in a sentence what
   it is for and how its caller signs in. The public part names the portal's address alone.
+- What OpenAPI has no word for is said on each route in a field that begins with `x-nora-`: the
+  contract, the collection, the operation kinds and those *unsupported*, who may call it, what sort
+  of route it is and the outcomes it may have. A Python server's shared types write them (`web/`);
+  one in another language writes the same. A kind bound to a run has a required field `run`.
 - The portal shows that part as a page to whoever is signed in. The page loads nothing from
   elsewhere, and trying a route there is a request like any other, with that person's rights.

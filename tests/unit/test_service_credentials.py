@@ -47,6 +47,8 @@ def _registered(**changes: object) -> dict[str, object]:
         ({"kinds": frozenset({"ledger.note"})}, "known contract"),
         ({"kinds": frozenset({"intake"})}, "known contract"),
         ({"kinds": frozenset({"management.grant"})}, "among its contracts"),
+        ({"collections": frozenset({"system.health"})}, "one of its contracts"),
+        ({"collections": frozenset({"intake"})}, "one of its contracts"),
         ({"name": "Example Bridge"}, "lowercase"),
         ({"sources": frozenset({" "})}, "empty source"),
         ({"platform_account": ""}, "empty platform account"),

@@ -65,7 +65,9 @@ def provider_sign_in_steps(sign_in: ProviderSignIn) -> tuple[SignInStep[Any, Any
         return SignInStepResult(status=401 if outcome.status is OutcomeStatus.DENIED else 503)
 
     return (
-        SignInStep(SignInStepName.PROVIDER, ProviderRequest, ProviderResponse, 200, _begin),
+        SignInStep(SignInStepName.PROVIDER, ProviderRequest, ProviderResponse, 200, _begin,
+                   summary="Begin a sign-in at a platform's own page."),
         SignInStep(SignInStepName.PROVIDER_SESSION, ProviderSessionRequest, SignInSessionResponse,
-                   200, _finish, sets_session_cookie=True),
+                   200, _finish, sets_session_cookie=True,
+                   summary="Open a session with what the platform's page answered."),
     )

@@ -27,19 +27,22 @@ from nora.platform.registry import AdapterRegistry
 from nora.testing import FakeRecordStore
 from nora.web.v1.services import Services, issue_service_credential
 from scripts.api_contract import PARTS
-from tests.web.api_conformance import Sample, Server, examine, said
+from tests.web.api_conformance import Narrow, Sample, Server, examine, said
 
 pytestmark = pytest.mark.integration
 
 PLATFORM, ACCOUNT, ROOM = "discord", "example-account", "100/200"
 CREDENTIAL, RECOGNISER = issue_service_credential()
 OTHER_CREDENTIAL, OTHER_RECOGNISER = issue_service_credential()
+NARROW_CREDENTIAL, NARROW_RECOGNISER = issue_service_credential()
 OPERATOR = "generated-operator-token"
 BRIDGE = ServiceRegistration(
     name="example-bridge", contracts=frozenset({ContractName.INTAKE}),
     kinds=frozenset({"intake.event"}), sources=frozenset({PLATFORM}),
     platform_account=f"{PLATFORM}:{ACCOUNT}")
 OTHER = replace(BRIDGE, name="other-bridge", platform_account=f"{PLATFORM}:other-account")
+#: Registered for the contract, and for none of its kinds.
+NARROW = ServiceRegistration(name="narrow", contracts=BRIDGE.contracts)
 _ordinal = itertools.count(1000)
 
 
@@ -91,7 +94,8 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
             server = await aiohttp_server(build_private_door(
                 routes=private_routes(deps), operations=private_operations(deps),
                 metrics=Metrics(), token=OPERATOR,
-                services=Services([(BRIDGE, RECOGNISER), (OTHER, OTHER_RECOGNISER)])))
+                services=Services([(BRIDGE, RECOGNISER), (OTHER, OTHER_RECOGNISER),
+                                   (NARROW, NARROW_RECOGNISER)])))
             return str(server.make_url(""))
 
         async def _effects() -> int:
@@ -103,8 +107,18 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
             address=await _start(), document=json.loads(PARTS["private-door"].read_text()),
             credentials={"service": CREDENTIAL, "operator": OPERATOR}, other=OTHER_CREDENTIAL,
             foreign=issue_service_credential()[0],
-            operations={"intake.event": Sample(_event, _another_event)},
+            operations={"intake.event": Sample(
+                _event, _another_event,
+                not_chosen="a bridge derives it from its own account's event")},
+            narrow=Narrow(NARROW_CREDENTIAL),
             effects=_effects, restart=_start))
 
     assert said(report) == []
-    assert report.unchecked == []
+    sent = "POST /v1/intake/operations event"
+    assert sorted(report.unchecked) == [
+        "GET /v1/system/queues/{id}: the list is empty, so nothing is read by its id",
+        f"{sent}: one identity from two callers: a bridge derives it from its own account's event",
+        # The event and its record are one transaction, so nothing comes between them.
+        f"{sent}: the suite cannot stop it during the effect, so whether the identity was written "
+        "down first is not seen",
+    ]

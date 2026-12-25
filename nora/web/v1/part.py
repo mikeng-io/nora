@@ -28,7 +28,9 @@ def build_service_door(
 ) -> web.Application:
     """A door for registered `services`, each within its registration, and for the operator, whom
     `services` knows by a recogniser or `operator` by another check."""
-    services.check_served(operations)
+    services.check_served(operations, (
+        *(f"{route.contract.value}.{route.collection}" for route in routes),
+        *(f"{blob.contract.value}.blobs" for blob in blobs)))
 
     def _identify(authorization: str | None) -> Caller | None:
         known = None if operator is None else operator(authorization)

@@ -1,10 +1,12 @@
 """A tiny bridge, as short as a server of one part of Nora's API can be: it sends, says that it
-has no votes, tells a room's members by the platform's own word for the room, keeps a file and says
-something aloud. A real one is given the same things, over a real platform."""
+has no votes, tells a room's members by the platform's own word for the room, holds one file and
+says something aloud. A real one is given the same things, over a real platform."""
 
 from __future__ import annotations
 
+import asyncio
 import functools
+import hashlib
 import types
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,6 +16,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from nora.domain.api import (
+    Caller,
     CallerKind,
     ContractName,
     OperationOutcome,
@@ -26,10 +29,15 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
     ServiceRegistration,
+    decode_cursor,
+    encode_cursor,
 )
+from nora.domain.blobs import HeldBlob
 from nora.domain.operation_records import Ended, OperationRecords
 from nora.infra.operation_records import FileOperationRecords
 from nora.web.v1 import (
+    BlobPayload,
+    BlobRoute,
     CollectionRoute,
     HealthPart,
     OperationKindSpec,
@@ -46,6 +54,11 @@ APP = ServiceRegistration(
     kinds=frozenset({"platform.send", "platform.vote", "voice.say"}))
 PUBLISHER = ServiceRegistration(
     name="publisher", contracts=APP.contracts, kinds=APP.kinds)
+#: May read a room's members, and nothing else of the platform.
+LISTENER = ServiceRegistration(
+    name="listener", contracts=frozenset({ContractName.PLATFORM, ContractName.VOICE}),
+    collections=frozenset({"platform.members"}))
+FILE = b"the bytes of a picture"
 Ref = Field(min_length=1, max_length=128)
 
 
@@ -103,10 +116,22 @@ class Platform:
 
     def __init__(self) -> None:
         self.taken: list[str] = []
+        self.loses_the_next = False
+        self._waiting: list[asyncio.Future[None]] = []
 
     async def take(self, request: OperationRequest) -> Ended:
         self.taken.append(request.payload.text)
+        if self.loses_the_next:
+            self.loses_the_next = False
+            self._waiting.append(asyncio.get_running_loop().create_future())
+            await self._waiting[-1]
         return Ended(OperationOutcome.COMPLETE, said={"post": f"post-{len(self.taken)}"})
+
+
+    def lose(self) -> None:
+        """The process that waits for an answer ends without one."""
+        while self._waiting:
+            self._waiting.pop().cancel()
 
 
 def ok(payload: Any) -> Read[Any]:
@@ -116,7 +141,25 @@ def ok(payload: Any) -> Read[Any]:
 
 
 async def _members(request: ReadRequest) -> Read[Page[MemberItem]]:
-    return ok(Page(items=(MemberItem(id=f"{request.params.room}/1", name="Example"),), order="id"))
+    """Three members, by a cursor that says how many went before."""
+    after = 0 if request.cursor is None else int(decode_cursor(request.cursor)["after"])
+    everyone = [MemberItem(id=f"{request.params.room}/{n}", name="Example") for n in range(3)]
+    until = after + (request.limit or 1)
+    return ok(Page(items=tuple(everyone[after:until]), order="id",
+                   next_cursor=encode_cursor({"after": until}) if until < 3 else None))
+
+
+async def _file(_caller: Caller, key: str) -> Read[BlobPayload]:
+    digest = hashlib.sha256(FILE).hexdigest()
+    if key != "picture":
+        return nothing()
+    return ok(BlobPayload(media_type="image/png", content=HeldBlob(FILE, digest)))
+
+
+def nothing() -> Read[Any]:
+    """A read that every source answered, and none has it."""
+    return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=datetime.now(UTC),
+                source="example", scope=Scope(kind=ScopeKind.INSTALLATION))
 
 
 async def _health() -> tuple[datetime, tuple[HealthPart, ...]]:
@@ -147,8 +190,13 @@ def example_part(
             return Ended(OperationOutcome.UNCERTAIN)
         return await platform.take(request)
 
+    held = Connection(id="voice", run=run)
+
     async def _connections(_request: ReadRequest) -> Read[Page[Connection]]:
-        return ok(Page(items=(Connection(id="voice", run=run),), order="id"))
+        return ok(Page(items=(held,), order="id"))
+
+    async def _connection(request: ReadRequest) -> Read[Connection]:
+        return ok(held) if request.item_id == held.id else nothing()
 
     records = changed.pop("records", FileOperationRecords)
     sent = records(kept / "platform", source="example", keep=timedelta(days=1))
@@ -159,12 +207,17 @@ def example_part(
         "routes": (
             CollectionRoute(
                 contract=ContractName.PLATFORM, collection="members", stable_name="room_members",
+                summary="List who is in a room.", paged=True,
                 item_type=MemberItem, callers=NORA, query_body_type=MembersQuery,
                 query_handler=_members),
             CollectionRoute(
                 contract=ContractName.VOICE, collection="connections", stable_name="connections",
-                item_type=Connection, callers=NORA, list_handler=_connections),
+                summary="List the voice connections.", item_type=Connection, callers=NORA,
+                list_handler=_connections, item_handler=_connection),
             *changed.pop("more", ())),
+        "blobs": (BlobRoute(
+            contract=ContractName.PLATFORM, stable_name="custody", callers=NORA,
+            media_types=("image/png",), handler=_file),),
         "operations": (
             operations(ContractName.PLATFORM, sent, platform, Send, Vote,
                        unsupported=frozenset({"vote"})),

@@ -792,9 +792,22 @@
     "title": "ReadEnvelope[PagePayload[QueueItem]]",
     "type": "object"
    }
+  },
+  "securitySchemes": {
+   "operator": {
+    "description": "The operator's credential, at the host.",
+    "scheme": "bearer",
+    "type": "http"
+   },
+   "service": {
+    "description": "The credential of one registered service, which begins with `nora_service_`. It reaches only the contracts and kinds that service is registered for; any other is not found.",
+    "scheme": "bearer",
+    "type": "http"
+   }
   }
  },
  "info": {
+  "description": "What Nora's own network reads of her and tells her: the operator and each registered service, by a bearer credential of its own.",
   "title": "Nora API",
   "version": "1"
  },
@@ -851,7 +864,10 @@
       "description": "The check of who is calling could not be made."
      }
     },
-    "summary": "Nora API contract document"
+    "summary": "Read this document: the routes of this door's contracts.",
+    "tags": [
+     "door"
+    ]
    }
   },
   "/v1/intake/operations": {
@@ -1018,6 +1034,15 @@
       "description": "Unavailable or uncertain."
      }
     },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Submit one intake operation of the kind in its body.",
+    "tags": [
+     "intake"
+    ],
     "x-nora-callers": [
      "service"
     ],
@@ -1127,6 +1152,15 @@
       "description": "Unavailable."
      }
     },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Read what became of one intake operation by its id.",
+    "tags": [
+     "intake"
+    ],
     "x-nora-callers": [
      "service"
     ],
@@ -1217,6 +1251,15 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "List how each part of the process that is asked is doing.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "operator"
     ],
@@ -1317,6 +1360,15 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Read one part of the process by its id.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "operator"
     ],
@@ -1407,6 +1459,15 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "List each platform's queue, with what came in and what is being worked on.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "operator"
     ],
@@ -1507,6 +1568,15 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Read one queue by its id.",
+    "tags": [
+     "system"
+    ],
     "x-nora-callers": [
      "operator"
     ],
@@ -1521,5 +1591,33 @@
     ]
    }
   }
- }
+ },
+ "security": [
+  {
+   "operator": []
+  },
+  {
+   "service": []
+  }
+ ],
+ "servers": [
+  {
+   "description": "The origin this document was read from.",
+   "url": "/"
+  }
+ ],
+ "tags": [
+  {
+   "description": "What happened, for Nora to take in.",
+   "name": "intake"
+  },
+  {
+   "description": "A process's health, tools and skills; its queues, reload and pause.",
+   "name": "system"
+  },
+  {
+   "description": "What belongs to no contract: this document, and word of what changed.",
+   "name": "door"
+  }
+ ]
 }

@@ -39,6 +39,9 @@ function first(bundle: Rolldown.OutputBundle, at?: string) {
 /** The headers the page is sent with are kept with it, so other headers make another version. */
 const SERVED = readFileSync("../deploy/portal/Caddyfile", "utf8");
 
+/** What few open and is large: kept on a device only once it was used there. */
+const RARE = /\/node_modules\/(mermaid|swagger-ui-dist)\//;
+
 /** Makes the built portal an app a person can install: its manifest, its icons and its worker. */
 export function installable(map?: string): Plugin {
   return {
@@ -61,16 +64,18 @@ export function installable(map?: string): Plugin {
       emit("icons/apple-touch-icon.png", readFileSync(`${ICONS}/apple-touch-icon.png`));
       emit("manifest.webmanifest", JSON.stringify(manifest));
       emit(start.fileName, start.source);
-      // The code and the Latin letters are kept at once; diagrams and other scripts' letters when they are first used.
+      // The code and the Latin letters are kept at once; diagrams, the API's reader and other scripts' letters when they are first used.
       const ours = new Set<string>();
       const reach = (name: string) => {
         const file = bundle[name];
-        if (ours.has(name) || file?.type !== "chunk" || file.moduleIds.some((m) => m.includes("/node_modules/mermaid/"))) return;
+        if (ours.has(name) || file?.type !== "chunk" || file.moduleIds.some((m) => RARE.test(m))) return;
         ours.add(name);
         [...file.imports, ...file.dynamicImports].forEach(reach);
       };
       for (const file of Object.values(bundle)) if (file.type === "chunk" && file.isEntry) reach(file.fileName);
-      const files = Object.values(bundle).filter((f) => (f.type === "chunk" ? ours.has(f.fileName) : /\.(m?js|css|svg)$|-latin-wght-/.test(f.fileName)))
+      const styles = (kept: boolean) => new Set(Object.values(bundle).flatMap((f) => (f.type === "chunk" && ours.has(f.fileName) === kept ? [...(f.viteMetadata?.importedCss ?? [])] : [])));
+      const now = styles(true), later = new Set([...styles(false)].filter((name) => !now.has(name)));
+      const files = Object.values(bundle).filter((f) => (f.type === "chunk" ? ours.has(f.fileName) : !later.has(f.fileName) && /\.(m?js|css|svg)$|-latin-wght-/.test(f.fileName)))
         .map((f) => `/${f.fileName}`).concat(`/${start.fileName}`).sort();
       const page = bundle["index.html"];
       // A test builds the style alone. Without a page there is nothing to keep.

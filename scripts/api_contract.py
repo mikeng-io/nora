@@ -1,8 +1,7 @@
-"""Put the one description of Nora's API together from every server's contract document
+"""Put the one description of Nora's API together from every server's committed contract document
 (docs/design/api/README.md «One standard, many servers»).
 
-usage: python -m scripts.api_contract           # say whether the committed whole is current
-       python -m scripts.api_contract --write   # rewrite it from the parts
+usage: python -m scripts.api_contract   # print it, or say which two servers disagree
 """
 
 from __future__ import annotations
@@ -15,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-WHOLE = ROOT / "nora" / "web" / "contract" / "v1.json"
 
 #: Each server's own document, committed beside what is built from it. A new server is one more
 #: entry; servers that serve the same part each have their own.
@@ -25,7 +23,8 @@ PARTS: dict[str, Path] = {
 }
 
 #: A path that says one thing to people and another to Nora's own network, with the word its second
-#: shapes are named by and the reason. Everywhere else one path has one shape.
+#: shapes are named by and the reason: the design gives the two different answers
+#: (docs/design/api/contracts.md «Reading»). Everywhere else one path has one shape.
 TWO_SHAPES: dict[str, tuple[str, str]] = dict.fromkeys(
     ("/v1/system/health", "/v1/system/health/{id}"),
     ("measured", "people read what she recorded of herself, the operator and her services what "
@@ -85,6 +84,8 @@ def _together(held: list[Any], new: list[Any]) -> list[Any]:
 
 def _kind(schemas: Json, form: Json) -> str | None:
     """The operation kind or the queried collection one body is for."""
+    if "$ref" not in form:
+        raise DisagreementError("a body is written where it is used: give each kind's a name")
     fields = schemas[form["$ref"].removeprefix(_REF)]["properties"]
     said: str | None = (fields.get("kind") or fields.get("collection") or {}).get("const")
     return said
@@ -144,11 +145,8 @@ def _meaning(entry: Json) -> Json:
 
 
 def _route(where: str, path: str, schemas: Json, held: Json, new: Json) -> Json:
-    if held["x-nora-kind"] == new["x-nora-kind"] in _SHARED:
-        both = _joined(where, schemas, held, new)
-    elif path in TWO_SHAPES and held["responses"]["200"] != new["responses"]["200"]:
-        if set(held["x-nora-callers"]) & set(new["x-nora-callers"]):
-            raise DisagreementError(f"{where}: one caller would find two shapes there")
+    shared = held["x-nora-kind"] == new["x-nora-kind"] in _SHARED
+    if shared or (path in TWO_SHAPES and held["responses"]["200"] != new["responses"]["200"]):
         both = _joined(where, schemas, held, new)
     elif _meaning(held) != _meaning(new):
         differing = sorted(key for key in {*_meaning(held), *_meaning(new)}
@@ -195,11 +193,22 @@ def _add(whole: Json, server: str, document: Mapping[str, Any]) -> None:
                 entries[method]["x-nora-unsupported"] = lacking
 
 
+def _one_shape_each(parts: Mapping[str, Mapping[str, Any]]) -> None:
+    """At a path of two shapes, whoever finds the people's never finds the other."""
+    for path in TWO_SHAPES:
+        callers = [set(document["paths"][path]["get"]["x-nora-callers"])
+                   for document in parts.values() if path in document["paths"]]
+        peoples = set().union(*(asked for asked in callers if "person" in asked))
+        if any(asked & peoples for asked in callers if "person" not in asked):
+            raise DisagreementError(f"GET {path}: one caller would find two shapes there")
+
+
 def put_together(parts: Mapping[str, Mapping[str, Any]]) -> Json:
     """The one description, or `DisagreementError` where two parts name or shape a thing apart.
     Each route says in `x-nora-servers` who serves it, and what one of them does not offer."""
     whole: Json = {"openapi": "3.1.0", "info": {"title": "Nora API", "version": "1"},
                    "paths": {}, "components": {"schemas": {}}}
+    _one_shape_each(parts)
     for server, document in parts.items():
         _add(whole, server, document)
     named: dict[str, str] = {}
@@ -222,21 +231,14 @@ def rendered(document: Mapping[str, Any]) -> str:
     return json.dumps(document, indent=1, sort_keys=True) + "\n"
 
 
-def main(argv: list[str]) -> int:
+def main() -> int:
     try:
-        current = rendered(put_together(read_parts()))
+        print(rendered(put_together(read_parts())), end="")
     except DisagreementError as exc:
         print(f"api_contract: {exc}", file=sys.stderr)
-        return 1
-    if "--write" in argv:
-        WHOLE.write_text(current)
-        return 0
-    if not WHOLE.exists() or WHOLE.read_text() != current:
-        print("api_contract: the whole is old: python -m scripts.api_contract --write",
-              file=sys.stderr)
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main())

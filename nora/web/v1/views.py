@@ -302,7 +302,9 @@ def _make_query_view(
         if not isinstance(collection, str) or collection not in by_collection:
             return _bad_request()
         target = by_collection[collection]
-        if caller.kind not in target.callers:
+        if caller.kind not in target.callers or (
+                caller.service is not None
+                and not caller.service.reads(target.contract, collection)):
             return _not_found()
 
         cursor: str | None = None

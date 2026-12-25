@@ -382,6 +382,7 @@ def resources_route(
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="resources", stable_name="resources",
+        summary="List the resources within the caller's management reach.",
         item_type=ResourceItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, item_handler=_get, paged=True,
     )
@@ -419,6 +420,7 @@ def statements_route(
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="statements", stable_name="statements",
+        summary="List the access statements that stand on one resource.",
         item_type=StatementItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, query_type=StatementsQuery, paged=True,
     )
@@ -465,6 +467,7 @@ def subjects_route(
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="subjects", stable_name="subjects",
+        summary="List who holds what within a resource the caller manages.",
         item_type=HoldingsItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, query_type=SubjectsQuery, paged=True,
         query_body_type=SubjectsSearch, query_handler=_list,

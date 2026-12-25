@@ -137,7 +137,7 @@ The stories behind the rules are in
 | Rule | A reviewer checks | Held by |
 |---|---|---|
 | Every process of Nora's that is asked over a network [answers by the one standard](../design/api/README.md#one-standard-many-servers). | A Python server is built with `build_part` (`nora/web/v1/part.py`). A server in any language is examined by `tests/web/api_conformance.py`, with nothing left unchecked that its pull request does not name. | `test_api_conformance`; `test_private_door_conforms` |
-| Each server's contract document is committed, and the whole is put together from them. | It is an entry in `PARTS` (`scripts/api_contract.py`), and `make api-contract` rewrote `nora/web/contract/v1.json`. | `test_api_contract_whole`; `test_api_names` |
+| Each server's contract document is committed, and all of them fit into one description. | It is an entry in `PARTS` (`scripts/api_contract.py`), and `make api-contract` rewrote the document of a changed door of Nora's. | `test_api_contract_whole`; `test_api_names` |
 
 ### Postgres and Alembic
 

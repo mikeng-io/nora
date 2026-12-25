@@ -200,11 +200,11 @@ decision-numbers:
 schema-parity:
 	uv run pytest -q tests/infra/test_schema_parity.py
 
-# After a change to a route of any server: the committed contract document of each of Nora's own
-# doors, then the one description put together from every server's (scripts/api_contract.py).
+# After a change to a route of Nora's own doors: the committed contract document of each, then
+# whether every server's can still be put together to one (scripts/api_contract.py).
 api-contract:
 	NORA_WRITE_PORTAL_CONTRACT=1 uv run python -m scripts.pytest_gate tests/web/test_portal_contract.py
-	uv run python -m scripts.api_contract --write
+	uv run python -m scripts.api_contract > /dev/null
 
 # --- live evals (docs/operations/eval-sop.md "What gates a change"; they need the model
 # and run on the deploy host, never part of the gate) ---

@@ -139,6 +139,23 @@ async def test_another_effect_under_one_identity_is_refused_and_changes_nothing(
     assert outside.done == 1
 
 
+async def test_the_same_bytes_after_a_release_are_still_the_same_operation(
+    tmp_path: Path,
+) -> None:
+    class LikeSince(Like):
+        """The payload as a later release declares it."""
+
+        loud: bool = False
+
+    outside, sent = Outside(), {"id": str(uuid4()), "kind": "engage", "subject": "post/1"}
+    answers = [await _records(tmp_path).submit(
+        OperationRequest(caller=_caller(), payload=shape.model_validate(sent)), effect=outside)
+        for shape in (Like, LikeSince)]
+
+    assert [answer.outcome for answer in answers] == [O.COMPLETE, O.COMPLETE]
+    assert outside.done == 1
+
+
 async def test_an_identity_is_its_callers_alone(tmp_path: Path) -> None:
     outside, identity, records = Outside(), str(uuid4()), _records(tmp_path)
     await records.submit(_ask(identity), effect=outside)

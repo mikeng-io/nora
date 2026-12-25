@@ -663,6 +663,7 @@ def add_operation_paths(
         paths[route.submit_path] = {
             "post": {
                 "operationId": f"submit_{name}",
+                "summary": f"Submit one {route.contract.value} operation of the kind in its body.",
                 "x-nora-contract": route.contract.value,
                 "x-nora-name": name,
                 "x-nora-callers": callers,
@@ -714,6 +715,7 @@ def add_operation_paths(
         paths[route.get_path] = {
             "get": {
                 "operationId": f"get_{name}",
+                "summary": f"Read what became of one {route.contract.value} operation by its id.",
                 "x-nora-contract": route.contract.value,
                 "x-nora-collection": "operations",
                 "x-nora-name": name,
@@ -721,12 +723,8 @@ def add_operation_paths(
                 "x-nora-kind": "operation_record",
                 "x-nora-outcomes": list(READ_OUTCOMES),
                 "parameters": [
-                    {
-                        "name": "id",
-                        "in": "path",
-                        "required": True,
-                        "schema": {"type": "string", "format": "uuid"},
-                    },
+                    {"name": "id", "in": "path", "required": True,
+                     "schema": {"type": "string", "format": "uuid"}},
                 ],
                 "responses": {
                     "200": {

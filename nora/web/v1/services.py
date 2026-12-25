@@ -77,24 +77,33 @@ class Services:
             found = Caller(kind=CallerKind.OPERATOR)
         return found
 
-    def check_served(self, operations: Sequence[OperationRoute]) -> None:
-        """Refuse a registered kind that no given operation route serves."""
-        served = {f"{o.contract.value}.{spec.kind}" for o in operations for spec in o.kinds}
+    def check_served(
+        self, operations: Sequence[OperationRoute], collections: Iterable[str],
+    ) -> None:
+        """Refuse a registered kind that no given operation route serves, and a registered
+        `contract.collection` that is not among `collections`."""
+        kinds = {f"{o.contract.value}.{spec.kind}" for o in operations for spec in o.kinds}
         for _, registration in self._entries:
-            if unserved := sorted(registration.kinds - served):
-                raise ValueError(f"service {registration.name!r} names kind {unserved[0]!r}, "
-                                 "which this server does not serve")
+            for what, named, served in (
+                    ("kind", registration.kinds, kinds),
+                    ("collection", registration.collections or frozenset(), set(collections))):
+                if unserved := sorted(named - served):
+                    raise ValueError(f"service {registration.name!r} names {what} "
+                                     f"{unserved[0]!r}, which this server does not serve")
 
 
 @web.middleware
 async def service_reach(
     request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
 ) -> web.StreamResponse:
-    """A service reaches only the contracts it is registered for, reads included."""
+    """A service reaches only the contracts and collections it is registered for. A query names
+    its collection in its body, so its view asks, and an operation's owner knows its caller."""
     caller: Caller | None = request.get(CALLER_KEY)
     if caller is not None and caller.service is not None:
         parts = request.path.split("/")
-        if (len(parts) > 2 and parts[1] == "v1" and parts[2] in CONTRACT_NAMES
-                and not caller.service.reaches(ContractName(parts[2]))):
-            return not_found()
+        if len(parts) > 2 and parts[1] == "v1" and parts[2] in CONTRACT_NAMES:
+            contract, service = ContractName(parts[2]), caller.service
+            by_owner = len(parts) < 4 or parts[3] in ("queries", "operations")
+            if not (service.reaches(contract) if by_owner else service.reads(contract, parts[3])):
+                return not_found()
     return await handler(request)
