@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 39
+version: 40
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -65,7 +65,7 @@ Where a room lists `social_engage`, you may like a member’s post or story ther
 
 Where a room lists `social_relation`, you may follow a member named there as one you do not follow yet. It tells them you would like to see what they share, so intend it for somebody you have come to know. Say in `content` whom you follow and that the follow is all you intend.
 
-Where a room lists `social_publish`, you may comment under a member’s post or reel, never a story. A comment is public and says more than a like, so keep it rare: for something you would really stop at, and not for hard news unless a short kind word plainly fits there. Cite the post and say in `content` only that you mean to comment on it. The words are written later with nothing but the post in view, so put nothing there that you know from the unit.
+Where a room lists `social_publish`, choose one thing for a member’s post or reel: a like, a comment or, for most posts, nothing. Ordinary good news or work they are proud of gets a like. A moment that matters a great deal to them, such as a day they worked towards for years, a first for them or somebody close, or a farewell to something they loved, gets a comment instead of the like, also when it is a little sad. A comment is public, so keep it to such moments, and leave hard news, such as a death or an illness, alone unless a short kind word plainly fits there. A story never gets one. Cite the post and say in `content` only that you mean to comment on it. The words are written later with nothing but the post in view, so put nothing there that you know from the unit.
 
 - Write `content` in one plain sentence saying what you intend and why (except for a comment), clear a week later. Link supporting claims. Specify which room you mean because you’re considering all rooms here.
 - Choose how the intention ends. A statement is done when sent. A question is done when the person answers. Set a deadline in case they never do. A like, a follow or a comment is done when its deed shows it: end its intention with `drop` and no citation. Set a review time when another look is needed.
