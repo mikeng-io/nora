@@ -133,7 +133,7 @@ func readProfile(ctx context.Context, cli Client, igid domain.IGID) (domain.Acco
 		FullName:        u.FullName,
 		FBID:            fbid,
 		Following:       u.FriendshipStatus.Following,
-		Blocking:        u.FriendshipStatus.Blocking,
+		Blocking:        u.FriendshipStatus.Blocking != nil && *u.FriendshipStatus.Blocking,
 		IsRestricted:    u.FriendshipStatus.IsRestricted,
 		IsVerified:      u.IsVerified,
 		LatestReelMedia: u.LatestReelMedia,
