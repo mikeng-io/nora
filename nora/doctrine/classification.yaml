@@ -120,7 +120,7 @@ files:
     Speaking of a person:
       bucket: practice
       reason: Introduce a person by who they are and give the evidence when asked.
-      sha: bf2047b172d2
+      sha: 4060a1b159d2
     When work comes due:
       bucket: practice
       reason: Recheck whether due work still needs a reply.
