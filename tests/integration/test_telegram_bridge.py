@@ -390,6 +390,23 @@ async def test_a_crash_between_append_and_confirm_redelivers_and_the_key_recogni
     assert [e.message["body"] for e in await world.stream()] == ["said once"]
 
 
+async def test_what_waited_in_two_chats_is_queued_once_and_in_order_past_a_crash(world):
+    waiting = [world.fake.push(message=message) for message in (
+        _message(GROUP, "1"), _message(SENDER, "2"), _message(GROUP, "3"), _message(SENDER, "4"))]
+    first = world.bridge()
+    assert await first.identify()
+    first.journal.probe()
+    for update in list(world.fake._pending)[:2]:
+        await first.handle(update)  # two journaled, none confirmed when it dies
+    second = world.bridge()
+    world.run(second.capture())
+    world.run(second.publish())
+    await _confirmed_past(world, waiting[-1])
+    # probe, 1, 2, probe, then all four again
+    await _until(lambda: second._publisher.offset >= 8)
+    assert [e.message["body"] for e in await world.stream()] == ["1", "2", "3", "4"]
+
+
 @pytest.mark.parametrize("damage", ["missing", "unreadable", "withheld"])
 async def test_an_unreadable_admission_file_holds_the_update_and_never_refuses_it(world, damage):
     artifact = world.tmp / "proj" / "telegram.json"
