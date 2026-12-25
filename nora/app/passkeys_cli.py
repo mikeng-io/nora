@@ -1,16 +1,20 @@
 """The `nora passkeys` commands: what whoever runs Nora does at the host for somebody who has no
-passkey yet, lost theirs or lent their phone (docs/operations/ory.md, «Passkeys at the host»)."""
+passkey yet, lost theirs or lent their phone (docs/operations/ory.md, «Passkeys at the host»).
+For an AWS stack they run on the operator's own machine, with the flags that say where it is."""
 
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
 from aiohttp import ClientSession
+from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from nora.app.composition_notifications import forget_devices
+from nora.app.sign_in_flags import add_address_flags, add_region_flag, sign_in_settings
 from nora.config import Config
 from nora.domain.authentication import HeldProof
 from nora.domain.managed import ManagedPerson, Outcome, OutcomeStatus, PersonLifecycle
@@ -20,6 +24,9 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.people import HostProofs, managed_services, ory_session
 from nora.policy import Policy
 
+#: What a stack's commands call: `remove` opens a session at the public address.
+_ADDRESSES = ("kratos_admin_url", "kratos_public_url")
+_STACK = ("region", *_ADDRESSES)
 _UNREAD = "it could not be read just now; try again"
 _HALF_DONE = ("it could not be finished just now. Part of it may be done, and they may still be "
               "signed in somewhere: run the same command again until it says that they are signed "
@@ -50,6 +57,8 @@ def add_passkeys_subcommand(
         if name != "show":
             command.add_argument("--by", required=True, metavar="PERSON",
                                  help="who you are, for the record: your id or name")
+        add_region_flag(command)
+        add_address_flags(command, *_ADDRESSES)
         command.set_defaults(func=passkeys)
 
 
@@ -59,11 +68,35 @@ async def passkeys(args: argparse.Namespace) -> int:
 
     cfg = _config(args)
     try:
-        async with at_host(cfg, _database_url(cfg), _policy(cfg)) as (host, bindings):
+        if any(getattr(args, name) for name in _STACK):
+            cfg, url = _of_the_stack(cfg, args)
+        else:
+            url = _database_url(cfg)
+        async with at_host(cfg, url, _policy(cfg)) as (host, bindings):
             print("\n".join(await carry_out(args, host, bindings)))
     except PasskeysCliError as exc:
+        if args.region and isinstance(exc.__cause__, OrySignInError):
+            raise CliError(str(exc.__cause__)) from exc  # no AWS sign-in: nothing was done
         raise CliError(str(exc)) from exc
     return 0
+
+
+# A stack's functions are given these two, so the operator's files name neither.
+def _of_the_stack(cfg: Config, args: argparse.Namespace) -> tuple[Config, str]:
+    missing = [f"--{name.replace('_', '-')}" for name in _STACK if not getattr(args, name)]
+    if missing:
+        raise PasskeysCliError(f"for an AWS stack, give {' and '.join(missing)} too")
+    # Never from secret.toml, which may hold the database of another installation.
+    url = os.environ.get("DATABASE_URL", "")
+    if not url:
+        raise PasskeysCliError("set DATABASE_URL to the stack's database, as for the handover")
+    try:
+        managed = sign_in_settings(args)
+    except ValidationError as exc:  # its own words hold no address
+        raise PasskeysCliError("; ".join(error["msg"] for error in exc.errors())) from None
+    # Not validated again: these commands call Kratos alone, so no Keto address is asked for.
+    identity = cfg.identity.model_copy(update={"backend": "managed", "managed": managed})
+    return cfg.model_copy(update={"identity": identity}), url
 
 
 async def named(bindings: BindingStore, said: str) -> ManagedPerson:
