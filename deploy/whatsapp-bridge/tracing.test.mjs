@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
 
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { initTracing, parseTraceparent } from './tracing.js';
 import { createPipeline } from './pipeline.js';
 import { Journal } from './journal.js';

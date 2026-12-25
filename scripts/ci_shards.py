@@ -35,6 +35,9 @@ _FAST_SECONDS = Decimal("0.1")
 AFFECTED_RESULT = "affected-result"
 # A pytest process given this directory writes which files it selected and deselected.
 INVENTORY_ENV = "NORA_SHARD_INVENTORY"
+# A shard's files expected to take longest, longest first, one a line. `plan_shards` lists them so.
+LONGEST_ENV = "NORA_TEST_LONGEST"
+LISTED = 40
 
 
 def plan_shards(
@@ -106,7 +109,8 @@ def run_shard(index: int) -> int:
 
     # Keep package paths contiguous so pytest 9.1 reuses conftest fixture collectors.
     # See https://github.com/pytest-dev/pytest/issues/14635.
-    files = sorted(json.loads(os.environ["SHARDS"])[index])
+    planned = json.loads(os.environ["SHARDS"])[index]
+    files = sorted(planned)
     if not files:
         raise ValueError("Complete shard is empty")
     bundle = Path("complete-result")
@@ -117,7 +121,7 @@ def run_shard(index: int) -> int:
     result = subprocess.run(  # noqa: S603 -- fixed runner and explicit test paths
         [sys.executable, "-m", "scripts.pytest_gate", "--testmon", "--junit-dir",
          str(bundle), "--fixture-usage", str(bundle / fixture_record.RECORD_NAME), *files],
-        check=False,
+        check=False, env={**os.environ, LONGEST_ENV: "\n".join(planned[:LISTED])},
     )
     if result.returncode not in (0, 1):
         return result.returncode if result.returncode >= 0 else 128 - result.returncode
@@ -196,7 +200,8 @@ def run_affected_shard(index: int, planned: list[str]) -> int:
     deselected: set[str] = set()
     with tempfile.TemporaryDirectory() as seen:
         plugins = filter(None, (os.environ.get("PYTEST_PLUGINS"), "scripts.ci_shards"))
-        env = {**os.environ, INVENTORY_ENV: seen, "PYTEST_PLUGINS": ",".join(plugins)}
+        env = {**os.environ, INVENTORY_ENV: seen, "PYTEST_PLUGINS": ",".join(plugins),
+               LONGEST_ENV: "\n".join(planned[:LISTED])}
         code = subprocess.run(  # noqa: S603 -- fixed runner and planned test paths
             [sys.executable, "-m", "scripts.pytest_gate", "--junit-dir", str(bundle), *files],
             check=False, env=env,
