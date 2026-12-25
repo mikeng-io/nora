@@ -168,3 +168,12 @@ async def test_a_list_sent_as_other_text_is_told_what_to_send_instead() -> None:
     assert result["status"] == "error"
     assert "write true, not True" in str(result["content"])
     assert "A reminder needs no condition" in str(result["content"])
+
+
+def test_the_time_field_itself_asks_for_the_weekday_and_the_end_for_a_year() -> None:
+    tool = adapt(_spec("graph_commit", _make_graph_commit(SimpleNamespace(
+        intention_admission=None, metrics=Metrics()))))
+    published = tool.tool_spec["inputSchema"]["json"]["$defs"]
+    assert "weekday" in published["TimeTriggerInput"]["properties"]["at"]["description"]
+    assert "a year" in published["RecurrenceInput"]["properties"]["until"]["description"]
+    assert "description" not in published["DeadlineValue"]["properties"]["at"]

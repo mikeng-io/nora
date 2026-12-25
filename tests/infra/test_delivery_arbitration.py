@@ -56,7 +56,7 @@ _RECIPIENT = PersonRef("second-recipient", "Generated Recipient")
 _A = "signal:room-1"
 _B = "signal:room-b"
 _CONTEXT = replace(PASS, occasion="called")
-_TRIGGER = {"kind": "time", "at": "2026-01-01T12:00:00Z", "zone": "UTC"}
+_TRIGGER = {"kind": "time", "at": "2098-01-01T12:00:00Z", "zone": "UTC"}
 
 
 def _policy(*, enabled=True, second_unit=PASS.unit):
@@ -364,7 +364,7 @@ async def test_revision_can_move_its_trigger_while_its_own_chain_is_firing(engin
     base = await _opened(tool, _scheduled(parent, op="revise", base=first), shown=(parent, first))
     replacement = await _opened(
         tool,
-        _scheduled(parent, op="revise", base=base, trigger={**_TRIGGER, "at": "2026-02-01T00:00Z"}),
+        _scheduled(parent, op="revise", base=base, trigger={**_TRIGGER, "at": "2098-02-01T00:00Z"}),
         shown=(parent, base),
     )
     assert (await _rows(engine, INTENTION))[replacement]["replaces"] == base

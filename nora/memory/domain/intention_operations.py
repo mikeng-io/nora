@@ -1,10 +1,9 @@
 """Parse the intention operations shared by engagement and reflection."""
 
 from collections.abc import Mapping
-from typing import Annotated, Literal, NotRequired
+from typing import Literal, NotRequired
 from uuid import uuid4
 
-from pydantic import Field
 from typing_extensions import TypedDict
 
 from nora.domain.lineage import split_room
@@ -105,17 +104,13 @@ class RecurrenceInput(TypedDict):
     every: RepeatUnit
     count: NotRequired[int]
     interval: NotRequired[int]
-    until: NotRequired[Annotated[str, Field(description=(
-        "When it ends, included: ISO time with offset. Always give this or count, a year from now "
-        "if they gave no end."))]]
+    until: NotRequired[str]
     stop_after_delivery: NotRequired[bool]
 
 
 class TimeTriggerInput(TypedDict):
     kind: Literal["time"]
-    at: Annotated[str, Field(description=(
-        "The weekday they mean, then the ISO time with offset, such as "
-        "Fri 2026-10-02T15:00+08:00."))]
+    at: str
     zone: NotRequired[str]
     recurrence: NotRequired[RecurrenceInput]
 

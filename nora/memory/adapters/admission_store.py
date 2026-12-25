@@ -308,11 +308,7 @@ class SqlAdmissionStore:
         skill_rules: SkillRules | None = None, within: AsyncConnection | None = None,
     ) -> None:
         semantic_at = _write_clock(self._engine, context)
-        held = decision.base.trigger if decision.base is not None else None
-        if decision.row.trigger != held and (
-            missed := missed_field(decision.row.trigger, semantic_at or datetime.now(UTC))
-        ):
-            raise AdmissionWriteRefusedError(Refusal("invalid_field", missed))
+        _refuse_missed(decision, semantic_at or datetime.now(UTC))
         write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
         row, edges = _serialize(decision, write_context)
         if semantic_at is not None and "ended_at" in row:
@@ -555,6 +551,13 @@ async def _dependency(
             room=row["origin_room"], revision_id=stored.id, dependents=dependents,
             occurrence=stored.id,
         ))
+
+
+def _refuse_missed(decision: Admitted, now: datetime) -> None:
+    """Refuse a newly set time that is past; a revision may restate the one its base holds."""
+    held = decision.base.trigger if decision.base is not None else None
+    if decision.row.trigger != held and (field := missed_field(decision.row.trigger, now)):
+        raise AdmissionWriteRefusedError(Refusal("invalid_field", field))
 
 
 def _write_clock(engine: AsyncEngine, context: PassContext) -> datetime | None:
