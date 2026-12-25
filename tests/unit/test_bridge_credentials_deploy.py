@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.komodo_deploy import validate_bridge_credentials
+from scripts.komodo_deploy import validate_bridge_credentials, validate_voice_credentials
 from scripts.secret_delivery import NATIVE_CREDENTIALS, projection
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,7 +71,8 @@ def _resolved(told: set[str]) -> dict:
     return {"services": {name: {"environment": {
         key: re.sub(r"\$\{(\w+)[^}]*\}", lambda m: "x" if m[1] in told else "", value)
         for key, _, value in (line.partition("=") for line in _SERVICES[name]["environment"])}}
-        for name in ("nora", "bridge-projection", "signal-bridge", "discord-bridge")}}
+        for name in ("nora", "bridge-projection", "signal-bridge", "discord-bridge",
+                     "voice-sidecar", "voice-wake")}}
 
 
 @pytest.mark.parametrize("lacking", sorted(_PAIRS))
@@ -90,3 +91,49 @@ def test_the_wrapper_asks_nothing_for_a_bridge_not_in_use_or_of_an_older_release
     validate_bridge_credentials(_resolved(signal), off)
     older = {"services": {"signal-bridge": {"environment": {"NORA_BRIDGE_API_TOKEN": "x"}}}}
     validate_bridge_credentials(older, off)
+
+
+_VOICE = {"VOICE_CONTROLLER_CREDENTIAL", "VOICE_CONTROLLER_RECOGNISER", "VOICE_OWNER_CREDENTIAL",
+          "VOICE_WAKE_CREDENTIAL", "WAKE_RECOGNISER"}
+
+
+def _with_a_voice(mode: str, told: set[str]) -> tuple[dict, dict]:
+    """The settings of a server with a voice, and the services with what the delivery adds."""
+    services = {"voice-wake": {"kinds": ["intake.woken_utterance"],
+                               "recogniser_env": "WAKE_RECOGNISER"}}
+    if mode == "direct":
+        services["voice-sidecar"] = {"kinds": ["voice.playback_event"],
+                                     "recogniser_env": "OWNER_RECOGNISER"}
+    settings = {"platforms": {"discord": {"enabled": True, "mode": mode}},
+                "speech": {"tts": {"sidecars": [{"guild": "1"}]}}, "api": {"services": services}}
+    model = _resolved(told)
+    given = projection(settings, dict.fromkeys(told, "x"))["services"]["nora"]["environment"]
+    model["services"]["nora"]["environment"].update(given)
+    return model, settings
+
+
+@pytest.mark.parametrize(("mode", "lacking"), [
+    (mode, name) for mode, owner in (("bridge", "VOICE_OWNER_RECOGNISER"),
+                                     ("direct", "OWNER_RECOGNISER"))
+    for name in sorted(_VOICE | {owner})])
+def test_the_wrapper_names_what_a_voice_in_use_lacks(mode, lacking, capsys):
+    whole = _VOICE | {"VOICE_OWNER_RECOGNISER" if mode == "bridge" else "OWNER_RECOGNISER"}
+    validate_voice_credentials(*_with_a_voice(mode, whole))
+    with pytest.raises(ValueError, match="lacks a credential"):
+        validate_voice_credentials(*_with_a_voice(mode, whole - {lacking}))
+    assert capsys.readouterr().out == f"VOICE: not set, so nothing was replaced: {lacking}\n"
+
+
+def test_the_wrapper_names_a_wake_gate_nora_does_not_know(capsys):
+    model, settings = _with_a_voice("bridge", _VOICE | {"VOICE_OWNER_RECOGNISER"})
+    del settings["api"]
+    with pytest.raises(ValueError, match="lacks a credential"):
+        validate_voice_credentials(model, settings)
+    assert "an entry in [api.services] with intake.woken_utterance" in capsys.readouterr().out
+
+
+def test_the_wrapper_asks_nothing_without_a_voice_or_of_an_older_release():
+    model, settings = _with_a_voice("bridge", set())
+    validate_voice_credentials(model, settings | {"speech": {"tts": {"sidecars": []}}})
+    del model["services"]["voice-sidecar"]["environment"]["VOICE_CONTROLLER_RECOGNISER"]
+    validate_voice_credentials(model, settings)

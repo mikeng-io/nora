@@ -86,7 +86,9 @@ her away, nothing goes out, and an answer that is in doubt is never sent again.
 
 1. Turn `nora-release-poll` off. [Replace the installed wrapper](configuration.md#host-migration-and-installed-files)
    with this release's, and set the two pairs of every platform in use: `<PLATFORM>_BRIDGE_CREDENTIAL`
-   and `_RECOGNISER`, `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `_RECOGNISER`. This wrapper names
+   and `_RECOGNISER`, `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `_RECOGNISER`. With a voice also
+   `VOICE_CONTROLLER_CREDENTIAL` and `_RECOGNISER`, `VOICE_OWNER_CREDENTIAL` and `_RECOGNISER`, and
+   `VOICE_WAKE_CREDENTIAL` with the recogniser that `[api.services.voice-wake]` names. This wrapper names
    what is missing before it replaces anything, and the release can be tried again. An older one
    notices only Nora's own credential: a bridge without its recogniser stays unhealthy, Nora is not
    started, and the same release is blocked for a second try.
