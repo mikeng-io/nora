@@ -71,6 +71,10 @@ diverted through a generic fetch to dodge these rules.
 
 Interactive reads are not cached with room media: bytes are read, rendered and
 dropped, and a story read is never persisted to make a later question cheaper.
+**A story somebody opened lasts for that turn.** Of the call that read it, the turn's pass,
+its saved trace and its exported spans keep a receipt that a story was read, never whose,
+its code, the question or what it showed. The trace and the spans drop Nora's own narration
+of that turn too. The words sent to people and the turn's other calls stay.
 The recorded stream has its own lifecycle: posts and reels are kept whole,
 story metadata, captions and perception text are kept as items, story bytes
 expire, and opted-out, gone or hidden items drop out of later reads. A
