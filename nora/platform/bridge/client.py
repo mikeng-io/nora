@@ -81,17 +81,17 @@ def bridge_not_ready(exc: BaseException) -> bool:
             and isinstance(cause.os_error, ConnectionRefusedError))
 
 
-async def _once_there(ask: Callable[[], Awaitable[_Answer]]) -> _Answer:
-    """What `ask` says, asked again while it surely had no effect: the caller sees to that."""
+async def _once_there(
+    ask: Callable[[], Awaitable[_Answer]], *, over: type[Exception] = NeverSentError,
+) -> _Answer:
+    """What `ask` says, asked again while it fails with `over`, which had no effect."""
     left = seconds_left()
     wait = _AWAY_SECONDS if left is None else min(_AWAY_SECONDS, left - _LEFT_SECONDS)
     until = asyncio.get_running_loop().time() + wait
     while True:
         try:
             return await ask()
-        except Exception as exc:
-            if isinstance(exc, BridgeUnavailableError) and not isinstance(exc, NeverSentError):
-                raise
+        except over:
             if asyncio.get_running_loop().time() + _ASK_AGAIN_SECONDS >= until:
                 raise
         await asyncio.sleep(_ASK_AGAIN_SECONDS)
@@ -293,8 +293,8 @@ class BridgeAdapter(DegradeLatch):
         if self._dm_gate is None:
             return not self._dm_recipients or target.conversation_id in self._dm_recipients
         try:
-            gate = self._dm_gate
-            return await _once_there(lambda: gate(target.conversation_id))
+            gate = self._dm_gate  # A lookup alone sends nothing, whatever it fails with.
+            return await _once_there(lambda: gate(target.conversation_id), over=Exception)
         except Exception as error:  # noqa: BLE001 — raising would read as an uncertain act
             log.error("recipient check failed; nothing sent: error=%s", type(error).__name__)
             return False

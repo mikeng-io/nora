@@ -164,6 +164,20 @@ async def test_a_bridge_that_stays_away_is_a_message_known_not_to_have_gone_out(
     assert (told.ok, told.uncertain) == (False, False)
 
 
+async def test_a_mistake_of_our_own_is_not_waited_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[Any] = []
+
+    async def wrong(*request: Any, **_: Any) -> Any:
+        asked.append(request)
+        raise TypeError("ours")
+
+    monkeypatch.setattr(calls.BridgeCalls, "submit", wrong)
+    async with _meets(_Away()) as adapter:
+        with pytest.raises(TypeError):
+            await adapter.send(target=ROOM, text="hello")
+    assert len(asked) == 1
+
+
 def _no_such_name(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _unknown(*_: Any, **__: Any) -> Any:
         raise socket.gaierror(socket.EAI_NONAME, "not known")
