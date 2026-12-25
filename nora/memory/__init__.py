@@ -28,6 +28,7 @@ from nora.memory.app.act_scope import remember_deed_revision as remember_deed_re
 from nora.memory.app.act_scope import remember_in_portal as remember_in_portal
 from nora.memory.app.act_scope import remember_internal as remember_internal
 from nora.memory.app.act_scope import remember_kept_here as remember_kept_here
+from nora.memory.app.act_scope import remember_own_note as remember_own_note
 from nora.memory.app.act_scope import remember_tool_words as remember_tool_words
 from nora.memory.app.act_scope import resolve_graph_handle as resolve_graph_handle
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown

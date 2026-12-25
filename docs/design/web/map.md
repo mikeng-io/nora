@@ -100,7 +100,7 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   there is not said.
 - A coordinate reaches only a signed-in viewer's own client, through the
   [map read](../location/README.md#the-map-read): the current position, the point
-  of a stay, the line of a trip and the point of a saved place. The portal keeps it only while the page is open. Nora's words and her context
+  of a stay, the line of a trip and the point of a saved place. The portal keeps it only while the page is open. Nora's words
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
