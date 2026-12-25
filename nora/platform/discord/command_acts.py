@@ -15,8 +15,8 @@ T = TypeVar("T")
 _REPLY_ORDINAL = "nora.act.command_reply.ordinal"
 _ENTRY_POINT = 4  # Discord's PRIMARY_ENTRY_POINT, the "Launch" command of an app with an Activity
 _ENTRY_POINT_FIELDS = (
-    "id", "type", "name", "name_localizations", "description", "description_localizations",
-    "handler", "integration_types", "contexts", "default_member_permissions", "nsfw",
+    "id", "type", "name", "description", "handler", "integration_types", "contexts",
+    "default_member_permissions", "nsfw",
 )
 
 

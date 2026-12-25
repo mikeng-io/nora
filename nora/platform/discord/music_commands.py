@@ -491,7 +491,7 @@ async def register(
         )
     except discord.HTTPException as exc:
         # The commands Discord already has go on working; music and voice still have to come back.
-        log.error("discord command sync refused: status=%s code=%s", exc.status, exc.code)
+        log.error("discord command sync refused: %s", exc)
 
 
 async def resume_persisted_sessions(

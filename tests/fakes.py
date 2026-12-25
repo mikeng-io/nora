@@ -498,7 +498,7 @@ class FakeDiscordClient:
         self.user = SimpleNamespace(id=999999999, name="nora-it")
         self._handlers: dict = {}
         self._closed = False
-        self._connection = SimpleNamespace(_command_tree=None)
+        self._connection = SimpleNamespace(_command_tree=None, _translator=None)
         self.http = FakeDiscordCommands()
         self.application_id = 999999999
         self.started_with: str | None = None

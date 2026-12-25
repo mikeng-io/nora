@@ -52,4 +52,14 @@ async def test_a_refused_sync_does_not_stop_the_connection(
 
     await _register(client)
 
-    assert "discord command sync refused: status=400 code=50240" in caplog.text
+    assert "discord command sync refused: 400 Bad Request (error code: 50240)" in caplog.text
+
+
+async def test_nora_sends_the_same_commands_with_and_without_a_launch_command() -> None:
+    plain, launching = _client(), _client(LAUNCH)
+
+    await _register(plain)
+    await _register(launching)
+
+    assert plain.http.commands
+    assert [c for c in launching.http.commands if c["type"] != 4] == plain.http.commands
