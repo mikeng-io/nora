@@ -43,9 +43,10 @@ let statements: Statement[] = [
   ...state("anyone", ["speak"], "room-crag-general", 33),
 ];
 
-/** What was given and taken back so far, oldest first. Nobody wrote down who did it. */
+/** What was given and taken back so far, oldest first. Of what was there from the beginning nobody wrote down who did it. */
+let acts = 0;
 const did = (kind: Change["kind"], subject: Person | "anyone", actions: Action[], resource: string, days: number, more: Partial<Change> = {}): Change[] =>
-  actions.map((action) => ({ kind, subject, resource, action, effect: "allow", source: AUTHORED, changed_at: ago(24 * days), changed_by: null, ...more }));
+  actions.map((action) => ({ kind, subject, resource, action, effect: "allow", source: AUTHORED, changed_at: ago(24 * days), changed_by: null, act: null, ...more }));
 let changed: Change[] = [
   ...did("given", you, [...TALK, "direct", "manage_members", "manage_grants", "delegate"], UNIT, 96), ...did("given", theo, [...TALK, "direct", "manage_members"], UNIT, 90),
   ...did("given", lin, TALK, rooms.flat.id, 44, { source: { kind: "member_list", resource: rooms.flat.id } }),
@@ -194,7 +195,7 @@ function carryOut(op: StatementOp): Said {
     if (own && op.kind === "retract" && !op.confirmed && !KEEPS.some((a) => allowed(after, you.id, a, op.resource))) return refused("own_last_management_action");
   }
   statements = after;
-  changed = [...changed, ...did(op.kind === "retract" ? "taken_back" : "given", who, op.actions, op.resource, 0, { effect: op.effect, changed_by: you })];
+  changed = [...changed, ...did(op.kind === "retract" ? "taken_back" : "given", who, op.actions, op.resource, 0, { effect: op.effect, changed_by: you, act: `act-${++acts}` })];
   if (fresh.length) void pause(SETTLES).then(() => {
     statements = statements.map((s) => (fresh.includes(s) ? { ...s, in_force: true } : s));
     announce("manage");

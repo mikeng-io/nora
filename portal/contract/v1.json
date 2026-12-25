@@ -368,8 +368,19 @@
     "type": "object"
    },
    "ChangeItem": {
-    "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded.",
+    "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded. Changes of\none act have the same `act`; null where what took a statement back is not recorded.",
     "properties": {
+     "act": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Act"
+     },
      "action": {
       "enum": [
        "speak",
@@ -441,7 +452,8 @@
      "effect",
      "source",
      "changed_at",
-     "changed_by"
+     "changed_by",
+     "act"
     ],
     "title": "ChangeItem",
     "type": "object"
@@ -10756,6 +10768,7 @@
      "collection": {
       "enum": [
        "accounts",
+       "changes",
        "client-sign-ins",
        "identities",
        "links",
