@@ -263,13 +263,13 @@ Discord can show an app as an Activity. No page of the portal opens in the frame
 [the app's server asks Nora](../design/web/sign-in.md#inside-discord) in place of the browser. The app is
 registered and named as above; this comes on top:
 
-1. **In Discord's developer portal**, turn on proxy authentication for the application. Discord then signs who
-   sent each request that it passes to the app.
-2. **In `config.toml`**, add that application's id and public key as
+1. **In Discord's developer portal**, turn on proxy authentication in the application's Activities settings; Discord
+   calls it beta. It then signs who sent each request that it passes to the app.
+2. **In `config.toml`**, add that application's id and public key, both on its General Information page, as
    [`[api.apps.<id>.discord]`](configuration.md#apps), and restart Nora and the public door.
 
 The app's server then sends this to `POST /v1/sign-in/app` at the portal's address (`url`), never to the issuer's
-own. All fields are text and all are needed:
+own, as one JSON object. All fields are text, all are needed, and one that is not here is answered 400:
 
 | field | is |
 |---|---|
@@ -284,11 +284,13 @@ own. All fields are text and all are needed:
 | 200, `{"code": "…"}` | exchange it at the issuer with the verifier and the same `redirect_uri`, as after a sign-in in a browser. The number and the name are the same |
 | 403, `{"error": "refused"}` | this person does not come in, or the request, the note or the settings do not fit; it never says which |
 | 503, `{"error": "unavailable"}` | it could not be told: try again. The door's log says why |
-| 400 | a field is missing, or not of its form |
+| 400 | a field is missing, not of its form, or not one of these |
 | 403, `{"error": "forbidden"}` | the request names an `Origin`, as a page's does: call it from the server |
 
 - **A note is good for as long as `stay_seconds`**, counted from when Discord made it, and never past the 12 hours
-  Discord gives it. One that is too old is refused, and only a newer one from Discord helps.
+  Discord gives it. One that is too old is refused, and only a newer one from Discord helps. Discord's proxy sends the
+  same one again while the app stays open, so where people play for longer than an hour or the app signs them in
+  again, give the entry `stay_seconds = 43200`. The app can ask Discord for a new one with its SDK's `requestProxyTicketRefresh`.
 - **What the door logs.** For every 503, one line with the app's id and what failed; and for a 403 one line with the
   app's id only where the client at the issuer is not what the entry says. Every other 403, and each 400, is
   not logged: it is about the person, their note or the app's request, about an app or a `discord` entry that
@@ -299,9 +301,12 @@ own. All fields are text and all are needed:
   | `transport:…`, `status:…` | whether the door's machine can open the issuer's address, and Hydra's admin port |
   | `issuer-slow` | the whole way took over 10 seconds |
   | `issuer-led-astray:…` | the client at the issuer: it is not registered, or not with this redirect address or scope; or the portal's pages that Hydra is told |
-  | `holder-unread` and any other | Kratos, or Nora's database |
+  | `redirect:…`, `malformed-body`, `no-location` | what answers at the issuer's address: something else than Hydra does |
+  | `holder-unread` and any other | Kratos, Keto, or Nora's database |
 - **The door reaches the issuer at its public address**, as the app's server does. So the door's machine must
   be able to open the issuer's address; if it cannot, nobody comes in and the answer is 503.
+- **Before going back to a release that does not know this**, take the `discord` table out of the entry: that release
+  refuses to start with it.
 
 ## On AWS
 

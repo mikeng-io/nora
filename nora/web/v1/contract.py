@@ -209,7 +209,7 @@ def _sign_in_responses(
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         },
     }
-    if step.success_status == 200:
+    if step.success_status == 200 and not step.from_server:
         responses["401"] = _UNAUTHORIZED
     return responses
 

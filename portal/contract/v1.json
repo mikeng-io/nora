@@ -27424,24 +27424,6 @@
       },
       "description": "Malformed request body."
      },
-     "401": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "properties": {
-          "error": {
-           "type": "string"
-          }
-         },
-         "required": [
-          "error"
-         ],
-         "type": "object"
-        }
-       }
-      },
-      "description": "No known caller."
-     },
      "403": {
       "content": {
        "application/json": {
