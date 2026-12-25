@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -70,13 +71,15 @@ class Series:
         if change := self.during.pop(moment, None):
             await change()
 
+    async def held(self):
+        return (await _rows(self.scenario.engine, INTENTION))[self.base]
+
     async def write(self, trigger, **changes):
         context = replace(CONTEXT, clock=self.now, pass_id=f"request-{next(self.passes)}")
         at = f"{datetime.fromisoformat(trigger['at']):%a} {trigger['at']}"
         operation = opening(
-            delivery="choose_moment", owed_to=PERSON, citations=["request"],
-            trigger={**trigger, "at": at},
-            serves=self.parents, **changes)
+            delivery="choose_moment", owed_to=PERSON, trigger={**trigger, "at": at},
+            serves=self.parents, **{"citations": ["request"], **changes})
         with act_pass(ActAuthority(UNIT, pass_context=context),
                       shown=frozenset({"request", "health", *([self.base] if self.base else [])})):
             [outcome] = (await self.commit([operation]))["operations"]
@@ -84,11 +87,11 @@ class Series:
             self.base = outcome["id"]
         return outcome
 
-    async def revise(self, trigger=None, **changes):
-        """Restate the series as it is held, with what changed."""
-        held = (await _rows(self.scenario.engine, INTENTION))[self.base]["trigger"]
+    async def revise(self, trigger=None, *, copied=False, **changes):
+        """Restate the series as it is held, with what changed; `copied` also its position."""
+        held = (await self.held())["trigger"]
         rule = {key: value for key, value in held["recurrence"].items()
-                if key not in ("anchor", "offset")}
+                if copied or key not in ("anchor", "offset")}
         trigger = trigger or {}
         rule = {**rule, **trigger.get("recurrence", {})}
         if "until" in rule and "count" in rule:
@@ -97,9 +100,12 @@ class Series:
                                 base=self.base, content="Take the new vitamins", **changes)
 
     async def look(self, at):
+        await self.published(at)
+        await self.poller.poll()
+
+    async def published(self, at):
         self.now = at
         await graph_clock(self.scenario.engine, lambda: self.now).run_once()
-        await self.poller.poll()
 
     async def through(self, first, last, hours=(21, 22)):
         for number in range(first, last + 1):
@@ -112,11 +118,11 @@ async def series(scenario):
     await scenario.item("request", body="Remind me of my vitamins")
     await intention(scenario, "health")
 
-    async def opened(*parents, **rule):
-        world = Series(scenario)
-        world.parents = list(parents)
+    async def opened(*parents, start=None, **rule):
+        world, start = Series(scenario), start or day(1).astimezone(ZoneInfo("Asia/Hong_Kong"))
+        world.parents, world.now = list(parents), start - _DAY
         outcome = await world.write({
-            "kind": "time", "at": day(1).isoformat(), "zone": "Asia/Hong_Kong",
+            "kind": "time", "at": start.astimezone(UTC).isoformat(), "zone": str(start.tzinfo),
             "recurrence": {"every": "daily", **rule}})
         assert outcome["status"] == "admitted", outcome
         return world
@@ -189,7 +195,7 @@ async def test_days_missed_while_nora_was_off_are_still_said_late(series, publis
     await world.through(1, 2)
     world.now = day(5, 9)
     if published:
-        await graph_clock(world.scenario.engine, lambda: world.now).run_once()
+        await world.published(world.now)
     await _admitted(world.revise())
     await world.look(day(5, 10))
     assert world.said[2:] == [day(5, 10)] * 2  # the third and the fourth day
@@ -252,3 +258,141 @@ async def test_what_has_not_begun_or_does_not_repeat_is_kept_as_it_was_written(s
     await _admitted(world.write(once))
     await _admitted(world.write(once, op="revise", base=world.base, content="Collect both"))
     assert (await _rows(world.scenario.engine, INTENTION))[world.base]["trigger"] == once
+
+
+_LONDON = ZoneInfo("Europe/London")
+_MONTHS = [datetime(2027, month, number, 9, tzinfo=_LONDON)
+           for month, number in ((1, 31), (2, 28), (3, 31), (4, 30))]
+#: On 28 March there is no 01:30 in London.
+_NIGHTS = [datetime(2027, 3, number, 1, 30, tzinfo=_LONDON) for number in (26, 27, 28, 29)]
+
+
+@pytest.mark.parametrize("times", [1, 2, 3])
+@pytest.mark.parametrize("said", [0, 1, 2])
+@pytest.mark.parametrize("copied", [False, True], ids=["said-anew", "position-copied"])
+@pytest.mark.parametrize(("rule", "slots"), [
+    ({"every": "monthly", "count": 4}, _MONTHS), ({"until": _NIGHTS[-1].isoformat()}, _NIGHTS),
+], ids=["last-of-the-month", "over-the-clock-change"])
+async def test_a_series_keeps_its_own_days_however_often_and_whenever_it_is_changed(
+    series, rule, slots, copied, said, times,
+):
+    slots = [at.astimezone(UTC) for at in slots]
+    world = await series(start=slots[0].astimezone(_LONDON), **rule)
+    for at in slots[:said]:
+        await world.look(at)
+    for number in range(times):
+        world.now = slots[said] - (times - number) * _HOUR
+        await _admitted(world.revise(copied=copied))
+    for at in slots[said:]:
+        await world.look(at - _HOUR / 2)  # a wrong earlier day would be said here
+        await world.look(at)
+    await world.look(slots[-1] + 40 * _DAY)
+    assert world.said == slots
+
+
+@pytest.mark.parametrize("change", ["next-day-restated", "another-hour"])
+async def test_a_month_end_series_given_its_next_day_or_another_hour_stays_at_the_month_end(
+    series, change,
+):
+    later = 2 * _HOUR if change == "another-hour" else 0 * _HOUR
+    world = await series(start=_MONTHS[0], every="monthly", count=4)
+    await world.look(_MONTHS[0].astimezone(UTC))
+    world.now = datetime(2027, 2, 10, tzinfo=UTC)
+    await _admitted(world.revise({"at": (_MONTHS[1] + later).isoformat()}))
+    for at in _MONTHS[1:]:
+        await world.look((at + later).astimezone(UTC) - _HOUR / 2)
+        await world.look((at + later).astimezone(UTC))
+    assert world.said[1:] == [(at + later).astimezone(UTC) for at in _MONTHS[1:]]
+
+
+@pytest.mark.parametrize(("change", "after"), [
+    (_AT_TEN, [day(4, 22), day(5, 22), day(6, 22), day(7, 22)]),
+    ({"recurrence": {"interval": 2}}, [day(5), day(7)]),
+], ids=["hour", "interval"])
+async def test_a_position_copied_from_the_series_moves_no_day(series, change, after):
+    world = await series(**_UNTIL)
+    await world.through(1, 1)
+    world.now = day(2, 9)
+    await _admitted(world.revise())
+    await world.through(2, 3)
+    world.now = day(4, 9)
+    if "at" not in change:  # from the day it began on, every other day
+        change = {**change, "at": day(5).isoformat()}
+    change = {**change, "recurrence": {
+        **change.get("recurrence", {}), "anchor": day(1).isoformat(), "offset": 3}}
+    await _admitted(world.revise(change, copied=True))
+    await world.through(4, 9)
+    assert world.said[3:] == after
+
+
+async def test_a_new_series_is_stored_without_a_position_a_writer_gave_it(series):
+    world = await series(**_UNTIL, anchor=day(-3).isoformat(), offset=2)
+    assert (await world.held())["trigger"]["recurrence"] == {"every": "daily", **_UNTIL}
+
+
+@pytest.mark.parametrize("before", [0, 1], ids=["first-day", "second-day"])
+async def test_a_day_the_clock_published_after_the_change_read_the_time_does_not_end_the_series(
+    series, before,
+):
+    world = await series(**_UNTIL)
+    await world.through(1, before)
+    await world.published(day(before + 1))
+    world.now -= timedelta(seconds=1)
+    await _admitted(world.revise())
+    await world.through(before + 1, 9)
+    assert world.said == [day(number) for number in range(1, 8)]
+
+
+@pytest.mark.parametrize("under_way", [False, True], ids=["said-at-nine", "stopped-at-nine"])
+async def test_a_day_whose_hour_is_changed_twice_that_evening_is_said_once(series, under_way):
+    world = await series(until=day(3, 23).isoformat())
+    await world.through(1, 1)
+
+    async def change():
+        await _admitted(world.revise({"at": day(2, 22).isoformat()}))
+
+    if under_way:
+        world.during["thinking"] = change
+        await world.look(day(2))
+    else:
+        await world.look(day(2))
+        await change()
+    world.now = day(2, 21) + _HOUR / 2
+    await _admitted(world.revise({"at": day(2, 23).isoformat()}))
+    await world.through(2, 4, hours=(22, 23))
+    assert world.said[1:] == [day(2, 23) if under_way else day(2), day(3, 23)]
+
+
+async def test_every_day_still_owed_is_said_when_the_series_is_changed_again(series):
+    world = await series(**_UNTIL)
+    await world.look(day(1))
+    world.failing = 5
+    for number in (2, 3, 4):  # the second and the third day fail each time, the fourth is said
+        await world.look(day(number))
+    assert world.said == [day(1), day(4)] and not world.failing
+    world.now = day(5, 9)
+    for _ in range(3):
+        await _admitted(world.revise())
+        world.now += _HOUR
+    await world.look(day(5, 12))
+    await world.through(5, 9)
+    assert world.said[2:] == [day(5, 12), day(5, 12), day(5), day(6), day(7)]
+
+
+async def test_a_series_that_moves_with_its_person_is_said_on_the_next_evening_there(series):
+    home = datetime(2026, 11, 2, 21, tzinfo=_LONDON)
+    world = await series(start=home, until=day(5, 23).isoformat())
+    await world.look(home.astimezone(UTC))  # five in the morning of the third in Hong Kong
+    world.now = home.astimezone(UTC) + _HOUR
+    await _admitted(world.revise({"at": day(2).isoformat(), "zone": "Asia/Hong_Kong"}))
+    await world.through(2, 7)
+    assert world.said[1:] == [day(2), day(3), day(4), day(5)]
+
+
+async def test_new_words_for_a_series_that_was_changed_need_no_reason_for_its_time(series):
+    world = await series(**_UNTIL)
+    await world.through(1, 2)
+    for _ in range(5):  # one more than a time may move without news
+        world.now += _HOUR / 4
+        await _admitted(world.revise(citations=[]))
+    assert (await world.held())["date_moves"] == 0

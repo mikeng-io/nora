@@ -172,7 +172,7 @@ async def series_replaced(conn: AsyncConnection, unit: str, intention: str) -> b
     row, newer = INTENTION.c, INTENTION.alias("newer").c
     return bool(await conn.scalar(sa.select(sa.exists().where(
         row.unit == unit, row.id == intention, row.trigger["recurrence"].as_string().is_not(None),
-        newer.unit == unit, newer.replaces == intention,
+        newer.unit == row.unit, newer.replaces == row.id,
     ))))
 
 

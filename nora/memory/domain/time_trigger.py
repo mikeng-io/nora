@@ -2,7 +2,7 @@
 
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from sys import maxsize
 from typing import cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -63,6 +63,11 @@ class TimeTrigger:
                 high = mid
         return low
 
+    def index_of(self, at: datetime) -> int | None:
+        """Which slot `at` is, or None when it is none."""
+        index = self.elapsed(at) - 1
+        return index if index >= 0 and self.occurrence(index) == at else None
+
     def due_occurrences(self, tick: int, start: int) -> Iterator[datetime]:
         index = start
         while (at := self.occurrence(index)) is not None:
@@ -116,14 +121,31 @@ def starts_anew(value: object, held: object) -> bool:
 def missed_field(value: object, now: datetime, held: object = None) -> str | None:
     """Name the leaf that makes a time trigger come due late or never. A revision keeps the start
     of the trigger `held`, however it writes that instant."""
-    trigger, base = decode_time_trigger(value), decode_time_trigger(held)
-    if trigger is None or trigger == base:
+    trigger = decode_time_trigger(value)
+    if trigger is None or same_schedule(value, held):
         return None
     if trigger.occurrence(0) is None:
         return "trigger.recurrence.until"
     if not starts_anew(value, held):
         return None
     return "trigger.at" if trigger.at < now - _JUST_NOW else None
+
+
+#: Where a changed series stands in its own days. Only `continue_series` writes these.
+_POSITION = ("anchor", "offset")
+
+
+def without_position(value: object) -> object:
+    """A trigger as a person or Nora can say it: when, where and how often."""
+    if not isinstance(value, Mapping) or not isinstance(rule := value.get("recurrence"), Mapping):
+        return value
+    return {**value, "recurrence": {k: v for k, v in rule.items() if k not in _POSITION}}
+
+
+def same_schedule(value: object, held: object) -> bool:
+    """Whether two triggers say the same, whatever offset their instants are written in."""
+    value, held = without_position(value), without_position(held)
+    return (decode_time_trigger(value) or value) == (decode_time_trigger(held) or held)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,68 +158,78 @@ class Continuation:
 
 def continue_series(
     value: Mapping[str, object], held: object, published: Mapping[datetime, bool], now: datetime,
+    said: Collection[date] = (),
 ) -> Continuation | None:
     """Go on with the series `held` as `value` now writes it, or None where nothing is to come.
 
-    `published` holds the days of `held` that came due, each with whether it is settled.
+    `published` holds the days of `held` that came due, each with whether it is settled; `said`
+    the calendar days on which any version of the series was said (`calendar_day`).
     """
     trigger, base = decode_time_trigger(value), decode_time_trigger(held)
     if trigger is None or base is None or base.recurrence is None:
         return Continuation(value)
-    rule, same_start = trigger.recurrence, trigger.at == base.at
-    settled = {at for at, done in published.items() if done}
+    rule, settled = trigger.recurrence, sum(published.values())
     if rule is None:
-        return None if trigger.at in settled else Continuation(value)
-    if not published and not (same_start and base.elapsed(now)):
-        return Continuation(value)
-    counted = rule.count != maxsize
-    left = rule.count
-    if counted and (same_start or rule.count == base.recurrence.count):
-        left -= len(settled)
-    slots = replace(trigger, recurrence=replace(rule, count=maxsize))
-    if same_start and _step(rule) == _step(base.recurrence):  # a month's end keeps its day
-        slots = replace(slots, series_anchor=base.series_anchor, series_offset=base.series_offset)
-    due = _still_due(slots, base, published, now)[:max(left, 0)] if same_start else ()
-    index = _first_ahead(slots, base.recurrence, settled, slots.elapsed(now) if same_start else 0)
-    ahead = slots.occurrence(index) if left > len(due) else None
-    if not due and ahead is None:
-        return None
-    recurrence = {
-        **cast(Mapping[str, object], value["recurrence"]),
-        "anchor": (slots.series_anchor or slots.at).isoformat(),
-        "offset": slots.series_offset + index - len(due), **({"count": left} if counted else {}),
-    }
-    first = due[0] if due else cast(datetime, ahead)
-    return Continuation({**value, "at": first.isoformat(), "recurrence": recurrence}, due)
-
-
-def _step(rule: RecurrenceRule) -> tuple[Recurrence, int, str]:
-    return rule.every, rule.interval, rule.tz
-
-
-def _still_due(
-    slots: TimeTrigger, base: TimeTrigger, published: Mapping[datetime, bool], now: datetime,
-) -> tuple[datetime, ...]:
-    """The elapsed days of `base` that nothing has settled and that `slots` has too."""
-    waiting = [at for at, done in published.items() if not done]
-    waiting += [at for index in range(len(published), base.elapsed(now))
-                if (at := base.occurrence(index)) is not None]
-    return tuple(at for at in sorted(waiting)
-                 if (count := slots.elapsed(at)) and slots.occurrence(count - 1) == at)
-
-
-def _first_ahead(
-    slots: TimeTrigger, base: RecurrenceRule, settled: Collection[datetime], index: int,
-) -> int:
-    """The first slot from `index` on whose day `base` has not settled at another hour."""
-    rule = slots.recurrence
-    if rule is None or rule.period_seconds or base.period_seconds:
-        return index  # steps shorter than a day may share one
-    zone = ZoneInfo(slots.zone)
-    days = {at.astimezone(zone).date() for at in settled}
-    while (at := slots.occurrence(index)) is not None and at.astimezone(zone).date() in days:
+        return None if published.get(trigger.at) else Continuation(value)
+    now = max((now, *published))  # the clock may have run on since `now` was read
+    slots, resumes = _slots(trigger, rule, base, base.recurrence)
+    counted, left = rule.count != maxsize, rule.count
+    if counted and (trigger.at == base.at or rule.count == base.recurrence.count):
+        left -= settled
+    due = tuple(at for at in _unsettled(base, published, now)
+                if at >= slots.at and slots.index_of(at) is not None)[:max(left, 0)] \
+        if resumes else ()
+    index = slots.elapsed(now) if resumes else 0
+    while (ahead := slots.occurrence(index)) and calendar_day(slots, ahead) in said:
         index += 1
-    return index
+    if not due and (ahead is None or left <= 0):
+        return None
+    first, anchor = due[0] if due else cast(datetime, ahead), slots.series_anchor or slots.at
+    offset = slots.series_offset + index - len(due)
+    written = cast(Mapping[str, object], without_position(value))
+    recurrence = {
+        **cast(Mapping[str, object], written["recurrence"]), **({"count": left} if counted else {}),
+        **({} if (anchor, offset) == (first, 0)
+           else {"anchor": anchor.isoformat(), "offset": offset}),
+    }
+    at = value["at"] if first == trigger.at else first.isoformat()
+    return Continuation({**written, "at": at, "recurrence": recurrence}, due)
+
+
+def calendar_day(trigger: TimeTrigger, at: datetime) -> date | None:
+    """The day `at` is said on where the series lives; None for one that can repeat within a day."""
+    if trigger.recurrence is None or trigger.recurrence.period_seconds:
+        return None
+    return at.astimezone(ZoneInfo(trigger.zone)).date()
+
+
+def _slots(
+    trigger: TimeTrigger, rule: RecurrenceRule, base: TimeTrigger, held: RecurrenceRule,
+) -> tuple[TimeTrigger, bool]:
+    """The days `trigger` has from its start on, and whether it starts at one that `base` had."""
+    zone, start = ZoneInfo(trigger.zone), base.series_anchor or base.at
+    grid = TimeTrigger(start, base.zone, replace(held, count=maxsize, until=None))
+    index = grid.index_of(trigger.at)
+    resumes = index is not None or trigger.at == base.at
+    if (rule.every, rule.interval, rule.tz) != (held.every, held.interval, held.tz):
+        index = None
+    elif index is None:  # the same days at another hour, so the last of a month stays the last
+        start = datetime.combine(
+            start.astimezone(zone), trigger.at.astimezone(zone).time(), zone).astimezone(UTC)
+        index = replace(grid, at=start).index_of(trigger.at)
+    return replace(
+        trigger, recurrence=replace(rule, count=maxsize),
+        series_anchor=None if index is None else start, series_offset=index or 0,
+    ), resumes
+
+
+def _unsettled(
+    base: TimeTrigger, published: Mapping[datetime, bool], now: datetime,
+) -> list[datetime]:
+    """The elapsed days of `base` that nothing has settled, whether or not the clock saw them."""
+    missed = (base.occurrence(index) for index in range(len(published), base.elapsed(now)))
+    return sorted([*(at for at, done in published.items() if not done),
+                   *(at for at in missed if at is not None)])
 
 
 def time_trigger_field(value: Mapping[str, object]) -> str | None:

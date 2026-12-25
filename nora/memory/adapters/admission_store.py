@@ -46,7 +46,7 @@ from nora.memory.adapters.delivery_arbitration import (
     check_deliveries,
     lock_deliveries,
 )
-from nora.memory.adapters.graph_clock import carry_on, nudge_first_due, publish_carried
+from nora.memory.adapters.graph_clock import carry_on, nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.adapters.matters import matters_like
 from nora.memory.adapters.offer_holder import waits_on_offer
@@ -87,12 +87,7 @@ from nora.memory.domain.skill_admission import (
     skill_content,
     skill_inventory_refusal,
 )
-from nora.memory.domain.time_trigger import (
-    Continuation,
-    missed_field,
-    repeats,
-    starts_anew,
-)
+from nora.memory.domain.time_trigger import missed_field, repeats, starts_anew
 
 _stamp = PassContext.stamp
 
@@ -343,14 +338,10 @@ class SqlAdmissionStore:
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
         support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
         grade_target: RowData | None = None
-        series = scheduled and base is not None and repeats(base.trigger)
-        carried_on: Continuation | None = None
+        goes_on: Mapping[str, object] | None = None
 
         async def before_write(conn: AsyncConnection) -> None:
-            nonlocal grade_target, carried_on
-            if series and base is not None:
-                carried_on = await _go_on(conn, row, base.trigger, now)
-                return
+            nonlocal grade_target
             if cited_by:
                 await lock_claim_unit(conn, context.unit)
                 return
@@ -375,8 +366,7 @@ class SqlAdmissionStore:
                 )
 
         async def after_write(conn: AsyncConnection) -> None:
-            nudge_first_due(conn, row)
-            await publish_carried(conn, row, carried_on)
+            nonlocal goes_on
             if decision.deliveries:
                 await _additional_deliveries(conn, decision.deliveries, write_context)
             for type_ in carried if base is not None else ():
@@ -386,7 +376,12 @@ class SqlAdmissionStore:
                     await _computed_about(conn, part.row, write_context)
             if scheduled:
                 await lock_deliveries(conn, context.unit)
+                if base is not None and repeats(base.trigger):
+                    goes_on = await carry_on(conn, row, base.trigger, now)
+                    if goes_on is None:
+                        raise AdmissionWriteRefusedError(Refusal("series_over", "trigger"))
                 await check_deliveries(conn, context.unit, (stored.id, *stored.other_deliveries))
+            nudge_first_due(conn, row)
             if is_lesson:
                 at = semantic_at or (await conn.execute(sa.select(sa.func.now()))).scalar_one()
                 await rebuild_lesson_tally(
@@ -417,7 +412,7 @@ class SqlAdmissionStore:
                 ) if is_sighting(data) and within is None else None,
                 before_write=before_write if (
                     cited_by or is_lesson or context.occasion in ("operator", "review")
-                    or confirmed_by is not None or series
+                    or confirmed_by is not None
                 ) else None,
                 after_write=after_write if (
                     derive_about or revisions or scheduled or support_claim is not None
@@ -428,18 +423,7 @@ class SqlAdmissionStore:
             raise AdmissionUnavailableError(commit_uncertain=exc.commit_uncertain) from exc
         except DeliveryReadError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
-        return carried_on.trigger if carried_on is not None else None
-
-
-async def _go_on(
-    conn: AsyncConnection, row: RowData, held: object, now: datetime,
-) -> Continuation:
-    """Write into `row` where the series it revises goes on."""
-    carried = await carry_on(conn, row, held, now)
-    if carried is None:
-        raise AdmissionWriteRefusedError(Refusal("series_over", "trigger"))
-    row["trigger"] = carried.trigger
-    return carried
+        return goes_on
 
 
 async def _weakened(

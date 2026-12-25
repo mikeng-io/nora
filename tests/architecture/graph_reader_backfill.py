@@ -458,21 +458,19 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
          "c6f4f570d6408cf2090d",
          "Compares the exact claim of each prior send with one occurrence, for the revisions "
          "of one series in one unit; the SQL result is a bit."),
-        ("delivery_arbitration", "series_replaced", "9ce12f7ca72ea43eb005",
-         "c387737a19f3b447b975",
+        ("delivery_arbitration", "series_replaced", "4b9cbd3d3c9d2d277a99",
+         "d6cdd041673754ec10cc",
          "Tests whether the exact repeating intention has a newer revision in its unit; "
          "returns one yes or no."),
-        ("delivery_arbitration", "series_replaced", "4d0057b0033e7194b471",
-         "c387737a19f3b447b975",
+        ("delivery_arbitration", "series_replaced", "d09b228fd6f7051743db",
+         "d6cdd041673754ec10cc",
          "Tests whether the exact repeating intention has a newer revision in its unit; "
          "returns one yes or no."),
-        ("graph_clock", "carry_on", "c44bd36f1a28646e9ac7", "06c9121292aec94c5d12",
-         "Locks the exact intention a revision replaces, before the unit's delivery lock; "
-         "uses no value."),
-        ("proactive_claims", "published_occurrences", "c46bbb5fa6068343ba42",
-         "c70b3f063f40e4208c22",
-         "Lists when the exact intention came due and whether each time is settled, for the "
-         "revision that replaces it; times and bits only."),
+        ("proactive_claims", "published_occurrences", "73524a375e95c1664ab1",
+         "e3a29af25a147d4741ac",
+         "Lists when any version of one series came due, with its trigger and whether each time "
+         "is settled and was said, for the revision that replaces the last one; times, triggers "
+         "and bits only."),
     )
 }
 #: The act check records the verdict

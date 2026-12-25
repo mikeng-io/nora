@@ -39,10 +39,7 @@ from nora.memory.domain.admission_proposals import (
 from nora.memory.domain.conditions import IdentityEvent, condition_trigger_field, decode_condition
 from nora.memory.domain.date_moves import DATE_MOVE_BOUND, moves_after
 from nora.memory.domain.deeds import is_self_act_record, self_act_citation_refusal
-from nora.memory.domain.lesson_admission import (
-    LessonFormRefusal,
-    LessonInventoryRefusal,
-)
+from nora.memory.domain.lesson_admission import LessonFormRefusal, LessonInventoryRefusal
 from nora.memory.domain.matters import MatterRefusal
 from nora.memory.domain.operator_changes import DATED_PART, operator_change
 from nora.memory.domain.review_admission import (
@@ -51,6 +48,7 @@ from nora.memory.domain.review_admission import (
     review_operation,
 )
 from nora.memory.domain.sightings import SightingRefusal, is_sighting, misplaced_sighting
+from nora.memory.domain.time_trigger import same_schedule
 
 FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
@@ -316,8 +314,8 @@ class _Admission:
             self._reasoning(
                 data.basis, data.reasoning, data.confidence, grounding,
                 said=is_sighting(data) or by_operator)
-        if (isinstance(data, CreateIntention) and base and base.trigger != data.trigger
-                and not evidence):
+        if (isinstance(data, CreateIntention) and base and not evidence
+                and not same_schedule(data.trigger, base.trigger)):
             raise _RefusalError("trigger_without_evidence", "citations")
         date_moves = 0
         if isinstance(data, CreateIntention) and base is not None:

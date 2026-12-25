@@ -37,7 +37,7 @@ from nora.memory.domain.operation_fields import (
     about_links,
 )
 from nora.memory.domain.row_header import without_row_header
-from nora.memory.domain.time_trigger import aware_instant, time_trigger_field
+from nora.memory.domain.time_trigger import aware_instant, time_trigger_field, without_position
 
 
 class ActById(TypedDict):
@@ -523,7 +523,8 @@ def _id() -> str:
 
 
 def _with_until_bound(trigger: object) -> object:
-    """Store a new dated series without a competing count cap."""
+    """Store a series without a competing count cap, and without a place in it nobody can say."""
+    trigger = without_position(trigger)
     if not isinstance(trigger, Mapping) or trigger.get("kind") != "time":
         return trigger
     recurrence = trigger.get("recurrence")

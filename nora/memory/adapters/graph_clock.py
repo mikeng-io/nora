@@ -1,5 +1,6 @@
 """Read due graph schedules and persist their occurrences in Postgres."""
 
+from collections.abc import Mapping
 from contextlib import suppress
 from datetime import UTC, datetime
 
@@ -13,11 +14,11 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_STIMULUS, INTENTI
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.work_nudges import nudge_after_commit
-from nora.memory.adapters.delivery_arbitration import lock_deliveries
+from nora.memory.adapters.delivery_arbitration import _predecessors
 from nora.memory.adapters.proactive_claims import published_occurrences
 from nora.memory.domain.time_trigger import (
-    Continuation,
     aware_instant,
+    calendar_day,
     continue_series,
     decode_time_trigger,
 )
@@ -66,27 +67,28 @@ def nudge_first_due(conn: AsyncConnection, row: RowData) -> None:
 
 async def carry_on(
     conn: AsyncConnection, row: RowData, held: object, now: datetime,
-) -> Continuation | None:
-    """What the revision `row` of the intention holding `held` still sends. Until it commits, no
-    day of that intention is published, taken or sent."""
-    await conn.execute(sa.select(_I.id).where(
-        _I.unit == row["unit"], _I.id == row["replaces"]).with_for_update())
-    await lock_deliveries(conn, row["unit"])
-    published = await published_occurrences(conn, row["unit"], row["replaces"])
-    return continue_series(row["trigger"], held, published, now)
-
-
-async def publish_carried(
-    conn: AsyncConnection, row: RowData, carried: Continuation | None,
-) -> None:
-    """Have the days that were already due come due for the revision, and the next one after."""
+) -> Mapping[str, object] | None:
+    """Write into the revision `row` where the series `held` goes on, or None when it is over. It
+    has replaced its base and holds the unit's delivery lock, so no day of it is published, taken
+    or sent meanwhile. The days that were already due come due for the revision at once."""
+    unit, base = row["unit"], row["replaces"]
+    came_due = await published_occurrences(conn, unit, await _predecessors(conn, unit, base))
+    said = {calendar_day(trigger, each.at) for each in came_due if each.said
+            and (trigger := decode_time_trigger(each.trigger))}
+    published = {each.at: each.settled for each in came_due if each.intention == base}
+    carried = continue_series(row["trigger"], held, published, now, said - {None})
     if carried is None:
-        return
+        return None
+    if carried.trigger != row["trigger"]:
+        row["trigger"] = carried.trigger
+        await conn.execute(sa.update(INTENTION).where(
+            _I.unit == unit, _I.id == row["id"]).values(trigger=carried.trigger))
     for at in carried.due:
         await _publish(conn, row, "intention_due", at)
     trigger = decode_time_trigger(carried.trigger)
     following = trigger.occurrence(len(carried.due)) if trigger else None
-    _nudge_due(conn, row["unit"], {following} if following else set())
+    _nudge_due(conn, unit, {following} if following else set())
+    return carried.trigger
 
 
 def _nudge_due(conn: AsyncConnection, unit: str, times: set[datetime]) -> None:
