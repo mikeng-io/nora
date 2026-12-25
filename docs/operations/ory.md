@@ -469,6 +469,25 @@ To switch it off, empty `sign_in_providers`, take the file from `compose.d/` and
 do it before `deploy_ory` is switched off. The credentials stay in Kratos and sign nobody in
 without a provider.
 
+### Signing in with Telegram
+
+Kratos has no part in it: the public door is Telegram's client itself
+([design](../design/web/sign-in.md#telegram)). It takes a bot, which may be the one Nora writes with;
+people see that bot's name and picture when they are asked.
+
+1. In Telegram, open the **@BotFather** app, choose the bot, then **Login Widget**.
+2. Under **Allowed URLs** add `https://<portal>/self-service/methods/oidc/callback`, with the exact
+   `[api.public] portal_origin` in the place of `https://<portal>`. Telegram sends nobody anywhere else.
+3. Leave **Advanced** on `RS256`; Nora takes no other signature.
+4. Put the **Client ID** and **Client Secret** it shows in `secret.toml` as `AUTH_TELEGRAM_ID` and
+   `AUTH_TELEGRAM_SECRET`.
+5. Add `"telegram"` to `[identity.managed] sign_in_providers` and restart the public door.
+
+The door asks `https://oauth.telegram.org` for `/token` and `/.well-known/jwks.json`, and nothing else
+of Telegram's. A client that Telegram does not know, a Telegram that does not answer and a token
+without the account's `id` are each logged without any of what they said. To switch it off, take
+`"telegram"` out again. A new secret ends the sign-ins under way, which begin again.
+
 ## Keto
 
 Nora publishes to Keto through `PATCH /admin/relation-tuples` (204 on commit;

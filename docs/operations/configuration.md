@@ -265,10 +265,13 @@ settings. It records and she acts:
   platform makes the code and sends it. A code asked for while she is away is sent
   if she is back while 30 seconds of the code's lifetime are left, or half of a
   lifetime shorter than a minute; after that the request lapses unsent.
-- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord"]` lets
-  people sign in with a Discord account Nora holds; it is empty by default, and both steps are
-  then unavailable. The deployment's Kratos needs [its part](ory.md#signing-in-with-discord)
-  first. The door gives Kratos the accounts itself, at its start and every minute.
+- **A platform's own sign-in.** `[identity.managed] sign_in_providers = ["discord", "telegram"]`
+  lets people sign in with a Discord or Telegram account Nora holds; it is empty by default, and
+  both steps are then unavailable. For Discord the deployment's Kratos needs
+  [its part](ory.md#signing-in-with-discord) first. The door gives Kratos the accounts itself, at
+  its start and every minute. For [Telegram](ory.md#signing-in-with-telegram) the door needs a client:
+  the credentials `AUTH_TELEGRAM_ID` and `AUTH_TELEGRAM_SECRET`, or those that
+  `telegram_client_id_env` and `telegram_client_secret_env` name. Without both it is not offered.
 - **Passkeys.** They are offered while the deployment's Kratos has them switched on for
   `portal_origin` ([settings](ory.md#kratos)). Nora has no switch of her own for them.
 - **Portal messages.** A message is recorded with the turn it is owed, and her work

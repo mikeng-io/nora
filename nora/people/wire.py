@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import hmac
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -403,7 +404,7 @@ def own_proofs(
         proofs=services.proofs, sessions=sessions,
         fresh_proof=fresh_proof, portal_origin=cfg.api.public.portal_origin,
         tell=None if engine is None else functools.partial(publish_alone, engine),
-        providers=tuple(cfg.identity.managed.sign_in_providers),
+        providers=tuple(sorted(offered_providers(cfg))),
     )
 
 
@@ -447,15 +448,50 @@ def provider_sign_in(
     opener: SessionOpener, admin_key: str | None,
 ) -> ProviderSignIn:
     """Signing in at the platforms this configuration names, through its Kratos."""
-    from nora.infra.ory import KratosProviderClient
+    from nora.infra.ory import KratosProviderClient, SignedSession
+    from nora.infra.telegram_sign_in import TelegramSignIn
+    from nora.people.app.account_sign_in import AccountSignIn
     from nora.people.app.authentication import AccountSessions
     from nora.people.app.provider_sign_in import ProviderSignIn
+    from nora.people.domain.provider_sign_in import CALLBACK_PATH, PROVIDER_METHODS
 
-    ory = cfg.identity.managed
+    ory, offered = cfg.identity.managed, offered_providers(cfg)
+    accounts = AccountSessions(services.bindings, services.registry)
+    asked: dict[str, AccountSignIn] = {}
+    if "telegram" not in offered and "telegram" in ory.sign_in_providers:
+        log.warning("nobody can sign in at telegram: %s or %s is unset",
+                    ory.telegram_client_id_env, ory.telegram_client_secret_env)
+    if "telegram" in offered:
+        client_id, secret = _telegram_client(cfg)
+        asked["telegram"] = AccountSignIn(
+            provider=TelegramSignIn(
+                # Its own calls are Telegram's to judge, and carry no signature for Ory's gateway.
+                session.session if isinstance(session, SignedSession) else session,
+                client_id=client_id, client_secret=secret,
+                redirect_url=cfg.api.public.portal_origin + CALLBACK_PATH,
+                timeout_seconds=ory.timeout_seconds),
+            method="telegram_oidc", bindings=services.bindings, opener=opener,
+            account_sessions=accounts,
+            # The same in every copy of the door, and after a restart.
+            key=hmac.digest(secret.encode(), b"nora: sign-in at telegram", "sha256"))
     return ProviderSignIn(
-        providers=ory.sign_in_providers, sessions=sessions, opener=opener,
+        providers=sorted(offered & PROVIDER_METHODS.keys()), asked=asked,
+        sessions=sessions, opener=opener,
         authority=KratosProviderClient(
             session, ory.kratos_public_url, ory.kratos_admin_url,
             timeout_seconds=ory.timeout_seconds, api_key=admin_key),
-        account_sessions=AccountSessions(services.bindings, services.registry),
+        account_sessions=accounts,
         bindings=services.bindings, portal_origin=cfg.api.public.portal_origin)
+
+
+def _telegram_client(cfg: Any) -> tuple[str, str]:
+    ory = cfg.identity.managed
+    return (cfg.credentials.get(ory.telegram_client_id_env, "").strip(),
+            cfg.credentials.get(ory.telegram_client_secret_env, "").strip())
+
+
+def offered_providers(cfg: Any) -> frozenset[str]:
+    """The platforms whose own sign-in this configuration sets up: one is nothing without the
+    client that the door itself must hold."""
+    named = frozenset(cfg.identity.managed.sign_in_providers)
+    return named if "telegram" not in named or all(_telegram_client(cfg)) else named - {"telegram"}

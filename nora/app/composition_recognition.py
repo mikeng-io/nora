@@ -43,8 +43,10 @@ def ways_in(cfg: Any) -> frozenset[tuple[str, str]]:
     codes = cfg.otp.enabled and cfg.credentials.get(cfg.otp.secret_env, "").strip()
     by_code = {(name, "phone") for name, platform in cfg.platforms
                if codes and platform.enabled and name in DIRECT_PLATFORMS}
+    # Whoever is known on Telegram alone is asked first, though they can sign in there.
     return frozenset(by_code | {
-        (name, "user_id") for name in cfg.identity.managed.sign_in_providers})
+        (name, "user_id") for name in cfg.identity.managed.sign_in_providers
+        if name != "telegram"})
 
 
 def face_references(cfg: Any, engine: Any, access: Any) -> Any:
@@ -117,8 +119,8 @@ def recognition(
             and included_members(cfg, access) is None):
         log.warning(
             '[media.recognition] members = "included" waits for a way to sign in: [api.public] '
-            'enabled, [identity] backend = "managed", and [otp] or a sign_in_providers entry. '
-            'Nobody could turn it off yet, so everybody is asked')
+            'enabled, [identity] backend = "managed", and [otp] or "discord" in '
+            'sign_in_providers. Nobody could turn it off yet, so everybody is asked')
     if blobs is None:
         return RecognitionWiring()
     media = importlib.import_module("nora.media.wire")

@@ -70,7 +70,7 @@ test("a passkey is offered only where Nora takes one and the browser can be aske
   vi.resetModules();
   browser(async () => ANSWER);
   await open("/sign-in", true);
-  await sees(() => expect(buttons()).toEqual(["Use a passkey", "Nora sends me a code", "Continue with Discord"]));
+  await sees(() => expect(buttons()).toEqual(["Use a passkey", "Nora sends me a code", "Continue with Discord", "Continue with Telegram"]));
 });
 
 test("closing the browser's window leaves everything as it was, calmly; a passkey that Nora takes signs in", async () => {

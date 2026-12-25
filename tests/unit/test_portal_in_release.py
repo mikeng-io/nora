@@ -347,7 +347,7 @@ api_key_env = "{MODEL_KEY}"
     assert door["GENERATED_FILES_KEY"].replace("$$", "$") == "generated$files"
     assert set(door) == {
         "DATABASE_URL", "RUSTFS_ROOT_USER", "RUSTFS_ROOT_PASSWORD", "GENERATED_FILES_KEY",
-        "MEDIA_ENCRYPTION_KEY", "NORA_OTP_SECRET", "NORA_PRESENCE_DIRECTORY_KEY", "SENTRY_DSN",
+        "MEDIA_ENCRYPTION_KEY", "NORA_OTP_SECRET", "AUTH_TELEGRAM_ID", "AUTH_TELEGRAM_SECRET", "NORA_PRESENCE_DIRECTORY_KEY", "SENTRY_DSN",
         "LANGFUSE_OTLP_HEADERS", "TZ"}
     for name in ("portal", "portal-relay"):
         assert set(services[name].get("environment") or {}) <= {"NORA_PUBLIC_DOOR"}

@@ -16533,7 +16533,10 @@
       "type": "string"
      },
      "provider": {
-      "const": "discord",
+      "enum": [
+       "discord",
+       "telegram"
+      ],
       "title": "Provider",
       "type": "string"
      },
@@ -16572,7 +16575,10 @@
     "description": "Begins a sign-in at a platform's own page; it names nobody.",
     "properties": {
      "provider": {
-      "const": "discord",
+      "enum": [
+       "discord",
+       "telegram"
+      ],
       "title": "Provider",
       "type": "string"
      }

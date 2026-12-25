@@ -3,13 +3,16 @@ and which account the passkey that opened a session came through."""
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import uuid
 from types import MappingProxyType
 
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Effect, Identity
 from nora.domain.authentication import HeldProof
 from nora.domain.managed import (
     AccountState,
+    OperationConflictError,
     OperationJournalState,
     OperationRecord,
     Outcome,
@@ -23,6 +26,26 @@ from nora.people.domain.proofs import ALONE, ProofAuthority
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.proof_records")
+
+
+def claim_id(*parts: str) -> str:
+    """What names a claim on an answer that counts once, without saying what it was."""
+    raw = "\x1f".join(parts)
+    return "proof-claim:" + hashlib.sha256(raw.encode()).hexdigest()
+
+
+async def claim_first(bindings: BindingStore, claim: str) -> bool:
+    """Whether this call is the first to record `claim`: only one ever is. Raises when it cannot
+    be told."""
+    try:
+        written = await bindings.record_operation(OperationRecord(
+            claim, "proof-claim", OperationJournalState.COMPLETE,
+            MappingProxyType({}), snapshot=MappingProxyType({"by": uuid.uuid4().hex})))
+    except OperationConflictError:
+        return False
+    if written.status is not OutcomeStatus.COMPLETE:
+        raise RuntimeError("a claim could not be recorded")
+    return True
 
 
 async def holds_management(
