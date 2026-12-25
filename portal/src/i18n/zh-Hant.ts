@@ -639,6 +639,11 @@ export const hant: Catalogue = {
   "event.invitedBy": "{name}邀請了你",
   "event.where": "地點",
   "event.whereOpen": "其中一個地方",
+  "event.googleMaps": "Google 地圖",
+  "event.googleMapsOf": "在 Google 地圖看{place}",
+  "event.found": "Nora 按名稱找到這個地方。",
+  "event.foundThem": "Nora 按名稱找到這些地方。",
+  "event.placeData": "地點資料：香港特別行政區政府，空間數據共享平台",
   "event.who": "參加的人",
 
   "add.open": "新增",

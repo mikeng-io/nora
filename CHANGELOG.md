@@ -1,5 +1,29 @@
 # Changelog
 
+## [8.0.16](https://github.com/mikeng-io/nora/compare/v8.0.15...v8.0.16) (2026-12-25)
+
+
+### Features
+
+* **aws:** bring Nora up on AWS and take her down with one command ([189a0e8](https://github.com/mikeng-io/nora/commit/189a0e8b8ec132f3ff62d448260ee6d20b58db7f))
+* **memory:** keep where a plan takes place ([3bdecf3](https://github.com/mikeng-io/nora/commit/3bdecf34e136aedaba2aa2961f845f7aed314b5b))
+* **memory:** look a plan's place up once and tell where it is ([e4c002d](https://github.com/mikeng-io/nora/commit/e4c002ddff277b35528f0ffe1f23147bef863d5c))
+* **portal:** show where a planned outing is, also at a place nobody saved ([5d5bce8](https://github.com/mikeng-io/nora/commit/5d5bce86036bb7c48a5dc233b9267dfbb8b4595c))
+
+
+### Bug Fixes
+
+* **aws:** keep what a live stack uses, and finish a change of the database's address ([eb94255](https://github.com/mikeng-io/nora/commit/eb9425509e38c37cd03c21e41765c497ed399f71))
+* **aws:** make a plain up live after a test that failed ([404ea2a](https://github.com/mikeng-io/nora/commit/404ea2ac4c3c9ffcd3e642554c8ba50e9a6a4715))
+* **aws:** prepare the database again when its address changes ([eb9e4e3](https://github.com/mikeng-io/nora/commit/eb9e4e3cf9e642f8660a7e04374261473f7c937e))
+* **aws:** say that a comment alone makes the handover's files other ones ([6cec2cb](https://github.com/mikeng-io/nora/commit/6cec2cb68677d868a56e7f1445913daf67a26a27))
+* **memory:** keep a place's name and its town apart ([6552390](https://github.com/mikeng-io/nora/commit/6552390167ba0a87a2966cb08193c051f6b81be4))
+* **memory:** put a plan on the map only at the place it names ([f2e58b8](https://github.com/mikeng-io/nora/commit/f2e58b8f3d900376dd543fe5a3d91f214b0a85c3))
+* **memory:** reach the plans to look up through the package's own face ([58b68dd](https://github.com/mikeng-io/nora/commit/58b68dd769ab95a750da3b415903c245dd631583))
+* **portal:** keep an outing's flags, credit and camera right as it changes ([cd4abf6](https://github.com/mikeng-io/nora/commit/cd4abf642b7a2eb1a6bb27646c23779c327f0436))
+* **portal:** let the map's credit be read before it folds ([2e20c87](https://github.com/mikeng-io/nora/commit/2e20c870b1e6262f4801d8a287a9865936b53981))
+* **web:** call what a place is searched for its words ([cc6fc47](https://github.com/mikeng-io/nora/commit/cc6fc47bae96f1059ba30aa023e7afb4749c6f53))
+
 ## [8.0.15](https://github.com/mikeng-io/nora/compare/v8.0.14...v8.0.15) (2026-12-25)
 
 

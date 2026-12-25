@@ -61,6 +61,10 @@ class Plugin:
         default_factory=dict)
     # The region's railway as `nora.location.RailLine`s: fixed data, read without the network.
     rail_lines: Callable[[], Sequence[Any]] | None = None
+    # Finds the one public place of a name in a town, for a plan's place on the map:
+    # `(context) -> (name, search) -> latitude and longitude or None`, whose answers may be kept
+    # and shown on any map.
+    place_search: Callable[[PluginContext], Any] | None = None
     # Credential variables the plugin reads, so log scrubbing can cover them.
     credential_envs: Callable[[Any], Sequence[str]] = lambda settings: ()
     # Parent directories of authored skill folders, joined to the skill catalogue.

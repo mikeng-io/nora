@@ -175,6 +175,7 @@ function UnitThreads({ threads, who }: { threads: ReturnType<typeof useThreads>;
           );
         })}
       </div>
+      {those.some((th) => th.event?.places.some((p) => !p.id && p.point)) && <p className="small soft">{t("event.placeData")}</p>}
       {partly && <p className="small soft">{t("read.partly")}</p>}
       {threads.isFetchNextPageError && trouble}
       {threads.hasNextPage && (
@@ -230,9 +231,9 @@ function ThreadRow({ thread: th, now, rooms, first, last }: { thread: ThreadItem
           </span>
         </Link>
         {places.length > 0 ? (
-          <Link className="thumb" to="/circle" search={onMap} aria-label={t("threads.onMap", { place: listed(places.map((p) => p.name)) })} viewTransition>
+          <Link className="thumb" {...(onMap ? { to: "/circle", search: onMap } : { to: "/threads/$id", params: { id: th.id } })} aria-label={onMap ? t("threads.onMap", { place: listed(places.map((p) => p.name)) }) : threadName(th)} viewTransition>
             {/* Drawn once somebody comes near it: a long list has many. */}
-            <Near high={110}><CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} /></Near>
+            <Near high={110}><CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.key, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} /></Near>
           </Link>
         ) : toCome > 0 && <span className="thumb waits" aria-hidden="true"><Waiting what={t("read.map")} like="map" /></span>}
         {offer && <div className="ans"><OfferChips key={offer.id} id={offer.id} given={offer} /></div>}

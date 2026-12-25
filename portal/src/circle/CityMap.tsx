@@ -16,8 +16,8 @@ import { aimed, instant, pickEvent, pickPerson, pickPlace, showDay, showEveryone
 import { eventTime, titleOf } from "./Events";
 import { here, lengthAt } from "./here";
 import { EventIcon, PlaceIcon } from "./parts";
-import { placesOf } from "../threads/event";
 import type { MapPlace } from "../api/proposed";
+import type { City } from "../map/city";
 import type { Track } from "./movement";
 import { signal, usePeople } from "./signal";
 import { dayWords, staysFor } from "./words";
@@ -36,7 +36,7 @@ export function CityMap() {
   const latest = useRef(week);
   latest.current = week;
   const [failed, setFailed] = useState<"device" | "files" | null>(null);
-  const [city, setCity] = useState<{ name: (named: string) => void } | null>(null);
+  const [city, setCity] = useState<Pick<City, "name" | "credited"> | null>(null);
   const together = bunches.use();
   const offline = useOffline();
   const waits = !!failed && offline;
@@ -89,6 +89,8 @@ export function CityMap() {
   useEffect(() => { undrawn.set(!!failed); return () => undrawn.set(false); }, [failed]);
   useLayoutEffect(() => drawn.current?.reread());
   useEffect(() => city?.name(named), [city, named]);
+  const found = week.events.some(({ event }) => week.spotsOf(event).some((s) => !s.saved)) ? t("event.placeData") : null;
+  useEffect(() => city?.credited(found), [city, found]);
 
   return (
     <div className="map" ref={root} data-live={v.live && !down} data-adding={!!pin || undefined}>
@@ -147,10 +149,10 @@ function Marks({ week, together, adding, onPick }: { week: Week; together: strin
           <b>{names([person])}<Length id={person.id} /></b>
         </button>
       ))}
-      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => placesOf(c.event).filter((id) => week.placeOf(id)).map((id) => (
+      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => week.spotsOf(c.event).map((spot) => (
         <button
-          key={c.event.thread + id} className={`at flag${c.event.places.length > 1 ? " open" : ""}`} data-event={id}
-          aria-pressed={v.event === c.event.thread} aria-label={`${titleOf(c.event)}, ${flagTime(c)}, ${week.placeOf(id)!.name}`} onClick={() => pickEvent(c.event.thread)}
+          key={c.event.thread + spot.key} className={`at flag${c.event.places.length > 1 ? " open" : ""}`} data-event={spot.key} data-at={JSON.stringify(spot.at)}
+          aria-pressed={v.event === c.event.thread} aria-label={`${titleOf(c.event)}, ${flagTime(c)}, ${spot.name}`} onClick={() => pickEvent(c.event.thread)}
         >
           <u />
           <span><i><EventIcon /></i><b>{titleOf(c.event)}</b>{flagTime(c)}</span>
