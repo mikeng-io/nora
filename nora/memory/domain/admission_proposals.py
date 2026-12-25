@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
 from nora.domain.lineage import PORTAL, Lineage, split_room
@@ -64,6 +64,11 @@ class PassContext:
             "rev_config": self.rev_config, "rev_identity": self.rev_identity,
             "rev_policy": self.rev_policy,
         }
+
+    def stamp(self) -> dict[str, Any]:
+        """What a row this pass writes holds of it, with the replay's time where it has one."""
+        at = {} if self.clock is None else {"asserted_at": self.clock, "occurred_at": self.clock}
+        return {**self.provenance(), **at}
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +146,8 @@ class RowFacts:
     event: Event | None = None
     #: What an intention waits for or holds while.
     condition: Condition | None = None
+    #: What a claim says beside its content, for a revision that does not say it again.
+    parts: Mapping[str, object] = field(default_factory=dict)
 
 
 def restricting_inputs(inputs: tuple[RowFacts, ...]) -> tuple[RowFacts, ...]:
@@ -192,8 +199,8 @@ class CreateClaim(ProposalFields):
     valid_to: datetime | None = None
     links: tuple[Link, ...] = ()
     replace_about: bool = False
-    #: The parts beside the content. A revision has its own or none: what the claim it replaces
-    #: was called and said is not said of it.
+    #: The parts beside the content. What the claim a revision replaces was called and said is not
+    #: said of it.
     title: str | None = None
     summary: str | None = None
     attribute: str | None = None
@@ -202,6 +209,8 @@ class CreateClaim(ProposalFields):
     sort: str | None = None
     #: The part of the day `valid_from` begins, while no hour is known.
     part_of_day: str | None = None
+    #: The parts a revision says nothing about: see `revisions`.
+    unnamed: frozenset[str] = frozenset()
     #: When it was told, where the operator only dates it. Any other writer tells it now.
     told_at: datetime | None = None
     apart: bool = False

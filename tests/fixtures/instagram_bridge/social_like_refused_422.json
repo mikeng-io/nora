@@ -10,7 +10,7 @@
   "body": {
     "error": {
       "code": "refused",
-      "message": "media_like returned a non-200: 400"
+      "message": "media_like failed (HTTP 400)"
     }
   }
 }

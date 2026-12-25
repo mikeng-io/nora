@@ -81,6 +81,7 @@ from nora.memory.domain.conditions import (
 from nora.memory.domain.delivery_identity import DuplicateDeliveryError
 from nora.memory.domain.graph import StaleBaseError
 from nora.memory.domain.matters import MATTERS, same_company
+from nora.memory.domain.revisions import left_unsaid, with_what_it_keeps
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
@@ -340,10 +341,9 @@ class AdmissionService:
                 ref: resolve_graph_handle(ref, allow_prefix=False)
                 for ref in principals if identities.get(ref) is None
             }
-            readable = ids.union(entities.values()) & shown
-            rows = await self._members(
-                await self._store.read(context.unit, frozenset(readable)), context.unit,
-            )
+            readable = frozenset(ids.union(entities.values()) & shown)
+            rows = await self._members(await self._store.read(context.unit, readable), context.unit)
+            proposal = with_what_it_keeps(proposal, rows)
             for ref, key in entities.items():
                 row = rows.get(key)
                 if (key in readable and row is not None and row.unit == context.unit
@@ -394,7 +394,7 @@ class AdmissionService:
                 return checked_law, ()
             stored = Stored(
                 choice.row.id, choice.base.id if choice.base is not None else None,
-                tuple(extra.row.id for extra in choice.deliveries),
+                tuple(extra.row.id for extra in choice.deliveries), *left_unsaid(proposal),
             )
             related = tuple(Stored(topic.row.id, topic.base.id if topic.base else None)
                             for topic in choice.topics)
@@ -402,10 +402,10 @@ class AdmissionService:
                 if isinstance(data, CreateClaim) and data.part == "grade":
                     await self._store.check_grade(context.unit, data)
                 return stored, related
-            await self._store.persist_admitted_proposal(
+            stored = replace(stored, trigger=await self._store.persist_admitted_proposal(
                 choice, context, stored, checked_law=checked_law,
                 skill_rules=self._rules_for(data),
-            )
+            ))
         except AdmissionWriteRefusedError as exc:
             return exc.refusal, ()
         except StaleBaseError:

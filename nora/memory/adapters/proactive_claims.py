@@ -1,6 +1,8 @@
 """Postgres claims and reply-outcome readback for due intentions."""
 
-from datetime import datetime, timedelta
+from collections.abc import Collection
+from datetime import UTC, datetime, timedelta
+from typing import NamedTuple
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
@@ -58,15 +60,47 @@ def _look_told() -> sa.ColumnElement[bool]:
     )))
 
 
-def _reply_recorded(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.ColumnElement[bool]:
+def _reply_sent(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.ColumnElement[bool]:
     latest = (sa.select(_OUTCOMES.verdict).where(_OUTCOMES.act_id == A.id, _OUTCOMES.unit == A.unit)
               .order_by(_OUTCOMES.id.desc()).limit(1).scalar_subquery())
+    return sa.exists(sa.select(1).where(A.unit == unit, A["pass"] == pass_id,
+                                        A.act_kind == "delivery", A.fulfils.is_not(False),
+                                        sa.func.coalesce(latest, "uncertain") != "failed"))
+
+
+def _reply_recorded(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.ColumnElement[bool]:
     return sa.or_(
         _silence(unit, pass_id, P.silence_reason.is_distinct_from(RECHECK_UNAVAILABLE)),
-        sa.exists(sa.select(1).where(A.unit == unit, A["pass"] == pass_id,
-                                     A.act_kind == "delivery", A.fulfils.is_not(False),
-                                     sa.func.coalesce(latest, "uncertain") != "failed")),
+        _reply_sent(unit, pass_id),
     )
+
+
+class Occurrence(NamedTuple):
+    """A time an intention came due: whether that is settled, and whether it was really said."""
+
+    intention: str
+    trigger: object
+    at: datetime
+    settled: bool
+    said: bool
+
+
+async def published_occurrences(
+    conn: AsyncConnection, unit: str, intentions: Collection[str],
+) -> list[Occurrence]:
+    """Each time one of `intentions` came due. It is settled when closed or parked, or taken by a
+    pass that has recorded its reply."""
+    settled = sa.or_(C.state.in_(("closed", "parked")), sa.and_(
+        C.state == "claimed", _reply_recorded(C.unit, C.pass_id)))
+    rows = await conn.execute(sa.select(
+        S.graph_id, _INTENTIONS.trigger, S.eligible_at, sa.func.coalesce(settled, False),
+        _reply_sent(C.unit, C.pass_id),
+    ).select_from(GRAPH_STIMULUS.join(
+        INTENTION, (_INTENTIONS.unit == S.unit) & (_INTENTIONS.id == S.graph_id),
+    ).outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH)).where(
+        S.unit == unit, S.graph_id.in_(intentions), S.kind == "intention_due"))
+    return [Occurrence(id_, trigger, at.astimezone(UTC), done, said)
+            for id_, trigger, at, done, said in rows]
 
 
 def _waiting() -> sa.Select:

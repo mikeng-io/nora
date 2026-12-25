@@ -112,18 +112,21 @@ _PART_FIELDS = {
         "For a situation: plan for an event or a piece of work ahead, question for something to "
         "be decided or answered, ongoing for something people deal with over time, noticed for "
         "everything else, such as what was shared, recommended, felt or reported. People see the "
-        "first three as open matters. Send it with every situation."
+        "first three as open matters. Send it with every new situation."
     ),
     "apart": (
         "Only after a matter was refused because one like it is held for some of the same people: "
         "what makes yours another matter, such as another day, or a question with an answer of "
         "its own."
     ),
-    "value": "The attribute's value alone, in a few words: No meat, or Waiting for approval.",
+    "value": (
+        "The attribute's value alone, in a few words: No meat, or Waiting for approval. When a "
+        "fact changed, give the new one, or an empty one when none holds any more."
+    ),
     "valid_from": (
         "When it begins: ISO time with offset, such as 2026-10-02T19:30+08:00, only when the "
-        "hour was said, else the day alone, such as 2026-10-02. Send it with every plan whose day "
-        "is known, together with valid_to."
+        "hour was said, else the day alone, such as 2026-10-02. Send it with valid_to "
+        "once a plan's day is known and when it moved, and empty when the day is open again."
     ),
     "valid_to": (
         "When it ends: ISO time with offset, or its last day alone. A plan for one day has that "
@@ -215,30 +218,7 @@ def _pass_context() -> PassContext | None:
     return authority.pass_context if authority is not None else None
 
 
-#: What a claim said again never takes from the first time: its words are new, and the store
-#: carries its links.
-_SAID_AGAIN = frozenset({"content", "title", "summary", "about", "ref", "apart"})
-#: What belongs to the first day, so a new first day comes without them.
-_WITH_ITS_DAY = frozenset({"valid_to", "part_of_day"})
-
-
-def _cited(raw: Mapping) -> set[str]:
-    said = raw.get("citations") or []
-    return {resolve_graph_handle(str(one)) for one in (said if isinstance(said, list) else [said])}
-
-
-def _with_the_rest(raw: Any, asked: Mapping[str, Mapping]) -> Any:
-    """A claim said again on the same evidence keeps what its writer did not repeat."""
-    if not isinstance(raw, Mapping) or raw.get("op") != "revise":
-        return raw
-    first = asked.get(resolve_graph_handle(str(raw.get("base"))))
-    if first is None or not _cited(raw) <= _cited(first):
-        return raw
-    new = _SAID_AGAIN | (_WITH_ITS_DAY if "valid_from" in raw else frozenset())
-    return {**{name: said for name, said in first.items() if name not in new}, **raw}
-
-
-def _ask_in_language(result: dict, operations: list, language: str, asked: dict) -> dict:
+def _ask_in_language(result: dict, operations: list, language: str, asked: set[str]) -> dict:
     # It is stored first, so that nothing is lost when its writer does not say it again.
     for raw, stored in zip(operations, result["operations"], strict=True):
         if (stored["status"] != "admitted" or raw.get("part") not in WITH_PARTS
@@ -247,7 +227,7 @@ def _ask_in_language(result: dict, operations: list, language: str, asked: dict)
             continue
         if any(isinstance(said := raw.get(name), str) and left_the_language(said, language)
                for name in ("content", "summary")):
-            asked[stored["id"]] = raw
+            asked.add(stored["id"])
             if result["status"] == "ok":
                 result["note"] = "Use the operation results to repair what is left."
             stored["note"] = (
@@ -285,7 +265,7 @@ class WakeToolSurface:
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
         stage: GradeStage | None = None,
     ) -> list[Any]:
-        reading, asked = scope.room, dict[str, Mapping]()
+        reading, asked = scope.room, set[str]()
         room = (None if reading.whole_unit
                 else self._room_for(reading.platform, reading.conversation_id))
         def read_now() -> datetime:
@@ -310,6 +290,7 @@ class WakeToolSurface:
             """Propose graph changes and read their neighbours. Call this when
             evidence supports a new entity, claim or connection, or changes a claim.
 
+            A revise writes content, title and summary whole. What else it leaves out stays.
             Use a batch-local entity ref as an about target on an evidenced sibling.
             Use fact for an attribute that still holds and situation for a one-off event.
             To promote a guess, create the trait with a ref and retire the guess with
@@ -323,9 +304,8 @@ class WakeToolSurface:
                     references and cite observed or computed evidence.
             """
             return _ask_in_language(await submit_operations(
-                [_with_the_rest(raw, asked) for raw in operations], self._admission,
-                self._metrics, "graph_propose", self._parse_graph, rediscover=rediscover,
-                room_busy=room_busy,
+                operations, self._admission, self._metrics, "graph_propose", self._parse_graph,
+                rediscover=rediscover, room_busy=room_busy,
             ), operations, scope.language, asked)
 
         async def graph_commit(operations: self._commits) -> dict:
@@ -338,19 +318,19 @@ class WakeToolSurface:
             a maintain needs a drop_when of form deadline.
             Condition, awaiting a person's answer (achieve, with a deadline):
             {form: identity_event, value: {identity_id, platform, room}}. Their
-            answer is the closing_evidence.
+            answer is closing_evidence.
             To speak at a moment, use delivery choose_moment, rooms containing one
             shown room ID (a condition's room is that room), and a trigger.
             Time trigger: {kind: time, at, zone}. For recurrence, give every,
-            optional interval, and inclusive until or count. Speech trigger:
-            {kind: condition, form: identity_event, value: {identity_id, platform,
-            room, text}}, text being their exact message.
+            optional interval, day of the month (31: its last), inclusive until or
+            count. Speech trigger: {kind: condition, form: identity_event, value: {identity_id,
+            platform, room, text}}, text their exact message.
             A reminder or recurring achieve is done when sent: act_event {own_delivery: true}.
             For when_it_comes_up, omit trigger and rooms. To look again yourself,
             set review_time.
             Use about to link an inferred subject, or a sibling entity by its ref.
-            Cite evidence when you move a trigger or deadline. Close and drop name the base.
-            Put message items in citations. Use rests_on only for shown claims or aggregates
+            Cite evidence to move a trigger or deadline. Close and drop name the base.
+            Put messages in citations. Use rests_on only for shown claims or aggregates
             and serves only for parent intentions.
             Returns `status`: ok, refused or unavailable, with a `note`.
 

@@ -178,6 +178,8 @@ class RecurrenceRule:
     until: datetime | None = None
     # An interval of one selects every unit.
     interval: int = 1
+    #: The day of a monthly or yearly rule: in a shorter month its last. None: the anchor's.
+    day: int | None = None
 
     def __post_init__(self) -> None:
         if self.every is Recurrence.NONE:
@@ -192,6 +194,10 @@ class RecurrenceRule:
                 f"interval must be between 1 and {MAX_INTERVAL}; "
                 f"got {self.interval}"
             )
+        if self.day is not None and (
+            self.every not in (Recurrence.MONTHLY, Recurrence.YEARLY) or not 1 <= self.day <= 31
+        ):
+            raise ValueError(f"day {self.day} does not fit a {self.every.value} rule")
         # Enforce the floor at construction because a background firing failure cannot inform
         # the requester.
         period = self.period_seconds
@@ -322,7 +328,7 @@ def normalise_reminder(reminder: Reminder) -> Reminder:
     )
 
 
-def _add_months(day: date, months: int) -> date:
+def _add_months(day: date, months: int, on: int | None = None) -> date:
     """Clamp to month end so short months still get an occurrence."""
     # Safe only because callers step from the series anchor, never the previous occurrence.
     total = (day.year * 12 + day.month - 1) + months
@@ -332,7 +338,7 @@ def _add_months(day: date, months: int) -> date:
         date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
     )
     last = (first_of_next - timedelta(days=1)).day
-    return date(year, month, min(day.day, last))
+    return date(year, month, min(on or day.day, last))
 
 
 def occurrence_at(*, anchor: datetime, rule: RecurrenceRule, index: int) -> datetime:
@@ -352,9 +358,9 @@ def occurrence_at(*, anchor: datetime, rule: RecurrenceRule, index: int) -> date
     elif rule.every is Recurrence.WEEKLY:
         target = local.date() + timedelta(weeks=step)
     elif rule.every is Recurrence.MONTHLY:
-        target = _add_months(local.date(), step)
+        target = _add_months(local.date(), step, rule.day)
     elif rule.every is Recurrence.YEARLY:
-        target = _add_months(local.date(), 12 * step)
+        target = _add_months(local.date(), 12 * step, rule.day)
     else:  # pragma: no cover - RecurrenceRule refuses NONE at construction
         raise ValueError(f"unsupported recurrence {rule.every!r}")
     return datetime.combine(target, local.time()).replace(tzinfo=zone).astimezone(UTC)

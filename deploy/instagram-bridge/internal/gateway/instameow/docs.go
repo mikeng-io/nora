@@ -58,30 +58,40 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// The variables that configure the two doc_ids. Named here, beside the
+// The variables that configure the doc_ids. Named here, beside the
 // documents, because the 501 a missing one answers names its variable.
 const (
 	EnvStoryDocID    = "INSTAGRAM_STORY_DOC_ID"
 	EnvTimelineDocID = "INSTAGRAM_TIMELINE_DOC_ID"
+	EnvLikeDocID     = "INSTAGRAM_LIKE_DOC_ID"
+	EnvUnlikeDocID   = "INSTAGRAM_UNLIKE_DOC_ID"
 )
 
 // QueryDocs is the configured doc_id of each document. An empty one makes
-// that read answer 501 `unsupported`, naming its variable.
+// that read or write answer 501 `unsupported`, naming its variable.
 type QueryDocs struct {
 	Story    string
 	Timeline string
+	Like     string
+	Unlike   string
 }
 
-// Problem is why this configuration must not be sent at all, or nil. Two
-// documents with ONE doc_id means at least one variable holds the wrong
-// document, and Instagram executes the doc_id, not the friendly name this
-// bridge labels it with: a pasted seen-mutation id would be sent under the
-// read's name. So both reads answer 501 until an operator fixes it.
+// Problem is why this configuration must not be sent at all, or nil. Instagram executes the
+// doc_id, not the friendly name beside it, so one id under two names would send a mutation as a
+// read. Every document then answers 501 until an operator fixes it.
 func (q QueryDocs) Problem() error {
-	if q.Story != "" && q.Story == q.Timeline {
-		return domain.Classify(domain.ErrUnsupported, fmt.Errorf(
-			"%s and %s hold the same doc_id; one of them names the wrong document, so neither is sent",
-			EnvStoryDocID, EnvTimelineDocID))
+	seen := map[string]string{}
+	for _, d := range [][2]string{
+		{EnvStoryDocID, q.Story}, {EnvTimelineDocID, q.Timeline},
+		{EnvLikeDocID, q.Like}, {EnvUnlikeDocID, q.Unlike},
+	} {
+		other, twice := seen[d[1]]
+		if twice && d[1] != "" {
+			return domain.Classify(domain.ErrUnsupported, fmt.Errorf(
+				"%s and %s hold the same doc_id; one of them names the wrong document, so none is sent",
+				other, d[0]))
+		}
+		seen[d[1]] = d[0]
 	}
 	return nil
 }
@@ -285,7 +295,12 @@ func docIssuerFor(cli Client) (DocIssuer, error) {
 
 // sessionDocs is the live DocIssuer: `MakeGraphQLRequest`'s request, built
 // here with the endpoint and doc_id as data (this file's header).
-type sessionDocs struct{ h *httpclient.HTTPClient }
+type sessionDocs struct {
+	h *httpclient.HTTPClient
+	// actor marks what an account does and not a read. It is sent as `av`, as the web client does,
+	// and no redirect is followed, which could send the act twice or its tokens elsewhere.
+	actor string
+}
 
 func (s sessionDocs) MakeDocRequest(
 	ctx context.Context, endpoint, referer, friendlyName, docID string, variables []byte,
@@ -296,6 +311,7 @@ func (s sessionDocs) MakeDocRequest(
 	payload.Variables = string(variables)
 	payload.ServerTimestamps = "true"
 	payload.DocID = docID
+	payload.Av = s.actor
 	// The library sets this per document from its table, and leaves it empty
 	// for the profile document graphql sends.
 	payload.Jssesw = ""
@@ -312,7 +328,11 @@ func (s sessionDocs) MakeDocRequest(
 	headers.Set("origin", restOrigin)
 	headers.Set("referer", referer)
 
-	resp, raw, err := s.h.MakeRequestOnce(ctx, endpoint, http.MethodPost, headers, []byte(form.Encode()), types.FORM)
+	send := s.h.MakeRequestOnce
+	if s.actor != "" {
+		send = s.h.MakeRequestOnceNoRedirect
+	}
+	resp, raw, err := send(ctx, endpoint, http.MethodPost, headers, []byte(form.Encode()), types.FORM)
 	// What MakeGraphQLRequest does after a successful request: the session's
 	// jar takes the answer's Set-Cookie (a rotated csrftoken, the www claim),
 	// so the next request carries what Instagram last handed out.

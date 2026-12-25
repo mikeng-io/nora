@@ -1,53 +1,127 @@
 package instameow
 
-// This account's own like on one post. The library has neither call, so both go through
-// restDo. The shapes are not confirmed against Instagram; a first live test settles them.
+// This account's own like on one post. The two writes are the web client's own GraphQL documents,
+// sent as its reads are (docs.go), because the older REST address answers 404. Whether a post is
+// liked is a REST read.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"instagram-bridge/internal/domain"
+
+	"go.opentelemetry.io/otel/attribute"
 )
 
 const (
-	likeEndpoint      = "https://www.instagram.com/api/v1/web/likes/%s/like/"
-	unlikeEndpoint    = "https://www.instagram.com/api/v1/web/likes/%s/unlike/"
 	mediaInfoEndpoint = "https://www.instagram.com/api/v1/media/%s/info/"
 
 	// likeTimeout is below the write bridge's own 15 s, so that bridge hears what happened.
 	likeTimeout = 10 * time.Second
 )
 
-// setLiked sends one like or unlike. ErrUnavailable means nothing was sent, ErrNotPosted that
-// Instagram refused; any other failure may have taken effect.
-func setLiked(ctx context.Context, issuer RESTIssuer, media domain.MediaID, liked bool) error {
-	req := restRequest{
-		method:   http.MethodPost,
-		endpoint: fmt.Sprintf(likeEndpoint, media.String()),
-		label:    "media_like",
-		referer:  postReferer(media),
-		webForm:  true,
-		idsInURL: true,
+func likeDoc(docID string) webDoc {
+	return webDoc{
+		friendlyName: "usePolarisLikeMediaXIGLikeMutation", endpoint: graphqlAPIEndpoint,
+		docID: docID, env: EnvLikeDocID, label: "media_like", root: "xig_media_like",
 	}
-	if !liked {
-		req.endpoint, req.label = fmt.Sprintf(unlikeEndpoint, media.String()), "media_unlike"
+}
+
+func unlikeDoc(docID string) webDoc {
+	return webDoc{
+		friendlyName: "usePolarisLikeMediaXIGUnlikeMutation", endpoint: graphqlAPIEndpoint,
+		docID: docID, env: EnvUnlikeDocID, label: "media_unlike", root: "xig_media_unlike",
 	}
-	_, raw, err := restDo(ctx, issuer, req)
+}
+
+// likeInput is what the web client sends from a post's own page. It adds the last two to every
+// mutation by itself.
+type likeInput struct {
+	ContainerModule  string `json:"container_module,omitempty"`
+	MediaID          string `json:"media_id"`
+	ActorID          string `json:"actor_id"`
+	ClientMutationID string `json:"client_mutation_id"`
+}
+
+// setLiked sends one like or unlike, once, as the account `actor`. It has its own sender because
+// graphqlDoc refuses a mutation, so that no read can become one. ErrNotPosted means that Instagram
+// refused; any other failure may have taken effect.
+func setLiked(ctx context.Context, issuer DocIssuer, d webDoc, media domain.MediaID, actor string) error {
+	liked := d.env == EnvLikeDocID
+	input := likeInput{MediaID: media.String(), ActorID: actor, ClientMutationID: "1"}
+	if liked {
+		input.ContainerModule = "single_post"
+	}
+	payload, err := json.Marshal(map[string]any{"include_hidden_likes_string_variant": false, "input": input})
 	if err != nil {
-		return likeFailure(err)
+		return err
 	}
+	ctx, span := startUpstream(ctx, "instagram.graphql "+d.friendlyName,
+		attribute.String("instagram.graphql.document", d.friendlyName))
+	defer span.End()
+	resp, raw, err := issuer.MakeDocRequest(ctx, d.endpoint, postReferer(media), d.friendlyName, d.docID, payload)
+	status := 0
+	if resp != nil {
+		status = resp.StatusCode
+	}
+	reason := blockReason(status, raw)
+	if reason == "" && bytes.Contains(raw, []byte("feedback_required")) {
+		reason = domain.BlockFeedbackRequired // a GraphQL error names it deeper in the answer
+	}
+	is := likedIn(raw, d.root)
+	if status == http.StatusOK && is != nil && *is == liked {
+		return nil // whatever else the answer complains of
+	}
+	if err == nil && status >= 300 && status < 400 {
+		err = redirectError(d.label, resp)
+		failSpan(span, errorType(err), err)
+	} else if _, _, err = graphqlAnswer(span, d.label, resp, raw, err, &d); err == nil {
+		err = domain.Classify(domain.ErrUpstreamRejected, errors.New("the answer does not say so"))
+	}
+	// Fixed text: what Instagram or the transport says may name the post.
+	failed := &fixedTextError{msg: fmt.Sprintf("%s failed (HTTP %d)", d.label, status), cause: err}
+	_, stale := d.staleIn(raw)
+	switch {
+	case errors.Is(err, domain.ErrNeedsHuman):
+		if sentinel := humanSentinel(err); sentinel != nil {
+			failed.msg = d.label + ": " + sentinel.Error()
+		}
+		return failed
+	case reason != "":
+		return &domain.ActionBlocked{Reason: reason, Err: failed}
+	case status >= 400 && status < 500 && !errors.Is(err, domain.ErrStaleQuery):
+		// Also a 404, which is about the address or the document and says nothing of the post.
+		return domain.Classify(domain.ErrNotPosted, failed)
+	case errors.Is(err, domain.ErrStaleQuery) && (!stale || is != nil):
+		// Without the expected result and without a word about the document, or with a word about
+		// the post, a 200 does not prove that nothing was done.
+		return domain.Classify(domain.ErrUpstreamRejected, &fixedTextError{msg: failed.msg})
+	case errors.Is(err, domain.ErrStaleQuery):
+		failed.msg = d.label + ": Instagram does not know the document; capture " + d.env + " again"
+	}
+	return failed
+}
+
+// likedIn is the answer's own word on whether the post is liked, or nil. Without it no answer is
+// a success.
+func likedIn(raw []byte, root string) *bool {
 	var answer struct {
-		Status string `json:"status"`
+		Data map[string]struct {
+			Media struct {
+				HasLiked *bool `json:"has_liked"`
+			} `json:"media"`
+		} `json:"data"`
 	}
-	if json.Unmarshal(raw, &answer) != nil || answer.Status != "ok" {
-		return domain.Classify(domain.ErrUpstreamRejected, errors.New(req.label+" did not answer ok"))
+	if json.Unmarshal(raw, &answer) != nil {
+		return nil
 	}
-	return nil
+	return answer.Data[root].Media.HasLiked
 }
 
 // readLiked reads `has_liked` off the post. An answer about another post, or one without the
@@ -76,9 +150,9 @@ func readLiked(ctx context.Context, issuer RESTIssuer, media domain.MediaID) (bo
 	return *page.Items[0].HasLiked, nil
 }
 
-// likeFailure tells a refusal and an action block from an answer that proves nothing.
+// likeFailure tells, for the state read, a refusal and an action block from an answer that proves nothing.
 func likeFailure(err error) error {
-	if errors.Is(err, errWebSessionID) || errors.Is(err, errWebFormTokens) {
+	if errors.Is(err, errWebSessionID) {
 		return domain.Classify(domain.ErrUnavailable, err)
 	}
 	var answered *restAnswered
@@ -94,13 +168,32 @@ func likeFailure(err error) error {
 // SetLiked runs on a context detached from the caller's, so that a caller hanging up cannot
 // make a clean answer ambiguous.
 func (b *Bridge) SetLiked(ctx context.Context, media domain.MediaID, liked bool) error {
-	issuer, err := b.rawREST()
+	if err := b.docs.Problem(); err != nil {
+		return err
+	}
+	d := unlikeDoc(b.docs.Unlike)
+	if liked {
+		d = likeDoc(b.docs.Like)
+	}
+	if d.docID == "" {
+		return d.unconfigured()
+	}
+	issuer, err := b.rawDocs()
 	if err != nil {
 		return err
 	}
+	own := b.ownFBID()
+	if own == 0 {
+		return domain.Classify(domain.ErrUnavailable, errors.New("the account's own id is not known yet"))
+	}
+	actor := strconv.FormatInt(own, 10)
+	if live, ok := issuer.(sessionDocs); ok {
+		live.actor = actor
+		issuer = live
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), likeTimeout)
 	defer cancel()
-	err = setLiked(ctx, issuer, media, liked)
+	err = setLiked(ctx, issuer, d, media, actor)
 	b.checkRejected(ctx, err)
 	return err
 }
