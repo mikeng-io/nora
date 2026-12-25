@@ -30,21 +30,6 @@ def command_event(command):
     return run
 
 
-async def _replace_commands(tree: Any) -> None:
-    """Keep the Entry Point command: Discord refuses a list without it, and discord.py omits it."""
-    client = tree.client
-    kept = [
-        {key: command[key] for key in _ENTRY_POINT_FIELDS if command.get(key) is not None}
-        for command in await client.http.get_global_commands(client.application_id)
-        if command["type"] == _ENTRY_POINT
-    ]
-    if not kept:
-        await tree.sync()
-        return
-    commands = [command.to_dict(tree) for command in tree.get_commands()]
-    await client.http.bulk_upsert_global_commands(client.application_id, payload=commands + kept)
-
-
 class DiscordCommandActs:
     def __init__(
         self, envelope: ActEnvelope | None = None,
@@ -130,9 +115,25 @@ class DiscordCommandActs:
     async def sync(
         self, tree: Any, gateway_session_id: str, application_id: str,
     ) -> None:
+        async def replace() -> None:
+            # Discord makes the Entry Point command when Activities is on and refuses a list
+            # without it; discord.py leaves it out.
+            client = tree.client
+            kept = [
+                {key: command[key] for key in _ENTRY_POINT_FIELDS if command.get(key) is not None}
+                for command in await client.http.get_global_commands(client.application_id)
+                if command["type"] == _ENTRY_POINT
+            ]
+            if not kept:
+                await tree.sync()
+                return
+            commands = [command.to_dict(tree) for command in tree.get_commands()]
+            await client.http.bulk_upsert_global_commands(
+                client.application_id, payload=commands + kept)
+
         await self._execute(
             "discord.command_sync", f"discord-commands:{application_id}", gateway_session_id,
-            ActAuthority(None), lambda: _replace_commands(tree),
+            ActAuthority(None), replace,
         )
 
     async def timeout(self, message: Any, interaction: Any, view: Any) -> None:
