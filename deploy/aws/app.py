@@ -25,6 +25,7 @@ from aws_cdk import (
 from aws_cdk import aws_apigatewayv2 as gateway
 from aws_cdk import aws_apigatewayv2_authorizers as authorizers
 from aws_cdk import aws_apigatewayv2_integrations as integrations
+from aws_cdk import aws_bedrockagentcore as agentcore
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_ecs as ecs
@@ -547,14 +548,33 @@ model = iam.ManagedPolicy(stack, "Model", statements=[
                                 resource="foundation-model", resource_name=name)
                for name in MODELS for region in (stack.region, "")),
         StringEquals={"bedrock:InferenceProfileArn": profiles})])
+# The computer her commands and files run on, for minutes at a time. It has no role, and a network of
+# its own with no way out and no names: a program there, whoever wrote it, reaches nothing.
+nowhere = ec2.CfnVPC(stack, "Nowhere", cidr_block="10.1.0.0/24", enable_dns_support=False)
+walls = ec2.CfnSecurityGroup(
+    stack, "Walls", group_description="Nothing in or out", vpc_id=nowhere.ref,
+    # Without a rule AWS adds one that allows everything out.
+    security_group_egress=[ec2.CfnSecurityGroup.EgressProperty(
+        ip_protocol="icmp", cidr_ip="255.255.255.255/32", from_port=252, to_port=86)])
+room = ec2.CfnSubnet(stack, "Room", vpc_id=nowhere.ref, cidr_block="10.1.0.0/24")
+computer = agentcore.CfnCodeInterpreterCustom(
+    # A name is taken once in an account and may have no hyphen, unlike the stack's.
+    stack, "Computer", name=Fn.join("_", Fn.split("-", Fn.ref("AWS::StackName"))),
+    network_configuration={"networkMode": "VPC", "vpcConfig": {
+        "securityGroups": [walls.ref], "subnets": [room.ref]}})
+use_computer = iam.ManagedPolicy(stack, "UseComputer", statements=[may(
+    [f"bedrock-agentcore:{call}" for call in (
+        "StartCodeInterpreterSession", "InvokeCodeInterpreter", "StopCodeInterpreterSession")],
+    computer.ref)])
 take_work = iam.ManagedPolicy(stack, "TakeWork", statements=[may(
     ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"], queue.queue_arn)])
 work, work_version = started(
     "Work", "nora", "work-door", "--port", "8080", seconds=LONGEST,
-    rights=(write, sign_in_admin, start_work, take_work, model),
+    rights=(write, sign_in_admin, start_work, take_work, model, use_computer),
     # Her 503 uses the message up all the same. Kept, it would hold back its room's next messages
     # for half an hour.
-    environment={"PORTAL": portal, "AWS_LWA_PASS_THROUGH_PATH": "/work"})
+    environment={"PORTAL": portal, "AWS_LWA_PASS_THROUGH_PATH": "/work",
+                 "COMPUTER": computer.ref})
 # To publish it is to start her, and she refuses to start while her sign-in service does not answer.
 work_version.node.add_dependency(sign_in, api, task_doors)
 Validations.of(work).acknowledge(Acknowledgment(

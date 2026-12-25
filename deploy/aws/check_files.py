@@ -20,7 +20,9 @@ FROM_THE_STACK = {
     "BUCKET": "from-the-stack", "SPANS": "from-the-stack",
     "QUEUE": "arn:aws:sqs:us-east-1:000000000000:from-the-stack.fifo",
     "SCHEDULE_ROLE": "arn:aws:iam::000000000000:role/from-the-stack",
-    "PORTAL": "https://from-the-stack.example/"}
+    "PORTAL": "https://from-the-stack.example/",
+    "COMPUTER": "arn:aws:bedrock-agentcore:us-east-1:000000000000:"
+                "code-interpreter-custom/from_the_stack-0000000000"}
 
 
 def read(folder: Path, region: str) -> Config:

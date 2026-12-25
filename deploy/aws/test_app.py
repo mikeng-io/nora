@@ -64,7 +64,8 @@ def test_the_template_stands_alone(written, template):
     assert set(template) == {"Parameters", "Conditions", "Resources", "Outputs"}  # no rule
     assert {made["Type"].removeprefix("AWS::") for made in template["Resources"].values()} == {
         "ApiGatewayV2::Api", "ApiGatewayV2::Integration", "ApiGatewayV2::Route",
-        "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink", "CloudWatch::Dashboard", "EC2::InternetGateway", "EC2::Route",
+        "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink",
+        "BedrockAgentCore::CodeInterpreterCustom", "CloudWatch::Dashboard", "EC2::InternetGateway", "EC2::Route",
         "EC2::RouteTable", "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
         "EC2::SubnetRouteTableAssociation", "EC2::VPC", "EC2::VPCGatewayAttachment",
         "ECS::Cluster", "ECS::Service", "ECS::TaskDefinition", "IAM::ManagedPolicy",
@@ -221,7 +222,7 @@ def test_no_credential_is_in_the_plain_environment_or_an_output(template, contai
 
 def test_no_nat_gateway_and_no_way_in_from_the_internet(template):
     assert not _all(template, "AWS::EC2::NatGateway")
-    assert len(_all(template, "AWS::EC2::Subnet")) == 2
+    assert len(_all(template, "AWS::EC2::Subnet")) == 3  # two for the task, one for the computer
     groups = _all(template, "AWS::EC2::SecurityGroup").values()
     assert not [group for group in groups if "SecurityGroupIngress" in group["Properties"]]
     way_in = _only(template, "AWS::EC2::SecurityGroupIngress")["Properties"]
@@ -418,12 +419,48 @@ def _statements(template: dict, policy: str) -> list[dict]:
 
 @pytest.mark.parametrize(("name", "more"), [
     ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin", "StartWork"]),
-    ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model"]),
+    ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model", "UseComputer"]),
     ("Events", ["RecordMessage"])])
 def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
     role = template["Resources"][_functions(template)[name]["Role"]["Fn::GetAtt"][0]]["Properties"]
     assert set(role) == {"AssumeRolePolicyDocument", "ManagedPolicyArns"}
     assert [_named(template, each) for each in role["ManagedPolicyArns"]] == ["RunNora", *more]
+
+
+def test_the_computer_has_no_role_and_reaches_no_network(template):
+    """What runs there may come from a stranger's text. It has nothing to sign in with, and a
+    network that leads nowhere and answers no name, which is not the one the sign-in task is in."""
+    computer = _only(template, "AWS::BedrockAgentCore::CodeInterpreterCustom")["Properties"]
+    assert set(computer) == {"Name", "NetworkConfiguration"}  # no ExecutionRoleArn
+    # Two installations in one account have two names.
+    assert computer["Name"] == {
+        "Fn::Join": ["_", {"Fn::Split": ["-", {"Ref": "AWS::StackName"}]}]}
+    network = computer["NetworkConfiguration"]
+    assert network["NetworkMode"] == "VPC"
+    [walls], [room] = network["VpcConfig"]["SecurityGroups"], network["VpcConfig"]["Subnets"]
+    made = template["Resources"]
+    room, walls = made[room["Ref"]]["Properties"], made[walls["Ref"]]["Properties"]
+    assert room["VpcId"] == walls["VpcId"]
+    nowhere = room["VpcId"]["Ref"]
+    assert made[nowhere]["Properties"]["EnableDnsSupport"] is False
+    assert "SecurityGroupIngress" not in walls
+    # AWS's way to write that nothing may leave: no address is this one.
+    assert [rule["CidrIp"] for rule in walls["SecurityGroupEgress"]] == ["255.255.255.255/32"]
+    # Nothing else is in it: no gateway, route, endpoint or task.
+    assert {name for name, each in made.items() if nowhere in _references(each)} == {
+        "Room", "Walls"}
+
+
+def test_her_work_alone_may_use_the_computer_and_only_this_one(template):
+    told = {name: each["Environment"]["Variables"].get("COMPUTER")
+            for name, each in _functions(template).items()}
+    assert told == {"Work": {"Ref": "Computer"}, "PublicDoor": None, "Events": None,
+                    "Migrate": None}
+    assert _statements(template, "UseComputer") == [{
+        "Effect": "Allow", "Resource": {"Ref": "Computer"}, "Action": [
+            "bedrock-agentcore:StartCodeInterpreterSession",
+            "bedrock-agentcore:InvokeCodeInterpreter",
+            "bedrock-agentcore:StopCodeInterpreterSession"]}]
 
 
 def test_the_web_apps_address_is_told_or_asked_for_and_makes_no_circle(template):

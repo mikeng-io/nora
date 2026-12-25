@@ -30,6 +30,7 @@ template they use. Its stack makes:
 - **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
   (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a
   reflection. Once an hour a schedule has it look for work whose message was lost.
+- **[her computer](#her-computer)**, on which she runs commands and works with files, for minutes at a time.
 - **an address for Telegram** as a fourth function, which
   [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message. It
   records the message and starts her work, and loads nothing else of Nora.
@@ -110,7 +111,7 @@ comments, because it holds at most 64 KB. `secret.toml` needs
 `MEDIA_ENCRYPTION_KEY`, from `openssl rand -base64 32`: without it no function starts. Keep that key: her files are encrypted with it, and nobody
 reads them without it. Leave out `endpoint` in `[media.rustfs]` and the two keys `kratos_admin_key_env`
 and `keto_key_env`. The database, the bucket, the queue, the sign-in service, `[obs.tracing]` and
-`portal_origin`, the web app's address, are filled in for you, and `[subagent]` and `[computer]` are off. For her to answer on Telegram with Amazon's
+`portal_origin`, the web app's address, are filled in for you, and `[subagent]` is off. For her to answer on Telegram with Amazon's
 model, `config.toml` also needs these values, in the tables that are there:
 
 ```toml
@@ -164,6 +165,9 @@ comprehension = false
 
 [heartbeat]
 enabled = true                     # for reminders
+
+[computer]
+enabled = true                     # leave it out, and she has none
 ```
 
 She goes by the clock of `timezone` in `[cognition]`. `secret.toml` needs the four values of [Let
@@ -328,6 +332,45 @@ When a run ends without knowing what is left, the work stays recorded: the room'
 hourly look takes it up. When a run is cut off, by its limit or a crash, AWS tries its message once more
 after 30 minutes, and work under the same key waits until then.
 
+## Her computer
+
+With `enabled = true` in `[computer]` she can run commands and Python and work with files, on a machine of
+[AgentCore Code Interpreter](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-interpreter-tool.html).
+Which one is filled in for you; leave `[computer.scoped]` and `[computer.browse]` out. It has 2 processors and
+8 GB, and Python with the usual libraries for numbers and tables.
+
+**It is lent for one piece of work.** The first command opens a machine for the group, or for the person she
+talks to in private. When she has answered it is ended, with all its files and whatever still runs. If her run
+breaks off, the next one for the same people ends it, and AWS does after 15 minutes. While one room of a
+unit uses it, another is told that it is busy. What must last she sends into the chat or keeps in her bucket.
+A file goes in or out up to 16 MB.
+
+**It reaches nothing.** It has no role in AWS and none of her credentials, and its network, which holds nothing
+else, has no way out and answers no names. So a program that came in with somebody's text can read what lies on
+that one machine, and can send it nowhere but into the answer she reads. She installs nothing there and
+downloads nothing: for the web she has her other tools. Only the function that does her work may use it.
+
+**What it costs:** [$0.0895 for an hour of a processor and $0.00945 for an hour of a GB](https://aws.amazon.com/bedrock/agentcore/pricing/),
+by the second and for what is used. A machine that is up for a minute costs at most half a cent, and nothing
+costs anything while none is up.
+
+**Try it, and measure it.** `computer_sums.json` holds ten made-up sums and tables with their right answers.
+Ask her some in the group, and the same with the computer off. Then this prints for each piece of work how long
+the machine took to open, how long each command took, and the cents of machine and model apart:
+
+```bash
+cd deploy/aws && uv run python computer_times.py --region ap-southeast-1 --stack Nora --hours 1
+```
+
+AWS's own meter, which it prints last, can be an hour late. This runs on yours the tests that every computer of
+hers has to pass, for a few cents, and one that tries to reach something from it:
+
+```bash
+NORA_TEST_CODE_INTERPRETER="$(aws cloudformation describe-stack-resource --stack-name Nora \
+    --logical-resource-id Computer --query StackResourceDetail.PhysicalResourceId --output text)" \
+  uv run pytest tests/contract/test_sandbox_runtime_contract.py -k "on_aws or on-aws"   # in the root
+```
+
 ## See how she runs
 
 In CloudWatch, the dashboard whose name starts with `Numbers` shows the calls, errors and duration of
@@ -376,7 +419,7 @@ When the database's address or its password changes, type `make aws-up` with the
   The function also holds the database's address, as her other functions do, so it can read and write
   what her database holds.
 - **Her work** is started by the queue alone. It may read, write and delete the files, call every door of
-  the sign-in service, put work on the queue, and call the one model.
+  the sign-in service, put work on the queue, call the two models, and open, use and end her computer.
 
 - The pasted address goes into AWS Secrets Manager, and the task's first step and Nora's functions read
   it. AWS makes every other credential, and each service gets its own alone.
