@@ -193,7 +193,8 @@ def _position(ref: PersonRef, shown: PersonPosition) -> dict[str, Any]:
         **({"place": named} if named else {"lat": at.latitude, "lng": at.longitude}),
         **({"driving": True} if at.driving else {}),
     }
-    note = "Say how old this reading is (age_seconds)."
+    note = (f"{ref.name} is on the map of the person asking, so there is no doubt who is meant. "
+            "Say how old this reading is (age_seconds).")
     if shown.staying is not None:
         since = "there_at_least_since" if shown.staying.longer else "there_since"
         answer[since] = recorded_iso(int(shown.staying.since.timestamp() * 1000))

@@ -49,8 +49,10 @@ def _listing(items: list[str]) -> str:
 def _here_line(presence: Presence) -> str:
     net = platform_name(presence.platform)
     if presence.platform == PORTAL:
-        return ("You are talking with one person alone in the web app. Your location tools answer "
-                "here about them and about whoever shares their location with them.")
+        return ("You are talking with one person alone in the web app. Asked where they or "
+                "somebody else is or was, give that name to your location tools: here they answer "
+                "for everyone who shares their location with this person, in the conversation "
+                "or not.")
     if presence.direct:
         return f"You are in a direct conversation on {net}."
     for room in presence.directory:
