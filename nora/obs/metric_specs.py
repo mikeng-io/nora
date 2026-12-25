@@ -1013,13 +1013,14 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_memory_embed_total",
         "Memory index nodes the embedding worker tried, by outcome ("
-        + " / ".join(EMBED_OUTCOMES) + "). unavailable = the embedder or the "
-        "blob store did not answer (the tick stops); rejected = the input was "
+        + " / ".join(EMBED_OUTCOMES) + "). unavailable = the embedder did not "
+        "answer or a node's bytes are missing (the tick stops); rejected = the input was "
         "refused or would not decode; empty = nothing to embed; error = any "
-        "other failure of that node. Every failure backs the node off; "
+        "other failure of that node, or a picture store that is away (the tick "
+        "goes on with the text). Every failure backs the node off; "
         "given_up is counted in addition when a failure of the input itself "
         "(rejected, empty, error) was the node's last allowed attempt; an "
-        "unavailable attempt never gives a node up.",
+        "unavailable embedder or store never gives a node up.",
         ("outcome",),
     ),
     # The embedding worker's texts cut to fit the embedder's micro-batch:
