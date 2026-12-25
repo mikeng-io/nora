@@ -38,6 +38,8 @@ from nora.domain.management import (
     LifecycleAction,
     LinkSide,
     Operation,
+    Scope,
+    ScopeKind,
     Target,
     TargetKind,
 )
@@ -68,6 +70,7 @@ from tests.unit.test_link_publication import _requested as request_link
 pytestmark = pytest.mark.integration
 
 PORTAL = "https://portal.example"
+MEMBER_OF = Scope(ScopeKind.UNIT, "unit")
 HAND_OFF = "/v1/sign-in/issuer"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
@@ -174,6 +177,8 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
                     http, admin_url=kratos.admin_url, external_id=person, username=name)
                 await _register_binding(bindings, person_id=person,
                                         kratos_identity_id=kratos_id, account_val=f"d-{name}")
+                await bindings.set_membership(
+                    person_id=person, scope=MEMBER_OF, member=True, source="test")
             alpha, _ = await _mint_session(http, public_url=kratos.public_url, username="alpha")
             beta, _ = await _mint_session(http, public_url=kratos.public_url, username="beta")
             sessions = KratosSessionAuthority(public=KratosPublicClient(http, kratos.public_url),

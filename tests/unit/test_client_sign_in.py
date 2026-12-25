@@ -33,6 +33,7 @@ from nora.domain.managed import (
     PersonLifecycle,
     complete,
 )
+from nora.domain.management import Scope, ScopeKind
 from nora.infra.ory.hydra import HydraClient, _asked_of
 from nora.obs.metrics import Metrics
 from nora.people import FreshProof, register_issuer_hand_offs
@@ -275,6 +276,8 @@ async def test_a_way_on_is_given_only_to_the_issuer_the_settings_name(
 
     bindings = FakeBindingStore()
     bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
+    await bindings.set_membership(
+        person_id="person_alpha", scope=Scope(ScopeKind.UNIT, "unit"), member=True, source="test")
     app = web.Application(middlewares=[signed_in])
     register_issuer_hand_offs(
         app, issuer=Leading(), portal_origin="https://portal.example",  # type: ignore[arg-type]
@@ -419,4 +422,6 @@ async def test_an_app_is_told_no_name_where_nora_has_none_and_nothing_where_she_
     assert (await ask()).outcome.status is OutcomeStatus.UNAVAILABLE and told == []
     bindings.people["person_alpha"] = ManagedPerson(
         "person_alpha", PersonLifecycle.ACTIVE, display_name=" ")
+    await bindings.set_membership(
+        person_id="person_alpha", scope=Scope(ScopeKind.UNIT, "unit"), member=True, source="test")
     assert (await ask()).redirect_to == "https://issuer.example/next" and told == [""]

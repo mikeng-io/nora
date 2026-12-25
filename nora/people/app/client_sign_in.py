@@ -13,6 +13,7 @@ from datetime import timedelta
 from nora.domain.api import Caller, CallerKind, MissingProof
 from nora.domain.authentication import App, Approval, ClientSignIn, ConsentRequest
 from nora.domain.managed import (
+    MembershipState,
     Outcome,
     OutcomeStatus,
     Verdict,
@@ -173,7 +174,8 @@ async def describe_consent(
     apps: Sequence[App] = (),
 ) -> HandOff:
     """The client sign-in waiting for this person's approval, so the page can name it; or, where
-    one of `apps` asks who they are, that it was told and where the browser goes next."""
+    one of `apps` asks who they are, that it was told and where the browser goes next. An app is
+    told of nobody without a current membership; raises when their memberships cannot be read."""
     found = await _own_request(caller, challenge, issuer)
     if found.asked is None:
         return found
@@ -181,6 +183,9 @@ async def describe_consent(
         person = await bindings.person(found.asked.subject)
         if person is None:
             return HandOff(unavailable("no-identity-record"))
+        if all(held.state is not MembershipState.MEMBER
+               for held in await bindings.memberships_for(person.person_id)):
+            return HandOff(denied("no-membership"))
         return HandOff(*await issuer.accept_app(
             challenge=challenge, name=person.display_name.strip()))
     if not approvable(found.asked):
