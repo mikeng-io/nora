@@ -102,17 +102,17 @@ export const executors = {
     const cached = quotedId && ctx.recentMessages ? ctx.recentMessages.get(quotedId) : null;
     const opts = cached?.raw ? { quoted: cached.raw } : {};
 
-    const refs = [];
-    let last = null;
+    const sent = [];
     for (const payload of payloads) {
-      last = await ctx.sendWithTimeout(jid, payload, opts);
-      if (last?.key?.id) {
-        refs.push(String(last.key.id));
-        if (ctx.recentMessages) ctx.recentMessages.remember(last);
+      const one = await ctx.sendWithTimeout(jid, payload, opts);
+      if (one?.key?.id) {
+        sent.push(one);
+        if (ctx.recentMessages) ctx.recentMessages.remember(one);
       }
     }
-    return { platform_ref: last?.key?.id || null, platform_refs: refs,
-      platform_ms: timestampMs(last?.messageTimestamp) };
+    // The first is the one handle of them all, and the time is its own.
+    return { platform_ref: sent[0]?.key.id ?? null, platform_refs: sent.map((one) => String(one.key.id)),
+      platform_ms: timestampMs(sent[0]?.messageTimestamp) };
   },
 
   async react(request, ctx) {

@@ -218,6 +218,31 @@ test('an act is done once and told alike however often it is asked for', async (
   assert.equal(world.ctx.calls.length, 1);
 });
 
+test('an act is recorded in the words its row always had, so it stays the same act', async (t) => {
+  const world = await door(t);
+  const target = { kind: 'group', id: ROOM, thread: '' };
+  const at = Date.parse('2023-11-14T22:13:20.123Z');
+  await world.act({ mentions: [{ start: 0, length: 1, account: '+85290000102', handle: 'ada' }],
+    styles: [{ start: 0, length: 5, style: 'bold' }], preview: { url: 'https://example.invalid', title: 'A' },
+    quote: { id: 'm1', account: '+85290000102', sent_at: new Date(at).toISOString() } });
+  await world.act({ id: 'a2' });
+  const authority = { kind: 'live_invocation', id: LINE };
+  await world.ask('POST', '/v1/platform/operations', { id: 'a3', kind: 'react', authority, direct: false, room: ROOM,
+    subject: null, account: '+85290000102', sent_at: new Date(at).toISOString(), emoji: '\u{1f44d}' });
+  await world.ask('POST', '/v1/platform/operations', { id: 'a4', kind: 'poll', authority, direct: false, subject: ROOM,
+    question: 'Which?', options: ['one', 'two'], multiple: true });
+  assert.deepEqual([...world.pg.actions.values()].map(({ op, request }) => [op, request]), [
+    ['send', { target, text: 'hello', attachments: [],
+      mentions: [{ start: 0, length: 1, recipient: '+85290000102', handle: 'ada' }],
+      styles: [{ start: 0, length: 5, style: 'BOLD' }],
+      preview: { url: 'https://example.invalid', title: 'A', description: '', image_data_uri: null },
+      quote: { ts: at, author_id: '+85290000102', platform_message_id: 'm1' } }],
+    ['send', { target, text: 'hello', mentions: [], styles: [], preview: null, attachments: [], quote: null }],
+    ['react', { target, emoji: '\u{1f44d}', to_author: '+85290000102', to_timestamp: at, to_message_id: '', remove: false }],
+    ['poll', { target, question: 'Which?', options: ['one', 'two'], multiple: true }],
+  ]);
+});
+
 test('while an act is under way its record is pending, and it is not begun a second time', async (t) => {
   const world = await door(t);
   const [begun, ends] = [Promise.withResolvers(), Promise.withResolvers()];

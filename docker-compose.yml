@@ -237,7 +237,7 @@ services:
       # first the bridge captures as ever and is not ready, and answers nobody.
       - NORA_BRIDGE_RECOGNISER=${WHATSAPP_BRIDGE_RECOGNISER:-}
       - NORA_BRIDGE_PROJECTION_RECOGNISER=${WHATSAPP_BRIDGE_PROJECTION_RECOGNISER:-}
-      - NORA_BRIDGE_OPERATOR_RECOGNISER=${NORA_BRIDGE_OPERATOR_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${WHATSAPP_BRIDGE_OPERATOR_RECOGNISER:-}
       # Durable-handoff wiring (docs/design/platform/README.md): the stream the app
       # consumes, its opaque account leg (must equal [platforms.whatsapp]
       # account_key), and the shared event-id correlation key.

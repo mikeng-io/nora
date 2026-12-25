@@ -343,7 +343,7 @@ test('multi-post send keeps every stanza ref, also when it is asked again', asyn
   assert.equal(res.state, 'confirmed');
   assert.equal(ctx.calls.length, 2);
   assert.deepEqual(res.platform_refs, ['S1', 'S2']);
-  assert.equal(res.platform_ref, 'S2');              // last stanza, compat field
+  assert.equal(res.platform_ref, 'S1');              // the first one names them all
 
   const replay = await runAction({ store, ctx, actionId: 'm1',
     owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'send', request: req });

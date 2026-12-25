@@ -117,8 +117,8 @@ class WhatsAppPlatformConfig(BaseModel):
 
     enabled: bool = False
     base_url: str = "http://whatsapp-bridge:18081"
-    # "direct" (default): inbound over the bridge's SSE and sends over its REST API. "bridge":
-    # inbound over Redis Streams (the durable handoff), sends via the shared action API.
+    # "bridge": inbound over Redis Streams (the durable handoff), sends via the bridge's contract.
+    # "direct" (default) speaks to an address that only an evaluation's stand-in serves.
     mode: Literal["direct", "bridge"] = "direct"
     account_key: str = "default"
     credential_env: str = "WHATSAPP_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
