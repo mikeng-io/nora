@@ -784,8 +784,7 @@ def test_the_web_app_shows_a_direct_rooms_claim_to_its_holder_alone(reader, hold
 
 @pytest.mark.parametrize(("platform", "whose", "source", "shown"), [
     ("portal", (PERSON,), "claim", True),
-    ("portal", (OTHER,), "claim", False),
-    ("portal", (PERSON, OTHER), "claim", False),
+    ("portal", (OTHER,), "claim", False), ("portal", (PERSON, OTHER), "claim", False),
     ("portal", (PERSON,), "edge", True), ("portal", (OTHER,), "edge", False),
     ("portal", (PERSON,), "presence_stays", False),
     ("signal", (PERSON,), "claim", False),
@@ -795,6 +794,7 @@ def test_the_web_app_shows_a_claim_on_ones_own_presence_alone(platform, whose, s
     target = RenderRoom(here, rooms=(here,), live=LiveRoom(frozenset({PERSON})), mode="on",
                         circles=(frozenset({PERSON, OTHER}),))
     raw = Lineage.of({ROW: tuple(LineageEntry(PRESENCE, subject=who) for who in whose)}).to_json()
-    room = f"{platform}:{PERSON}"
-    assert _permits(raw, target, origin=None, source=source, dm_rooms=frozenset({room}),
-                    reading_room=room) is shown
+    room, dm = f"{platform}:{PERSON}", f"signal:{DM}"
+    for origin, seen in ((None, shown), (dm, False)):  # `dm` is a direct room of nobody here
+        assert _permits(raw, target, origin=origin, source=source, dm_rooms=frozenset({room, dm}),
+                        reading_room=room) is seen

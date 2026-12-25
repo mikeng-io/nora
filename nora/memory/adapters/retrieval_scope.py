@@ -302,7 +302,7 @@ def _permits(
     def own_presence(entry: LineageEntry) -> bool:
         """The web app shows its holder a claim, and its links, resting on where they were."""
         return (entry.kind == PRESENCE and entry.subject is not None and here is not None
-                and here.platform == PORTAL
+                and here.platform == PORTAL and (origin not in dm_rooms or crosses(origin))
                 and here.persons == frozenset({target.canonical(entry.subject)}))
 
     def claim_entry_permits(entry: LineageEntry) -> bool:
