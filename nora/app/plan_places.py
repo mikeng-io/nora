@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from time import monotonic
 
 from nora.domain.models import PersonRef
-from nora.memory.wire import SqlPlansToPlace
+from nora.memory import PlansToPlace
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +24,7 @@ class PlanPlaces:
     known. A plan that could not be looked up waits until the others had their turn."""
 
     def __init__(
-        self, plans: SqlPlansToPlace, search: PlaceSearch, known: Callable[[], Iterable[PersonRef]],
+        self, plans: PlansToPlace, search: PlaceSearch, known: Callable[[], Iterable[PersonRef]],
         *, mono: Callable[[], float] = monotonic,
     ) -> None:
         self._plans, self._search, self._known = plans, search, known

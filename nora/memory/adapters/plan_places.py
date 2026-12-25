@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONPATH
@@ -13,18 +13,12 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.memory.adapters.reviser import STANDS
-from nora.memory.domain.events import EventPlace, places_from_json
+from nora.memory.app.plan_places import PlanToPlace
+from nora.memory.domain.events import places_from_json
 from nora.memory.domain.matters import PLAN
 
 _TO_LOOK_UP = sa.cast(
     "$[*] ? (exists(@.town) && !exists(@.looked_up) && !exists(@.place))", JSONPATH)
-
-
-@dataclass(frozen=True, slots=True)
-class PlanToPlace:
-    unit: str
-    id: str
-    places: tuple[EventPlace, ...]
 
 
 class SqlPlansToPlace:
