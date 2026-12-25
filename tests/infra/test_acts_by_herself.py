@@ -142,7 +142,8 @@ class _World:
         model = _Wake(decide)
         source = RegistryToolSource(
             registry=ToolRegistry(social_actions=self.executor), store=None,
-            persons=self.scenario.persons, metrics=Metrics())
+            persons=self.scenario.persons, metrics=Metrics(),
+            rosters={"signal": FakeRosterSource(groups={ROOM: (frozenset({"account-1"}),)})})
         waiting = tuple(s for s in await SqlGraphStimuli(self.scenario.engine).read(UNIT)
                         if s.kind != "intention_due" and s.graph_id not in self.reflected)
         self.reflected |= {s.graph_id for s in waiting}
@@ -232,7 +233,7 @@ async def test_a_members_story_gets_its_like_only_while_it_is_up(
 async def test_a_members_account_leads_to_one_follow(world: _World) -> None:
     content = "Follow Fixture reader on Instagram, because they post their pots there."
     first = await world.intend(content)
-    assert f"never tried to: {PERSON}\n" in first
+    assert "never tried to: Fixture reader\n" in first
 
     answer, sent = await world.come_due(
         "social_relation", content, action="follow", person="Fixture reader")
@@ -242,7 +243,7 @@ async def test_a_members_account_leads_to_one_follow(world: _World) -> None:
         "op": "drop", "base": _handle(prompt, content)})
     assert "1 social action (done); ended silent" in second
     # Another follow is still open today, but nobody is left whom she has not tried.
-    assert "social_relation" in second and "you do not follow" not in second
+    assert "social_relation" in second and "you do not follow on Instagram" not in second
 
 
 async def test_a_members_post_leads_to_one_comment_that_knows_nothing_of_the_unit(

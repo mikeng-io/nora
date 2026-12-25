@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from nora.agent.dreamer import RegistryToolSource
+from nora.app.wake_lookups import WakeLookups
 from nora.config import SocialConfig
 from nora.config_social_actions import SocialActionsConfig
 from nora.domain.social_actions import (
@@ -18,9 +20,22 @@ from nora.domain.social_actions import (
     ResolvedSocialItem,
     WriteCap,
 )
+from nora.memory import PassScope, ReadingRoom
+from nora.obs.metrics import Metrics
+from nora.persons import Persons
+from nora.policy import Conversation
 from nora.social.app.action_policy import TurnActionContext
-from nora.testing import FakeSocialSubjectIndex
-from tests.unit.test_social_actions import _IGIDS, _NOW, _ROOM, _SHOWN, _UNIT, _untouched, _World
+from nora.testing import FakeRosterSource, FakeSocialSubjectIndex
+from tests.unit.test_social_actions import (
+    _IGIDS,
+    _NOW,
+    _PEOPLE,
+    _ROOM,
+    _SHOWN,
+    _UNIT,
+    _untouched,
+    _World,
+)
 
 _ALL = {WriteCap.LIKE: 5, WriteCap.FOLLOW: 2, WriteCap.COMMENT: 1}
 _TIERS = {"instagram": frozenset({1, 2, 3})}
@@ -125,6 +140,34 @@ def test_her_own_comments_need_her_real_username() -> None:
         with pytest.raises(ValidationError, match="her own username"):
             social(**unset)
     assert social(handle="generated.handle").actions.proactive_comment_enabled
+
+
+async def test_each_room_names_only_the_unfollowed_people_it_holds() -> None:
+    """The tool takes somebody of the room it acts in, so nobody else is offered there."""
+    world, _ = _nora(
+        subjects=FakeSocialSubjectIndex(
+            _IGIDS, units={_UNIT: frozenset({"alice", "bob", "casey"})}),
+        permitted_rooms=frozenset({"one", "two"}),
+        not_followed=lambda: ("alice", "bob", "casey"))
+    people = Persons(
+        dict(_PEOPLE), {("signal", f"account-{pid}"): pid for pid in _PEOPLE})
+    rooms = {name: Conversation(
+        "signal", frozenset({name}), None, primary_id=name, unit=_UNIT, proactive=True)
+        for name in ("one", "two")}
+    source = RegistryToolSource(
+        registry=world.registry, store=None, persons=people, metrics=Metrics(),
+        rosters={"signal": FakeRosterSource(groups={
+            "one": (frozenset({"account-alice"}),), "two": (frozenset({"account-dana"}),)})})
+
+    async def _rooms(_unit: str) -> dict[str, Conversation]:
+        return rooms
+
+    summary = await WakeLookups(source, _rooms).proactive_summary(
+        PassScope(ReadingRoom("", "", expected_unit=_UNIT, whole_unit=True), _UNIT), _NOW)
+    lines = dict(line[2:].split(": ", 1) for line in summary.splitlines()[1:])
+    assert lines["one"].endswith("never tried to: Alice")
+    assert "social_relation" in lines["two"] and "never tried" not in lines["two"]
+    assert "Bob" not in summary and "Casey" not in summary
 
 
 async def test_each_verb_has_a_daily_number_of_its_own() -> None:

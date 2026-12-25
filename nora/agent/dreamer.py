@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
@@ -86,6 +86,10 @@ class DreamToolSource(Protocol):
     ) -> tuple[str, ...]: ...
 
     async def members_to_follow(self, unit: str) -> tuple[str, ...]: ...
+
+    async def names_in_room(
+        self, *, platform: str, conversation_id: str, people: Collection[str],
+    ) -> tuple[str, ...]: ...
 
     def tool_param_names(self) -> Mapping[str, frozenset[str]]: ...
 
@@ -200,6 +204,23 @@ class RegistryToolSource:
 
     async def members_to_follow(self, unit: str) -> tuple[str, ...]:
         return await self._registry.members_to_follow(unit)
+
+    async def names_in_room(
+        self, *, platform: str, conversation_id: str, people: Collection[str],
+    ) -> tuple[str, ...]:
+        """Of `people`, those a tool in this room resolves, each by a name only theirs."""
+        from .room import Room
+
+        view = await Room(
+            platform=platform, conversation_id=conversation_id,
+            roster_source=self._rosters.get(platform), persons=self._persons,
+            access=self._access, self_ids=self._self_ids,
+        ).scope()
+        return tuple(sorted(
+            name for person in view.people if person.person_id in people
+            if (name := next((n for n in (person.name, *person.aliases)
+                              if view.find(n) == (person,)), None))
+        ))
 
 
 class DreamerRuntime:

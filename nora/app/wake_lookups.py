@@ -137,7 +137,7 @@ class WakeLookups:
         if not rooms:
             return ""
         lines = ["Proactive acts per room:"]
-        listed: set[str] = set()
+        unfollowed: tuple[str, ...] | None = None
         for label, room in rooms.items():
             tools = await self._source.proactive_room_tools(
                 platform=room.platform,
@@ -147,13 +147,16 @@ class WakeLookups:
                 now=now,
             )
             listing = ", ".join(tools) if tools else "none"
+            if "social_relation" in tools:
+                if unfollowed is None:
+                    unfollowed = await self._source.members_to_follow(scope.unit)
+                # The tool takes only somebody of the room it acts in, so each room names its own.
+                if names := await self._source.names_in_room(
+                    platform=room.platform, conversation_id=room.primary_id, people=unfollowed,
+                ):
+                    listing += ("; members you do not follow on Instagram and never tried to: "
+                                + ", ".join(names))
             lines.append(f"- {label}: {listing}")
-            listed.update(tools)
-        if "social_relation" in listed and (
-            members := await self._source.members_to_follow(scope.unit)
-        ):
-            lines.append("Members whose Instagram account you do not follow and never tried to: "
-                         + ", ".join(members))
         return "\n".join(lines)
 
     def _build(
