@@ -106,8 +106,10 @@ look wakes one that sleeps.
 You need:
 
 - **a PostgreSQL** that answers over TLS with a certificate from a public authority,
-  in or near the Region your machine is in, and its address with a role that may make roles and
-  databases, and that owns the database in the address. On
+  in the Region you install in, and its address with a role that may make roles and
+  databases, and that owns the database in the address. Nearby is not enough: with Nora in Tokyo and
+  her database in Singapore one question about who may do what took 6.1 seconds, she waits 5 for it, and
+  so she let nobody in. On
   [Neon](https://neon.com/docs/connect/connect-from-any-app) that is the project's own role and
   database, not the one named `postgres`; copy the address with *Connection pooling* off:
   `postgresql://ROLE:PASSWORD@HOST/DATABASE`. One PostgreSQL server holds one installation: a second one
