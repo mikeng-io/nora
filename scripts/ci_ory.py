@@ -42,6 +42,11 @@ GATE = (
     "tests/infra/test_otp.py",
     "tests/architecture/test_port_fakes_live_in_nora_testing.py",
     "tests/architecture/test_ory_ci.py",
+    # Journeys, and among the longest: here so that both jobs take about as long.
+    "tests/integration/test_app_sign_in_ory.py",
+    "tests/integration/test_client_sign_in_ory.py",
+    "tests/integration/test_device_notices_ory.py",
+    "tests/integration/test_fresh_proof_ory.py",
 )
 # Journey tests whose name does not already say `_ory`.
 JOURNEY = (
