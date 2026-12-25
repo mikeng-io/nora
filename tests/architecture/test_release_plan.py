@@ -677,6 +677,20 @@ def test_concurrent_master_push_reprepares_same_version_and_complete_range(repo,
     assert pr_problems(item, REPO, release_login="release[bot]", commits=commits) == []
 
 
+def test_a_second_look_at_the_same_master_keeps_the_prepared_commit(
+    repo, workflow_repo, monkeypatch,
+):
+    commit(repo, "nora/a.py", "fix: repair behavior")
+    run("push", "origin", "master")
+    # Two dates, or git would give both commits one name.
+    for date in ("2026-01-01T00:00:00Z", "2026-01-01T00:05:00Z"):
+        monkeypatch.setenv("GIT_COMMITTER_DATE", date)
+        result = run_plan_shell()
+        assert result.returncode == 0, result.stderr
+    first, second = json.loads(workflow_repo.read_text())["queued"]
+    assert first == second
+
+
 def test_workflow_refuses_replaced_pr_head_before_enabling_auto_merge(repo, workflow_repo):
     commit(repo, "nora/a.py", "fix: repair behavior")
     run("push", "origin", "master")

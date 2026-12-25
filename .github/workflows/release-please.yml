@@ -154,7 +154,13 @@ jobs:
           # One generated branch, protected from other writers. A moving master
           # is re-prepared by its push run.
           lease=$(git ls-remote origin "refs/heads/$PR_HEAD" | cut -f1)
-          git push --force-with-lease="refs/heads/$PR_HEAD:$lease" origin "HEAD:$PR_HEAD"
+          # A second look at the same master keeps the prepared commit, and the checks it has begun.
+          if [ -n "$lease" ] && prepared=$(git rev-parse --verify --quiet "$lease^{tree}") &&
+             [ "$prepared $(git rev-parse "$lease^")" = "$(git rev-parse "HEAD^{tree}") $source" ]; then
+            head=$lease
+          else
+            git push --force-with-lease="refs/heads/$PR_HEAD:$lease" origin "HEAD:$PR_HEAD"
+          fi
           number=$(gh pr list --head "$PR_HEAD" --base master --state open --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
             gh pr edit "$number" --title "$(cat "$RUNNER_TEMP/release/title.txt")" --body-file "$RUNNER_TEMP/release/body.md"

@@ -381,6 +381,10 @@ def _release_verdict(repo: Path, source: str) -> int:
         verdict = base_run_verdict(runs) if state == "executed" else {
             "intentional skip": "skipped", "failure": "failure", "undecided": "pending",
         }[state]
+        if verdict == "pending" and len(runs) == 1 and all(
+            run.get("status") == "completed" for run in runs.values()
+        ):
+            verdict = "failure"  # One push starts both. The other was never made, so none will end.
         automatic = runs.get(ci_ledger.CI_WORKFLOW, {})
         print(
             f"release verdict on {sha}: CI={automatic.get('id')} Complete={complete.get('id')} "

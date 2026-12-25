@@ -719,7 +719,7 @@ def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch, s
     ("in_progress failure skipped", "success", "tip", "failure failure"),
     ("in_progress cancelled skipped", "success", "tip", "undecided pending"),
     ("cancelled queued cancelled", "success", "tip", "failure failure"),
-    ("missing", "success", "tip", "undecided pending"),
+    ("missing", "success", "tip", "undecided failure"),
     ("success success skipped", "failure", "parent", "executed failure"),
     ("failure success success", "success", "tip", "executed failure"),
     ("in_progress success queued", "success", "tip", "undecided pending"),
