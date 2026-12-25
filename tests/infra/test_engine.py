@@ -229,6 +229,7 @@ async def test_a_connection_used_across_the_end_of_a_piece_is_closed_by_the_next
             await taken.wait()
             async with observer.connect() as conn:  # the pool's limit is one, across both
                 waiting = asyncio.create_task(outside(returned))
+                await asyncio.sleep(0.2)  # what must not happen is given the time to happen
                 assert await conn.scalar(_BY_NAME, {"name": "closed_d"}) == 1
             returned.set()
             await asyncio.gather(using, waiting)
