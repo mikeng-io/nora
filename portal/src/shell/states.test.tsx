@@ -119,7 +119,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
     whole: { late: [["People"], ["Pictures"]], nothing: ["This person is not there for you."], unread: ["People"] },
     // What is coming stands above their threads, so it has its shape there first.
-    parts: { late: [["Where people are", "Events", "Pictures", "The map", "Time", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
+    parts: { late: [["Where people are", "Events", "The map", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
   },
   {
     page: "pictures", draw: () => <PicturesPage search={{}} />,
@@ -488,6 +488,18 @@ test("while positions are read, whoever has none is left a row and each line tha
   await settles(() => expect([count(".blk .li .tacked[data-like=line]") > 1, count(".scene .tacked[data-like=map]")]).toEqual([true, 1]));
   await act(async () => come());
   await settles(() => expect([count(".tacked[data-like=line]"), count(".tacked[data-like=map]")]).toEqual([0, 0]));
+});
+
+test.each(["person-theo", "person-ravi"])("until it is known whether %s has a map, which stands above all the rest on a phone, only shapes stand under their name", async (id) => {
+  const come = held(/\/v1\/presence\/positions$/, []);
+  await show(() => <PersonPage id={id} />);
+  // All but the positions, and what waits for them, has been answered.
+  await settles(() => expect([client.getQueryState(["positions"])?.status, client.isFetching({ predicate: ({ queryKey }) => queryKey[0] !== "positions" })]).toEqual(["pending", 0]));
+  const real = () => count(".cols.of-person :is(li, a, .note, .stat)");
+  const shapes = () => [count(".scene .tacked"), count(".cols.of-person .tacked") > 2];
+  expect([real(), shapes()]).toEqual([0, [1, true]]);
+  await act(async () => come());
+  await settles(() => expect([real() > 0, shapes()]).toEqual([true, [0, false]]));
 });
 
 test("on a person's page what is coming and the threads under it come together, so neither moves the other", async () => {

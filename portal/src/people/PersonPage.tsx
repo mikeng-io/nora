@@ -44,9 +44,10 @@ export function PersonPage({ id }: { id: string }) {
   const events = week.events.filter((c) => (c.event.by?.id === id || c.event.people.some((p) => p.person.id === id)) && (mine || !c.event.people.some((p) => p.person.id === id && p.answer === "no")));
   const places = week.read.places.filter((p) => [...p.people, p.saved_by].some((b) => b?.id === id));
   const shared = rooms.data?.payload?.items ?? [];
+  /** On a phone their map stands above all the rest, so until it is known whether there is one only shapes stand under their name. */
   const placing = usePeople().isPending;
   /** What is coming stands above the threads, so both come at once and neither moves the other. */
-  const waits = first(coming) || (!threads.all && !threads.error && theirs.length === 0);
+  const waits = placing || first(coming) || (!threads.all && !threads.error && theirs.length === 0);
   const about = (
     <section className="blk">
       <h2>{t("nav.threads")}</h2>
@@ -88,13 +89,12 @@ export function PersonPage({ id }: { id: string }) {
                 </section>
               )}
               {waits ? <section className="blk" key="coming"><Waiting what={t(first(coming) ? "read.events" : "read.threads")} many={3} /></section> : about}
-              {galleryOpen && <Strip person={id} />}
+              {galleryOpen && !placing && <Strip person={id} />}
             </div>
             <div className="side">
-              {/* On a phone the map stands above everything else, so its place is kept until it is known whether there is one. */}
-              {placing ? <div className="scene"><Waiting what={t("read.map")} like="map" /></div> : track && <Today week={week} track={track} />}
-              {(placing || track) && <Statistics person={id} />}
-              {places.length > 0 && (
+              {placing && <div className="scene"><Waiting what={t("read.map")} like="map" /></div>}
+              {!placing && track && <><Today week={week} track={track} /><Statistics person={id} /></>}
+              {!placing && places.length > 0 && (
                 <section className="blk">
                   <h2>{t("circle.places")}</h2>
                   <ul className="list">{places.map((p) => <PlaceRow key={p.id} place={p} here={[]} linked />)}</ul>
@@ -103,10 +103,10 @@ export function PersonPage({ id }: { id: string }) {
               <section className="blk">
                 <h2>{t(mine ? "circle.rooms" : "person.rooms")}</h2>
                 <ReadNotice error={rooms.error} what={t("read.rooms")} />
-                {rooms.isPending && <Waiting what={t("read.rooms")} many={1} />}
-                {!shared.length && rooms.data && <p className="soft">{t("read.nothing")}</p>}
+                {(placing || rooms.isPending) && <Waiting what={t("read.rooms")} many={1} />}
+                {!placing && !shared.length && rooms.data && <p className="soft">{t("read.nothing")}</p>}
                 <ul className="list">
-                  {shared.map((r) => (
+                  {!placing && shared.map((r) => (
                     <li key={r.id}>
                       <Link className="li" to="/rooms/$id" params={{ id: r.id }} viewTransition>
                         <RoomLine room={r} />

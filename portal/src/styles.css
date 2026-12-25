@@ -640,7 +640,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 [data-moves] .row { view-transition-name: var(--row); }
 /* A row, a belief or a sheet that is far away is neither styled nor laid out until it comes near; what it holds stays findable and is read out. What it lifts under a hand reaches past its box. */
 .threads > .row, .slip, .leaf { content-visibility: auto; overflow-clip-margin: 48px; }
-.threads > .row { contain-intrinsic-size: auto 148px; } .slip { contain-intrinsic-size: auto 44px; } .leaf { contain-intrinsic-size: auto 330px; }
+.threads > .row { contain-intrinsic-size: auto 148px; } .slip { contain-intrinsic-size: auto 150px auto 44px; } .leaf { contain-intrinsic-size: auto 330px; }
 .threads :is(.open, .ans) { transition: opacity .24s var(--in); }
 .threads .thumb { background: var(--canvas); } .thumb .bk-near { height: 100%; }
 .row .ans > p { margin-top: 8px; }
