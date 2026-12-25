@@ -448,10 +448,6 @@ def _principal(raw: Mapping[str, object], field: str, context: PassContext) -> s
     return "nora" if ref in ("nora:nora", f"{context.unit}:nora:nora") else ref
 
 
-#: Done once Nora's own message is out: what a reminder waits for.
-_WHEN_SENT = Condition("act_event", {"own_delivery": True})
-
-
 def _intention(
     raw: Mapping[str, object], context: PassContext, topics: Mapping[str, str],
 ) -> CreateIntention:
@@ -471,7 +467,8 @@ def _intention(
         owner, owed_to = owed_to, owner  # she sends it, so it is for the other
     condition: Condition | None
     if reminder and owner == "nora":
-        condition = _WHEN_SENT
+        # Done once Nora's own message is out: what a reminder waits for.
+        condition = Condition("act_event", {"own_delivery": True})
     elif raw.get("op") == "revise" and "condition" not in raw:
         condition = None  # admission keeps the one it holds
     else:

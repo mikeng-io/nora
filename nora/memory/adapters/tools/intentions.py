@@ -70,7 +70,7 @@ _REFUSALS = {
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
     "invalid_field": "Fix the named field and submit that operation again.",
-    "no_weekday": "Write at with its weekday, such as Fri 2026-10-02T15:00+08:00.",
+    "no_weekday": "Write at with its weekday, such as Fri 2025-10-03T15:00+08:00.",
     "citation_not_shown": "Cite only rows shown in this pass, each by its handle and never in "
         "words. Read a read-only handle before citing it.",
     "citation_outside_pass": "Use evidence from the items this pass was asked to process.",
@@ -625,7 +625,7 @@ def _field_note(field: str, raw: dict) -> str:
                 "with in an hour, work it out again.")
     if field == "trigger.at":
         return ("Write at as an ISO 8601 timestamp with its weekday, date, hour and offset, such "
-                "as Fri 2026-10-02T15:00:00+08:00.")
+                "as Fri 2025-10-03T15:00:00+08:00.")
     if field == "trigger.recurrence.count":
         return _SERIES_END
     if field == "trigger.recurrence.until" and (early := _ends_early(trigger)):
