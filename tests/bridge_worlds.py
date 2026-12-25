@@ -318,7 +318,8 @@ class DiscordWorld(World):
             track_source=_StubSource({"a song": SONGS["a"]}),
             idle_timeout_seconds=300.0, spawn=asyncio.ensure_future,
             playback_probe=hub.expected_playback_id, generation_probe=hub.generation_for,
-            drop_voice_session=hub.drop, exit_voice_session=hub.exit)
+            drop_voice_session=hub.drop, exit_voice_session=hub.exit,
+            room_probe=hub.channel_for)
         self.bridge = bridge = DiscordBridge(
             services=SERVICES[self.platform], account_key=ACCOUNT, manager=manager, hub=hub,
             voice_guild_ids=frozenset({GUILD}),

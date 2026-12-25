@@ -47,6 +47,8 @@ Notify = Callable[[str], Awaitable[None]]
 PlaybackProbe = Callable[[str], str | None]
 # Read the live generation to detect stale lifecycle callbacks.
 GenerationProbe = Callable[[str], str | None]
+# The voice room of a guild's live session (`VoiceControllerHub.channel_for` in production).
+RoomProbe = Callable[[str], str | None]
 # Drop dead cached sessions without attempting another controller exit. Runs inside the guild lock.
 DropVoiceSession = Callable[[str], None]
 # Exits a guild's voice connection through the hub
@@ -77,6 +79,7 @@ class MusicPlayerManager:
         generation_probe: GenerationProbe | None = None,
         drop_voice_session: DropVoiceSession | None = None,
         exit_voice_session: ExitVoiceSession | None = None,
+        room_probe: RoomProbe | None = None,
     ) -> None:
         self._queue_store = queue_store
         self._session_store = session_store
@@ -93,13 +96,15 @@ class MusicPlayerManager:
         self._generation_probe = generation_probe
         self._drop_voice_session = drop_voice_session
         self._exit_voice_session = exit_voice_session
+        self._room_probe = room_probe
         self._players: dict[str, MusicPlayer] = {}
         self._idle_tasks: dict[str, asyncio.Task[None]] = {}
         # Remember completed playback IDs because the outbox retries unanswered deliveries and a
         # duplicate must not advance twice.
         self._finish_consumed: dict[str, str] = {}
         self._watch = MusicWatch(self._players, read_playback, metrics, WatchActs(
-            ended=self.on_track_finished, failed=self.on_stream_failed, gone=self.on_voice_death))
+            ended=self.on_track_finished, failed=self.on_stream_failed, gone=self.on_voice_death,
+            elsewhere=self.end_elsewhere))
         self._notify: dict[str, Notify] = {}
         # The stale-stream retry budget: guild -> (locator, attempts spent).
         # One entry per guild, replaced whenever a different track fails, so
@@ -126,6 +131,7 @@ class MusicPlayerManager:
         """Lock the entire decision through enqueue so concurrent plays cannot allocate the same
         queue position. Release for outbound playback so controls stay responsive. None means a new
         session lacked a connection."""
+        await self.end_elsewhere(guild_id)
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             is_new_session = guild_id not in self._players
@@ -379,6 +385,26 @@ class MusicPlayerManager:
             player = self._detach_for_end_music(guild_id)
         if player is not None:
             await player.stop()
+
+    async def end_elsewhere(self, guild_id: str) -> bool:
+        """End the music of a voice room she is not in any more, as she is in another one now: its
+        player would wait there for good, and take what is asked for here."""
+        if not self._is_elsewhere(guild_id):
+            return False
+        lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
+        async with lock:
+            player = self._players.get(guild_id)
+            if player is None or not self._is_elsewhere(guild_id):
+                return False
+            log.info("music of guild %s ends: she is in another voice room now", guild_id)
+            self._detach_for_end_music(guild_id)
+            await player.stop()
+        return True
+
+    def _is_elsewhere(self, guild_id: str) -> bool:
+        player = self._players.get(guild_id)
+        room = None if self._room_probe is None else self._room_probe(guild_id)
+        return player is not None and room not in (None, player.voice_channel_id)
 
     async def leave_voice(self, guild_id: str) -> None:
         """`/discord exit` — LEAVE-VOICE (end-music AND destroy the

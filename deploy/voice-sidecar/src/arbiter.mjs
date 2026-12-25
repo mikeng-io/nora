@@ -14,7 +14,8 @@ export const FFMPEG_ARGS = (url, startOffsetMs = 0) => [
   // instead of decoding from the top. Omitted at 0 so a fresh play's
   // command line is byte-identical to before.
   ...(startOffsetMs > 0 ? ['-ss', (startOffsetMs / 1000).toFixed(3)] : []),
-  // Nothing but https is read, also after a redirect and in a playlist: no file, and nothing in the clear.
+  // Only https is read, also in a playlist: no file, and nothing in the clear. An ffmpeg before 7.1.6 still
+  // follows a redirect to http.
   '-protocol_whitelist', 'https,tls,tcp,crypto',
   '-i', url,
   '-f', 's16le',

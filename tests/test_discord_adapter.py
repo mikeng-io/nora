@@ -9,6 +9,7 @@ from nora.domain.models import ConversationTarget
 from nora.domain.ports import PlatformIdentity, SpeakResult
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
+from nora.platform.discord import adapter as adapter_module
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.listener import DiscordListener
 from tests.voice_worlds import OWNER_CREDENTIAL, FakeVoiceController
@@ -616,3 +617,32 @@ async def test_a_channels_message_and_its_edit_are_ingested_in_order(monkeypatch
     monkeypatch.setattr(DiscordListener, "listen", _fake_listen)
     await adapter.listen(on_message=_slow_ingest)
     assert order == ["start v1", "end v1", "start v2", "end v2"]
+
+
+async def test_a_step_that_fails_when_discord_is_ready_does_not_stop_the_adoption(monkeypatch):
+    """The same of a Nora that holds the Discord connection herself."""
+    ready = []
+
+    class _Listener:
+        def __init__(self, _client, _token, *, on_ready_extra, **_said) -> None:
+            ready.append(on_ready_extra)
+
+        async def listen(self, *_args, **_said) -> None:
+            await ready[0]()
+
+    async def _fails(*_args, **_said):
+        raise RuntimeError("a fault of its own")
+
+    monkeypatch.setattr(adapter_module, "DiscordListener", _Listener)
+    monkeypatch.setattr(adapter_module, "register_music_commands", _fails)
+    monkeypatch.setattr(adapter_module, "resume_persisted_music_sessions", _fails)
+    watched = []
+    hub = VoiceControllerHub({"111": VoiceControllerClient("http://127.0.0.1:1")})
+    adapter = DiscordAdapter(
+        "tok", voice_hub=hub, voice_guild_ids=frozenset({"111"}),
+        music_manager=SimpleNamespace(start_liveness_watch=watched.append))
+    adapter._identity = PlatformIdentity(platform="discord", primary="1")
+
+    await adapter.listen(on_message=None)
+
+    assert (hub.adopted, len(watched)) == (True, 1)

@@ -94,6 +94,7 @@ def speech(_discord_bridge, allowlist, cfg, engine, metrics) -> SpeechWiring:
             generation_probe=voice_hub.generation_for if voice_hub is not None else None,
             drop_voice_session=voice_hub.drop if voice_hub is not None else None,
             exit_voice_session=voice_hub.exit if voice_hub is not None else None,
+            room_probe=voice_hub.channel_for if voice_hub is not None else None,
         )
         if cfg.music.enabled and not _discord_bridge
         # Bridge mode: the standalone bridge owns THE manager (`entry.py`

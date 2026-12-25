@@ -284,8 +284,8 @@ class PlayerWorld:
             idle_timeout_seconds=300.0, spawn=asyncio.ensure_future, clock_sleep=_never,
             playback_probe=self.hub.expected_playback_id, generation_probe=self.hub.generation_for,
             drop_voice_session=self.hub.drop, exit_voice_session=self.hub.exit,
-            read_playback=self.hub.read_playback)
-        tool = _InTheVoiceRoom(
+            read_playback=self.hub.read_playback, room_probe=self.hub.channel_for)
+        self.tool = tool = _InTheVoiceRoom(
             adapter=SimpleNamespace(current_client=self._client), manager=self.manager,
             hub=self.hub, voice_guild_ids=frozenset({GUILD}))
         player = VoicePlayer(
@@ -344,8 +344,10 @@ async def _never(_seconds: float) -> None:
 class _InTheVoiceRoom(DiscordMusicToolBridge):
     """The player's own tool, with whoever asks sitting in the voice room."""
 
+    asker_in = ROOM
+
     def _member_voice_channel(self, conversation_id: str, sender_ids: frozenset[str]) -> Any:
-        return SimpleNamespace(id=int(ROOM))
+        return SimpleNamespace(id=int(self.asker_in))
 
 
 @contextlib.asynccontextmanager

@@ -36,7 +36,7 @@ from ...infra.voice.hub import Spoken, VoiceControllerHub
 from .channels import ClientChannelDirectory
 from .command_acts import DiscordCommandActs
 from .listener import DiscordListener
-from .music_commands import people_in_voice
+from .music_commands import people_in_voice, ready_step
 from .music_commands import register as register_music_commands
 from .music_commands import resume_persisted_sessions as resume_persisted_music_sessions
 from .music_manager import MusicPlayerManager
@@ -150,24 +150,26 @@ class DiscordAdapter(DegradeLatch):
         async def _register_music_commands() -> None:
             # The command tree shares the gateway client's lifecycle.
             if self._music_manager is not None:
-                await register_music_commands(
-                    client, self._music_manager,
-                    hub=self._voice_hub,
-                    voice_guild_ids=frozenset(self._voice_guild_ids),
-                    resolve_music_channel=self._resolve_music_channel,
-                    client_getter=self.current_client,
-                    admission=self._outside_private_threads,
-                    command_acts=self._command_acts,
-                )
+                with ready_step("commands"):
+                    await register_music_commands(
+                        client, self._music_manager,
+                        hub=self._voice_hub,
+                        voice_guild_ids=frozenset(self._voice_guild_ids),
+                        resolve_music_channel=self._resolve_music_channel,
+                        client_getter=self.current_client,
+                        admission=self._outside_private_threads,
+                        command_acts=self._command_acts,
+                    )
                 # Safe to run on every on_ready, not just a genuine boot
                 # (resume_persisted_sessions's own guard against clobbering
                 # an already-live player).
-                await resume_persisted_music_sessions(
-                    client, self._music_manager, hub=self._voice_hub,
-                    resolve_music_channel=self._resolve_music_channel,
-                    client_getter=self.current_client,
-                    command_acts=self._command_acts,
-                )
+                with ready_step("saved music"):
+                    await resume_persisted_music_sessions(
+                        client, self._music_manager, hub=self._voice_hub,
+                        resolve_music_channel=self._resolve_music_channel,
+                        client_getter=self.current_client,
+                        command_acts=self._command_acts,
+                    )
                 # Check audio progress on every ready event because a wedged controller may never
                 # report a stop.
                 self._music_manager.start_liveness_watch(

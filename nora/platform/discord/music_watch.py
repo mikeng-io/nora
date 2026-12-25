@@ -46,6 +46,7 @@ class WatchActs:
     ended: _Ended
     failed: _Failed
     gone: _Gone
+    elsewhere: Callable[[str], Awaitable[bool]]
 
 
 class MusicWatch:
@@ -90,7 +91,7 @@ class MusicWatch:
                 for guild_id in list(self._players)}
 
     async def _look_at(self, guild_id: str, read_playback: ReadPlayback) -> PlaybackVerdict:
-        player = self._players.get(guild_id)
+        player = None if await self._acts.elsewhere(guild_id) else self._players.get(guild_id)
         if player is None:
             self._last_reading.pop(guild_id, None)
             return PlaybackVerdict.OK

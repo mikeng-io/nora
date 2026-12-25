@@ -151,6 +151,7 @@ def _voice_graph(
             autoplay_prewarm_seconds=cfg.music.autoplay_prewarm_seconds,
             playback_probe=hub.expected_playback_id if hub is not None else None,
             read_playback=hub.read_playback if hub is not None else None,
+            room_probe=hub.channel_for if hub is not None else None,
             generation_probe=hub.generation_for if hub is not None else None,
             drop_voice_session=hub.drop if hub is not None else None,
             exit_voice_session=hub.exit if hub is not None else None,

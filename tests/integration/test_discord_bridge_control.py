@@ -43,6 +43,7 @@ from nora.platform.bridge.service import (
     receipt_intent_ids,
 )
 from nora.platform.bridge.serving import NORA, Beside
+from nora.platform.discord import bridge_app
 from nora.platform.discord.bridge_app import (
     ACTIONS,
     DiscordBridge,
@@ -226,6 +227,7 @@ async def bridge(world, clean_pg_url):
         generation_probe=hub.generation_for,
         drop_voice_session=hub.drop,
         exit_voice_session=hub.exit,
+        room_probe=hub.channel_for,
     )
     journal = Journal(world["tmp"] / "journal.jsonl")
     # The projection is a MUTABLE dict read through `lambda: projection`
@@ -783,3 +785,15 @@ async def test_clockless_transitions_get_distinct_durable_identities(bridge):
     assert len(envs) == 7
     deletes = [e for e in envs if e.kind == "delete"]
     assert deletes[0].event_id != deletes[1].event_id
+
+
+@pytest.mark.parametrize("step", ["register_music_commands", "resume_persisted_sessions"])
+async def test_a_step_that_fails_when_discord_is_ready_stops_none_after_it(
+        bridge, monkeypatch, step):
+    """Or every event of a controller is refused for as long as the process runs."""
+    monkeypatch.setattr(bridge_app, step, AsyncMock(side_effect=RuntimeError("a fault")))
+
+    await bridge["bridge"].on_gateway_ready()
+
+    assert bridge["hub"].adopted
+    assert bridge["manager"]._watch._task is not None

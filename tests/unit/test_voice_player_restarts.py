@@ -210,6 +210,39 @@ async def test_music_is_not_carried_into_another_voice_room(world):
     assert controller.room == "333333333333333333"
 
 
+async def _rejoined_elsewhere(controller, player) -> str:
+    """Her connection was lost, and somebody has her join another voice room."""
+    elsewhere = "333333333333333333"
+    controller.restart(connected=False)
+    assert await player.hub.checked(GUILD) is None
+    await player.hub.join(GUILD, elsewhere)
+    return elsewhere
+
+
+async def test_music_of_a_room_she_has_left_ends_when_she_is_in_another(world):
+    controller, player = world
+    await _add(player, "a", "b")
+    elsewhere = await _rejoined_elsewhere(controller, player)
+    player.people = []  # everybody went along
+
+    await _looks(player, 1)
+
+    assert await _now(player) == ("idle", None, [])
+    assert (_played(controller), controller.room) == ([A], elsewhere)
+
+
+async def test_a_song_asked_for_in_her_new_room_plays_there_at_once(world):
+    """Before the watch has looked: it does not wait behind the music of the room before."""
+    controller, player = world
+    await _add(player, "a", "c")
+    player.tool.asker_in = await _rejoined_elsewhere(controller, player)
+
+    await _add(player, "b")
+
+    assert await _now(player) == ("playing", "Song b", [])
+    assert (_played(controller), controller.room) == ([A, B], player.tool.asker_in)
+
+
 # The process with the player starts anew.
 
 

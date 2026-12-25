@@ -281,7 +281,11 @@ export function createLifecycle({
     // joining an already-empty channel arms the grace timer right here
     // instead of the old behavior of silently never firing for this case.
     if (lastHumanCount === 0) armEmptyChannelTimer(gen, cid);
-    s.client?.on?.('voiceStateUpdate', () => checkChannelEmptied(s, gen, cid));
+    s.client?.on?.('voiceStateUpdate', (_was, now) => {
+      // Somebody moved her: the connection was made for this room, and nothing said for it is said in another.
+      if (now?.channelId && now.id === s.client.user?.id && now.channelId !== cid) return void handleDeath(gen, cid, 'moved');
+      checkChannelEmptied(s, gen, cid);
+    });
   }
 
   function checkChannelEmptied(s, gen, cid) {

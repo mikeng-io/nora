@@ -38,6 +38,25 @@ test('voice-death after a failed disconnect recovery window', async () => {
   await h.close();
 });
 
+test('moved to another voice room her run ends, and moves of others or within her room do not end it', async () => {
+  const h = await makeHarness();
+  const { run } = await h.join();
+  h.client.user = { id: 'nora' };
+  h.client.emit('voiceStateUpdate', {}, { id: 'somebody', channelId: 'another' });
+  h.client.emit('voiceStateUpdate', {}, { id: 'nora', channelId: CHANNEL });
+  await tick();
+  assert.equal((await h.connection()).run, run);
+
+  h.client.emit('voiceStateUpdate', { id: 'nora', channelId: CHANNEL }, { id: 'nora', channelId: 'another' });
+  assert.ok(await until(() => h.leaves() > 0));
+
+  const now = await h.connection();
+  assert.deepEqual([now.state, now.room], ['idle', null]);
+  assert.deepEqual(h.delivered.filter((e) => e.event === 'connection_lost').map((e) => e.generation), [run]);
+  assert.equal((await h.send('say', { run, media_type: 'audio/mpeg', audio: 'bXAz' })).outcome, 'uncertain');
+  await h.close();
+});
+
 // docs/design/voice/README.md «Connection lifecycle» (2026-09-16, Miles): the last human leaving no longer fires
 // channel-emptied immediately — it arms a 1-minute grace timer, and the
 // event (plus the controller's own teardown) only happens if nobody returns

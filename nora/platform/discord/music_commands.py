@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterator
 from typing import Any
 
 import discord
@@ -500,6 +500,15 @@ async def register(
     except discord.HTTPException as exc:
         # The commands Discord already has go on working; music and voice still have to come back.
         log.error("discord command sync refused: %s", exc)
+
+
+@contextlib.contextmanager
+def ready_step(name: str) -> Iterator[None]:
+    """One step of what follows when Discord is there: it fails alone, and the next ones go on."""
+    try:
+        yield
+    except Exception:
+        log.exception("discord is ready, and one step of the start failed: %s", name)
 
 
 def _anybody_in(channel: Any) -> bool:

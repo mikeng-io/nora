@@ -223,7 +223,7 @@ class VoiceControllerHub:
                     log.info("boot voice adoption for guild %s: no connection to adopt", guild_id)
                     continue
                 await self.join(guild_id, connection.room)
-            except VoiceControllerError as exc:
+            except Exception as exc:  # noqa: BLE001 — one server never holds up the others
                 log.warning(
                     "boot voice adoption for guild %s failed: %s — will retry "
                     "on the next join/send", guild_id, exc,

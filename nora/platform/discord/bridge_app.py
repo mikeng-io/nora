@@ -59,7 +59,7 @@ from .command_acts import DiscordCommandActs
 from .discord_presence import DiscordPresence
 from .listener import DiscordListener
 from .media import DEFAULT_ATTACHMENT_HOSTS
-from .music_commands import people_in_voice, resume_persisted_sessions
+from .music_commands import people_in_voice, ready_step, resume_persisted_sessions
 from .music_commands import register as register_music_commands
 from .music_manager import MusicPlayerManager
 from .music_notify import ResolveMusicChannel
@@ -527,20 +527,22 @@ class DiscordBridge:
         self._frames.clear()
         log.info("discord gateway connected as %s", self.self_id)
         if self._manager is not None and client is not None:
-            await register_music_commands(
-                client, self._manager,
-                hub=self._hub, voice_guild_ids=self._voice_guild_ids,
-                resolve_music_channel=self._resolve_music_channel,
-                client_getter=self.current_client,
-                admission=self._slash_admission,
-                command_acts=self._command_acts,
-            )
-            await resume_persisted_sessions(
-                client, self._manager, hub=self._hub,
-                resolve_music_channel=self._resolve_music_channel,
-                client_getter=self.current_client,
-                command_acts=self._command_acts,
-            )
+            with ready_step("commands"):
+                await register_music_commands(
+                    client, self._manager,
+                    hub=self._hub, voice_guild_ids=self._voice_guild_ids,
+                    resolve_music_channel=self._resolve_music_channel,
+                    client_getter=self.current_client,
+                    admission=self._slash_admission,
+                    command_acts=self._command_acts,
+                )
+            with ready_step("saved music"):
+                await resume_persisted_sessions(
+                    client, self._manager, hub=self._hub,
+                    resolve_music_channel=self._resolve_music_channel,
+                    client_getter=self.current_client,
+                    command_acts=self._command_acts,
+                )
             self._manager.start_liveness_watch(people_in_voice(self.current_client))
         if self._hub is not None:
             await self._hub.adopt_boot_voice_sessions(self._voice_guild_ids)

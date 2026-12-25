@@ -95,7 +95,8 @@ They speak the API since the same release, and an old one and a new one of the f
 understand each other. The release also needs settings that the release before it refuses, so
 they are changed while neither reads them:
 
-1. Stop `nora`, `voice-wake`, `discord-bridge` and `voice-sidecar`.
+1. Stop `voice-sidecar` first, then `nora`, `voice-wake` and `discord-bridge`. A song that ended
+   while `discord-bridge` is away and its controller starts anew would be played once more.
 2. In a copy of `config.toml`, take `token_env` out of `[bridges]` if it is there and add the
    lines below. Validate the copy **with the new release's image**, as the old one refuses them,
    and put it in place.
@@ -120,9 +121,10 @@ they are changed while neither reads them:
 From step 2 to the end nothing else that reads `config.toml` may be started from an old image.
 
 **The way back** begins with the settings, for the release before stops at them. Stop the same
-four, take out `private_host`, all of `[api.services.voice-wake]` and any
-`controller_credential_env` under `[speech.tts]`, validate the copy with the old release's image,
-and start the old images in the same order. The new variables in the environment may stay.
+four, `voice-sidecar` first here too. Take out `private_host`, all of `[api.services.voice-wake]`
+and any `controller_credential_env` under `[speech.tts]`, put back the `token_env` that step 2
+took out of `[bridges]`, validate the copy with the old release's image, and start the old images
+in the same order. The new variables in the environment may stay.
 
 ## Rename and lifecycle cutover
 
