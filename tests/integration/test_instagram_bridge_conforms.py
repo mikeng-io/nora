@@ -19,7 +19,10 @@ import aiohttp
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.self_presence import transport_state
 from nora.infra.sql.schema import MESSAGES
+from nora.platform.bridge.calls import BridgeEndpoint
+from nora.platform.bridge.client import BridgeAdapter
 from nora.platform.bridge.contract import KIND_NAMES
 from nora.platform.bridge.serving import RECOGNISER_ENV
 from scripts.api_contract import read_part
@@ -159,6 +162,27 @@ async def test_a_message_of_another_room_is_refused_before_anything_is_sent(
     assert became == {(name, kind): refused if name == "mid.$there" else went
                       for name in ("mid.$here", "mid.$there", "mid.$nowhere")
                       for kind in ("react", "send")}
+
+
+async def test_a_lost_socket_comes_back_by_itself_and_a_lost_sign_in_does_not(
+    world: InstagramWorld,
+) -> None:
+    _admits(world)
+    nora = BridgeAdapter("instagram", BridgeEndpoint(await world.start(), GOOD))
+
+    async def _becomes(state: str) -> None:
+        async with asyncio.timeout(10):
+            while transport_state(await nora.health()) != state:  # noqa: ASYNC110 — nobody tells
+                await asyncio.sleep(0.05)
+
+    try:
+        await _becomes("up")
+        for what, state in (("lost", "reconnecting"), ("back", "up"),
+                            ("signed out", "needs_a_person")):
+            world.session(what)
+            await _becomes(state)
+    finally:
+        await nora.close()
 
 
 @pytest.mark.parametrize("name", ["NORA_BRIDGE_TOKEN", "NORA_INSTAGRAM_WRITE_TOKEN"])

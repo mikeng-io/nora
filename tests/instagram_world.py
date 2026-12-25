@@ -71,6 +71,10 @@ class InstagramWorld(World):
         self.arrivals.append({"id": f"mid.${name}", "room": room, "sender": int(SENDER),
                               "text": text, "at": int(time.time() * 1000)})
 
+    def session(self, what: str) -> None:
+        """The socket is `lost` or `back`, or the account is `signed out`."""
+        self.arrivals.append({"session": what})
+
     async def start(self) -> str:
         """Kill the process there is, in the middle of whatever it does, and start one anew."""
         await self._end_bridge()

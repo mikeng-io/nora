@@ -23,6 +23,7 @@ import (
 	httptransport "instagram-bridge/internal/transport/http"
 
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
+	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 )
 
 const (
@@ -120,13 +121,38 @@ func (o *outside) SetTyping(ctx context.Context, thread string, typing bool) err
 	return o.happened(ctx, "show typing", map[string]any{"room": thread, "typing": typing})
 }
 
-// arrival is a message somebody wrote.
+// arrival is a message somebody wrote, or what became of the session.
 type arrival struct {
+	Session string `json:"session"`
+
 	ID     string `json:"id"`
 	Room   string `json:"room"`
 	Sender int64  `json:"sender"`
 	Text   string `json:"text"`
 	At     int64  `json:"at"`
+}
+
+// ofTheSession is what the library tells when the socket is lost, is back, or the account is
+// signed out.
+func ofTheSession(what string) slidetypes.ClientEvent {
+	switch what {
+	case "lost":
+		return &slidetypes.Disconnected{Error: errors.New("the socket broke"), FailureCount: 1}
+	case "back":
+		return &slidetypes.Connected{}
+	case "signed out":
+		return &slidetypes.AuthError{Error: httpclient.ErrTokenInvalidated}
+	}
+	panic("nothing of a session's is called " + what)
+}
+
+func (one arrival) event() slidetypes.ClientEvent {
+	if one.Session != "" {
+		return ofTheSession(one.Session)
+	}
+	message := &slidetypes.Message{MessageID: one.ID, SenderFBID: one.Sender, ThreadFBID: one.Room, TextBody: one.Text}
+	message.TimestampMS.Time = time.UnixMilli(one.At)
+	return &slidetypes.Delta{ThreadIGID: one.Room, Data: &slidetypes.NewMessageEvent{Message: message}}
 }
 
 // listen hands over what arrived, in order and as the socket would: from the beginning after a
@@ -142,11 +168,7 @@ func (o *outside) listen(parts bridgeParts) {
 			continue
 		}
 		for ; next < len(arrived); next++ {
-			one := arrived[next]
-			message := &slidetypes.Message{MessageID: one.ID, SenderFBID: one.Sender, ThreadFBID: one.Room, TextBody: one.Text}
-			message.TimestampMS.Time = time.UnixMilli(one.At)
-			if err := parts.gateway.Deliver(context.Background(), &slidetypes.Delta{
-				ThreadIGID: one.Room, Data: &slidetypes.NewMessageEvent{Message: message}}); err != nil {
+			if err := parts.gateway.Deliver(context.Background(), arrived[next].event()); err != nil {
 				panic(err)
 			}
 		}
