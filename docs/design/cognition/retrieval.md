@@ -192,5 +192,5 @@ the read partial.
   game, walks its `about` edges under the read's bounds.
 - **Profiles, a room's situations, lessons and learned skills each have places of their
   own**, so many situations never push out what lasts. Within one kind the subjects and
-  the parts of a claim take turns, and only the block whose claims did not all fit
-  reports itself partial.
+  the parts of a claim take turns, a fact coming round twice as often because it holds
+  however old it is, and only the block whose claims did not all fit reports itself partial.

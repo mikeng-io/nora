@@ -34,7 +34,7 @@ def make_sign_in_view(
         if step.needs_session and request.get(COOKIE_AUTH_KEY) is not True:
             return _unauthorized(no_store=True)
         origins = request.headers.getall("Origin", [])
-        if len(origins) != 1 or origins[0] != portal_origin:
+        if origins != ([] if step.from_server else [portal_origin]):
             return web.json_response({"error": "forbidden"}, status=403, headers=_NO_STORE)
 
         raw = await _read_bounded_body(request)

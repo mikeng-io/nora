@@ -430,6 +430,10 @@ name = "Example Game"
 url = "https://game.example/enter"
 redirect_url = "https://game.example/enter/back"
 stay_seconds = 43200
+
+[api.apps.example-game.discord]
+application_id = "100000000000000001"
+public_key = "64 hex digits"
 ```
 
 | key | meaning |
@@ -438,6 +442,7 @@ stay_seconds = 43200
 | `url` | where that leads, in a new tab: best the address at which the app begins its sign-in |
 | `redirect_url` | the one address people are sent back to |
 | `stay_seconds` | how long the app lets somebody stay, 300 to 86400; 3600 unless set. Its token lives as long, and [by it the app asks](ory.md#letting-an-app-know-who-somebody-is) whether they are still in |
+| `discord` | only where Discord shows the app as an Activity: that application's `application_id` and `public_key`, both public and both under General Information in Discord's developer portal. By the key Nora checks [who opened the app inside Discord](ory.md#an-app-inside-discord). Without it nobody comes in to the app that way, and no two apps may name one application |
 
 - It needs `[api.public] url`, and the issuer at `portal_origin` or on an `https` host of its own,
   neither the portal's nor that of `url` on another port. The pages that hand somebody on lead nowhere else.

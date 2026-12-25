@@ -16306,6 +16306,90 @@
     "title": "ReadEnvelope[PagePayload[SetupItem]]",
     "type": "object"
    },
+   "sign_in.app.request": {
+    "additionalProperties": false,
+    "description": "The request the app would have sent a browser to the issuer with, and the headers Discord\nput on the request it passed to the app.",
+    "properties": {
+     "client_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Client Id",
+      "type": "string"
+     },
+     "code_challenge": {
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "title": "Code Challenge",
+      "type": "string"
+     },
+     "code_challenge_method": {
+      "const": "S256",
+      "title": "Code Challenge Method",
+      "type": "string"
+     },
+     "nonce": {
+      "description": "Comes back in the ID token. The issuer takes none under 8 characters.",
+      "pattern": "^[\\x21-\\x7e]{8,256}$",
+      "title": "Nonce",
+      "type": "string"
+     },
+     "payload": {
+      "description": "`X-Discord-Proxy-Payload`, as it came.",
+      "maxLength": 2048,
+      "title": "Payload",
+      "type": "string"
+     },
+     "redirect_uri": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Redirect Uri",
+      "type": "string"
+     },
+     "scope": {
+      "const": "openid",
+      "title": "Scope",
+      "type": "string"
+     },
+     "signature": {
+      "description": "`X-Signature-Ed25519`, as it came.",
+      "maxLength": 128,
+      "title": "Signature",
+      "type": "string"
+     },
+     "timestamp": {
+      "description": "`X-Signature-Timestamp`, as it came.",
+      "maxLength": 32,
+      "title": "Timestamp",
+      "type": "string"
+     }
+    },
+    "required": [
+     "client_id",
+     "redirect_uri",
+     "scope",
+     "nonce",
+     "code_challenge",
+     "code_challenge_method",
+     "payload",
+     "signature",
+     "timestamp"
+    ],
+    "title": "AppSignInRequest",
+    "type": "object"
+   },
+   "sign_in.app.response": {
+    "properties": {
+     "code": {
+      "description": "The authorization code, which the app exchanges at the issuer with its verifier and the same `redirect_uri`, as after a sign-in in the browser.",
+      "title": "Code",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "title": "AppSignInResponse",
+    "type": "object"
+   },
    "sign_in.code.request": {
     "additionalProperties": false,
     "description": "Request body for `POST /v1/sign-in/code`.",
@@ -27302,6 +27386,112 @@
      "nothing_found",
      "unavailable"
     ]
+   }
+  },
+  "/v1/sign-in/app": {
+   "post": {
+    "operationId": "sign_in_app",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.app.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.app.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "`refused` whatever did not fit; `forbidden` where an origin is named, as by a page."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "security": [],
+    "summary": "Sign somebody in to an app that Discord shows, by the note Discord signed.",
+    "tags": [
+     "sign-in"
+    ],
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "app"
    }
   },
   "/v1/sign-in/code": {
