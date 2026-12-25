@@ -33,6 +33,9 @@ func queryDocsFromEnv(getenv func(string) string) (gateway.QueryDocs, []string) 
 
 		StoryLike:   read(gateway.EnvStoryLikeDocID),
 		StoryUnlike: read(gateway.EnvStoryUnlikeDocID),
+
+		Follow:  read(gateway.EnvFollowDocID),
+		Comment: read(gateway.EnvCommentDocID),
 	}
 	// All of them then answer 501 (QueryDocs.Problem); said here too, at
 	// start, where an operator reads it.

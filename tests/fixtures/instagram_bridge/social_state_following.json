@@ -1,0 +1,9 @@
+{
+  "route": "GET /social/state",
+  "path": "/social/state?account=primary\u0026canonical_target_id=account:4001",
+  "status": 200,
+  "body": {
+    "following": true,
+    "requested": false
+  }
+}

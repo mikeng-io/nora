@@ -63,10 +63,9 @@ func (s *Server) Routes() http.Handler {
 	// must never enter a span, the same guarantee the other content-bearing
 	// routes already get from it.
 	mux.HandleFunc("GET /mentions", observability.PatternOnlyRoute("GET /mentions", s.handleMentions))
-	// A post's comments, and the bridge's ONE public write: a reply under a
-	// summons (comments.go; docs/design/platform/instagram.md). PatternOnlyRoute: the shortcode names
-	// somebody's post, and the reply_to query and the body carry comment ids
-	// and people's words, none of which may become a span attribute.
+	// A post's comments, and this surface's ONE public write: a reply under a summons
+	// (comments.go; docs/design/platform/instagram.md). PatternOnlyRoute: the path, query and body
+	// carry a shortcode, comment ids and people's words, none of which may become a span attribute.
 	mux.HandleFunc("GET /posts/{shortcode}/comments", observability.PatternOnlyRoute("GET /posts/{shortcode}/comments", s.handleComments))
 	mux.HandleFunc("POST /posts/{shortcode}/comments", observability.PatternOnlyRoute("POST /posts/{shortcode}/comments", s.handlePostComment))
 	return observability.TraceHTTP(mux)

@@ -14,6 +14,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -252,7 +253,18 @@ func socialContractCases() []contractCase {
 	story["canonical_target_id"] = storyTarget
 	ended := []bridgeOpt{withLikes(showing(fakeig.RESTAnswer{Body: fakeig.NoStoryJSON}))}
 	checkpoint := fakeig.RESTAnswer{Status: http.StatusBadRequest, Body: `{"message":"checkpoint_required"}`}
+	// The follow and the comment of her own, and the state a follow leaves.
+	commented := request("media_comment")
+	commented["text"] = "synthetic comment"
+	followed := request("user_follow")
+	followed["canonical_target_id"] = accountTarget
+	own := []bridgeOpt{withOwnActs(&fakeig.Likes{})}
+	following := []bridgeOpt{withIssuer(&profileAnswering{answer: fakeig.RESTAnswer{
+		Body: profileOf("4001", `{"following":true,"outgoing_request":false}`)}})}
 	cases := []contractCase{
+		{file: "social_follow_ok.json", request: followed, opts: own},
+		{file: "social_comment_ok.json", request: commented, opts: own},
+		{file: "social_state_following.json", path: "/social/state?account=primary&canonical_target_id=" + accountTarget, opts: following},
 		{file: "social_like_ok.json", request: request("media_like"), opts: taken},
 		{file: "social_unlike_ok.json", request: request("media_unlike"), opts: taken},
 		{file: "social_save_unsupported_501.json", request: request("media_save"), opts: taken},
@@ -273,7 +285,7 @@ func socialContractCases() []contractCase {
 		if c.request != nil {
 			c.route, c.path, c.method = act, "/social/actions", http.MethodPost
 		} else {
-			c.route, c.path = state, "/social/state?account=primary&canonical_target_id="+target
+			c.route, c.path = state, cmp.Or(c.path, "/social/state?account=primary&canonical_target_id="+target)
 		}
 	}
 	return cases

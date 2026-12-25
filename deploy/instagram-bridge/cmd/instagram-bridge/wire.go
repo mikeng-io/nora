@@ -49,7 +49,7 @@ func wire(o gateway.Options, startedAt time.Time, comments app.CommentPolicy, d 
 		Port:   gw,
 		Ledger: session.NewLedger(o.Store),
 		Policy: comments,
-	}).WithLikes(gw)
+	}).WithOwnActs(gw)
 	gw.SetSummonsRecorder(svc)
 	sink.SetReceipt(func(ctx context.Context, room, messageID, emoji string) error {
 		r, err := domain.ParseThreadFBID(room)

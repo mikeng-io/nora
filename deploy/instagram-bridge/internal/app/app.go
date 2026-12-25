@@ -101,7 +101,7 @@ type Service struct {
 	policy   CommentPolicy
 	now      func() time.Time
 
-	likes Likes // set by WithLikes
+	acts OwnActs // set by WithOwnActs
 }
 
 // New wires the use cases to their ports.

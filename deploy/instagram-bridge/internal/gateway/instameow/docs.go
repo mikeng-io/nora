@@ -68,6 +68,9 @@ const (
 
 	EnvStoryLikeDocID   = "INSTAGRAM_STORY_LIKE_DOC_ID"
 	EnvStoryUnlikeDocID = "INSTAGRAM_STORY_UNLIKE_DOC_ID"
+
+	EnvFollowDocID  = "INSTAGRAM_FOLLOW_DOC_ID"
+	EnvCommentDocID = "INSTAGRAM_COMMENT_DOC_ID"
 )
 
 // QueryDocs is the configured doc_id of each document. An empty one makes
@@ -80,6 +83,9 @@ type QueryDocs struct {
 
 	StoryLike   string
 	StoryUnlike string
+
+	Follow  string
+	Comment string
 }
 
 // Problem is why this configuration must not be sent at all, or nil. Instagram executes the
@@ -91,6 +97,7 @@ func (q QueryDocs) Problem() error {
 		{EnvStoryDocID, q.Story}, {EnvTimelineDocID, q.Timeline},
 		{EnvLikeDocID, q.Like}, {EnvUnlikeDocID, q.Unlike},
 		{EnvStoryLikeDocID, q.StoryLike}, {EnvStoryUnlikeDocID, q.StoryUnlike},
+		{EnvFollowDocID, q.Follow}, {EnvCommentDocID, q.Comment},
 	} {
 		other, twice := seen[d[1]]
 		if twice && d[1] != "" {

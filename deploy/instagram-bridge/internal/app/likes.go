@@ -11,20 +11,24 @@ import (
 // DetailStarting is the session's detail before its first check has ended.
 const DetailStarting = "starting"
 
-// Likes is this account's own like on one post or story frame.
-type Likes interface {
+// OwnActs are what this account does of its own accord: a like on one post or story frame, a
+// follow of one account and a comment of its own on one post.
+type OwnActs interface {
 	SetLiked(ctx context.Context, target domain.LikeTarget, liked bool) error
 	Liked(ctx context.Context, target domain.LikeTarget) (bool, error)
+	Follow(ctx context.Context, account domain.IGID) error
+	Following(ctx context.Context, account domain.IGID) (following, requested bool, err error)
+	CommentOn(ctx context.Context, media domain.MediaID, text string) error
 }
 
-// WithLikes adds the like use cases; a service without them answers ErrUnsupported.
-func (s *Service) WithLikes(port Likes) *Service {
-	s.likes = port
+// WithOwnActs adds these use cases; a service without them answers ErrUnsupported.
+func (s *Service) WithOwnActs(port OwnActs) *Service {
+	s.acts = port
 	return s
 }
 
-// likesReady is the gate both like use cases pass before anything reaches Instagram.
-func (s *Service) likesReady() error {
+// actsReady is the gate each of them passes before anything reaches Instagram.
+func (s *Service) actsReady() error {
 	if snap, err := s.ready(); err != nil {
 		if snap.State != domain.StateAuthenticated && snap.Detail == DetailStarting {
 			// Nobody has asked Instagram yet, so nothing says that a person is needed.
@@ -32,16 +36,16 @@ func (s *Service) likesReady() error {
 		}
 		return err
 	}
-	if s.likes == nil {
+	if s.acts == nil {
 		return domain.ErrUnsupported
 	}
 	return nil
 }
 
-// SetLiked likes or unlikes one target, once. One latch stops both kinds of write: an action
-// block earned by a like also stops comments, and the other way round.
-func (s *Service) SetLiked(ctx context.Context, target domain.LikeTarget, liked bool) error {
-	if err := s.likesReady(); err != nil {
+// write sends one act, once, unless writes are latched off. One latch stops every kind of write: an
+// action block earned by a like also stops follows and comments, and the other way round.
+func (s *Service) write(ctx context.Context, send func() error) error {
+	if err := s.actsReady(); err != nil {
 		return err
 	}
 	if s.ledger == nil {
@@ -56,9 +60,24 @@ func (s *Service) SetLiked(ctx context.Context, target domain.LikeTarget, liked 
 	if !errors.Is(err, errNoChange) {
 		return err
 	}
-	err = s.likes.SetLiked(ctx, target, liked)
+	err = send()
 	s.latchBlock(ctx, err)
 	return err
+}
+
+// SetLiked likes or unlikes one target.
+func (s *Service) SetLiked(ctx context.Context, target domain.LikeTarget, liked bool) error {
+	return s.write(ctx, func() error { return s.acts.SetLiked(ctx, target, liked) })
+}
+
+// Follow follows one account, or asks a private one.
+func (s *Service) Follow(ctx context.Context, account domain.IGID) error {
+	return s.write(ctx, func() error { return s.acts.Follow(ctx, account) })
+}
+
+// CommentOn writes one comment of its own on a post, never under another comment.
+func (s *Service) CommentOn(ctx context.Context, media domain.MediaID, text string) error {
+	return s.write(ctx, func() error { return s.acts.CommentOn(ctx, media, text) })
 }
 
 // latchBlock stops every write when err is Instagram's action block, and does nothing otherwise.
@@ -67,7 +86,7 @@ func (s *Service) latchBlock(ctx context.Context, err error) {
 	if !errors.As(err, &blocked) {
 		return
 	}
-	slog.ErrorContext(ctx, "instagram signalled an action block on a like; every write is latched off",
+	slog.ErrorContext(ctx, "instagram signalled an action block; every write is latched off",
 		"reason", blocked.Reason)
 	if lerr := s.ledger.Update(s.now(), func(led *domain.CommentLedger) error {
 		led.Block(blocked.Reason, s.now())
@@ -77,15 +96,27 @@ func (s *Service) latchBlock(ctx context.Context, err error) {
 	}
 }
 
-// Liked reads whether this account likes the target now. A block it earns latches like a like's.
-func (s *Service) Liked(ctx context.Context, target domain.LikeTarget) (bool, error) {
-	if err := s.likesReady(); err != nil {
-		return false, err
+// read is the gate of a state read. A block it earns latches like a write's.
+func (s *Service) read(ctx context.Context, ask func() error) error {
+	if err := s.actsReady(); err != nil {
+		return err
 	}
 	if s.ledger == nil {
-		return false, domain.ErrLedgerUnavailable
+		return domain.ErrLedgerUnavailable
 	}
-	is, err := s.likes.Liked(ctx, target)
+	err := ask()
 	s.latchBlock(ctx, err)
+	return err
+}
+
+// Liked reads whether this account likes the target now.
+func (s *Service) Liked(ctx context.Context, target domain.LikeTarget) (is bool, err error) {
+	err = s.read(ctx, func() (e error) { is, e = s.acts.Liked(ctx, target); return })
 	return is, err
+}
+
+// Following reads whether this account follows the other, or has asked to.
+func (s *Service) Following(ctx context.Context, account domain.IGID) (following, requested bool, err error) {
+	err = s.read(ctx, func() (e error) { following, requested, e = s.acts.Following(ctx, account); return })
+	return following, requested, err
 }
