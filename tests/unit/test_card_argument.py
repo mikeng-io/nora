@@ -129,6 +129,8 @@ def test_the_setting_adds_one_argument_to_a_portal_turn_and_changes_nothing_else
     if platform == PORTAL and called:
         taken = on["message_send"]["inputSchema"]["json"]["properties"].pop("card")
         assert "First send {}" in taken["description"]
+        # An object without named fields reaches Gemini as one that holds a reason and no card.
+        assert taken["type"] == "string"
     assert (on, on_catalogue) == (off, catalogue)
     assert "card" not in off.get("message_send", {}).get("inputSchema", {}).get(
         "json", {}).get("properties", {})

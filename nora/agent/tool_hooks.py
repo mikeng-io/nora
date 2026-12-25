@@ -110,7 +110,9 @@ def unknown_arguments_veto(
     if accepted is None:
         return None
     # Exempt: an invented conversation_id is counted and never vetoed, on the tag path and here.
-    unknown = frozenset(tool_input or {}) - accepted - {"conversation_id"}
+    # A gateway gives Gemini a `reason` to fill in where a tool takes nothing; it asks for nothing.
+    exempt = {"conversation_id"} if accepted else {"conversation_id", "reason"}
+    unknown = frozenset(tool_input or {}) - accepted - exempt
     if not unknown:
         return None
     return _unknown_argument_result(tool_name, unknown=unknown, accepted=accepted)

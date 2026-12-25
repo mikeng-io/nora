@@ -76,7 +76,7 @@ files:
       - starts: Only location tools may authorise
         bucket: law
         reason: Disclosure, identity, record export and location limits.
-        sha: f613c076cb6b
+        sha: 8faad820f710
       - starts: Nothing you hold about people
         bucket: law
         reason: Disclosure, identity, record export and location limits.
@@ -120,7 +120,7 @@ files:
     Speaking of a person:
       bucket: practice
       reason: Introduce a person by who they are and give the evidence when asked.
-      sha: 4060a1b159d2
+      sha: dbcf5718579f
     When work comes due:
       bucket: practice
       reason: Recheck whether due work still needs a reply.
