@@ -33,6 +33,10 @@ from nora.subject.journey import JourneyDriver
 @pytest.fixture(autouse=True)
 def _collect_abandoned_tasks() -> Iterator[None]:
     """Collect closed-loop tasks here, so their ERROR log cannot land in a later test."""
+    # A dead environment of an earlier test keeps its guard until somebody retires it.
+    holder = getattr(socket.socket.connect, "_nora_eval_environment", None)
+    if holder is not None and holder._released():
+        holder._unwind_guard()
     yield
     gc.collect()
 
