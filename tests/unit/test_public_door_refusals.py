@@ -3,6 +3,7 @@ incomplete, and says which setting."""
 
 from __future__ import annotations
 
+import logging
 import socket
 import subprocess
 import sys
@@ -64,9 +65,17 @@ def test_the_command_refuses_naming_the_setting_and_opens_no_port(
         config.write("\n" + added.format(port=port))
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:generated@127.0.0.1:9/none")
     monkeypatch.setattr(sys, "argv", ["nora", "public-door", "--config", str(example_config_path)])
+    # The command sets this process's logging up; what it put there writes to a stream that is
+    # closed when this test ends.
+    root = logging.getLogger()
+    level = root.level
+    monkeypatch.setattr(root, "handlers", [])
 
     with held:
-        code = main()
+        try:
+            code = main()
+        finally:
+            root.setLevel(level)
     said = capsys.readouterr().out
 
     # Had it tried to listen before refusing, the held port would have refused it instead.

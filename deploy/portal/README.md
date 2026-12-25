@@ -8,7 +8,8 @@ For whoever runs Nora with her [web app](../../portal/README.md). A stock
   [public door](../../docs/operations/configuration.md#the-public-api-door), so the browser has one origin.
 
 Every release builds it as an image with the app and the [map](../../portal/README.md#the-map) inside
-([recipe](Dockerfile)), so a host needs neither Node nor a checkout.
+([recipe](Dockerfile)), so a host needs neither Node nor a checkout. [On AWS](../aws/README.md) a function
+is made with the same image and runs the same file server in front of the door.
 
 ## Switch it on
 

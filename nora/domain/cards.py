@@ -3,9 +3,7 @@ it, what it says and where it names records, and the key its pictures are read b
 
 from __future__ import annotations
 
-import html
 import json
-import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -95,26 +93,9 @@ def _numbers(spec: Mapping[str, Any]) -> Iterator[str]:
                     yield f"{one['label']} {number}"
 
 
-#: What Markdown and Mermaid take away or turn into another character when a text is drawn.
-_ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~\n])")
-_DIAGRAM_ENTITY = re.compile(r"(?<!&)#([0-9]+|[A-Za-z]+);")
-_LABEL_TAG = re.compile(r"</?(?:br|b|i|em|strong|u|s|sub|sup|small|code)[ \t]*/?>", re.IGNORECASE)
-_LINE_MARK = re.compile(r"(?m)^[ \t]*(?:>[ \t]?|[-+*][ \t]+|#{1,6}[ \t]+)+")
-_MARKUP = re.compile(r"[*`]+|(?<![0-9A-Za-z])_+|_+(?![0-9A-Za-z])")
-
-
-def _drawn(text: str) -> str:
-    """`text` with its character references and escapes resolved and its markup gone."""
-    text = _DIAGRAM_ENTITY.sub(
-        lambda m: f"&{'#' if m[1].isdigit() else ''}{m[1]};", _ESCAPED.sub(r"\1", text))
-    return _MARKUP.sub("", _LINE_MARK.sub("", _LABEL_TAG.sub("", html.unescape(text))))
-
-
-def card_texts(spec: Mapping[str, Any]) -> tuple[str, str]:
-    """All a card says, its drawn numbers included, for a screen to read: as it was written, and
-    as its reader sees it."""
-    said = "\n".join((*card_words(spec), *_numbers(spec)))
-    return said, _drawn(said)
+def card_texts(spec: Mapping[str, Any]) -> str:
+    """All a card says as it was written, its drawn numbers included, for a screen to read."""
+    return "\n".join((*card_words(spec), *_numbers(spec)))
 
 
 #: Between two lines of a card and between two cells of one row: no text of a position spans one.
@@ -122,10 +103,9 @@ LINE_END, CELL_END = "\n¶\n", "\n§\n"
 _LABEL_END = 16
 
 
-def card_lines(spec: Mapping[str, Any]) -> tuple[str, str]:
+def card_lines(spec: Mapping[str, Any]) -> str:
     """What a card says, line by line, to look for positions in: every text on its own, a value
-    after its label or the end of its column's name, and the cells of a row beside each other. As
-    written and as drawn."""
+    after its label or the end of its column's name, and the cells of a row beside each other."""
     lines = [*card_words(spec), *_numbers(spec)]
     for kind, props, _ in _blocks(spec):
         if kind in ("Facts", "Compare"):
@@ -137,8 +117,7 @@ def card_lines(spec: Mapping[str, Any]) -> tuple[str, str]:
             for row in (*props["rows"], props.get("footer", ())):
                 lines.append(CELL_END.join(row))
                 lines += [f"{name} {cell}" for name, cell in zip(names, row, strict=False) if name]
-    said = LINE_END.join(lines)
-    return said, _drawn(said)
+    return LINE_END.join(lines)
 
 
 def card_record(card: Card) -> dict[str, Any]:

@@ -17,7 +17,8 @@ from nora.agent.egress import internal_span, text_fragments
 from nora.agent.security import PlaceLocator
 from nora.app.documents_media import document_places, ground_maps, resolve_media
 from nora.documents import catalog_prompt
-from nora.documents.check import Checked, Finding, check_document
+from nora.documents.check import Checked, Finding, check_document, marks_apart
+from nora.documents.drawn import as_drawn
 from nora.domain.documents import (
     DOCUMENT_STATES,
     DocumentAuthority,
@@ -284,9 +285,9 @@ class DocumentService:
         if isinstance(person_id, DocumentAuthority):
             from nora.agent.egress import scan_reply
 
-            if scan_reply(current.text, content_checks=self._content_checks) or (
-                self._autonomous_screen and self._autonomous_screen(current.text)
-            ):
+            if any(scan_reply(said, content_checks=self._content_checks) or (
+                self._autonomous_screen and self._autonomous_screen(said)
+            ) for said in (current.text, marks_apart(current.spec))):
                 return None
         return current
 
@@ -615,7 +616,9 @@ class DocumentService:
             )
         if not checked.ok or checked.document is None:
             return PublishResult("refused", findings=checked.findings)
-        if any(map(internal_span, (checked.text, *text_fragments(checked.document)))):
+        said = "\n".join(text_fragments(checked.document))
+        if any(map(internal_span, dict.fromkeys(
+                (checked.text, marks_apart(checked.document), said, as_drawn(said))))):
             finding = Finding("", "internal_exposure", "Remove the quoted internal material.")
             return PublishResult("refused", findings=(finding,))
 

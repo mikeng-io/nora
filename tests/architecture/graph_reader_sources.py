@@ -103,7 +103,7 @@ def _scan_revision(revision: str) -> Counter[Site]:
         cwd=_ROOT,
         check=True,
         capture_output=True,
-        timeout=20,
+        timeout=120,  # A test machine downloads an old commit's files here, all at once.
     ).stdout
     sources = {}
     with tarfile.open(fileobj=io.BytesIO(archive)) as files:

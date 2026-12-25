@@ -3,7 +3,6 @@
 import hashlib
 import json
 import re
-from base64 import b64encode
 from pathlib import Path
 
 import yaml
@@ -105,23 +104,29 @@ def ory_settings(service: str) -> dict:
     return settings
 
 
-def inline(path: str) -> str:
-    """A file of `deploy/ory/` as an address that holds it, without its comments and the spaces it
-    can do without: a template that is given in the request itself may have 51,200 bytes."""
+def short(path: str) -> str:
+    """A file of `deploy/ory/` without its comments and the spaces it can do without: a template
+    that is given in the request itself may have 51,200 bytes."""
     text = (ORY / path).read_text()
     if path.endswith(".json"):
-        text = json.dumps(json.loads(text), separators=(",", ":"))
-    else:
-        # Every comment goes first: one that stayed would take in the line that is joined to it.
-        code = "\n".join(line.strip() for line in re.sub(r"//.*", "", text).splitlines())
-        text = re.sub(r"\s*([:=>&{},()])\s*", r"\1", code)
-    return "base64://" + b64encode(text.encode()).decode()
+        return json.dumps(json.loads(text), separators=(",", ":"))
+    # Every comment goes first: one that stayed would take in the line that is joined to it.
+    code = "\n".join(line.strip() for line in re.sub(r"//.*", "", text).splitlines())
+    return re.sub(r"\s*([:=>&{},()])\s*", r"\1", code)
 
 
+# Where people open the web app: the address of the function that serves it, made further down.
+# A passkey belongs to its host for good.
+portal = Fn.get_att("PublicDoorUrl", "FunctionUrl").to_string()  # https://HOST/
+portal_host = Fn.select(2, Fn.split("/", portal))
+
+HELD = "file:///tmp/held"  # where a service's script puts the one file its settings name
 kratos_settings = ory_settings("kratos")
-kratos_settings["identity"]["schemas"][0]["url"] = inline("kratos/identity.schema.json")
+kratos_settings["identity"]["schemas"][0]["url"] = HELD
+kratos_settings["selfservice"]["methods"]["passkey"]["config"]["rp"] |= {
+    "id": portal_host, "origins": [f"https://{portal_host}"]}
 keto_settings = ory_settings("keto")
-keto_settings["namespaces"]["location"] = inline("keto/namespaces.ts")
+keto_settings["namespaces"]["location"] = HELD
 
 # Each role owns its own database and may open no other of the installer's. A password is set only
 # when it does not work already, and in plain text over TLS, because Neon takes no hashed one.
@@ -178,6 +183,7 @@ set -eu
 server=$(cat /database/server)
 export DSN="postgres://{service}:$PASSWORD@$server/{service}?sslmode=verify-full"
 printf %s "$SETTINGS" > /tmp/settings.json
+printf %s "$HELD" > /tmp/held
 {service} migrate {migrate} --yes -c /tmp/settings.json
 exec {service} serve -c /tmp/settings.json
 """
@@ -262,11 +268,11 @@ prepare.add_mount_points(
     ecs.MountPoint(source_volume="database", container_path="/database", read_only=False))
 
 
-def ory(service: str, migrate: str, settings: dict, needs: dict, port: int) -> None:
+def ory(service: str, migrate: str, settings: dict, held: str, needs: dict, port: int) -> None:
     """Migrate, then serve, once the first step has ended well."""
     made = container(
         service, ory_image(service), SERVE.format(service=service, migrate=migrate),
-        environment={"SETTINGS": json.dumps(settings, separators=(",", ":"))}, needs=needs,
+        environment={"SETTINGS": stack.to_json_string(settings), "HELD": short(held)}, needs=needs,
         # Alive, never ready: the ready check asks the database and would keep it awake.
         health_check=ecs.HealthCheck(
             command=["CMD", "wget", "-q", "-O", "/dev/null",
@@ -278,9 +284,10 @@ def ory(service: str, migrate: str, settings: dict, needs: dict, port: int) -> N
         container=prepare, condition=ecs.ContainerDependencyCondition.SUCCESS))
 
 
-ory("kratos", "sql -e", kratos_settings,
+ory("kratos", "sql -e", kratos_settings, "kratos/identity.schema.json",
     {"PASSWORD": kratos_password, "SECRETS_DEFAULT": kratos_secret}, DOORS["kratos-admin"])
-ory("keto", "up", keto_settings, {"PASSWORD": keto_password}, DOORS["keto-read"])
+ory("keto", "up", keto_settings, "keto/namespaces.ts", {"PASSWORD": keto_password},
+    DOORS["keto-read"])
 router = container(
     "router", NGINX, 'printf %s "$SETTINGS" > /tmp/nginx.conf\n'
     "exec nginx -c /tmp/nginx.conf -g 'daemon off;'", environment={"SETTINGS": ROUTER})
@@ -414,6 +421,9 @@ run_nora = iam.ManagedPolicy(stack, "RunNora", statements=[
             arn_format=ArnFormat.COLON_RESOURCE_NAME))])
 
 
+roles: dict[str, iam.Role] = {}  # of each function, by its name
+
+
 def function(
     name: str, *command: str, seconds: int, memory: int = 1769,
     rights: tuple[iam.IManagedPolicy, ...] = (), environment: dict[str, str] | None = None,
@@ -421,7 +431,7 @@ def function(
 ) -> functions.CfnFunction:
     """One command of Nora's image, with a role of its own: her files, the database, its log and
     `rights`."""
-    role = iam.Role(
+    role = roles[name] = iam.Role(
         stack, f"{name}Role", assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
         managed_policies=[run_nora, *rights])
     return functions.CfnFunction(
@@ -442,13 +452,14 @@ def function(
 
 
 def started(
-    name: str, *command: str, **settings,
+    name: str, *command: str, environment: dict[str, str], **settings,
 ) -> tuple[functions.CfnFunction, functions.CfnVersion]:
     """A function whose runs begin from a snapshot of it already started, and the version that has
     it. A version never changes, so its description names what the template makes it of: when that
     changes, CloudFormation makes a new version, leads the calls there and deletes the old one."""
-    made = function(name, *command, **settings, snap_start=functions.CfnFunction.SnapStartProperty(
-        apply_on="PublishedVersions"))
+    made = function(
+        name, *command, **settings, environment={"PORTAL": portal, **environment},
+        snap_start=functions.CfnFunction.SnapStartProperty(apply_on="PublishedVersions"))
     made.add_resource_dependency(schema)
     written = json.dumps(stack.resolve([
         list(command), made.memory_size, made.timeout, made.role, made.logging_config,
@@ -460,7 +471,8 @@ def started(
 
 
 # CloudFormation calls it for each new image and shows its answer, before the others change.
-migrate = function("Migrate", "migrate", seconds=600)
+# It runs before the web app has an address, and opens no door that would need the right one.
+migrate = function("Migrate", "migrate", seconds=600, environment={"PORTAL": "https://localhost"})
 schema = CfnCustomResource(
     stack, "Schema", service_token=migrate.attr_arn, service_timeout=660)
 schema.add_property_override("Image", image.value_as_string)
@@ -486,11 +498,19 @@ def open_to_all(
 door = function(
     "PublicDoor", "nora.app.public_door_process", seconds=60,
     rights=(door_files, sign_in_admin, start_work),
-    # A whole answer may be 6 MB; one that is streamed, 200 MB.
-    environment={"AWS_LWA_INVOKE_MODE": "response_stream"})
+    # A whole answer may be 6 MB; one that is streamed, 200 MB. It is ready with the pages: the door
+    # is loaded by the first call that needs it.
+    environment={"AWS_LWA_INVOKE_MODE": "response_stream", "AWS_LWA_READINESS_CHECK_PATH": "/"})
 door.add_resource_dependency(schema)
-open_to_all("PublicDoorAddress", "PublicDoor", door.attr_arn, "Where Nora's web API answers.",
-            target_function_arn=door.attr_arn, invoke_mode="RESPONSE_STREAM")
+# Its address depends on it, so the template cannot tell it that address: it asks AWS as it starts.
+# A right that names it cannot be among those it is made with, so its role gets this one after.
+own_address = iam.ManagedPolicy(
+    stack, "OwnAddress", roles=[roles["PublicDoor"]],
+    statements=[may(["lambda:GetFunctionUrlConfig"], door.attr_arn)])
+open_to_all(
+    "PublicDoorAddress", "PublicDoor", door.attr_arn, "Where the web app opens.",
+    target_function_arn=door.attr_arn, invoke_mode="RESPONSE_STREAM",
+).node.add_dependency(own_address)
 
 # The one she answers with, and the one she reflects with. Bedrock asks for all three: the profile,
 # the model here, and the model wherever it then runs.
