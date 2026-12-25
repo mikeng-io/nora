@@ -21,8 +21,8 @@ makes:
   date before each new image is used. The pages are in the image, and
   [the file server that sends them at home](../portal/README.md) sends them here, with the same settings.
 - **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
-  (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a reflection,
-  a sign-in code. Once an hour a schedule has it look for work whose message was lost.
+  (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a
+  reflection. Once an hour a schedule has it look for work whose message was lost.
 - **an address for Telegram** as a fourth function, which
   [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message. It
   records the message and starts her work, and loads nothing else of Nora.
@@ -262,7 +262,12 @@ steps with these differences:
 - Somebody gets in only when step 4 handed them over with their Telegram account.
 
 A sign-in code goes only by Signal or WhatsApp, which this stack does not run, and the web app takes no code
-that you make in the sign-in service yourself. Whoever is signed in can add a passkey for this address.
+that you make in the sign-in service yourself.
+
+Whoever has just signed in can add a passkey for this address. **Not yet somebody who manages something**,
+the first admin too: their first passkey needs a code
+[made at the host](../../docs/operations/ory.md#passkeys-at-the-host), and this stack has no place to run
+that command. Until then what they manage stays closed to them in the web app.
 
 **The address belongs to the function that serves it.** An update keeps both. When the function is replaced,
 or the stack is deleted and made again, the address is another one and every passkey is lost.
