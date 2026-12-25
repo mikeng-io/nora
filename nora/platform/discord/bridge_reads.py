@@ -68,6 +68,11 @@ class DiscordReads:
         guild_id = str(query.within)
         if not (guild_id.isdecimal() and guild_id.isascii()):
             raise NoSuchThingError("no such server")
+        client = self._client()
+        if (client is not None and self._account() is not None
+                and client.get_guild(int(guild_id)) is None):
+            # The gateway names every server she is in as it opens, one it cannot show yet too.
+            raise NoSuchThingError("no such server")
         server = self._server(guild_id)
         names = self._channels.guild_channels(guild_id=guild_id)
         if server is None or names is None:

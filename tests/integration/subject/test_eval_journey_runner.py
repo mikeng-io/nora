@@ -24,11 +24,14 @@ from evals.projection import MAX_PROJECTION_BYTES, evidence_text, fit_projection
 from evals.projection_schema import EvidenceItem
 from evals.runner import _applications
 from nora.agent import replay_capture
+from nora.app import graph_observe
 from nora.domain.identity import room_handle
 from nora.domain.run_budget import RunBudget, RunBudgetError
+from nora.engagement.subagents_context import SubagentsContextReader
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.schema import MESSAGES
+from nora.memory.adapters import proactive_claims
 from nora.memory.adapters.tools.search import GraphReadTools
 from nora.subject import journey as subject_journey
 from nora.subject.bridge_stubs import BridgeStubs
@@ -57,6 +60,13 @@ _REPLAY_AT = CUT_MS + 90_000
 @pytest.fixture(autouse=True)
 def _credentials(monkeypatch):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+
+
+@pytest.fixture
+def frequent_observe(monkeypatch):
+    """Observe looks every quarter second: these journeys jump the semantic clock, so the real
+    minute between two looks proves nothing. Due minutes stay on the domain's own grid."""
+    monkeypatch.setattr(graph_observe, "TICK_SECONDS", 0.25)
 
 
 def _load(tmp_path, row, *, identity=IDENTITY):
@@ -121,7 +131,11 @@ async def test_replay_sends_the_source_message_through_the_front_door(
     assert _REPLAY_TEXT not in json.dumps([started, admitted])
 
 
-async def test_subagents_context_uses_the_subject_clock(clean_pg_url, pg_template, tmp_path):
+async def test_subagents_context_uses_the_subject_clock(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    # A read past its second leaves the block out, as a busy machine once did here.
+    monkeypatch.setitem(SubagentsContextReader.__init__.__kwdefaults__, "timeout", 30)
     model = GeneratedModel()
     case = _case(tmp_path, {"compute_jobs": [{"state": "delivered", "report": _REPORT}]})
     with evidence_run(tmp_path):
@@ -205,6 +219,8 @@ def _shows_handle(rows, graph_id):
 class _CognitionModel(GeneratedModel):
     """Return generated tool operations specifically for the stimulus the pass saw."""
 
+    due = _DUE
+
     def __init__(self, *, review_at=None, room=ROOM):
         super().__init__()
         self.original_claim = None
@@ -261,7 +277,7 @@ class _CognitionModel(GeneratedModel):
                 "owner": "nora", "owed_to": MILES.person_id,
                 "rooms": [room_handle(":".join(self.room))],
                 "condition": {"form": "act_event", "value": {"own_delivery": True}},
-                "trigger": {"kind": "time", "at": _DUE.isoformat(), "zone": "UTC"},
+                "trigger": {"kind": "time", "at": self.due.isoformat(), "zone": "UTC"},
                 "citations": [observations[_REMINDER]],
             }
             if self.review_at is not None:
@@ -348,7 +364,7 @@ async def test_wake_wait_advances_configured_quiet_and_cooldown(
 
 
 async def test_a_due_review_joins_the_wake_a_waiting_message_starts(
-    clean_pg_url, pg_template, tmp_path, example_config_path,
+    clean_pg_url, pg_template, tmp_path, example_config_path, frequent_observe,
 ):
     cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
     review_at = cut.replace(second=30) + timedelta(minutes=15)
@@ -426,7 +442,11 @@ class _RejectedDelivery(_CognitionModel):
         assert self.attempts == 2
         return await self._text(request, body)
 
-async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, tmp_path):
+async def test_failed_act_leaves_the_intention_open(
+    clean_pg_url, pg_template, tmp_path, frequent_observe, monkeypatch,
+):
+    # The retry is under test, not the minute a failed pass rests before it.
+    monkeypatch.setattr(proactive_claims, "_FIRST_REST", timedelta(seconds=1))
     row = _reminder_case()
     row["world"]["actions"] = {"signal": {"send": "rejected"}}
     row["stimuli"] += [
@@ -566,6 +586,7 @@ async def test_composed_default_admission_keeps_database_wall_timestamps(
 ):
     _, case = _load(tmp_path, _reminder_case())
     model = _CognitionModel()
+    model.due = datetime.now(UTC) + timedelta(days=2)  # this subject reads the wall clock
     run = runner(clean_pg_url, pg_template, model, tmp_path, overrides={**_WAKES,
         "obs.metrics.port": 0,
     })

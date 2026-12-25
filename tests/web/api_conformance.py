@@ -581,7 +581,7 @@ class _Examination:
         own = await ask.read(body["id"])
         if not _tells(own, first["outcome"]):
             self._fault("read-back", ask.where, "whoever sent it reads how it ended")
-        if (await self._ask("GET", f"{ask.path}/%21", ask.credential))[0] != 400:
+        if (await self._ask("GET", f"{ask.path}/{'x' * 129}", ask.credential))[0] != 400:
             self._fault("read-back", ask.where, "an id that is not of the documented form is 400")
         unknown = await ask.read(str(uuid4()))
         others = await ask.read(body["id"], self._server.other)

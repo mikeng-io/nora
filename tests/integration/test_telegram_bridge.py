@@ -42,6 +42,7 @@ from nora.platform.telegram.parser import BotSelf, Captured, parse_update
 from nora.platform.telegram.roster import TelegramRoster
 from nora.testing.telegram_bot_api import FakeBotApi
 from nora.web.v1.services import issue_service_credential
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 pytestmark = pytest.mark.integration
 
@@ -389,6 +390,23 @@ async def test_a_crash_between_append_and_confirm_redelivers_and_the_key_recogni
     assert [e.message["body"] for e in await world.stream()] == ["said once"]
 
 
+async def test_what_waited_in_two_chats_is_queued_once_and_in_order_past_a_crash(world):
+    waiting = [world.fake.push(message=message) for message in (
+        _message(GROUP, "1"), _message(SENDER, "2"), _message(GROUP, "3"), _message(SENDER, "4"))]
+    first = world.bridge()
+    assert await first.identify()
+    first.journal.probe()
+    for update in list(world.fake._pending)[:2]:
+        await first.handle(update)  # two journaled, none confirmed when it dies
+    second = world.bridge()
+    world.run(second.capture())
+    world.run(second.publish())
+    await _confirmed_past(world, waiting[-1])
+    # probe, 1, 2, probe, then all four again
+    await _until(lambda: second._publisher.offset >= 8)
+    assert [e.message["body"] for e in await world.stream()] == ["1", "2", "3", "4"]
+
+
 @pytest.mark.parametrize("damage", ["missing", "unreadable", "withheld"])
 async def test_an_unreadable_admission_file_holds_the_update_and_never_refuses_it(world, damage):
     artifact = world.tmp / "proj" / "telegram.json"
@@ -488,6 +506,17 @@ async def test_a_refused_token_is_misconfiguration_the_app_refuses_to_start_with
     client = await world.client(bridge)
     with pytest.raises(AdapterRegistryError, match="refused"):
         await _registry(client)
+
+
+async def test_a_bot_whose_token_is_taken_back_has_no_account_any_more(world):
+    bridge = world.bridge()
+    client = await world.client(bridge)
+    world.fake.refuse_next.append((401, "Unauthorized", None))
+    await bridge.capture()  # it learns who it is, and is refused at its first reading
+    assert (bridge.state, bridge.me is None) == ("token_refused", False)
+    async with BridgeCalls(_endpoint(client)) as calls:
+        with pytest.raises(BridgeUnavailableError, match="own-accounts -> 503"):
+            await calls.own_accounts()
 
 
 async def _registry(client: TestClient) -> AdapterRegistry:

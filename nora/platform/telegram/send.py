@@ -11,6 +11,7 @@ from typing import Any
 
 from nora.platform.bridge.contract import RATE_LIMITED
 from nora.platform.bridge.service import ActionReply
+from nora.platform.refusal import refused
 
 from .bot_api import BotApi, BotApiRefusedError, BotApiUncertainError, BotApiUnreachableError
 
@@ -98,6 +99,9 @@ class TelegramExecutor:
             except BotApiUncertainError:
                 return _landed(refs, first_ms, kind="transport", message="answer lost")
             except (BotApiRefusedError, BotApiUnreachableError) as exc:
+                if isinstance(exc, BotApiRefusedError) and not refused(exc.code):
+                    return _landed(refs, first_ms, kind="transport",
+                                   message=f"telegram {exc.code}")
                 if refs:
                     # Part of the act landed: a resend would repeat it.
                     return _landed(refs, first_ms, kind="partial",

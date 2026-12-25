@@ -34,6 +34,9 @@ ENGINE_SQL_OWNERS = (
     # The operator's own command over notes with a copied header, outside every pass and model.
     | {("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.headed"),
        ("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.put")}
+    # When somebody last wrote on each platform, for whoever looks after the installation: the time
+    # alone, and only of messages that reads may see.
+    | {("nora.infra.sql.setup_reads", "SqlSetupReads.last_messages")}
     # Whom the selected items show, opened again through the same audience.
     | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
        ("nora.memory.adapters.sighting_limits", "sighting_revoked"),
@@ -140,7 +143,7 @@ ENGINE_SQL_OWNERS = (
         ("nora.memory.adapters.query_engine_matches", name)
         for name in (
             "_indexed", "_messages", "_exchange_citations", "_kind_statement",
-            "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
+            "exact_matches", "ranked_matches", "_claims_about", "exchange_rows",
         )
     }
     # The member's holdings range, each row admitted under the member rule on the same snapshot;

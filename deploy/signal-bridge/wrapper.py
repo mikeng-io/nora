@@ -28,7 +28,6 @@ from nora.domain.models import ConversationTarget
 from nora.domain.ports import (
     LinkPreview,
     Mention,
-    OutboundAttachment,
     OutboundQuote,
     Style,
     TextStyle,
@@ -41,8 +40,8 @@ from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import AdmissionList, UnknownAccessDrops
-from nora.platform.bridge.contract import MAX_FILE_BYTES
-from nora.platform.bridge.custody import Custody
+from nora.platform.bridge.contract import MAX_FILE_BYTES, RATE_LIMITED
+from nora.platform.bridge.custody import Custody, attached_file
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
@@ -50,7 +49,7 @@ from nora.platform.bridge.envelope import (
 )
 from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal, JournalError
-from nora.platform.bridge.operations import BridgeActionRecords, platform_effect
+from nora.platform.bridge.operations import WAIT, BridgeActionRecords, platform_effect
 from nora.platform.bridge.projection import projected_room_unit
 from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.rehydrate import (
@@ -156,18 +155,14 @@ class _SignalExecutor:
             str((r.get("target") or {}).get("kind") or ""))
         try:
             if op == "send":
-                # Custody bytes are resolved HERE, at effect time — the same
-                # rehydration `DiscordRestActionService` runs. An attachment
-                # whose key never landed is a REJECTED send, not a text-only
-                # delivery of a message that promised an image.
-                attachments: list[OutboundAttachment] = []
-                for att in r.get("attachments") or ():
-                    resolved = self._attachment(att)
-                    if resolved is None:
-                        return ActionReply(
-                            "rejected", kind="attachment_missing",
-                            message="custody key absent")
-                    attachments.append(resolved)
+                # A file that is not held refuses the send: never the words without the picture
+                # they promise.
+                asked = r.get("attachments") or ()
+                files: list[Path] | str = [] if not asked else "attachment_missing"
+                if asked and self._custody is not None:
+                    files = self._custody.files_of(asked)
+                if isinstance(files, str):
+                    return ActionReply("rejected", kind=files, message="nothing was sent")
                 res = await self._sender.send(
                     target, str(r.get("text") or ""),
                     mentions=tuple(
@@ -185,16 +180,16 @@ class _SignalExecutor:
                         for s in r.get("styles") or ()
                         if str(s.get("style") or "") in _STYLE_VALUES),
                     preview=self._preview(r.get("preview")),
-                    attachments=tuple(attachments),
+                    attachments=tuple(map(attached_file, asked, files)),
                     quote=self._quote(r.get("quote")),
                     request_id=aid)
-                # `retryable` marks a definitive upstream refusal (429);
-                # every other ok=False includes the dropped-answer/timeout
-                # case the sender itself says may still have landed.
-                state = ("confirmed" if res.ok
-                         else "rejected" if getattr(res, "retryable", False)
-                         else "uncertain")
-                return ActionReply(state, platform_ms=res.timestamp)
+                if res.ok:
+                    return ActionReply("confirmed", platform_ms=res.timestamp)
+                if res.uncertain:  # the sender says of each failure whether it may have landed
+                    return ActionReply("uncertain", kind="transport", message="send")
+                return ActionReply(
+                    "rejected", kind=RATE_LIMITED if res.retryable else "send_failed",
+                    message=f"{WAIT}{res.retry_after:g}" if res.retry_after else "send refused")
             if op == "react":
                 res = await self._reactor.react(
                     target, str(r.get("emoji") or ""),
@@ -209,19 +204,6 @@ class _SignalExecutor:
             log.error("effect error: %s", type(exc).__name__)
             return ActionReply(
                 "uncertain", kind="transport", message=type(exc).__name__)
-
-    def _attachment(self, att: Any) -> OutboundAttachment | None:
-        """Real custody bytes, or None: a missing attachment rejects the whole send."""
-        if self._custody is None or not isinstance(att, dict):
-            return None
-        path = self._custody.path(str(att.get("key") or ""))
-        if path is None or not path.is_file():
-            return None
-        return OutboundAttachment(
-            content=path.read_bytes(),
-            media_type=str(att.get("media_type")
-                           or "application/octet-stream"),
-            filename=str(att.get("file_name") or "attachment"))
 
     @staticmethod
     def _quote(q: Any) -> OutboundQuote | None:

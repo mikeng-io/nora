@@ -27,7 +27,7 @@ import sqlalchemy as sa
 from nora.app.social_perception import SocialPerception
 from nora.domain.media import SOCIAL_MEDIA_SOURCE, MediaObject
 from nora.domain.ports import MediaDescription
-from nora.domain.social_stream import SocialItem
+from nora.domain.social_stream import PARTLY_READ, SocialItem
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import SOCIAL_PERCEPTION, STIMULUS
 from nora.infra.sql.social_choice_store import SqlSocialChoiceStore
@@ -311,6 +311,37 @@ async def test_a_failed_read_is_tried_again_on_a_later_day(world) -> None:
     world.clock.next_day()
     await perception.tick()
     assert (await world.attempts())[-1] == ("p1", "ok", 1)
+
+
+class _OneFails(FakeMediaInterpreter):
+    """Reads every medium but the ones in `fails`."""
+
+    fails: frozenset[bytes] = frozenset()
+
+    async def describe(self, *, data: bytes, media_type: str, label: str = "",
+                       context: str = "") -> MediaDescription:
+        self.available = data not in self.fails
+        return await super().describe(data=data, media_type=media_type, label=label,
+                                      context=context)
+
+
+async def test_a_post_read_in_part_says_so_and_its_rest_is_tried_again(world) -> None:
+    world.interpreter = _OneFails("friends at dinner")
+    world.interpreter.fails = frozenset({b"bytes of p1/1", b"bytes of p2/0"})
+    await world.seed("p1", media=2)
+    await world.seed("p2", media=1, ago=timedelta(hours=2))
+    perception = world.perception()
+    await perception.tick()
+    assert [outcome for _, outcome, _ in await world.attempts()] == ["unavailable"] * 2
+    partly, nothing = await world.reasons()
+    assert partly is not None and partly.startswith(PARTLY_READ)
+    assert nothing and not nothing.startswith(PARTLY_READ)
+
+    world.interpreter.fails = frozenset()
+    world.clock.next_day()
+    await perception.tick()
+    assert [(item, outcome) for item, outcome, _ in (await world.attempts())[2:]] == [
+        ("p1", "ok"), ("p2", "ok")]
 
 
 # ---- the stimulus -------------------------------------------------------------

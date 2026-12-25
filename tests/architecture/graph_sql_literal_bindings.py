@@ -6,12 +6,13 @@ import ast
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable
-from functools import cache
+from functools import cache, wraps
 from importlib.util import resolve_name
 from itertools import product
 from math import prod
-from typing import Protocol
+from typing import Protocol, TypeVar
 
+_T = TypeVar("_T")
 _SQL_OBJECT_BUILDERS = frozenset({
     "select", "exists", "insert", "update", "delete", "union", "union_all", "values",
 })
@@ -39,14 +40,43 @@ def dotted_name(expr: ast.AST) -> str:
     return ""
 
 
-def _symbols(node: ast.AST, prefix: str = ""):
+def _read_once(read: Callable[[ast.AST], _T]) -> Callable[[ast.AST], _T]:
+    """Keep a node's reading on the node; no scan edits a tree it has parsed."""
+    name = f"_read_{read.__name__.strip('_')}"
+
+    @wraps(read)
+    def kept(node: ast.AST) -> _T:
+        found: _T | None = getattr(node, name, None)
+        if found is None:
+            found = read(node)
+            setattr(node, name, found)
+        return found
+    return kept
+
+
+@_read_once
+def walked(node: ast.AST) -> tuple[ast.AST, ...]:
+    return tuple(ast.walk(node))
+
+
+@_read_once
+def parents_of(tree: ast.AST) -> dict[ast.AST, ast.AST]:
+    return {child: node for node in walked(tree) for child in ast.iter_child_nodes(node)}
+
+
+def _named_symbols(node: ast.AST, prefix: str = "") -> Iterable[tuple[ast.AST, str]]:
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             key = f"{prefix}.{child.name}" if prefix else child.name
             yield child, key
-            yield from _symbols(child, key)
+            yield from _named_symbols(child, key)
         else:
-            yield from _symbols(child, prefix)
+            yield from _named_symbols(child, prefix)
+
+
+@_read_once
+def _symbols(node: ast.AST) -> tuple[tuple[ast.AST, str], ...]:
+    return tuple(_named_symbols(node))
 
 
 def _owner(node: ast.AST, parents: dict[ast.AST, ast.AST], symbols: dict[ast.AST, str]) -> str:
@@ -58,7 +88,8 @@ def _owner(node: ast.AST, parents: dict[ast.AST, ast.AST], symbols: dict[ast.AST
     return "<module>"
 
 
-def _scoped_nodes(root: ast.AST) -> list[ast.AST]:
+@_read_once
+def _scoped_nodes(root: ast.AST) -> tuple[ast.AST, ...]:
     nodes = [root]
     pending = list(ast.iter_child_nodes(root))
     while pending:
@@ -67,7 +98,7 @@ def _scoped_nodes(root: ast.AST) -> list[ast.AST]:
             continue
         nodes.append(child)
         pending.extend(ast.iter_child_nodes(child))
-    return nodes
+    return tuple(nodes)
 
 
 def imported_sql_bindings(
@@ -175,8 +206,7 @@ def _literal_call_values(
 
 
 def _closed_local_calls(tree: ast.Module, external: set[str]):
-    nodes = list(ast.walk(tree))
-    parents = {child: node for node in nodes for child in ast.iter_child_nodes(node)}
+    nodes, parents = walked(tree), parents_of(tree)
     functions = [node for node in tree.body
                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     definitions = Counter(node.name for node in functions)

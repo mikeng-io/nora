@@ -530,13 +530,15 @@ func TestHealthSaysWhichPartIsWrong(t *testing.T) {
 		capture string
 		want    string
 	}{
-		"all is well":  {session: signedIn, want: "capture=ok hand-over=ok session=ok sign-in=ok"},
-		"starting":     {session: domain.Session{State: domain.StateLoggedOut, Detail: app.DetailStarting}, want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
-		"signed out":   {session: domain.Session{State: domain.StateLoggedOut}, want: "capture=signed_out hand-over=ok session=signed_out sign-in=signed_out"},
-		"a challenge":  {session: domain.Session{State: domain.StateCheckpointed}, want: "capture=checkpointed hand-over=ok session=checkpointed sign-in=checkpointed"},
-		"no client":    {session: signedInWith(func(s *domain.Session) { s.HasClient = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
-		"no socket":    {session: signedInWith(func(s *domain.Session) { s.Connected = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
-		"no journal":   {session: signedIn, capture: "journal_unwritable", want: "capture=journal_unwritable hand-over=ok session=ok sign-in=ok"},
+		"all is well": {session: signedIn, want: "capture=ok hand-over=ok session=ok sign-in=ok"},
+		"starting":    {session: domain.Session{State: domain.StateLoggedOut, Detail: app.DetailStarting}, want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
+		"signed out":  {session: domain.Session{State: domain.StateLoggedOut}, want: "capture=ok hand-over=ok session=signed_out sign-in=signed_out"},
+		"a challenge": {session: domain.Session{State: domain.StateCheckpointed}, want: "capture=ok hand-over=ok session=checkpointed sign-in=checkpointed"},
+		"no client":   {session: signedInWith(func(s *domain.Session) { s.HasClient = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
+		"no socket":   {session: signedInWith(func(s *domain.Session) { s.Connected = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
+		"no journal":  {session: signedIn, capture: "journal_unwritable", want: "capture=journal_unwritable hand-over=ok session=ok sign-in=ok"},
+		"no socket and no journal": {session: signedInWith(func(s *domain.Session) { s.Connected = false }), capture: "journal_unwritable",
+			want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
 		"nobody is in": {session: signedIn, capture: "no_admission_list", want: "capture=no_admission_list hand-over=ok session=ok sign-in=ok"},
 	} {
 		w := newWorld(t, func(w *world, now *domain.Session) {
@@ -591,6 +593,28 @@ func TestAMessageThatCannotBeSentWholeIsNotSentAtAll(t *testing.T) {
 		if went := w.chat.went(); len(went) != 0 {
 			t.Errorf("%s: %v went out", name, went)
 		}
+	}
+}
+
+// One small request could else make the bridge load the same large file over and over.
+func TestTheFilesOfOneMessageAreBounded(t *testing.T) {
+	w := newWorld(t)
+	w.hold(t, fileKey, make([]byte, bridge.MaxAttachmentBytes/2))
+	another := fmt.Sprintf("%08d-%04d-%04d-%04d-%012d", 1, 2, 3, 4, 6)
+	w.hold(t, another, []byte("x"))
+	half := attachment(fileKey, "a.png", "image/png")
+	files := func(files ...any) string { return sending(fmt.Sprint(len(files)), with("attachments", files)) }
+	if outcome, item := w.submit(t, files(half, half, attachment(another, "b.png", "image/png"))); outcome != "rejected" || item["reason"] != "files_too_large" {
+		t.Errorf("one byte more than may go together: %s %v", outcome, item)
+	}
+	if status, _ := w.ask(t, "nora", http.MethodPost, "/v1/platform/operations", files(slices.Repeat([]any{half}, 11)...)); status != http.StatusBadRequest {
+		t.Errorf("eleven files: %d", status)
+	}
+	if went := w.chat.went(); len(went) != 0 {
+		t.Errorf("%v went out", went)
+	}
+	if outcome, item := w.submit(t, files(half, half)); outcome != "complete" {
+		t.Errorf("as much as may go together: %s %v", outcome, item)
 	}
 }
 
@@ -660,7 +684,6 @@ func TestHowAnActEnds(t *testing.T) {
 	}
 }
 
-// Whatever Instagram did, an end that could not be written down is not known, and is not repeated.
 // Whatever a repeated request was refused with, the first may have been carried out.
 func TestARefusalOfARepeatedRequestIsUncertain(t *testing.T) {
 	for _, kind := range domain.Kinds {
@@ -678,6 +701,7 @@ func TestARefusalOfARepeatedRequestIsUncertain(t *testing.T) {
 	}
 }
 
+// Whatever Instagram did, an end that could not be written down is not known, and is not repeated.
 func TestAnEndThatIsNotWrittenDownIsUncertain(t *testing.T) {
 	w := newWorld(t, func(w *world, _ *domain.Session) { w.ledger.finishErr = errors.New("the database left") })
 	for range 2 {

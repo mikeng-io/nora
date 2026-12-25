@@ -13,6 +13,7 @@ from evals.case import World
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundAttachment
+from nora.domain.self_presence import transport_state
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
@@ -51,6 +52,7 @@ async def test_health_and_identity_answer_from_the_declared_transport(clean_pg_u
         try:
             health = await adapter.health()
             assert (health.connected, health.signed_out) == well
+            assert transport_state(health) == state
             assert (await adapter.resolve_identity()).primary == "generated-self"
         finally:
             await adapter.close()

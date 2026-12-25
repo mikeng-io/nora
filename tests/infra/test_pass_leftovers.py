@@ -193,6 +193,7 @@ async def test_interactive_story_caption_is_never_searchable(scenario):
     {"link": " instagram.com/stories/generatedsubject/"},
     {"tool": "media_fetch", "code": "[image igstory-0a1b2c3d4e]",
      "question": "is it generatedsubject?"},
+    {"tool": "web_fetch", "url": "https://www.instagram.com/stories/generatedsubject/101/"},
 ])
 async def test_a_story_read_without_a_story_result_keeps_no_subject(scenario, asked):
     asked = dict(asked)

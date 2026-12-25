@@ -22,7 +22,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from nora.agent.whereis import STALE_AFTER_MS
-from nora.app.api import build_public_door, location_unit_for, public_routes
+from nora.app.api import build_public_door, public_routes
 from nora.config_identity import ManagedOryConfig
 from nora.domain.access_contract import (
     ANYONE,
@@ -617,7 +617,7 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                         authority=services.authority,
                         presence=store,
                         presence_circles=presence_accounts.current_circles,
-                        location_unit=lambda p, c: location_unit_for(policy, p, c),
+                        location_unit=policy.location_unit,
                     ),
                     metrics=metrics,
                     bindings=services.bindings,

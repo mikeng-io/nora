@@ -203,8 +203,8 @@ func afterCursor(cursor *string) (string, bool) {
 }
 
 // healthParts is the bridge's own health, by the names every bridge uses
-// (docs/design/platform/liveness.md). Nora takes an ill `capture` for what a person must mend, so a
-// lost socket, which comes back by itself, is the session's alone.
+// (docs/design/platform/liveness.md). While the session is away nothing arrives, which is no fault
+// of the capture: Nora takes an ill capture for what a person must mend.
 func (p *Part) healthParts() []healthPart {
 	now := p.App.Health()
 	var session, signIn string
@@ -216,9 +216,9 @@ func (p *Part) healthParts() []healthPart {
 	case now.State != domain.StateAuthenticated, !now.HasClient, !now.Connected:
 		session = "reconnecting"
 	}
-	capture := p.NotCapturing()
-	if capture == "" {
-		capture = signIn
+	capture := ""
+	if session == "" {
+		capture = p.NotCapturing()
 	}
 	part := func(id, reason string) healthPart {
 		if reason == "" {

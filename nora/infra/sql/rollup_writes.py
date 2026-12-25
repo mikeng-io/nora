@@ -8,6 +8,7 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.domain.rollup import Colocation, Daybook, Outing, Response, Tie, lineage_json
+from nora.domain.rollup_sources import RollupSources
 from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
 
 
@@ -89,7 +90,10 @@ async def diff_apply(
     unit: str,
     key: Sequence[str],
     rows: Sequence[dict[str, Any]],
+    sources: RollupSources,
 ) -> int:
+    """Write only what differs from the build. An unchanged row costs no statement: touching its
+    registry entry alone would dirty that page in every round."""
     key = (*key, *[name for name in ("valid_from_ms", "valid_to_ms") if name not in key])
     stored = {
         _key_of(dict(r), key): dict(r)
@@ -111,21 +115,24 @@ async def diff_apply(
     changed = len(doomed)
     for k, row in wanted.items():
         prior = stored.get(k)
-        inputs = await computed.rollup_inputs(conn, table, row, build_id)
         planes = await computed.annotate(
             conn,
             table,
             row,
             key=rollup_key(table, row),
             unit=unit,
-            inputs=inputs,
+            inputs=sources.limits(table.name, row),
             asserted_at=prior["recorded_at"] if prior else None,
+            register=False,
         )
         values = {**row, **planes}
         if prior is not None and all(
             plain(prior[column]) == plain(value) for column, value in values.items()
         ):
             continue
+        await computed.graph.register_aggregate_in(
+            conn, table, graph_id=planes["graph_id"], unit=unit,
+        )
         if prior is None:
             await conn.execute(sa.insert(table).values(build_id=build_id, **values))
         else:

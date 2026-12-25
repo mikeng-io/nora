@@ -8,10 +8,13 @@ const KEPT = "nora/provider";
 /** In its place while Nora checks the answer, so that a reload then is known for what it is. */
 const CHECKING = "checking";
 
+/** The platforms whose own sign-in this app can come back from. */
+export const PROVIDERS = ["discord", "telegram"] as const;
+export type ProviderName = (typeof PROVIDERS)[number];
 /** `inside`: they were signed in already, and began it to do more with one of their accounts. `again`: something they wanted to do waited for it, and ended with the page. */
-export type Begun = { provider: "discord"; ceremony: string; next?: string | undefined; inside?: boolean; again?: boolean };
+export type Begun = { provider: ProviderName; ceremony: string; next?: string | undefined; inside?: boolean; again?: boolean };
 /** `left`: they did not go on there. `failed`: the platform could not. `over`: no sign-in that this tab began fits it. */
-export type Returned = { inside: boolean; again?: boolean } & ({ why: "left" | "failed" | "over" } | { why: "answer"; answer: Pick<Begun, "provider" | "ceremony"> & { code: string; state: string } });
+export type Returned = { inside: boolean; again?: boolean; provider?: ProviderName } & ({ why: "left" | "failed" | "over" } | { why: "answer"; answer: Pick<Begun, "provider" | "ceremony"> & { code: string; state: string } });
 
 const keep = (value: string | null) => attempt(() => (value === null ? sessionStorage.removeItem(KEPT) : sessionStorage.setItem(KEPT, value)), undefined);
 export const begin = (begun: Begun) => keep(JSON.stringify(begun));
@@ -27,10 +30,10 @@ function back(): Returned | null {
   history.replaceState(null, "", typeof begun?.next === "string" ? `/sign-in?next=${encodeURIComponent(begun.next)}` : "/sign-in");
   const said = new URLSearchParams(search), error = said.get("error"), code = said.get("code"), state = said.get("state"), inside = !!begun?.inside, again = !!begun?.again;
   if (!begun) return { why: "over", inside };
-  if (error) return { why: error === "access_denied" ? "left" : "failed", inside, again };
+  if (error) return { why: error === "access_denied" ? "left" : "failed", inside, again, provider: begun.provider };
   if (!code || !state) return { why: "over", inside, again };
   keep(CHECKING);
-  return { why: "answer", inside, again, answer: { provider: begun.provider, ceremony: begun.ceremony, code, state } };
+  return { why: "answer", inside, again, provider: begun.provider, answer: { provider: begun.provider, ceremony: begun.ceremony, code, state } };
 }
 
 /** Whether what somebody wanted to do ended when they left for a platform. The page that they come back to says so, and does nothing by itself. */

@@ -76,6 +76,8 @@ func (p *Part) send(ctx context.Context, room domain.ThreadFBID, op *operation) 
 		return rejected("invalid", "the mentions overlap, or name a place outside the text")
 	}
 	// All files are looked at before anything is sent, and each is loaded when its turn comes.
+	// Together they may be no larger than one, as at every bridge.
+	var together int64
 	for _, file := range op.Attachments {
 		if kind, _, err := mime.ParseMediaType(file.MediaType); err != nil || !strings.Contains(kind, "/") {
 			return rejected("invalid", "a file has no media type")
@@ -86,6 +88,9 @@ func (p *Part) send(ctx context.Context, room domain.ThreadFBID, op *operation) 
 		}
 		if record.Size == 0 || record.Size > bridge.MaxAttachmentBytes {
 			return rejected("invalid", "a file is empty or too large")
+		}
+		if together += record.Size; together > bridge.MaxAttachmentBytes {
+			return rejected("files_too_large", "the files are too large for one message")
 		}
 	}
 	if op.Text == "" && len(op.Attachments) == 0 {

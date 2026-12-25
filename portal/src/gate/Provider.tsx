@@ -4,17 +4,17 @@ import { sampled } from "../api/demo";
 import { t, type MessageKey } from "../i18n";
 import { Brand } from "./Brand";
 import { useGone } from "./Passkey";
-import { begin } from "./returned";
+import { begin, PROVIDERS, type ProviderName } from "./returned";
 
 /** Those of the platforms she names whose own sign-in this app can come back from. */
-export const providersOf = (named: string[] = []) => (["discord"] as const).filter((p) => named.includes(p));
+export const providersOf = (named: string[] = []) => PROVIDERS.filter((p) => named.includes(p));
 
 /** Leaves the app. The sample comes back at once, to its own page. */
 export const leaving = { to: (url: string) => location.assign(url) };
 const safe = (url: string) => URL.canParse(url) && (new URL(url).protocol === "https:" || (sampled && new URL(url).origin === location.origin));
 
 /** Goes to the platform's own sign-in page. What fits its answer stays in this tab alone. */
-export function Provider({ of, go, next, inside, again, small = false, about }: { of: ReturnType<typeof providersOf>[number]; go: MessageKey; next?: string; inside?: boolean; again?: boolean; small?: boolean; about?: string }) {
+export function Provider({ of, go, next, inside, again, small = false, about }: { of: ProviderName; go: MessageKey; next?: string; inside?: boolean; again?: boolean; small?: boolean; about?: string }) {
   const [busy, setBusy] = useState(false);
   const [away, setAway] = useState(false);
   // Back from there, the browser may show this page as it was left.
@@ -40,7 +40,7 @@ export function Provider({ of, go, next, inside, again, small = false, about }: 
   };
   return (
     <>
-      <button type="button" className={small ? "b sm" : "b"} aria-describedby={about} disabled={busy} onClick={() => void leave()}>{!small && <Brand of={of} />}{t(go)}</button>
+      <button type="button" className={small ? "b sm" : "b"} aria-describedby={about} disabled={busy} onClick={() => void leave()}>{!small && <Brand of={of} />}{t(go, { platform: t(`platform.${of}`) })}</button>
       {away && <p className={small ? "small danger" : "note bad"} role="alert">{t("act.unreached")}</p>}
     </>
   );

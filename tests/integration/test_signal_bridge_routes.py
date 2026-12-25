@@ -28,6 +28,7 @@ from nora.platform.bridge.serving import bridge_services
 from nora.testing.signal_daemon import FakeSignalDaemon
 from nora.web.v1.services import issue_service_credential
 from tests.bridge_worlds import signal_wrapper
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 pytestmark = pytest.mark.integration
 
@@ -44,8 +45,7 @@ ROOM = "g-room-1"
 
 
 class TcpProxy:
-    """A plain TCP forwarder with a kill switch — a REAL network outage:
-    connection refused/severed, never a stubbed method."""
+    """A TCP forwarder with a kill switch: a real outage, never a stubbed method."""
 
     def __init__(self, host: str, port: int):
         self._upstream = (host, port)

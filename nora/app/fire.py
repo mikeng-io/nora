@@ -819,7 +819,7 @@ class FirePath:
             # Cancelled calls contain guard text. Recovering it would expose the veto
             # and falsely mark delivery.
             and not guard.cancelled_model_call
-            and not deliverer.delivered
+            and not (deliverer.delivered or deliverer.may_have_answered)
             and final_text.strip()
             and await send_message_text(deliverer, final_text, source="recovered")
         ):

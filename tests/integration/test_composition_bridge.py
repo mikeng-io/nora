@@ -108,8 +108,9 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url,
         f"redis://{_redis_container.get_container_host_ip()}:"
         f"{_redis_container.get_exposed_port(6379)}")
     monkeypatch.setenv("NORA_REDIS_URL", redis_url)
-    for name in ("NORA_BRIDGE_TOKEN", "SIGNAL_BRIDGE_CREDENTIAL", "DISCORD_BRIDGE_CREDENTIAL"):
-        monkeypatch.setenv(name, TOKEN)
+    monkeypatch.setenv("NORA_BRIDGE_TOKEN", TOKEN)
+    for platform in ("signal", "discord"):
+        monkeypatch.setenv(f"{platform.upper()}_BRIDGE_CREDENTIAL", f"{platform}-{TOKEN}")
 
     signal_bridge = await aiohttp_server(_bridge("signal", "+00000000100"))
     discord_bridge = await aiohttp_server(_bridge("discord", "999999999"))

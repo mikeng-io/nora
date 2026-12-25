@@ -20,10 +20,8 @@ SOURCE = (WORKFLOWS / "affected.yml").read_text()
 WORKFLOW = yaml.safe_load(SOURCE)
 JOBS = WORKFLOW["jobs"]
 SERVICE_STEPS = (
-    "Configure baseline apt indexes",
     "actions/setup-node@",
-    "Install backend test dependencies",
-    "Start disposable pinned Ory services",
+    "Install backend test dependencies and start Ory",
 )
 
 
@@ -75,7 +73,10 @@ def test_permissions_are_read_only_and_no_secret_is_read():
 
 def test_a_newer_run_for_the_same_pull_request_cancels_the_older():
     assert WORKFLOW["concurrency"] == {
-        "group": "affected-${{ github.event.pull_request.number }}", "cancel-in-progress": True,
+        # A draft's event runs nothing, so it is in a group of its own and cancels no run.
+        "group": "affected-${{ github.event.pull_request.number }}"
+                 "-${{ github.event.pull_request.draft }}",
+        "cancel-in-progress": True,
     }
 
 
@@ -117,14 +118,31 @@ def test_shards_never_fail_fast_and_run_with_the_complete_shards_services():
     complete = yaml.safe_load((WORKFLOWS / "complete.yml").read_text())["jobs"]["complete-shard"]
     assert _service_steps(shard) == _service_steps(complete)
     assert len(_service_steps(shard)) == len(SERVICE_STEPS)
-    names = [step.get("name") for step in shard["steps"]]
-    assert names.index("Configure baseline apt indexes") < names.index(
-        "Install backend test dependencies"
-    )
+    assert shard["steps"][0] == complete["steps"][0], "both check out the same history"
     assert shard["env"] == complete["env"]
     run = next(step for step in shard["steps"] if step.get("name") == "Run planned test files")
     assert run["env"]["NORA_TEST_CHROME_REQUIRED"] == "1"
     assert run["run"].rstrip().endswith('uv run python -m scripts.ci_plan affected shard "$SHARD"')
+
+
+@pytest.mark.parametrize("broken", [None, "apt", "redis", "npm", "docker"])
+def test_a_shard_starts_no_tests_when_a_service_is_missing(tmp_path, broken):
+    """The parts run side by side, and one that fails still fails the step, with its output."""
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "bin").mkdir()
+    for name, path in (("apt", "scripts/ci-apt-baseline.sh"), ("redis", "scripts/install-redis.sh"),
+                       ("npm", "bin/npm"), ("docker", "bin/docker")):
+        (tmp_path / path).write_text(
+            f"#!/bin/sh\necho {name} spoke\nexit {int(name == broken)}\n")
+        (tmp_path / path).chmod(0o755)
+    run = subprocess.run(  # noqa: S603 - this checkout's own script
+        ["bash", ROOT / "scripts/ci-backend-services.sh"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=30,
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
+    )
+    assert run.returncode == (1 if broken else 0)
+    assert run.stdout.count("FAILED") == (1 if broken else 0)
+    assert f"{broken or 'docker'} spoke" in run.stdout
 
 
 @pytest.mark.parametrize(("exit_code", "fails"), [("0", False), ("1", True)])

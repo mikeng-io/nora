@@ -257,3 +257,13 @@ async def test_a_style_range_that_does_not_fit_never_costs_the_message(working):
         ),
     )
     assert result.ok is True
+
+
+@pytest.mark.parametrize(("status", "uncertain"), [
+    (500, True), (502, True), (408, True), (400, False), (403, False)])
+@pytest.mark.parametrize("build", [_signal_adapter, _discord_adapter], ids=["signal", "discord"])
+async def test_only_a_refusal_says_that_nothing_was_sent(aiohttp_server, build, status, uncertain):
+    """A server that fails, or a gateway before it, may have passed the message on."""
+    adapter = await build(aiohttp_server, status=status)
+    result = await adapter.send(target=_target_for(adapter), text="hello")
+    assert (result.ok, result.uncertain) == (False, uncertain)

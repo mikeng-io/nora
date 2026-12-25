@@ -7,17 +7,15 @@ import functools
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
-import time
 import tomllib
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts import affected_tests, ci_ledger, ci_ory, testmon_record
+from scripts import affected_tests, ci_ledger, ci_ory, ci_turn, testmon_record
 
 # What holds the Instagram bridge to the platform contract; the `go` job runs it.
 _BRIDGE_SUITE = (
@@ -72,6 +70,28 @@ _BROWSER_PATHS = (
 _GRAPH_READER_PATHS = (
     "nora/", "evals/", "scripts/", "tests/architecture/graph_", "tests/architecture/test_graph_",
 )
+# What a component's own build or tests read outside its folder.
+_READ_BY = {
+    "portal-static": (
+        "deploy/portal/", "nora/documents/", ".release-please-manifest.json",
+        "tests/fixtures/group_music.json",
+    ),
+    "ory": ("deploy/postgres/",),
+    "portal-browser": ("deploy/postgres/",),
+    "aws": ("deploy/ory/", "deploy/postgres/", "config.example.toml"),
+}
+# No component job builds or tests these. The backend tests that open one still run: Affected
+# selects them by the record. A path that is in no list starts every job.
+_NO_COMPONENT = (
+    "deploy/", "assets/", "voice-lab/", ".githooks/", ".github/ISSUE_TEMPLATE/",
+    "docker-compose.yml", "Dockerfile", ".dockerignore", ".gitignore", ".env.example",
+    "config.example.toml", "identity.example.toml", "policy.example.toml", "secret.example.toml",
+    "release-please-config.json", ".release-please-manifest.json",
+)
+# The scanners read the whole repository, so they go by the kind of file, wherever it is.
+_JAVASCRIPT = frozenset({".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"})
+_ACTIONS_ONLY = (".github/workflows/", ".github/dependabot.yml")
+_EVERY_JOB = (".github/workflows/ci.yml", "scripts/ci_plan.py", "scripts/ci_ory.py")
 COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
 
 
@@ -98,21 +118,26 @@ def classify(
             plan["portal-static"] = True
         name = Path(path).name
         suffix = Path(path).suffix
-        # Build and analyzer policy can affect every component.
-        if (
-            path.startswith(".github/") and not affected_tests._is_doc_or_data(path, repo)
-        ) or path in {"Makefile", "scripts/ci_plan.py", "scripts/ci_ory.py"}:
+        if path in _EVERY_JOB:
             plan = dict.fromkeys(JOBS, True)
             break
+        for job, read in _READ_BY.items():
+            if source and path.startswith(read):
+                plan[job] = True
         dependency = name in {
             *_PYTHON_DEPS,
             "package.json",
             "package-lock.json",
             "go.mod",
             "go.sum",
-        }
-        if dependency:
+        } or (name.startswith("requirements") and suffix == ".txt")
+        # GitHub reads a workflow as a manifest of the actions it uses.
+        if dependency or path.startswith(".github/workflows/"):
             plan["dependency-review"] = True
+        if suffix == ".py":
+            plan["codeql-python"] = True
+        if suffix in _JAVASCRIPT:
+            plan["codeql-javascript"] = True
         web_job = (
             "portal" if path.startswith("app/")
             else "portal-static" if path.startswith("portal/") else None
@@ -120,11 +145,7 @@ def classify(
         if web_job:
             if suffix != ".md" or dependency:
                 plan[web_job] = True
-                if (
-                    suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"}
-                    or dependency
-                    or name.endswith("config.json")
-                ):
+                if dependency or name.endswith("config.json"):
                     plan["codeql-javascript"] = True
         elif (
             path.startswith(("deploy/instagram-bridge/", "deploy/http-egress/")) and suffix != ".md"
@@ -132,16 +153,21 @@ def classify(
             plan["go"] = plan["codeql-go"] = True
         elif path.startswith("deploy/aws/") and suffix != ".md":
             plan["aws"] = True
+        elif path.startswith("deploy/whatsapp-bridge/") and suffix != ".md":
+            plan["whatsapp-bridge"] = plan["codeql-javascript"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue
-        elif path.startswith(("nora/", "evals/", "tests/", "scripts/")) or path in _PYTHON_DEPS:
+        elif path.startswith(_ACTIONS_ONLY):
+            plan["codeql-actions"] = True
+        elif path.startswith(_NO_COMPONENT):
+            continue
+        elif path.startswith((
+            "nora/", "evals/", "tests/", "scripts/", "plugins/", "Makefile",
+        )) or path in _PYTHON_DEPS:
             plan["python"] = True
-            # Runtime Markdown changes behavior but is not Python source.
-            if suffix == ".py" or dependency:
+            if dependency:
                 plan["codeql-python"] = True
-            if suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"}:
-                plan["codeql-javascript"] = True
-        else:
+        else:  # The build and analyzer policy under `.github/`, and what no list knows.
             plan = dict.fromkeys(JOBS, True)
             break
     # The Ory gate is split in two for wall-clock headroom; both halves share
@@ -151,7 +177,6 @@ def classify(
 
 
 RELEASE_HEAD_REF = "release-please--branches--master--components--nora"
-_RELEASE_WAIT_SECONDS = 25 * 60
 
 # Only release metadata changes qualify for the release bypass.
 _RELEASE_FILES = frozenset({
@@ -351,35 +376,36 @@ def _base_run(repo: Path, sha: str) -> dict[str, dict]:
     return reports.base_push_runs(sha)
 
 
-def _release_timeout(_signum, _frame):
-    raise TimeoutError(f"{_RELEASE_WAIT_SECONDS // 60}-minute wait bound reached")
-
-
 def _release_verdict(repo: Path, source: str) -> int:
+    """One look, made again whenever a master run of CI or Complete ends."""
     history = _git(repo, "rev-list", "--first-parent", "--end-of-options", source, "--")
-    while True:
-        for sha in history.splitlines():
-            runs = _base_run(repo, sha)
-            complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
-            state = complete.get("state", "undecided")
-            verdict = base_run_verdict(runs) if state == "executed" else {
-                "intentional skip": "skipped", "failure": "failure", "undecided": "pending",
-            }[state]
-            automatic = runs.get(ci_ledger.CI_WORKFLOW, {})
-            print(
-                f"release verdict on {sha}: CI={automatic.get('id')} Complete={complete.get('id')} "
-                f"(CI {automatic.get('conclusion')}, Complete {complete.get('conclusion')}) "
-                f"state={state} verdict={verdict}",
-                flush=True,
-            )
-            if state != "intentional skip":
-                break
-        else:
-            print(f"release verdict on {source}: no executed Complete push run", file=sys.stderr)
-            return 1
-        if verdict != "pending":
-            return 0 if verdict == "success" else 1
-        time.sleep(60)
+    for sha in history.splitlines():
+        runs = _base_run(repo, sha)
+        complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
+        state = complete.get("state", "undecided")
+        verdict = base_run_verdict(runs) if state == "executed" else {
+            "intentional skip": "skipped", "failure": "failure", "undecided": "pending",
+        }[state]
+        if verdict == "pending" and len(runs) == 1 and all(
+            run.get("status") == "completed" for run in runs.values()
+        ):
+            verdict = "failure"  # One push starts both. The other was never made, so none will end.
+        automatic = runs.get(ci_ledger.CI_WORKFLOW, {})
+        print(
+            f"release verdict on {sha}: CI={automatic.get('id')} Complete={complete.get('id')} "
+            f"(CI {automatic.get('conclusion')}, Complete {complete.get('conclusion')}) "
+            f"state={state} verdict={verdict}",
+            flush=True,
+        )
+        if state != "intentional skip":
+            break
+    else:
+        print(f"release verdict on {source}: no executed Complete push run", file=sys.stderr)
+        return 1
+    if verdict == "failure" and ci_turn.carried_by_a_newer_push(repo, source, complete):
+        print(f"release verdict on {source}: a newer push carries the release")
+        return ci_turn.LATER
+    return {"success": 0, "pending": ci_turn.LATER}.get(verdict, 1)
 
 
 def _covered(selected, node_file: str) -> bool:
@@ -524,7 +550,8 @@ def _change_reached(repo: Path) -> tuple[list[str] | str, str | None]:
         return affected_tests.ALL, "a scheduled run has no change"
     if event_name == "push":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        base, paths = event["before"], changed_paths(event, repo)
+        base = ci_turn.tested_before(repo, event["before"])
+        paths = changed_paths({"before": base, "after": event["after"]}, repo)
     else:
         base = ("HEAD^1" if os.environ["GITHUB_REF"] == "refs/heads/master"
                 else _git(repo, "merge-base", "origin/master", "HEAD").strip())
@@ -655,14 +682,26 @@ def _verify_workflow(repo: Path, workflow: str) -> bool:
     return verify(plan, needs, JOBS)
 
 
+def _needs_full_run(repo: Path, before: str, after: str) -> bool:
+    event = {"before": before, "after": after}
+    paths = changed_paths(event, repo)
+    docs_only = all(affected_tests._is_doc_or_data(path, repo) for path in paths)
+    return complete_on_push(repo, event, paths, docs_only=docs_only)
+
+
 def _classify_complete(repo: Path, event: dict) -> int:
     complete_push = False
     if os.environ["GITHUB_EVENT_NAME"] == "push":
-        paths = changed_paths(event, repo)
-        docs_only = all(affected_tests._is_doc_or_data(path, repo) for path in paths)
-        complete_push = complete_on_push(repo, event, paths, docs_only=docs_only)
+        complete_push = _needs_full_run(repo, event["before"], event["after"])
         print(f"before={event['before']} after={event['after']} "
               f"complete_push={str(complete_push).lower()}")
+        # A run started again by hand is wanted, whatever master did since.
+        if complete_push and os.environ.get("GITHUB_RUN_ATTEMPT") == "1":
+            current = int(os.environ["GITHUB_RUN_ID"])
+            if ci_turn.yields(
+                repo, event["after"], current, functools.partial(_needs_full_run, repo),
+            ) and ci_turn.leave(repo, current):
+                return 1
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"complete_push={str(complete_push).lower()}", file=output)
     return 0
@@ -686,16 +725,11 @@ def main() -> int:
             return 1
     repo = Path.cwd()
     if len(sys.argv) == 3 and sys.argv[1] == "release-verdict":
-        previous = signal.signal(signal.SIGALRM, _release_timeout)
-        signal.alarm(_RELEASE_WAIT_SECONDS)
         try:
             return _release_verdict(repo, sys.argv[2])
         except _LEDGER_ERRORS as exc:
             print(f"release verdict on {sys.argv[2]} unavailable: {exc}", file=sys.stderr)
             return 1
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, previous)
     if sys.argv[1:2] == ["verify"] and len(sys.argv) == 3:
         try:
             return 0 if _verify_workflow(repo, sys.argv[2]) else 1

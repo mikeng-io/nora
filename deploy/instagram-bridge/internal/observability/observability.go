@@ -85,7 +85,14 @@ func SetupTracing(ctx context.Context) (func(context.Context) error, error) {
 // (`GET /accounts/{igid}`) after the handler returns, via Go's
 // `Request.Pattern`, so a raw path never becomes a span name.
 func TraceHTTP(h http.Handler) http.Handler {
-	return otelhttp.NewHandler(h, ServiceName,
+	noQuery := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// otelhttp records the query, which holds a username or the words of a search.
+		if r.URL.RawQuery != "" {
+			trace.SpanFromContext(r.Context()).SetAttributes(attribute.String("url.query", ""))
+		}
+		h.ServeHTTP(w, r)
+	})
+	return otelhttp.NewHandler(noQuery, ServiceName,
 		otelhttp.WithFilter(func(r *http.Request) bool {
 			switch r.URL.Path {
 			case "/health", "/live", "/ready", "/metrics":

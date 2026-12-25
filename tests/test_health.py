@@ -159,9 +159,8 @@ class _DeafAdapter:
 
 async def test_health_reports_every_enabled_platform(aiohttp_client, store):
     """`/health` must not report `deps.adapter` alone, or a second platform
-    could be wedged — Gateway down, every message dropped — while `/health`
-    answered 200 on Signal's state. Additive: `sse` is untouched
-    (`deploy/watchdog.sh` parses it), `platforms` is the per-platform block."""
+    could be wedged — Gateway down, every message dropped — and nobody told. Additive:
+    `sse` is untouched (`deploy/watchdog.sh` parses it), `platforms` is the per-platform block."""
     from nora.doctrine.loader import DoctrineStore
 
     metrics = Metrics()
@@ -181,10 +180,7 @@ async def test_health_reports_every_enabled_platform(aiohttp_client, store):
     assert body["platforms"]["discord"]["connected"] is False
     assert body["platforms"]["discord"]["account"] == "555000111"
     assert body["sse"]["platform"] == "signal", "the pinned sse block stays Signal's"
-    assert response.status == 503, (
-        "a platform Nora cannot hear on must make the process unhealthy — "
-        "Signal being up is not the whole answer once a second platform exists"
-    )
+    assert response.status == 200, "one platform that is away stays its own trouble"
 
 
 class _DegradedAdapter:
@@ -241,26 +237,69 @@ async def test_health_REPORTS_a_degraded_platform_and_stays_200(aiohttp_client, 
     assert response.status == 200
 
 
-async def test_a_merely_DISCONNECTED_platform_is_still_unhealthy(aiohttp_client, store):
-    """The positive control for the test above. A degraded platform being
-    exempt from `healthy` must not quietly exempt a wedged one — that would
-    turn the degraded exemption into a way to stop noticing outages."""
-    from nora.doctrine.loader import DoctrineStore
+class _Told:
+    """A platform whose bridge says this of its session."""
 
-    metrics = Metrics()
-    signal = SinkSender()
-    app = build_health_app(
-        adapter=signal, adapters={"signal": signal, "discord": _DeafAdapter()},
-        store=store,
-        doctrine_store=DoctrineStore(
-            __import__("pathlib").Path("nora/doctrine"), canary="C", metrics=metrics),
-        metrics=metrics, started_at=0.0, llm_state=LLMState(),
-    )
-    client = await aiohttp_client(app)
-    response = await client.get("/health")
+    def __init__(self, platform, **said):
+        self.platform, self.said = platform, said
 
-    assert (await response.json())["platforms"]["discord"]["degraded"] is False
-    assert response.status == 503
+    async def health(self):
+        from nora.domain.ports import AdapterHealth
+        return AdapterHealth(platform=self.platform, **self.said)
+
+    async def resolve_identity(self):
+        raise RuntimeError("nobody answers")
+
+
+_WELL = {"connected": True}
+_RECONNECTING = {"connected": False, "detail": "reconnecting"}
+_SIGNED_OUT = {"connected": False, "signed_out": True, "detail": "signed_out"}
+_NOT_CAPTURING = {"connected": True, "degraded": True, "detail": "journal_failed"}
+
+
+@pytest.mark.parametrize(("signal", "instagram", "status"), [
+    (_WELL, _RECONNECTING, 200), (_RECONNECTING, _WELL, 200), (_WELL, _SIGNED_OUT, 200),
+    (_RECONNECTING, _RECONNECTING, 503), (_SIGNED_OUT, _SIGNED_OUT, 503),
+    (_RECONNECTING, _SIGNED_OUT, 503), (_NOT_CAPTURING, _RECONNECTING, 200)])
+async def test_only_no_live_platform_at_all_makes_nora_unhealthy(
+        aiohttp_client, signal, instagram, status):
+    """docs/design/platform/liveness.md «Gaps and visibility». Signal, whose state `sse` tells
+    too, weighs no more than another."""
+    primary = _Told("signal", **signal)
+    app = _fake_health_app(adapter=primary, adapters={
+        "signal": primary, "instagram": _Told("instagram", **instagram)})
+    response = await (await aiohttp_client(app)).get("/health")
+
+    told = (await response.json())["platforms"]
+    assert [told[name]["connected"] for name in ("signal", "instagram")] == [
+        signal["connected"], instagram["connected"]], "each is told as it is"
+    assert response.status == status
+
+
+def _healthcheck():
+    from pathlib import Path
+
+    import yaml
+
+    compose = yaml.safe_load(Path("docker-compose.yml").read_text(encoding="utf-8"))
+    return compose["services"]["nora"]["healthcheck"]
+
+
+async def test_the_only_platform_may_reconnect_while_nora_starts(aiohttp_client):
+    """Another service waits until her container is healthy, and gives up once it is unhealthy:
+    after `retries` failed checks in a row, of which those in the start period do not count."""
+    check = _healthcheck()
+    grace, every = (int(check[name].removesuffix("s")) for name in ("start_period", "interval"))
+    only = _Told("signal", **_RECONNECTING)
+    client = await aiohttp_client(_fake_health_app(adapter=only, adapters={"signal": only}))
+
+    failed, at = 0, grace  # the soonest that a check counts
+    while True:
+        only.said = _WELL if at >= 60 else _RECONNECTING
+        if (await client.get("/health")).status == 200:
+            break
+        failed, at = failed + 1, at + every
+    assert 0 < failed < check["retries"]
 
 
 async def test_health_platforms_defaults_to_the_single_adapter(client):
@@ -277,8 +316,9 @@ def _fake_health_app(**kw):
     from nora.doctrine.loader import DoctrineStore
 
     metrics = Metrics()
+    kw.setdefault("adapter", SinkSender())
     return build_health_app(
-        adapter=SinkSender(), store=FakeRecordStore(),
+        store=FakeRecordStore(),
         doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C", metrics=metrics),
         metrics=metrics, started_at=0.0, llm_state=LLMState(), **kw,
     )

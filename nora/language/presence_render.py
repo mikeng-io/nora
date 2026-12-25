@@ -6,6 +6,7 @@ from __future__ import annotations
 from nora.domain.blocks import ContextBlock
 from nora.domain.composed import compose_body
 from nora.domain.identity import room_handle
+from nora.domain.lineage import PORTAL
 from nora.domain.prompt import escape
 from nora.domain.self_presence import (
     PLATFORM_NAMES,
@@ -47,6 +48,8 @@ def _listing(items: list[str]) -> str:
 
 def _here_line(presence: Presence) -> str:
     net = platform_name(presence.platform)
+    if presence.platform == PORTAL:
+        return "You are talking with one person alone in the web app."
     if presence.direct:
         return f"You are in a direct conversation on {net}."
     for room in presence.directory:
@@ -97,7 +100,8 @@ def _transport_line(presence: Presence) -> str:
 
 def _others_line(presence: Presence) -> str:
     """D1 = B: that other groups exist, never which."""
-    if not presence.other_groups:
+    # The web app is where a person may hear of the groups they share with her.
+    if not presence.other_groups or presence.platform == PORTAL:
         return ""
     if presence.direct:
         return "You are also in group chats, which you do not discuss here."

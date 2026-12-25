@@ -27,6 +27,7 @@ from nora.platform.discord.voice_presence import DiscordVoicePresence
 from nora.subject.platform_bridge import StandInBridge
 from nora.web.v1.services import issue_service_credential
 from tests.fakes import FakeDiscordClient, FakeDiscordGuild, FakeDiscordMember
+from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 CREDENTIAL, RECOGNISER = issue_service_credential()
 GUILD = "100000000000000001"
@@ -136,3 +137,11 @@ async def test_what_people_do_is_answered_only_while_the_gateway_is_connected(wo
     assert await told() == ("ok", {"observed"})
     world["bridge"]._listener.connected = False  # never ready, as before the first one
     assert await told() == ("unavailable", {"unavailable"})
+
+
+async def test_a_server_she_is_not_in_is_no_such_server_and_one_not_shown_yet_is_unread(world):
+    """The first has no rooms to wait for; the second may have, so nobody can say."""
+    elsewhere = await world["calls"].all_of("rooms", within="100000000000000099")
+    assert elsewhere is not None and not elsewhere.found
+    world["guild"].unavailable = True
+    assert await world["calls"].all_of("rooms", within=GUILD) is None

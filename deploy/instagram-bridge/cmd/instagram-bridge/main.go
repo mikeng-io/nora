@@ -68,7 +68,8 @@ func run(args []string, instead *standIn) int {
 	callers, err := httptransport.CallersFromEnv(os.Getenv)
 	if err == nil {
 		err = callers.NoneIs(map[string]string{
-			"NORA_BRIDGE_TOKEN": token, "NORA_INSTAGRAM_WRITE_TOKEN": writeToken})
+			"NORA_BRIDGE_API_TOKEN": os.Getenv("NORA_BRIDGE_API_TOKEN"),
+			"NORA_BRIDGE_TOKEN":     os.Getenv("NORA_BRIDGE_TOKEN"), "NORA_INSTAGRAM_WRITE_TOKEN": writeToken})
 	}
 	if err != nil {
 		slog.Error("the callers' settings are refused", "error", err)

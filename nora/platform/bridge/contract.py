@@ -10,7 +10,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, Protocol, get_args
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from nora.domain.api import (
     CallerKind,
@@ -27,6 +34,8 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.operation_records import Effect, OperationRecords
+from nora.domain.polls import LIMITS
+from nora.domain.utf16 import utf16_len
 from nora.web.v1 import (
     BlobRef,
     BlobRoute,
@@ -49,6 +58,11 @@ MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_MEMBERS_PAGE = 1000
 #: How many accounts one question about activity names.
 MAX_ASKED_ACCOUNTS = 100
+#: Files in one message: Discord takes no more (its error 30015), and Nora's own work keeps to it.
+MAX_ATTACHMENTS = 10
+#: Names, or styles, in one text: as many of the shortest, `@x`, as Discord's longest text holds.
+MAX_TEXT_MARKS = 1000
+MAX_POLL_OPTIONS = max(limits.max_options for limits in LIMITS.values())
 #: Bytes in custody are told apart by whoever reads them.
 FILE_MEDIA_TYPE = "application/octet-stream"
 #: The reason of a send the platform refused for coming too soon.
@@ -178,10 +192,11 @@ class ActAuthority(_Sent):
 
 
 class TextMention(_Sent):
-    """Somebody named in the text, in UTF-16 code units."""
+    """Somebody named in the text, in UTF-16 code units. It lies inside the text, and no two of
+    them share a unit; a send with one that does not is refused whole."""
 
-    start: int
-    length: int
+    start: int = Field(ge=0)
+    length: int = Field(ge=1)
     account: Annotated[str, StringConstraints(max_length=128)]
     handle: str | None = None
 
@@ -238,11 +253,19 @@ class Send(_InRoom):
     kind: Literal["send"]
     subject: Id = Field(description="The room, by the platform's own word.")
     text: str
-    mentions: list[TextMention] = Field(default_factory=list)
-    styles: list[TextFormat] = Field(default_factory=list)
+    mentions: list[TextMention] = Field(default_factory=list, max_length=MAX_TEXT_MARKS)
+    styles: list[TextFormat] = Field(default_factory=list, max_length=MAX_TEXT_MARKS)
     preview: PagePreview | None = None
-    attachments: list[AttachedFile] = Field(default_factory=list)
+    attachments: list[AttachedFile] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
     quote: QuotedMessage | None = None
+
+    @model_validator(mode="after")
+    def _mentions_lie_in_the_text(self) -> Send:
+        end, at = 0, utf16_len(self.text)
+        for mention in sorted(self.mentions, key=lambda m: m.start):
+            if mention.start < end or (end := mention.start + mention.length) > at:
+                raise ValueError("a mention lies outside the text, or over another")
+        return self
 
 
 class _OnMessage(_InRoom):
@@ -283,7 +306,7 @@ class Poll(_InRoom):
     kind: Literal["poll"]
     subject: Id = Field(description="The room, by the platform's own word.")
     question: str
-    options: list[str]
+    options: list[str] = Field(max_length=MAX_POLL_OPTIONS)
     multiple: bool = False
 
 
@@ -293,7 +316,7 @@ class Vote(_InRoom):
     kind: Literal["vote"]
     room: Id
     subject: Id = Field(description="The poll, as its bridge named it when it was captured.")
-    options: list[str]
+    options: list[str] = Field(max_length=MAX_POLL_OPTIONS)
 
 
 class ShowTyping(_InRoom):
@@ -337,7 +360,8 @@ class PlatformOperationItem(BaseModel):
     outcome: OperationOutcome
     reason: str | None = Field(
         default=None, description="Why it was not done, or why nobody knows: `rate_limited`, "
-                          "`operation_conflict`, `no_such_file`, or the kind's own word.")
+                          "`operation_conflict`, `no_such_file`, `other_room` when the message it "
+                          "names is of another room, or the kind's own word.")
     recorded_at: datetime
     authority: ActAuthority | None = Field(
         default=None, description="Whose work it was recorded for.")

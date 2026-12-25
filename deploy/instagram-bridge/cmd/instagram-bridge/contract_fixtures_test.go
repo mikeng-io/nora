@@ -80,9 +80,9 @@ func synthProfileUser() *slidetypes.User {
 		FullName:                 "Example Friend",
 		LatestReelMedia:          1700000000,
 		FriendshipStatus: struct {
-			IsRestricted bool `json:"is_restricted"`
-			Blocking     bool `json:"blocking"`
-			Following    bool `json:"following"`
+			IsRestricted bool  `json:"is_restricted"`
+			Blocking     *bool `json:"blocking"`
+			Following    bool  `json:"following"`
 		}{Following: true},
 	}
 }

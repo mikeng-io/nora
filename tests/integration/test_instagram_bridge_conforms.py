@@ -185,7 +185,8 @@ async def test_a_lost_socket_comes_back_by_itself_and_a_lost_sign_in_does_not(
         await nora.close()
 
 
-@pytest.mark.parametrize("name", ["NORA_BRIDGE_TOKEN", "NORA_INSTAGRAM_WRITE_TOKEN"])
+@pytest.mark.parametrize(
+    "name", ["NORA_BRIDGE_API_TOKEN", "NORA_BRIDGE_TOKEN", "NORA_INSTAGRAM_WRITE_TOKEN"])
 async def test_a_credential_that_would_open_two_doors_is_refused(
     world: InstagramWorld, name: str,
 ) -> None:

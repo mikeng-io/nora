@@ -15,6 +15,7 @@ from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.domain.ports import OutboundAttachment
 from nora.ingest.policy import MentionPolicy
+from nora.platform.bridge import client
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeUnavailableError
 from nora.platform.bridge.contract import OwnAccountItem
 from nora.platform.bridge.serving import bridge_services
@@ -45,7 +46,8 @@ async def test_bridge_identity_rejects_unusable_primary(primary):
 async def test_discord_identity_unavailable_until_ready_then_mention_engages():
     bridge = DiscordBridge(
         services=bridge_services(RECOGNISER), voice_token="", account_key="generated-account",
-        client=SimpleNamespace(user=None), records=StandInBridge("discord").records)
+        client=SimpleNamespace(user=None, is_closed=lambda: False),
+        records=StandInBridge("discord").records)
     async with TestServer(bridge.routes()) as server:
         adapter = BridgeAdapter("discord", BridgeEndpoint(
             str(server.make_url("")).rstrip("/"), CREDENTIAL))
@@ -217,8 +219,66 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
             await control.close()
 
 
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 413, 500])
+async def test_only_an_act_turned_away_at_the_door_is_told_as_not_sent(status):
+    """The bare refusal comes before there is an operation; what else goes wrong may come after."""
+    @web.middleware
+    async def refuses(request: web.Request, handler) -> web.StreamResponse:
+        return web.json_response({"error": "refused"}, status=status)
+
+    app = StandInBridge("discord").app()
+    app.middlewares.append(refuses)
+    room = ConversationTarget("discord", "synthetic-room", "group")
+    async with TestServer(app) as server:
+        adapter = BridgeAdapter("discord", BridgeEndpoint(
+            str(server.make_url("")).rstrip("/"), "synthetic"))
+        try:
+            text = await adapter.send(target=room, text="reply")
+            poll = await adapter.poll(
+                target=room, question="?", options=("a", "b"), multiple=False)
+            reaction = await adapter.react(
+                target=room, emoji="x", to_author="1", to_timestamp=1, to_message_id="2")
+        finally:
+            await adapter.close()
+    assert not (text.ok or poll.ok or reaction.ok)
+    assert (text.uncertain, poll.uncertain) == ((True, True) if status == 500 else (False, False))
+
+
+@pytest.mark.parametrize("recorded", ["denied", "rejected", "unsupported"])
+async def test_a_refusal_that_is_only_read_back_is_as_final(recorded):
+    """Its first answer was lost. An act that the authority check refused may have such a record."""
+    adapter = BridgeAdapter("whatsapp", BridgeEndpoint("http://127.0.0.1:1", "synthetic"),
+                            ActionOwner("live_invocation", "7"))
+    adapter._calls.submit = AsyncMock(side_effect=BridgeUnavailableError("the answer was lost"))
+    adapter._calls.operation = AsyncMock(return_value={
+        "outcome": recorded, "authority": {"kind": "live_invocation", "id": "7"}})
+    room = ConversationTarget("whatsapp", "synthetic-room", "group")
+    text = await adapter.send(target=room, text="reply")
+    poll = await adapter.poll(target=room, question="?", options=("a", "b"), multiple=False)
+    assert (text.ok, text.uncertain, poll.ok, poll.uncertain) == (False,) * 4
+    assert adapter._calls.submit.await_count == 2  # one for each act, never a second try
+
+
+@pytest.mark.parametrize("act", ["send", "poll"])
+@pytest.mark.parametrize("recorded", ["pending", "uncertain", "unavailable"])
+async def test_an_act_still_under_way_is_in_doubt_and_not_failed(act, recorded, monkeypatch):
+    """The answer was lost, and until Nora stops asking the record says no end."""
+    monkeypatch.setattr(client, "_ACT_SECONDS", 0.05)
+    monkeypatch.setattr(client, "_ASK_AGAIN_SECONDS", 0.01)
+    adapter = BridgeAdapter("signal", BridgeEndpoint("http://127.0.0.1:1", "synthetic"),
+                            ActionOwner("work", "w-1", 1))
+    adapter._calls.submit = AsyncMock(side_effect=BridgeUnavailableError("the answer was lost"))
+    adapter._calls.operation = AsyncMock(return_value={
+        "outcome": recorded, "authority": {"kind": "work", "id": "w-1", "epoch": 1}})
+    room = ConversationTarget("signal", "synthetic-room", "group")
+    result = await (adapter.send(target=room, text="reply") if act == "send" else
+                    adapter.poll(target=room, question="?", options=("a", "b"), multiple=False))
+    assert (result.ok, result.uncertain) == (False, True)
+    assert adapter._calls.submit.await_count == 1  # never a second try
+
+
 @pytest.mark.parametrize("status", [413, 500])
-async def test_attachment_custody_413_is_a_failed_send_not_transport_failure(status):
+async def test_a_file_the_bridge_does_not_take_is_a_message_that_did_not_go_out(status):
     puts: list[str] = []
 
     @web.middleware
@@ -234,18 +294,13 @@ async def test_attachment_custody_413_is_a_failed_send_not_transport_failure(sta
     async with TestServer(app) as server:
         adapter = BridgeAdapter("discord", BridgeEndpoint(
             str(server.make_url("")).rstrip("/"), "synthetic"))
-        send = adapter.send(
+        result = await adapter.send(
             target=ConversationTarget("discord", "synthetic-room", "group"),
             text="reply",
             attachments=(OutboundAttachment(
                 content=b"x", media_type="image/png", filename="a.png"),))
         try:
-            if status == 413:
-                result = await send
-                assert not result.ok and not result.uncertain
-            else:
-                with pytest.raises(BridgeUnavailableError):
-                    await send
+            assert not result.ok and not result.uncertain
             assert len(puts) == 1 and not bridge.actions
         finally:
             await adapter.close()

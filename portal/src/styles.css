@@ -337,6 +337,14 @@ svg.i.out { width: 13px; height: 13px; margin-left: 5px; vertical-align: -1px; o
 .pull:hover i { transform: scale(1.15); }
 .pull[data-held] i { transform: scale(1.3); background: var(--copper); }
 
+/* the shape of a page while the app is on its way (index.html), where the frame below puts the real one */
+#opening { position: fixed; z-index: -1; inset: 0; overflow: hidden; padding-left: var(--rail); }
+:root:not([data-opening]) #opening { display: none; } :root[data-dock] #opening { padding-right: var(--dock); }
+.o-menu, .o-talk { position: absolute; inset: 10px auto 10px 10px; width: calc(var(--rail) - 10px); border-radius: 24px; background: color-mix(in oklab, var(--raised) 62%, transparent); }
+.o-talk { inset: 10px 10px 10px auto; width: calc(var(--dock) - 10px); } :root:not([data-dock]) .o-talk, [data-opening=map] .o-page { display: none; }
+.o-page { max-width: 960px; margin: 0 auto; padding: 32px; } .o-top { height: 32px; margin-bottom: 24px; } #opening .tacked { --since: -400ms; }
+@media (min-width: 1100px) and (max-width: 1330px) { :root:not([data-dock]) .o-page { padding-top: 72px; } }
+@media (max-width: 1099px) { .o-menu { inset: 0 auto 0 0; width: var(--rail); border-radius: 0; } .o-page { padding: 24px; } }
 /* the frame: rail, page and the conversation */
 .frame { overflow-x: clip; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr) var(--dock); min-height: 100dvh; }
 .frame.solo { grid-template-columns: var(--rail) minmax(0, 1fr) 0; }
@@ -632,7 +640,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 [data-moves] .row { view-transition-name: var(--row); }
 /* A row, a belief or a sheet that is far away is neither styled nor laid out until it comes near; what it holds stays findable and is read out. What it lifts under a hand reaches past its box. */
 .threads > .row, .slip, .leaf { content-visibility: auto; overflow-clip-margin: 48px; }
-.threads > .row { contain-intrinsic-size: auto 148px; } .slip { contain-intrinsic-size: auto 150px; } .leaf { contain-intrinsic-size: auto 330px; }
+.threads > .row { contain-intrinsic-size: auto 148px; } .slip { contain-intrinsic-size: auto 150px auto 44px; } .leaf { contain-intrinsic-size: auto 330px; }
 .threads :is(.open, .ans) { transition: opacity .24s var(--in); }
 .threads .thumb { background: var(--canvas); } .thumb .bk-near { height: 100%; }
 .row .ans > p { margin-top: 8px; }
@@ -1443,6 +1451,9 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .leave[data-gives] { background: var(--p4); }
 .will { display: grid; gap: 2px; font-weight: 550; line-height: 1.45; overflow-wrap: anywhere; }
 .will + p { margin-top: 4px; }
+.theirs { display: grid; margin-top: 6px; }
+.theirs label { display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding-block: 11px; line-height: 1.4; cursor: pointer; }
+.theirs input { flex: none; inline-size: 18px; block-size: 18px; accent-color: var(--copper); translate: 0 3px; }
 .maybe-off { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
 .maybe-off p { flex: 1 1 220px; }
 .row1 strong { color: var(--ink); font-weight: 550; }
@@ -1993,6 +2004,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
   .rail { position: fixed; inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }
   .rail > * { pointer-events: auto; }
+  #opening { padding-left: 0; } .o-top { height: 38px; } .o-page { padding-inline: max(24px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-right)); }
+  .o-menu { inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; width: 54px; height: 54px; border-radius: 99px; background: var(--raised); box-shadow: var(--shadow); }
   /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
   .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
   .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--p2) 94%, transparent); }
@@ -2015,7 +2028,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 @media (max-width: 639px) {
   .convo { top: 40px; left: 0; width: 100%; border: 0; border-radius: 24px 24px 0 0; transform: translateY(102%); }
   .log { padding-left: max(16px, env(safe-area-inset-left)); } .comp { padding-left: max(12px, env(safe-area-inset-left)); }
-  .in { padding-inline: 16px; }
+  .in, .o-page { padding-inline: 16px; }
   .offline { --off: 64px; }
   .world { height: 100dvh; }
   .panel .in { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }

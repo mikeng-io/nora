@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
 
@@ -24,6 +25,8 @@ from nora.domain.managed import (
     AccountState,
     ManagedAccount,
     ManagedPerson,
+    OperationJournalState,
+    OperationRecord,
     OutcomeStatus,
     PersonLifecycle,
     unavailable,
@@ -594,6 +597,9 @@ async def test_changes_say_what_was_given_and_taken_back_newest_first(
     world = await _world(tmp_path)
     given = _allow("dora", Action.SPEAK, HALL)
     await world.add(given)
+    await world.bindings.record_operation(OperationRecord(
+        "op-back", "revoke_access", OperationJournalState.COMPLETE, MappingProxyType({}),
+        actor="unitadmin"))
     await world.statements.change(release=(given,), operation_id="op-back")
     client = await aiohttp_client(world.door())
     get = _getter(client)
@@ -602,7 +608,9 @@ async def test_changes_say_what_was_given_and_taken_back_newest_first(
     items = body["payload"]["items"]
     assert body["payload"]["order"] == "changed_at desc" and body["payload"]["complete"] is True
     assert [(i["kind"], i["action"], i["effect"], i["changed_by"]) for i in items[:2]] == [
-        ("taken_back", "speak", "allow", None), ("given", "speak", "allow", None)]
+        ("taken_back", "speak", "allow", {"id": "unitadmin", "name": "Unitadmin"}),
+        ("given", "speak", "allow", None)]
+    assert items[0]["act"] != items[1]["act"] and "op-back" not in json.dumps(items)
     assert items[0]["subject"] == {"id": "dora", "name": "Dora"} and (
         items[0]["changed_at"] > items[1]["changed_at"])
     # The server's own list is named to who manages the server, and only called one to others.
@@ -617,6 +625,23 @@ async def test_changes_say_what_was_given_and_taken_back_newest_first(
             break
         cursor = f"&cursor={page['next_cursor']}"
     assert walked == items
+
+
+async def test_what_one_operation_took_back_reads_as_one_act_and_the_next_as_another(
+    aiohttp_client: Any, tmp_path: Any,
+) -> None:
+    world = await _world(tmp_path)
+    three = [_allow(who, Action.VIEW, HALL) for who in ("alice", "carol", "erin")]
+    await world.add(*three)
+    await world.statements.change(release=three[:2], operation_id="op-two")
+    await world.statements.change(release=three[2:], operation_id="op-one")
+    client = await aiohttp_client(world.door())
+    get = _getter(client)
+    items = (await get(_changes((await ids_of(get))[HALL]), "spaceadmin"))["payload"]["items"]
+    acts = [item["act"] for item in items[:6]]
+    assert [item["kind"] for item in items[:6]] == ["taken_back"] * 3 + ["given"] * 3
+    assert None not in acts and len(set(acts)) == 3
+    assert acts == [acts[0], *[acts[1]] * 2, *[acts[3]] * 3]
 
 
 async def test_changes_within_a_place_are_those_of_each_place_in_it_and_of_one_person(
