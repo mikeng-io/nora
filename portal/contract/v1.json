@@ -8077,7 +8077,7 @@
     "type": "object"
    },
    "RoomItem": {
-    "description": "One group room the asking person may view: carries no conversation or guild id. `name` is\nwhat its platform shows, as last seen, and `server` the name of the Discord server it is in.\n`unit_name` is what people are shown its unit as.",
+    "description": "One group room the asking person may view, without a conversation or guild id. `name` and\n`server`, a Discord server's, are as last seen; `unit_name` is what people are shown. A message\ncan be about a thread, a row or a saved place of the primary unit alone (`unit_primary`).",
     "properties": {
      "id": {
       "title": "Id",
@@ -8118,13 +8118,18 @@
      "unit_name": {
       "title": "Unit Name",
       "type": "string"
+     },
+     "unit_primary": {
+      "title": "Unit Primary",
+      "type": "boolean"
      }
     },
     "required": [
      "id",
      "platform",
      "unit",
-     "unit_name"
+     "unit_name",
+     "unit_primary"
     ],
     "title": "RoomItem",
     "type": "object"

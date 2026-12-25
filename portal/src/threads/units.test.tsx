@@ -10,13 +10,14 @@ import { ok, page, people } from "../api/sample/common";
 import MusicPage from "../music/MusicPage";
 import { here } from "../music/speaker";
 import { askAgain, present } from "../shell/session";
-import { useUnits } from "./data";
+import { useAsks, useUnits } from "./data";
 import { group, pick } from "./group";
+import { ThreadPage } from "./ThreadPage";
 import { ThreadsPage } from "./ThreadsPage";
 
 vi.mock("../music/Dance", () => ({ Dance: () => null }));
 
-const HIKERS = { id: "r1", platform: "signal", unit: "unit-sample", unit_name: "Hikers", name: "Sunday hikers" }, FLAT = { id: "r2", platform: "signal", unit: "unit-flat", unit_name: "The flat", name: "Flat 12" };
+const HIKERS = { id: "r1", platform: "signal", unit: "unit-sample", unit_name: "Hikers", unit_primary: true, name: "Sunday hikers" }, FLAT = { id: "r2", platform: "signal", unit: "unit-flat", unit_name: "The flat", unit_primary: false, name: "Flat 12" };
 let box: HTMLElement, root: Root, client: QueryClient, stop: () => void;
 let rooms: (typeof HIKERS)[], late: Promise<void> | null, stream: { onmessage: (e: { data: string }) => void };
 
@@ -122,4 +123,23 @@ test("the group chosen on one page is the one every other shows for as long as t
   expect([pick(units, null, group.get())?.id, pick(units, "unit-sample", group.get())?.id, pick(units, "gone", "gone")?.id, pick([], null, null)]).toEqual(["unit-flat", "unit-sample", "unit-sample", undefined]);
   await act(async () => present({ person: people.theo, operator: false }));
   expect(group.get()).toBeNull();
+});
+
+test("Nora is asked about what is of the primary group alone, and nothing is said against it while the rooms do not tell", async () => {
+  const Asks = () => { const asks = useAsks(); return <p id="asks">{[{ unit: "unit-sample" }, { unit: "unit-flat" }, { unit: null, room: { id: "r2" } }, { unit: null, room: { id: "gone" } }, { unit: "unknown" }].map((of) => (asks(of) ? "yes" : "no")).join(" ")}</p>; };
+  let answer = () => {};
+  late = new Promise((go) => { answer = go; });
+  await show(() => <Asks />);
+  const said = () => box.querySelector("#asks")!.textContent;
+  expect(said()).toBe("yes yes yes yes yes");
+  answer();
+  await sees(() => expect(said()).toBe("yes no no yes yes"));
+});
+
+test("a thread offers to ask Nora about it only where it is of the primary group", async () => {
+  const offers = () => [...box.querySelectorAll("button")].some((b) => b.textContent === "Ask Nora about this");
+  await show(() => <ThreadPage id="thread-passport" />);
+  await sees(() => expect([!!box.querySelector("h1"), offers()]).toEqual([true, true]));
+  await act(async () => { client.setQueryData(["rooms"], ok(page([{ ...HIKERS, unit_primary: false }, FLAT], "name"))); });
+  await sees(() => expect([!!box.querySelector("h1"), offers()]).toEqual([true, false]));
 });
