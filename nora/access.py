@@ -548,17 +548,14 @@ class IdentityAccess:
         nearer nickname applies."""
         if self._persons is not None:
             return self._persons.name_transcript(transcript, platform=platform)
-        out: list[TranscriptRow] = []
-        for row in transcript:
-            if row.is_nora:
-                out.append(row)
-                continue
-            ref = await self.resolve_ref(platform, row.sender_id, scope=scope)
-            out.append(
-                row if ref is None
-                else replace(row, person_name=ref.name, person_id=ref.person_id)
-            )
-        return tuple(out)
+        # Once for each sender: every line's own read was half of a turn's statements.
+        senders = dict.fromkeys(row.sender_id for row in transcript if not row.is_nora)
+        refs = {sender: await self.resolve_ref(platform, sender, scope=scope)
+                for sender in senders}
+        return tuple(
+            row if row.is_nora or (ref := refs[row.sender_id]) is None
+            else replace(row, person_name=ref.name, person_id=ref.person_id)
+            for row in transcript)
 
     # ------------------------------------------------------------------
     # grants — `Policy.is_allowed`'s selected-backend replacement
