@@ -63,4 +63,6 @@
 }
 @media (prefers-reduced-motion: reduce) { [data-slot] { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
 /* What is on is indigo all over the web app; copper is what can be pressed. */
-[data-slot=switch][data-checked] { background: var(--indigo); }
+[data-slot=switch][data-checked] { background: light-dark(var(--indigo), oklch(from var(--indigo) .56 .13 h)); }
+/* Its knob is light, on and off, also where the page is dark: a dark one on "on" reads as off. Dark's own indigo is too pale to show it, so the track is deeper. */
+[data-slot=switch] [data-slot=switch-thumb] { background: light-dark(var(--canvas), var(--ink)); }
