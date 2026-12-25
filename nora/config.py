@@ -144,8 +144,6 @@ class BridgesConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     redis_url_env: str = "NORA_REDIS_URL"
-    # The bearer of the player's and the voice's addresses on the Discord bridge.
-    token_env: str = "NORA_BRIDGE_TOKEN"   # noqa: S105 — names a variable
     lease_seconds: int = 300
 
 
@@ -864,6 +862,8 @@ class SpeechTtsConfig(BaseModel):
     duck_ramp_ms: int = Field(default=150, gt=0)
     # Per-guild controller routing, and the join allow-list: empty leaves the voice seam unwired.
     sidecars: list[SidecarEntry] = Field(default_factory=list)
+    # What the controllers know the process that owns their connections by.
+    controller_credential_env: str = "VOICE_CONTROLLER_CREDENTIAL"
 
     @property
     def sidecars_by_guild(self) -> dict[str, str]:

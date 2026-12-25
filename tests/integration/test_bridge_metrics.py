@@ -48,7 +48,7 @@ async def producer(platform, tmp_path, monkeypatch, *, metrics):
             journal=journal, producer=StreamProducer(redis, cfg.stream), metrics=metrics)
         sink = JournalCaptureSink(journal=journal, publisher=publisher, metrics=metrics)
         bridge = DiscordBridge(
-            services=Services(), voice_token="", account_key=cfg.account_key,
+            services=Services(), account_key=cfg.account_key,
             client=SimpleNamespace(), capture=sink, publisher=publisher,
             journal=journal, metrics=metrics)
         bridge.attach(records=StandInBridge("discord").records)

@@ -1,21 +1,26 @@
 import asyncio
+import functools
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
 import nora.memory as memory
+from nora.app.bridge_reader import hand_on_once, record_intake_event
 from nora.app.composition_helpers import _music_channel_of, _reasoning_effort
 from nora.app.raw_clients import _AgentCompletionClient, _NormaliseOnly
-from nora.app.voice_events import VoiceEventConsumer
 from nora.doctrine.loader import DoctrineStore
+from nora.domain.models import NormalizedMessage
 from nora.domain.ports import DiscordPresenceSource, Speaker, VoicePresenceSource
 from nora.infra.music import YtDlpSource
+from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.music_queue import SqlMusicQueueStore
 from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.infra.tts import TextFormatter as SpeechTextFormatter
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
+from nora.platform.bridged import is_bridge
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import (
     BridgeDiscordPresence,
@@ -24,7 +29,10 @@ from nora.platform.discord.bridge_control import (
 )
 from nora.platform.discord.music_manager import MusicPlayerManager
 from nora.platform.discord.music_tool_bridge import DiscordMusicToolBridge
+from nora.voice.adapters.player import controller_events
 from nora.voice.adapters.tools import build as _build
+from nora.voice.adapters.utterances import woken_utterance_operations
+from nora.web.v1 import OperationRoute
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -54,11 +62,15 @@ def speech(_discord_bridge, allowlist, cfg, engine, metrics) -> SpeechWiring:
     # even when endpoints coincide.
     voice_hub: VoiceControllerHub | None = None
     if cfg.speech.tts.sidecars and not _discord_bridge:
+        credential = cfg.credentials.get(cfg.speech.tts.controller_credential_env, "")
+        if not credential:
+            log.error("%s is not set: every voice controller will refuse Nora",
+                      cfg.speech.tts.controller_credential_env)
         # In bridge mode the standalone bridge owns sidecar mappings and receives forwarded voice
         # work.
         voice_hub = VoiceControllerHub(
             {
-                guild_id: VoiceControllerClient(endpoint, effects=effects)
+                guild_id: VoiceControllerClient(endpoint, credential, effects=effects)
                 for guild_id, endpoint in cfg.speech.tts.sidecars_by_guild.items()
             }
         )
@@ -82,6 +94,7 @@ def speech(_discord_bridge, allowlist, cfg, engine, metrics) -> SpeechWiring:
             generation_probe=voice_hub.generation_for if voice_hub is not None else None,
             drop_voice_session=voice_hub.drop if voice_hub is not None else None,
             exit_voice_session=voice_hub.exit if voice_hub is not None else None,
+            room_probe=voice_hub.channel_for if voice_hub is not None else None,
         )
         if cfg.music.enabled and not _discord_bridge
         # Bridge mode: the standalone bridge owns THE manager (`entry.py`
@@ -191,23 +204,18 @@ def speaker(cfg, doctrine_store, metrics, *, cloud_credentials: Any = None) -> S
 @dataclass(frozen=True)
 class RoomsWiring:
     resolve_music_channel: Any
-    voice_event_consumer: Any
+    voice_events: Any
     voice_guild_ids: Any
 
 
-def rooms(_discord_bridge, allowlist, music_manager, voice_hub) -> RoomsWiring:
+def rooms(_discord_bridge, allowlist, music_manager, voice_hub, *, records) -> RoomsWiring:
     # The join allow-list IS the set of guilds a controller exists for — one
     # source of truth, so the gate and the client map can never disagree.
     voice_guild_ids = voice_hub.guild_ids if voice_hub is not None else frozenset()
-    # Callbacks need both the hub's deduplication and playback state and the manager's per-guild
-    # locks.
-    voice_event_consumer = (
-        VoiceEventConsumer(music_manager, voice_hub)
-        if music_manager is not None and voice_hub is not None
-        # Bridge mode: the controller posts to the bridge's
-        # `/v1/voice/event`, whose sink is the bridge's own consumer —
-        # there is no app-side session for an event to reconcile.
-        else None
+    # With a bridge the controllers report to it: there is no session here to move on.
+    voice_events = (
+        controller_events(music_manager, voice_hub, records=records, source="voice")
+        if voice_hub is not None else None
     )
     # Announcement destinations belong to room policy because they concern its members. The
     # destination channel need not be a room.
@@ -232,9 +240,23 @@ def rooms(_discord_bridge, allowlist, music_manager, voice_hub) -> RoomsWiring:
             )
     return RoomsWiring(
         resolve_music_channel=resolve_music_channel,
-        voice_event_consumer=voice_event_consumer,
+        voice_events=voice_events,
         voice_guild_ids=voice_guild_ids,
     )
+
+
+def woken(
+    cfg: Any, store: SqlBridgeStore, hand_on: Callable[[NormalizedMessage], Awaitable[None]],
+    room_of: Callable[[str], str | None],
+) -> OperationRoute:
+    """What the wake gate heard: taken in as the work of the bridge's own messages is, or handed
+    on here where Nora hears Discord herself and runs no such work for it."""
+    bridged = is_bridge(cfg.platforms.discord)
+    return woken_utterance_operations(
+        record=(functools.partial(record_intake_event, store) if bridged
+                else functools.partial(hand_on_once, store, hand_on=hand_on)),
+        find=store.event_by_alias, room_of=room_of,
+        account_key=cfg.platforms.discord.account_key if bridged else "direct")
 
 
 @dataclass(frozen=True)
@@ -258,9 +280,8 @@ def platforms(
     # manager unset.
     music_bridge: DiscordMusicToolBridge | BridgeMusicTool | None = None
     if _discord_bridge and "discord" in registry:
-        # Bridge mode: the app holds NO manager — the deterministic music
-        # surface forwards to the bridge's `/v1/music/{op}`, which executes
-        # against the bridge's own manager and voice cache.
+        # Bridge mode: the app holds NO manager. What is asked of the player goes to the bridge,
+        # which has the one manager and sees who is in a voice room.
         if cfg.music.enabled and discord_control is not None:
             music_bridge = BridgeMusicTool(control=discord_control)
     elif music_manager is not None and "discord" in registry:

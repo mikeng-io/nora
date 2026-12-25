@@ -74,7 +74,7 @@ class DiscordCommands(app_commands.Group):
                 interaction, "followup", m.join_failed_line(), ephemeral=True
             )
             return
-        if self._hub.session_for(guild_id) is not None:
+        if await self._hub.checked(guild_id) is not None:
             await self._command_acts.respond(
                 interaction, "followup", m.already_in_voice_line(), ephemeral=True
             )

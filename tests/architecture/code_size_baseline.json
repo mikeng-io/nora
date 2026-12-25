@@ -25,7 +25,7 @@
  },
  "deploy/discord-bridge/entry.py": {
   "comment_blocks": 4,
-  "internal_docstrings": 2
+  "internal_docstrings": 1
  },
  "deploy/signal-bridge/wrapper.py": {
   "comment_blocks": 2,
@@ -43,7 +43,6 @@
   "internal_docstrings": 1
  },
  "deploy/voice-wake/wakegate/service.py": {
-  "comment_blocks": 3,
   "internal_docstrings": 7
  },
  "evals/__main__.py": {
@@ -88,7 +87,7 @@
  },
  "nora/__main__.py": {
   "functions": {
-   "App.run": 144
+   "App.run": 131
   }
  },
  "nora/agent/guards.py": {
@@ -125,13 +124,13 @@
  },
  "nora/app/cli.py": {
   "functions": {
-   "add_subcommands": 161
+   "add_subcommands": 159
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1058,
+  "file_lines": 1060,
   "functions": {
-   "_compose_dependencies": 735
+   "_compose_dependencies": 736
   }
  },
  "nora/app/computer_queue.py": {
@@ -139,7 +138,7 @@
  },
  "nora/app/documents_service.py": {
   "functions": {
-   "DocumentService.publish": 132
+   "DocumentService.publish": 134
   }
  },
  "nora/app/fire.py": {
@@ -175,7 +174,7 @@
   }
  },
  "nora/domain/ports.py": {
-  "file_lines": 1404
+  "file_lines": 1406
  },
  "nora/domain/profile.py": {
   "file_lines": 1543,
@@ -246,7 +245,7 @@
   "file_lines": 1507
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1538,
+  "file_lines": 1373,
   "functions": {
    "DiscordBridge._observation_events": 200
   }
@@ -568,9 +567,6 @@
   "comment_blocks": 2,
   "file_lines": 854
  },
- "tests/contract/test_voice_controller_contract.py": {
-  "internal_docstrings": 1
- },
  "tests/contract/test_voice_presence_contract.py": {
   "internal_docstrings": 1
  },
@@ -658,7 +654,7 @@
   "internal_docstrings": 1
  },
  "tests/integration/test_bridge_entry_smoke.py": {
-  "internal_docstrings": 4
+  "internal_docstrings": 3
  },
  "tests/integration/test_bridge_observability.py": {
   "comment_blocks": 2,
@@ -675,12 +671,8 @@
   "comment_blocks": 1
  },
  "tests/integration/test_discord_bridge_control.py": {
-  "comment_blocks": 2,
-  "file_lines": 921,
-  "functions": {
-   "test_the_bridge_owns_the_whole_graph_while_the_app_proxies": 132
-  },
-  "internal_docstrings": 3
+  "comment_blocks": 1,
+  "internal_docstrings": 2
  },
  "tests/integration/test_eval_official_entry_scoped.py": {
   "internal_docstrings": 1
@@ -1018,7 +1010,7 @@
   "comment_blocks": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
-  "file_lines": 970,
+  "file_lines": 969,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_identity_startup_wait.py": {
@@ -1054,7 +1046,7 @@
  },
  "tests/unit/test_document_checker.py": {
   "comment_blocks": 4,
-  "file_lines": 984
+  "file_lines": 970
  },
  "tests/unit/test_documents_service.py": {
   "file_lines": 1021
@@ -1187,7 +1179,7 @@
  },
  "tests/unit/test_music_player.py": {
   "comment_blocks": 2,
-  "file_lines": 1099
+  "file_lines": 1087
  },
  "tests/unit/test_music_player_manager.py": {
   "comment_blocks": 5,
@@ -1252,7 +1244,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 1,
-  "file_lines": 1377
+  "file_lines": 1402
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,
@@ -1317,9 +1309,6 @@
  },
  "tests/unit/test_vision_preprocess.py": {
   "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "tests/unit/test_voice_hub.py": {
   "internal_docstrings": 1
  },
  "tests/unit/test_ytdlp_source.py": {

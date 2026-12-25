@@ -65,7 +65,6 @@ base_url = "http://telegram-bridge:18094"  # the bridge holds the bot token; the
 # [bridges]
 
 # redis_url_env = "NORA_REDIS_URL"
-# token_env = "NORA_BRIDGE_TOKEN"   # the Discord bridge's player and voice alone
 # lease_seconds = 300
 
 [llm]
@@ -401,6 +400,7 @@ device = "cpu"                # "cpu" or explicit Radeon "vulkan"; applies to ei
 enabled = false
 provider = ""                  # "" = no speaker; set "vertex" (uses [google_cloud]) or "minimax_cn"
 sidecars = []
+# controller_credential_env = "VOICE_CONTROLLER_CREDENTIAL"  # what the controllers know their owner by
 # voice = "Aoede"              # Vertex Gemini-TTS default; MiniMax uses e.g. "Cantonese_CuteGirl"
 speed = 1.0                    # speaking rate, 0.5 to 2.0
 pitch = 0.0                    # semitones, -12 to 12
@@ -926,3 +926,17 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # A bridge handing its events over through intake: kinds = ["intake.event"],
 # sources = ["<platform>"], platform_account = "<platform>:<its account_key>".
 # Empty sources accept no event.
+
+# The wake gate, which tells Nora what somebody said after her name. It is in a container of its own,
+# so the private door has to listen beyond itself, on every network of hers. The port is never
+# published. A release before the voice contract refuses both entries.
+
+# [api]
+# private_host = "0.0.0.0"         # "127.0.0.1" by default
+
+# [api.services.voice-wake]        # contracts = ["intake"], sources = ["discord"]
+# kinds = ["intake.woken_utterance"]
+# recogniser_env = "NORA_SERVICE_VOICE_WAKE"
+
+# An audio controller, only where Nora holds the Discord connection herself (mode = "direct"):
+# contracts = ["voice"], kinds = ["voice.playback_event"], and private_host as above.

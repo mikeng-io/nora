@@ -148,10 +148,7 @@ def channels(cfg: Any, reload_files: Any)-> ChannelsWiring:
         and getattr(cfg.platforms.discord, "mode", "direct") == "bridge"
     )
     discord_control: BridgeControlClient | None = (
-        BridgeControlClient(
-            bridge_endpoint(cfg, "discord"),
-            voice_token=cfg.credentials.get(cfg.bridges.token_env, ""),
-        )
+        BridgeControlClient(bridge_endpoint(cfg, "discord"))
         if _discord_bridge
         else None
     )
@@ -227,8 +224,6 @@ async def adapters(
     bridged = bridge_platforms(cfg.platforms)
     if bridged:
         missing = unknown_to_bridges(cfg, bridged)
-        if "discord" in bridged and not cfg.credentials.get(cfg.bridges.token_env, ""):
-            missing.append(cfg.bridges.token_env)
         if missing:
             raise StartupError(
                 f"bridge mode is enabled for {bridged} but {', '.join(missing)} is not set — "
@@ -261,7 +256,6 @@ async def adapters(
             ),
             discord_control_effects=memory.EffectRecorder(memory.wire.act_envelope(engine)),
             instagram_summons=summons_inbox,
-            bridge_token=cfg.credentials.get(cfg.bridges.token_env, ""),
             bridge_credentials={
                 name: bridge_endpoint(cfg, name).token for name in bridged},
             owner=owner,

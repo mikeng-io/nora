@@ -306,8 +306,7 @@ class IsolatedServices:
                 # (docs/design/platform/README.md «Startup»);
                 # the case-owned bridges are local, so generated ones serve.
                 **{name: cfg.credentials.get(name) or uuid.uuid4().hex for name in (
-                    cfg.bridges.token_env,
-                    *(platform.credential_env for _, platform in cfg.platforms))},
+                    platform.credential_env for _, platform in cfg.platforms)},
             }))
         return cfg
 

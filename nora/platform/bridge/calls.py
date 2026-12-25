@@ -155,6 +155,11 @@ class BridgeCalls:
         listed, _next = await self._collection("GET", "/v1/platform/own-accounts")
         return listed.items
 
+    async def players(self) -> dict[str, dict[str, Any]]:
+        """What the player of each server plays, by the server; raises when it cannot be told."""
+        listed, _next = await self._collection("GET", "/v1/voice/lists")
+        return {str(item.get("id")): item for item in listed.items}
+
     async def health(self) -> dict[str, dict[str, Any]]:
         """The parts of the bridge's own health, by name; raises when it does not answer."""
         listed, _next = await self._collection("GET", "/v1/system/health")
@@ -183,20 +188,24 @@ class BridgeCalls:
             return None
         return None
 
-    async def submit(self, operation: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    async def submit(
+        self, operation: Mapping[str, Any], *, contract: str = "platform",
+    ) -> tuple[str, dict[str, Any]]:
         """What became of an operation and what its result says. Raises when no outcome came: it
         may have been done all the same."""
         status, told, _raw = await self._call(
-            "POST", "/v1/platform/operations", seconds=_SUBMIT_SECONDS, json=dict(operation))
+            "POST", f"/v1/{contract}/operations", seconds=_SUBMIT_SECONDS, json=dict(operation))
         outcome, item = told.get("outcome"), told.get("payload")
         if not isinstance(outcome, str):
             raise BridgeUnavailableError(f"operation -> {status}", status=status)
         return outcome, item if isinstance(item, dict) else {}
 
-    async def operation(self, operation_id: str) -> dict[str, Any] | None:
+    async def operation(
+        self, operation_id: str, *, contract: str = "platform",
+    ) -> dict[str, Any] | None:
         """The record of an operation, None when there is none; raises when nobody can say."""
         status, told, _raw = await self._call(
-            "GET", f"/v1/platform/operations/{quote(operation_id, safe='')}")
+            "GET", f"/v1/{contract}/operations/{quote(operation_id, safe='')}")
         if status != 200:
             raise BridgeUnavailableError(f"operation record -> {status}", status=status)
         item = told.get("payload")

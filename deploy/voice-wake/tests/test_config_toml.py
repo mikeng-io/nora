@@ -61,9 +61,10 @@ def test_env_no_longer_overrides_model_knobs(tmp_path: Path) -> None:
 
 
 def test_env_still_owns_identity_and_binds(tmp_path: Path) -> None:
-    env = {"WAKE_LISTEN_PORT": "4700", "NORA_INGEST_URL": "http://n:1"}
+    env = {"WAKE_LISTEN_PORT": "4700", "NORA_INTAKE_URL": "http://n:1",
+           "VOICE_WAKE_CREDENTIAL": " its-own "}
     cfg = build_config(tmp_path / "nope.toml", env=env)
-    assert (cfg.listen_port, cfg.nora_url) == (4700, "http://n:1")
+    assert (cfg.listen_port, cfg.nora_url, cfg.nora_credential) == (4700, "http://n:1", "its-own")
 
 
 def test_malformed_config_raises(tmp_path: Path) -> None:

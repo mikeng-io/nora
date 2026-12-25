@@ -57,7 +57,7 @@ async def world(aiohttp_server):
     guild.add_member(FakeDiscordMember(int(MEMBER))).nick = "Alice"
     client = FakeDiscordClient([guild])
     bridge = DiscordBridge(
-        services=bridge_services(RECOGNISER), voice_token="", account_key="unit-account",
+        services=bridge_services(RECOGNISER), account_key="unit-account",
         client=client,
         bot_token="unit-bot-token",  # noqa: S106 — a synthetic fixture token
         api_base=str(rest_server.make_url("")).rstrip("/"))

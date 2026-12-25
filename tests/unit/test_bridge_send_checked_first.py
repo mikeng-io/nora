@@ -88,11 +88,11 @@ def test_the_shared_bearer_is_nobodys_credential(name: str) -> None:
     assert services_from_env({RECOGNISER_ENV: recogniser, name: "another"}).names == ("nora",)
 
 
-def test_nora_does_not_start_with_a_bridges_credential_as_the_shared_bearer() -> None:
+def test_nora_does_not_start_with_a_bridges_credential_as_the_audio_controllers() -> None:
     cfg = SimpleNamespace(
         platforms=[("signal", SimpleNamespace(credential_env="S")),
                    ("discord", SimpleNamespace(credential_env="D"))],
-        bridges=SimpleNamespace(token_env="SHARED"),  # noqa: S106 — names a variable
+        speech=SimpleNamespace(tts=SimpleNamespace(controller_credential_env="SHARED")),
         credentials={"S": "one", "D": "two", "SHARED": "two"})
     assert shared_by_bridges(cfg) == ["D", "SHARED"]
     cfg.credentials["SHARED"] = "three"

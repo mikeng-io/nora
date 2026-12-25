@@ -37,7 +37,7 @@ from nora.platform.bridge.contract import (
 from nora.platform.bridge.custody import Custody
 from nora.platform.bridge.operations import platform_effect
 from nora.platform.bridge.service import ActionReply
-from nora.platform.bridge.serving import NORA, bridge_part, health_parts
+from nora.platform.bridge.serving import NORA, Beside, bridge_part, health_parts
 from nora.platform.signal.bridge_reads import SignalReads
 from nora.web.v1 import HealthPart
 from nora.web.v1.body import CALLER_KEY
@@ -114,6 +114,8 @@ class StandInBridge:
     files: BridgeFiles | None = None
     health: tuple[HealthPart, ...] = field(default_factory=lambda: health_parts(session=None))
     actions: list[dict[str, Any]] = field(default_factory=list)
+    #: What it serves of another contract.
+    beside: Beside | None = None
 
     def __post_init__(self) -> None:
         self._kept = tempfile.TemporaryDirectory(prefix="stand-in-bridge-")
@@ -148,7 +150,8 @@ class StandInBridge:
 
         return bridge_part(
             self.platform, services=services or Services(), reads=self.said, records=self.records,
-            effect=_effect, offers=self.offers, files=self.files, health=_health, metrics=None)
+            effect=_effect, offers=self.offers, files=self.files, health=_health, metrics=None,
+            beside=self.beside)
 
     def app(self) -> web.Application:
         """An application of its own that serves it."""

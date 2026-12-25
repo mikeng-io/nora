@@ -188,7 +188,7 @@ def process(example_config_path: Path, tmp_path: Path, monkeypatch) -> Process:
     for name, value in {
         "NORA_STORE_MIGRATE_AT_START": "false", "OMNIROUTE_API_KEY": "generated",
         "LIFE360_AUTH_TOKEN": "generated", "NORA_BRIDGE_ACCOUNT_KEY": "acct-1",
-        "NORA_BRIDGE_API_TOKEN": "generated", "NORA_BRIDGE_CORRELATION_KEY": "00" * 32,
+        "NORA_BRIDGE_CORRELATION_KEY": "00" * 32,
         "NORA_BRIDGE_JOURNAL": str(tmp_path / "journal.jsonl"),
         "NORA_BRIDGE_ATTACH_DIR": str(tmp_path / "attachments"),
         "NORA_REDIS_URL": "redis://127.0.0.1:1/0", "DISCORD_BOT_TOKEN": "generated",

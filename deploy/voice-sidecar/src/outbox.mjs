@@ -1,15 +1,6 @@
-// Event outbox (docs/design/voice/README.md):
-// every controller -> nora event is POSTed to NORA_EVENT_URL. A failed
-// delivery (non-2xx or transport error) parks the event in a bounded queue
-// (<=256; on overflow the OLDEST is dropped and counted) and the queue is
-// retried oldest-first with exponential backoff (1s -> 2s -> ... cap 60s)
-// until 2xx. Every attempt carries a per-attempt abort timeout (10s) so a
-// receiver that accepts and never answers is a retryable delivery failure,
-// not a stalled pipeline. This retry loop is also the redelivery-on-reconnect mechanism:
-// if nora is down when a track ends, the event lands once nora is back.
-//
-// event_seq is assigned at push time and is strictly increasing for the
-// life of the process; /voice/status exposes it as last_event_seq.
+// What happened on a server's connection, handed to the process that owns it: each event is one `playback_event`
+// operation, sent under its own identity until its end is told, oldest first with growing pauses. The queue is
+// bounded, and past the bound the oldest is dropped and counted.
 
 import { randomUUID } from 'node:crypto';
 
@@ -19,9 +10,19 @@ export const realClock = {
   clearTimeout: (t) => clearTimeout(t),
 };
 
+const EVENTS = {
+  'track-finished': 'track_finished',
+  'stream-failed': 'stream_failed',
+  'speech-finished': 'speech_finished',
+  'voice-death': 'connection_lost',
+  'channel-emptied': 'room_emptied',
+};
+// After these nothing changes any more, whatever they say of the event.
+const FINAL = new Set(['complete', 'rejected', 'denied', 'unsupported', 'uncertain']);
+
 export function createOutbox({
-  url,
-  headers = {},
+  guildId,
+  owner, // { url, credential }
   fetchImpl,
   clock = realClock,
   maxEvents = 256,
@@ -32,14 +33,19 @@ export function createOutbox({
 }) {
   let seq = 0;
   let dropped = 0;
+  let stuck = null; // why the oldest was not taken, null while they are
   const pending = [];
   let draining = false;
   let inFlight = 0; // events popped for delivery but not yet settled
   let timer = null;
   let delay = baseDelayMs;
 
-  function push(type, fields = {}) {
-    const event = { type, event_id: randomUUID(), event_seq: ++seq, ...fields };
+  function push(type, { generation, playback_id: playback, channel_id: room, reason }) {
+    if (!generation) return null; // the connection it was on has ended, and so has the sound
+    const event = {
+      id: randomUUID(), kind: 'playback_event', subject: guildId, event: EVENTS[type], generation, number: ++seq,
+      ...(playback ? { playback } : {}), ...(room ? { room } : {}), ...(reason ? { reason: String(reason).slice(0, 128) } : {}),
+    };
     // In-flight events count toward the bound: a delivery that fails and is
     // reinserted must never push the queue past maxEvents.
     while (pending.length + inFlight >= maxEvents && pending.length) {
@@ -60,20 +66,21 @@ export function createOutbox({
     // transport error and the backoff retry owns the redelivery.
     const aborter = new AbortController();
     const timeout = clock.setTimeout(() => aborter.abort(), fetchTimeoutMs);
-    let res;
+    let outcome;
     try {
-      res = await fetchImpl(url, {
+      const res = await fetchImpl(`${owner.url}/v1/voice/operations`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', ...headers },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${owner.credential}` },
         body: JSON.stringify(event),
         signal: aborter.signal,
+        redirect: 'error',
       });
+      outcome = (await res.json().catch(() => null))?.outcome ?? `http_${res.status}`;
     } finally {
       clock.clearTimeout(timeout);
     }
-    if (!res || res.status < 200 || res.status >= 300) {
-      throw new Error(`event endpoint answered ${res?.status ?? 'nothing'}`);
-    }
+    if (!FINAL.has(outcome)) throw new Error(outcome);
+    if (outcome !== 'complete') log('event_not_applied', { event_type: event.event, number: event.number, outcome });
   }
 
   async function drain() {
@@ -92,12 +99,14 @@ export function createOutbox({
         try {
           await deliver(event);
           delay = baseDelayMs;
+          stuck = null;
         } catch (err) {
           pending.unshift(event); // stays oldest-first for the retry
+          stuck = String(err?.message ?? err);
           log('event_delivery_failed', {
-            event_type: event.type,
-            event_seq: event.event_seq,
-            error: String(err?.message ?? err),
+            event_type: event.event,
+            number: event.number,
+            error: stuck,
             retry_in_ms: delay,
           });
           timer = clock.setTimeout(() => {
@@ -119,7 +128,8 @@ export function createOutbox({
     push,
     // Exposed for tests and for an explicit nudge after reconnect.
     flush: drain,
-    lastEventSeq: () => seq,
+    count: () => seq,
+    stuck: () => stuck,
     dropped: () => dropped,
     pendingCount: () => pending.length,
   };

@@ -72,7 +72,7 @@ def _world(tmp_path, kind: int, *, cache: str = "cached", parent: str = ROOM, **
     journal = Journal(tmp_path / "journal.jsonl")
     publisher = JournalPublisher(journal=journal, producer=_Producer())
     bridge = DiscordBridge(
-        services=Services(), voice_token="", account_key="acct", client=client,
+        services=Services(), account_key="acct", client=client,
         correlation_key=b"\x22" * 32,
         projection=lambda: {"revision": 1, "enabled": True,
                             "rooms": [CONV, f"{GUILD}/{FORUM}"],

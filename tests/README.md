@@ -187,7 +187,7 @@ environment:
 
 | variable | is |
 |---|---|
-| `NORA_API_SERVER` | whose committed document it serves, by its name in `PARTS` (`scripts/api_contract.py`), such as `whatsapp-bridge` |
+| `NORA_API_SERVER` | whose committed document it serves, by its name in `PARTS` (`scripts/api_contract.py`), such as `whatsapp-bridge` or `voice-controller` |
 | `NORA_API_ADDRESS` | such as `http://127.0.0.1:18081` |
 | `NORA_API_CREDENTIAL`, `NORA_API_OTHER_CREDENTIAL` | two callers registered for everything the server offers |
 | `NORA_API_NARROW_CREDENTIAL`, `NORA_API_NARROW_READS` | a caller for no kind, and the collections it may read: `platform.own-accounts,platform.rooms` |

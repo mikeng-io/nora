@@ -1,21 +1,7 @@
-"""Boot self-test: prove the wake path can still wake, before a user tries.
-
-Why this exists. A gate can be armed, `/health` can answer 200, frames and
-bytes can count up and the model can score every 80 ms chunk while the gate
-never fires. The score is the one number that says otherwise, so the gate
-demonstrates, once at boot, that a known 「喂 Nora」 crosses its own threshold
-THROUGH THE PRODUCTION PATH: the
-sidecar's 20 ms 48 kHz stereo frame shape, `stereo_to_mono`, the 3:1
-`downsample_to_16k`, the real ONNX model, and `WakeGate` itself. A stub
-anywhere would defeat the point: every component can look fine on its own
-while the path as a whole cannot wake.
-
-Fail-closed, and the three outcomes stay distinct: PASS means an utterance
-came out, FAIL means the audio was scored and did not wake her, ERROR means
-the test could not be run at all. ERROR is never PASS. None of them stop the
-service: a gate that cannot self-test is still better than no gate, and the
-operator's signal is the log line and `/health`, not a crash loop that would
-destroy the evidence (the same reason `/health` is liveness, not readiness).
+"""Boot self-test: a known 「喂 Nora」 crosses the gate's threshold through the production path,
+from the sidecar's frame shape to the real model. No stub, since every part can look right alone
+while the whole cannot wake. FAIL is audio that did not wake her, ERROR a test that could not run
+and never a PASS. None stops the service: the log line and `/metrics` tell it.
 """
 
 from __future__ import annotations

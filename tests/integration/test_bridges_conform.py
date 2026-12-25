@@ -30,22 +30,30 @@ from tests.bridge_worlds import (
     OTHER,
     OTHERWISE,
     ROOMS,
+    VOICE_OTHERWISE,
     WORLDS,
     World,
     act,
     signal_wrapper,
+    voice_act,
 )
 from tests.web.api_conformance import File, Narrow, Sample, Server, examine, said
 
 pytestmark = pytest.mark.integration
 
 #: What the suite cannot see of each bridge, so a new gap is not taken for one of these.
-UNCHECKED: dict[str, set[str]] = {}
+UNCHECKED: dict[str, set[str]] = {"discord": {
+    f"POST /v1/voice/operations {kind}: no sample of the operation"
+    for kind in ("clear", "pause", "resume")}}
 
 
 def _sample(world: World, kind: str) -> Sample:
     return Sample(lambda: act(kind, world.platform, world.line),
                   lambda body: {**body, **OTHERWISE[kind]})
+
+
+def _voice_sample(kind: str) -> Sample:
+    return Sample(lambda: voice_act(kind), lambda body: {**body, **VOICE_OTHERWISE[kind]})
 
 
 @pytest.mark.parametrize("platform", sorted(WORLDS))
@@ -69,7 +77,9 @@ async def test_a_bridge_keeps_every_rule_of_the_one_api(
         report = await examine(Server(
             address=address, document=read_part(f"{platform}-bridge"),
             credentials={"service": GOOD}, other=OTHER, foreign=FOREIGN,
-            operations={f"platform.{kind}": _sample(world, kind) for kind in KIND_NAMES},
+            operations={f"platform.{kind}": _sample(world, kind) for kind in KIND_NAMES} | (
+                {} if platform != "discord" else {
+                    f"voice.{kind}": _voice_sample(kind) for kind in VOICE_OTHERWISE}),
             queries={"platform.rooms": {"room": room}, "platform.members": {"room": room},
                      "platform.activity": {"kind": "online", "people": ["100000000000000004"]}},
             narrow=Narrow(NARROW, frozenset({"platform.own-accounts", "platform.rooms"})),
@@ -81,6 +91,8 @@ async def test_a_bridge_keeps_every_rule_of_the_one_api(
     for line in (*report.unchecked, *said(report)):
         print("told:", line)
     assert said(report) == []
+    assert {line for line in report.unchecked if "/v1/voice/" in line} == UNCHECKED.get(
+        platform, set())
 
 
 async def _document(address: str) -> dict[str, Any]:
@@ -129,7 +141,8 @@ async def test_a_bridge_that_knows_no_caller_is_live_not_ready_and_answers_nobod
     platform: str, clean_pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The container is unhealthy and says which setting is missing; nothing is open meanwhile."""
-    monkeypatch.setattr(bridge_worlds, "SERVICES", services_from_env({}))
+    monkeypatch.setattr(
+        bridge_worlds, "SERVICES", dict.fromkeys(WORLDS, services_from_env({})))
     async with WORLDS[platform](clean_pg_url, tmp_path) as world:
         address = await world.start()
         async with aiohttp.ClientSession(headers={"Authorization": f"Bearer {GOOD}"}) as nora:

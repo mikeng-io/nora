@@ -441,6 +441,182 @@
     "title": "ScopePayload",
     "type": "object"
    },
+   "SongItem": {
+    "description": "A song on a player's list.",
+    "properties": {
+     "address": {
+      "title": "Address",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "address"
+    ],
+    "title": "SongItem",
+    "type": "object"
+   },
+   "VoiceOperationItem": {
+    "description": "What became of an operation.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "playback": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of a `play`: its playback.",
+      "title": "Playback"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why it was not done, or why nobody knows.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of a `join`: the run it began.",
+      "title": "Run"
+     },
+     "song": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SongItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The song it was about, where there was one."
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subject"
+     },
+     "waits": {
+      "default": false,
+      "description": "Of an `add`: another song still plays.",
+      "title": "Waits",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "VoiceOperationItem",
+    "type": "object"
+   },
+   "WokenUtteranceItem": {
+    "description": "What became of an utterance. It does not repeat the words.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "woken_utterance",
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_voice_room",
+         "not_heard_now",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "WokenUtteranceItem",
+    "type": "object"
+   },
    "bridge_event_operations.event": {
     "additionalProperties": false,
     "description": "`event`: one captured event, its `id` the envelope's own event id.",
@@ -468,118 +644,6 @@
      "envelope"
     ],
     "title": "BridgeEventOperation",
-    "type": "object"
-   },
-   "bridge_event_operations.record": {
-    "properties": {
-     "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
-     },
-     "outcome": {
-      "$ref": "#/components/schemas/ReadOutcome"
-     },
-     "payload": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/BridgeEventItem"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "scope": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/ScopePayload"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "trace": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Trace"
-     },
-     "when": {
-      "format": "date-time",
-      "title": "When",
-      "type": "string"
-     }
-    },
-    "required": [
-     "outcome",
-     "when",
-     "from"
-    ],
-    "title": "ReadEnvelope[BridgeEventItem]",
-    "type": "object"
-   },
-   "bridge_event_operations.result": {
-    "properties": {
-     "from": {
-      "$ref": "#/components/schemas/ReadSourcePayload"
-     },
-     "outcome": {
-      "$ref": "#/components/schemas/OperationOutcome"
-     },
-     "payload": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/BridgeEventItem"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "scope": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/ScopePayload"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null
-     },
-     "trace": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Trace"
-     },
-     "when": {
-      "format": "date-time",
-      "title": "When",
-      "type": "string"
-     }
-    },
-    "required": [
-     "outcome",
-     "when",
-     "from"
-    ],
-    "title": "OperationEnvelope[BridgeEventItem]",
     "type": "object"
    },
    "health.item": {
@@ -694,6 +758,126 @@
     "title": "ReadEnvelope[PagePayload[HealthPart]]",
     "type": "object"
    },
+   "intake_operations.record": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BridgeEventItem"
+       },
+       {
+        "$ref": "#/components/schemas/WokenUtteranceItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Payload"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[Union[BridgeEventItem, WokenUtteranceItem]]",
+    "type": "object"
+   },
+   "intake_operations.result": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/BridgeEventItem"
+       },
+       {
+        "$ref": "#/components/schemas/WokenUtteranceItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Payload"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "OperationEnvelope[Union[BridgeEventItem, WokenUtteranceItem]]",
+    "type": "object"
+   },
    "queues.item": {
     "properties": {
      "from": {
@@ -805,6 +989,285 @@
     ],
     "title": "ReadEnvelope[PagePayload[QueueItem]]",
     "type": "object"
+   },
+   "voice_operations.playback_event": {
+    "additionalProperties": false,
+    "description": "What happened on a connection, from its controller to the process that owns it. `id` is the\nevent's own.",
+    "properties": {
+     "event": {
+      "enum": [
+       "track_finished",
+       "stream_failed",
+       "speech_finished",
+       "connection_lost",
+       "room_emptied"
+      ],
+      "title": "Event",
+      "type": "string"
+     },
+     "generation": {
+      "description": "The run of the connection it happened on.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Generation",
+      "type": "string"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "playback_event",
+      "title": "Kind",
+      "type": "string"
+     },
+     "number": {
+      "description": "Counts up by one with each event of the server's, while the controller runs.",
+      "minimum": 1,
+      "title": "Number",
+      "type": "integer"
+     },
+     "playback": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Playback"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why a stream failed, in one word.",
+      "title": "Reason"
+     },
+     "room": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Room"
+     },
+     "subject": {
+      "description": "The server, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "event",
+     "generation",
+     "number"
+    ],
+    "title": "PlaybackEvent",
+    "type": "object"
+   },
+   "voice_operations.record": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VoiceOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[VoiceOperationItem]",
+    "type": "object"
+   },
+   "voice_operations.result": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/VoiceOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "OperationEnvelope[VoiceOperationItem]",
+    "type": "object"
+   },
+   "woken_utterances.woken_utterance": {
+    "additionalProperties": false,
+    "description": "What one person said after her name in a voice room, in words. The sound is gone by now.",
+    "properties": {
+     "account": {
+      "description": "Who spoke, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Account",
+      "type": "string"
+     },
+     "heard_at": {
+      "description": "One more than five minutes old or five seconds ahead is refused, unless it is a repeat.",
+      "format": "date-time",
+      "title": "Heard At",
+      "type": "string"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "woken_utterance",
+      "title": "Kind",
+      "type": "string"
+     },
+     "platform": {
+      "const": "discord",
+      "title": "Platform",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The server it was heard on, by the platform's own word.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "voice_room": {
+      "description": "The voice room it was heard in.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Voice Room",
+      "type": "string"
+     },
+     "words": {
+      "maxLength": 8000,
+      "minLength": 1,
+      "pattern": "^[^\\x00]*$",
+      "title": "Words",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "platform",
+     "voice_room",
+     "account",
+     "words",
+     "heard_at"
+    ],
+    "title": "WokenUtterance",
+    "type": "object"
    }
   },
   "securitySchemes": {
@@ -886,7 +1349,8 @@
   },
   "/v1/intake/operations": {
    "post": {
-    "operationId": "submit_bridge_event_operations",
+    "description": "An identity another owner of this contract already holds is `rejected` with no payload and changes nothing; its record reads back by id.",
+    "operationId": "submit_intake_operations",
     "parameters": [
      {
       "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
@@ -902,7 +1366,21 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/bridge_event_operations.event"
+        "discriminator": {
+         "mapping": {
+          "event": "#/components/schemas/bridge_event_operations.event",
+          "woken_utterance": "#/components/schemas/woken_utterances.woken_utterance"
+         },
+         "propertyName": "kind"
+        },
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/bridge_event_operations.event"
+         },
+         {
+          "$ref": "#/components/schemas/woken_utterances.woken_utterance"
+         }
+        ]
        }
       }
      },
@@ -913,7 +1391,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/bridge_event_operations.result"
+         "$ref": "#/components/schemas/intake_operations.result"
         }
        }
       },
@@ -1029,7 +1507,7 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/bridge_event_operations.result"
+           "$ref": "#/components/schemas/intake_operations.result"
           },
           {
            "properties": {
@@ -1064,9 +1542,10 @@
     "x-nora-contract": "intake",
     "x-nora-fresh-proof": [],
     "x-nora-kind": "operation",
-    "x-nora-name": "bridge_event_operations",
+    "x-nora-name": "intake_operations",
     "x-nora-operation-kinds": [
-     "event"
+     "event",
+     "woken_utterance"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -1082,16 +1561,24 @@
   },
   "/v1/intake/operations/{id}": {
    "get": {
-    "operationId": "get_bridge_event_operations",
+    "operationId": "get_intake_operations",
     "parameters": [
      {
       "in": "path",
       "name": "id",
       "required": true,
       "schema": {
-       "maxLength": 128,
-       "minLength": 1,
-       "type": "string"
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+         "type": "string"
+        }
+       ]
       }
      }
     ],
@@ -1100,7 +1587,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/bridge_event_operations.record"
+         "$ref": "#/components/schemas/intake_operations.record"
         }
        }
       },
@@ -1148,7 +1635,7 @@
         "schema": {
          "anyOf": [
           {
-           "$ref": "#/components/schemas/bridge_event_operations.record"
+           "$ref": "#/components/schemas/intake_operations.record"
           },
           {
            "properties": {
@@ -1183,7 +1670,7 @@
     "x-nora-collection": "operations",
     "x-nora-contract": "intake",
     "x-nora-kind": "operation_record",
-    "x-nora-name": "bridge_event_operations",
+    "x-nora-name": "intake_operations",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
@@ -1606,6 +2093,312 @@
      "unavailable"
     ]
    }
+  },
+  "/v1/voice/operations": {
+   "post": {
+    "operationId": "submit_voice_operations",
+    "parameters": [
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/voice_operations.playback_event"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/voice_operations.result"
+        }
+       }
+      },
+      "description": "Operation ended in a final outcome."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed operation request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "enum": [
+            "forbidden",
+            "different_person",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
+           "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor",
+             "host_code"
+            ],
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/voice_operations.result"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable or uncertain."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Submit one voice operation of the kind in its body.",
+    "tags": [
+     "voice"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-contract": "voice",
+    "x-nora-fresh-proof": [],
+    "x-nora-kind": "operation",
+    "x-nora-name": "voice_operations",
+    "x-nora-operation-kinds": [
+     "playback_event"
+    ],
+    "x-nora-outcomes": [
+     "complete",
+     "pending",
+     "denied",
+     "rejected",
+     "unsupported",
+     "incomplete",
+     "uncertain",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/voice/operations/{id}": {
+   "get": {
+    "operationId": "get_voice_operations",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/voice_operations.record"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/voice_operations.record"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Read what became of one voice operation by its id.",
+    "tags": [
+     "voice"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collection": "operations",
+    "x-nora-contract": "voice",
+    "x-nora-kind": "operation_record",
+    "x-nora-name": "voice_operations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
   }
  },
  "security": [
@@ -1630,6 +2423,10 @@
   {
    "description": "A process's health, tools and skills; its queues, reload and pause.",
    "name": "system"
+  },
+  {
+   "description": "A voice connection, what it plays and what it reports; the player on it; a venue session.",
+   "name": "voice"
   },
   {
    "description": "What belongs to no contract: this document, and word of what changed.",

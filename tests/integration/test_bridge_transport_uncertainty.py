@@ -45,7 +45,7 @@ async def test_bridge_identity_rejects_unusable_primary(primary):
 
 async def test_discord_identity_unavailable_until_ready_then_mention_engages():
     bridge = DiscordBridge(
-        services=bridge_services(RECOGNISER), voice_token="", account_key="generated-account",
+        services=bridge_services(RECOGNISER), account_key="generated-account",
         client=SimpleNamespace(user=None, is_closed=lambda: False),
         records=StandInBridge("discord").records)
     async with TestServer(bridge.routes()) as server:
@@ -137,7 +137,7 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
     async with TestServer(app) as server:
         endpoint = BridgeEndpoint(str(server.make_url("")).rstrip("/"), "synthetic")
         transport = BridgeAdapter("discord" if discord else "signal", endpoint)
-        control = BridgeControlClient(endpoint, voice_token="synthetic")  # noqa: S106 — a synthetic one
+        control = BridgeControlClient(endpoint)
         root = (BridgeDiscordAdapter(delegate=transport, control=control)
                 if discord else transport)
         facades = []
@@ -183,7 +183,8 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
             }
             if discord:
                 assert await bound.own_handle() == "nora"
-                control_session = await control._client()
+                assert await control.player("1") is None
+                control_session = control.calls._session
                 control_connector = control_session.connector
                 assert control_connector is not None and not control_connector.closed
 
@@ -193,7 +194,7 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
             if discord:
                 assert not control_session.closed and not control_connector.closed
                 assert await sibling.own_handle() == "nora"
-                assert await control._client() is control_session
+                assert control.calls._session is control_session
             assert (await sibling.health()).connected
             assert (await root.health()).connected
             assert transport._calls._session is session

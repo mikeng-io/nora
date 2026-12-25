@@ -38,6 +38,9 @@ _MUSIC_REPORT: Mapping[str, str] = {
     "nothing_found": "Say so plainly, and don't guess.",
     "unavailable": "Say you couldn't, and don't guess or pretend it worked.",
 }
+#: For what may have been done: asked for again, it could be done twice.
+_MUSIC_UNKNOWN = ("It is not known whether that was done, and it may still happen. Say so, and "
+                  "read what is on before trying again.")
 
 
 def _music_result(outcome: MusicToolOutcome) -> dict[str, object]:
@@ -51,7 +54,7 @@ def _music_result(outcome: MusicToolOutcome) -> dict[str, object]:
         result["queued"] = True
     if outcome.upcoming:
         result["next"] = list(outcome.upcoming)
-    report = _MUSIC_REPORT.get(outcome.status, "")
+    report = _MUSIC_UNKNOWN if outcome.uncertain else _MUSIC_REPORT.get(outcome.status, "")
     note = " ".join(part for part in (outcome.note, report) if part)
     if note:
         result["note"] = note

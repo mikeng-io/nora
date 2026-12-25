@@ -134,6 +134,11 @@ class BridgeStubs:
     async def _music_unavailable(_request: web.Request) -> web.Response:
         return web.Response(status=503, text="music session unavailable")
 
+    @staticmethod
+    async def _no_player(_request: web.Request) -> web.Response:
+        # An end, as one that is only away would be asked again for a minute.
+        return web.json_response({"outcome": "unsupported", "payload": None})
+
     def _undeclared(self, request: web.Request) -> web.Response:
         if self.environment is None:
             raise EvidenceError("bridge stub is unbound")
@@ -186,7 +191,8 @@ class BridgeStubs:
                    else frozenset())
         if platform == "discord" and not recorded:
             # No voice session exists in a replayed world, so its state is unknown.
-            app.router.add_post("/v1/music/{op}", self._music_unavailable)
+            app.router.add_post("/v1/voice/operations", self._no_player)
+            app.router.add_get("/v1/voice/lists", self._music_unavailable)
 
     @staticmethod
     def _instagram_health(state: str, handle: str) -> Callable[[web.Request], Any]:

@@ -86,7 +86,9 @@ her away, nothing goes out, and an answer that is in doubt is never sent again.
 
 1. Turn `nora-release-poll` off. [Replace the installed wrapper](configuration.md#host-migration-and-installed-files)
    with this release's, and set the two pairs of every platform in use: `<PLATFORM>_BRIDGE_CREDENTIAL`
-   and `_RECOGNISER`, `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `_RECOGNISER`. This wrapper names
+   and `_RECOGNISER`, `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` and `_RECOGNISER`. With a voice also
+   `VOICE_CONTROLLER_CREDENTIAL` and `_RECOGNISER`, `VOICE_OWNER_CREDENTIAL` and `_RECOGNISER`, and
+   `VOICE_WAKE_CREDENTIAL` with the recogniser that `[api.services.voice-wake]` names. This wrapper names
    what is missing before it replaces anything, and the release can be tried again. An older one
    notices only Nora's own credential: a bridge without its recogniser stays unhealthy, Nora is not
    started, and the same release is blocked for a second try.
@@ -118,6 +120,43 @@ docker compose up -d --no-deps nora
 ```
 
 Without `--no-deps`, `up nora` also starts a bridge that somebody stopped on purpose.
+
+### With the audio controller and the wake gate
+
+They speak the API since the same release, and an old one and a new one of the four do not
+understand each other. The release also needs settings that the release before it refuses, so
+they are changed while neither reads them:
+
+1. Stop `voice-sidecar` first, then `nora`, `voice-wake` and `discord-bridge`. A song that ended
+   while `discord-bridge` is away and its controller starts anew would be played once more.
+2. In a copy of `config.toml`, take `token_env` out of `[bridges]` if it is there and add the
+   lines below. Validate the copy **with the new release's image**, as the old one refuses them,
+   and put it in place.
+
+   ```toml
+   [api]
+   private_host = "0.0.0.0"
+
+   [api.services.voice-wake]
+   contracts = ["intake"]
+   kinds = ["intake.woken_utterance"]
+   sources = ["discord"]
+   recogniser_env = "NORA_SERVICE_VOICE_WAKE"
+   ```
+
+3. Start `voice-sidecar`. Where she was in a voice room, wait until it is back in it: in its
+   container, `curl -s http://127.0.0.1:4600/metrics` tells
+   `nora_voice_connections{state="connected"}` as 1.
+4. Start `discord-bridge` and the other bridges, then `bridge-projection`, each up to `/ready`.
+5. Start `nora`, and `voice-wake` last: what it hears before Nora answers waits a minute or two.
+
+From step 2 to the end nothing else that reads `config.toml` may be started from an old image.
+
+**The way back** begins with the settings, for the release before stops at them. Stop the same
+four, `voice-sidecar` first here too. Take out `private_host`, all of `[api.services.voice-wake]`
+and any `controller_credential_env` under `[speech.tts]`, put back the `token_env` that step 2
+took out of `[bridges]`, validate the copy with the old release's image, and start the old images
+in the same order. The new variables in the environment may stay.
 
 ## Rename and lifecycle cutover
 

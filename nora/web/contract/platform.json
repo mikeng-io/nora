@@ -3088,7 +3088,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },

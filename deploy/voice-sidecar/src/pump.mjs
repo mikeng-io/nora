@@ -9,22 +9,10 @@ import net from 'node:net';
 
 import { encodeHello, encodeFrame } from './codec.mjs';
 
-/**
- * Create a pump(pcm, userId) that forwards PCM to a local TCP listener
- * (the future Python wake gate). Reconnects lazily. Frames are dropped only
- * when no listener is up at all — during the (sub-millisecond) connect
- * handshake a small bounded buffer (200 frames ≈ 4 s) holds audio so the
- * start of an utterance is not lost; when the wake gate is genuinely down,
- * frames are dropped rather than queued unboundedly.
- *
- * Connected-state bound (B12, docs/design/voice/README.md): once the socket
- * is up, each user gets a backlog bound of `maxUserBacklog` frames (16 ×
- * 20 ms by default) measured as written-but-not-yet-flushed. A frame that
- * would exceed the bound is DROPPED and counted; pump.stats() exposes the
- * drop counters for /voice/status. The wake gate degrades into gaps for a
- * slow consumer, never into a memory grow.
- */
-export function createPump({ guildId, token, host = '127.0.0.1', port = 4599, maxPending = 200, maxUserBacklog = 16, connectImpl = net.connect } = {}) {
+// `createPump()` gives pump(pcm, userId), which sends sound to the wake gate and reconnects lazily. While it
+// connects, `maxPending` frames are held so an utterance keeps its start; without a listener they are dropped.
+// Connected, each user has at most `maxUserBacklog` unflushed frames: a slow gate gets gaps, never a memory grow.
+export function createPump({ guildId, channelId, token, host = '127.0.0.1', port = 4599, maxPending = 200, maxUserBacklog = 16, connectImpl = net.connect } = {}) {
   let socket = null;
   // Validated HERE, not in the connect handler: a throw inside `'connect'` is
   // an uncaught exception on the event loop and would take the whole process
@@ -32,6 +20,9 @@ export function createPump({ guildId, token, host = '127.0.0.1', port = 4599, ma
   // is no useful degraded mode to fall back to.
   if (typeof guildId !== 'string' || !guildId) {
     throw new Error('createPump needs a guildId — a hello-less connection is dropped by the gate');
+  }
+  if (typeof channelId !== 'string' || !channelId) {
+    throw new Error('createPump needs a channelId — what is heard is told with the room it was heard in');
   }
   // The gate refuses a hello without the shared token, so a pump built without
   // one could never deliver audio. Refused here, for the same reason as above.
@@ -45,6 +36,7 @@ export function createPump({ guildId, token, host = '127.0.0.1', port = 4599, ma
   const userBacklog = new Map(); // userId -> frames written but not yet flushed
   let backlogDropped = 0;
   let noListenerDropped = 0;
+  let away = false; // whether the last try to reach the gate failed
 
   function writeCounted(userId, frame) {
     const backlog = userBacklog.get(userId) ?? 0;
@@ -68,6 +60,7 @@ export function createPump({ guildId, token, host = '127.0.0.1', port = 4599, ma
       connecting = false;
       connectingSocket = null;
       socket = s;
+      away = false;
       // THE HELLO GOES FIRST, before any held audio — a gate that received
       // frames before knowing the guild would have to buffer them or drop
       // them, and dropping an utterance's onset is exactly what `maxPending`
@@ -83,12 +76,13 @@ export function createPump({ guildId, token, host = '127.0.0.1', port = 4599, ma
       // gate, so a falsy guildId would silently produce a pump forwarding
       // audio nobody can attribute — a failure in another container, with
       // nothing here to point at it. `createPump` refuses one outright.
-      s.write(encodeHello(guildId, token));
+      s.write(encodeHello(guildId, channelId, token));
       const held = pending;
       pending = [];
       for (const { userId, frame } of held) writeCounted(userId, frame);
     });
     const drop = () => {
+      away = !closed;
       connecting = false;
       connectingSocket = null;
       socket = null;
@@ -120,6 +114,7 @@ export function createPump({ guildId, token, host = '127.0.0.1', port = 4599, ma
     socket?.destroy();
     connectingSocket?.destroy(); // a close mid-handshake must not leak the socket
   };
+  pump.away = () => away;
   pump.stats = () => ({
     backlog_dropped: backlogDropped,
     no_listener_dropped: noListenerDropped,

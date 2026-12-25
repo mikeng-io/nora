@@ -440,7 +440,6 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/vision/preprocess.py': {'_run asyncio.create_subprocess_exec': 1,
                                 '_run_video asyncio.create_subprocess_exec': 1},
  'infra/voice/http_controller.py': {'VoiceControllerClient._call session.request method': 1},
- 'infra/voice/hub.py': {'VoiceControllerHub.stream_speech self._client_for(guild_id).stream': 1},
  'ingest/stages/media.py': {'_take blobs.put': 1},
  'ingest/stickers.py': {'StickerReader._read self._blobs.put': 1},
  # Reads faces from a picture; the service keeps nothing.
@@ -509,9 +508,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                     'DiscordRestActionService.run bridge._sender.send': 1,
                                     'DiscordRestActionService.run channel.typing': 1,
                                     'DiscordRestActionService.run message.edit': 1},
- 'platform/discord/bridge_control.py': {"BridgeControlClient._music session.post f'{self._endpoint.base_url}/v1/music/{op}'": 1,
-                                        "BridgeControlClient._speech session.post f'{self._endpoint.base_url}/v1/voice/{guild_id}/speech'": 1,
-                                        'BridgeDiscordAdapter.react self._delegate.react': 1},
+ 'platform/discord/bridge_control.py': {'BridgeDiscordAdapter.react self._delegate.react': 1},
  'platform/discord/command_acts.py': {'DiscordCommandActs.denied interaction.response.send_message': 1,
                                       'DiscordCommandActs.respond interaction.followup.send': 1,
                                       'DiscordCommandActs.respond interaction.response.defer': 1,
@@ -667,9 +664,9 @@ ENVELOPE_ENTRYPOINTS = {
     "social.action": ("social/app/actions.py", "SocialActionExecutor._execute_act",
                       "envelope.invoke"),
     "subagent.launch": ("app/subagent_backend.py", "SubagentBackend.launch", "self._acts.invoke"),
-    "voice.control": ("infra/voice/http_controller.py", "VoiceControllerClient._control",
+    "voice.control": ("infra/voice/http_controller.py", "VoiceControllerClient.submit",
                       "self._effects.invoke"),
-    "voice.speech": ("infra/voice/http_controller.py", "VoiceControllerClient._control",
+    "voice.speech": ("infra/voice/http_controller.py", "VoiceControllerClient.submit",
                      "self._effects.invoke"),
 }
 

@@ -68,13 +68,13 @@ class _Upstream:
 
 
 class _Control:
-    """`BridgeDiscordAdapter`'s control client: counts the voice-state read
-    the voice branch makes before any synthesis."""
+    """`BridgeDiscordAdapter`'s control client: counts the read of
+    the player the voice branch makes before any synthesis."""
 
     def __init__(self) -> None:
         self.calls = 0
 
-    async def voice_state(self, guild_id):
+    async def player(self, guild_id):
         self.calls += 1
         return None  # no live session: the voice branch falls back to text
 
