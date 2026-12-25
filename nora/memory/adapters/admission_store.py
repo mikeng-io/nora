@@ -87,7 +87,7 @@ from nora.memory.domain.skill_admission import (
     skill_content,
     skill_inventory_refusal,
 )
-from nora.memory.domain.time_trigger import missed_field
+from nora.memory.domain.time_trigger import missed_field, starts_anew
 
 
 class SqlAdmissionStore:
@@ -554,10 +554,14 @@ async def _dependency(
 
 
 def _refuse_missed(decision: Admitted, now: datetime) -> None:
-    """Refuse a newly set time that is past; a revision may restate the one its base holds."""
+    """Refuse a newly set time that is past or lacks its weekday; a revision may restate one."""
     held = decision.base.trigger if decision.base is not None else None
     if field := missed_field(decision.row.trigger, now, held):
         raise AdmissionWriteRefusedError(Refusal("invalid_field", field))
+    data = fields(decision.proposal)
+    if (isinstance(data, CreateIntention) and data.without_weekday
+            and starts_anew(decision.row.trigger, held)):
+        raise AdmissionWriteRefusedError(Refusal("no_weekday", "trigger.at"))
 
 
 def _write_clock(engine: AsyncEngine, context: PassContext) -> datetime | None:

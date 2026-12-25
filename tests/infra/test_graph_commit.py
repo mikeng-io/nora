@@ -142,7 +142,7 @@ async def test_a_proactive_pass_can_persist_and_revise_its_own_passive_intention
 
 
 def _daily(at: datetime) -> dict:
-    return {"kind": "time", "at": at.isoformat(), "zone": "UTC",
+    return {"kind": "time", "at": f"{at:%a} {at.isoformat()}", "zone": "UTC",
             "recurrence": {"every": "daily", "count": 5}}
 
 
@@ -188,8 +188,9 @@ async def test_a_running_series_is_revised_with_the_start_it_already_has(engine,
     if change == "migrated":  # its anchor and offset are stored, and no operation can say them
         async with engine.begin() as conn:
             await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == base).values(trigger={
-                **trigger, "recurrence": {**trigger["recurrence"], "offset": 2,
-                                          "anchor": (start - timedelta(days=2)).isoformat()}}))
+                **trigger, "at": start.isoformat(),
+                "recurrence": {**trigger["recurrence"], "offset": 2,
+                               "anchor": (start - timedelta(days=2)).isoformat()}}))
     rule = {
         "end": {"every": "daily", "until": (start + timedelta(days=3)).isoformat()},
         "count": {"every": "daily", "count": 3}, "interval": {**trigger["recurrence"],
@@ -635,7 +636,7 @@ async def test_scheduled_deliveries_with_the_same_topic_and_recipient_are_arbitr
     await scenario.entity("delivery-topic")
     scheduled = opening(
         owed_to=MEMBER, citations=["observed-source"], delivery="choose_moment",
-        trigger={"kind": "time", "at": "2098-01-01T12:00:00Z", "zone": "UTC"},
+        trigger={"kind": "time", "at": "Wed 2098-01-01T12:00:00Z", "zone": "UTC"},
         about=[about("delivery-topic")],
     )
     result = await _wake_tools(

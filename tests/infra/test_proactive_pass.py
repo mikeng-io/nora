@@ -289,7 +289,7 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
     await scenario.claim("move-basis")
     await write_edge(scenario, "scheduled", "move-basis", "rests_on")
     await write_edge(scenario, "move-basis", "move-evidence", "cites")
-    trigger = {"kind": "time", "at": "2099-11-01T12:00:00Z", "zone": "UTC"}
+    trigger = {"kind": "time", "at": "Sun 2099-11-01T12:00:00Z", "zone": "UTC"}
     move = opening(op="revise", base="scheduled", delivery="choose_moment",
                    trigger=trigger, citations=["move-evidence"])
     runner = ScriptedRunner((("graph_commit", {"operations": [move]}),))
@@ -702,7 +702,7 @@ async def test_a_multi_room_open_still_delivers_to_the_second_room_after_the_fir
                   shown=frozenset({source, "shared-subject"})):
         answer = await tool([opening(
             delivery="choose_moment",
-            trigger={"kind": "time", "at": DUE.isoformat(), "zone": "UTC"},
+            trigger={"kind": "time", "at": f"{DUE:%a} {DUE.isoformat()}", "zone": "UTC"},
             rooms=[f"signal:{ROOM}", f"signal:{OTHER_ROOM}"],
             serves=["shared-subject"], citations=[source],
         )])

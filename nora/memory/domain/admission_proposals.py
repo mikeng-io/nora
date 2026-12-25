@@ -237,6 +237,8 @@ class CreateIntention(ProposalFields):
     replace_about: bool = False
     #: None says nothing of the event, so a revision keeps it.
     event: SetEvent | None = None
+    #: Its tool asks for the weekday of a trigger's time, and this one was written without.
+    without_weekday: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

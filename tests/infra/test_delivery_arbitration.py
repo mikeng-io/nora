@@ -14,6 +14,7 @@ from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import PersonRef
+from nora.domain.time_text import read_time
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
@@ -25,7 +26,7 @@ from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
-from nora.memory.adapters.tools.intentions import _make_graph_commit
+from nora.memory.adapters.tools.intentions import _make_graph_commit, resolve_operation_handles
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.acts import Act, ActIdentity, Outcome
@@ -56,7 +57,7 @@ _RECIPIENT = PersonRef("second-recipient", "Generated Recipient")
 _A = "signal:room-1"
 _B = "signal:room-b"
 _CONTEXT = replace(PASS, occasion="called")
-_TRIGGER = {"kind": "time", "at": "2098-01-01T12:00:00Z", "zone": "UTC"}
+_TRIGGER = {"kind": "time", "at": "Wed 2098-01-01T12:00:00Z", "zone": "UTC"}
 
 
 def _policy(*, enabled=True, second_unit=PASS.unit):
@@ -173,7 +174,7 @@ async def test_intend_commit_applies_current_forget_to_matching_deliveries(
     first = await _opened(tool, _scheduled(parent, content=sentinel), shown=(parent,))
     [control] = await _commit(tool, _scheduled(parent), shown=(parent,))
     _duplicate(control, first)
-    due_at = datetime.fromisoformat(_TRIGGER["at"])
+    due_at = read_time(_TRIGGER["at"])
     await SqlGraphStimuli(engine).append(GraphStimulus(
         PASS.unit, "intention_due", first, due_at, "clock", occurrence=due_at.isoformat(),
     ))
@@ -364,7 +365,8 @@ async def test_revision_can_move_its_trigger_while_its_own_chain_is_firing(engin
     base = await _opened(tool, _scheduled(parent, op="revise", base=first), shown=(parent, first))
     replacement = await _opened(
         tool,
-        _scheduled(parent, op="revise", base=base, trigger={**_TRIGGER, "at": "2098-02-01T00:00Z"}),
+        _scheduled(parent, op="revise", base=base, trigger={
+            **_TRIGGER, "at": "Sat 2098-02-01T00:00Z"}),
         shown=(parent, base),
     )
     assert (await _rows(engine, INTENTION))[replacement]["replaces"] == base
@@ -536,8 +538,8 @@ async def test_merged_entities_and_revised_parents_keep_one_live_subject(engine)
             "state": "admitted", "writer": "fixture", "exposure": "external", "name": key,
             "reasoning": "deduced", "confidence": "high",
         })
-    old = parse_intention_operation(_scheduled(parent), PASS)
-    new = parse_intention_operation(_scheduled(new_parent), PASS)
+    old = parse_intention_operation(resolve_operation_handles(_scheduled(parent)), PASS)
+    new = parse_intention_operation(resolve_operation_handles(_scheduled(new_parent)), PASS)
     assert isinstance(old, CreateIntention) and isinstance(new, CreateIntention)
     merge = MergeEntities(
         id="edge:delivery-merge", source=entity, survivor=survivor,

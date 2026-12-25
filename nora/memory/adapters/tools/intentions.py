@@ -9,10 +9,10 @@ from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 from pydantic import PlainSerializer, WrapValidator
-from pydantic_core import core_schema
 
 from nora.agent.toolkit.results import _record
-from nora.domain.time_text import ZONE, read_time, weekday_apart
+from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
+from nora.memory.adapters.tools.operation_list import operation_list
 from nora.memory.app.act_scope import (
     active_act_authority,
     graph_handles,
@@ -70,6 +70,7 @@ _REFUSALS = {
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
     "invalid_field": "Fix the named field and submit that operation again.",
+    "no_weekday": "Write at with its weekday, such as Fri 2026-10-02T15:00+08:00.",
     "citation_not_shown": "Cite only rows shown in this pass, each by its handle and never in "
         "words. Read a read-only handle before citing it.",
     "citation_outside_pass": "Use evidence from the items this pass was asked to process.",
@@ -184,18 +185,6 @@ _SKILL_REFUSALS = {
     "check_unavailable": "Leave the skill for a later pass when its checks are available.",
 }
 
-def _as_list(raw: object) -> object:
-    """A list sent as text, as a model that writes True for true sends it: read where it is JSON."""
-    if not isinstance(raw, str):
-        return raw
-    try:
-        return json.loads(raw)
-    except ValueError:
-        raise ValueError(
-            "operations arrived as text that is not JSON. Send a list, and write true, not True. "
-            "A new reminder needs no condition: leave it out.") from None
-
-
 # Strands validates the list. Admission parses each entry and preserves malformed siblings.
 _OperationInput = Annotated[
     IntentionOperation,
@@ -209,44 +198,6 @@ _EventOperationInput = Annotated[
 ]
 
 
-#: What a trigger's time and a series' end must hold, said on the field itself: said elsewhere,
-#: the weekday was left out and a reminder was set for the wrong day.
-_TIME_FIELDS = {
-    "at": "The weekday they mean, then the ISO time with offset, such as "
-        "Fri 2026-10-02T15:00+08:00.",
-    "until": "When it ends, included: ISO time with offset. Always give this or count, a year from "
-        "now if they gave no end.",
-}
-
-
-def _describe_times(node: Any, resolve: Callable[[dict], dict]) -> None:
-    """Describe the time fields of every time trigger published under `node`."""
-    if isinstance(node, dict):
-        node = resolve(node) if "$ref" in node else node
-        timed = node.get("properties", {})
-        if "every" in timed or timed.get("kind", {}).get("const") == "time":
-            for name in _TIME_FIELDS.keys() & timed.keys():
-                timed[name] = {"description": _TIME_FIELDS[name], **timed[name]}
-    for part in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
-        _describe_times(part, resolve)
-
-
-def _operation_list(item: Any) -> Any:
-    """A published list of `item`; a type, as Strands drops a validator annotated on an argument."""
-    class Operations(list):
-        @classmethod
-        def __get_pydantic_core_schema__(cls, _source: Any, handler: Any) -> Any:
-            return core_schema.no_info_before_validator_function(_as_list, handler(list[item]))
-
-        @classmethod
-        def __get_pydantic_json_schema__(cls, schema: Any, handler: Any) -> Any:
-            published = handler(schema)
-            _describe_times(published, handler.resolve_ref_schema)
-            return published
-
-    return Operations
-
-
 def takes_events(admission: AdmissionService | None) -> bool:
     """Whether a tool over this admission offers an intention's event."""
     return isinstance(admission, AdmissionService) and admission.takes_events
@@ -255,7 +206,7 @@ def takes_events(admission: AdmissionService | None) -> bool:
 def _make_graph_commit(deps):
     admission, metrics = deps.intention_admission, deps.metrics
     events = takes_events(admission)
-    commits = _operation_list(_EventOperationInput if events else _OperationInput)
+    commits = operation_list(_EventOperationInput if events else _OperationInput)
     parse = partial(_parse_commit, events=events)
 
     async def graph_commit(
@@ -332,7 +283,7 @@ def _make_graph_commit(deps):
                 note_text = cleaned
         result = await submit_operations(
             operations, admission, metrics, "graph_commit", parse,
-            now=getattr(deps, "now_fn", None),
+            now=getattr(deps, "now_fn", None), weekday=True,
         )
         if note_text is not None and any(
             isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
@@ -431,7 +382,9 @@ async def submit_operations(
     parse: Callable[[list, PassContext], list[Proposal | Refusal]], *,
     rediscover: Callable[[str], Awaitable[dict]] | None = None,
     room_busy: Callable[[], None] | None = None, now: Callable[[], datetime] | None = None,
+    weekday: bool = False,
 ) -> dict:
+    """Submit what `parse` reads. `weekday` is for a tool whose text asks for a time's weekday."""
     authority = active_act_authority()
     context = authority.pass_context if authority is not None else None
     shown = pass_shown()
@@ -460,6 +413,9 @@ async def submit_operations(
 
     resolved = [resolve_operation_handles(raw) for raw in operations]
     parsed = parse(resolved, context)
+    if weekday:
+        parsed = [_without_weekday(entry) if _bare_day(raw) else entry
+                  for raw, entry in zip(operations, parsed, strict=True)]
     proposals = [entry for entry in parsed if not isinstance(entry, Refusal)]
     if writes is None:
         admitted = await admission.admit(proposals, context, shown) if proposals else None
@@ -497,6 +453,9 @@ async def submit_operations(
         claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
         result = _entry(
             outcome, raw, claim=claim, events=takes_events(admission), asked=context.asked)
+        if (weekday and isinstance(outcome, Refusal) and outcome.field != "trigger.at"
+                and isinstance(raw, dict) and raw.get("op") == "open" and (day := _bare_day(raw))):
+            result["note"] += f" Also: {day}"
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
             result["note"] = _admitted_note(entry, now() if now else datetime.now(UTC))
         if isinstance(outcome, Stored) and rediscover is not None:
@@ -551,6 +510,23 @@ def _admitted_note(entry: Proposal, now: datetime) -> str:
     end = f"until {day(rule.until)}" if rule.until else f"{rule.count} times in all"
     step = f"{rule.every.value}, every {rule.interval}," if rule.interval > 1 else rule.every.value
     return f"{note} It comes due {'next' if past else 'first'} on {day(future)}, then {step} {end}."
+
+
+def _bare_day(raw: object) -> str | None:
+    """What to write for a time trigger given without its weekday, or None."""
+    trigger = raw.get("trigger") if isinstance(raw, dict) else None
+    at = trigger.get("at") if isinstance(trigger, dict) and trigger.get("kind") == "time" else None
+    written = read_time(at)
+    if written is None or names_weekday(str(at)):
+        return None
+    return (f"{written:%Y-%m-%d} is a {written:%A}. If that is the day they mean, write "
+            f"{written:%a} before it; otherwise give the right date with its weekday.")
+
+
+def _without_weekday(entry: Proposal | Refusal) -> Proposal | Refusal:
+    if isinstance(entry, Revise) and isinstance(entry.replacement, CreateIntention):
+        return replace(entry, replacement=replace(entry.replacement, without_weekday=True))
+    return replace(entry, without_weekday=True) if isinstance(entry, CreateIntention) else entry
 
 
 _CONTRADICTION = ("when_it_comes_up takes no trigger. To act on this trigger use choose_moment and "
@@ -751,6 +727,8 @@ def _repair(
                 f"one: {graph_handles({outcome.citation})[outcome.citation]}. Revise it with what "
                 "is new. If yours is another matter, send it again with apart saying what sets it "
                 "apart.")
+    if outcome.reason == "no_weekday" and (day := _bare_day(raw)):
+        return day
     if outcome.reason == "invalid_field":
         return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {})
     if claim and outcome.reason == "missing_evidence":

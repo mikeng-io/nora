@@ -25,6 +25,10 @@ def weekday_apart(raw: str, at: datetime) -> int | None:
     return day if day != at.weekday() else None
 
 
+def names_weekday(raw: str) -> bool:
+    return _DAY.search(raw) is not None
+
+
 def fold_time_text(raw: str) -> str:
     """Drop what a shown time adds for reading: the weekday, the age and the zone name."""
     return " ".join(FOLDED.sub(" ", raw).split())
