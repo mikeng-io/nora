@@ -485,12 +485,14 @@ def started(
             image.value_as_string)))
 
 
-# CloudFormation calls it for each new image and shows its answer, before the others change.
+# CloudFormation calls it for each new image, and when the files or the database's address change,
+# and shows its answer, before the others change.
 # It runs before the web app has an address, and opens no door that would need the right one.
 migrate = function("Migrate", "migrate", seconds=600, environment={"PORTAL": "https://localhost"})
 schema = CfnCustomResource(
     stack, "Schema", service_token=migrate.attr_arn, service_timeout=660)
 schema.add_property_override("Image", image.value_as_string)
+schema.add_property_override("Files", files_version.value_as_string)
 
 
 def open_to_all(

@@ -518,7 +518,8 @@ def test_one_page_shows_her_functions_her_queue_and_her_models(template):
 def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):
     step = _only(template, "AWS::CloudFormation::CustomResource")["Properties"]
     assert step["ServiceToken"] == {"Fn::GetAtt": ["Migrate", "Arn"]}
-    assert step["Image"] == {"Ref": "ImageUri"}  # so that a new image runs it again
+    # So that a new image runs it again, and new files, which another database comes with.
+    assert (step["Image"], step["Files"]) == ({"Ref": "ImageUri"}, {"Ref": "FilesVersion"})
     # The stack hears of a function that was cut off, and does not wait the usual hour for it.
     assert _functions(template)["Migrate"]["Timeout"] < step["ServiceTimeout"] <= 900
     for name in ("PublicDoor", "Work", "Events"):
