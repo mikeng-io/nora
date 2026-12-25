@@ -28,11 +28,6 @@ on:
         required: true
         type: string
 
-# git ends a download that stands still for 20 seconds, and the checkout step then tries again.
-env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1'
-  GIT_HTTP_LOW_SPEED_TIME: '20'
-
 permissions:
   contents: read
 

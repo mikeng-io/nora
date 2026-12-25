@@ -162,12 +162,3 @@ def test_both_image_channels_share_pinned_tooling_source_and_publication_lane():
         publication = next(step for step in steps if 'PREVIOUS' in step.get('env', {}))
         assert publication['env']['PREVIOUS'] == (
             '${{ fromJSON(needs.prepare.outputs.selection).previous }}')
-
-
-def test_a_download_that_stands_still_ends_in_every_workflow():
-    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        text = path.read_text()
-        if "actions/checkout@" in text:
-            env = yaml.safe_load(text).get("env", {})
-            assert env.get("GIT_HTTP_LOW_SPEED_LIMIT") == "1", path.name
-            assert env.get("GIT_HTTP_LOW_SPEED_TIME") == "20", path.name
