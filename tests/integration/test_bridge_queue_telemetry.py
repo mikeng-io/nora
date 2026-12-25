@@ -149,8 +149,7 @@ async def _work_row(store, work_id: int):
 
 
 def _jaeger_search(operation: str, timeout: float = 15.0, *, at_least: int = 1) -> list[dict]:
-    """Every span with this operation name the service exported — polled,
-    since Jaeger indexes asynchronously, until `at_least` so many came."""
+    """Every exported span of this name, asked for until `at_least` so many came."""
     deadline = time.monotonic() + timeout
     while True:
         try:
