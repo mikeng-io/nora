@@ -119,7 +119,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     page: "person", draw: () => <PersonPage id={people.ravi.id} />, main: /^people/,
     whole: { late: [["People"], ["Pictures"]], nothing: ["This person is not there for you."], unread: ["People"] },
     // What is coming stands above their threads, so it has its shape there first.
-    parts: { late: [["Where people are", "Events", "The map", "Your rooms"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
+    parts: { late: [["Where people are", "Events", "The map"]], nothing: [], unread: ["The map", "Threads", "Pictures", "Your rooms"] },
   },
   {
     page: "pictures", draw: () => <PicturesPage search={{}} />,
@@ -496,7 +496,7 @@ test.each(["person-theo", "person-ravi"])("until it is known whether %s has a ma
   // All but the positions, and what waits for them, has been answered.
   await settles(() => expect([client.getQueryState(["positions"])?.status, client.isFetching({ predicate: ({ queryKey }) => queryKey[0] !== "positions" })]).toEqual(["pending", 0]));
   const real = () => count(".cols.of-person :is(h2, li, a, .note, .stat)");
-  const shapes = () => [count(".scene .tacked"), count(".cols.of-person .tacked") > 2];
+  const shapes = () => [count(".scene .tacked"), count(".cols.of-person .tacked") > 1];
   expect([real(), shapes()]).toEqual([0, [1, true]]);
   // One that hangs does not hold the page for long.
   await settles(() => expect([real() > 0, shapes()]).toEqual([true, [0, false]]));

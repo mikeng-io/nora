@@ -96,29 +96,33 @@ export function PersonPage({ id }: { id: string }) {
               {galleryOpen && !placing && <Strip person={id} />}
             </div>
             <div className="side">
-              {placing && <div className="scene"><Waiting what={t("read.map")} like="map" /></div>}
-              {!placing && track && <><Today week={week} track={track} /><Statistics person={id} /></>}
-              {!placing && places.length > 0 && (
-                <section className="blk">
-                  <h2>{t("circle.places")}</h2>
-                  <ul className="list">{places.map((p) => <PlaceRow key={p.id} place={p} here={[]} linked />)}</ul>
-                </section>
+              {placing ? <div className="scene"><Waiting what={t("read.map")} like="map" /></div> : (
+                <>
+                  {track && <Today week={week} track={track} />}
+                  {track && <Statistics person={id} />}
+                  {places.length > 0 && (
+                    <section className="blk">
+                      <h2>{t("circle.places")}</h2>
+                      <ul className="list">{places.map((p) => <PlaceRow key={p.id} place={p} here={[]} linked />)}</ul>
+                    </section>
+                  )}
+                  <section className="blk">
+                    <h2>{t(mine ? "circle.rooms" : "person.rooms")}</h2>
+                    <ReadNotice error={rooms.error} what={t("read.rooms")} />
+                    {rooms.isPending && <Waiting what={t("read.rooms")} many={1} />}
+                    {!shared.length && rooms.data && <p className="soft">{t("read.nothing")}</p>}
+                    <ul className="list">
+                      {shared.map((r) => (
+                        <li key={r.id}>
+                          <Link className="li" to="/rooms/$id" params={{ id: r.id }} viewTransition>
+                            <RoomLine room={r} />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                </>
               )}
-              <section className="blk">
-                {!placing && <h2>{t(mine ? "circle.rooms" : "person.rooms")}</h2>}
-                <ReadNotice error={rooms.error} what={t("read.rooms")} />
-                {(placing || rooms.isPending) && <Waiting what={t("read.rooms")} many={1} />}
-                {!placing && !shared.length && rooms.data && <p className="soft">{t("read.nothing")}</p>}
-                <ul className="list">
-                  {!placing && shared.map((r) => (
-                    <li key={r.id}>
-                      <Link className="li" to="/rooms/$id" params={{ id: r.id }} viewTransition>
-                        <RoomLine room={r} />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
             </div>
           </div>
           <NotYet parts={[[coming.error, "circle.coming"]]} />
