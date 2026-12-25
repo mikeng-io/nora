@@ -340,7 +340,7 @@ class Aws(BaseHTTPRequestHandler):
         elif asked.get("SecretId") == "NoraFiles" and asked.get("VersionId") != "0" * 32:
             return self.send_error(400)  # a snapshot keeps what it read: the version must be named
         elif self.headers.get("X-Amz-Target") == "AmazonSSM.GetParameter":
-            said = {"Parameter": {"Name": asked["Name"], "Value": os.environ["OWN"]}}
+            said = {"Parameter": {"Value": {"web-app-${AWS::StackName}": os.environ["OWN"]}[asked["Name"]]}}
         else:
             said = {"SecretString": json.loads(os.environ["HELD"])[asked["SecretId"]]}
         self.say(json.dumps(said).encode())

@@ -476,14 +476,16 @@ def test_cloudfront_keeps_the_web_apps_files_and_nothing_that_is_somebodys(templ
     home = (ORY.parent / "portal/Caddyfile").read_text()
     [kept] = re.findall(r"@hashed \{\s+path (.+)", home)
     assert [each["PathPattern"] for each in settings["CacheBehaviors"]] == kept.split()
-    assert re.search(r'header @hashed Cache-Control "public, ', home)
+    assert re.search(
+        r'header @hashed \{\s+match status 2xx 304\s+Cache-Control "public, [^}]+\}\s+'
+        r"header @hashed >Cache-Control no-store", home)  # or one refusal would be everybody's
 
 
 def test_cloudfront_waits_as_long_as_the_function_may_take(template):
     settings = _only(template, "AWS::CloudFront::Distribution")["Properties"]["DistributionConfig"]
     [origin] = settings["Origins"]
     assert origin == {
-        "Id": "door", "DomainName": {"Fn::Select": [2, {"Fn::Split": [
+        "Id": "door", "ConnectionAttempts": 1, "DomainName": {"Fn::Select": [2, {"Fn::Split": [
             "/", {"Fn::GetAtt": ["PublicDoorUrl", "FunctionUrl"]}]}]},
         "CustomOriginConfig": {
             "OriginProtocolPolicy": "https-only", "OriginSSLProtocols": ["TLSv1.2"],

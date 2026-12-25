@@ -548,8 +548,9 @@ cloudfront.CfnDistribution(stack, "WebApp", distribution_config={
         "id": "door", "domainName": Fn.select(2, Fn.split("/", door_url.attr_function_url)),
         "customOriginConfig": {
             "originProtocolPolicy": "https-only", "originSslProtocols": ["TLSv1.2"],
-            # By itself it gives up after 30 seconds, and asks up to twice more.
-            "originReadTimeout": longest_call}}],
+            "originReadTimeout": longest_call},  # by itself it gives up after 30 seconds
+        # By itself it asks up to twice more, and one call that hangs would run three times.
+        "connectionAttempts": 1}],
     "cacheBehaviors": [
         {"pathPattern": path, **behaviour(cloudfront.CachePolicy.CACHING_OPTIMIZED)}
         for path in may_be_kept.split()],

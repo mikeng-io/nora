@@ -64,7 +64,13 @@ http://:8080 {
 				not path /basemap/area.json
 				file
 			}
-			header @hashed Cache-Control "public, max-age=31536000, immutable"
+			# And only an answer that holds it: a refusal kept in between would be everybody's. The first
+			# is written last, and the second is needed because a 416 drops what was set before it.
+			header @hashed {
+				match status 2xx 304
+				Cache-Control "public, max-age=31536000, immutable"
+			}
+			header @hashed >Cache-Control no-store
 
 			# An address without a file is a page of the app, but never a missing file of it.
 			@page {

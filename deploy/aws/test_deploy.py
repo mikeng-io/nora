@@ -107,8 +107,8 @@ def test_the_template_passes_through_a_bucket_of_its_own_and_holds_no_secret(des
             "create_bucket", "put_object", "list_object_versions", "delete_objects", "delete_bucket"]
         assert len({ask["Bucket"] for _, ask in calls}) == 1
         assert "ACL" not in calls[0][1]  # AWS makes a bucket closed to the public
-        assert calls[0][1]["CreateBucketConfiguration"]["Tags"] == [
-            {"Key": "nora-stack", "Value": "Nora"}, {"Key": "nora-mode", "Value": "live"}]
+        assert calls[0][1]["CreateBucketConfiguration"] == {"LocationConstraint": REGION, "Tags": [
+            {"Key": "nora-stack", "Value": "Nora"}, {"Key": "nora-mode", "Value": "live"}]}
         sent = calls[1][1]["Body"].getvalue().decode()
         assert sent == desk.template
         for secret in (ADDRESS, NEWER, "made-up-password", KEY, "made-up-token", PASSWORD):
@@ -125,6 +125,14 @@ def test_the_templates_bucket_goes_when_up_is_stopped_or_refused(desk, make, mon
     monkeypatch.setattr(desk.aws, "create_stack", end)
     with pytest.raises(SystemExit):
         make("up")
+    assert desk.aws.buckets == {}
+
+
+def test_the_first_region_of_aws_is_not_named_to_its_buckets(desk):
+    it = deploy.Installation(desk.aws.session("us-east-1"), {})
+    with it.sent("{}", {}) as address:
+        [bucket] = desk.aws.buckets
+        assert address == f"https://s3.amazonaws.com/{bucket}/template.json"
     assert desk.aws.buckets == {}
 
 

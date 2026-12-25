@@ -3,7 +3,10 @@
 import runpy
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
+import boto3
+import pytest
 import tomlkit
 
 from nora.config import load
@@ -35,3 +38,18 @@ def test_noras_own_settings_take_every_value_the_function_puts_in(
     assert cfg.work_queue.queue == QUEUE
     assert cfg.api.public.portal_origin == "https://madeup.cloudfront.net"
     assert cfg.identity.backend == "managed" and cfg.media.rustfs.bucket == "made-up-bucket"
+
+
+def test_the_function_that_is_not_told_the_web_apps_address_reads_it_by_the_name_it_is_given(
+    monkeypatch,
+):
+    held = {"web-app-NoraTest": "https://madeup.cloudfront.net"}
+    monkeypatch.setattr(boto3, "client", {"ssm": SimpleNamespace(
+        get_parameter=lambda Name: {"Parameter": {"Value": held[Name]}})}.__getitem__)
+    portal_origin = runpy.run_path(str(ROOT / "deploy/aws/start.py"))["portal_origin"]
+    monkeypatch.delenv("PORTAL", raising=False)
+    monkeypatch.setenv("PORTAL_NAME", "web-app-NoraTest")
+    assert portal_origin() == "https://madeup.cloudfront.net"
+    monkeypatch.setenv("PORTAL_NAME", "web-app-Nora")
+    with pytest.raises(KeyError):
+        portal_origin()

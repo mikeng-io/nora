@@ -314,7 +314,8 @@ class Account:
                       ContinuationToken, "ContinuationToken", "Buckets")
 
     def create_bucket(self, Bucket, CreateBucketConfiguration):
-        assert CreateBucketConfiguration["LocationConstraint"] == REGION
+        if CreateBucketConfiguration.get("LocationConstraint") == "us-east-1":
+            raise Refused("InvalidLocationConstraint")
         self.buckets[Bucket] = {
             "tags": _tags(CreateBucketConfiguration["Tags"]), "files": [], "held": {}}
 

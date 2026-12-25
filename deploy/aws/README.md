@@ -204,7 +204,7 @@ It asks for the database's address and does not show it. Where nobody can type, 
 2. makes a registry for her images, which keeps the last five, and builds and sends the image, unless the one
    made of the same code is there;
 3. writes the files into the secret `nora-files`, if they changed;
-4. makes or updates the stack `Nora`. The first time takes many minutes. AWS reads the template from a private
+4. makes or updates the stack `Nora`. The first time took 12.5 minutes on a real one. AWS reads the template from a private
    bucket that is there only for that moment. Nothing secret is in the template;
 5. [hands over the people](../../docs/engineering/managed-identity-handoff.md) in `identity.toml` and `policy.toml`.
    Here she knows them from the sign-in service, so what you change in those two files later does not change who
@@ -256,8 +256,8 @@ aws lambda put-function-concurrency --reserved-concurrent-executions 10 --functi
 
 **3. The web app.** Open the address that `make aws-up` printed in a browser. After a quiet time the page
 is there in one to two seconds. What Nora answers follows later, because she is
-started for the first call of her API: on a real stack the ways to sign in were there after 6.7 seconds, and after
-1.0 second when she was awake. That was before CloudFront kept the files; with it, neither is measured yet. Until she answers, the page that asks who somebody is and the
+started for the first call of her API: on a real stack the ways to sign in were there after 4.7 seconds, measured
+once, and after 0.7 seconds when she was awake. Before CloudFront kept the files it was 6.7 and 1.0. Until she answers, the page that asks who somebody is and the
 sign-in page say that she may be waking up. A page that is loaded again, or used by several people at
 once, can reach another copy, which has that wait once more.
 
@@ -406,10 +406,10 @@ When the database's address or its password changes, type `make aws-up` with the
 
 - The web app's address is open to the internet. The pages are the same for everybody, and for all else
   Nora's door decides who gets in, as at home. It takes a change only from pages of that address.
-- CloudFront keeps two folders alone, `/assets/` and `/basemap/`, whose files are the same for everybody. When it
-  asks for one it sends no cookie, no query and no sign-in along, so what it keeps can be nobody's own. A file that is
-  missing there may be called missing for 10 seconds more. Everything else, an address that is new to it too, goes
-  to the function and is never kept.
+- CloudFront keeps only what is asked for under `/assets/` and `/basemap/`, where the web app's files are, the same for
+  everybody. An address written so that it leads out of there, like `/assets/..%2Fv1/`, can reach Nora's door, but
+  nothing under these two is asked for with a cookie, a query or a sign-in, so what is kept can be nobody's own.
+  Everything else, an address that is new to it too, goes to the function and is never kept.
 - The function has an address of its own, which stays open and is printed nowhere. AWS can
   [close it to all but CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-lambda.html),
   but then a browser must send a hash of all that it uploads or types, and the web app does not. A stranger who
@@ -438,7 +438,8 @@ It goes by the mode the stack was made in, whatever you type now.
   did: her files, the secret with the key that opens them, the images, and the logs, which empty themselves
   after 30 days. **To delete these too, for good, say so by the stack's name:** add `DELETE_DATA=Nora`. Look at
   `make aws-status` first: a registry or a secret that you made yourself under one of these names is on that list.
-- **In both** it deletes a bucket whose name starts with `nora-template`. One is left only when `up` was cut off.
+- **In both** it deletes a bucket named `nora-template-` and 16 digits or letters from a to f after it, which `up`
+  leaves only when it was cut off.
 
 The bucket's name starts with `nora-files`. A stack made again makes a new, empty bucket, and the web app has
 another address. Reminders that wait on AWS go with the stack in both modes: the work itself is in your database.
