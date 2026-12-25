@@ -23,12 +23,14 @@ const docker = (...args) => promisify(execFile)('docker', args);
 const sent = [];           // every effect, in order
 const waiting = [];        // what people wrote while nobody was connected
 let holds = 0, loses = false, breaks = false, signedOut = false, stopped = true;
+let starts = 0;
 let bridge = null, events = null, linking = null, opened = Promise.withResolvers();
 
 const say = (to, event) => to.write(`${JSON.stringify(event)}\n`);
 const deliver = () => { while (events && waiting.length) say(events, waiting.shift()); };
 
 async function start() {
+  starts += 1;
   stopped = false;
   opened = Promise.withResolvers();
   if (CONTAINER) return docker('start', CONTAINER);
@@ -64,14 +66,16 @@ const ROUTES = {
   'POST /start': async () => { await start(); await opened.promise; return address(); },
   /** Somebody writes; it waits where the bridge is away. */
   'POST /write': ({ id, text, room = ROOM }) => {
-    waiting.push({ type: 'message', message: { key: { remoteJid: room, id, fromMe: false, participant: '100000000000002@lid' },
+    waiting.push({ type: 'message', message: { key: { remoteJid: room, id, fromMe: false, ...(room.endsWith('@g.us') ? { participant: '100000000000002@lid' } : {}) },
       message: { conversation: text }, messageTimestamp: Math.floor(Date.now() / 1000), pushName: 'Somebody' } });
     deliver();
     return {};
   },
   'POST /sign-out': () => { signedOut = true; say(events, { type: 'signedOut' }); return {}; },
-  /** A phone scans the code there is. */
-  'POST /scan': (me = ME) => { signedOut = false; say(linking, { type: 'scanned', me: me.id ? me : ME }); return {}; },
+  /** A phone scans the code there is, and WhatsApp closes the connection after so many seconds. */
+  'POST /scan': ({ seconds = 0 }) => { signedOut = false; say(linking, { type: 'scanned', me: ME, seconds }); return {}; },
+  /** How often the bridge was started. */
+  'GET /starts': () => ({ starts }),
   'POST /whatsapp/open': () => { opened.resolve(); deliver(); return {}; },
 };
 

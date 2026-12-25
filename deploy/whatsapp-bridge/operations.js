@@ -6,9 +6,6 @@
 import { runAction } from './actions.js';
 import { NORA } from './callers.js';
 
-/** The kinds this bridge carries out; the document lists the others as unsupported. */
-export const OFFERS = new Set(['send', 'edit', 'react', 'poll', 'show_typing', 'relink']);
-
 const OPS = { show_typing: 'typing' };
 const KINDS = { typing: 'show_typing' };
 /** The contract's words for what the rows call otherwise. */

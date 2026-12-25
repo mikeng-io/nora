@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,8 +14,8 @@ import path from 'node:path';
 import { Callers, registeredIn } from './callers.js';
 import { AttachmentStore } from './media.js';
 import { Metrics } from './obs.js';
-import { OFFERS, Operations } from './operations.js';
-import { DOCUMENT, createPart } from './part.js';
+import { Operations } from './operations.js';
+import { createPart } from './part.js';
 import { whatsappReads } from './reads.js';
 import { ActionStore } from './store.js';
 import { fakeCtx, fakePg } from './testing/fakes.mjs';
@@ -121,10 +121,10 @@ test('a service that says it is a person is refused before anything is done', as
   assert.equal(world.pg.actions.size, 0);
 });
 
-test('the kinds this bridge carries out are the document\'s, but for those it calls unsupported', () => {
-  const { requestBody, 'x-nora-unsupported': not } = DOCUMENT.paths['/v1/platform/operations'].post;
-  const all = Object.keys(requestBody.content['application/json'].schema.discriminator.mapping);
-  assert.deepEqual([...OFFERS].sort(), all.filter((kind) => !not.includes(kind)).sort());
+test('a text is as long as its characters, not as its code units', async (t) => {
+  const { query } = await door(t);
+  assert.equal((await query('rooms', { room: '\u{1f600}'.repeat(128) })).outcome, 'nothing_found');
+  assert.equal((await query('rooms', { room: '\u{1f600}'.repeat(129) })).status, 400);
 });
 
 test('what a caller may not send is a bad request, and nothing is asked or done', async (t) => {
@@ -249,6 +249,28 @@ test('an act is recorded in the words its row always had, so it stays the same a
     ['react', { target, emoji: '\u{1f44d}', to_author: '+85290000102', to_timestamp: at, to_message_id: '', remove: false }],
     ['poll', { target, question: 'Which?', options: ['one', 'two'], multiple: true }],
   ]);
+});
+
+test('a second request waits until the first is written down, so neither is told it is uncertain', async (t) => {
+  const world = await door(t);
+  const [asked, goes] = [Promise.withResolvers(), Promise.withResolvers()];
+  const really = world.store.reserve.bind(world.store);
+  let reserved = 0;
+  world.store.reserve = async (...said) => {
+    reserved += 1;
+    if (reserved === 1) { asked.resolve(); await goes.promise; }
+    return really(...said);
+  };
+  const first = world.act();
+  await asked.promise;
+  const second = world.act();
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  assert.equal(reserved, 1);
+  goes.resolve();
+  const told = [(await first).outcome, (await second).outcome];
+  assert.equal(told[0], 'complete');
+  assert.ok(['pending', 'complete'].includes(told[1]), told[1]);
+  assert.equal(world.ctx.calls.length, 1);
 });
 
 test('while an act is under way its record is pending, and it is not begun a second time', async (t) => {
@@ -396,7 +418,8 @@ test('a part of a file is told as a part; one beyond its end is refused', async 
 test('a key that names a place outside the custody finds nothing', async (t) => {
   const world = await door(t);
   writeFileSync(path.join(world.kept, 'secret'), 'a secret');
-  for (const key of ['..%2Fsecret', '%2e%2e%2fsecret', 'a1b2%23part', '.%2F..%2Fsecret']) {
+  mkdirSync(path.join(world.files.dir, 'folder'));
+  for (const key of ['..%2Fsecret', '%2e%2e%2fsecret', 'a1b2%23part', '.%2F..%2Fsecret', '%2e', 'folder']) {
     assert.equal((await world.ask('GET', `/v1/platform/blobs/${key}`)).status, 404);
   }
 });

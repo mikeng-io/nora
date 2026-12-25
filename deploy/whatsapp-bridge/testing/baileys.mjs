@@ -37,10 +37,10 @@ export function makeWASocket({ auth, logger }) {
       void tell('/whatsapp/open').catch(() => {});
     },
     code: ({ qr }) => sock.ev.emit('connection.update', { qr }),
-    scanned: ({ me }) => {
+    scanned: ({ me, seconds }) => {
       creds.me = me;
       sock.ev.emit('creds.update', { me });
-      close(515);
+      setTimeout(() => close(515), seconds * 1000);
     },
     message: ({ message }) => sock.ev.emit('messages.upsert', { type: 'notify', messages: [message] }),
     signedOut: () => close(401),
@@ -57,9 +57,9 @@ export function makeWASocket({ auth, logger }) {
   stream.on('error', () => close(428));
 
   /** What happened is happened, also where the answer to it never comes. */
-  const effect = async (jid, what, id = null) => {
+  const effect = async (jid, what, id = null, about = null) => {
     try {
-      await tell('/whatsapp/effect', { jid, what, id });
+      await tell('/whatsapp/effect', { jid, what, id, about });
     } catch {
       throw failure('Connection Closed', 428);
     }
@@ -68,7 +68,9 @@ export function makeWASocket({ auth, logger }) {
     async sendMessage(jid, content, options = {}) {
       const message = await generateWAMessage(jid, content, { logger, userJid: creds.me.id,
         upload: async () => ({ mediaUrl: 'https://example.invalid/file', directPath: '/file' }), ...options });
-      await effect(jid, Object.keys(content)[0], message.key.id);
+      const quoted = Object.values(message.message).find((part) => part?.contextInfo)?.contextInfo.quotedMessage;
+      await effect(jid, Object.keys(content)[0], message.key.id,
+        { quotes: quoted ? Object.values(quoted)[0]?.text ?? Object.values(quoted)[0] : null, key: content.react?.key ?? null });
       return message;
     },
     sendPresenceUpdate: (what, jid) => effect(jid, what),

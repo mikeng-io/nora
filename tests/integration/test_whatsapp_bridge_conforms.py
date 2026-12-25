@@ -20,7 +20,7 @@ import sqlalchemy as sa
 
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
-from nora.domain.ports import OutboundAttachment
+from nora.domain.ports import OutboundAttachment, OutboundQuote
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from nora.platform.bridge.calls import BridgeEndpoint, BridgeUnavailableError
@@ -268,12 +268,69 @@ async def test_what_people_write_reaches_nora_once_whoever_was_away(
         await _came(redis_client, "first", "second", "third")
 
 
-async def test_a_signed_out_account_is_linked_again_by_its_code(
-    clean_pg_url: str, redis_url: str, tmp_path: Path,
+async def test_nothing_said_elsewhere_is_quoted_into_a_room(
+    clean_pg_url: str, redis_url: str, redis_client: Any, tmp_path: Path,
+) -> None:
+    """A stranger chose the same id for a message of theirs, and the bridge has seen it."""
+    async def _acts(nora: BridgeAdapter) -> None:
+        assert (await nora.send(target=TARGET, text="hello", quote=OutboundQuote(
+            1_766_620_800_000, "+85290000002", "3EB0F001"))).ok
+        assert (await nora.react(target=TARGET, emoji="👍", to_author="+85290000002",
+                                 to_timestamp=1_766_620_800_000, to_message_id="3EB0F001")).ok
+
+    async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
+        for chat in ("85290000009@s.whatsapp.net", "120363000000000009@g.us"):
+            await bridge.ask("POST", "/write", id="3EB0F001", text="private", room=chat)
+        await bridge.ask("POST", "/write", id="3EB0F002", text="first")
+        await _came(redis_client, "first")
+        await _acts(nora)
+        await bridge.ask("POST", "/write", id="3EB0F001", text="second")
+        await _came(redis_client, "first", "second")
+        await _acts(nora)
+        text, reaction, reply, other = [
+            one["about"] for one in await bridge.ask("GET", "/sent")]
+    assert (text["quotes"], reply["quotes"]) == (None, "second")
+    assert {reaction["key"]["remoteJid"], other["key"]["remoteJid"]} == {ROOM}
+
+
+async def test_the_bridge_outlives_the_connections_postgres_closes(
+    clean_pg_url: str, redis_url: str, redis_client: Any, tmp_path: Path,
+) -> None:
+    engine = create_sql_engine(clean_pg_url)
+    others = "datname = current_database() AND pid <> pg_backend_pid() AND query ILIKE"
+
+    async def _closed(which: str) -> int:
+        async with engine.connect() as conn:
+            return len((await conn.execute(sa.text(
+                f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE {which}"  # noqa: S608
+            ))).all())
+
+    async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
+        assert (await nora.send(target=TARGET, text="hello")).ok
+        assert await _closed(f"{others} '%' AND state = 'idle'")
+        assert (await nora.send(target=TARGET, text="hello")).ok
+        async with engine.begin() as conn:  # one that is in use, before anything is written down
+            await conn.execute(sa.text("LOCK TABLE bridge_action IN ACCESS EXCLUSIVE MODE"))
+            waiting = asyncio.create_task(nora.send(target=TARGET, text="hello"))
+            waits = f"{others} '%bridge_action%' AND wait_event_type = 'Lock'"
+            await _until(lambda: _closed(waits))
+        assert not (await waiting).ok
+        await bridge.ask("POST", "/write", id="3EB0E001", text="first")
+        await _came(redis_client, "first")
+        assert (await nora.send(target=TARGET, text="hello")).ok
+        assert await bridge.sent() == ["text", "text", "text"]
+        assert await bridge.ask("GET", "/starts") == {"starts": 1}
+    await engine.dispose()
+
+
+@pytest.mark.parametrize("installed", [False, True], ids=["just scanned", "about to restart"])
+async def test_a_signed_out_account_is_linked_again_by_its_code_whoever_else_asks(
+    clean_pg_url: str, redis_url: str, tmp_path: Path, installed: bool,
 ) -> None:
     async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
         assert await nora.link_again("l0") == ("working", None)
         await bridge.ask("POST", "/sign-out")
+        told = tmp_path / "session/link.json"
 
         async def _signed_out() -> bool:
             return (await nora.health()).signed_out
@@ -294,8 +351,14 @@ async def test_a_signed_out_account_is_linked_again_by_its_code(
             return False
 
         await _until(_signed_out)
+        async def _reached() -> bool:
+            named = json.loads(told.read_text())
+            return bool(named["next"]) if installed else named["state"] == "taken"
+
         await _until(_shows)
-        await bridge.ask("POST", "/scan")
+        await bridge.ask("POST", "/scan", seconds=0 if installed else 1)
+        await _until(_reached)
+        assert await nora.link_again("l2") == ("working", None)
         await _until(_linked)
         await _until(_connected)
         assert (await nora.send(target=TARGET, text="hello")).ok

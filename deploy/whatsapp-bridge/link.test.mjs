@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -101,6 +101,32 @@ test('an attempt this process did not begin is never begun again under the same 
   taken.sockets[0].scans(OURS);
   assert.equal((await how(later(taken.root))).state, 'uncertain');
   assert.equal(later(taken.root).peek(OTHER), null);
+});
+
+test('a link the phone has made stays whole when another attempt is asked for', async () => {
+  for (const installed of [false, true]) {
+    const { root, linking, sockets, made, state } = bridge();
+    await linking.ask(ID);
+    sockets[0].scans(OURS);
+    if (installed) { sockets[0].closes(); await settled(); }
+    assert.equal((await linking.ask(OTHER)).state, 'working');
+    assert.equal(linking.peek(OTHER), null);
+    if (!installed) { sockets[0].closes(); await settled(); }
+    assert.deepEqual([sockets.length, state.restarts], [1, 0]);
+    assert.deepEqual(sessionAt(root), { dir: path.join(root, made()[0]), fresh: true });
+    assert.equal(linking.peek(ID).state, 'joining');
+  }
+});
+
+test('a new session that is named and not there is not joining for good', async () => {
+  const { root, linking, sockets, made } = bridge();
+  await linking.ask(ID);
+  sockets[0].scans(OURS);
+  sockets[0].closes();
+  await settled();
+  rmSync(path.join(root, made()[0]), { recursive: true });
+  const next = new Linking({ root, dir: root, digits: jidUserDigits, draw: String, log: () => {}, signedOut: () => true, open: () => assert.fail('no second attempt'), restart: () => {} });
+  assert.equal((await next.ask(ID)).state, 'uncertain');
 });
 
 test('looking at how an attempt stands does not keep it going', async () => {

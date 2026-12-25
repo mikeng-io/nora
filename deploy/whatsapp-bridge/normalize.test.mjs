@@ -348,7 +348,7 @@ test('raw stanzas are retained for quoting and touch attribution', () => {
   };
   // remember() is called by the upsert loop on every inbound stanza.
   cache.remember(raw);
-  const cached = cache.get('M1');
+  const cached = cache.getBound('M1', () => true);
   assert.ok(cached?.raw === raw);
   assert.deepEqual(cached.key, {
     id: 'M1', remoteJid: '85290000100@s.whatsapp.net', fromMe: false,

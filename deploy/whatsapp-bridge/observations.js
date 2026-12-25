@@ -388,9 +388,7 @@ function pollVoteUpdate(msg, upd, ctx) {
   // a key that cannot prove its creator (a group creation key with no
   // participant) yields no secret rather than borrowing one from an
   // unrelated stanza: the vote lands as unavailable, never a wrong decrypt.
-  const cached = ctx.recentCache?.getBound
-    ? ctx.recentCache.getBound(pollId, (e) => cacheEntryMatchesKey(e, creationKey, ctx))
-    : (ctx.recentCache ? ctx.recentCache.get(pollId) : null);
+  const cached = ctx.recentCache?.getBound(pollId, (e) => cacheEntryMatchesKey(e, creationKey, ctx));
   const secret = cached?.message_secret || null;
   const vote = upd.vote || {};
 

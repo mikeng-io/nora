@@ -220,23 +220,8 @@ export function createRecentMessageCache(limit = 1000) {
     }
   }
 
-  function get(id) {
-    if (!id || !byId.has(id)) return null;
-    const list = byId.get(id);
-    const entry = list[list.length - 1];
-    byId.delete(id);
-    byId.set(id, list);
-    return entry;
-  }
-
-  /**
-   * A stanza-id read bound to the context the caller names. `bound(entry)`
-   * decides whether a cached stanza is THE stanza this reader means — the
-   * right room and creator for a poll/event creation key. A same-id entry
-   * from a foreign room never satisfies it: the miss is honest
-   * unavailability, not a wrong-room secret read. `get` callers (quotes,
-   * timestamps) that only want the newest stanza of that id are unchanged.
-   */
+  /** The newest stanza of this id that `bound` takes for the one it means, in the right room and by
+   * the right sender. Ids are the senders' choice, so nothing is ever read by an id alone. */
   function getBound(id, bound) {
     if (!id || !byId.has(id)) return null;
     const list = byId.get(id);
@@ -251,7 +236,19 @@ export function createRecentMessageCache(limit = 1000) {
     return null;
   }
 
-  return { remember, get, getBound, get size() { return total(); } };
+  return { remember, getBound, get size() { return total(); } };
+}
+
+/** Whether a cached stanza was said in the chat `jid`. A person's chat has two addresses, the phone's
+ * and the LID, and WhatsApp may use the other one; a group has one. */
+export function isOfChat(entry, jid, { lidToPhone = {}, phoneToLid = {} } = {}) {
+  const chat = normalizeJid(entry.chat_jid || '');
+  if (chat === jid) return true;
+  if (!chat || isGroupJid(chat) || isGroupJid(jid)) return false;
+  return [chat, normalizeJid(entry.sender_alt || '')].some((one) => {
+    const { phone, lid } = resolveIdentity(one, lidToPhone, phoneToLid);
+    return (phone && jid === `${phone}@s.whatsapp.net`) || (lid && jid === `${lid}@lid`);
+  });
 }
 
 /**
@@ -366,9 +363,8 @@ export function decryptSecretEdit(msg, { recentCache, decode, lidToPhone = {}, p
   // The secret read is bound to the room and original sender the target
   // key names — a same-id stanza from another room must not lend its
   // secret, and a key that cannot prove its context yields nothing.
-  const cached = recentCache?.getBound
-    ? recentCache.getBound(target.id, (e) => cacheEntryMatchesKey(e, target, { lidToPhone, phoneToLid }))
-    : (recentCache ? recentCache.get(target.id) : null);
+  const cached = recentCache?.getBound(
+    target.id, (e) => cacheEntryMatchesKey(e, target, { lidToPhone, phoneToLid }));
   if (!target.id || !cached || !cached.message_secret) return { reason: 'secret_unknown' };
   if (!sem.encIv || !sem.encPayload) return { reason: 'malformed' };
 
@@ -798,7 +794,9 @@ export function extractMessageEvent(msg, { lidToPhone = {}, phoneToLid = {}, rec
   if (contextInfo?.stanzaId || contextInfo?.quotedMessage) {
     const participantJid = normalizeJid(contextInfo?.participant) || null;
     const participant = participantJid ? resolveIdentity(participantJid, lidToPhone, phoneToLid) : { phone: null, lid: null };
-    const cached = recentCache ? recentCache.get(contextInfo?.stanzaId) : null;
+    // A quote from another chat names it.
+    const chat = normalizeJid(contextInfo?.remoteJid || '') || normalizeJid(msg.key.remoteJid);
+    const cached = recentCache?.getBound(contextInfo?.stanzaId, (e) => isOfChat(e, chat, { lidToPhone, phoneToLid }));
     quoted = {
       id: contextInfo?.stanzaId || null,
       participant_jid: participantJid,

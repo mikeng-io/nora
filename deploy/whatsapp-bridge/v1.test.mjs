@@ -13,7 +13,7 @@ const generatedChallenge3 = randomUUID();
  */
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -72,6 +72,16 @@ test('inbound custody keys are sha256[:32] content addresses', () => {
     // A second identical blob dedupes to the same key.
     assert.equal(s.putInbound(Buffer.from('media-bytes')).key, key);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('only a file is a key, and what was left half taken in goes at the start', () => {
+  const dir = tmpDir();
+  writeFileSync(path.join(dir, 'whole'), 'a');
+  writeFileSync(path.join(dir, `whole#1-abc`), 'b');
+  mkdirSync(path.join(dir, 'folder'));
+  const store = new AttachmentStore(dir);
+  assert.deepEqual([store.has('whole'), store.has('.'), store.has('folder')], [true, false, false]);
+  assert.deepEqual(readdirSync(dir).sort(), ['folder', 'whole']);
 });
 
 test('oversized inbound/outbound bodies are refused', () => {
@@ -489,15 +499,26 @@ test('react builds Baileys {react:{text,key}} — removal sends empty text', asy
   assert.equal(ctx.calls[1][2].react.text, '');
 });
 
-test('react reuses the cached stanza key when the target is still warm', async () => {
-  const ctx = fakeCtx();
-  const cachedKey = { remoteJid: '90000180@g.us', id: '3EB0F0', fromMe: false, participant: 'x@lid' };
-  ctx.recentMessages.set('3EB0F0', { key: cachedKey });
-  await executors.react({
-    target: { kind: 'group', id: '90000180@g.us' },
-    to_message_id: '3EB0F0', emoji: '👍',
-  }, ctx);
-  assert.equal(ctx.calls[0][2].react.key, cachedKey);   // object identity — the true key
+test('a quote and a reaction find their message in the chat they are for, and nowhere else', async () => {
+  const ROOM = '90000180@g.us', LID = '99000000000001@lid', PHONE = '85290000111@s.whatsapp.net';
+  const said = (remoteJid, text, more = {}) => ({ key: { id: '3EB0F0', remoteJid, fromMe: false, ...more },
+    message: { conversation: text }, messageTimestamp: 1 });
+  const done = async (id, ...messages) => {
+    const ctx = { ...fakeCtx(), lidToPhone: { 99000000000001: '85290000111' }, phoneToLid: {} };
+    messages.forEach((one) => ctx.recentMessages.remember(one));
+    const target = { kind: id.endsWith('@g.us') ? 'group' : 'dm', id };
+    await executors.send({ target, text: 'hi', quote: { platform_message_id: '3EB0F0' } }, ctx);
+    await executors.react({ target, to_message_id: '3EB0F0', to_author: '+85290000111', emoji: '\u{1f44d}' }, ctx);
+    return [ctx.calls[0][3].quoted?.message.conversation, ctx.calls[1][2].react.key];
+  };
+  const here = said(ROOM, 'here', { participant: 'x@lid' });
+  assert.deepEqual(await done(ROOM, here, said('90000181@g.us', 'elsewhere'), said(PHONE, 'private')), ['here', here.key]);
+  for (const other of [said('90000181@g.us', 'elsewhere'), said(PHONE, 'private'), said(LID, 'private')]) {
+    assert.deepEqual(await done(ROOM, other), [undefined, { remoteJid: ROOM, id: '3EB0F0', fromMe: false, participant: PHONE }]);
+  }
+  // One person's chat, whichever of its two addresses WhatsApp used.
+  assert.deepEqual(await done(PHONE, said(LID, 'theirs')), ['theirs', said(LID).key]);
+  assert.deepEqual(await done(PHONE, said('99000000000002@lid', 'a stranger\'s')), [undefined, { remoteJid: PHONE, id: '3EB0F0', fromMe: false }]);
 });
 
 test('edit builds Baileys {text, edit:{id,fromMe:true,remoteJid}}', async () => {
@@ -1102,7 +1123,7 @@ test('a poll goes out as Baileys poll content, caches its secret and records her
   assert.equal(res.state, 'confirmed');
   assert.equal(res.platform_ref, 'S1');
   assert.deepEqual(ctx.calls[0][2], { poll: { name: 'Dinner?', values: ['Ramen', 'Sushi'], selectableCount: 2 } });
-  assert.equal(ctx.recentMessages.get('S1')?.key?.id, 'S1');
+  assert.equal(ctx.recentMessages.getBound('S1', () => true)?.key?.id, 'S1');
   assert.deepEqual(captured.map((m) => m.key.id), ['S1']);
 
   const replay = await runAction({ store, ctx, actionId: 'p1',

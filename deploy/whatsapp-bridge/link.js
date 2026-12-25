@@ -63,9 +63,9 @@ export function numberOf(dir, digits) {
 
 /** How an attempt stands that this process did not begin. One that no phone had taken ended with its
  * process; of one that was taken and never kept, nobody can say. */
-function toldLater({ next, state }) {
-  if (next) return 'joining';
-  return { begun: 'closed', taken: 'uncertain' }[state] ?? state;
+function toldLater(root, { next, state }) {
+  if (usable(root, next)) return 'joining';
+  return { begun: 'closed', taken: 'uncertain', joining: 'uncertain' }[state] ?? state;
 }
 
 /**
@@ -90,7 +90,8 @@ export class Linking {
       return known;
     }
     const at = this.#now();
-    if (!this.#signedOut()) return { state: 'working', code: null, at };
+    // A phone took the code of the one before: that session is made and opened now, and stays.
+    if (!this.#signedOut() || this.#try?.state === 'joining') return { state: 'working', code: null, at };
     const number = numberOf(this.#dir, this.#digits);
     // Without it nobody could tell whether another account was linked.
     if (!number) return { state: 'no_number', code: null, at };
@@ -114,7 +115,7 @@ export class Linking {
       return { state, code, at };
     }
     const was = record(this.#root);
-    return was.id === id ? { state: toldLater(was), code: null, at: was.at } : null;
+    return was.id === id ? { state: toldLater(this.#root, was), code: null, at: was.at } : null;
   }
 
   /** Ends an attempt that nobody asks about any more. */

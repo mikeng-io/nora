@@ -1,4 +1,6 @@
 // Doubles the tests share: a Postgres that knows the ledger's statements, and the executors' world.
+import { createRecentMessageCache } from '../bridge_helpers.js';
+
 export function fakePg() {
   const actions = new Map();
   const works = new Map();   // id (string) → work row
@@ -99,7 +101,6 @@ export const REQ = { target: { kind: 'dm', id: '85290000100@s.whatsapp.net' }, t
 export function fakeCtx() {
   const calls = [];
   const custody = new Map();
-  const recent = new Map();
   return {
     calls, custody,
     sock: { sendPresenceUpdate: async (state, jid) => calls.push(['presence', state, jid]) },
@@ -113,12 +114,7 @@ export function fakeCtx() {
       read: (k) => custody.get(k) ?? null,
       maxBytes: 1 << 20,
     },
-    // The cache's real interface is get/remember — a plain Map lies about it.
-    recentMessages: {
-      get: (k) => recent.get(k) ?? null,
-      set: (k, v) => recent.set(k, v),
-      remember(msg) { recent.set(msg?.key?.id, { raw: msg, key: msg?.key }); },
-    },
+    recentMessages: createRecentMessageCache(),
     selfAliases: new Set(['+999']),
   };
 }

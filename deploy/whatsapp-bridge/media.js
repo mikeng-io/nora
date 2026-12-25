@@ -5,7 +5,8 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  createReadStream, existsSync, linkSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync,
+  createReadStream, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
+  statSync, writeFileSync,
 } from 'node:fs';
 import { open, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -33,11 +34,17 @@ export class AttachmentStore {
     this.dir = path.resolve(dir);
     this.maxBytes = maxBytes;
     mkdirSync(this.dir, { recursive: true });
+    // What a process that was ended had not taken in whole.
+    for (const name of readdirSync(this.dir)) if (name.includes(PART)) rmSync(this._path(name), { force: true });
   }
 
   _path(key) { return path.join(this.dir, key); }
 
-  has(key) { return validAttachmentKey(key) && existsSync(this._path(key)); }
+  /** Only a file is held: a key can also name a folder, as `.` does. */
+  has(key) {
+    return validAttachmentKey(key)
+      && Boolean(lstatSync(this._path(key), { throwIfNoEntry: false })?.isFile());
+  }
 
   read(key) {
     // Reads are key-validated too — never join an untrusted path segment.

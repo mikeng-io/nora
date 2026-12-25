@@ -147,7 +147,7 @@ test('recent-message cache remembers key material and resolves quoted timestamps
     messageTimestamp: 1756963100,
   });
 
-  const hit = cache.get('A');
+  const hit = cache.getBound('A', () => true);
   assert.equal(hit.chat_jid, '152099@g.us');
   assert.equal(hit.sender_jid, '60000000000001@lid');
   assert.equal(hit.from_me, false);
@@ -155,7 +155,7 @@ test('recent-message cache remembers key material and resolves quoted timestamps
   assert.deepEqual(hit.key, {
     id: 'A', remoteJid: '152099@g.us', fromMe: false, participant: '60000000000001@lid',
   });
-  assert.equal(cache.get('nope'), null);
+  assert.equal(cache.getBound('nope', () => true), null);
 });
 
 test('recent-message cache is bounded, evicting oldest first', () => {
@@ -164,9 +164,9 @@ test('recent-message cache is bounded, evicting oldest first', () => {
     cache.remember({ key: { id, remoteJid: '1@s.whatsapp.net', fromMe: true }, messageTimestamp: 1 });
   }
   assert.equal(cache.size, 2);
-  assert.equal(cache.get('A'), null);
-  assert.ok(cache.get('B'));
-  assert.ok(cache.get('C'));
+  assert.equal(cache.getBound('A', () => true), null);
+  assert.ok(cache.getBound('B', () => true));
+  assert.ok(cache.getBound('C', () => true));
 });
 
 // -- Drop-and-count buffer ----------------------------------------------------------
@@ -611,6 +611,7 @@ test('quoted messages carry participant resolution and cache-resolved timestamp'
     messageTimestamp: 1756963100,
   });
 
+  cache.remember({ key: { id: '3EB0AA', remoteJid: '1@s.whatsapp.net', fromMe: false }, messageTimestamp: 1 });
   const event = extractMessageEvent({
     key: { id: 'Q1', remoteJid: '152099@g.us', participant: '60000000000001@lid', fromMe: false },
     messageTimestamp: 1756963200,
@@ -913,7 +914,7 @@ test('an edit of a message the bridge holds no secret for says so', () => {
 
 test('a wrong secret never yields a message', () => {
   const { cache, edit } = secretEditFixture();
-  cache.get('3EB0ORIGID').message_secret = Buffer.alloc(32, 7);
+  cache.getBound('3EB0ORIGID', () => true).message_secret = Buffer.alloc(32, 7);
   const opened = decryptSecretEdit(edit, { recentCache: cache, decode: (b) => proto.Message.decode(b) });
   assert.equal(opened.reason, 'undecryptable');
 });

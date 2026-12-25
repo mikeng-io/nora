@@ -3,7 +3,7 @@
  * `rejected`: refused before any upstream bytes. `uncertain`: it may have gone out and nobody knows
  * how it ended, so it is never read as success and never done again.
  */
-import { isValidTargetJid, isGroupJid, jidUserDigits, buildMediaPayload, timestampMs } from './bridge_helpers.js';
+import { isValidTargetJid, isGroupJid, isOfChat, jidUserDigits, buildMediaPayload, timestampMs } from './bridge_helpers.js';
 import { lidForm } from './wa_jid.js';
 
 export class ActionRejected extends Error {
@@ -99,7 +99,7 @@ export const executors = {
     // stanza is still in the recent-message cache.
     const quotedId = request.quote && typeof request.quote === 'object'
       ? request.quote.platform_message_id : null;
-    const cached = quotedId && ctx.recentMessages ? ctx.recentMessages.get(quotedId) : null;
+    const cached = ctx.recentMessages.getBound(quotedId, (entry) => isOfChat(entry, jid, ctx));
     const opts = cached?.raw ? { quoted: cached.raw } : {};
 
     const sent = [];
@@ -107,7 +107,7 @@ export const executors = {
       const one = await ctx.sendWithTimeout(jid, payload, opts);
       if (one?.key?.id) {
         sent.push(one);
-        if (ctx.recentMessages) ctx.recentMessages.remember(one);
+        ctx.recentMessages.remember(one);
       }
     }
     // The first is the one handle of them all, and the time is its own.
@@ -123,7 +123,7 @@ export const executors = {
     const emoji = typeof request.emoji === 'string' ? request.emoji : '';
     if (!remove && !emoji) throw new ActionRejected('bad_request', 'react needs emoji or remove:true');
 
-    const cached = ctx.recentMessages ? ctx.recentMessages.get(toMessageId) : null;
+    const cached = ctx.recentMessages.getBound(toMessageId, (entry) => isOfChat(entry, jid, ctx));
     let key = cached?.key || null;
     if (!key) {
       const author = String(request.to_author || '');
@@ -152,7 +152,7 @@ export const executors = {
     if (id) {
       // Her own send is never upserted as `notify`: cache its secret so members' votes decrypt,
       // and record the definition through the same normaliser a member's poll goes through.
-      if (ctx.recentMessages) ctx.recentMessages.remember(sent);
+      ctx.recentMessages.remember(sent);
       await ctx.captureOwn?.(sent);
     }
     return { platform_ref: id, platform_refs: id ? [id] : [], platform_ms: timestampMs(sent?.messageTimestamp) };

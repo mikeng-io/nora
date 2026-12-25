@@ -195,6 +195,8 @@ const actionCtx = {
   sendWithTimeout,
   attachments: null,          // filled by initDurable
   recentMessages,
+  get lidToPhone() { return lidToPhone; },
+  get phoneToLid() { return phoneToLid; },
   get selfAliases() { return selfAliases(); },
   // A capture failure never unsends her poll; a broken journal still stops the bridge.
   captureOwn: (msg) => (pipeline
@@ -547,6 +549,12 @@ async function initDurable() {
   projection.start();
 
   pgPool = DATABASE_URL ? new pg.Pool({ connectionString: DATABASE_URL, max: 4 }) : null;
+  // A connection Postgres closes says so with an `error`, idle or in use, and one nobody hears ends
+  // the process. The pool lets it go and opens another for the next query.
+  pgPool?.on('connect', (client) => client.on('error', (err) => {
+    log(`postgres connection lost: ${err?.code || err?.name || 'error'}`, 'WARNING');
+  }));
+  pgPool?.on('error', () => {}); // said by the connection itself
   actionStore = pgPool ? new ActionStore(pgPool, {
     platform: 'whatsapp', accountKey: ACCOUNT_KEY,
     // The producer evidence an `event_receipt` owner must name — recomputed
