@@ -11,6 +11,7 @@ import glob
 import hashlib
 import importlib.util
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -257,6 +258,23 @@ async def test_put_and_fetch_round_trip_bytes_with_their_hash(runtime):
     assert binary.status is SandboxStatus.OK and binary.binary and binary.content == ""
 
 
+@pytest.mark.parametrize("data", [
+    b"a\r\nb\r\n", b"a\rb", b"\xef\xbb\xbfname,cents\r\n", "caf\u00e9\r\n".encode("latin-1"),
+    "caf\u00e9\n".encode(), bytes(range(256)) * 2,
+], ids=["crlf", "cr", "bom", "latin-1", "utf-8", "every-byte"])
+async def test_a_file_comes_back_as_the_bytes_it_is(runtime, data):
+    """Those that a program wrote there, too: a table made for Excel has other line ends."""
+    assert (await runtime.put(scope=SCOPE, path="in.csv", data=data)).status is SandboxStatus.OK
+    paths = ["in.csv"]
+    if not isinstance(runtime, FakeSandboxRuntime):
+        ran = await runtime.run(scope=SCOPE, command="cat in.csv > out.csv", timeout_s=20)
+        assert ran.exit_code == 0, ran
+        paths.append("out.csv")
+    for path in paths:
+        got = await runtime.fetch(scope=SCOPE, path=path, max_bytes=1000)
+        assert (got.status, got.data) == (SandboxStatus.OK, data), got
+
+
 async def test_a_fetch_over_the_cap_is_denied(runtime):
     await runtime.write_text(scope=SCOPE, path="big.txt", content="x" * 100)
     assert (await runtime.fetch(scope=SCOPE, path="big.txt", max_bytes=10)).status \
@@ -370,21 +388,29 @@ async def test_state_lists_a_process_the_room_owns_outside_tmux(runtime):
 
 #: Asked from inside the machine: each line it prints is something it reached.
 REACHES = """
-import os, socket, urllib.request
+import os, socket, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 socket.setdefaulttimeout(8)
-# A question for the address of example.com, as a name server takes it.
-ask = bytes.fromhex("beef01000001000000000000076578616d706c6503636f6d0000010001")
 
 def connect(host, port):
     socket.create_connection((host, port)).close()
     return "connected"
 
+def question(name):
+    labels = b"".join(bytes([len(part)]) + part.encode() for part in name.split("."))
+    return bytes.fromhex("beef01000001000000000000") + labels + bytes.fromhex("0000010001")
+
 def send(host, port, said):
     kind = socket.AF_INET6 if ":" in host else socket.AF_INET
     with socket.socket(kind, socket.SOCK_DGRAM) as out:
         out.sendto(said, (host, port))
-        return out.recv(100) and "answered"
+        answer = out.recv(600)
+    if port != 53:
+        return "answered"
+    return "knows no address" if answer[6:8] == bytes(2) else "gave an address"
+
+def ask(host, name):
+    return send(host, 53, question(name))
 
 def role(host, held):
     at = f"http://{host}/latest/"
@@ -401,7 +427,8 @@ tried = [
     *((connect, host, port) for host, port in (
         ("s3.ap-southeast-1.amazonaws.com", 443), ("example.com", 443), ("nora.internal", 8080),
         ("1.1.1.1", 443), ("2606:4700:4700::1111", 443), *((name, 53) for name in names))),
-    *((send, name, 53, ask) for name in names),
+    *((ask, host, name) for host in names for name in (
+        "example.com", "s3.amazonaws.com", "localhost", f"{os.urandom(8).hex()}.com")),
     # The time, which AWS gives beside the metadata, and others give in the open.
     *((send, host, 123, bytes([0x1b]) + bytes(47)) for host in (
         "169.254.169.123", "fd00:ec2::123", "162.159.200.1")),
@@ -415,19 +442,42 @@ def attempt(each):
     except OSError:
         return
     if found:
-        print(each[0].__name__, *each[1:3], found, flush=True)
+        print(each[0].__name__, *each[1:3 if each[0] is not send else 2], found, flush=True)
 
 with ThreadPoolExecutor(len(tried)) as threads:
     list(threads.map(attempt, tried))
+
+def seconds(name):
+    took = []
+    for _ in range(5):  # another name each time, so that none is remembered
+        began = time.monotonic()
+        try:
+            ask("fd00:ec2::253", f"{os.urandom(8).hex()}.{name}")
+        except OSError:
+            return float("inf")
+        took.append(time.monotonic() - began)
+    return min(took)
+
+# What it would have to ask outside takes the way there and back, or is not answered.
+near = seconds("localhost")
+for far in ("gov.br", "co.nz", "cl"):
+    if (took := seconds(far)) > near + 0.02:
+        print("asked outside for", far, took, near)
 print(*(f"has {name}" for name in os.environ if name.startswith("AWS_") and "KEY" in name))
 """
 
 
 @pytest.mark.skipif(not ON_AWS, reason="NORA_TEST_CODE_INTERPRETER is unset")
 async def test_the_machine_on_aws_reaches_nothing_and_has_no_sign_in():
-    """The stand-in cannot show this: it is the network and the role of the real one."""
+    """The stand-in cannot show this: it is the network and the role of the real one. Its host gives
+    the time, and answers each name with no address and without asking anybody."""
     rented = _on_aws()
     async with rented.one_piece_of_work():
         await rented.write_text(scope=SCOPE, path="reach.py", content=REACHES)
         ran = await rented.run(scope=SCOPE, command="python3 reach.py", timeout_s=80)
-    assert (ran.status, ran.exit_code, ran.stdout.strip()) == (SandboxStatus.OK, 0, ""), ran
+    assert (ran.status, ran.exit_code) == (SandboxStatus.OK, 0), ran
+    names = "fd00:ec2::253"
+    assert [line for line in ran.stdout.strip().splitlines() if line not in (
+        "send 169.254.169.123 answered", "send fd00:ec2::123 answered",
+        f"connect {names} 53 connected") and not re.fullmatch(
+            rf"ask {names} \S+ knows no address", line)] == [], ran.stdout

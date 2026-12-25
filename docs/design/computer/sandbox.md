@@ -52,7 +52,7 @@ stand before a machine of AgentCore Code Interpreter (`nora/infra/computer/code_
 | ends | never by itself; its disk stays | with the work, when its hold is lost, or at its time limit |
 | exclusion | a lease for each call, in the one process | a hold on the scope in PostgreSQL for as long as the machine lives |
 | while it is taken | a live call waits a little | a call from other work is unavailable, as busy |
-| network | the public web through one gateway | none |
+| network | the public web through one gateway | none that leads out |
 | terminals, long jobs, browser | yes | unavailable |
 | sessions and the block about them | yes | none, because no task continues there |
 

@@ -438,7 +438,7 @@ def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
 
 def test_the_computer_has_no_role_and_reaches_no_network(template):
     """What runs there may come from a stranger's text. It has nothing to sign in with, and a
-    network that leads nowhere and answers no name, which is not the one the sign-in task is in."""
+    network that leads nowhere, which is not the one the sign-in task is in."""
     computer = _only(template, "AWS::BedrockAgentCore::CodeInterpreterCustom")["Properties"]
     assert set(computer) == {"Name", "NetworkConfiguration"}  # no ExecutionRoleArn
     # Two installations in one account have two names.

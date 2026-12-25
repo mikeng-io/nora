@@ -157,9 +157,11 @@ class CodeInterpreterWire:
         for path in asked["paths"]:
             data = (folder / path).read_bytes()
             if self.garble:
-                data = data[::-1]
+                data = data[:-1] + b"?"
             try:
-                held = {"type": "text", "text": data.decode()}
+                # Seen on a real one: the line ends of a text are changed.
+                text = data.decode().replace("\r\n", "\n").replace("\r", "\n")
+                held = {"type": "text", "text": text}
             except UnicodeDecodeError:
                 held = {"type": "blob", "blob": base64.b64encode(data).decode()}
             content.append({"type": "resource", "resource": {

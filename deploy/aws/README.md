@@ -353,8 +353,9 @@ after 30 minutes, and work under the same key waits until then.
 With `enabled = true` in `[computer]` she can run commands and Python and work with files, on a machine of
 [AgentCore Code Interpreter](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-interpreter-tool.html).
 `make aws-up` makes it then, and takes it away when you switch it off again. Which one it is is filled in for
-you; leave `[computer.scoped]` and `[computer.browse]` out. It has 2 processors and 8 GB, and Python with the
-usual libraries for numbers and tables. AWS does not have it in
+you; leave `[computer.scoped]` and `[computer.browse]` out. It has 2 processors and 8 GB, and Python 3.12
+with pandas, numpy, matplotlib and openpyxl. Opening one and its first command took 3.7 seconds together, and a
+later command from 0.2 seconds. AWS does not have it in
 [every Region](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html): in one without
 it `make aws-up` says so before it changes anything, and all else of her works there.
 
@@ -365,8 +366,11 @@ unit uses it, another is told that it is busy. What must last she sends into the
 A file goes in or out up to 16 MB.
 
 **It reaches nothing.** It has no role in AWS and none of her credentials, and its network, which holds nothing
-else, has no way out and answers no names. So a program that came in with somebody's text can read what lies on
-that one machine, and can send it nowhere but into the answer she reads. She installs nothing there and
+else, has no way out. So a program that came in with somebody's text can read what lies on
+that one machine, and can send it nowhere but into the answer she reads. Two things of AWS's own answer inside
+it, as measured on 2026-12-26: a clock, and a name service that gives every name, real or made up, no address.
+It does so in about 1 ms for names on other continents too, so it asks nobody outside, and a name cannot carry
+anything out. She installs nothing there and
 downloads nothing: for the web she has her other tools. Only the function that does her work may use it.
 
 **What it costs:** [$0.0895 for an hour of a processor and $0.00945 for an hour of a GB](https://aws.amazon.com/bedrock/agentcore/pricing/),

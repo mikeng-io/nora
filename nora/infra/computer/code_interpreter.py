@@ -29,6 +29,7 @@ from urllib3.exceptions import HTTPError
 from nora.domain.computer import BytesResult, ComputerCallObserver, SandboxStatus
 from nora.infra.aws import aws_session
 from nora.infra.computer.client import ComputerClient, NoAnswerError, UnavailableError
+from nora.infra.computer.in_machine import NO_TEXT
 from nora.memory import EffectRecorder
 
 log = logging.getLogger("nora.computer")
@@ -341,12 +342,10 @@ def _too_large(size: int) -> str:
 
 
 def _file_in(content: list[dict[str, Any]], digest: str) -> bytes:
-    """The one file AWS handed over, as text or bytes, if it is the one the machine described."""
+    """The one file AWS handed over, if it is the one the machine described."""
     for block in content:
-        held = block.get("resource") or {}
-        data = held.get("blob")
-        if data is None and isinstance(held.get("text"), str):
-            data = held["text"].encode()
-        if data is not None and hashlib.sha256(data).hexdigest() == digest:
-            return bytes(data)
+        copy = (block.get("resource") or {}).get("blob") or b""
+        data = bytes(copy.removeprefix(NO_TEXT))
+        if len(copy) > len(data) and hashlib.sha256(data).hexdigest() == digest:
+            return data
     raise UnavailableError("the bytes received are not the file's")

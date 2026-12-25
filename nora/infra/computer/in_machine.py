@@ -17,12 +17,15 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 
-#: Beside it, and never listed, lie the files that are on their way in.
+#: Beside it, and never listed, lie the files that are on their way in or out.
 WORKSPACE = "workspace"
 MAX_READ_FILE_BYTES = 8 * 1024 * 1024
 MAX_READ_CHARS = 200_000
 MAX_LIST_ENTRIES = 1000
 MAX_STATE_FILES = 50
+#: AWS hands over what it takes for text with other line ends. With each byte there is in front, no
+#: file is text.
+NO_TEXT = bytes(range(256))
 SKIPPED_DIRS = ("node_modules", "__pycache__")
 
 
@@ -88,10 +91,13 @@ def place(asked: dict[str, Any]) -> dict[str, Any]:
 
 
 def fetch(asked: dict[str, Any]) -> dict[str, Any]:
-    """What the file holds, by size and digest; AWS hands over the bytes."""
+    """What the file holds, by size and digest, and where a copy lies whose bytes AWS hands over."""
     data = _held(asked.get("path"), asked["max_bytes"])
-    return {"status": "ok", "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-            "at": str(_place(asked["path"]).relative_to(Path.cwd()))}
+    digest = hashlib.sha256(data).hexdigest()
+    with tempfile.NamedTemporaryFile(dir=".", prefix="leaving-", delete=False) as copy:
+        copy.write(NO_TEXT + data)
+    os.chmod(copy.name, 0o644)
+    return {"status": "ok", "size": len(data), "sha256": digest, "at": Path(copy.name).name}
 
 
 def read(asked: dict[str, Any]) -> dict[str, Any]:

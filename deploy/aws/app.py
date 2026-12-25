@@ -579,7 +579,7 @@ model = iam.ManagedPolicy(stack, "Model", statements=[
                for name in MODELS for region in (stack.region, "")),
         StringEquals={"bedrock:InferenceProfileArn": profiles})])
 # The computer her commands and files run on, for minutes at a time. It has no role, and a network of
-# its own with no way out and no names: a program there, whoever wrote it, reaches nothing. Not every
+# its own with no way out: a program there, whoever wrote it, reaches nothing of anybody's. Not every
 # Region has it, so nothing of it is made until somebody wants one.
 computer_zone = CfnParameter(
     stack, "ComputerZone", default="", allowed_pattern=r"([a-z]+\d-az\d)?",
