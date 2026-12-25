@@ -62,6 +62,7 @@ from nora.memory.domain.admission_proposals import (
     RoomReference,
     RowFacts,
     SourceReference,
+    keep_condition,
 )
 from nora.memory.domain.asked_change import (
     as_said_there,
@@ -486,6 +487,8 @@ class AdmissionService:
         self, proposal: Proposal, context: PassContext, shown: set[str],
         rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
     ) -> Admitted | Refusal:
+        if isinstance(proposal, Revise) and (base := rows.get(proposal.base)) is not None:
+            proposal = keep_condition(proposal, base)
         data = fields(proposal)
         if isinstance(data, CreateIntention):
             for field in ("condition", "drop_when"):

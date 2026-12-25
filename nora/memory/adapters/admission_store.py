@@ -656,14 +656,16 @@ def _serialize(
 
 def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
     guard = "done_when" if proposal.form == "achieve" else "holds_while"
-    drop = proposal.drop_when
+    condition, drop = proposal.condition, proposal.drop_when
+    if condition is None:
+        raise ValueError("admission leaves no intention without a condition")
     return {
         "content": proposal.content,
         "owner": decision.owner,
         "owed_to": decision.owed_to,
         "form": proposal.form,
-        guard: proposal.condition.value,
-        f"{guard}_form": proposal.condition.form,
+        guard: condition.value,
+        f"{guard}_form": condition.form,
         "drop_when": drop.value if drop else None,
         "drop_when_form": drop.form if drop else None,
         "trigger": proposal.trigger,

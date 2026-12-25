@@ -205,6 +205,41 @@ async def test_a_running_series_is_revised_with_the_start_it_already_has(engine,
     assert f"next on {following:%A %Y-%m-%d at %H:%M} (UTC)" in revised["operations"][0]["note"]
 
 
+_ENDS = (datetime.now(UTC) + timedelta(days=90)).isoformat()
+
+
+@pytest.mark.parametrize("held", [
+    {"condition": _OWN}, {"condition": {"form": "untyped", "value": "The venue answered."}}, {},
+    {"form": "maintain", "condition": {"form": "untyped", "value": "The booking stands."},
+     "drop_when": {"form": "deadline", "value": {"at": _ENDS}}},
+], ids=("sent", "untyped", "answer", "maintain"))
+async def test_a_revision_without_a_condition_keeps_the_one_it_holds(engine, held):
+    fields = {"deadline": _ENDS, **held}
+    base = await _opened(_tool(engine), **fields)
+    revision = _open(op="revise", base=base, content="Say it shorter.", **fields)
+    del revision["condition"]
+    with _pass(base, "item-1"):
+        revised = await _tool(engine)([revision])
+    assert revised["status"] == "ok", revised
+    rows = await _rows(engine, INTENTION)
+    head = rows[revised["operations"][0]["id"]]
+    assert head["content"] == "Say it shorter."
+    for name in ("done_when", "done_when_form", "holds_while", "holds_while_form"):
+        assert head[name] == rows[base][name]
+
+
+async def test_a_revision_into_a_series_does_not_keep_a_condition_no_series_can_end_by(engine):
+    base = await _opened(_tool(engine))
+    revision = _open(op="revise", base=base, delivery="choose_moment",
+                     trigger=_daily(datetime.now(UTC) + timedelta(days=1)))
+    del revision["condition"]
+    with _pass(base, "item-1"):
+        result = await _tool(engine)([revision])
+    [refusal] = result["operations"]
+    assert (refusal["reason"], refusal["field"]) == ("invalid_field", "condition")
+    assert "own_delivery true" in refusal["note"]
+
+
 @pytest.mark.parametrize("named", ["nora", "nora:nora", f"{PASS.unit}:nora:nora", "a1"])
 async def test_nora_is_one_owner_however_she_is_named(engine, named):
     key = f"{PASS.unit}:nora:nora"

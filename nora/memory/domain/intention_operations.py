@@ -18,6 +18,7 @@ from nora.memory.domain.admission_proposals import (
     Retire,
     Revise,
     Scope,
+    fits_series,
 )
 from nora.memory.domain.conditions import (
     Op,
@@ -172,24 +173,24 @@ class _IntentionFields(TypedDict):
     citations: NotRequired[list[str]]
 
 
-class _AchieveFields(_IntentionFields):
+class _Achieve(_IntentionFields):
     form: Literal["achieve"]
+    #: Left out of a timed reminder Nora sends, it is done when sent; of a revision, it stays.
+    condition: NotRequired[DoneWhenInput]
     drop_when: NotRequired[DropWhenInput]
 
 
-class _Achieve(_AchieveFields):
-    condition: DoneWhenInput
-
-
-class _OpenedAchieve(_AchieveFields):
-    #: Left out of a timed reminder Nora sends: it is done when sent.
-    condition: NotRequired[DoneWhenInput]
-
-
-class _Maintain(_IntentionFields):
+class _MaintainFields(_IntentionFields):
     form: Literal["maintain"]
-    condition: HoldsWhileInput
     drop_when: DeadlineInput
+
+
+class _Maintain(_MaintainFields):
+    condition: HoldsWhileInput
+
+
+class _RevisedMaintain(_MaintainFields):
+    condition: NotRequired[HoldsWhileInput]
 
 
 class _Open(TypedDict):
@@ -207,7 +208,7 @@ class _About(TypedDict):
 
 
 # Each operation is closed: it publishes exactly the keys the parser accepts.
-class OpenAchieve(_OpenedAchieve, _Open, closed=True):
+class OpenAchieve(_Achieve, _Open, closed=True):
     pass
 
 
@@ -216,11 +217,13 @@ class OpenMaintain(_Maintain, _Open, closed=True):
 
 
 class ReviseAchieve(_Achieve, _Revise, closed=True):
-    """A revise restates the whole intention, content included, and never takes rooms."""
+    """A revise restates the whole intention, content included, and never takes rooms. Leave
+    condition out to keep it."""
 
 
-class ReviseMaintain(_Maintain, _Revise, closed=True):
-    """A revise restates the whole intention, content included, and never takes rooms."""
+class ReviseMaintain(_RevisedMaintain, _Revise, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms. Leave
+    condition out to keep it."""
 
 
 class DropOperation(TypedDict, closed=True):
@@ -244,7 +247,7 @@ class AnswerDeedOperation(TypedDict, closed=True):
     dismissal_reason: NotRequired[str]
 
 
-class WakeOpenAchieve(_OpenedAchieve, _Open, _About, closed=True):
+class WakeOpenAchieve(_Achieve, _Open, _About, closed=True):
     pass
 
 
@@ -253,18 +256,20 @@ class WakeOpenMaintain(_Maintain, _Open, _About, closed=True):
 
 
 class WakeReviseAchieve(_Achieve, _Revise, _About, closed=True):
-    """A revise restates the whole intention, content included, and never takes rooms."""
+    """A revise restates the whole intention, content included, and never takes rooms. Leave
+    condition out to keep it."""
 
 
-class WakeReviseMaintain(_Maintain, _Revise, _About, closed=True):
-    """A revise restates the whole intention, content included, and never takes rooms."""
+class WakeReviseMaintain(_RevisedMaintain, _Revise, _About, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms. Leave
+    condition out to keep it."""
 
 
 class _Event(TypedDict):
     event: NotRequired[EventInput | None]
 
 
-class OpenAchieveEvent(_OpenedAchieve, _Open, _Event, closed=True):
+class OpenAchieveEvent(_Achieve, _Open, _Event, closed=True):
     """In event cite who said when or where. places names each place still open, a home with whose
     it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
     a cited message. A reminder of the event is a step that serves this one and carries no event."""
@@ -278,15 +283,17 @@ class OpenMaintainEvent(_Maintain, _Open, _Event, closed=True):
 
 class ReviseAchieveEvent(_Achieve, _Revise, _Event, closed=True):
     """A revise restates the whole intention, content included, and never takes rooms. Leave
-    event out to keep it, give it whole to change it and cite why, or null to remove it."""
+    condition or event out to keep it. Give event whole to change it and cite why, or null to
+    remove it."""
 
 
-class ReviseMaintainEvent(_Maintain, _Revise, _Event, closed=True):
+class ReviseMaintainEvent(_RevisedMaintain, _Revise, _Event, closed=True):
     """A revise restates the whole intention, content included, and never takes rooms. Leave
-    event out to keep it, give it whole to change it and cite why, or null to remove it."""
+    condition or event out to keep it. Give event whole to change it and cite why, or null to
+    remove it."""
 
 
-class WakeOpenAchieveEvent(_OpenedAchieve, _Open, _About, _Event, closed=True):
+class WakeOpenAchieveEvent(_Achieve, _Open, _About, _Event, closed=True):
     """In event cite who said when or where. places names each place still open, a home with whose
     it is. created_by, an identity ID or a shown person's entity handle or full ID, asked for it in
     a cited message. A reminder of the event is a step that serves this one and carries no event."""
@@ -300,12 +307,14 @@ class WakeOpenMaintainEvent(_Maintain, _Open, _About, _Event, closed=True):
 
 class WakeReviseAchieveEvent(_Achieve, _Revise, _About, _Event, closed=True):
     """A revise restates the whole intention, content included, and never takes rooms. Leave
-    event out to keep it, give it whole to change it and cite why, or null to remove it."""
+    condition or event out to keep it. Give event whole to change it and cite why, or null to
+    remove it."""
 
 
-class WakeReviseMaintainEvent(_Maintain, _Revise, _About, _Event, closed=True):
+class WakeReviseMaintainEvent(_RevisedMaintain, _Revise, _About, _Event, closed=True):
     """A revise restates the whole intention, content included, and never takes rooms. Leave
-    event out to keep it, give it whole to change it and cite why, or null to remove it."""
+    condition or event out to keep it. Give event whole to change it and cite why, or null to
+    remove it."""
 
 
 IntentionOperation = (
@@ -456,16 +465,23 @@ def _intention(
     if timed and "delivery" not in raw:
         mode = "choose_moment"
     owner, owed_to = _principal(raw, "owner", context), _principal(raw, "owed_to", context)
-    if (timed and form == "achieve" and "condition" not in raw
-            and raw.get("op") == "open" and owner == "nora"):
+    reminder = (
+        timed and form == "achieve" and "condition" not in raw and raw.get("op") == "open")
+    if reminder and owed_to == "nora":
+        owner, owed_to = owed_to, owner  # she sends it, so it is for the other
+    condition: Condition | None
+    if reminder and owner == "nora":
         condition = _WHEN_SENT
+    elif raw.get("op") == "revise" and "condition" not in raw:
+        condition = None  # admission keeps the one it holds
     else:
         condition = _condition(raw.get("condition"), "condition", rooms=rooms)
-    if (form, condition.form) in (("achieve", "deadline"), ("maintain", "identity_event")):
+    given = condition.form if condition else None
+    if (form, given) in (("achieve", "deadline"), ("maintain", "identity_event")):
         raise InvalidFieldError("condition.form")
     drop = _condition(raw["drop_when"], "drop_when") if "drop_when" in raw else None
     deadline = _instant(raw, "deadline")
-    if condition.form == "untyped" and form == "achieve" and deadline is None:
+    if given == "untyped" and form == "achieve" and deadline is None:
         raise InvalidFieldError("deadline")
     if form == "maintain" and (drop is None or drop.form != "deadline"):
         raise InvalidFieldError("drop_when")
@@ -485,10 +501,8 @@ def _intention(
     trigger = _with_until_bound(trigger)
     if "rooms" in raw and (not rooms or mode != "choose_moment"):
         raise InvalidFieldError("rooms")
-    if form == "achieve" and _recurs(trigger) and not _each_occurrence(condition, trigger):
+    if condition and form == "achieve" and not fits_series(condition, trigger):
         raise InvalidFieldError("condition")
-    if owed_to == "nora" and condition == _WHEN_SENT:
-        owner, owed_to = owed_to, owner  # only Nora sends it, so it is for the other
     graph_id = _id()
     people = tuple(dict.fromkeys(person for person in (owner, owed_to) if person != "nora"))
     links = tuple(
@@ -532,22 +546,6 @@ def _trigger_field(trigger: object) -> str | None:
     if trigger.get("kind") != "condition":
         return "trigger.kind"
     return condition_trigger_field(trigger)
-
-
-def _recurs(trigger: object) -> bool:
-    return isinstance(trigger, Mapping) and trigger.get("kind") == "time" and bool(
-        trigger.get("recurrence"))
-
-
-def _each_occurrence(condition: Condition, trigger: object) -> bool:
-    """A series achieves only by its own deliveries; untyped never does, so none stops on one."""
-    value = condition.value
-    recurrence = trigger.get("recurrence") if isinstance(trigger, Mapping) else None
-    stops = isinstance(recurrence, Mapping) and recurrence.get("stop_after_delivery") is True
-    return (condition.form == "untyped" and not stops) or (
-        condition.form == "act_event" and isinstance(value, Mapping)
-        and value.get("own_delivery") is True
-    )
 
 
 def _condition(raw: object, field: str, *, rooms: tuple[str, ...] = ()) -> Condition:

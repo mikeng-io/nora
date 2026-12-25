@@ -520,6 +520,8 @@ class _Admission:
         if data.form not in get_args(graph.IntentionForm):
             raise _RefusalError("invalid_field", "form")
         forms = graph.DoneWhenForm if data.form == "achieve" else graph.ConditionForm
+        if data.condition is None:
+            raise _RefusalError("invalid_field", "condition")
         if data.condition.form not in get_args(forms) or (
                 data.condition.form == "identity_event" and data.form != "achieve"):
             raise _RefusalError("invalid_field", "condition.form")

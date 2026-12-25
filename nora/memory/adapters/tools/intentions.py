@@ -553,30 +553,43 @@ def _admitted_note(entry: Proposal, now: datetime) -> str:
     return f"{note} It comes due {'next' if past else 'first'} on {day(future)}, then {step} {end}."
 
 
-def _left_out(field: str, raw: dict) -> str:
-    """All that this operation still needs, at once: each try sends the whole prompt again."""
-    condition = raw.get("condition")
-    untyped = isinstance(condition, dict) and condition.get("form") == "untyped"
-    notes = []
-    if raw.get("deadline") is None and (
-            field == "deadline" or (untyped and raw.get("form") == "achieve")):
-        notes.append("Add deadline, the time after which this no longer matters, as an ISO 8601 "
-                     "timestamp with an offset.")
-    if raw.get("delivery") == "choose_moment" and "trigger" not in raw:
-        notes.append("Add trigger, which choose_moment needs. For a time: "
-                     '{"kind": "time", "at": "2026-10-02T15:00:00+08:00"}.')
-    return " ".join(notes)
+_CONTRADICTION = ("when_it_comes_up takes no trigger. To act on this trigger use choose_moment and "
+                  "keep it. To wait until the subject comes up, keep when_it_comes_up and leave "
+                  "trigger out.")
 
 
 def _wrong_weekday(at: object) -> str | None:
-    """The days beside a date that is not the weekday it is written with, or None."""
+    """What to write for a date that is not the weekday it is written with, or None."""
     written = read_time(at)
     if written is None or (day := weekday_apart(str(at), written)) is None:
         return None
     after = written + timedelta(days=(day - written.weekday()) % 7)
     before = after - timedelta(days=7)
-    return (f"{written:%Y-%m-%d} is a {written:%A}. The {after:%A}s beside it are "
-            f"{before:%Y-%m-%d} and {after:%Y-%m-%d}. Give the one they mean.")
+    return (f"{written:%Y-%m-%d} is a {written:%A}. For that date, or a time counted from now, "
+            f"write {written:%a %Y-%m-%d}. If they named {after:%A}, write {before:%a %Y-%m-%d} or "
+            f"{after:%a %Y-%m-%d}.")
+
+
+def _still_missing(field: str, raw: dict) -> list[str]:
+    """What else this operation needs, at once: each try sends the whole prompt again."""
+    condition, trigger = raw.get("condition"), raw.get("trigger")
+    form = condition.get("form") if isinstance(condition, dict) else None
+    timed = trigger if isinstance(trigger, dict) and trigger.get("kind") == "time" else {}
+    delivery = raw.get("delivery")
+    notes = [_CONTRADICTION] if delivery == "when_it_comes_up" and "trigger" in raw else []
+    if raw.get("deadline") is None and (field == "deadline" or (
+            raw.get("form") == "achieve" and form in ("untyped", "identity_event")
+            and not (timed.get("recurrence") and form == "identity_event"))):
+        notes.append("Add deadline, the time after which this no longer matters, as an ISO 8601 "
+                     "timestamp with an offset.")
+        if timed and raw.get("op") == "open" and raw.get("owner") == "nora":
+            notes[-1] += " If this is done when you send it, leave condition out instead."
+    if delivery == "choose_moment" and "trigger" not in raw:
+        notes.append("Add trigger, which choose_moment needs. For a time: "
+                     '{"kind": "time", "at": "2026-10-02T15:00:00+08:00"}.')
+    if (day := _wrong_weekday(timed.get("at"))) is not None:
+        notes.append(day)
+    return notes
 
 
 _SERIES_END = ("Say when the series ends: until, a time, or count, a whole number of times. Take a "
@@ -615,14 +628,15 @@ def _series_faults(raw: dict) -> list[str | None]:
 
 
 def _invalid_field(field: str, raw: dict) -> str:
-    """The refused field's note and all a series still needs: each try sends the prompt again."""
-    notes = (_field_note(field, raw), *_series_faults(raw))
-    return " Also: ".join(dict.fromkeys(note for note in notes if note))
+    """The refused field's note, then all else that would refuse the next try."""
+    told = (field == "deadline" and raw.get("deadline") is None) or (field == "trigger" and (
+        "trigger" in raw) == (raw.get("delivery") == "when_it_comes_up"))
+    own = None if told else _field_note(field, raw)
+    return " Also: ".join(dict.fromkeys(filter(
+        None, (own, *_still_missing(field, raw), *_series_faults(raw)))))
 
 
 def _field_note(field: str, raw: dict) -> str:
-    if field in ("deadline", "trigger") and (left_out := _left_out(field, raw)):
-        return left_out
     trigger = raw.get("trigger")
     trigger = trigger if isinstance(trigger, dict) else {}
     if field == "trigger.at" and (day := _wrong_weekday(trigger.get("at"))) is not None:
@@ -640,10 +654,6 @@ def _field_note(field: str, raw: dict) -> str:
         return _SERIES_END
     if field == "trigger.recurrence.until" and (early := _ends_early(trigger)):
         return early
-    if field == "trigger" and raw.get("delivery") == "when_it_comes_up":
-        return ("when_it_comes_up takes no trigger. To act on this trigger use choose_moment and "
-                "keep it. To wait until the subject comes up, keep when_it_comes_up and leave "
-                "trigger out.")
     part, _, leaf = field.partition(".")
     condition = raw.get(part)
     form = condition.get("form") if isinstance(condition, dict) else None
@@ -675,8 +685,9 @@ def _field_note(field: str, raw: dict) -> str:
         if isinstance(raw.get("condition"), dict):
             return _series_condition(raw)
         if raw.get("op") == "revise":
-            return ("Give the condition as the intention holds it now: a revise restates every "
-                    "field.")
+            return (f"The one it holds does not fit. {_series_condition(raw)}"
+                    if "condition" not in raw else
+                    "Give the condition a form and a value, or leave it out to keep the one held.")
         return ("Give the condition a form and a value. Only a reminder you send at a time goes "
                 "without: its owner is nora. If they gave no time, ask them for it.")
     if field == "drop_when":

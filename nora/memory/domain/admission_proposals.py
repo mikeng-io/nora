@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, ClassVar, Literal
 
@@ -87,6 +87,12 @@ class IdentityAuthor:
 
 
 @dataclass(frozen=True, slots=True)
+class Condition:
+    form: str
+    value: object
+
+
+@dataclass(frozen=True, slots=True)
 class RowFacts:
     id: str
     kind: Kind
@@ -133,6 +139,8 @@ class RowFacts:
     words: str | None = None
     on_nora_message: bool = False
     event: Event | None = None
+    #: What an intention waits for or holds while.
+    condition: Condition | None = None
 
 
 def restricting_inputs(inputs: tuple[RowFacts, ...]) -> tuple[RowFacts, ...]:
@@ -210,12 +218,6 @@ class CreateEntity(ProposalFields):
     source_ref: SourceReference | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class Condition:
-    form: str
-    value: object
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CreateIntention(ProposalFields):
     kind: ClassVar[Kind] = "intention"
@@ -223,7 +225,8 @@ class CreateIntention(ProposalFields):
     owner: str
     owed_to: str
     form: str
-    condition: Condition
+    #: None only in a revision that keeps the condition its base holds.
+    condition: Condition | None
     drop_when: Condition | None = None
     deadline: datetime | None = None
     review_time: datetime | None = None
@@ -251,6 +254,30 @@ Create = CreateClaim | CreateEntity | CreateIntention | AddEdge
 class Revise:
     base: str
     replacement: Create
+
+
+def fits_series(condition: Condition, trigger: object) -> bool:
+    """A repeating achieve ends only by its own deliveries; untyped never does, so none stops on
+    one."""
+    if not isinstance(trigger, Mapping) or trigger.get("kind") != "time" \
+            or not (recurrence := trigger.get("recurrence")):
+        return True
+    stops = isinstance(recurrence, Mapping) and recurrence.get("stop_after_delivery") is True
+    value = condition.value
+    return (condition.form == "untyped" and not stops) or (
+        condition.form == "act_event" and isinstance(value, Mapping)
+        and value.get("own_delivery") is True
+    )
+
+
+def keep_condition(proposal: Revise, base: RowFacts) -> Revise:
+    """Fill a condition the revision left out with the one its base holds, where that still fits."""
+    new, held = proposal.replacement, base.condition
+    if (not isinstance(new, CreateIntention) or new.condition is not None or held is None
+            or new.form != base.form
+            or (new.form == "achieve" and not fits_series(held, new.trigger))):
+        return proposal
+    return replace(proposal, replacement=replace(new, condition=held))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

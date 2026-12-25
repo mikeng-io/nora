@@ -17,7 +17,7 @@ from nora.memory.adapters.tools.intentions import (
     resolve_operation_handles,
 )
 from nora.memory.domain.admission import Refusal
-from nora.memory.domain.admission_proposals import CreateIntention
+from nora.memory.domain.admission_proposals import CreateIntention, Revise
 from nora.memory.domain.time_trigger import missed_field
 from nora.obs.metrics import Metrics
 from tests.unit.test_cognitive_graph_admission import PASS
@@ -62,10 +62,17 @@ def test_a_timed_reminder_without_a_condition_is_done_when_sent() -> None:
 @pytest.mark.parametrize("raw", (
     _reminder(trigger=_SPOKEN), _reminder(form="maintain"),
     _reminder(drop=("trigger",), delivery="when_it_comes_up"), _reminder(owner="author"),
-    _reminder(op="revise", base="intention:a"),
-), ids=("said", "maintain", "untimed", "somebody-elses-work", "a-revision-of-what-it-waits-for"))
+    _reminder(trigger=_SPOKEN, owner="author", owed_to="nora"),
+), ids=("said", "maintain", "untimed", "somebody-elses-work", "said-and-owed-to-her"))
 def test_nothing_else_may_leave_the_condition_out(raw: dict) -> None:
     assert _parsed(raw) == Refusal("invalid_field", "condition")
+
+
+def test_a_revision_that_leaves_the_condition_out_does_not_make_one_up() -> None:
+    raw = resolve_operation_handles(_reminder(op="revise", base="intention:a"))
+    [entry] = _parse_commit([raw], _CALLED)
+    assert isinstance(entry, Revise)
+    assert isinstance(entry.replacement, CreateIntention) and entry.replacement.condition is None
 
 
 def test_a_time_to_act_at_chooses_the_moment_when_no_delivery_is_given() -> None:
@@ -80,9 +87,31 @@ def test_a_trigger_that_contradicts_the_delivery_is_told_how_to_write_each(trigg
     assert "use choose_moment" in note and "leave trigger out" in note
 
 
-def test_a_message_only_nora_sends_is_for_the_other_person_named() -> None:
-    entry = _opened(_reminder(owner="author", owed_to="nora", condition=_OWN))
+def test_a_new_timed_reminder_owed_to_nora_is_for_the_person_named_as_its_owner() -> None:
+    swapped = _reminder(owner="author", owed_to="nora")
+    entry = _opened(swapped)
     assert (entry.owner, entry.owed_to) == ("nora", "author")
+    for change in ({"condition": _OWN}, {"op": "revise", "base": "intention:a"}):
+        [parsed] = _parse_commit([resolve_operation_handles({**swapped, **change})], _CALLED)
+        entry = parsed.replacement if isinstance(parsed, Revise) else parsed
+        assert isinstance(entry, CreateIntention) and entry.owner == "author"
+
+
+def test_a_contradiction_is_told_at_once_of_all_else_that_is_missing() -> None:
+    raw = _reminder(delivery="when_it_comes_up",
+                    trigger={**_AT, "at": "Sat 2026-10-02T15:00+08:00"}, condition={
+                        "form": "identity_event",
+                        "value": {"identity_id": "author", "platform": "signal", "room": "group"}})
+    note = _note(raw, "trigger")
+    assert "use choose_moment" in note and "write Fri 2026-10-02" in note
+    assert "Add deadline" in note and "leave condition out instead" in note
+    untyped = {**raw, "condition": {"form": "untyped", "value": "They answered."}}
+    assert _parsed(untyped) == Refusal("invalid_field", "deadline")
+    assert "use choose_moment" in _note(untyped, "deadline")
+    badly_written = _note({**untyped, "deadline": "soon"}, "deadline")
+    assert "Write the time as an ISO 8601" in badly_written and "choose_moment" in badly_written
+    repaired = {key: value for key, value in raw.items() if key != "condition"}
+    assert _opened({**repaired, "delivery": "choose_moment", "trigger": _AT}).owed_to == "author"
 
 
 def test_a_time_that_has_passed_is_not_answered_with_another_of_her_own() -> None:
@@ -90,12 +119,13 @@ def test_a_time_that_has_passed_is_not_answered_with_another_of_her_own() -> Non
     assert "Do not choose another day or year" in note and "ask when they want it" in note
 
 
-def test_a_date_that_is_not_its_weekday_is_refused_with_the_days_beside_it() -> None:
+def test_a_date_that_is_not_its_weekday_is_refused_with_that_date_named_first() -> None:
     raw = _reminder(trigger={**_AT, "at": "Mon 2026-10-04T15:00+08:00"})
     assert _parsed(raw) == Refusal("invalid_field", "trigger.at")
     note = _note(raw, "trigger.at")
     assert "2026-10-04 is a Sunday" in note
-    assert "2026-09-28 and 2026-10-05" in note
+    assert (note.index("write Sun 2026-10-04") < note.index("Mon 2026-09-28")
+            < note.index("Mon 2026-10-05"))
 
 
 @pytest.mark.parametrize("text", ("Mon 2026-10-05T15:00+08:00", "2026-10-05 Monday 15:00",
