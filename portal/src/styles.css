@@ -840,6 +840,7 @@ a.site:hover { border-color: var(--p8); }
 .m .bub a:hover { text-decoration-color: currentColor; }
 .m.mine { align-self: flex-end; justify-items: end; }
 .m.hers .bub { background: var(--petal-w); }
+.m.hers .bub.reads { background: none; padding: 0 4px; max-width: 66ch; line-height: 1.6; }
 .m.hers { max-width: 100%; width: 100%; justify-items: start; }
 .m .from { display: flex; align-items: center; min-height: 28px; font-size: 12px; color: var(--soft); }
 .m.mine .from { min-height: 0; }
@@ -862,6 +863,18 @@ a.site:hover { border-color: var(--p8); }
 .card > * { min-width: 0; }
 .card > .b { justify-self: start; }
 .card > b { font-weight: 600; }
+.card .bk-section { gap: 4px; padding-top: 4px; }
+.card .bk-section > :is(h2, h3, h4) { font: 500 13px/1.45 var(--body); letter-spacing: 0; color: var(--petal); }
+.card .bk-list .bk-row:not(label, :has(.b)) { min-height: 0; padding: 9px 0; }
+.card .bk-section > .bk-plan { margin-top: 6px; }
+/* Two or three numbers alone stand side by side on the narrowest card, each over what it counts. */
+.card > .bk-grid:not(:has(> :nth-child(4)), :has(> * > :not(.bk-figure))) {
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 16px; margin: 0; border: 0; clip-path: none;
+  > * { padding: 0; border: 0; background: none; box-shadow: none; }
+  .bk-figure { gap: 0; }
+  .bk-figure > b { order: -1; font-size: 20px; white-space: normal; }
+  .bk-figure > .soft { font-size: 13px; }
+}
 .card .bleed { display: grid; margin: 0 -16px; }
 .card .bleed:first-child { margin-top: -12px; }
 .card .picture { height: 144px; }

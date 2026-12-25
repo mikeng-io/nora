@@ -45,6 +45,104 @@
     ]
    }
   },
+  "somebody introduced": {
+   "blocks": 1,
+   "root": {
+    "type": "Card",
+    "props": {
+     "title": "Lena Ortiz",
+     "description": "Runs a bakery by the harbour and coaches a rowing team."
+    },
+    "children": [
+     {
+      "type": "Grid",
+      "props": {
+       "columns": 2
+      },
+      "children": [
+       {
+        "type": "Figure",
+        "props": {
+         "label": "Baking bread for a living",
+         "value": "14 years"
+        }
+       },
+       {
+        "type": "Figure",
+        "props": {
+         "label": "Her team at the city regatta, of 40 boats",
+         "value": "3rd"
+        }
+       }
+      ]
+     },
+     {
+      "type": "Facts",
+      "props": {
+       "items": [
+        {
+         "value": "Sourdough"
+        },
+        {
+         "value": "Rowing"
+        },
+        {
+         "value": "Old maps"
+        }
+       ]
+      }
+     },
+     {
+      "type": "Section",
+      "props": {
+       "title": "This year"
+      },
+      "children": [
+       {
+        "type": "Plan",
+        "props": {
+         "stops": [
+          {
+           "when": "Mar",
+           "title": "Opened a second shop",
+           "text": "A small one, for bread only"
+          },
+          {
+           "when": "Aug",
+           "title": "City regatta",
+           "text": "Coached the team from the first row"
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "type": "Section",
+      "props": {
+       "title": "Off work"
+      },
+      "children": [
+       {
+        "type": "List",
+        "props": {
+         "rows": [
+          {
+           "title": "Two greyhounds",
+           "note": "They come to every practice"
+          },
+          {
+           "title": "Always early",
+           "note": "The coffee is ready before anyone arrives"
+          }
+         ]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
   "a figure of each kind": {
    "blocks": 1,
    "root": {

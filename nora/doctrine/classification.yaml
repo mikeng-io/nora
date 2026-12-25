@@ -117,6 +117,10 @@ files:
         bucket: practice
         reason: Choose depth, medium and timing by need.
         sha: b7afbbb4a891
+    Speaking of a person:
+      bucket: practice
+      reason: Introduce a person by who they are and give the evidence when asked.
+      sha: bf2047b172d2
     When work comes due:
       bucket: practice
       reason: Recheck whether due work still needs a reply.
