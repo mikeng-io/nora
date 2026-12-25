@@ -239,8 +239,11 @@ person who is there: `GET /userinfo` at the issuer, with the access token of the
 | answer | means |
 |---|---|
 | 200, with the same `sub` | they are still in |
-| 401 | they are out: end their stay. They were suspended, left their last unit or unlinked an account, or the app was taken away here |
+| 401, and 401 again some seconds later | they are out: end their stay. They were suspended, left their last unit or unlinked an account, or the app was taken away here |
 | anything else, or none | nothing about anybody: ask again later, and end nobody's stay for it |
+
+**One 401 is not enough.** The issuer also refuses when a single question to its database fails, and nothing
+tells that refusal from a true one. So ask again a few seconds later before you put somebody out.
 
 Nora ends it at the issuer on her next pass, within `[identity.onboarding] retry_seconds`, a minute unless you
 set it, and tries until it is done. It ends once more half an hour later, for a sign-in that was under way,
@@ -250,6 +253,7 @@ so whoever came back meanwhile signs in to the app once more.
 |---|---|
 | change the redirect address | `hydra delete oauth2-client <id>` in the same container, create it again, change the entry; on another host everybody is a stranger to the app |
 | change how long people stay | the same, with the time in both; everybody in the app signs in again, as the same people |
+| go back to a release from before `stay_seconds` | first take the line out of the entry and register the client again without its last line; that release refuses to start with the one, and refuses everybody with the other |
 | take the app away | delete the client and the entry; an app that asks is refused from then on, for everybody |
 | see why somebody is refused | they need a current membership of some unit, or of a room in one; if everybody is refused, `hydra get oauth2-client <id> --format json-pretty` in the same container, against the options above |
 

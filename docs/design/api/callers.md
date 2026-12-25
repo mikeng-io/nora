@@ -188,7 +188,7 @@ door of hers.
   while the settings name it. Which one does not matter, and an app keeps no list of people. Where
   none is found and one could not be read, the answer is unavailable, never a yes.
 - **A guest of an app is nobody to Nora.** An app may let somebody in without a sign-in. They have no
-  identity, number or name from her, she is never asked about them, and the app answers for them.
+  identity, number or name from her, and the app answers for them.
 - **The installation names it**, in its settings: its id at the issuer, its name, the address of its
   page, the one address people are sent back to and how long it lets them stay. Another is one more entry.
 - **It is told two things.** A number made for this app out of the person's id, so that it is never
@@ -202,20 +202,20 @@ door of hers.
 - **Only a request that is the entry, exactly.** Nora consents where the client and what it asks
   for are what an app of that entry is and no more: that id and that one way back, a code with a
   proof key, who somebody is as the only scope, a token that lives as long as the entry says, and no
-  audience, no renewal and no other kind of token. A client's name decides nothing. Any other request is refused,
-  or is a [client sign-in](#client-sign-in) and follows its rules.
+  audience, no renewal and no other kind of token. A client's name decides nothing. Any other request
+  is refused, or is a [client sign-in](#client-sign-in) and follows its rules.
 - **Its token is nobody here, and can ask one question.** It names no audience and carries no approval,
   so the public door answers it as an unknown caller. The issuer answers it with whom the app was
   told of, and refuses it once that has ended. It lives as long as the app lets somebody stay, so
   one that ran out is not taken for somebody who is out.
-- **It is no client sign-in.** The person has approved nothing, so it is not among their devices, and
-  the issuer remembers no yes: each sign-in asks Nora again who is there.
+- **It is no client sign-in**, nor among the person's devices: each one asks Nora again who is there.
 - **Being signed in to an app is the app's own, and the app asks whether it still holds.** Nora ends
   what every app was told of somebody when they are suspended, when their last membership ends, when an
   account is [unlinked](../identity/linking.md#unlinking) and when their identity is merged into another.
   It is cleared at the issuer as [client sign-ins](#client-sign-in) are, and once more when no yes
-  given before can still be on its way. The app is not told: it asks. Only a refusal by an issuer that
-  can read its own record says that somebody is out.
+  given before can still be on its way. The app is not told: it asks, and only a refusal that stands
+  when it asks again says that somebody is out. Taking a unit out of the settings stops the next
+  sign-in and ends no stay.
 
 ## The portal
 

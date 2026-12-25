@@ -29,4 +29,4 @@ async def membership_ended(conn: AsyncConnection, person_id: str) -> None:
 async def _owe(conn: AsyncConnection, ended: dict[str, Any]) -> None:
     await conn.execute(sa.insert(MANAGED_OPERATION).values(
         operation_id=f"clear-client-sign-ins:{uuid.uuid4()}", kind=CLEAR_CLIENT_SIGN_INS,
-        state="pending", steps={"hydra": "pending"}, snapshot=ended))
+        state="pending", steps={"apps": "pending", "hydra": "pending"}, snapshot=ended))

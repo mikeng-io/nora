@@ -216,6 +216,42 @@ async def test_what_apps_were_told_ends_at_once_and_again_when_no_earlier_yes_ca
     assert waiting.snapshot["person"] == "unread"
 
 
+async def test_an_unreadable_list_keeps_nobody_in_an_app_and_puts_nobody_out_twice(
+    store: SqlBindingStore,
+) -> None:
+    issuer = _Issuer(unreadable="alice")
+    for person in ("alice", "bob"):
+        issuer.approve(person, f"{person}s", 0)
+        await store.end_client_sign_ins(person)
+
+    async def in_a_unit(_person: str) -> bool:
+        return True
+
+    cleanup = ClientSignInCleanup(
+        store, issuer, apps=("game",), in_a_unit=in_a_unit)  # type: ignore[arg-type]
+    await cleanup.reconcile()
+    # Alice's list comes first and stops the rest of the lists, but nobody's apps.
+    assert sorted(issuer.apps_ended) == [("alice", "game"), ("bob", "game")]
+    await cleanup.reconcile()
+    assert issuer.names("bob") == [] and issuer.names("alice") == ["alices"]
+    assert len(issuer.apps_ended) == 2  # whoever signed in again meanwhile is left in
+
+
+async def test_without_apps_the_end_of_a_membership_waits_for_no_room(
+    store: SqlBindingStore,
+) -> None:
+    async def unread(_person: str) -> bool:
+        raise RuntimeError("room discovery is incomplete")
+
+    room = Scope(ScopeKind.ROOM, "signal/room")
+    await store.set_membership(person_id="alice", scope=room, member=True, source="sync")
+    await store.set_membership(person_id="alice", scope=room, member=False, source="sync")
+    issuer = _Issuer(down=True)  # nor for the issuer
+    cleanup = ClientSignInCleanup(store, issuer, in_a_unit=unread)  # type: ignore[arg-type]
+    assert len(await cleanup.reconcile()) == 1 and issuer.asked == []
+    assert await store.incomplete_operations() == ()
+
+
 async def test_a_merged_identitys_client_sign_ins_are_all_cleared(store: SqlBindingStore) -> None:
     issuer = _Issuer()
     issuer.approve("bob", "bobs", 0)

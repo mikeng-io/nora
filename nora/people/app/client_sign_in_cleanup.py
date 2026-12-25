@@ -19,7 +19,7 @@ log = logging.getLogger("nora.people.client_sign_in_cleanup")
 # How long a browser may hold back a yes that an app was given before the ending. The issuer has no
 # record of it until then: Hydra's default `ttl.login_consent_request`, and a minute for two clocks.
 YES_HELD_BACK = timedelta(minutes=31)
-_STEP, _DONE, _AGAIN = "hydra", "done", "again"
+_DONE, _AGAIN = "done", "again"
 
 
 class ClientSignInCleanup:
@@ -39,55 +39,64 @@ class ClientSignInCleanup:
         self._issuer = issuer
         self._apps, self._in_a_unit = tuple(apps), in_a_unit
         self._now = now
-        self._misses: Counter[str] = Counter()
+        self._misses: Counter[tuple[str, str]] = Counter()
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
-        """Carry out what the journal still owes, up to the first call the issuer does not answer:
-        the rest stays owed for the next pass, which starts with what failed least often, so one
+        """Carry out what the journal still owes: everybody's apps first, which nothing else ends,
+        then their client sign-ins. Each goes up to the first call the issuer does not answer: the
+        rest stays owed for the next pass, which starts with what failed least often, so one
         person's unreadable list holds up nobody else's."""
-        finished: list[OperationRecord] = []
-        owed = [record for record in await self._bindings.incomplete_operations()
-                if record.kind == CLEAR_CLIENT_SIGN_INS
-                and (record.steps.get(_STEP) != _AGAIN or self._is_last(record))]
-        undone = len(owed)
-        for record in sorted(owed, key=lambda record: self._misses[record.operation_id]):
-            try:
-                step = await self._carry_out(record)
-            except Exception as error:  # noqa: BLE001 — who is in a unit cannot be read now
-                log.warning("an ending waits: %s", type(error).__name__)
-                self._misses[record.operation_id] += 1
-                continue
-            if step is None:
-                self._misses[record.operation_id] += 1
-                break
-            self._misses.pop(record.operation_id, None)
-            record = replace(record, steps=MappingProxyType({_STEP: step}))
-            if step == _DONE:
-                record = replace(record, state=OperationJournalState.COMPLETE, outcome="complete")
-            if (await self._bindings.update_operation(record)).status is OutcomeStatus.COMPLETE:
-                undone -= 1
-                finished += [record] if step == _DONE else []
+        owed = {record.operation_id: record
+                for record in await self._bindings.incomplete_operations()
+                if record.kind == CLEAR_CLIENT_SIGN_INS}
+        for name, carry_out in (("apps", self._end_apps), ("hydra", self._end_sign_ins)):
+            for record in sorted(owed.values(), key=lambda r: self._misses[name, r.operation_id]):
+                try:
+                    step = await carry_out(record)
+                except Exception as error:  # noqa: BLE001 — who is in a unit cannot be read now
+                    log.warning("an ending waits: %s", type(error).__name__)
+                    self._misses[name, record.operation_id] += 1
+                    continue
+                if step is None:
+                    self._misses[name, record.operation_id] += 1
+                    break
+                self._misses.pop((name, record.operation_id), None)
+                if step != record.steps.get(name):
+                    owed[record.operation_id] = await self._stepped(record, name, step)
+        undone = sum(not {_DONE, _AGAIN} >= {record.steps.get("apps"), record.steps.get("hydra")}
+                     for record in owed.values())
         if undone:
             log.warning("%s endings of client sign-ins are not yet cleared from the issuer", undone)
-        return tuple(finished)
+        return tuple(record for record in owed.values()
+                     if record.state is OperationJournalState.COMPLETE)
 
-    def _is_last(self, record: OperationRecord) -> bool:
-        return (record.recorded_at is not None
-                and self._now() - record.recorded_at >= YES_HELD_BACK)
+    async def _stepped(self, record: OperationRecord, name: str, step: str) -> OperationRecord:
+        after = replace(record, steps=MappingProxyType({**record.steps, name: step}))
+        if after.steps.get("apps") == after.steps.get("hydra") == _DONE:
+            after = replace(after, state=OperationJournalState.COMPLETE, outcome="complete")
+        kept = (await self._bindings.update_operation(after)).status is OutcomeStatus.COMPLETE
+        return after if kept else record
 
-    async def _carry_out(self, record: OperationRecord) -> str | None:
+    async def _end_apps(self, record: OperationRecord) -> str | None:
         """What the step is now, or None where the issuer did not answer."""
-        person_id = record.snapshot["person"]
-        if record.snapshot.get(LEFT):
-            if self._in_a_unit is None or await self._in_a_unit(person_id):
-                return _DONE
-        elif not await self._cleared(person_id):
-            return None
+        step, person_id = record.steps.get("apps"), record.snapshot["person"]
+        last = (record.recorded_at is not None
+                and self._now() - record.recorded_at >= YES_HELD_BACK)
+        if step == _DONE or (step == _AGAIN and not last):
+            return step
+        if not self._apps or self._in_a_unit is None or (
+                record.snapshot.get(LEFT) and await self._in_a_unit(person_id)):
+            return _DONE
         for app in self._apps:
             ended = await self._issuer.end_app(subject=person_id, client_id=app)
             if ended.status is not OutcomeStatus.COMPLETE:
                 return None
-        return _DONE if not self._apps or self._is_last(record) else _AGAIN
+        return _DONE if last else _AGAIN
+
+    async def _end_sign_ins(self, record: OperationRecord) -> str | None:
+        if record.steps.get("hydra") == _DONE or record.snapshot.get(LEFT):
+            return _DONE
+        return _DONE if await self._cleared(record.snapshot["person"]) else None
 
     async def _cleared(self, person_id: str) -> bool:
         read, held = await self._issuer.client_sign_ins(subject=person_id)
