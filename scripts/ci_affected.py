@@ -11,7 +11,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts import affected_tests, ci_ledger, ci_plan, ci_shards, testmon_record
+from scripts import (
+    affected_tests,
+    ci_ledger,
+    ci_plan,
+    ci_shards,
+    testmon_record,
+    tool_tests,
+)
 
 PLAN_ARTIFACT = "affected-selection"
 PLAN_FILE = "plan.json"
@@ -144,7 +151,7 @@ def plan(repo: Path, event: dict, sources: Sources | None = None) -> dict:
         "base": pull["base"]["sha"], "head": pull["head"]["sha"], "release": False,
         "changed": [], "selection": [], "cause": None, "suite_files": 0,
         "suite_seconds": None, "selected_seconds": None, "durations": None,
-        "seconds": {}, "unrecorded": [], "shards": [],
+        "seconds": {}, "unrecorded": [], "shards": [], "night": [],
     }
     if sources.release(repo, event):
         result["release"] = True
@@ -161,7 +168,8 @@ def plan(repo: Path, event: dict, sources: Sources | None = None) -> dict:
     except (OSError, ValueError) as exc:
         selection, cause = affected_tests.ALL, str(exc)
         files = expand(selection, repo)
-    result.update(selection=selection, cause=cause)
+    files, night = tool_tests.settle(repo, files, result["changed"])
+    result.update(selection=selection, cause=cause, night=night)
     suite = ci_shards.test_files(repo)
     result["suite_files"] = len(suite)
     try:
@@ -226,6 +234,9 @@ def selection_lines(chosen: dict) -> list[str]:
     if chosen["selection"] == affected_tests.ALL:
         lines.append(f"Selection: ALL ({chosen['cause']})")
     lines.append(f"Test files selected: {selected} of {chosen['suite_files']}")
+    if night := chosen.get("night"):  # A plan written before this rule has none.
+        lines.append(f"Tests of tools this change leaves alone, run in the night: "
+                     f"{len(night)} files")
     if chosen["suite_seconds"]:
         share = 100 * chosen["selected_seconds"] / chosen["suite_seconds"]
         lines.append(f"Recorded seconds selected: {chosen['selected_seconds']:.0f} of "
