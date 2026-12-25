@@ -2,18 +2,6 @@
 # What a machine of backend tests needs. No part uses another, so it waits only for the slowest.
 set -euo pipefail
 
-logs="$(mktemp -d)"
-pids=()
-names=()
-
-part() {
-  local name="$1"
-  shift
-  "$@" > "$logs/$name" 2>&1 &
-  pids+=("$!")
-  names+=("$name")
-}
-
 redis() {
   bash scripts/ci-apt-baseline.sh
   bash scripts/install-redis.sh
@@ -29,15 +17,16 @@ ory() {
   docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90
 }
 
-for name in redis browser ory; do
-  part "$name" bash -euo pipefail -c "$(declare -f "$name"); $name"
+names=(redis browser ory)
+pids=()
+for name in "${names[@]}"; do
+  # Each line is printed as it comes, so a part that hangs still shows how far it got.
+  bash -euo pipefail -c "$(declare -f "$name"); $name" 2>&1 | sed -u "s/^/$name | /" &
+  pids+=("$!")
 done
 
 failed=0
 for index in "${!pids[@]}"; do
-  wait "${pids[$index]}" && result=ready || { result=FAILED; failed=1; }
-  echo "::group::${names[$index]}: $result"
-  cat "$logs/${names[$index]}"
-  echo "::endgroup::"
+  wait "${pids[$index]}" || { echo "${names[$index]} | FAILED"; failed=1; }
 done
 exit "$failed"
