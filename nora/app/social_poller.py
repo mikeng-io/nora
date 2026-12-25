@@ -10,13 +10,15 @@ import logging
 import random
 import time
 import uuid
-from collections import Counter, deque
+from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from nora.app.social_custody import SocialCustody
+from nora.app.social_reading_health import SocialReadingHealth
+from nora.app.social_rhythm import expected_posts
 from nora.app.source_health import written_in_time
 from nora.config import SocialPollConfig
 from nora.domain.ports import (
@@ -24,6 +26,7 @@ from nora.domain.ports import (
     MediaObjectStore,
     MediaSource,
     SocialSource,
+    SourceHealthEvent,
     SourceHealthLog,
 )
 from nora.domain.social_stream import (
@@ -44,6 +47,7 @@ from nora.domain.social_stream import (
     frame_item,
     relist_max_pages,
 )
+from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.social_stream import Backfill, Relist, SqlSocialStreamStore
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import failed, poll_span
@@ -57,9 +61,8 @@ _HALTS_TO_LOCK = 2
 #: A failed probe whose answer will not change on its own (no such account,
 #: no mechanism, an id that is not an id) waits for the ceiling, not the floor.
 _LASTING = frozenset({FailureKind.NOT_FOUND, FailureKind.UNSUPPORTED})
-#: The bridge's 400 for a request it will not send. The adapter shape-checks
-#: the igid and the username before they leave, so on a back-fill page it is
-#: the cursor.
+#: The bridge's 400 for a request it will not send. The adapter shape-checks the igid and
+#: the username before they leave, so on a back-fill page it is the cursor.
 _REFUSED_REQUEST = "invalid_id"
 
 #: The members to poll on the source's network, or None when they could not be
@@ -111,11 +114,9 @@ class SocialPoller:
         self._clock = clock
         self._sleep = sleep
         self._rand = rand
-        # None until the first tick has asked the source: a start is observed
-        # once, as `up` or `halted`.
+        # None until the first tick has asked: a start is observed once, as `up` or `halted`.
         self._halted: bool | None = None
-        # Login halts since the last operator clear; two inside
-        # `_HALT_WINDOW` lock the login until a `cleared` transition.
+        # Login halts since the last `cleared`; two inside `_HALT_WINDOW` lock the login.
         self._halts: list[datetime] = []
         self._locked_at_ms: int | None = None
         self._back_off: timedelta | None = None
@@ -136,6 +137,9 @@ class SocialPoller:
         self._listed: set[str] = set()
         # Latest answered access flags; an absent probe remains unknown.
         self._probes: dict[str, Probe] = {}
+        self._reading = SocialReadingHealth(
+            source=source, call=self._call, afford=self._afford, clean=self._clean_probe,
+            say=lambda state: self._transition(STATUS_SCOPE, state, event="poll"))
 
     async def run(self) -> None:
         log.info(
@@ -161,6 +165,7 @@ class SocialPoller:
         if not self._seeded:
             await self._restore(now)
             self._seeded = True
+        await self._reading.stand(now, out=bool(self._halted or self._locked_at_ms is not None))
         if not await self._login_ready(now):
             return
         roster = await self._roster()
@@ -187,6 +192,10 @@ class SocialPoller:
             if stop is not None:
                 self._skip(stop)
                 return
+        # After the members who are due, so that a pause her own account earns never costs them.
+        if stop := await self._stops(await self._reading.ask(now)):
+            self._skip(stop)
+            return
         if await self._adaptive(roster, now) is not None:
             return
         if await self._backfill(roster) is not None:
@@ -218,26 +227,10 @@ class SocialPoller:
                 if now - first < timedelta(days=7):
                     continue
                 start = max(first, now - timedelta(days=28))
-                hours = Counter(
-                    (at.weekday(), at.hour)
-                    for item in history.items if item.person_id == member.person
-                    and start.timestamp() * 1000 <= item.ts <= now.timestamp() * 1000
-                    for at in [datetime.fromtimestamp(
-                        item.ts / 1000, tz=self._timezone,
-                    )]
+                expected = expected_posts(
+                    [item.ts for item in history.items if item.person_id == member.person],
+                    observed_from=start, last=last, now=now, tz=self._timezone,
                 )
-                # Integrate the hour-of-week bins over the actual interval;
-                # a fractional hour contributes only its observed fraction.
-                expected = 0.0
-                at = last
-                weeks = max(1.0, (now - start).total_seconds() / (7 * 86400))
-                while at < now:
-                    end = min(now, at.replace(minute=0, second=0, microsecond=0)
-                              + timedelta(hours=1))
-                    local = at.astimezone(self._timezone)
-                    expected += hours[(local.weekday(), local.hour)] / weeks \
-                        * (end - at).total_seconds() / 3600
-                    at = end
                 units = await self._units_of(member.person) if self._units_of else ()
                 rooms = tuple(room for unit in units for room in self._rooms.get(unit, ()))
                 if await self._store.social_activity(
@@ -844,16 +837,10 @@ class SocialPoller:
         latest_reel_media: int | None = None,
     ) -> SkipReason | None:
         """Persist halt or backoff before the failure row. None continues the tick."""
-        if failure.kind is FailureKind.HALT:
-            await self._halt(failure.detail)
+        if (stop := await self._stops(failure)) is not None:
             await self._record_failure(
-                member, stage, "halted", ms, latest_reel_media=latest_reel_media,
-            )
-            return "halted"
-        if failure.kind is FailureKind.BACK_OFF:
-            stop = await self._start_back_off(failure.detail)
-            await self._record_failure(
-                member, stage, "backed_off", ms, latest_reel_media=latest_reel_media,
+                member, stage, "halted" if stop == "halted" else "backed_off", ms,
+                latest_reel_media=latest_reel_media,
             )
             return stop
         if stage == "probe":
@@ -868,6 +855,17 @@ class SocialPoller:
             return None
         failed("read_failed")
         await self._record(member, stage, "error", ms, latest_reel_media=latest_reel_media)
+        return None
+
+    async def _stops(self, failure: Failed | None) -> SkipReason | None:
+        """Act on a failure of the login itself; None where it is the read's own."""
+        if failure is None:
+            return None
+        if failure.kind is FailureKind.HALT:
+            await self._halt(failure.detail)
+            return "halted"
+        if failure.kind is FailureKind.BACK_OFF:
+            return await self._start_back_off(failure.detail)
         return None
 
     async def _halt(self, detail: str) -> None:
@@ -946,9 +944,11 @@ class SocialPoller:
             log.exception("social poller: a %s row was not written", outcome)
             self._metrics.inc("nora_errors_total", stage="social_poller")
 
-    async def _transition(self, scope: str, outcome: str, detail: str = "") -> None:
+    async def _transition(
+        self, scope: str, outcome: str, detail: str = "", event: SourceHealthEvent = "transition",
+    ) -> None:
         if not await written_in_time(self._health.record(
-            source=self._health_source, scope=scope, event="transition", outcome=outcome,
+            source=self._health_source, scope=scope, event=event, outcome=outcome,
             at_ms=int(self._clock().timestamp() * 1000), detail=detail,
         ), self._health_source):
             self._metrics.inc("nora_errors_total", stage="source_health")
