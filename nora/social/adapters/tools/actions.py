@@ -98,10 +98,18 @@ _UNAVAILABLE_NOTES = {
 
 #: Nobody asked, so there is nobody to tell.
 _BY_HERSELF_NOTES = {
-    True: "Done. That was all there was to do. Send no message about it.",
-    False: "It was not done, or that is not known. Leave it: do not try again and send no "
-           "message about it.",
+    True: "Done, and that was all there was to do. End now: send no message about it, and leave "
+          "the intention to your next reflection.",
+    False: "It was not done, or that is not known. End now: do not try again, send no message "
+           "about it, and leave the intention to your next reflection.",
 }
+
+
+#: Nothing was sent, so naming the post rightly is no second try.
+_NOT_A_POST_NOTE = (
+    "That handle is no post you can act on. If it was the intention's own, call once more with "
+    "the handle of the post it cites. Otherwise end now and send no message about it."
+)
 
 
 def _not_done(out: SocialActionResult) -> dict[str, Any]:
@@ -177,7 +185,7 @@ def _make_social_engage(deps: Any):
             action: Engagement verb (`like`, `unlike`, `save` or `unsave`).
             network: Target social network. Leave out when only one network is enabled.
             link: Canonical post or reel link, never a shortener or redirect.
-            item_handle: Graph handle of a recorded item shown to you in this turn.
+            item_handle: Graph handle of the recorded post itself, shown to you in this turn.
         """
         ok_notes = {
             "like": "Liked the item. Confirm it plainly.",
@@ -203,8 +211,9 @@ def _make_social_engage(deps: Any):
         )
         _record(metrics, "social_engage", out.status, verb=action, reason=out.reason)
         if ctx.occasion == "proactive":
-            return {"status": out.status, "reason": out.reason,
-                    "note": _BY_HERSELF_NOTES[out.status == "ok"]}
+            note = (_NOT_A_POST_NOTE if out.reason == "unknown_item_handle"
+                    else _BY_HERSELF_NOTES[out.status == "ok"])
+            return {"status": out.status, "reason": out.reason, "note": note}
         if out.status == "ok":
             return {
                 "status": "ok", "network": out.network, "action": out.verb,

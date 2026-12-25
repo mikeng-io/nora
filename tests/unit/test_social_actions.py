@@ -469,7 +469,7 @@ async def test_a_proactive_like_takes_only_a_members_recorded_item() -> None:
     assert (await engage(item_handle="graph-dana"))["reason"] == "proactive_member_only"
     assert (await engage(item_handle="graph-far"))["status"] == "nothing_found"
     unseen = await engage(shown=frozenset(), item_handle="graph-alice")
-    assert unseen["status"] == "nothing_found"
+    assert unseen["status"] == "nothing_found" and "once more" in unseen["note"]
     assert _untouched(world)
 
     assert (await engage(item_handle="graph-alice"))["status"] == "ok"
