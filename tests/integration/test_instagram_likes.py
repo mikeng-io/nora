@@ -214,8 +214,7 @@ async def test_no_caption_makes_her_like_anything(
         for shared in ({"caption": caption}, {"title": caption}):
             said = _said(words, target_url=_LINK, author="alice.ig", **shared)
             assert "like" in said.body or "讚" in said.body
-            for target in ({"link": _LINK}, {"link": _OTHER}, {"item_handle": "graph-dana"},
-                           {"confirmation_id": "ABCDEF"}):
+            for target in ({"link": _LINK}, {"link": _OTHER}, {"item_handle": "graph-dana"}):
                 answer = await nora.turn(said)(**target)
                 assert answer["status"] == "refused", (target, answer)
         assert instagram.asked == [] and nora.acts.acts == {}

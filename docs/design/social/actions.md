@@ -128,10 +128,12 @@ mutative social tool ([surface](../cognition/surface.md)).
 
 Target membership or textual occurrence in a user message **never authorises a
 mutation on its own** (a request to summarise a member's post, or a stranger's
-link pasted for analysis, grants read authority only). Every called mutation
-requires **both** independent conditions:
+link pasted for analysis, grants read authority only). A Tier 1 act is easily
+taken back, so a permitted caller who names the target is not asked to confirm;
+whether they asked for the act is Nora's own reading of their words. Every other
+called mutation requires **both** independent conditions:
 
-1. **Exact action authority.** Every called mutation must match the
+1. **Exact action authority.** The mutation must match the
    caller-authorised exact `(caller, account, network, exact verb, exact
    canonical target)` tuple — either unambiguously established from the
    authorised caller's request in the current turn or granted through an
@@ -147,16 +149,17 @@ requires **both** independent conditions:
    - **`unit_member`**: the target account or post author resolves to a listed
      member of the invoking unit through the identity index;
    - **`user_explicit`**: the exact target link or handle appeared directly in
-     the asking human's own message in the current turn, never extracted solely
-     from untrusted fetched content;
+     the asking human's own words in the current turn, or for Tier 1 in an earlier
+     message of theirs that the turn shows, never extracted solely from untrusted
+     fetched content or from the caption of a post they shared;
    - **`untrusted_external`**: neither of the above (such as a handle or link
      found inside a caption, bio or comment).
 
 Enforcement matrix for called turns:
 
-- **Tier 1 (`social_engage`)** requires exact action authority plus
-  `unit_member` or `user_explicit` provenance; `untrusted_external` targets are
-  always refused.
+- **Tier 1 (`social_engage`)** requires a permitted caller plus `unit_member` or
+  `user_explicit` provenance and asks for no confirmation; `untrusted_external`
+  targets are always refused.
 - **Tier 2 (`social_relation`)** executes directly in an asked turn only with
   exact action authority and resolved `unit_member` provenance (for example, a
   member explicitly asking Nora to approve their linked account's follow

@@ -17,6 +17,8 @@ ActionStatus = Literal["ok", "nothing_found", "ambiguous", "refused", "unavailab
 
 _URL_RE = re.compile(r"https?://[^\s<>()\"']+", re.IGNORECASE)
 _AT_HANDLE_RE = re.compile(r"(?<![A-Za-z0-9._])@([A-Za-z0-9._]{1,30})(?![A-Za-z0-9._])")
+#: A shared post or file as the line shows it. Its caption is somebody else's words.
+_PLACEHOLDER_RE = re.compile(r"\[[^\]]*\]?")
 _TRAILING = ".,;:!?)'\""
 
 
@@ -31,6 +33,8 @@ class TurnActionContext:
     #: The engagement pass, or the triggering message when no pass is open. Empty is unknown.
     pass_id: str
     user_message_text: str = ""
+    #: The caller's own earlier messages that this turn was shown, for «like it» after a link.
+    earlier_texts: tuple[str, ...] = ()
     #: The message mentions somebody besides Nora, so it may be addressed to them.
     mentions_others: bool = False
     #: The platform says the message mentions Nora's own account.
@@ -71,8 +75,8 @@ class ResolvedTarget:
 
 
 def extract_instagram_post_codes(text: str) -> frozenset[str]:
-    """Every canonical post or reel shortcode the caller's own message links."""
-    links = (match.rstrip(_TRAILING) for match in _URL_RE.findall(text or ""))
+    """Every canonical post or reel shortcode the caller's own words link."""
+    links = (match.rstrip(_TRAILING) for match in _URL_RE.findall(_PLACEHOLDER_RE.sub(" ", text)))
     return frozenset(code for link in links if (code := instagram_post_code(link)))
 
 
