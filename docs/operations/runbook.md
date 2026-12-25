@@ -445,7 +445,7 @@ then be refused.
 
 | part of `system/health` | Meaning | Action |
 |---|---|---|
-| `sign_in`: `token_refused` | Telegram refused the bot token; the app refuses to start with it | replace `TELEGRAM_BOT_TOKEN`, recreate the bridge |
+| `sign-in`: `token_refused` | Telegram refused the bot token; the app refuses to start with it | replace `TELEGRAM_BOT_TOKEN`, recreate the bridge |
 | `session`: `unreachable` | Telegram cannot be reached; retried with backoff, Telegram only degraded | wait; check the host's egress |
 | `capture`: `webhook` | a webhook is set on the bot, so updates cannot be read | remove it yourself if it is not wanted (the bridge never does), recreate the bridge |
 | `capture`: `second_reader` | another process reads this bot's updates | stop the other reader, recreate the bridge |
@@ -619,7 +619,9 @@ build version and provenance.
 **Three health surfaces, deliberately split.** `/live` only says the process is
 up. `/ready`, which the Compose healthcheck polls, is 503 until config, policy and
 identity have loaded and managed grants have answered, and again while those cannot
-be read, so a deployment that breaks them is refused. `/health` says
+be read, so a deployment that breaks them is refused. It is 503 too, and names the
+setting, while a server is allowed as a whole and the publisher has no credential to
+ask that bridge for its rooms. `/health` says
 the published files reflect current authorization truth — it reports 503 while
 any platform is stale (unloaded config/policy, refused reload, a bridge that
 cannot say who she is, unavailable guild directory, failed write, env/config leg
@@ -645,6 +647,7 @@ publisher died — `generated_ms` is the write-time check.
 | Leg mismatch | `key_mismatch` + `enabled:false` for one platform | align `<PLATFORM>_BRIDGE_ACCOUNT_KEY` with `platforms.<p>.account_key` |
 | Redis ACL refusal | bridge or app `NOPERM` on `nq:*` | the role passwords in `.env`/`secret.toml` must match the redis container's generated ACL — rotate together |
 | Settings do not load | the container is unhealthy; `/health` says `settings: kept` or `withheld` | read `config load refused` or `policy/identity load refused` in its log and repair the file; the next tick republishes. `kept` ends a day after the last confirmation; from then on, and at once when `withheld`, messages are dropped and counted in `nora_bridge_access_unknown_drops_total` |
+| A server allowed as a whole was never read | `/health` says `directory.stale: true`, and the log says `the bridge has not told the rooms of a server that is admitted whole`; the list on disk stays for a day after it was last confirmed, or is withheld as `server_unread` | if `/ready` names a setting, set it and recreate `bridge-projection`; otherwise see why the bridge does not answer. It asks again by itself |
 | Managed grants cannot be read | the container is unhealthy; `/health` says `grants_unreadable: true`; every list is withheld at once | read `the managed grants cannot be read` in its log for the kind of error; check Keto, then `NORA_ACCESS_READER_DB_PASSWORD` and the role's [grants](ory.md#the-bridges-access-list); it asks again by itself and republishes |
 
 ## 5. "Which doctrine produced this reply?"
