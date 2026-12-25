@@ -84,7 +84,7 @@ async def test_a_grant_and_its_retraction_take_effect_read_back_and_say_what_sti
     assert payload == {
         "id": op, "kind": "grant", "subject": "bob", "outcome": "complete", "reason": None,
         "recorded_at": payload["recorded_at"], "still": None,
-        "link": None, "state": None, "code": None, "until": None,
+        "link": None, "state": None, "code": None, "until": None, "proofs": None,
         "revision": await desk.revision("unitadmin", "bob", NORTH)}
     assert payload["recorded_at"] is not None
     response = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("unitadmin"))
@@ -195,6 +195,7 @@ async def test_a_change_is_told_only_to_whoever_may_read_such_a_statement_there(
     audience = ManagedChangeAudience(
         topology=desk.world.topology, authority=desk.world.authority)
     views = {who: await audience.reach(who) for who in (*ADMINS, "members", "viewer")}
+    await desk.world.add(_allow("carol", Action.MANAGE_MEMBERS, HOME))
     desk.world.sessions.strong["carol"] = frozenset({"passkey"})
 
     async def told(person: str, subject: str, action: str, place: ResourceAddress) -> set[str]:
@@ -257,7 +258,8 @@ async def test_out_of_reach_not_theirs_to_change_and_not_there_are_one_answer(
                  if k not in ("id", "kind", "recorded_at")}
         assert shown == {"subject": "bob", "outcome": "denied", "reason": "not_allowed",
                          "still": None, "revision": None,
-                         "link": None, "state": None, "code": None, "until": None}
+                         "link": None, "state": None, "code": None, "until": None,
+                         "proofs": None}
     assert desk.world.statements.statements == before
 
 
@@ -305,10 +307,10 @@ async def test_a_management_action_goes_only_to_somebody_who_can_prove_themselve
 ) -> None:
     given = await desk.ask("unitdelegate", "grant", "allow", "carol", "manage_members", FAMILY)
     assert said(given) == ("rejected", "subject_without_second_factor")
-    desk.world.sessions.strong["carol"] = frozenset({"passkey"})
+    proved(desk.world, "carol")
     assert said(await desk.ask(
-        "unitdelegate", "grant", "allow", "carol", "manage_members", FAMILY)) == (
-            "complete", None)
+        "unitdelegate", "grant", "allow", "carol", "manage_members", FAMILY,
+        their_proofs=["key-carol"])) == ("complete", None)
     desk.world.sessions.strong.pop("carol", None)
     assert said(await desk.ask(
         "unitdelegate", "retract", "allow", "carol", "manage_members", FAMILY)) == (
@@ -660,11 +662,12 @@ async def test_nobody_waits_at_the_gate_for_the_sign_in_service_or_a_second_reac
 
     watched("strong_proofs")
     watched("list_sessions")
-    sessions.strong["carol"] = frozenset({"passkey"})
+    proved(desk.world, "carol")
     before = desk.world.grants.asks
     done = await desk.submit("unitdelegate", StatementAsked(
         uuid4(), "grant", Effect.ALLOW, Identity("carol"), frozenset({Action.MANAGE_MEMBERS}),
-        desk.rid[FAMILY], await desk.revision("unitdelegate", "carol", FAMILY)))
+        desk.rid[FAMILY], await desk.revision("unitdelegate", "carol", FAMILY),
+        their_proofs=frozenset({"key-carol"})))
     assert done.outcome.value == "complete"
     assert {who for who, _ in asked} == {"unitdelegate", "carol"}
     assert not any(held for _, held in asked)

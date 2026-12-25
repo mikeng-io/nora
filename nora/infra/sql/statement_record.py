@@ -44,7 +44,7 @@ def _subject(subject_id: str | None) -> Subject:
 def _told(resource: ResourceAddress, actions: Iterable[Action]) -> Change:
     """The change of statements of `actions` on `resource`; whose they are never travels."""
     return management_notice(
-        "people", "statements", "subjects", resource=resource, actions=actions)
+        "changes", "people", "statements", "subjects", resource=resource, actions=actions)
 
 
 class SqlStatementRecord:
@@ -81,10 +81,12 @@ class SqlStatementRecord:
         try:
             async with self._engine.begin() as conn:
                 for statement in release:
-                    gone = await conn.execute(sa.delete(ACCESS_STATEMENT).where(*(
-                        ACCESS_STATEMENT.c[column].is_not_distinct_from(value)
-                        for column, value in _values(statement).items()
-                    )))
+                    row = [ACCESS_STATEMENT.c[column].is_not_distinct_from(value)
+                           for column, value in _values(statement).items()]
+                    # Named first, so that the history of the row keeps what took it back.
+                    await conn.execute(
+                        sa.update(ACCESS_STATEMENT).where(*row).values(operation_id=operation_id))
+                    gone = await conn.execute(sa.delete(ACCESS_STATEMENT).where(*row))
                     if gone.rowcount:
                         of.add(statement.subject)
                         changed.setdefault(statement.resource, set()).add(statement.action)

@@ -16,7 +16,7 @@ from nora.conversation.app.direct_transcript import DirectTranscriptReads, Shown
 from nora.conversation.domain.direct_transcript import OwedTurn, ShownAnswer
 from nora.conversation.domain.line_files import decode_file_key
 from nora.domain.api import InvalidCursorError, ReadOutcome, encode_cursor
-from nora.domain.asked_about import AboutReference, AskedAbout
+from nora.domain.asked_about import AboutReference
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.management import Scope, ScopeKind
@@ -473,14 +473,26 @@ async def test_a_page_about_nothing_asks_for_no_name():
     assert read.complete and about == {1: None}
 
 
-async def test_a_kind_with_no_owner_wired_fails_and_a_person_or_a_place_has_no_name_yet():
-    names = about_names({})
+@pytest.mark.parametrize("hangs", [False, True])
+async def test_one_kind_that_cannot_be_read_costs_only_its_own_names(hangs):
+    async def rows(_viewer, about, _room=None):
+        return dict.fromkeys(about, "Tea")
 
-    assert await names("alice", frozenset({
-        AboutReference("person", "bob"), AboutReference("place", "p")})) == {}
+    async def places(*_):
+        if hangs:
+            await asyncio.Event().wait()
+        raise ConnectionError("away")
+
+    names = about_names({"row": rows, "place": places}, seconds=0.05)
+    read, about = await _abouts(
+        names, about_hit(1, "row", "claim:1"), about_hit(2, "place", "place:1"))
+
+    assert {n: shown.name for n, shown in about.items()} == {1: "Tea", 2: None}
+    assert not read.complete and read.failed_sources == ("graph.messages.about",)
+
+
+async def test_a_kind_with_no_owner_wired_fails():
     with pytest.raises(LookupError):
-        await names("alice", frozenset({ROW_ABOUT}))
+        await about_names({})("alice", frozenset({ROW_ABOUT}))
     with pytest.raises(LookupError):
         await about_reader({})("alice", "alice", ROW_ABOUT)
-    assert await about_reader({})("alice", "alice", AboutReference("place", "p")) == AskedAbout(
-        missing="nothing_to_read")

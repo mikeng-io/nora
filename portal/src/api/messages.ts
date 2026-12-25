@@ -1,15 +1,11 @@
 // The person's portal room, read and written through Nora's API.
 import { en } from "../i18n/en";
 import { acted, api, read, type Schemas } from "./client";
-import { sampled } from "./demo";
 import type { Act, AskedAbout, Read } from "./proposed";
 
 /** The part of a line of hers that can be used. */
 export type LineCard = Schemas["MessageCard"];
-/** What she can be asked about. Nora takes a person and a place too, but is not told which one is meant yet, so only the sample offers them. */
-const KINDS: readonly AskedAbout["kind"][] = sampled ? ["thread", "row", "document", "person", "place"] : ["thread", "row", "document"];
-export const refers = (kind: AskedAbout["kind"]) => KINDS.includes(kind);
-/** Whether she can read one of them for the conversation. What a rule here leaves out she would be told is not there: a thread without words, another room's document, a row whose words stay where they were said. */
+/** Whether she can read one of them for the conversation. What a rule here leaves out she would be told is not there: a thread without words, another room's document, a row whose words stay where they were said. A person or a place has no such rule. */
 export const askable = {
   thread: ({ text }: Pick<Schemas["ThreadItem"], "text">) => !!text,
   document: ({ platform }: Pick<Schemas["DocumentItem"], "platform">) => platform === "portal",

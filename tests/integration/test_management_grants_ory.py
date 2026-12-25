@@ -30,13 +30,14 @@ from nora.domain.api import Caller, CallerKind, OperationAnswer, OperationOutcom
 from nora.domain.authentication import PersonSession
 from nora.domain.changes import Change, management_notice
 from nora.domain.managed import AccessQuestion, OutcomeStatus, Verdict
+from nora.domain.managed_ports import SubjectsAsked
 from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import create_sql_engine, listen_dsn
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema_managed import MANAGED_OPERATION
 from nora.infra.sql.statement_record import SqlStatementRecord
-from nora.people import GrantOperations, KetoGrantStore
+from nora.people import GrantOperations, KetoGrantStore, SqlStatementReads
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.managed import ManagedServices
@@ -223,13 +224,18 @@ async def test_a_process_that_knows_every_room_finishes_at_once_and_says_what_st
 ) -> None:
     _, nora = sides
     bob = Identity("bob")
-    given = await nora.ask("other", "grant", Effect.ALLOW, bob, (Action.VIEW, Action.SPEAK), HALL,
-                           revision=await nora.seen("other", bob, HALL))
+    given = await nora.ask("first", "grant", Effect.ALLOW, bob, (Action.VIEW, Action.SPEAK), HALL,
+                           revision=await nora.seen("first", bob, HALL))
     assert given.outcome is OperationOutcome.COMPLETE and given.revision is not None
     taken = await nora.ask("other", "retract", Effect.ALLOW, bob, (Action.VIEW, Action.SPEAK),
-                           HALL, revision=given.revision)
+                           HALL, revision=await nora.seen("other", bob, HALL))
     assert (taken.outcome, taken.still) == (OperationOutcome.COMPLETE, ("speak",))
     assert await nora.may("bob", Action.VIEW, HALL) is Verdict.DENIED
+    changes = await SqlStatementReads(nora.engine).changes_of(
+        SubjectsAsked(places={HALL: frozenset(Action)}, person=bob), before=None, skip=0, limit=2)
+    # The journal of the real operation tells who took it back, and that both rows were one act.
+    assert [(c.given, c.by) for c in changes] == [(False, Identity("other"))] * 2
+    assert len({c.operation_id for c in changes}) == 1
 
 
 def _lose_the_next_change(side: Side) -> None:
@@ -323,7 +329,7 @@ async def test_a_change_is_told_when_it_is_written_and_when_it_is_in_force_and_o
         given = await door.ask(
             "other", "grant", Effect.ALLOW, bob, (Action.VIEW, Action.SPEAK), NORTH)
         assert given.outcome is OperationOutcome.INCOMPLETE
-        expected = management_notice("people", "statements", "subjects", resource=NORTH,
+        expected = management_notice("changes", "people", "statements", "subjects", resource=NORTH,
                                      actions=(Action.SPEAK, Action.VIEW))
         assert await asyncio.wait_for(heard.changes.get(), 10) == expected
         await nora.services.authority.reconcile()

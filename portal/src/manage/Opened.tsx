@@ -60,6 +60,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
     setLast(at);
     const end = await manage(plan);
     if (end === "last") return ask(at, { ...plan, confirmed: true }, t("manage.sure.own.last", { unit: nameOf(plan.place) }), t("manage.keeps.takeLast"), true, from);
+    if (end && typeof end === "object") return ask(at, end, t("manage.sure.theirs", { name }), t("manage.keeps.give"), false, from);
     if (end === "finishing") flushSync(() => setHeld((was) => new Set(was).add(plan.place.id)));
     // The keyboard stays by what was said of it. What it was on goes with one's own right, or while Nora finishes.
     if (end === "done" && ends) box.current?.closest("tr")?.previousElementSibling?.querySelector("button")?.focus();
@@ -71,7 +72,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
   const blocked = (at: string, act: Plan, blocks: Action[]) => ask(at, act, t((blocks.length === 1 && (me ? OWN_BLOCKS : BLOCKS)[blocks[0]!]) || (me ? "manage.sure.own.listed" : "manage.sure.listed"), { name }), t(blocks.length === 1 ? "manage.blockHere" : shut));
   const sure = (at: string) => (
     <>
-      {asked?.at === at && <Sure key={String(asked.plan.confirmed)} plan={asked.plan} places={places} name={name} go={asked.go} busy={busy} onGo={() => { back(); void does(asked); }} onLeave={back}>{asked.text}</Sure>}
+      {asked?.at === at && <Sure key={asked.plan.proofs ? "theirs" : String(asked.plan.confirmed)} plan={asked.plan} places={places} name={name} go={asked.go} busy={busy} onGo={(theirs) => { back(); void does(theirs ? { ...asked, plan: { ...asked.plan, theirs } } : asked); }} onLeave={back}>{asked.text}</Sure>}
       {last === at && <div ref={answer} tabIndex={-1}>{failure}</div>}
       {last === at && still && <p className="small" role="status">{still}</p>}
     </>

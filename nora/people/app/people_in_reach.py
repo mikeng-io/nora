@@ -75,8 +75,8 @@ class PeopleInReach:
         self._reads = reads
         self._room_label = room_label
 
-    async def _rooms(self) -> Rooms:
-        """Each group room's id with every scope its member list may be kept under."""
+    async def _rooms(self, unit: str | None) -> Rooms:
+        """Each group room's id, of `unit` alone if given, with every scope of its member list."""
         rooms: dict[str, tuple[Scope, ...]] = {}
         for scope in await self._topology.scopes():
             if scope.kind is not ScopeKind.ROOM:
@@ -86,6 +86,9 @@ class PeopleInReach:
                 raise ValueError("a listed room has no address")
             if address.kind is not ResourceKind.GROUP_ROOM:
                 continue  # a direct room is sealed
+            if unit is not None and await self._topology.parent_of(scope) != Scope(
+                    ScopeKind.UNIT, unit):
+                continue
             room = resource_id(address)
             rooms[room] = (*rooms.get(room, ()), scope)
         return rooms
@@ -102,10 +105,12 @@ class PeopleInReach:
             for index, room in enumerate(rooms) if results[2 * index].allowed
         }
 
-    async def _read(self, viewer: str, only: str | None = None) -> tuple[SeenPeople, Rooms]:
+    async def _read(
+        self, viewer: str, only: str | None = None, *, unit: str | None = None,
+    ) -> tuple[SeenPeople, Rooms]:
         """Everyone seen, and the rooms that count, whether or not they list anybody."""
         # Every room is asked about even for one, or a failure would tell which rooms exist.
-        rooms = await self._rooms()
+        rooms = await self._rooms(unit)
         asked = {room: rooms[room] for room in await self._viewed(viewer, rooms)
                  if only is None or room == only}
         listed = await self._reads.listed(
@@ -136,10 +141,11 @@ class PeopleInReach:
             return None
         return SeenPeople(viewer, listed.people, frozenset())
 
-    async def seen_by(self, viewer: str) -> SeenPeople | None:
-        """Everyone `viewer` may see now, themselves included; None when nobody can tell."""
+    async def seen_by(self, viewer: str, *, unit: str | None = None) -> SeenPeople | None:
+        """Everyone `viewer` may see now, themselves included, and with `unit` only in the rooms
+        of that one; None when nobody can tell."""
         try:
-            seen, _ = await self._read(viewer)
+            seen, _ = await self._read(viewer, unit=unit)
         except Exception as exc:  # noqa: BLE001 — fail closed without logging people or rooms
             log.error("people in reach unavailable: %s", type(exc).__name__)
             return None
