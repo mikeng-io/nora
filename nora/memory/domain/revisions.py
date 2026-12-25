@@ -11,9 +11,10 @@ from typing import Any
 from nora.domain.prompt import HKT
 from nora.memory.domain.admission_proposals import CreateClaim, Proposal, Revise, RowFacts
 from nora.memory.domain.claim_parts import is_a_day
+from nora.memory.domain.events import EventPlace, places_from_json
 
 NAMES = ("title", "summary")
-KEPT = ("attribute", "value", "sort", "valid_from", "valid_to", "part_of_day",
+KEPT = ("attribute", "value", "sort", "valid_from", "valid_to", "part_of_day", "places",
         "prediction", "window_end")
 
 
@@ -36,12 +37,13 @@ def with_what_it_keeps(proposal: Proposal, rows: Mapping[str, RowFacts]) -> Prop
     claim, base = proposal.replacement, rows.get(proposal.base)
     if base is None or not claim.unnamed:
         return proposal
-    held = base.parts
+    held = {**base.parts, "places": places_from_json(base.parts.get("places"))}
     kept: dict[str, Any] = {name: held.get(name) for name in claim.unnamed.intersection(KEPT)}
     if "valid_from" not in kept and _begins_anew(claim.valid_from, held):
         for name in ("valid_to", "part_of_day"):
             kept.pop(name, None)
     claim = replace(claim, **kept)
+    claim = replace(claim, places=_as_found(claim.places, held["places"]))
     if claim.value is None or claim.attribute is None:  # neither says anything alone
         claim = replace(claim, attribute=None, value=None)
     if not is_a_day(claim.valid_from):
@@ -60,6 +62,15 @@ def left_unsaid(proposal: Proposal) -> tuple[tuple[str, ...], tuple[str, str] | 
         return (), None
     kept = (claim.attribute or "", claim.value or "") if "value" in claim.unnamed else None
     return tuple(name for name in NAMES if name in claim.unnamed), kept
+
+
+def _as_found(
+    named: tuple[EventPlace, ...], held: tuple[EventPlace, ...],
+) -> tuple[EventPlace, ...]:
+    """The named places, each with what was found of it while the same is searched for."""
+    before = {place.name.casefold(): place for place in held}
+    return tuple(was if (was := before.get(place.name.casefold())) is not None
+                 and place.search in (None, was.search) else place for place in named)
 
 
 def _begins_anew(begins: datetime | None, held: Mapping[str, Any]) -> bool:

@@ -188,10 +188,14 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
         end = aware_instant(row.close_when.get("window_end"))
         parts.append(f"Prediction by {when(end, now)} — {row.prediction}")
     if row.part == "situation" and (
-            held := event_in_span(row.valid_from, row.valid_to, row.part_of_day, ZONE)):
-        open_end = held.since is not None and held.until is None
-        parts.append(f"Valid from {when(held.since, now)}" if open_end
-                     else f"Valid {_time_said(held, now)}")
+            held := event_in_span(
+                row.valid_from, row.valid_to, row.part_of_day, ZONE, row.places)):
+        if held.since is not None or held.day is not None:
+            open_end = held.since is not None and held.until is None
+            parts.append(f"Valid from {when(held.since, now)}" if open_end
+                         else f"Valid {_time_said(held, now)}")
+        if held.places:
+            parts.append(f"Takes place {_where(held)}")
     elif row.valid_to:
         parts.append(f"Valid until {when(row.valid_to, now)}")
     return _sentences(parts)
@@ -229,11 +233,14 @@ def _condition(value: object, now: datetime) -> str:
 def _takes_place(event: Event, now: datetime) -> str:
     """When and where it takes place as it was said, and what nobody said of the hour."""
     parts = ["Takes place", _time_said(event, now)]
-    parts.append("at " + " or ".join(f"“{place.name}”" for place in event.places)
-                 if event.places else "with no place said")
+    parts.append(_where(event) if event.places else "with no place said")
     if event.created_by:
         parts.append(f"as {event.created_by} asked")
     return " ".join(parts)
+
+
+def _where(event: Event) -> str:
+    return "at " + " or ".join(f"“{place.name}”" for place in event.places)
 
 
 def _time_said(event: Event, now: datetime) -> str:

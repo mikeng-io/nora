@@ -9,7 +9,12 @@ from typing import Protocol
 
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission import Admitted, Refusal, fields
-from nora.memory.domain.admission_proposals import CreateIntention, IdentityAuthor, RowFacts
+from nora.memory.domain.admission_proposals import (
+    CreateClaim,
+    CreateIntention,
+    IdentityAuthor,
+    RowFacts,
+)
 from nora.memory.domain.events import Event, EventPlace
 
 #: Location's answer to which saved place each name is, in a unit and among circles with every id
@@ -30,8 +35,8 @@ class SavedPlaceNames(Protocol):
 
 
 class IntentionEvents:
-    """What admission does with an intention's event. Without `places` nothing may set one, and
-    a revision still keeps what its base holds."""
+    """What admission does with an intention's event and with the places of a plan. Without `places`
+    nothing may set an event, and a revision still keeps what its base holds."""
 
     def __init__(
         self, identity: AdmissionIdentity, places: SavedPlaceNames | None = None,
@@ -50,6 +55,10 @@ class IntentionEvents:
     ) -> Admitted | Refusal:
         """The admitted intention with its event, or why the event cannot stand."""
         data = fields(choice.proposal)
+        if isinstance(data, CreateClaim) and data.places and self._places is not None:
+            claim = replace(data, places=await self._linked(data.places, choice.row, self._places))
+            return replace(choice, proposal=claim if choice.proposal is data else replace(
+                choice.proposal, replacement=claim))
         if not isinstance(data, CreateIntention):
             return choice
         held = choice.base.event if choice.base is not None else None
@@ -96,13 +105,17 @@ class IntentionEvents:
                 return True
         return False
 
+    async def _placed(self, event: Event, row: RowFacts, places: SavedPlaceNames) -> Event:
+        return replace(event, places=await self._linked(event.places, row, places))
+
     @staticmethod
-    async def _placed(event: Event, row: RowFacts, places: SavedPlaceNames) -> Event:
-        names = tuple(place.name for place in event.places)
+    async def _linked(
+        said: tuple[EventPlace, ...], row: RowFacts, places: SavedPlaceNames,
+    ) -> tuple[EventPlace, ...]:
+        names = tuple(place.name for place in said)
         found = await places.named(row.unit, row.origin_room, names) if names else {}
-        return replace(event, places=tuple([
-            EventPlace(place.name, circle or None, key or None) for place in event.places
-            for circle, key in (found.get(place.name, ("", "")),)]))
+        return tuple([replace(place, circle_id=circle or None, place_id=key or None)
+                      for place in said for circle, key in (found.get(place.name, ("", "")),)])
 
 
 def _carrying(choice: Admitted, event: Event) -> Admitted:
