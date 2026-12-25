@@ -161,19 +161,24 @@ def test_a_run_that_leaves_stops_no_other(master, monkeypatch):
     assert _stopped(calls) == [4]
 
 
-@pytest.mark.parametrize("refused", ["api", "run"], ids=["no-answer", "not-taken"])
-def test_a_run_that_cannot_stop_another_still_tests(master, monkeypatch, refused):
+@pytest.mark.parametrize(("refused", "asked"), [("api", []), ("run", [3, 4])],
+                         ids=["no-answer", "not-taken"])
+def test_a_run_that_cannot_stop_another_still_tests(master, monkeypatch, refused, asked):
     repo, shas = master
     _github(monkeypatch, dict.fromkeys(shas, BUSY))
     answer = ci_plan.testmon_record._gh
 
+    calls = []
+
     def gh(repo, *args):
+        calls.append(args)
         if args[0] == refused:
             raise RuntimeError("502")
         return answer(repo, *args)
 
     monkeypatch.setattr(ci_plan.testmon_record, "_gh", gh)
     assert _take(repo, shas[3], 5)
+    assert _stopped(calls) == asked
 
 
 def test_a_run_that_cannot_cancel_itself_tests_everything(master, monkeypatch):
