@@ -546,8 +546,8 @@ async def test_a_rebuilt_pass_tells_its_acts_apart_in_any_order() -> None:
     world.adapter.scripted_outcomes[(WriteCap.LIKE, "post:ALICE1")] = ActionOutcome(
         ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout")
 
-    async def like(name: str, of: _World, pass_number: int = 1) -> Any:
-        turn = _Turn(of, "", f"pass-{pass_number}", proactive=True)
+    async def like(name: str, of: _World) -> Any:
+        turn = _Turn(of, "", "pass-1", proactive=True)
         return await turn("social_engage", action="like", item_handle=name, shown=_SHOWN)
 
     assert (await like("graph-alice", world))["reason"] == "uncertain_timeout"
@@ -558,8 +558,21 @@ async def test_a_rebuilt_pass_tells_its_acts_apart_in_any_order() -> None:
     assert [call[1] for call in world.adapter.calls] == ["post:ALICE1", "post:BOB2"]
     for act in world.acts.acts.values():
         assert act.identity.trigger_id == act.authority.pass_context.pass_id == "pass-1"
-    # Another pass is another act.
-    assert (await like("graph-bob", rebuilt, 2))["status"] == "ok"
+
+
+@pytest.mark.parametrize("first", ["asked", "her_own"])
+async def test_by_herself_she_likes_no_post_a_second_time(first: str) -> None:
+    world = _World(proactive_like_enabled=True)
+    args = {"action": "like", "item_handle": "graph-alice", "shown": _SHOWN}
+    turn = world.turn("like this") if first == "asked" else world.turn(proactive=True)
+    assert (await turn("social_engage", **args))["status"] == "ok"
+    world.now += timedelta(days=2)
+    again = await world.turn(proactive=True)("social_engage", **args)
+    assert (again["status"], again["reason"]) == ("refused", "proactive_done_before")
+    other = await world.turn(proactive=True)(
+        "social_engage", **{**args, "item_handle": "graph-bob"})
+    assert other["status"] == "ok"
+    assert [call[1] for call in world.adapter.calls] == ["post:ALICE1", "post:BOB2"]
 
 
 async def test_without_a_pass_the_triggering_message_is_the_identity() -> None:

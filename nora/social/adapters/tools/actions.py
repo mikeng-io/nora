@@ -82,7 +82,6 @@ _REFUSED_NOTES = {
     "invalid_target_link": "That is not a post or reel link. Ask for one.",
     "invalid_handle": "That is not an account handle. Ask for one.",
     "duplicate_act": "That exact action was already tried in this turn. Do not retry.",
-    "proactive_budget_spent": "Today's proactive likes are used up. Do nothing.",
     "room_not_permitted": "Social actions are not allowed in this conversation. Say so.",
     "caller_not_permitted": "This person may not ask for social actions. Say so.",
 }
@@ -94,6 +93,14 @@ _UNAVAILABLE_NOTES = {
     "unsupported": "That action is not supported yet. Nothing was done. Say so.",
     "need_one_target": "Give exactly one target and call again.",
     "no_recorded_items": "Recorded items cannot be checked here. Ask for the post's link.",
+}
+
+
+#: Nobody asked, so there is nobody to tell.
+_BY_HERSELF_NOTES = {
+    True: "Done. That was all there was to do. Send no message about it.",
+    False: "It was not done, or that is not known. Leave it: do not try again and send no "
+           "message about it.",
 }
 
 
@@ -156,7 +163,7 @@ def _make_social_engage(deps: Any):
         item_handle: str | None = None,
     ) -> dict:
         """Like, unlike, save or unsave a social post or reel. Call this when someone
-        explicitly asks you to engage with a specific item.
+        explicitly asks you to, or when it is the action that came due.
 
         SHOULD: give exactly one of `link` (a canonical post or reel URL) or `item_handle`.
         A link they sent earlier in this conversation counts too. Never ask them to confirm.
@@ -195,6 +202,9 @@ def _make_social_engage(deps: Any):
             network=resolved_network, verb=verb, ctx=ctx, link=link, item_handle=item_handle,
         )
         _record(metrics, "social_engage", out.status, verb=action, reason=out.reason)
+        if ctx.occasion == "proactive":
+            return {"status": out.status, "reason": out.reason,
+                    "note": _BY_HERSELF_NOTES[out.status == "ok"]}
         if out.status == "ok":
             return {
                 "status": "ok", "network": out.network, "action": out.verb,

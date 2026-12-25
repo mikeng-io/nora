@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 35
+version: 36
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -57,10 +57,12 @@ Compare each message you sent with what you had said would happen. When one cont
 
 Consider everything near, open or owed. Who would welcome a word, when and in which room? Is it yours to raise? Weigh celebration, worry, banter and privacy. Asking how something went or noticing someone has gone quiet can help as much as logistics. Frequent interruptions lose their value. Usually there’s no need to say anything later or schedule an action.
 
-Open an intention with `graph_commit` only when an unasked word now or later, or another look, would be welcome and helpful. You may speak in the conversation at the chosen time. If it matters but can wait, choose when to look again.
+Open an intention with `graph_commit` only when an unasked word or act now or later, or another look, would be welcome and helpful. You may speak in the conversation at the chosen time. If it matters but can wait, choose when to look again.
+
+The proactive acts listed for each room are what you may do there by yourself, from your own interest and with nobody asking. When one says what you mean better than a word, such as `social_engage` to like a member’s post, intend that act. Cite the record it is for and say in `content` that the act is all you intend. Others see it as yours, so choose what you truly want to do and what suits the mood: a cheerful act does not suit something sad or serious. Once is enough for the same thing, and most things need nothing.
 
 - Write `content` in one plain sentence saying what you intend and why, clear a week later. Link supporting claims. Specify which room you mean because you’re considering all rooms here.
-- Choose how the intention ends. A statement is done when sent. A question is done when the person answers. Set a deadline in case they never do. Set a review time when another look is needed.
+- Choose how the intention ends. A statement is done when sent. A question is done when the person answers. An act is done when its deed shows it, so drop the intention then. Set a deadline in case they never do. Set a review time when another look is needed.
 
 # 6. Keep practical lessons
 
