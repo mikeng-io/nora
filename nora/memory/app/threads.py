@@ -172,10 +172,13 @@ class ShownDeed:
 
 @dataclass(frozen=True)
 class ShownPlace:
-    """A place of an event by the name it was given, with its id for who may be told it."""
+    """A place of an event by the name it was given, with its id for who may be told it, and the
+    latitude and longitude that a map search gave for a public one."""
 
     id: str | None
     name: str | None
+    point: tuple[float, float] | None = None
+    search: str | None = None
 
 
 @dataclass(frozen=True)
@@ -447,7 +450,8 @@ class ThreadReads:
             since=event.since, until=event.until, day=event.day, part_of_day=event.part_of_day,
             places=tuple(ShownPlace(
                 places.get((place.circle_id or "", place.place_id or "")),
-                self._guard.safe_text(place.name)) for place in event.places),
+                self._guard.safe_text(place.name), place.point,
+                place.search and self._guard.safe_text(place.search)) for place in event.places),
             created_by=people.get(event.created_by) if event.created_by else None,
         )
 

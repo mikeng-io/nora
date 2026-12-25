@@ -286,6 +286,31 @@ async def test_a_stored_plan_is_given_its_day_by_a_revision_that_can_be_taken_ba
     assert (last["valid_from"], last["occurred_at"]) == (_start(DAY), told)
 
 
+async def test_a_stored_plan_is_given_its_place_and_hour_and_keeps_its_place_when_dated_again(
+    world, scenario, clean_pg_url, tmp_path,
+):
+    dinner = await _plan(world, "claim:dinner", "Dinner", valid_from=_start(DAY),
+                         valid_to=_end(DAY))
+    hall, seven = {"name": "Cedar Hall", "search": "Cedar Hall Kyoto"}, _start(DAY) + timedelta(
+        hours=19)
+    plan = tmp_path / "places.json"
+    plan.write_text(json.dumps({"days": [{
+        "unit": UNIT, "id": dinner, "valid_from": seven.isoformat(),
+        "valid_to": _end(DAY).isoformat(), "part_of_day": None, "places": [hall],
+        "had_begun": _start(DAY).isoformat(), "had_end": _end(DAY).isoformat()}]}))
+
+    async def last(back: bool) -> tuple:
+        assert await apply(clean_pg_url, scenario.policy, plan, back=back) == 0
+        [row] = [row for row in (await _claims(scenario)).values() if row["state"] == "live"]
+        return row["id"], row["valid_from"], row["places"]
+
+    placed, begins, places = await last(back=False)
+    assert (begins, places) == (seven, [hall])
+    again, _ = await wire.SqlOpenSituations(scenario.engine).dated(UNIT, placed, None)
+    assert [place.to_json() for place in again.replacement.places] == [hall]
+    assert (await last(back=True))[1:] == (_start(DAY), None)
+
+
 async def test_an_old_question_that_was_given_an_end_and_got_it_taken_back_is_as_old_as_it_was(
     world, scenario, clean_pg_url, tmp_path,
 ):

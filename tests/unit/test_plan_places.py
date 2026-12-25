@@ -1,11 +1,14 @@
 """Where a plan takes place: as its writer names it, kept through revisions, beside an event."""
 
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.claim_parts import claim_parts
 from nora.memory.domain.events import Event, EventPlace, event_in_span, matter_event
+from tests.unit.test_graph_row_render import CLAIM, RENDER
 from tests.unit.test_revisions import _revised
 
 HALL = {"name": "Cedar Hall", "search": "Cedar Hall Kyoto"}
@@ -53,3 +56,14 @@ def test_what_the_event_leaves_open_the_plan_says():
     for said, shown in (("cedar hall", hall), ("Elm House", EventPlace("Elm House"))):
         step = Event(since=hour.since, places=(EventPlace(said),))
         assert matter_event(step, plan, (), "UTC").places == (shown,)
+
+
+def test_nora_reads_the_place_and_never_its_point():
+    at = datetime(2026, 10, 9, 11, tzinfo=UTC)
+    row = replace(CLAIM, part="situation", valid_from=at, valid_to=None,
+                  places=(EventPlace.from_json(FOUND), EventPlace("Elm House")))
+    said = render_graph_row(row, **RENDER)
+    assert "Takes place at “Cedar Hall” or “Elm House”" in said
+    assert "35.0" not in said and "Kyoto" not in said
+    off = render_graph_row(replace(row, valid_to=at - timedelta(days=6)), **RENDER)
+    assert "Ended at 2026-10-03" in off and "Valid" not in off

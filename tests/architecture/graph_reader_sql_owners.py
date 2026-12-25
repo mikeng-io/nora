@@ -9,7 +9,9 @@ ENGINE_SQL_OWNERS = (
     # The naming job's work list, outside every pass: a claim's own note, which the reflection's
     # model wrote, goes back to that model only beside notes the same people may read.
     | {("nora.memory.adapters.reviser", "SqlClaimsToRevise.to_revise"),
-       ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill")}
+       ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill"),
+       ("nora.memory.adapters.plan_places", "SqlPlansToPlace.to_place"),
+       ("nora.memory.adapters.plan_places", "SqlPlansToPlace.keep")}
     # The operator's own commands over situations without an end or a day, outside every pass. An
     # open intention only ever keeps one back, so none is hidden from that check.
     | {("nora.memory.adapters.situation_ends", "_hung_on"),

@@ -25,6 +25,7 @@ from tests.infra.test_graph_threads import (
 )
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
+from tests.infra.test_plan_places import POINT
 from tests.infra.test_situation_staleness import intention
 
 DINNER = datetime.now(UTC) + timedelta(days=3)
@@ -296,3 +297,19 @@ async def test_what_a_thread_comes_from_is_single_messages_by_person_room_and_ti
     assert [(row.form, row.title) for row in thread.rests_on if row.form != "message"] == [
         ("fact", "Harbour Lane seats eight")
     ]
+
+
+async def test_a_thread_tells_where_its_plan_is_and_never_where_a_home_is(world):
+    found = {"name": "Cedar Hall", "search": "Cedar Hall Kyoto", "looked_up": True,
+             "point": list(POINT)}
+    at = datetime.now(UTC) + timedelta(days=3)
+    await _note(world, "claim:dinner", "Dinner", "plan", valid_from=at,
+                places=[found, {"name": "at Ada's"}])
+    await _note(world, "claim:open", "Lunch", "plan", places=[found])
+    dinner, lunch = sorted(await _listed(world), key=lambda thread: thread.title)
+    assert [place.model_dump() for place in dinner.event.places] == [
+        {"id": None, "name": "Cedar Hall", "search": "Cedar Hall Kyoto",
+         "point": {"lat": POINT[0], "lng": POINT[1]}},
+        {"id": None, "name": "at Ada's", "search": None, "point": None}]
+    assert dinner.event.since == at
+    assert (lunch.event.since, lunch.event.date, len(lunch.event.places)) == (None, None, 1)

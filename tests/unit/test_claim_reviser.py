@@ -108,7 +108,7 @@ async def test_the_reflection_loop_revises_only_while_no_pass_waits():
     reviser, wakes = _Reviser(1), _Wakes()
     now = datetime(2026, 12, 24, 9, tzinfo=UTC)
     loop = WakePoller(wakes, None, Metrics(), lambda: now, config=CognitionConfig(),
-                      reviser=reviser.job)
+                      upkeep=(reviser.job,))
     wakes.waiting = (WakeGroup("u", None),)
     await loop.poll()
     await loop.poll("u")

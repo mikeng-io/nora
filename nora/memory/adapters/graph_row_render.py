@@ -190,7 +190,9 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
     if row.part == "situation" and (
             held := event_in_span(
                 row.valid_from, row.valid_to, row.part_of_day, ZONE, row.places)):
-        if held.since is not None or held.day is not None:
+        if row.valid_from and row.valid_to and row.valid_to < row.valid_from:
+            parts.append(f"Ended at {when(row.valid_to, now)}, before its day")
+        elif held.since is not None or held.day is not None:
             open_end = held.since is not None and held.until is None
             parts.append(f"Valid from {when(held.since, now)}" if open_end
                          else f"Valid {_time_said(held, now)}")

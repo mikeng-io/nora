@@ -13,6 +13,7 @@ from nora.memory.domain.admission_proposals import (
     CreateClaim,
     CreateIntention,
     IdentityAuthor,
+    Revise,
     RowFacts,
 )
 from nora.memory.domain.events import Event, EventPlace
@@ -57,8 +58,8 @@ class IntentionEvents:
         data = fields(choice.proposal)
         if isinstance(data, CreateClaim) and data.places and self._places is not None:
             claim = replace(data, places=await self._linked(data.places, choice.row, self._places))
-            return replace(choice, proposal=claim if choice.proposal is data else replace(
-                choice.proposal, replacement=claim))
+            return replace(choice, proposal=replace(choice.proposal, replacement=claim)
+                           if isinstance(choice.proposal, Revise) else claim)
         if not isinstance(data, CreateIntention):
             return choice
         held = choice.base.event if choice.base is not None else None

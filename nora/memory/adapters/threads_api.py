@@ -164,6 +164,11 @@ class ThreadDeed(BaseModel):
     at: datetime | None = None
 
 
+class PlacePoint(BaseModel):
+    lat: float
+    lng: float
+
+
 class ThreadPlace(BaseModel):
     """A place of an event, by the name it was given."""
 
@@ -171,6 +176,11 @@ class ThreadPlace(BaseModel):
         "The saved place it is, as `presence` `places` names it; null when it is none, or "
         "none this person may be told of, or when that could not be read just now."))
     name: str | None = Field(None, description="Null when it cannot be told.")
+    point: PlacePoint | None = Field(None, description=(
+        "Where a public place is that nobody saved, as Nora found it by its name and town; null "
+        "when she found none, or more than one."))
+    search: str | None = Field(None, description=(
+        "What to search a map for: the place and its town. Null for one that no map would know."))
 
 
 class ThreadEvent(BaseModel):
@@ -253,7 +263,10 @@ def _event(event: ShownEvent) -> ThreadEvent:
     by = event.created_by
     return ThreadEvent(
         since=event.since, until=event.until, date=event.day, part_of_day=event.part_of_day,
-        places=[ThreadPlace(id=place.id, name=place.name) for place in event.places],
+        places=[ThreadPlace(
+            id=place.id, name=place.name, search=place.search,
+            point=PlacePoint(lat=place.point[0], lng=place.point[1]) if place.point else None,
+        ) for place in event.places],
         created_by=PersonRef(id=by.id, name=by.name) if by else None,
     )
 

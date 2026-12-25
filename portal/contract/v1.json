@@ -7324,6 +7324,24 @@
     "title": "PlaceOperationItem",
     "type": "object"
    },
+   "PlacePoint": {
+    "properties": {
+     "lat": {
+      "title": "Lat",
+      "type": "number"
+     },
+     "lng": {
+      "title": "Lng",
+      "type": "number"
+     }
+    },
+    "required": [
+     "lat",
+     "lng"
+    ],
+    "title": "PlacePoint",
+    "type": "object"
+   },
    "PlaceRef": {
     "additionalProperties": false,
     "description": "A place in words. `id` is a place of `presence` `places`; it is null where Nora knows only\nthe street. `kind` is told of the place of a stay alone.",
@@ -10072,6 +10090,31 @@
       "default": null,
       "description": "Null when it cannot be told.",
       "title": "Name"
+     },
+     "point": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlacePoint"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Where a public place is that nobody saved, as Nora found it by its name and town; null when she found none, or more than one."
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What to search a map for: the place and its town. Null for one that no map would know.",
+      "title": "Search"
      }
     },
     "title": "ThreadPlace",
