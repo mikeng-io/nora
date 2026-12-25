@@ -170,21 +170,26 @@ async def newest_media(
     here = (p.unit == unit, m.unit == unit, p.state == "live", sticker == 0,
             p.role.is_distinct_from(COVER_ROLE))
     asked = sa.union_all(
-        sa.select(p.graph_id.label("asked"), p.graph_id.label("item")).where(
+        sa.select(p.graph_id.label("asked"), p.graph_id.label("item"),
+                  sa.null().cast(sa.Text).label("line")).where(
             p.unit == unit, p.graph_id.in_(graph_ids)),
-        sa.select(m.graph_id, p.graph_id).select_from(media.join(MESSAGES, sent)).where(
+        sa.select(m.graph_id, p.graph_id, sa.null()).select_from(
+            media.join(MESSAGES, sent)).where(
             *here, m.graph_id.in_(graph_ids)),
-        sa.select(e.src_id, p.graph_id).select_from(
+        sa.select(e.src_id, p.graph_id, e.id).select_from(
             EDGE.join(MESSAGES, m.graph_id == e.dst_id).join(media, sent)).where(
             *here, e.unit == unit, e.type == "cites", e.state == "live",
-            e.src_id.in_(graph_ids), ~sa.func.nora_graph_revoked(e.unit, e.id)),
+            e.src_id.in_(graph_ids)),
     ).subquery("asked")
     place = sa.func.row_number().over(
         partition_by=asked.c.asked, order_by=(m.ts.desc(), p.graph_id)).label("place")
-    ranked = sa.select(asked.c.asked, m.ts, place, *_CARRIED).select_from(
+    ranked = sa.select(asked.c.asked, asked.c.line, m.ts, place, *_CARRIED).select_from(
         asked.join(media, p.graph_id == asked.c.item).join(MESSAGES, sent)).where(
         *here).subquery("ranked")
-    found = await conn.execute(sa.select(ranked).where(ranked.c.place <= each).order_by(
+    found = await conn.execute(sa.select(ranked).where(
+        # Asked of the few that are left, for it is asked of each line by itself.
+        ranked.c.place <= each, sa.or_(ranked.c.line.is_(None), ~sa.func.nora_graph_revoked(
+            unit, ranked.c.line, "edge", ranked.c.line))).order_by(
         ranked.c.asked, ranked.c.place))
     return tuple((row.asked, row.ts, _carried(row)) for row in found)
 

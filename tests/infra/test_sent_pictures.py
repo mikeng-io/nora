@@ -311,9 +311,17 @@ async def test_a_list_shows_no_picture_that_only_a_belief_cites(world: World) ->
     assert (await world.listed())["picture"] is None
 
 
-async def test_stickers_take_no_pictures_place(world: World) -> None:
+async def test_neither_stickers_nor_covers_take_a_pictures_place(world: World) -> None:
     keys = [await world.sent("a0", minutes=30)]
     keys += [await world.sent(f"b{n}", minutes=20 - n, label="sticker") for n in range(8)]
+    keys += [await world.sent(f"c{n}", minutes=10 - n) for n in range(8)]
+    async with world.scenario.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE media_item SET role = 'cover' WHERE message_id IN "
+            "(SELECT id FROM messages WHERE graph_id LIKE 'item:c%')"))
+        await conn.execute(sa.text(
+            "UPDATE messages SET media_json = jsonb_set(media_json::jsonb, '{0,role}', "
+            "'\"cover\"')::text WHERE graph_id LIKE 'item:c%'"))
     await world.resting_on(await talk(world.scenario, "aggregate:talk", *keys))
     assert (await world.listed())["picture"] is not None
 
