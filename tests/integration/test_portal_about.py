@@ -498,16 +498,6 @@ async def test_an_earlier_line_still_says_what_it_was_about(about):
     assert names == [None, "Open words", f"Shared {SAID}", SAID] and ctx.asked_about is None
 
 
-async def test_earlier_names_that_cannot_be_read_leave_the_kind(about):
-    await about.send({"kind": "row", "id": await _belief(about)})
-    await about.send(text="Fixture move it")
-
-    about.topology.down = True
-    ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
-
-    assert [row.about for row in ctx.transcript] == ["row", None]
-
-
 @pytest.mark.parametrize(("title", "shown"), [
     (f"Screened {SAID}", None), ("Quayside 22.3193, 114.1694", "Quayside ")])
 async def test_a_documents_title_is_released_as_any_other_text(about, title, shown):

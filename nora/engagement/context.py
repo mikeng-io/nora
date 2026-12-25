@@ -16,7 +16,13 @@ from nora.agent.clock import local_now
 from nora.agent.lineage import (
     LineagePolicy,
 )
-from nora.domain.asked_about import AboutReads, AboutReference, AskedAbout, read_about
+from nora.domain.asked_about import (
+    AboutNamesPartlyReadError,
+    AboutReads,
+    AboutReference,
+    AskedAbout,
+    read_about,
+)
 from nora.domain.computer_context import ComputerView
 from nora.domain.documents_context import DocumentsView
 from nora.domain.identity import sender_handle
@@ -402,8 +408,10 @@ class TranscriptInjection:
                 names = await self._about.names(
                     ref.person_id, frozenset(refs.values()), msg.conversation_id)
             except Exception as error:  # noqa: BLE001 — the type alone: a message can name the person
-                names = getattr(error, "found", {})
-                log.warning("asked-about names failed (%s)", type(error).__name__)
+                if isinstance(error, AboutNamesPartlyReadError):
+                    names = error.found
+                log.warning("asked-about names failed (%s)",
+                            type(error.__cause__ or error).__name__)
                 self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
         return tuple(
             row if (about := refs.get(row.id)) is None else replace(row, about=": ".join(
