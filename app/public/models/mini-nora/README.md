@@ -66,12 +66,7 @@ real-phone GPU/memory/thermal acceptance remain unmet. Keep issue #245 open.
 
 ## Source and editable files
 
-External editable Blend, build scripts, transfer diagnostics, matched renders and
-checks are retained in:
-`/Users/mike/Workplace/nora-artifacts/mini-nora-completion-2026-11-13/`.
-`mini-nora-final.blend` preserves the editable geometry and decoded RGB texture
-content; `ready-encoding-check.json` records the final lossless PNG re-encoding.
-Earlier restoration evidence is in
-`/Users/mike/Workplace/nora-artifacts/mini-nora-hires-cleanup-2026-11-13/`.
-Earlier hand/expression source remains in
-`/Users/mike/Workplace/nora-artifacts/mini-nora-character-completion-2026-11-06/`.
+The master of this file and its editable Blender source are in the private
+`nora-assets` repository, under `assets/modeling/mini-nora/portal/`. `nora.blend`
+there preserves the editable geometry and decoded RGB texture content. Change the
+model there, then copy it here.

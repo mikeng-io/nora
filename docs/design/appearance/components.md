@@ -42,7 +42,7 @@ radius, 16 to 24px padding, no eyebrow labels.
 
 ## Nora in the interface
 
-- One icon stands for her everywhere: [the clasp emblem](identity.md#the-clasp-emblem).
+- One icon stands for her everywhere in the interface: [the clasp emblem](identity.md#the-clasp-emblem).
   It is beside the wordmark, the favicon, the app icon and her avatar.
 - Among other people's round avatars (a transcript, a member list) it sits on a
   petal-wash disc, with a 2px petal ring while she is active.
