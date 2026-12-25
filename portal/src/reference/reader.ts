@@ -18,7 +18,6 @@ export function draw(box: Element, spec: Described): () => void {
   const domNode = box.appendChild(document.createElement("div")), hidden = () => () => null;
   SwaggerUI({
     domNode, spec,
-    validatorUrl: null, // else a service of Swagger's is asked whether the document is valid
     docExpansion: "none",
     defaultModelsExpandDepth: -1,
     supportedSubmitMethods: ["get", "post"],

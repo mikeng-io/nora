@@ -73,7 +73,8 @@ export function installable(map?: string): Plugin {
         [...file.imports, ...file.dynamicImports].forEach(reach);
       };
       for (const file of Object.values(bundle)) if (file.type === "chunk" && file.isEntry) reach(file.fileName);
-      const later = new Set(Object.values(bundle).flatMap((f) => (f.type === "chunk" && !ours.has(f.fileName) ? [...(f.viteMetadata?.importedCss ?? [])] : [])));
+      const styles = (kept: boolean) => new Set(Object.values(bundle).flatMap((f) => (f.type === "chunk" && ours.has(f.fileName) === kept ? [...(f.viteMetadata?.importedCss ?? [])] : [])));
+      const now = styles(true), later = new Set([...styles(false)].filter((name) => !now.has(name)));
       const files = Object.values(bundle).filter((f) => (f.type === "chunk" ? ours.has(f.fileName) : !later.has(f.fileName) && /\.(m?js|css|svg)$|-latin-wght-/.test(f.fileName)))
         .map((f) => `/${f.fileName}`).concat(`/${start.fileName}`).sort();
       const page = bundle["index.html"];

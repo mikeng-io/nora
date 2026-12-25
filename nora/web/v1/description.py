@@ -72,9 +72,9 @@ def ways_in(session_cookie: str | None) -> tuple[WayIn, ...]:
         WayIn("client_sign_in", CallerKind.PERSON, {
             "type": "http", "scheme": "bearer",
             "description": "The access token of a client sign-in that a person approved, where "
-            "this Nora has an issuer. It may submit only the operation kinds they approved. The "
-            "token of a session is taken here too. A request with both this and the cookie is "
-            "refused."}),
+            "this Nora has an issuer. Where the approval names operation kinds, it may submit only "
+            "those. The token of a session is taken here too. A request with both this and the "
+            "cookie is refused."}),
     )
 
 

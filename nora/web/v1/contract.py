@@ -367,7 +367,7 @@ def build_contract_document(
         CONTRACT_PATH: {
             "get": {
                 "operationId": "get_contract",
-                "summary": "Read this document, which describes every route of this door.",
+                "summary": "Read this document: the routes of this door's contracts.",
                 "responses": {
                     "200": {
                         "description": "OpenAPI 3.1 contract document.",

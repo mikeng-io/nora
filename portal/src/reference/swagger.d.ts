@@ -4,7 +4,6 @@ declare module "swagger-ui-dist/swagger-ui-es-bundle.js" {
   export interface Options {
     domNode: Element;
     spec: object;
-    validatorUrl: null;
     docExpansion: "none";
     defaultModelsExpandDepth: number;
     supportedSubmitMethods: string[];

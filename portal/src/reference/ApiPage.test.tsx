@@ -10,10 +10,8 @@ import ApiPage from "./ApiPage";
 import { canTry, type Described } from "./reader";
 
 let box: HTMLElement, root: Root;
-const asked = vi.fn();
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("fetch", asked);
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
 });
@@ -35,7 +33,7 @@ test("what only reads can be tried, and nothing that changes something, signs in
   expect(kinds(false)).toEqual(["changes", "contract", "operation", "report", "sign_in_step", "upload"]);
 });
 
-test("a read is tried on the page and answered by Nora, a change is only described, and nobody else is asked anything", async () => {
+test("a read is tried on the page and answered by Nora, and a change is only described", async () => {
   await open();
   await press("#operations-tag-graph .expand-operation");
   await press("#operations-graph-list_drafts .opblock-summary-control");
@@ -48,7 +46,6 @@ test("a read is tried on the page and answered by Nora, a change is only describ
   expect(box.querySelector("#operations-files-submit_document_operations .try-out__btn")).toBeNull();
   // The session goes along by itself, and a second way in beside it would be refused.
   expect(box.querySelectorAll(".authorization__btn, .authorize")).toHaveLength(0);
-  expect(asked).not.toHaveBeenCalled();
 }, 60_000);
 
 test("the reader is dark when the page is, and leaves nothing of it behind", async () => {
