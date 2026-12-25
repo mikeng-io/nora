@@ -35,7 +35,7 @@ spent: a ready set decides what a control is and how it behaves.
 4. **Glisse keeps the glass**: the material of what floats, its buttons on the map and the graph,
    the button that opens the conversation, and its menu. Its switch, its choice among a few, its two
    kinds of window and its spinner go, each with the page or the shared part it stands in. The menu
-   beside every page has such a choice, so two kinds stand beside each other until that part has
+   beside every page had such a choice, so two kinds stood beside each other until that part had
    moved, and with both kept for good they always would.
 5. **Pages move one at a time**, each when it is changed anyway and the rest together. A rule of the
    old stylesheet goes with its last user.

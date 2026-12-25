@@ -1,7 +1,7 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
-import { Button, SegmentedControl } from "glisse";
+import { Button } from "glisse";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
@@ -42,6 +42,7 @@ import { night, setNight, setTheme, theme, type Night, type Theme } from "./them
 import { Lamp } from "../status/Lamp";
 import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
+import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 
 /** Where the places are behind one round button: on a phone, also one that is held sideways. */
 const PHONE = "(max-width: 639px), (max-width: 1099px) and (max-height: 580px)";
@@ -306,17 +307,22 @@ export function NoraStatus() {
 function ThemeSwitch() {
   const current = theme.use();
   const options: Theme[] = ["auto", "light", "dark"];
-  return (
-    <SegmentedControl aria-label={t("settings.theme")} value={current} onValueChange={(o) => setTheme(o as Theme)} items={options.map((o) => ({ value: o, label: t(`settings.theme.${o}`) }))} />
-  );
+  return <OneOf label={t("settings.theme")} value={current} onChoose={setTheme} items={options.map((o) => ({ value: o, label: t(`settings.theme.${o}`) }))} />;
 }
 
 /** Which dark it is, when it is dark. */
 function NightSwitch() {
   const current = night.use();
   const options: Night[] = ["black", "navy"];
+  return <OneOf label={t("settings.night")} value={current} onChoose={setNight} items={options.map((o) => ({ value: o, label: t(`settings.night.${o}`) }))} />;
+}
+
+/** A few to choose one from, of which one is always chosen: pressing it again chooses nothing, and Tab comes to it alone. */
+function OneOf<T extends string>({ label, value, items, onChoose }: { label: string; value: T; items: { value: T; label: string }[]; onChoose: (to: T) => void }) {
   return (
-    <SegmentedControl aria-label={t("settings.night")} value={current} onValueChange={(o) => setNight(o as Night)} items={options.map((o) => ({ value: o, label: t(`settings.night.${o}`) }))} />
+    <ToggleGroup aria-label={label} value={[value]} onValueChange={([to]) => { if (to) onChoose(to as T); }}>
+      {items.map((i) => <ToggleGroupItem key={i.value} value={i.value} tabIndex={i.value === value ? 0 : -1}>{i.label}</ToggleGroupItem>)}
+    </ToggleGroup>
   );
 }
 

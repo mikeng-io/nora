@@ -8,7 +8,8 @@ import { people } from "../api/sample/common";
 // A window with room for the menu's words, which is asked for as soon as the page is loaded.
 vi.hoisted(() => { globalThis.matchMedia = ((media: string) => ({ media, matches: media.startsWith("(min-width"), addEventListener: () => {}, removeEventListener: () => {} })) as never; });
 import { newCache } from "../api/cache";
-import { Frame } from "./Frame";
+import { Frame, ThemeSwitch } from "./Frame";
+import { setTheme, theme } from "./theme";
 import { askAgain, present } from "./session";
 import { onceDone } from "../testWait";
 
@@ -32,5 +33,21 @@ test("the menu says who is where beside every page but Circle, whose own list do
   expect(menu()).toContain("Circle");
   await act(async () => { await router.navigate({ to: "/" as never }); });
   await now(true);
+  await act(async () => root.unmount());
+});
+
+test("Tab comes to the light or dark that is chosen, also once it was changed, and pressing it again chooses nothing", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const box = document.body.appendChild(document.createElement("div")), root = createRoot(box);
+  await act(async () => root.render(<ThemeSwitch />));
+  const items = () => [...box.querySelectorAll<HTMLButtonElement>("[aria-pressed]")];
+  const shows = () => items().map((b) => [b.getAttribute("aria-pressed"), b.tabIndex]);
+  const press = (at: number) => act(async () => items()[at]!.click());
+  expect(shows()).toEqual([["true", 0], ["false", -1], ["false", -1]]);
+  await press(2);
+  expect([theme.get(), shows()]).toEqual(["dark", [["false", -1], ["false", -1], ["true", 0]]]);
+  await press(2);
+  expect([theme.get(), shows()[2]]).toEqual(["dark", ["true", 0]]);
+  setTheme("auto");
   await act(async () => root.unmount());
 });
