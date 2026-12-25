@@ -92,8 +92,10 @@ her away, nothing goes out, and an answer that is in doubt is never sent again.
 4. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
 
 If the wrapper refuses the release before it replaces anything, `docker start nora` ends the pause.
-A release from before Nora waited for every bridge starts her with Signal alone. She sends nothing
-to another platform before its bridge has told her who she is there.
+
+Back to a release from before the `platform` contract, its publisher empties the list of a server
+that is allowed as a whole until it has asked the Discord bridge. For a second or two after the login
+that bridge drops what people write there. By hand, in the order below, this does not happen.
 
 **By hand**, with the Compose files of the release, and only the bridges the host runs:
 
