@@ -270,7 +270,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Twelve changes independent of Ory are allowed only forward, from a base that predates them.
+    # Thirteen changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -332,6 +332,16 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
             if name in ("signal-bridge", "discord-bridge"):
                 assert after["healthcheck"]["test"][-1].endswith("/ready")
                 before["healthcheck"]["test"] = after["healthcheck"]["test"]
+    before, after = (model["services"]["whatsapp-bridge"] for model in (old_model, new_model))
+    if "NORA_BRIDGE_RECOGNISER" not in before["environment"]:
+        # The same for WhatsApp's, whose own addresses took the shared bearer until then.
+        for caller in ("", "PROJECTION_", "OPERATOR_"):
+            assert after["environment"].pop(f"NORA_BRIDGE_{caller}RECOGNISER") == ""
+        for setting in ("NORA_BRIDGE_TOKEN", "NORA_BRIDGE_API_TOKEN"):
+            before["environment"].pop(setting)
+        assert after["healthcheck"]["test"] == [
+            "CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18081/ready"]
+        before["healthcheck"]["test"] = after["healthcheck"]["test"]
     # Nora starts after the bridges that are replaced with her; one that stays ill never holds her.
     for name in ("discord-bridge", "whatsapp-bridge", "instagram-bridge"):
         if name not in old_nora["depends_on"]:
