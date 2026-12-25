@@ -21,6 +21,8 @@ from nora.domain.lineage import (
     Lineage,
     LineageEntry,
     LiveRoom,
+    RenderRoom,
+    RoomFacts,
     message,
     unresolved,
 )
@@ -38,6 +40,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, SOCIAL_ITEM
+from nora.memory.adapters.retrieval_scope import _permits
 from nora.memory.app.admission import Stored
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, Scope
@@ -756,3 +759,24 @@ async def test_a_settled_intention_keeps_its_scope(scenario):
     )
     assert "settled-visible" in result.shown
     assert "settled-private" not in result.shown
+
+
+@pytest.mark.parametrize(("reader", "holder", "shown"), [
+    ({PERSON}, {PERSON}, True), ({PERSON}, {OTHER}, False),
+    # A suspended reader's room holds nobody, as does a direct room whose holder is not found.
+    (set(), set(), False),
+])
+def test_the_web_app_shows_a_direct_rooms_claim_to_its_holder_alone(reader, holder, shown):
+    """Whether it stands alone or also cites a group the reader is in."""
+    def room(platform, key, people):
+        return RoomFacts(platform, frozenset({key}), UNIT, frozenset(people), primary_id=key)
+
+    portal, dm = room("portal", PERSON, reader), room("signal", DM, holder)
+    group = room("signal", ROOM, {PERSON, OTHER})
+    target = RenderRoom(portal, rooms=(portal, dm, group), live=LiveRoom(frozenset({PERSON})),
+                        mode="on")
+    origin = f"signal:{DM}"
+    for cited in ((message(origin),), (message(origin), message(f"signal:{ROOM}"))):
+        raw = Lineage.of({ROW: cited}).to_json()
+        assert _permits(raw, target, origin=origin, source="claim", dm_rooms=frozenset({origin}),
+                        reading_room=f"portal:{PERSON}") is shown

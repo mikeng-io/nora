@@ -85,6 +85,7 @@ class PassAssembler:
                         other, ids, bounds,
                         concerns=concerns, as_of=as_of, now=clock or now,
                     )
+                    check = check.of_share("profiles")
                     if check.status == "unavailable":
                         raise RetrievalUnavailableError(check.cause or "reading_room_unavailable")
                     permitted = {row.graph_id for row in check.rows}
@@ -109,7 +110,8 @@ class PassAssembler:
         )
         return {
             key: ProfileRead(anchor, profile(
-                result, anchor, {anchor.pointer_ref: subjects[key]} if anchor.pointer_ref else {},
+                result.of_share("profiles"), anchor,
+                {anchor.pointer_ref: subjects[key]} if anchor.pointer_ref else {},
             ), renderer)
             for key, anchor in anchors.items()
         }
@@ -278,8 +280,9 @@ def _presentation_order(
     engagement = choice.input_type not in (WakeInput, ReviewInput)
     chosen = choice.presentations
     if "lessons" in chosen:
-        rows = lessons(claims, skills=choice.input_type is WakeInput)
-        early.append(builder.lessons_block(claims, rows))
+        with_skills = choice.input_type is WakeInput
+        rows, read = lessons(claims, skills=with_skills), claims.of_share("lessons")
+        early.append(builder.lessons_block(read.of_share("skills") if with_skills else read, rows))
         shown.update(row.graph_id for row in rows)
     if "profile" in chosen:
         subjects = (*seeds.collective, *seeds.people)
@@ -287,7 +290,7 @@ def _presentation_order(
             nora = tuple(subject for subject in subjects if subject.pointer_ref == "nora")
             hidden.update(builder.profiles_block(claims, nora, seeds.names)[1])
             subjects = tuple(subject for subject in subjects if subject not in nora)
-        block, ids = builder.profiles_block(claims, subjects, seeds.names)
+        block, ids = builder.profiles_block(claims.of_share("profiles"), subjects, seeds.names)
         early.append(block)
         shown.update(ids)
         if claims.status != "unavailable":
@@ -305,8 +308,9 @@ def _presentation_order(
             cause = "standing_limit" if cut else edge_cause(standing.rows)
             standing = replace(standing, status="partial" if cause else "ok", limits=(),
                                cause=cause)
-        if claims.status in ("partial", "unavailable") and result.status != "unavailable":
-            standing = replace(standing, status=claims.status, cause=claims.cause)
+        situations = claims.of_share("situations")
+        if situations.status in ("partial", "unavailable") and result.status != "unavailable":
+            standing = replace(standing, status=situations.status, cause=situations.cause)
         block, ids = builder.standing_block(
             standing, seeds.room_ref, seeds.room_entities,
             whole_unit=seeds.whole_unit,
