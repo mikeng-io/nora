@@ -68,6 +68,7 @@ name = "Miles"
 user_id = "{MILES_DISCORD}"
 """
 
+CREDENTIAL = "generated-publishers-own"
 _POLICY_GUILD = f"""\
 default = "deny"
 
@@ -80,9 +81,8 @@ persons = ["miles"]
 
 
 class _BridgeHandler(http.server.BaseHTTPRequestHandler):
-    """The discord control worker's wire shape: POST /v1/reads -> {available,
-    value:{channels, threads}}; GET /v1/self -> {primary, aliases}. Answers
-    come from `server.state` per request so tests mutate upstream truth."""
+    """What a bridge says of its rooms and of her account, from `server.state` at each request, to
+    the publisher's own credential."""
 
     def _send(self, payload: dict, status: int = 200) -> None:
         data = json.dumps(payload).encode()
@@ -92,33 +92,29 @@ class _BridgeHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _tell(self, items: list[dict] | None) -> None:
+        if self.headers["Authorization"] != f"Bearer {CREDENTIAL}":
+            self._send({"error": "unauthorized"}, status=401)
+        elif items is None:
+            self._send({"outcome": "unavailable", "payload": None}, status=503)
+        else:
+            self._send({"outcome": "ok", "when": "2026-01-01T00:00:00Z", "payload": {
+                "items": items, "next_cursor": None, "complete": True}})
+
     def do_POST(self) -> None:
-        body = json.loads(
-            self.rfile.read(int(self.headers["Content-Length"])),
-        )
-        if self.path != "/v1/reads" or body.get("op") != "channels":
-            self._send({"error": "unknown"}, status=404)
-            return
-        gid = body["params"]["guild_id"]
-        if not self.server.state.get("available", True):
-            self._send({"available": False})
-            return
-        self._send({"available": True, "value": {
-            "channels": dict(self.server.state["channels"].get(gid, {})),
-            "threads": dict(self.server.state.get("threads", {})),
-        }})
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert (self.path, body["collection"]) == ("/v1/platform/queries", "rooms")
+        state, guild = self.server.state, body["within"]
+        self._tell([{"id": f"{guild}/{channel}", "name": name, "threads": []}
+                    for channel, name in state["channels"].get(guild, {}).items()]
+                   if state.get("available", True) else None)
 
     def do_GET(self) -> None:
-        if self.path != "/v1/self":
-            self._send({"error": "unknown"}, status=404)
-            return
-        if not self.server.state.get("self_available", True):
-            self._send({"error": "unavailable"}, status=503)
-            return
-        self._send({
-            "primary": self.server.state.get("primary"),
-            "aliases": list(self.server.state.get("aliases", [])),
-        })
+        assert self.path == "/v1/platform/own-accounts"
+        state = self.server.state
+        self._tell([{"id": state.get("primary"), "accounts": [
+                        state.get("primary"), *state.get("aliases", [])]}]
+                   if state.get("self_available", True) else None)
 
     def log_message(self, *_args) -> None:
         pass
@@ -159,8 +155,7 @@ def _sources(root: Path, policy: str = _POLICY, identity: str = _IDENTITY) -> No
 
 
 def _enable_account(root: Path) -> None:
-    """Signal's configured `account` is the identity floor — without it (and
-    with no /v1/self wired) the publisher correctly reports self-stale."""
+    """Without an account of its own and a bridge to ask, the publisher reports itself stale."""
     cfg = root / "config.toml"
     text = cfg.read_text()
     assert 'account = ""' in text
@@ -188,6 +183,7 @@ def _launch(
     env = {
         **os.environ,
         "NORA_BRIDGE_ACCOUNT_KEY": account_key,
+        **({f"{platform.upper()}_BRIDGE_PROJECTION_CREDENTIAL": CREDENTIAL} if extra else {}),
         "PYTHONUNBUFFERED": "1",
     }
     argv = [
@@ -442,8 +438,7 @@ def test_discord_guild_scope_updates_while_app_absent(tmp_path: Path):
         # default — env must equal it whenever the field exists.
         proc, target = _launch(
             tmp_path, platform="discord", account_key="default", health_port=health_port, extra=[
-                "--reads-url", f"{base}/v1/reads",
-                "--self-url", f"{base}/v1/self",
+                "--bridge-url", base,
             ],
         )
         try:

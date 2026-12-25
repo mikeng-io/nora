@@ -11,9 +11,11 @@ import aiohttp
 import pytest
 
 from nora.platform.bridge.contract import KIND_NAMES
+from nora.platform.bridge.serving import RECOGNISER_ENV, services_from_env
 from nora.platform.discord.bridge_app import OFFERS as DISCORD
 from nora.platform.telegram.bridge import OFFERS as TELEGRAM
 from scripts.api_contract import read_part
+from tests import bridge_worlds
 from tests.bridge_worlds import (
     FOREIGN,
     GOOD,
@@ -96,3 +98,22 @@ def test_every_bridge_offers_what_its_document_says() -> None:
                              ("telegram", TELEGRAM)):
         entry = read_part(f"{platform}-bridge")["paths"]["/v1/platform/operations"]["post"]
         assert set(entry["x-nora-unsupported"]) == KIND_NAMES - offers, platform
+
+
+@pytest.mark.parametrize("platform", sorted(WORLDS))
+async def test_a_bridge_that_knows_no_caller_is_live_not_ready_and_answers_nobody(
+    platform: str, clean_pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The container is unhealthy and says which setting is missing; nothing is open meanwhile."""
+    monkeypatch.setattr(bridge_worlds, "SERVICES", services_from_env({}))
+    async with WORLDS[platform](clean_pg_url, tmp_path) as world:
+        address = await world.start()
+        async with aiohttp.ClientSession(headers={"Authorization": f"Bearer {GOOD}"}) as nora:
+            async with nora.get(f"{address}/live") as live, nora.get(f"{address}/ready") as ready:
+                assert (live.status, ready.status) == (200, 503)
+                assert RECOGNISER_ENV in (await ready.json())["reason"]
+            async with nora.get(f"{address}/v1/platform/own-accounts") as told, nora.post(
+                    f"{address}/v1/platform/operations",
+                    json=act("send", platform, world.line)) as done:
+                assert (told.status, done.status) == (401, 401)
+        assert world.outside.effects == 0

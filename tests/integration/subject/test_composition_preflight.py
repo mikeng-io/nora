@@ -22,8 +22,10 @@ from sqlalchemy import text
 from nora.app.computer_queue import SegmentRegistry
 from nora.app.startup import StartupError
 from nora.infra.blobs import RustfsBlobStore
+from nora.platform.bridge.contract import OwnAccountItem
 from nora.subject.environment import IsolatedServices
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
+from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 
 
 def credential_names(data):
@@ -46,27 +48,16 @@ def boundary_apps(cfg, received, payloads):
     apps["llm.base_url"] = model
     apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
     for name in ("signal", "discord", "whatsapp", "instagram"):
-        app = web.Application()
+        account = f"generated-{name}"
+        app = StandInBridge(name, SaidByPlatform(
+            OwnAccountItem(id=account, name=None, accounts=[account]), rooms_there=[])).app()
 
-        async def read(request, platform=name):
+        @web.middleware
+        async def seen(request, handler, platform=name):
             received.append(f"{platform}:{request.path}")
-            return web.json_response({
-                "/v1/self": {"primary": f"generated-{platform}", "aliases": []},
-                "/v1/health": {"ok": True},
-                "/v1/groups": [],
-            }[request.path])
+            return await handler(request)
 
-        async def reads(request):
-            body = await request.json()
-            assert body["op"] in {"channels", "threads"}, body
-            received.append(f"discord:{body['op']}")
-            return web.json_response({"available": True, "value": []})
-
-        for path in ("/v1/self", "/v1/health"):
-            app.router.add_get(path, read)
-        if name == "discord":
-            app.router.add_get("/v1/groups", read)
-        app.router.add_post("/v1/reads", reads)
+        app.middlewares.append(seen)
         apps[f"platforms.{name}.base_url"] = app
     s3 = web.Application()
 
@@ -193,7 +184,7 @@ async def assert_live_composition(subject, cfg, apps, env, spec, playback, recei
 
     assert set(deps.registry.adapters) == {"signal", "discord", "whatsapp", "instagram"}
     assert deps.computer_lifecycle is not None
-    sessions = [getattr(adapter, "_delegate", adapter)._session
+    sessions = [getattr(adapter, "_delegate", adapter)._calls._session
                 for adapter in deps.registry.adapters.values()]
     assert all(session is not None and not session.closed for session in sessions)
     with pytest.raises(RuntimeError, match="second owner"):
@@ -210,7 +201,7 @@ async def assert_live_composition(subject, cfg, apps, env, spec, playback, recei
             assert json.loads(state.read_text())["refresh_token"].startswith("generated-")
         assert set(deps.oauth_keepalive.lanes) == {"xai", "openai_codex"}
 
-    assert {f"{name}:/v1/self" for name in deps.registry.adapters} <= set(received)
+    assert {f"{name}:/v1/platform/own-accounts" for name in deps.registry.adapters} <= set(received)
     assert "rustfs:head_bucket" in received
     assert "MODEL_DISPATCH" not in received
     assert len(deps.blobs._s3._endpoint.http_session._manager.pools) == 1

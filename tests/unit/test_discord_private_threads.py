@@ -17,6 +17,7 @@ from aiohttp import web
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import PlatformIdentity
 from nora.obs.metrics import Metrics
+from nora.platform.bridge.contract import NoSuchThingError, PlatformRoomsQuery
 from nora.platform.bridge.envelope import Envelope
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.service import JournalCaptureSink, JournalPublisher
@@ -24,6 +25,7 @@ from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_app import DiscordBridge, DiscordRestActionService
 from nora.platform.discord.listener import DiscordListener
 from nora.platform.discord.music_notify import make_notify
+from nora.web.v1.services import Services
 from tests.fakes import FakeDiscordChannel, FakeDiscordClient, FakeDiscordGuild
 
 GUILD, ROOM, FORUM = "100000000000000011", "100000000000000022", "100000000000000023"
@@ -70,7 +72,7 @@ def _world(tmp_path, kind: int, *, cache: str = "cached", parent: str = ROOM, **
     journal = Journal(tmp_path / "journal.jsonl")
     publisher = JournalPublisher(journal=journal, producer=_Producer())
     bridge = DiscordBridge(
-        api_token="t", account_key="acct", client=client,  # noqa: S106 — fixture secret
+        services=Services(), voice_token="", account_key="acct", client=client,
         correlation_key=b"\x22" * 32,
         projection=lambda: {"revision": 1, "enabled": True,
                             "rooms": [CONV, f"{GUILD}/{FORUM}"],
@@ -280,23 +282,21 @@ async def test_an_effect_aimed_at_a_private_thread_is_refused_before_any_effect(
     assert (reply.state, bool(touched)) == (state, kind == PUBLIC)
 
 
-async def test_channel_reads_leave_a_private_thread_out(tmp_path, aiohttp_client):
+async def test_room_reads_leave_a_private_thread_out(tmp_path):
     bridge, _, private = _world(tmp_path, PRIVATE)
     guild = private.guild
     open_thread = FakeDiscordChannel(int(THREAD) + 1, "open", guild, PUBLIC)
     open_thread.parent_id = int(ROOM)
     guild.threads.append(open_thread)
-    client = await aiohttp_client(bridge.routes())
-    auth = {"Authorization": "Bearer t"}
 
-    async def read(op: str, **params: str) -> Any:
-        resp = await client.post("/v1/reads", json={"op": op, "params": params}, headers=auth)
-        return (await resp.json())["value"]
+    async def read(**asked: str) -> Any:
+        return await bridge.reads.rooms(PlatformRoomsQuery(**asked))
 
-    assert (await read("channels", guild_id=GUILD))["threads"] == {str(open_thread.id): ROOM}
-    assert await read("channel", channel_id=THREAD) is None
-    assert (await read("channel", channel_id=str(open_thread.id)))["parent_id"] == ROOM
-    assert (await client.get(f"/v1/channels/{THREAD}", headers=auth)).status == 404
+    assert {room.id: room.threads for room in await read(within=GUILD)} == {
+        CONV: [str(open_thread.id)], f"{GUILD}/{FORUM}": []}
+    assert [room.name for room in await read(room=f"{GUILD}/{open_thread.id}")] == ["open"]
+    with pytest.raises(NoSuchThingError):
+        await read(room=f"{GUILD}/{THREAD}")
 
 
 @pytest.mark.parametrize(("kind", "reaches"), [(PRIVATE, False), (PUBLIC, True)])

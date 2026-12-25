@@ -22,8 +22,6 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from aiohttp import web
-from aiohttp.test_utils import TestServer
 
 from nora.app.composition_onboarding import (
     _signal_bridge_fetch,
@@ -43,11 +41,12 @@ from nora.domain.managed import (
     ObservedRows,
 )
 from nora.people import PlatformOnboarding
-from nora.platform.bridge.client import BridgeEndpoint
+from nora.platform.bridge.calls import BridgeEndpoint, Listed
 from nora.platform.discord.discovery import DiscordDiscovery
 from nora.platform.discord.roster import DiscordRoster
 from nora.platform.signal import directory
 from nora.platform.signal.discovery import SignalDiscovery
+from nora.subject.platform_bridge import signal_bridge
 from nora.testing.discovery import ScriptedDiscovery
 from tests.unit.test_platform_onboarding import (
     GROUP,
@@ -226,15 +225,15 @@ class TestNormalizersPropagateTheProducerStamp:
         assert snapshot.available and snapshot.observed_ms == 0
 
 
-class TestBridgeEnvelopesCarryTheStamp:
-    async def test_discord_bridge_members_read_takes_the_envelope_time(self):
+class TestABridgesAnswerCarriesItsDate:
+    @pytest.mark.parametrize("stamp", [NOW_MS - 1_000, None])
+    async def test_the_discord_bridges_members_are_dated_by_its_own_reading(self, stamp):
+        """An answer without a date stays undated, never dated by its arrival."""
         services, _ = _graph()
-        stamp = NOW_MS - 1_000
 
-        class Control:
-            async def read(self, op, params):
-                return {"available": True, "observed_ms": stamp,
-                        "value": {"members": [{"user": {"id": "10001"}}]}}
+        async def query(_collection, **_asked):
+            return Listed(({"id": "10001", "accounts": ["10001"], "bot": False},),
+                          observed_ms=stamp)
 
         platforms = SimpleNamespace(
             discord=SimpleNamespace(mode="bridge"),
@@ -248,81 +247,23 @@ class TestBridgeEnvelopesCarryTheStamp:
             platforms=platforms)
         wiring = build(
             cfg, managed_services=services,
-            discord_control=Control(), discord_token="")
+            discord_control=SimpleNamespace(calls=SimpleNamespace(query=query)),
+            discord_token="")
         rule = next(iter(wiring.onboarding._rules.values()))
         snapshot = await rule.discovery.members(collection=GUILD)
-        assert snapshot.available and snapshot.observed_ms == stamp
+        assert snapshot.available and snapshot.observed_ms == (stamp or 0)
 
-    async def test_an_unstamped_bridge_envelope_stays_undated(self):
-        services, _ = _graph()
-
-        class Control:
-            async def read(self, op, params):
-                return {"available": True,
-                        "value": {"members": [{"user": {"id": "10001"}}]}}
-
-        platforms = SimpleNamespace(
-            discord=SimpleNamespace(mode="bridge"),
-            signal=SimpleNamespace(
-                mode="direct", base_url="", account="+852111"))
-        cfg = _Comp._cfg(
-            collections=(OnboardingCollectionConfig(
-                name="c", service="svc", platform="discord",
-                collection=GUILD,
-                scope=ProvisioningScopeConfig(kind="unit", id="u")),),
-            platforms=platforms)
-        wiring = build(
-            cfg, managed_services=services,
-            discord_control=Control(), discord_token="")
-        rule = next(iter(wiring.onboarding._rules.values()))
-        snapshot = await rule.discovery.members(collection=GUILD)
-        # An older or incapable transport: undated, never guessed.
-        assert snapshot.available and snapshot.observed_ms == 0
-
-    async def test_signal_bridge_fetch_takes_the_envelope_stamp(self):
-        stamp = NOW_MS - 5_000
-        seen = []
-
-        async def reads(req):
-            seen.append(await req.json())
-            return web.json_response({
-                "available": True, "observed_ms": stamp,
-                "members": [{"number": "+852001",
-                             "uuid": "00000000-0000-4abc-8def-000000000001"}]})
-
-        app = web.Application()
-        app.router.add_post("/v1/reads", reads)
-        server = TestServer(app)
-        await server.start_server()
-        try:
-            fetch = _signal_bridge_fetch(BridgeEndpoint(
-                base_url=str(server.make_url("")).rstrip("/"),
-                token="generated-token"))  # noqa: S106 — generated
-            result = await fetch(GROUP)
-        finally:
-            await server.close()
-        assert result is not None and result.observed_ms == stamp
-        assert len(result.rows) == 1
-        assert seen and seen[0]["op"] == "roster"
-
-    async def test_signal_bridge_fetch_without_a_stamp_stays_undated(self):
-        async def reads(req):
-            return web.json_response({
-                "available": True,
-                "members": [{"number": "+852001"}]})
-
-        app = web.Application()
-        app.router.add_post("/v1/reads", reads)
-        server = TestServer(app)
-        await server.start_server()
-        try:
-            fetch = _signal_bridge_fetch(BridgeEndpoint(
-                base_url=str(server.make_url("")).rstrip("/"),
-                token="generated-token"))  # noqa: S106 — generated
-            result = await fetch(GROUP)
-        finally:
-            await server.close()
-        assert result is not None and result.observed_ms is None
+    async def test_the_signal_bridges_members_keep_their_ids_and_its_date(self, aiohttp_server):
+        number, uuid = "+852001", "00000000-0000-4abc-8def-000000000001"
+        before = int(time.time() * 1000)
+        server = await aiohttp_server(signal_bridge(lambda: [
+            {"id": GROUP, "members": [{"number": number, "uuid": uuid}]}]).app())
+        fetch = _signal_bridge_fetch(BridgeEndpoint(
+            base_url=str(server.make_url("")), token="generated-token"))  # noqa: S106 — generated
+        result = await fetch(GROUP)
+        assert result is not None and before <= result.observed_ms <= int(time.time() * 1000)
+        assert result.rows == ({"number": number, "uuid": uuid},)
+        assert await fetch("no-such-group") is None
 
 
 class TestDirectSeamsStampTheReadItself:

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,8 @@ from nora.domain.identity import room_handle
 from nora.domain.lineage import room_key
 from nora.domain.resource_registry import ChannelObservation, DiscoveredRooms
 from nora.persons import Persons
+from nora.platform.bridge.calls import Listed
+from nora.platform.bridge.contract import PlatformRoomsQuery
 from nora.platform.discord.bridge_control import BridgeChannelDirectory
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Policy, load_policy
@@ -221,7 +224,7 @@ async def test_the_bridges_list_admits_the_rooms_nora_does(example_config_path: 
         projection.GUILD_CHAN_A: "nora", projection.GUILD_CHAN_B: "nora"}}
     runner, base = await projection._bridge_server({"channels": named})
     publisher = projection._publisher(
-        home, platform="discord", reads_url=f"{base}/v1/reads", self_url=f"{base}/v1/self")
+        home, platform="discord", bridge_url=base)
     try:
         await publisher.tick()
         listed = json.loads(publisher.target.read_text())["rooms"]
@@ -234,29 +237,24 @@ async def test_the_bridges_list_admits_the_rooms_nora_does(example_config_path: 
     assert listed == sorted(_labels(policy)) and len(listed) == 2
 
 
-async def test_the_bridge_tells_which_category_a_room_channel_stands_in(tmp_path, aiohttp_client):
+async def test_the_bridge_tells_which_category_a_room_channel_stands_in(tmp_path):
     bridge, _, thread = _world(tmp_path, PUBLIC)
     category = FakeDiscordChannel(900, "Games", thread.guild, 4)
     next(ch for ch in thread.guild.channels if ch.id == int(ROOM)).category = category
-    client = await aiohttp_client(bridge.routes())
 
-    response = await client.post(
-        "/v1/reads", json={"op": "channels", "params": {"guild_id": BRIDGE_GUILD}},
-        headers={"Authorization": "Bearer t"})
+    rooms = await bridge.reads.rooms(PlatformRoomsQuery(within=BRIDGE_GUILD))
 
-    assert (await response.json())["value"]["categories"] == {ROOM: "Games"}
+    assert {room.id: room.category for room in rooms if room.category} == {
+        f"{BRIDGE_GUILD}/{ROOM}": "Games"}
 
 
-@pytest.mark.parametrize(("told", "known"), [
-    ({"categories": {A: "Games"}}, {A: "Games"}), ({"categories": {}}, {}),
-    ({"categories": None}, None), ({}, None),
-])
-async def test_categories_a_bridge_does_not_tell_are_unknown_not_none(told, known):
-    class _Control:
-        async def read(self, _op, _params):
-            return {"available": True, "value": {"channels": {A: "nora"}, "threads": {}, **told}}
+@pytest.mark.parametrize(("category", "known"), [("Games", {A: "Games"}), (None, {})])
+async def test_a_category_is_known_once_the_bridge_was_read(category, known):
+    async def query(_collection, **_asked):
+        return Listed(({"id": f"{GUILD}/{A}", "name": "nora", "category": category},))
 
-    directory = BridgeChannelDirectory(control=_Control(), guild_ids=[GUILD])
+    directory = BridgeChannelDirectory(
+        control=SimpleNamespace(calls=SimpleNamespace(query=query)), guild_ids=[GUILD])
     assert directory.guild_categories(guild_id=GUILD) is None
     await directory.refresh()
 

@@ -26,10 +26,10 @@ from nora.platform.bridge.intake import IntakeSettings
 from tests.integration.portal_world import Echo
 from tests.integration.work_door_world import (
     CREDENTIAL,
+    HERS,
     KEY,
     RECOGNISER,
     RECOGNISER_ENV,
-    TOKEN,
     Bridge,
     World,
     message,
@@ -43,7 +43,7 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 async def make(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_config_path):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    monkeypatch.setenv("NORA_BRIDGE_TOKEN", TOKEN)
+    monkeypatch.setenv("TELEGRAM_BRIDGE_CREDENTIAL", HERS)
     monkeypatch.setenv(RECOGNISER_ENV, RECOGNISER)
     monkeypatch.delenv("NORA_REDIS_URL", raising=False)
     bridge = Bridge()
@@ -135,7 +135,8 @@ async def test_a_home_start_still_starts_every_task_it_did(make, monkeypatch, re
     at = redis_client.connection_pool.connection_kwargs
     monkeypatch.setenv("NORA_REDIS_URL", f"redis://{at['host']}:{at['port']}/0")
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
-    for name in ("NORA_OTP_SECRET", "NORA_OTP_API_TOKEN"):
+    for name in ("NORA_OTP_SECRET", "NORA_OTP_API_TOKEN", "NORA_BRIDGE_TOKEN",
+                 "SIGNAL_BRIDGE_CREDENTIAL", "DISCORD_BRIDGE_CREDENTIAL"):
         monkeypatch.setenv(name, "generated" * 5)
     path = make(heartbeat={"enabled": True}, compute={"enabled": True}, otp={"enabled": True},
                 subagent={"enabled": True}).config
@@ -194,7 +195,7 @@ async def test_what_a_bridge_hands_over_is_answered_once_and_a_second_ask_finds_
         await bridge.close()
         for _ in range(2):
             assert await door.work("room", KEY) == {"state": "done"}
-            assert world.bridge.said == ["reply-to-nora hello"]
+            assert world.bridge.spoken == ["reply-to-nora hello"]
         assert await states(store) == [("ingest", "done"), ("turn", "done")]
     assert model.invocations == 1
 

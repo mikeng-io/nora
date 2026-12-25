@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from nora.web.v1.services import issue_service_credential
+
 # The server of the release, with the extension Nora's schema needs.
 SERVER = (Path(__file__).resolve().parents[1] / "postgres/image").read_text().strip()
 AUTHORITIES = "/etc/ssl/certs/ca-certificates.crt"
@@ -681,6 +683,7 @@ user_id = "5000000101"
 """, "secret.toml": f"""[credentials]
 MEDIA_ENCRYPTION_KEY = "{MEDIA_KEY}"
 NORA_BRIDGE_TOKEN = "made-up"
+TELEGRAM_BRIDGE_CREDENTIAL = "{issue_service_credential()[0]}"
 TELEGRAM_BOT_TOKEN = "7000000001:made-up"
 TELEGRAM_WEBHOOK_SECRET = "made-up-secret"
 NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
@@ -699,7 +702,7 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
     before = len(docker("logs", f"{events.name}-gateway"))
     secret = {"x-telegram-bot-api-secret-token": "made-up-secret"}
     assert calls("/telegram") == 401, events.log()
-    assert calls("/work", **secret) == calls("/v1/actions", **secret) == 404
+    assert calls("/work", **secret) == calls("/v1/platform/operations", **secret) == 404
     assert json.loads(events.told("queue")) == []
     assert calls("/telegram", **secret) == 200, events.log()
     # All that it asked of AWS and the sign-in service since its start, which its role allows.

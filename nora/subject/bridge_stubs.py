@@ -15,7 +15,10 @@ from typing import Any
 from aiohttp import web
 
 from nora.platform.bridge.contract import (
+    NoSuchThingError,
     OwnAccountItem,
+    PlatformActivityQuery,
+    PlatformMembersQuery,
     PlatformRoomItem,
     PlatformRoomsQuery,
     PlatformServer,
@@ -78,6 +81,13 @@ class _Snapshot(SaidByPlatform):
             for channel, name in channels.items()
             if query.room in (None, f"{guild}/{channel}")]
 
+    async def members(self, _query: PlatformMembersQuery) -> None:
+        """No case declares one here: her members come from the recorded roster."""
+        raise NoSuchThingError
+
+    async def activity(self, _query: PlatformActivityQuery) -> None:
+        raise NoSuchThingError
+
 
 class BridgeStubs:
     """Serve one case's declared bridge state and settle actions in its ledger."""
@@ -139,11 +149,12 @@ class BridgeStubs:
     def _answered(
         self, platform: str, request: web.Request, answer: web.StreamResponse,
     ) -> web.StreamResponse:
-        """A call the contract does not know, or an act no case declares, was declared by nobody."""
+        """The answer, unless no case declared what was asked for."""
         said = json.loads(answer.text or "{}") if isinstance(answer, web.Response) and (
             answer.content_type == "application/json") else {}
-        if answer.status == 400 or (
-                platform in {"whatsapp", "instagram"} and said.get("outcome") == "unsupported"):
+        undeclared = said.get("outcome") == "unsupported" and platform in {"whatsapp", "instagram"}
+        if answer.status == 400 or undeclared or (
+                request.path == _QUERIES and said.get("outcome") == "nothing_found"):
             return self._undeclared(request)
         return answer
 

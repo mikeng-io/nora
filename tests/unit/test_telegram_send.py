@@ -14,8 +14,6 @@ from typing import Any
 import pytest
 from aiohttp import web
 
-from nora.platform.bridge.client import rate_limit
-from nora.platform.bridge.service import action_response
 from nora.platform.telegram.bot_api import (
     BotApi,
     BotApiError,
@@ -91,7 +89,6 @@ async def test_a_reply_quotes_on_the_first_post_and_stays_in_its_forum_topic(fak
 async def test_a_telegram_refusal_is_rejected(fake, executor):
     reply = await executor(_send(chat=-1009999999999))  # a chat the bot is not in
     assert (reply.state, reply.kind) == ("rejected", "refused")
-    assert action_response("a-1", reply)["outcome"] == "rejected"
 
 
 async def test_a_topic_that_does_not_exist_is_refused_not_sent_to_the_room(fake, executor):
@@ -102,19 +99,8 @@ async def test_a_topic_that_does_not_exist_is_refused_not_sent_to_the_room(fake,
 async def test_429_is_rejected_and_retryable_after_the_time_telegram_names(fake, executor):
     fake.refuse_next.append((429, "Too Many Requests: retry after 17", 17))
     reply = await executor(_send())
-    wire = action_response("a-1", reply)
-    assert (wire["state"], wire["outcome"]) == ("rejected", "rejected")
-    assert rate_limit(wire["error"]) == (True, 17.0)
-
-
-@pytest.mark.parametrize(("error", "expected"), [
-    ({"kind": "rate_limited", "message": "send refused"}, (True, None)),  # Discord's bridge
-    ({"kind": "rate_limited", "message": "retry_after=0"}, (True, 0.0)),
-    ({"kind": "send_failed", "message": "send refused"}, (False, None)),
-    (None, (False, None)),
-])
-def test_a_rate_limit_states_a_wait_only_when_the_platform_named_one(error, expected):
-    assert rate_limit(error) == expected
+    assert (reply.state, reply.kind, reply.message) == (
+        "rejected", "rate_limited", "retry_after=17")
 
 
 async def test_an_answer_lost_after_the_post_is_uncertain_and_never_resent(fake, executor):
@@ -155,7 +141,7 @@ async def test_a_later_post_refused_after_one_landed_is_uncertain(fake, executor
 ], ids=["react", "edit", "attachments", "poll", "vote"])
 async def test_every_other_effect_is_unsupported_before_any_call(fake, executor, action):
     reply = await executor({"action_id": "a-1", **action})
-    assert action_response("a-1", reply)["outcome"] == "unsupported"
+    assert (reply.state, reply.kind) == ("rejected", "unsupported")
     assert fake.calls == []
 
 

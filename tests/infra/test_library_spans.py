@@ -221,7 +221,7 @@ async def test_the_trace_context_goes_to_our_own_services_only(leaving, server):
             async with _any_host(server) as session:
                 for host in ("api.example.org", "discord-bridge", "host.docker.internal",
                              "127.0.0.1", "8.8.8.8", "8.8.8.8.example.org"):
-                    async with session.get(f"http://{host}:{server.port}/v1/self") as answer:
+                    async with session.get(f"http://{host}:{server.port}/v1/contract") as answer:
                         heard[host] = await answer.json()
     finally:
         context.detach(marked)
@@ -248,7 +248,7 @@ def test_a_process_strangers_call_sends_its_trace_and_joins_none(leaving):
 def test_a_tool_call_to_an_mcp_server_carries_no_trace(leaving):
     with leaving.work() as work:
         assert inject_trace_context({"own": "kept"}) == {"own": "kept"}
-        note_destination(work, SimpleNamespace(url=yarl.URL("http://bridge:1/v1/self")))
+        note_destination(work, SimpleNamespace(url=yarl.URL("http://bridge:1/v1/platform/own-accounts")))
         assert "traceparent" in inject_trace_context({})  # a mark is what lets it through
         assert inject_trace_context({}) is None  # and it holds for one request
 

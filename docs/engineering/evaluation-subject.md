@@ -227,8 +227,8 @@ entry-specific driver, forced wake or copied production reply measures the
 canonical suite.
 
 A bridge stub serves the platform bridge boundary from the case world's
-transports and handles: identity at `/v1/self`, liveness at `/v1/health`, reads
-at `/v1/reads` and effects at `/v1/actions`. It replaces no part of admission
+transports and handles, by the `platform` contract every bridge serves: her own
+accounts, the reads, the operations and the files, and its health. It replaces no part of admission
 or Nora's tools; it stands at the transport they already use. Ingress beyond
 the platforms a case needs is not built speculatively.
 

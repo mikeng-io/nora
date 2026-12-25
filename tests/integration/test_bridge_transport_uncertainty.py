@@ -5,6 +5,7 @@ import gc
 import weakref
 from hashlib import sha256
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
@@ -15,24 +16,27 @@ from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.domain.ports import OutboundAttachment
 from nora.ingest.policy import MentionPolicy
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeUnavailableError
+from nora.platform.bridge.contract import OwnAccountItem
+from nora.platform.bridge.serving import bridge_services
 from nora.platform.discord.bridge_app import DiscordBridge
 from nora.platform.discord.bridge_control import BridgeControlClient, BridgeDiscordAdapter
+from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
+from nora.web.v1.services import issue_service_credential
+
+CREDENTIAL, RECOGNISER = issue_service_credential()
 
 
-@pytest.mark.parametrize("body", [
-    {}, {"primary": ""}, {"primary": " "}, {"primary": None}, {"primary": 42},
-])
-async def test_bridge_identity_rejects_unusable_primary(body):
-    async def identity(request):
-        return web.json_response(body)
-
-    app = web.Application()
-    app.router.add_get("/v1/self", identity)
-    async with TestServer(app) as server:
+@pytest.mark.parametrize("primary", [None, " "])
+async def test_bridge_identity_rejects_unusable_primary(primary):
+    """A bridge that tells no account, or one without an id."""
+    bridge = StandInBridge("discord", SaidByPlatform())
+    bridge.said.own_accounts = AsyncMock(return_value=[] if primary is None else [
+        OwnAccountItem(id=primary, name=None, accounts=[primary])])
+    async with TestServer(bridge.app()) as server:
         adapter = BridgeAdapter("discord", BridgeEndpoint(
             str(server.make_url("")).rstrip("/"), "synthetic"))
         try:
-            with pytest.raises(BridgeUnavailableError, match="no usable primary identity"):
+            with pytest.raises(BridgeUnavailableError, match="no usable account"):
                 await adapter.resolve_identity()
         finally:
             await adapter.close()
@@ -40,13 +44,13 @@ async def test_bridge_identity_rejects_unusable_primary(body):
 
 async def test_discord_identity_unavailable_until_ready_then_mention_engages():
     bridge = DiscordBridge(
-        api_token="synthetic", account_key="generated-account",  # noqa: S106 — generated fixture
-        client=SimpleNamespace(user=None))
+        services=bridge_services(RECOGNISER), voice_token="", account_key="generated-account",
+        client=SimpleNamespace(user=None), records=StandInBridge("discord").records)
     async with TestServer(bridge.routes()) as server:
         adapter = BridgeAdapter("discord", BridgeEndpoint(
-            str(server.make_url("")).rstrip("/"), "synthetic"))
+            str(server.make_url("")).rstrip("/"), CREDENTIAL))
         try:
-            with pytest.raises(BridgeUnavailableError, match="/v1/self -> 503"):
+            with pytest.raises(BridgeUnavailableError, match="own-accounts -> 503"):
                 await adapter.resolve_identity()
             bridge._client.user = SimpleNamespace(
                 id=123, name="generated-nora", discriminator="0")
@@ -83,12 +87,12 @@ async def test_absent_readback_does_not_reject_an_inflight_post():
         return web.Response()
 
     async def get(request: web.Request) -> web.Response:
-        reads.append(request.match_info["action_id"])
+        reads.append(request.match_info["id"])
         return web.Response(status=404)
 
     app = web.Application()
-    app.router.add_post("/v1/actions", post)
-    app.router.add_get("/v1/actions/{action_id}", get)
+    app.router.add_post("/v1/platform/operations", post)
+    app.router.add_get("/v1/platform/operations/{id}", get)
     server = TestServer(app)
     await server.start_server()
     adapter = BridgeAdapter(
@@ -114,37 +118,24 @@ async def test_absent_readback_does_not_reject_an_inflight_post():
 @pytest.mark.parametrize("discord", [False, True])
 @pytest.mark.parametrize("warm", [False, True])
 async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, warm):
-    actions: list[dict] = []
     health_reads: list[str] = []
+    bridge = StandInBridge("discord" if discord else "signal", SaidByPlatform(
+        OwnAccountItem(id="synthetic-self", name="nora", accounts=["synthetic-self"])))
+    actions = bridge.actions
 
     @web.middleware
-    async def auth(request, handler):
-        if request.headers.get("Authorization") != "Bearer synthetic":
-            return web.Response(status=401)
+    async def seen(request, handler):
+        assert request.headers["Authorization"] == "Bearer synthetic"
+        if request.path == "/v1/system/health":
+            health_reads.append(request.path)
         return await handler(request)
 
-    async def health(request):
-        health_reads.append(request.path)
-        return web.json_response({"ok": True})
-
-    async def identity(request):
-        return web.json_response({"primary": "synthetic-self", "handle": "nora"})
-
-    async def post(request):
-        body = await request.json()
-        if body.get("op") != "send" or not body.get("request", {}).get("text"):
-            return web.Response(status=400)
-        actions.append(body)
-        return web.json_response({"state": "confirmed", "platform_ms": len(actions)})
-
-    app = web.Application(middlewares=[auth])
-    app.router.add_get("/v1/health", health)
-    app.router.add_get("/v1/self", identity)
-    app.router.add_post("/v1/actions", post)
+    app = bridge.app()
+    app.middlewares.append(seen)
     async with TestServer(app) as server:
         endpoint = BridgeEndpoint(str(server.make_url("")).rstrip("/"), "synthetic")
         transport = BridgeAdapter("discord" if discord else "signal", endpoint)
-        control = BridgeControlClient(endpoint)
+        control = BridgeControlClient(endpoint, voice_token="synthetic")  # noqa: S106 — a synthetic one
         root = (BridgeDiscordAdapter(delegate=transport, control=control)
                 if discord else transport)
         facades = []
@@ -158,12 +149,12 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
             live = rebound.bind_owner(ActionOwner("live_invocation", "row-synthetic"))
             facades.extend([bound, sibling, rebound, live])
             assert (await bound.health()).connected
-            session = await transport._client()
+            session = transport._calls._session
             connector = session.connector
             assert connector is not None and not connector.closed
             # A cold binding must open the ROOT's session, not an orphan session.
             delegate = bound._delegate if discord else bound
-            assert await delegate._client() is session
+            assert delegate._calls._session is session
             assert root.action_owner is None
             assert [f.action_owner for f in facades] == [
                 owner, ActionOwner("otp_challenge", "otp-synthetic"), owner,
@@ -172,16 +163,17 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
             target = ConversationTarget(root.platform, "synthetic-room", "group")
             results = await asyncio.gather(*(
                 facade.send(target=target, text=text)
-                for facade, text in [(bound, "work-first"), (sibling, "otp"),
-                                     (rebound, "retry"), (live, "live")]))
+                for facade, text in [(bound, "work-first"), (sibling, "otp"), (live, "live")]))
+            results.append(await rebound.send(target=target, text="work-first"))
             assert all(result.ok for result in results)
             assert (await bound.send(target=target, text="work-second")).ok
-            by_text = {a["request"]["text"]: (a["owner"], a["action_id"])
+            assert len(actions) == 4  # the same work bound again says the same act, done once
+            by_text = {a["request"]["text"]: (
+                {k: v for k, v in a["owner"].items() if v is not None}, a["action_id"])
                        for a in actions}
             assert by_text == {
                 "work-first": (owner.to_dict(), "w-synthetic:send:0"),
                 "work-second": (owner.to_dict(), "w-synthetic:send:1"),
-                "retry": (owner.to_dict(), "w-synthetic:send:0"),
                 "otp": ({"kind": "otp_challenge", "id": "otp-synthetic"},
                         f"otp-{sha256(b'otp-synthetic').hexdigest()[:32]}:send:0"),
                 "live": ({"kind": "live_invocation", "id": "row-synthetic"},
@@ -202,7 +194,7 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
                 assert await control._client() is control_session
             assert (await sibling.health()).connected
             assert (await root.health()).connected
-            assert await transport._client() is session
+            assert transport._calls._session is session
             assert len(health_reads) == (4 if warm else 3)
 
             # Discard the per-work facades without closing them, as real callers do.
@@ -228,19 +220,17 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
 @pytest.mark.parametrize("status", [413, 500])
 async def test_attachment_custody_413_is_a_failed_send_not_transport_failure(status):
     puts: list[str] = []
-    actions: list[dict] = []
 
-    async def put(request: web.Request) -> web.Response:
-        puts.append(request.match_info["key"])
+    @web.middleware
+    async def refuses(request: web.Request, handler) -> web.StreamResponse:
+        if request.method != "PUT":
+            return await handler(request)
+        puts.append(request.path)
         return web.json_response({"error": "refused"}, status=status)
 
-    async def post(request: web.Request) -> web.Response:
-        actions.append(await request.json())
-        return web.json_response({"state": "confirmed"})
-
-    app = web.Application()
-    app.router.add_put("/v1/attachments/{key}", put)
-    app.router.add_post("/v1/actions", post)
+    bridge = StandInBridge("discord")
+    app = bridge.app()
+    app.middlewares.append(refuses)
     async with TestServer(app) as server:
         adapter = BridgeAdapter("discord", BridgeEndpoint(
             str(server.make_url("")).rstrip("/"), "synthetic"))
@@ -256,6 +246,6 @@ async def test_attachment_custody_413_is_a_failed_send_not_transport_failure(sta
             else:
                 with pytest.raises(BridgeUnavailableError):
                     await send
-            assert len(puts) == 1 and not actions
+            assert len(puts) == 1 and not bridge.actions
         finally:
             await adapter.close()

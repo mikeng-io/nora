@@ -21,9 +21,11 @@ threads = "@noraexample"
 #   registration.
 base_url = "http://signal-bridge:18090"
 mode = "bridge"
-# account_key names the stream's account leg — an explicit opaque key shared
-# by the bridge's NORA_BRIDGE_ACCOUNT_KEY and the bridge-projection
-# publisher's SIGNAL_BRIDGE_ACCOUNT_KEY, never derived from the number.
+# What this bridge knows Nora by, as `nora auth service` prints one; the bridge has its recogniser.
+# credential_env = "SIGNAL_BRIDGE_CREDENTIAL"
+
+# The stream's own opaque key, the same as NORA_BRIDGE_ACCOUNT_KEY at the bridge and
+# SIGNAL_BRIDGE_ACCOUNT_KEY at bridge-projection; never derived from the number.
 account_key = "signal-acct-1"
 account = ""                     # empty = derive from the signal-cli daemon
 enabled = true                   # false with no other platform enabled refuses to start
@@ -57,15 +59,13 @@ base_url = "http://telegram-bridge:18094"  # the bridge holds the bot token; the
 # account_key = "telegram-acct-1"  # opaque, and the bridge's own TELEGRAM_BRIDGE_ACCOUNT_KEY
 # webhook = false                  # `nora work-door` only: docs/operations/work-door.md
 
-# [bridges] — the durable inbound handoff (docs/design/platform/README.md). Any
-# platform with mode = "bridge" requires redis_url_env to resolve at boot.
-# redis_url_env names the env var carrying the Redis URL (a credential —
-# named reference only, never a value here); token_env names the shared /v1
-# bearer; lease_seconds bounds a claimed work item's visibility before
-# reclaim.
+# How messages come from the bridges (docs/design/platform/README.md). Each `_env` names a variable,
+# never its value; `lease_seconds` is how long a claimed piece of work stays claimed.
+
 # [bridges]
+
 # redis_url_env = "NORA_REDIS_URL"
-# token_env = "NORA_BRIDGE_TOKEN"
+# token_env = "NORA_BRIDGE_TOKEN"   # the Discord bridge's player and voice alone
 # lease_seconds = 300
 
 [llm]

@@ -69,32 +69,9 @@ def cfg(tmp_path, monkeypatch, clean_pg_url, example_config_path, owned_dependen
         'default = "deny"\n[[conversations]]\nplatform = "signal"\n'
         'id = "g1"\nlabel = "g1"\npersons = "*"\n'
     )
-    # store.data_dir is overridden to tmp_path so media custody lands in a
-    # throwaway directory; the record store's own database is the throwaway
-    # `clean_pg_url` (via DATABASE_URL), never production.
-    #
-    # platforms.signal.account overrides the empty "derive from the daemon" default
-    # (config.example.toml) with a fixed value: derive_account() returns an override
-    # immediately, with no network call, so build_dependencies() never needs a real
-    # (or faked) signal-cli daemon reachable at the example config's placeholder URL.
-    #
-    # The template now defaults signal to mode = "bridge" (base_url names the
-    # standalone bridge, which build_dependencies() dials for /v1/self). These
-    # tests' subject is the DIRECT graph — the app holds the signal-cli
-    # connection itself — so the fixture pins direct mode and a loopback
-    # daemon address explicitly rather than inheriting a default that changed.
-    # Bridge-mode composition has its own suite
-    # (tests/integration/test_composition_bridge.py).
-    #
-    # doctrine.dir ("nora/doctrine", config.example.toml) resolves relative to the
-    # copied config file's directory (tmp_path here), which has no such subdirectory
-    # — point it at the real, already-valid doctrine files instead of copying them.
-    #
-    # `dreamer.dir` resolves the same way and for the same reason - the Dreamer's
-    # instruction corpus is validated at STARTUP (a malformed objective must not
-    # become a silent Dreamer three hours later), so an unpointed `[dreamer]`
-    # section makes every wiring test here fail on a missing directory rather
-    # than on the thing it is testing.
+    # A fixed account and direct mode: the graph under test holds signal-cli itself, and starts
+    # without asking a daemon or a bridge who she is. Files go to a throwaway directory.
+    # The instructions are read where they are: a relative path would start at the copied file.
     return override_config(load(example_config_path), {
         "store.data_dir": tmp_path,
         "platforms.signal.mode": "direct",

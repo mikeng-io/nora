@@ -418,8 +418,7 @@ answers text; media arrives as sent and unavailable.
    file in the repo, a ticket or a chat.
 2. In @BotFather: `/mybots` → the bot → Bot Settings → Group Privacy → Turn
    off. With privacy on, the bot receives only what is addressed to it, so the
-   room's record is never complete. The bridge's `/v1/health` reports
-   `privacy_mode`.
+   room's record is never complete.
 3. Add the bot to the group. Open the group at `web.telegram.org/a/` and copy
    the number after `#` in the address, minus sign included (the `/k/` version
    drops part of it). The bridge cannot tell you the id: a room that is not
@@ -440,15 +439,15 @@ service nor knows the overlay, so the next release would recreate
 `bridge-projection` without the Telegram leg and every Telegram message would
 then be refused.
 
-| `/v1/health` | Meaning | Action |
+| part of `system/health` | Meaning | Action |
 |---|---|---|
-| `token: refused` | Telegram refused the bot token; the app refuses to start with it | replace `TELEGRAM_BOT_TOKEN`, recreate the bridge |
-| `reading: unreachable` | Telegram cannot be reached; retried with backoff, Telegram only degraded | wait; check the host's egress |
-| `reading: conflict`, `conflict: webhook` | a webhook is set on the bot, so updates cannot be read | remove it yourself if it is not wanted (the bridge never does), recreate the bridge |
-| `reading: conflict`, `conflict: second_reader` | another process reads this bot's updates | stop the other reader, recreate the bridge |
-| `reading: admission_unavailable` | `/bridge-projection/telegram.json` is missing, unreadable or withheld (`access_unknown`); the update is held, not refused | check `bridge-projection` runs with `TELEGRAM_BRIDGE_ACCOUNT_KEY` set |
-| `reading: standby` | another copy of the bridge holds the reader lock in `./state/bridge/telegram` | expected during a replacement; otherwise stop the other copy |
-| `journal: failed` | the journal cannot append; reading stopped and nothing more is confirmed | free disk or fix permissions on `./state/bridge/telegram`, recreate the bridge |
+| `sign_in`: `token_refused` | Telegram refused the bot token; the app refuses to start with it | replace `TELEGRAM_BOT_TOKEN`, recreate the bridge |
+| `session`: `unreachable` | Telegram cannot be reached; retried with backoff, Telegram only degraded | wait; check the host's egress |
+| `capture`: `webhook` | a webhook is set on the bot, so updates cannot be read | remove it yourself if it is not wanted (the bridge never does), recreate the bridge |
+| `capture`: `second_reader` | another process reads this bot's updates | stop the other reader, recreate the bridge |
+| `capture`: `admission_unavailable` | `/bridge-projection/telegram.json` is missing, unreadable or withheld (`access_unknown`); the update is held, not refused | check `bridge-projection` runs with `TELEGRAM_BRIDGE_ACCOUNT_KEY` set |
+| `capture`: `standby` | another copy of the bridge holds the reader lock in `./state/bridge/telegram` | expected during a replacement; otherwise stop the other copy |
+| `capture`: `journal_failed` | the journal cannot append; reading stopped and nothing more is confirmed | free disk or fix permissions on `./state/bridge/telegram`, recreate the bridge |
 
 Telegram keeps unconfirmed updates for a day; a longer stop is a gap.
 
@@ -618,8 +617,8 @@ up. `/ready`, which the Compose healthcheck polls, is 503 until config, policy a
 identity have loaded and managed grants have answered, and again while those cannot
 be read, so a deployment that breaks them is refused. `/health` says
 the published files reflect current authorization truth — it reports 503 while
-any platform is stale (unloaded config/policy, refused reload, unreachable
-`/v1/self`, unavailable guild directory, failed write, env/config leg
+any platform is stale (unloaded config/policy, refused reload, a bridge that
+cannot say who she is, unavailable guild directory, failed write, env/config leg
 mismatch). A stale `/health` with a ready publisher is information, not a
 restart candidate — the last-good or withheld file is what bridges act on.
 `/metrics` on the same port exposes the shared registry.

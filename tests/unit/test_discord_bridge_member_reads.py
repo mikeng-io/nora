@@ -1,5 +1,5 @@
 """The discord-bridge's member reads answer from the members its gateway
-connection holds: the `roster` and `members` read ops and the name fallback
+connection holds: the members of a room and of a server, and the name fallback
 of an outbound mention. The fake Discord REST base serves the members list
 only as a tripwire; a read that reaches it is the per-read REST call this
 bridge no longer makes.
@@ -12,7 +12,9 @@ from aiohttp import web
 
 from nora.domain.activity import SourceAnswer, round_outcome
 from nora.domain.models import ConversationTarget
-from nora.platform.bridge.client import BridgeEndpoint
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint
+from nora.platform.bridge.client import BridgeRoster
+from nora.platform.bridge.serving import bridge_services
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_app import DiscordBridge
 from nora.platform.discord.bridge_control import (
@@ -22,18 +24,19 @@ from nora.platform.discord.bridge_control import (
 )
 from nora.platform.discord.discord_presence import DiscordActivity, DiscordPresence
 from nora.platform.discord.voice_presence import DiscordVoicePresence
+from nora.subject.platform_bridge import StandInBridge
+from nora.web.v1.services import issue_service_credential
 from tests.fakes import FakeDiscordClient, FakeDiscordGuild, FakeDiscordMember
 
-TOKEN = "unit-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
+CREDENTIAL, RECOGNISER = issue_service_credential()
 GUILD = "100000000000000001"
 CHANNEL = "100000000000000002"
 MEMBER = "100000000000000004"
 CONV = f"{GUILD}/{CHANNEL}"
-AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
 @pytest.fixture
-async def world(aiohttp_server, aiohttp_client):
+async def world(aiohttp_server):
     rest: dict = {"member_reads": [], "posts": []}
 
     async def members(req: web.Request) -> web.Response:
@@ -53,33 +56,28 @@ async def world(aiohttp_server, aiohttp_client):
     guild.add_member(FakeDiscordMember(int(MEMBER))).nick = "Alice"
     client = FakeDiscordClient([guild])
     bridge = DiscordBridge(
-        api_token=TOKEN, account_key="unit-account", client=client,
+        services=bridge_services(RECOGNISER), voice_token="", account_key="unit-account",
+        client=client,
         bot_token="unit-bot-token",  # noqa: S106 — a synthetic fixture token
         api_base=str(rest_server.make_url("")).rstrip("/"))
     await bridge.start()  # the fake client's `start` fires `on_ready`
-    http = await aiohttp_client(bridge.routes())
-
-    async def read(op: str, params: dict) -> dict:
-        resp = await http.post("/v1/reads", json={"op": op, "params": params}, headers=AUTH)
-        return await resp.json()
-
-    return {"bridge": bridge, "client": client, "guild": guild, "rest": rest, "read": read,
-            "url": str(http.make_url("")).rstrip("/")}
+    bridge.attach(records=StandInBridge("discord").records)  # nothing is asked of it here
+    server = await aiohttp_server(bridge.routes())
+    endpoint = BridgeEndpoint(str(server.make_url("")), CREDENTIAL)
+    async with BridgeCalls(endpoint) as calls:
+        yield {"bridge": bridge, "client": client, "guild": guild, "rest": rest, "calls": calls,
+               "endpoint": endpoint}
 
 
 async def test_a_loaded_guild_answers_its_members_with_no_rest_read(world):
-    roster = await world["read"]("roster", {"conversation_id": CONV})
-    rows = await world["read"]("members", {"guild_id": GUILD})
+    roster = await BridgeRoster("discord", world["endpoint"]).roster(conversation_id=CONV)
+    rows = await world["calls"].query("members", within=GUILD)
 
-    assert roster["available"] is True
-    assert roster["value"] == {"members": [[MEMBER]],
-                               "member_names": {MEMBER: ["Alice", f"m{MEMBER}"]},
-                               "room_name": "", "server_name": ""}
-    assert rows["available"] is True
-    assert rows["value"] == {"members": [{
-        "nick": "Alice",
-        "user": {"id": MEMBER, "username": f"m{MEMBER}", "global_name": None,
-                 "bot": False, "system": False}}]}
+    assert roster.available is True
+    assert roster.members == (frozenset({MEMBER}),)
+    assert roster.member_names == {MEMBER: ("Alice", f"m{MEMBER}")}
+    assert rows.items == ({"id": MEMBER, "name": "Alice", "names": ["Alice", f"m{MEMBER}"],
+                           "accounts": [MEMBER], "bot": False},)
     assert world["rest"]["member_reads"] == []
 
 
@@ -101,14 +99,13 @@ async def test_a_mention_resolves_from_the_held_members(world):
     pytest.param(lambda w: w["client"]._handlers["on_guild_unavailable"](w["guild"]),
                  id="stale-after-outage"),
 ])
-async def test_a_held_list_that_may_be_wrong_answers_cache_unavailable(world, break_it):
+async def test_a_held_list_that_may_be_wrong_is_unavailable(world, break_it):
     await break_it(world)
 
-    for op, params in (("roster", {"conversation_id": CONV}), ("members", {"guild_id": GUILD})):
-        body = await world["read"](op, params)
-        assert body["available"] is False, op
-        assert body["value"] is None
-        assert body["reason"] == "cache_unavailable"
+    assert await world["calls"].query("members", within=GUILD) is None
+    assert await world["calls"].query("members", room=CONV) is None
+    roster = await BridgeRoster("discord", world["endpoint"]).roster(conversation_id=CONV)
+    assert roster.available is False
     assert world["rest"]["member_reads"] == []
 
 
@@ -122,7 +119,7 @@ async def test_what_people_do_is_answered_only_while_the_gateway_is_connected(wo
         source = DiscordActivity(
             DiscordPresence(adapter=adapter), DiscordVoicePresence(adapter=adapter))
     else:
-        control = BridgeControlClient(BridgeEndpoint(base_url=world["url"], token=TOKEN))
+        control = BridgeControlClient(world["endpoint"])
         source = DiscordActivity(
             BridgeDiscordPresence(control=control), BridgeVoicePresence(control=control))
 

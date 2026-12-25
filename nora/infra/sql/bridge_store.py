@@ -101,7 +101,7 @@ def refused_data(error: sa.exc.DBAPIError) -> str | None:
 
 def request_hash(request: dict[str, Any]) -> str:
     """Canonical request identity — the reservation-equality check that makes a
-    replayed POST /v1/actions idempotent and a mutated one a conflict."""
+    replayed operation idempotent and a mutated one a conflict."""
     return hashlib.sha256(
         json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

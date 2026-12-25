@@ -25,8 +25,11 @@ from nora.app.work_door import WorkDoorProcess
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_WORK
+from nora.platform.bridge.contract import OwnAccountItem
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
 from nora.platform.bridge.rehydrate import message_to_dict
+from nora.platform.bridge.service import ActionReply
+from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 from nora.testing.scripted_agent import FakeAgentRunner
 from nora.web.v1.services import issue_service_credential
 
@@ -34,32 +37,25 @@ ROOT = Path(__file__).resolve().parents[2]
 ACCOUNT, ROOM, UNIT = "telegram-test-1", "-1009000000001", "family"
 KEY = f"telegram:{ROOM}"
 SELF, SENDER = "7000000001", "5000000101"
-TOKEN = "generated-bridge-token"  # noqa: S105 — generated
 RECOGNISER_ENV = "NORA_SERVICE_TELEGRAM_BRIDGE"
 CREDENTIAL, RECOGNISER = issue_service_credential()
+#: What the bridge would know her by.
+HERS, HERS_RECOGNISED = issue_service_credential()
 
 
-@dataclass
-class Bridge:
-    """The Telegram bridge's door: it says who Nora is and confirms every action."""
+class Bridge(StandInBridge):
+    """The Telegram bridge: it says who Nora is and confirms every act."""
 
-    actions: list[dict[str, Any]] = field(default_factory=list)
+    def __init__(self) -> None:
+        super().__init__("telegram", SaidByPlatform(
+            OwnAccountItem(id=SELF, name=None, accounts=[SELF])), reply=self._confirm)
 
-    def app(self) -> web.Application:
-        app = web.Application()
-        app.router.add_get("/v1/self", lambda _: web.json_response(
-            {"primary": SELF, "aliases": []}))
-        app.router.add_get("/v1/health", lambda _: web.json_response({"ok": True}))
-        app.router.add_post("/v1/actions", self._act)
-        return app
-
-    async def _act(self, request: web.Request) -> web.Response:
-        self.actions.append(await request.json())
-        return web.json_response({"state": "confirmed", "platform_ms": int(time.time() * 1000),
-                                  "platform_ref": str(90_000 + len(self.actions))})
+    async def _confirm(self, _action: Mapping[str, Any]) -> ActionReply:
+        return ActionReply("confirmed", platform_ref=str(90_000 + len(self.actions)),
+                           platform_ms=int(time.time() * 1000))
 
     @property
-    def said(self) -> list[str]:
+    def spoken(self) -> list[str]:
         return [a["request"]["text"] for a in self.actions if a["op"] == "send"]
 
 
