@@ -75,8 +75,8 @@ async def _stopped(adapter: SocialActionAdapter) -> str | None:
     return {"clear": None, "halted": "account_halted"}.get(state, "unavailable")
 
 
-class _BudgetSpent(Exception):  # noqa: N818
-    """The proactive allowance for today is used."""
+class _Withheld(Exception):  # noqa: N818
+    """Nora may not do this by herself now; the message is the reason."""
 
 
 class SocialActionExecutor:
@@ -531,8 +531,8 @@ class SocialActionExecutor:
                 return await self._reconciled(envelope, adapter, authority, act) or ended(
                     "refused", "duplicate_act", None)
             return await self._settle_result(envelope, adapter, authority, act, invocation.value)
-        except _BudgetSpent:
-            return ended("refused", "proactive_budget_spent", None)
+        except _Withheld as withheld:
+            return ended("refused", str(withheld), None)
         except Exception:
             # The envelope has already recorded a started act as uncertain.
             log.exception("social action did not complete")
@@ -543,7 +543,7 @@ class SocialActionExecutor:
     async def _invoke_within_budget(
         self, envelope: ActEnvelope, act: Act, run: Callable[[str | None], Any],
     ) -> ActInvocation[ActionOutcome] | None:
-        """Count today's reserved acts and reserve this one under one lock."""
+        """Reserve this act within today's allowance, once per target, under one lock."""
         # The act record is the ledger, so a restart does not refill the day.
         # ponytail: one process holds the lock; a second one needs an advisory lock in Postgres.
         held = True
@@ -560,11 +560,15 @@ class SocialActionExecutor:
             return await run(key)
 
         try:
+            # Whoever wanted it and however it ended: a person may have taken it back since.
+            earlier = await envelope.by_destination(_EXECUTOR, act.destination)
+            if earlier is not None and earlier.identity.id != act.identity.id:
+                raise _Withheld("proactive_done_before")
             midnight = self._clock().astimezone(_DAY).replace(
                 hour=0, minute=0, second=0, microsecond=0)
             spent = await envelope.count_since(_EXECUTOR, "proactive", midnight)
             if spent >= self._proactive_like_daily_budget:
-                raise _BudgetSpent
+                raise _Withheld("proactive_budget_spent")
             return await envelope.invoke(act, reserved)
         finally:
             release()

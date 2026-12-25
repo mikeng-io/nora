@@ -409,6 +409,7 @@ test("a read that fails is said to, and asked again after a while, but only whil
   nora.begin(matter());
   const { held, leave } = await look();
   nora.silent = "words";
+  held.hers();
   await pass(100);
   expect([held.trouble.get(), nora.words.length]).toEqual([1, 1]);
   nora.silent = null;
@@ -427,7 +428,7 @@ test("a read that fails is said to, and asked again after a while, but only whil
 test("it waits longer after each read that failed, up to a minute, and not at all in a tab nobody sees", async () => {
   nora.begin(matter());
   nora.silent = "words";
-  await look();
+  (await look()).held.hers();
   const at: number[] = [];
   for (let s = 0; s <= 200; s++) { while (at.length < nora.words.length) at.push(s); await pass(1_000); }
   expect(at.slice(1).map((s, i) => s - at[i]!)).toEqual([5, 10, 20, 40, 60, 60]);

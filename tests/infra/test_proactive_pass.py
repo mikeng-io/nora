@@ -100,6 +100,7 @@ class ScriptedRunner:
 def setup(
     scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=None,
     roster=None, circles=(), defer_tools=False, documents=None, index=None, fire_timeout=None,
+    social_actions=None,
 ):
     def unbounded_timeout(_seconds: float):
         runner.fire_timeouts = getattr(runner, "fire_timeouts", 0) + 1
@@ -129,7 +130,8 @@ def setup(
     graph = wire.graph_read_tools(scenario.engine, access, lineage, None, None)
     registry = ToolRegistry(display_name="Nora", content_checks=False, unit_for=scope.room_unit,
                             engagement_graph_retrieval=graph, documents=documents,
-                            intention_admission=services.admission)
+                            intention_admission=services.admission,
+                            social_actions=social_actions)
     room = FireRoom(
         access, audit, scenario.persons, QuoteWindow(audit=audit, metrics=metrics),
         None, scenario.policy, {sender.platform: sender},

@@ -42,6 +42,14 @@ export function Waiting({ what, like = "list", many = like === "list" ? 2 : like
   );
 }
 
+/** Beside what is waited for before anybody is signed in: after half a second it says that Nora may still have to wake up, and about how long that takes.
+    Where nothing keeps her running she is started by the first question. `over`: it lies over the shape of the page. */
+export function Waking({ over = false }: { over?: boolean }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setLate(true), 500); return () => clearTimeout(timer); }, []);
+  return <p className={over ? "waking small" : "small soft"} role="status">{late && t("who.waking")}</p>;
+}
+
 /** Read for the first time. One that failed and is asked again is not: what stands on the page stays where it is. */
 export const first = (read: { isLoading: boolean; isFetched: boolean }) => read.isLoading && !read.isFetched;
 

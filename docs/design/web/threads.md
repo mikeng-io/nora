@@ -106,9 +106,26 @@ The thread is the anchor and what its edges reach, within the read's bounds.
 The page opens with what Nora does next, across every thread, on one line: the first step large, with
 its time, its words and whom it concerns, and the others after it. Below it the threads stand in two
 parts under their own headings, **Ours** and **Nora's**, for they are two questions: what is going on
-between us, and what she does for us. Each thread is a row: what it is called, and one line with what
-matters now, which is when and where it takes place, else what is still open. A time that has passed is
-never shown as one to come.
+between us, and what she does for us.
+
+Each thread is a row that says enough to be left unopened: what it is called, what holds now, whom it concerns,
+when and where it takes place or else what is still open, which room it is from where there is more than one, when it
+last changed and how much was said since. A time that has passed is never shown as one to come.
+
+A long list is parted by when its threads last changed, after those that have a time to come, and what has been quiet
+for long is set smaller. It can be read for one person. Parting and choosing are the page's own, over the order
+[the read gives](#what-a-thread-is-made-of), and the address keeps who was chosen.
+
+## Its own page
+
+- **First what holds now**, under its name, with who, where and how old that is, and beside it what can be done: ask
+  Nora, see [how it came about](graph.md#ways-through-it), see its place in the graph, and stop it.
+- **Its course** is one length of thread from the first message to the next step: what people said in their own colours,
+  what Nora noted, what was done, and in copper what is still to come. The knots stand at even steps under their days,
+  for a matter is told in an evening and then rests for weeks. Each says what it is under a hand and leads to its row in the graph,
+  and the same row further down the page answers.
+- **Then its parts, what it comes from and what was done**, each once. A part of the page that would say nothing is not there.
+- **Last what else goes on in the same room**, the newest first, for that is the next thing one looks for.
 
 ## Where it comes from
 

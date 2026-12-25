@@ -19,6 +19,7 @@ import { Avatar, Avatars, platformName, useNames } from "../shell/people";
 import { roomNote } from "../shell/rooms";
 import { first, NotThere, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
+import { Arches } from "../shell/icons";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { clock } from "../time";
 
@@ -76,6 +77,7 @@ export function RoomPage({ id }: { id: string }) {
                 {inRoom.data && inRoom.data.payload?.complete !== false && threads.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
                 <ThreadLinks threads={threads} />
                 {inRoom.data?.payload?.complete === false && <p className="small soft">{t("read.partly")}</p>}
+                {threads.length > 0 && <Link className="b sm show-all" to="/graph" search={{ room: id }} viewTransition><Arches />{t("graph.inGraph")}</Link>}
               </section>
               <Unread week={week} days={[]} />
               {/* Under the threads once they are there: drawn before them it would be pushed down by them. */}

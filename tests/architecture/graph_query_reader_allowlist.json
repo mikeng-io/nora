@@ -3981,15 +3981,15 @@
   {
     "module": "nora.memory.adapters.act_store",
     "symbol": "SqlActStore._find",
-    "fingerprint": "840451e1aab048a0644e",
+    "fingerprint": "118a772816914b2d7c4a",
     "count": 1,
     "tables": "nora_act",
     "purpose": "Latest by executor/key or destination; duplicate check. **Cross-unit workflow.** Prefer trusted act/executor ownership unit. Where the caller legitimately coordinates units, seek the native key independently in each authorized unit and refuse ambiguous ownership.",
     "guard": "excused",
     "reachable_from": null,
     "proof": "The exact act key projects only control identity, authority and destination for callback arbitration.",
-    "replaces": "39b6b014eac3c33c63df",
-    "replacement_reason": "Reconstruct the original fulfilment declaration on an exact act lookup.",
+    "replaces": "840451e1aab048a0644e",
+    "replacement_reason": "One destination may have several acts: give back the newest, by the same columns.",
     "excuse": "operational-metadata"
   },
   {

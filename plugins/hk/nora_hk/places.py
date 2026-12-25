@@ -22,7 +22,8 @@ _NOT_ASKED = re.compile(r"[^\w\s'&.,-]")
 #: What people add to a town, or a listing to a name.
 _COUNTRY = re.compile(r"香港(?![仔島])|\bhong\s*kong\b(?!\s*island)|\bhk\b", re.IGNORECASE)
 _REGION = re.compile(
-    r"新界|九龍(?![城塘灣])|\bnew territories\b|\bkowloon\b(?!\s*(?:city|tong|bay))", re.IGNORECASE)
+    r"新界|九龍(?![城塘灣仔])|\bnew territories\b|\bkowloon\b(?!\s*(?:city|tong|bay))",
+    re.IGNORECASE)
 #: "Tai Po Road" runs through other towns.
 _NO_ROAD = r"(?!\s*(?:道|路|街|徑|公路|road\b|rd\b|street\b|st\b|highway\b|path\b))"
 
@@ -37,12 +38,13 @@ class HKGovPlaceSearch:
         town = _REGION.sub(" ", _COUNTRY.sub(" ", town))
         if not _key(name) or not _key(town):
             return None
-        name = re.sub(rf"[\W_]*{_town(town).pattern}[\W_]*$", "", name, flags=re.IGNORECASE) or name
+        alone = re.sub(rf"[\W_]*{_town(town).pattern}[\W_]*$", "", name, flags=re.IGNORECASE)
+        names = {_key(name), _key(alone) or _key(name)}
         # The search reads "Cedar BBQ" as two words and does not find "CEDARBBQ" by them.
-        said, there = (" ".join(_NOT_ASKED.sub(" ", one).split()) for one in (name, town))
+        said, there = (" ".join(_NOT_ASKED.sub(" ", one).split()) for one in (alone or name, town))
         for called in dict.fromkeys((said, "".join(said.split()))):
             if (point := _one_place(
-                    await self._found(f"{called} {there}"), name, town)) is not None:
+                    await self._found(f"{called} {there}"), names, town)) is not None:
                 return point
         return None
 
@@ -59,18 +61,18 @@ class HKGovPlaceSearch:
             raise OSError(f"the map search did not answer: {type(exc).__name__}") from exc
 
 
-def _one_place(found: Any, name: str, town: str) -> tuple[float, float] | None:
-    called, there = _key(name), _town(town)
+def _one_place(found: Any, called: set[str], town: str) -> tuple[float, float] | None:
+    there = _town(town)
     fits, exact = [], []
     for row in found if isinstance(found, list) else ():
         listed = [str(row.get(field) or "") for field in ("nameZH", "nameEN")]
-        if not any(called in _names(one) for one in listed) or not any(
+        if not any(called & _names(one) for one in listed) or not any(
                 there.search(str(row.get(field) or "")) for field in (
                     "districtZH", "districtEN", "addressZH", "addressEN")):
             continue
         at = float(row["x"]), float(row["y"])
         fits.append(at)
-        if called in map(_key, (*listed, *(_COUNTRY.sub(" ", one) for one in listed))):
+        if called & {_key(one) for name in listed for one in (name, _COUNTRY.sub(" ", name))}:
             exact.append(at)
     fits = exact or fits
     if not fits or any(math.dist(fits[0], at) > SAME_PLACE_METRES for at in fits):
