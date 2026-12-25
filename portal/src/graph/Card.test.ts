@@ -14,5 +14,5 @@ describe("the card beside a row", () => {
     expect(at(300, 500)).toEqual([300, 290]);
     expect(at(300, 500, 400)).toEqual([630, 500]);
   });
-  it("goes as high as it may where it has room nowhere", () => expect(at(300, 500, 400, 800)).toEqual([300, 400]));
+  it("is not shown where it would lie on the heading wherever it stood", () => expect(at(300, 500, 400, 800)).toBeNull());
 });

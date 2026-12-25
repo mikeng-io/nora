@@ -61,5 +61,5 @@ it("says what was passed on by its own words, else by whose it is, and drops mar
 });
 
 it("marks inside a word or a sum are no marks for what is heavy", () => {
-  expect(["2**10 vs 2**20", "the **blue** key", "**all of it**, now"].map(shortly)).toEqual(["2**10 vs 2**20", "the blue key", "all of it, now"]);
+  expect(["2**10 vs 2**20", "the **blue** key", "**all of it**, now", "這是**重要**的事"].map(shortly)).toEqual(["2**10 vs 2**20", "the blue key", "all of it, now", "這是重要的事"]);
 });

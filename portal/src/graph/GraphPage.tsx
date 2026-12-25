@@ -289,7 +289,7 @@ function pinsIn(root: HTMLElement, graph: Graph): Map<Knot, [number, number]> {
 }
 
 /** How little room a row that is read needs beside one another, and how little the buttons over the picture need beside the list, in px. */
-const TWO_COLUMNS = 560, BUTTONS = 420;
+const TWO_COLUMNS = 560, BUTTONS = 420, ALL_BUTTONS = 600;
 
 /** What lies over the picture, so the eye looks past it. */
 function roomIn(root: HTMLElement): Room & { read: number; free: number } {
@@ -307,6 +307,7 @@ function fitted(root: HTMLElement): Room {
   const { read, free, ...room } = roomIn(root);
   root.toggleAttribute("data-slim", read < TWO_COLUMNS);
   root.toggleAttribute("data-tight", free < BUTTONS);
+  root.toggleAttribute("data-snug", free < ALL_BUTTONS);
   // The kinds take a second line where there is little room, and the words above them make way.
   root.style.setProperty("--legend", `${root.querySelector<HTMLElement>(":scope > .legend")?.offsetHeight || 32}px`);
   return room;

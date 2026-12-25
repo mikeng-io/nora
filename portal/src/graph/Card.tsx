@@ -11,16 +11,16 @@ import type { Scene } from "./scene";
 import { wayTo } from "./story";
 import { noted, quoted, useRowWords, Words, wordsOf } from "./words";
 
-/** How far from its row the card stands, and how wide it may be, in px. */
-const OFF = 20, WIDE = 320;
+/** How far from its row the card stands, how wide it may be, and how narrow, in px. */
+const OFF = 20, WIDE = 320, NARROW = 200;
 /** How far from the heading it stays, in px. */
 const GAP = 10;
 
-/** Where a card may stand so that the heading can still be read: where it would, else above the heading, else beside it. Where neither has room it stands as high as it may. */
-export function clearOf(head: Box | null, [left, top]: readonly [number, number], [wide, high]: readonly [number, number], end: number, least: number): [number, number] {
+/** Where a card may stand so that the heading can still be read: where it would, else above the heading, else beside it. Where neither has room there is no place for it. */
+export function clearOf(head: Box | null, [left, top]: readonly [number, number], [wide, high]: readonly [number, number], end: number, least: number): [number, number] | null {
   if (!head || left >= head.right || left + wide <= head.left || top >= head.bottom || top + high <= head.top) return [left, top];
   const above = head.top - high - GAP;
-  return above < least && head.right + GAP + wide <= end ? [head.right + GAP, top] : [left, Math.max(least, above)];
+  return above >= least ? [left, above] : head.right + GAP + wide <= end ? [head.right + GAP, top] : null;
 }
 
 /** What a row rests on and what came of it: messages under it, which are counted only when every row on the way to them is there, notes over it, and the matters it is part of. */
@@ -47,15 +47,23 @@ export function useTies(k: Knot, came: number): string[] {
 export function Card({ knot: k, came, aside, scene: s, onScene }: { knot: Knot; came: number; /** Whether it was pointed at by its name, which the card must not lie on. */ aside: boolean; scene: Scene; onScene: (place: ((s: Scene) => void) | null) => void }) {
   const words = useRowWords(), box = useRef<HTMLDivElement>(null), ties = useTies(k, came), r = k.row;
   useLayoutEffect(() => {
+    box.current!.style.maxWidth = "";
     const place = (s: Scene) => {
       const el = box.current!, [x, y] = s.see(k.t, k.y, k.z), [width, height] = s.size, { left, right, top, bottom } = s.room;
       const high = el.offsetHeight, flips = x + OFF + WIDE > width - right && x - OFF - WIDE > left;
       const from = Math.min(Math.max(x + (flips ? -OFF - el.offsetWidth : OFF), left + 8), width - right - el.offsetWidth - 8);
       const would = aside ? [width - right - el.offsetWidth - 16, top] as const : [from, Math.min(Math.max(top - 6, y - 30), height - bottom - high + 20)] as const;
-      const at = clearOf(headOf(el.parentElement), would, [el.offsetWidth, high], width - right - 8, top - 6);
-      el.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px)`;
+      const head = headOf(el.parentElement), end = width - right - 8;
+      let at = clearOf(head, would, [el.offsetWidth, high], end, top - 6);
+      // Beside the heading there may still be room for a narrower one. It stays so for this row.
+      const room = head ? end - head.right - GAP : 0;
+      if (!at && room >= NARROW) {
+        el.style.maxWidth = `${room}px`;
+        at = [head!.right + GAP, Math.max(top - 6, Math.min(would[1], height - bottom - el.offsetHeight + 20))];
+      }
+      if (at) el.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px)`;
       // Beside a row that left the free part of the page there is nothing to say.
-      el.style.visibility = aside || (x >= left && x <= width - right && y >= 0 && y <= height - bottom + 40) ? "" : "hidden";
+      el.style.visibility = at && (aside || (x >= left && x <= width - right && y >= 0 && y <= height - bottom + 40)) ? "" : "hidden";
     };
     place(s);
     onScene(place);

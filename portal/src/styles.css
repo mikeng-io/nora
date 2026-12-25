@@ -1871,7 +1871,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .gtop .sp { flex: 1; pointer-events: none; }
 .gzoom { display: flex; gap: 4px; }
 .gtop > :not(.sp), .gzoom > * { flex: none; }
-.graph[data-tight] .gzoom { display: none; }
+.graph[data-snug] :is(.gzoom, .glistb .word) { display: none; }
 .gonly { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; height: 40px; pointer-events: auto; padding: 0 2px 0 8px; border-radius: 99px; background: var(--raised); box-shadow: 0 0 0 1px var(--p6); font-weight: 500; }
 .gonly > span:not(.av) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gonly :is(.av, .nv) { flex: none; width: 24px; height: 24px; } .gonly .nv { padding: 3px; }

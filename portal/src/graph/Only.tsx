@@ -7,12 +7,13 @@ import { t } from "../i18n";
 import { Avatar, nameOf } from "../shell/people";
 import { calledRoom } from "../shell/rooms";
 import type { Graph } from "./model";
+import { WINDOW } from "./holdings";
 import { NORA } from "./model";
 
 /** Whose rows, or of which room, are looked at alone, with the way back to all of them and on to their own page. */
 export function Only({ who, room, graph, clear }: { who: string | undefined; room: string | undefined; graph: Graph; clear: () => void }) {
   const rooms = useQuery(q.rooms).data?.payload?.items, people = useQuery(q.people).data?.payload?.items;
-  const none = graph.whole && !graph.knots.some((k) => !k.faint), there = rooms?.find((r) => r.id === room), person = who && who !== NORA ? graph.people.get(who) ?? people?.find((p) => p.id === who) ?? { id: who, name: null } : null;
+  const none = graph.whole && graph.since <= -WINDOW && !graph.knots.some((k) => !k.faint), there = rooms?.find((r) => r.id === room), person = who && who !== NORA ? graph.people.get(who) ?? people?.find((p) => p.id === who) ?? { id: who, name: null } : null;
   const name = who === NORA ? "Nora" : person ? nameOf(person) : there ? calledRoom(there) : t("graph.room");
   return (
     <div className="gonly" role="status">
