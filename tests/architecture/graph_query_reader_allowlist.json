@@ -512,75 +512,57 @@
   {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.rollup_inputs",
-    "fingerprint": "034fa566832c9bc1bce2",
+    "fingerprint": "ab8d55f3018510ad44ee",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
-    "sql": "resolved",
-    "tables": "message_reaction, messages, presence_derived_places, presence_stays, social_item",
-    "purpose": "SQL execution site found by the round-one scanner expansion",
+    "tables": "presence_derived_places",
+    "purpose": "Exposure and lineage of one unit's live Rollup sources, read once for all rows of the build.",
     "guard": "guarded",
-    "reachable_from": null,
-    "proof": "The local list admits only SQL statements that apply shared visibility."
+    "replaces": "1ae3160e91edfa9c54b3",
+    "replacement_reason": "One read per unit and build replaces one read per stored row, under the same unit, state, build and revocation predicates."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.rollup_inputs",
-    "fingerprint": "1ae3160e91edfa9c54b3",
+    "fingerprint": "a03fd7045850cc804f8c",
     "count": 1,
-    "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "tables": "message_reaction",
+    "purpose": "Exposure and lineage of one unit's live Rollup sources, read once for all rows of the build.",
+    "guard": "guarded",
+    "replaces": "8af1161f7d1c56ed15b9",
+    "replacement_reason": "One read per unit and build replaces one read per stored row, under the same unit, state, build and revocation predicates."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.rollup_inputs",
-    "fingerprint": "8af1161f7d1c56ed15b9",
+    "fingerprint": "f4dde793237274fc35e1",
     "count": 1,
-    "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "tables": "messages",
+    "purpose": "Exposure and lineage of one unit's live Rollup sources, read once for all rows of the build.",
+    "guard": "guarded",
+    "replaces": "9d2c1a0cb02513d64862",
+    "replacement_reason": "One read per unit and build replaces one read per stored row, under the same unit, state, build and revocation predicates."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.rollup_inputs",
-    "fingerprint": "9d2c1a0cb02513d64862",
+    "fingerprint": "de1a85d3ad4bd9a81d90",
     "count": 1,
-    "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "tables": "social_item",
+    "purpose": "Exposure and lineage of one unit's live Rollup sources, read once for all rows of the build.",
+    "guard": "guarded",
+    "replaces": "a6a0d0bfd19e37695dd1",
+    "replacement_reason": "One read per unit and build replaces one read per stored row, under the same unit, state, build and revocation predicates."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.rollup_inputs",
-    "fingerprint": "9e072003f7c650cbb750",
+    "fingerprint": "a01aba33a41c31bca8c7",
     "count": 1,
-    "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.rollup_inputs",
-    "fingerprint": "a6a0d0bfd19e37695dd1",
-    "count": 1,
-    "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.rollup_inputs",
-    "fingerprint": "c432c69715f6b6b0011f",
-    "count": 1,
-    "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "tables": "presence_stays",
+    "purpose": "Exposure and lineage of one unit's live Rollup sources, read once for all rows of the build.",
+    "guard": "guarded",
+    "replaces": "c432c69715f6b6b0011f",
+    "replacement_reason": "One read per unit and build replaces one read per stored row, under the same unit, state, build and revocation predicates."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
