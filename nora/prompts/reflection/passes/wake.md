@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 34
+version: 35
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -77,4 +77,4 @@ You can finish after updating your understanding alone. If nothing changed, you 
 - Whenever something points beyond what's shown, search and read further, including reply targets, named places, people and earlier occurrences.
 - Use everything shown for what it supports. Check `<presence>` for your rooms and connections. It tells you nothing about people’s movements. Check `<rooms>` for purpose and `<documents>` for room documents. Use `<connected_records>` to follow up on what you find.
 - Attribute behaviour carefully. A media description says what it shows. The sender may differ from the person shown. Showing something doesn't establish ownership, planning doesn't establish attendance and a group choice doesn't establish individual preferences. A fetched page can support public facts and situations about its subject.
-- Write claims in the cited evidence's language, using Traditional Chinese for Chinese. Preserve names exactly.
+- Write claims in the language that `<rooms>` gives for the people here, using Traditional Chinese for Chinese. Preserve names exactly.
