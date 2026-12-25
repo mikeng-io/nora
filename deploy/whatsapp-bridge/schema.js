@@ -70,17 +70,17 @@ export function reader(schema, schemas) {
     if (Array.isArray(value)) return items ? value.map(items) : value;
     if (!TYPES.object(value)) return value;
     for (const name of schema.required ?? []) refuse(Object.hasOwn(value, name));
-    const read = {};
+    const read = new Map();
     for (const [name, said] of Object.entries(value)) {
       if (known.has(name)) continue;
       refuse(!closed);
-      read[name] = others ? others(said) : said;
+      read.set(name, others ? others(said) : said);
     }
     for (const { name, read: readField, field } of fields) {
-      if (Object.hasOwn(value, name)) read[name] = readField(value[name]);
-      else if (Object.hasOwn(field, 'default')) read[name] = structuredClone(field.default);
+      if (Object.hasOwn(value, name)) read.set(name, readField(value[name]));
+      else if (Object.hasOwn(field, 'default')) read.set(name, structuredClone(field.default));
     }
-    return read;
+    return Object.fromEntries(read); // `__proto__` is a name like any other here
   };
 }
 

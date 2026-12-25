@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -18,9 +18,9 @@ import { Operations } from './operations.js';
 import { createPart } from './part.js';
 import { whatsappReads } from './reads.js';
 import { ActionStore } from './store.js';
+import ROSTER from './testdata/roster_read.json' with { type: 'json' };
 import { fakeCtx, fakePg } from './testing/fakes.mjs';
 
-const ROSTER = JSON.parse(readFileSync(new URL('./testdata/roster_read.json', import.meta.url), 'utf8'));
 const ROOM = ROSTER.conversation_id;
 const LINE = '7';
 const credential = (letter) => `nora_service_${letter.repeat(43)}`;

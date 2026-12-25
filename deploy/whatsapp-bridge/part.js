@@ -274,17 +274,17 @@ export function createPart({ callers, reads, operations, files, health, metrics,
     try { id = raw === undefined ? undefined : decodeURIComponent(raw); } catch { throw badRequest(); }
     if (version !== 'v1' || more.length || id?.trim() === '') throw notFound();
     const route = `${req.method} /${[version, contract, collection, id === undefined ? undefined : '{id}'].filter((s) => s !== undefined).join('/')}`;
-    const serves = {
-      'GET /v1/contract': () => sendJson(res, 200, DOCUMENT),
-      'GET /v1/system/health': () => healthPart(req, res),
-      'GET /v1/system/health/{id}': () => healthPart(req, res, id),
-      'GET /v1/platform/own-accounts': () => list(req, res, ['platform', 'own-accounts'], () => reads['own-accounts']()),
-      'POST /v1/platform/queries': () => query(req, res, caller),
-      'POST /v1/platform/operations': () => submit(req, res, caller),
-      'GET /v1/platform/operations/{id}': () => record(req, res, caller, operationId(id)),
-      'GET /v1/platform/blobs/{id}': () => file(req, res, id),
-      'PUT /v1/platform/blobs/{id}': () => take(req, res, id),
-    }[route];
+    const serves = new Map([
+      ['GET /v1/contract', () => sendJson(res, 200, DOCUMENT)],
+      ['GET /v1/system/health', () => healthPart(req, res)],
+      ['GET /v1/system/health/{id}', () => healthPart(req, res, id)],
+      ['GET /v1/platform/own-accounts', () => list(req, res, ['platform', 'own-accounts'], () => reads['own-accounts']())],
+      ['POST /v1/platform/queries', () => query(req, res, caller)],
+      ['POST /v1/platform/operations', () => submit(req, res, caller)],
+      ['GET /v1/platform/operations/{id}', () => record(req, res, caller, operationId(id))],
+      ['GET /v1/platform/blobs/{id}', () => file(req, res, id)],
+      ['PUT /v1/platform/blobs/{id}', () => take(req, res, id)],
+    ]).get(route);
     if (!serves) throw notFound();
     // A query names its collection in its body, and an operation's record is its caller's alone.
     const byBody = ['queries', 'operations'].includes(collection);
