@@ -305,3 +305,13 @@ test("of somebody whose days nobody could see there is no such part at all", asy
   await sees(() => expect(all("h1")).toEqual(["Theo"]));
   expect(box.querySelector(".stat")).toBe(null);
 });
+
+test("somebody met only in rooms that are not of the primary group is shown, and Nora is not offered to be asked about them", async () => {
+  const of = (primary: boolean) => instead({ "/v1/management/rooms": (p: { items: any[] }) => ({ items: p.items.map((r, i) => ({ ...r, unit_primary: primary && !i })) }) });
+  await open("person", "person-theo", { real: true, before: of(true) });
+  expect(all(".top button")).toEqual(["Ask Nora about them"]);
+  await act(async () => root.unmount());
+  vi.resetModules();
+  await open("person", "person-theo", { real: true, before: of(false) });
+  expect([all("h1"), all(".top button")]).toEqual([["Theo"], []]);
+});

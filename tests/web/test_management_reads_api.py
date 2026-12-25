@@ -128,10 +128,11 @@ async def _seed_two_people_world() -> tuple[Any, str, str, str, tuple[str, str],
     topology = FakeTopologySource(
         rooms={
             room_scope_id(*room_a): ("family", False),
-            room_scope_id(*room_b): ("family", False),
+            room_scope_id(*room_b): ("cousins", False),
         },
-        units={"family": "home"},
+        units={"family": "home", "cousins": "home"},
         workspaces={"home"},
+        primary_unit="family",
     )
     authority = AuthorityService(bindings, statements, grants, topology)
 
@@ -255,15 +256,18 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
     alice_rooms = await (await client.get("/v1/management/rooms", headers=HEADERS_A)).json()
     assert alice_rooms["payload"]["items"] == [
         {"id": handle_a, "name": "North", "platform": "signal", "unit": "family",
-         "unit_name": "Family"},
+         "unit_name": "Family", "unit_primary": True},
     ]
+    bob_rooms = await (await client.get("/v1/management/rooms", headers=HEADERS_B)).json()
+    assert [(r["unit"], r["unit_primary"]) for r in bob_rooms["payload"]["items"]] == [
+        ("cousins", False)]
     alice_room_one = await (
         await client.get(f"/v1/management/rooms/{handle_a}", headers=HEADERS_A)
     ).json()
     assert alice_room_one["outcome"] == "ok"
     assert alice_room_one["payload"] == {
         "id": handle_a, "name": "North", "platform": "signal", "unit": "family",
-         "unit_name": "Family",
+         "unit_name": "Family", "unit_primary": True,
     }
 
     for hdrs, not_yours, unknown in (
@@ -520,10 +524,10 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
     assert "name" not in by_id[declared_handle]
     assert by_id == {
         declared_handle: {"id": declared_handle, "platform": "signal", "unit": "family",
-         "unit_name": "Family"},
+         "unit_name": "Family", "unit_primary": True},
         discovered_handle: {
             "id": discovered_handle, "name": "Discovered Hall",
-            "platform": "discord", "unit": "family", "unit_name": "Family",
+            "platform": "discord", "unit": "family", "unit_name": "Family", "unit_primary": True,
         },
     }
     item_resp = await client.get(f"/v1/management/rooms/{declared_handle}", headers=HEADERS_A)
