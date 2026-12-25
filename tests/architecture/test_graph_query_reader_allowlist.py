@@ -271,14 +271,14 @@ def _symbol_node(tree: ast.Module, symbol: str) -> ast.AST | None:
 @cache
 def _module_at(revision: str, module: str) -> str | None:
     path = module.replace(".", "/") + ".py"
-    result = subprocess.run(  # noqa: S603 — the inputs select a Git object.
-        ["git", "show", f"{revision}:{path}"],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    return result.stdout if result.returncode == 0 else None
+
+    def git(*args: str) -> str:
+        return subprocess.run(  # noqa: S603 — the inputs select a Git object.
+            ["git", *args], cwd=_ROOT, capture_output=True, text=True, timeout=30, check=True,
+        ).stdout
+
+    # CI fetches an old text when it is asked for: one that fails to arrive is not an absent file.
+    return git("show", f"{revision}:{path}") if git("ls-tree", revision, "--", path) else None
 
 
 def _metadata_structural(columns: frozenset[str], allowed: set[str] = _STRUCTURAL_COLUMNS) -> bool:
