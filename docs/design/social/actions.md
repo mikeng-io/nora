@@ -103,7 +103,8 @@ or at the host bridge boundary.
   caller (A5 in [security](../security/README.md)), the write bridge
   independently verifies a narrowly scoped, short-lived, non-replayable
   **action authorisation** bound to the account, network, verb, exact canonical
-  target, occasion and act identity before executing any write.
+  target, occasion and act identity before executing any write. For a
+  publication, the authorisation also binds the exact words.
 - **Anti-ban controls and durable halt.** Each write boundary enforces hard
   per-account, per-verb ceilings by hour and by day, with spacing and jitter,
   counted durably so that a restart opens no new allowance. An act that would
@@ -144,7 +145,9 @@ her judgement, never a rule in code. What she may reach is code:
   written by the [public occasion](README.md#public-summons), without a
   summoner: it reads the post and its thread and holds no memory, room, person
   or intention text, so nothing known from the unit can reach a public place. It
-  may end without a comment, and it never answers under its own.
+  may end without a comment, and it never answers under its own. The words are
+  written before the act is reserved, so silence is no act and counts toward
+  neither the once nor the daily number.
 
 ### 3. Explicit action authority and target provenance (A4 defence)
 

@@ -51,7 +51,9 @@ recorded, and able to close an intention the same way.
   instead ([graph](graph.md)). A failed outcome closes nothing: it is a
   stimulus, and decide retries or drops the intention, citing the failure.
 - Public publication on a surface without a unit records its outcome in its
-  own ledger, not as a graph item.
+  own ledger, not as a graph item. A comment of Nora's own is an act of the
+  unit's pass: the act envelope records it in the graph, while the occasion that
+  writes it reads and writes none ([social actions](../social/actions.md)).
 
 **What identity guarantees.** Every act carries a stable identity, checked
 before it is invoked, so Nora never *invokes* the same act twice. Whether the

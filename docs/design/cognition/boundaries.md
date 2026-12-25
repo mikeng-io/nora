@@ -109,7 +109,9 @@ people's responses to her acts, never only her own earlier words.
   private silo inside one Nora.
 - **Public surfaces without a unit** — a public comment summons — read and
   write no graph state: no prefetch, no intentions, no claims. They keep their own
-  public ledger and an authored minimum of seed and practice.
+  public ledger and an authored minimum of seed and practice. A comment of
+  Nora's own is an act of the unit's pass: the act envelope records it in the
+  graph, while the occasion that writes it reads and writes none.
 
 ## Egress
 
