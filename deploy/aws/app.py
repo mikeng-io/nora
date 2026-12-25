@@ -112,8 +112,8 @@ def inline(path: str) -> str:
     if path.endswith(".json"):
         text = json.dumps(json.loads(text), separators=(",", ":"))
     else:
-        lines = (line.strip() for line in text.splitlines() if not line.startswith("//"))
-        text = re.sub(r" *([:=>&{}]+) *", r"\1", "\n".join(filter(None, lines)))
+        code = "\n".join(line.strip() for line in text.splitlines() if not line.startswith("//"))
+        text = re.sub(r"\s*([:=>&{},()])\s*", r"\1", code)
     return "base64://" + b64encode(text.encode()).decode()
 
 
@@ -244,7 +244,9 @@ def container(
     name: str, image: str, script: str, *, environment: dict[str, str] | None = None,
     needs: dict[str, secrets.Secret] | None = None, **settings,
 ) -> ecs.ContainerDefinition:
-    """One container of the task, run by its own shell."""
+    """One container of the task, run by its own shell, without the script's indents and comments."""
+    lines = (line.strip() for line in script.splitlines())
+    script = "\n".join(line for line in lines if line and not line.startswith("#"))
     return task.add_container(
         name, image=ecs.ContainerImage.from_registry(image), logging=log,
         entry_point=["/bin/sh", "-c"], command=[script], environment=environment,
@@ -442,13 +444,14 @@ def started(
     name: str, *command: str, **settings,
 ) -> tuple[functions.CfnFunction, functions.CfnVersion]:
     """A function whose runs begin from a snapshot of it already started, and the version that has
-    it. A version never changes, so its description names all it is made of: when that changes,
-    CloudFormation makes a new version, leads the calls there and deletes the old one."""
+    it. A version never changes, so its description names what the template makes it of: when that
+    changes, CloudFormation makes a new version, leads the calls there and deletes the old one."""
     made = function(name, *command, **settings, snap_start=functions.CfnFunction.SnapStartProperty(
         apply_on="PublishedVersions"))
     made.add_resource_dependency(schema)
     written = json.dumps(stack.resolve([
-        list(command), made.memory_size, made.timeout, made.environment]), sort_keys=True)
+        list(command), made.memory_size, made.timeout, made.role, made.logging_config,
+        made.environment]), sort_keys=True)
     return made, functions.CfnVersion(
         stack, f"{name}Version", function_name=made.ref, description=" ".join((
             hashlib.sha256(written.encode()).hexdigest()[:8], files_version.value_as_string,
@@ -509,6 +512,8 @@ work, work_version = started(
     # Her 503 uses the message up all the same. Kept, it would hold back its room's next messages
     # for half an hour.
     environment={"AWS_LWA_PASS_THROUGH_PATH": "/work"})
+# To publish it is to start her, and she refuses to start while her sign-in service does not answer.
+work_version.node.add_dependency(sign_in, api, task_doors)
 Validations.of(work).acknowledge(Acknowledgment(
     id="CloudFormation-Validate::E3717",
     reason="AWS raised the limit from 900 seconds to 1800, and CDK's own rule is older."))

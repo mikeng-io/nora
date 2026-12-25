@@ -3,6 +3,8 @@ gives Nora a clock that knows it."""
 
 import random
 import runpy
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -33,12 +35,27 @@ def test_what_was_kept_before_a_snapshot_is_as_old_as_it_is(monkeypatch):
     assert machine.clock() - before == 86_403.0
 
 
-def test_a_correction_of_the_wall_clock_does_not_move_it(monkeypatch):
+def test_a_correction_of_the_wall_clock_does_not_move_it_or_hide_a_later_wait(monkeypatch):
     machine = _Machine(monkeypatch)
     before = machine.clock()
     for correction in (-3600.0, 0.5):
         machine.wall += correction
         assert machine.clock() == before
+    machine.wall += 20.0
+    assert machine.clock() - before == 20.0
+
+
+def test_nora_and_what_she_loads_read_that_clock(tmp_path):
+    (tmp_path / "probe.py").write_text(
+        "import asyncio, sys\nfrom time import monotonic\n"
+        "async def main(): return asyncio.get_running_loop().time()\n"
+        "print(sys.argv[1:], 'held in a snapshot' in (monotonic.__doc__ or ''),"
+        " abs(asyncio.run(main()) - monotonic()) < 60)\n")
+    said = subprocess.run(  # noqa: S603 — this repository's own file
+        [sys.executable, "-c", "import runpy; runpy.run_path("
+         f"{str(START)!r})['run']('probe', 'work-door')"],
+        cwd=tmp_path, capture_output=True, text=True, check=True).stdout
+    assert said == "['--config', '/tmp/nora/config.toml', 'work-door'] True True\n"
 
 
 def test_two_copies_of_one_snapshot_draw_different_numbers(monkeypatch):

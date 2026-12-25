@@ -329,6 +329,8 @@ class Aws(BaseHTTPRequestHandler):
         elif self.path == "/v1/chat/completions":
             Aws.asked += json.dumps(asked).encode()
             return self.speak(asked)
+        elif asked["SecretId"] == "NoraFiles" and asked.get("VersionId") != "0" * 32:
+            return self.send_error(400)  # a snapshot keeps what it read: the version must be named
         else:
             said = {"SecretString": json.loads(os.environ["HELD"])[asked["SecretId"]]}
         self.say(json.dumps(said).encode())

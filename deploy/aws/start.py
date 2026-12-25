@@ -7,6 +7,7 @@ import runpy
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -22,20 +23,22 @@ FILES = ("config.toml", "identity.toml", "policy.toml", "secret.toml")
 HELD_SECONDS = 1.0
 
 _running = time.monotonic
-_ahead = time.time() - _running()
+_ahead = _seen = time.time() - _running()
+_reading = threading.RLock()
 
 
 def monotonic() -> float:
     """The running clock, moved on by the time this process was held in a snapshot, when it stands
     still: an old right or a dead connection would look new. Copies of one snapshot would also draw
     the same random numbers, of which the ids of traces are made."""
-    global _ahead
-    ahead = time.time() - _running()
-    if ahead - _ahead > HELD_SECONDS:
-        _ahead = ahead
-        random.seed()
-        ssl.RAND_add(os.urandom(32), 32)
-    return _running() + _ahead
+    global _ahead, _seen
+    with _reading:
+        before, _seen = _seen, time.time() - _running()
+        if (held := _seen - before) > HELD_SECONDS:
+            random.seed()
+            ssl.RAND_add(os.urandom(32), 32)
+            _ahead += held
+        return _running() + _ahead
 
 
 def _put(into: dict, values: dict) -> None:
@@ -149,6 +152,13 @@ class DeployStep(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+def run(module: str, *arguments: str) -> None:
+    """Nora's command in this process, because a second Python would load again what this holds."""
+    time.monotonic = monotonic  # before any of hers takes the name
+    sys.argv = [module, "--config", str(HERE / "config.toml"), *arguments]
+    runpy.run_module(module, run_name="__main__", alter_sys=True)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["migrate"]:
         HTTPServer(("127.0.0.1", 8080), DeployStep).serve_forever()
@@ -156,7 +166,4 @@ if __name__ == "__main__":
         write_files()
     except Exception as exc:  # a line in the log, never a traceback with a value in it
         sys.exit(_said(exc))
-    # In this process, because a second Python would load again what this one holds.
-    time.monotonic = monotonic  # before any of hers takes the name
-    sys.argv = [sys.argv[1], "--config", str(HERE / "config.toml"), *sys.argv[2:]]
-    runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)
+    run(*sys.argv[1:])

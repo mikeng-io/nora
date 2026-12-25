@@ -2,6 +2,8 @@
 
 import json
 import re
+import subprocess
+import sys
 import tomllib
 from base64 import b64decode
 from pathlib import Path
@@ -283,8 +285,10 @@ def test_the_services_are_the_ones_deploy_ory_pins_and_sets(containers):
         held = file[service](made).pop(key)
         text = b64decode(held.removeprefix("base64://")).decode()
         whole = re.sub(r"(?m)^//.*", "", (ORY / service / name).read_text())
-        assert json.loads(text) == json.loads(whole) if service == "kratos" else (
-            "".join(text.split()) == "".join(whole.split()))
+        if service == "kratos":
+            assert json.loads(text) == json.loads(whole)
+        for part in (r"\w+|[^\w\s]", r'"[^"]*"'):  # no two words run together, no text changed
+            assert service == "kratos" or re.findall(part, text) == re.findall(part, whole)
         del wanted["dsn"], file[service](wanted)[key]
         assert made == wanted
         assert "--dev" not in containers[service]["Command"][0]
@@ -427,6 +431,38 @@ def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):
     assert _functions(template)["Migrate"]["Timeout"] < step["ServiceTimeout"] <= 900
     for name in ("PublicDoor", "Work", "Events"):
         assert template["Resources"][name]["DependsOn"] == ["Schema"]
+
+
+def test_her_work_is_started_once_her_sign_in_service_can_answer(template):
+    """To publish it is to start her, which fails without that service, and with it the first
+    deploy: the task, the way to it through the gateway, and the port that lets the gateway in."""
+    waits = set(template["Resources"]["WorkVersion"]["DependsOn"])
+    needed = {name for kind in ("ECS::Service", "ApiGatewayV2::Route", "ApiGatewayV2::Stage",
+                                "ApiGatewayV2::Integration", "EC2::SecurityGroupIngress")
+              for name in _all(template, f"AWS::{kind}")}
+    assert len(needed) == 11 and needed <= waits
+
+
+def test_a_version_is_made_again_when_the_template_changes_what_it_is_made_of(tmp_path, template):
+    """CloudFormation makes one only for another description."""
+    app = Path(__file__).with_name("app.py")
+
+    def described(old: str, new: str) -> list[dict]:
+        text = app.read_text()
+        assert text.count(old) == 1, old
+        (tmp_path / "app.py").write_text(
+            f"__file__ = {str(app)!r}\n" + text.replace(old, new))
+        subprocess.run([sys.executable, "app.py"], cwd=tmp_path, check=True)
+        made = json.loads((tmp_path / "cdk.out/Nora.template.json").read_text())["Resources"]
+        return [made[f"{name}Version"]["Properties"]["Description"] for name in ("Work", "Events")]
+
+    work, events = described("import hashlib", "import hashlib  # nothing else")
+    assert [work, events] == [template["Resources"][f"{name}Version"]["Properties"]["Description"]
+                              for name in ("Work", "Events")]
+    for old, new in (("memory=512", "memory=1024"), ('"AWS_LWA_PORT": "9113"', '"OTHER": "9113"'),
+                     ('stack, f"{name}Role"', 'stack, f"{name}Self"')):
+        now = described(old, new)
+        assert now[1] != events and (now[0] != work) == ("Role" in old), old
 
 
 def test_what_answers_a_message_starts_from_a_snapshot_that_a_change_replaces(template):
