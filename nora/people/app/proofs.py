@@ -38,6 +38,7 @@ from nora.domain.managed import (
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import account_of_session, active_canonical_person
 from nora.people.app.fresh_proof import FreshProof, FreshProofUnavailableError
+from nora.people.app.host_proofs import use_host_code
 from nora.people.app.own_operations import Applied, submit_own
 from nora.people.app.proof_records import (
     account_counts,
@@ -250,6 +251,24 @@ class OwnProofs:
 
         return await self._proved(caller, strong=True, check=_check)
 
+    async def prove_by_host_code(self, caller: Caller, *, code: str) -> ProvedAgain:
+        """Prove again with a code made at the host, for whoever holds no strong proof. Tries end,
+        and whoever holds one is refused as a wrong code is."""
+        async def _check(owner: str) -> Outcome:
+            async with self._bindings.person_lock(owner):
+                outcome, held = await held_by(self._bindings, self._proofs, owner)
+                if held is None:
+                    return outcome
+                now = self._clock()
+                free = await self._free_try(owner, int(now.timestamp()), of="host-try")
+                if held or free is None:
+                    return denied("refused")
+                await self._claim(free)
+                used = await use_host_code(self._bindings, owner, code, now=now)
+                return complete() if used else denied("refused")
+
+        return await self._proved(caller, strong=True, check=_check)
+
     async def _second_factor_shown(self, owner: str, code: str) -> Outcome:
         """Under the person's lock: tries count one by one, and only once Kratos answered."""
         outcome, held = await held_by(self._bindings, self._proofs, owner)
@@ -269,9 +288,9 @@ class OwnProofs:
             await self._claim(_code_id(owner, code, now // _CODE_SECONDS))
         return answered
 
-    async def _free_try(self, person_id: str, now: int) -> str | None:
+    async def _free_try(self, person_id: str, now: int, *, of: str = "try") -> str | None:
         for number in range(_TRIES):
-            claim = _claim_id(person_id, "try", str(now // _STRETCH_SECONDS), str(number))
+            claim = _claim_id(person_id, of, str(now // _STRETCH_SECONDS), str(number))
             if await self._bindings.operation(claim) is None:
                 return claim
         return None

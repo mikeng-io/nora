@@ -1658,6 +1658,8 @@ export const en = {
   "proof.undone": "What you wanted to do was not done. Press it again if you still want it.",
   "proof.leave": "Leave it as it is",
   "proof.atHost": "You look after something here, so only a passkey or an authenticator app will do, and you have none yet. Whoever runs this Nora has to set up the first one with you. Nothing changed.",
+  "hostcode.label": "Code from whoever runs this Nora",
+  "hostcode.wrong": "That code didn't work. It works once and for ten minutes. Ask them for a new one.",
   "proof.oldBrowser": "This takes your passkey, and this browser can't use one here. Try a newer one. Nothing changed.",
   "proof.noWay": "There is no way to confirm here that it's you. Ask whoever runs this Nora. Nothing changed.",
   "proof.held": "Nora can't send a code right now, because the apps she sends them with are not working. This asks again by itself. Nothing was changed.",

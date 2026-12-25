@@ -87,6 +87,7 @@ from nora.people.app.holder_link import (
 from nora.people.app.holder_link import (
     LinkActionResult as LinkActionResult,
 )
+from nora.people.app.host_proofs import HostProofs as HostProofs
 from nora.people.app.identity_resolution import IdentityResolver as IdentityResolver
 from nora.people.app.link_notices import LinkNotices as LinkNotices
 from nora.people.app.managed import ManagedServices as ManagedServices

@@ -7459,6 +7459,29 @@
     "title": "ProofByCode",
     "type": "object"
    },
+   "ProofByHostCode": {
+    "additionalProperties": false,
+    "description": "With the code that whoever runs Nora made at the host for them. It counts once.",
+    "properties": {
+     "code": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     },
+     "kind": {
+      "const": "host_code",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "code"
+    ],
+    "title": "ProofByHostCode",
+    "type": "object"
+   },
    "ProofByPasskey": {
     "additionalProperties": false,
     "description": "With a passkey of the person's own: its ceremony is one the `passkey` step opened.",
@@ -16548,6 +16571,7 @@
     "discriminator": {
      "mapping": {
       "code": "#/components/schemas/ProofByCode",
+      "host_code": "#/components/schemas/ProofByHostCode",
       "passkey": "#/components/schemas/ProofByPasskey",
       "second_factor": "#/components/schemas/ProofBySecondFactor"
      },
@@ -16562,6 +16586,9 @@
      },
      {
       "$ref": "#/components/schemas/ProofBySecondFactor"
+     },
+     {
+      "$ref": "#/components/schemas/ProofByHostCode"
      }
     ],
     "title": "ProofRequest"
@@ -19922,7 +19949,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -21803,7 +21831,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -23402,7 +23431,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -25654,7 +25684,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -27561,7 +27592,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
@@ -27976,7 +28008,8 @@
             "enum": [
              "code",
              "passkey",
-             "second_factor"
+             "second_factor",
+             "host_code"
             ],
             "type": "string"
            },
