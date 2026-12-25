@@ -566,7 +566,7 @@ def _still_missing(field: str, raw: dict) -> list[str]:
             notes[-1] += " If this is done when you send it, leave condition out instead."
     if delivery == "choose_moment" and "trigger" not in raw:
         notes.append("Add trigger, which choose_moment needs. For a time: "
-                     '{"kind": "time", "at": "2026-10-02T15:00:00+08:00"}.')
+                     '{"kind": "time", "at": "Fri 2025-10-03T15:00:00+08:00"}.')
     if (day := _wrong_weekday(timed.get("at"))) is not None:
         notes.append(day)
     return notes
