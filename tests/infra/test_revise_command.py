@@ -58,7 +58,7 @@ async def test_the_reviser_is_run_by_hand_on_a_database_from_before_it(
     env, clean_pg_url, scenario, aiohttp_server,
 ):
     asked = await _model(env, aiohttp_server, lambda prompt: {"claims": [
-        {"n": n, "title": "Release 8.0.3", "summary": "It waits.", "sort": "ongoing"}
+        {"n": n, "title": "Release 8.0.3", "summary": "仲未出。", "sort": "ongoing"}
         for n in range(1, prompt.count("<note ") + 1)]})
     for n in range(23):
         await scenario.claim(f"claim-{n}", part="situation", content={"text": "It waits."})
@@ -75,6 +75,7 @@ async def test_the_reviser_is_run_by_hand_on_a_database_from_before_it(
     status, said = await _nora(env, *write)
     assert status == 0 and "13 claim(s) got a part" in said, said
     assert "1000 tokens in and 80 out" in said and "It waits" not in said
+    assert all('language="yue-Hant-HK"' in one["messages"][-1]["content"] for one in asked)
     status, said = await _nora(env, *write)
     assert status == 0 and "lack a part: 0" in said and len(asked) == 3
 
