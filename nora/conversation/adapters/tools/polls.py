@@ -3,11 +3,11 @@ from __future__ import annotations
 import logging
 
 from nora.agent.reply_access import ACCESS_UNAVAILABLE, NOT_ALLOWED
-from nora.agent.toolkit.results import ACCESS_NOT_TOLD, NO_LONGER_ALLOWED, _record
+from nora.agent.toolkit.results import ACCESS_NOT_TOLD, NO_LONGER_ALLOWED, NOBODY_WAITS, _record
 from nora.domain.observations import SourceScope, parse_handle
 from nora.domain.polls import LIMITS, poll_problem, votes_supported
 from nora.domain.self_presence import platform_name
-from nora.memory import STOPPED
+from nora.memory import ACTED_INSTEAD, STOPPED
 
 log = logging.getLogger("nora.tools")
 
@@ -26,6 +26,7 @@ _OUTCOMES = {
     "hold_unconfirmed": ("unavailable", "The {act} was not posted. Say so plainly."),
     ACCESS_UNAVAILABLE: ("unavailable", ACCESS_NOT_TOLD),
     NOT_ALLOWED: ("refused", NO_LONGER_ALLOWED),
+    ACTED_INSTEAD: ("refused", NOBODY_WAITS),
     "poll_spent": ("refused", "You already posted or tried a poll this turn. Post no other."),
     "unsupported": ("unavailable", "{platform} cannot carry this. Answer in words."),
 }

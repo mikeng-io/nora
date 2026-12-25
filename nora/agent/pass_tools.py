@@ -6,11 +6,18 @@ import json
 import logging
 from typing import Any
 
-from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent, HookProvider, HookRegistry
+from strands.hooks import (
+    AfterModelCallEvent,
+    AfterToolCallEvent,
+    BeforeToolCallEvent,
+    HookProvider,
+    HookRegistry,
+)
 
 from nora.agent.catalog.entries import is_own_tool
+from nora.agent.catalog.groups import SOCIAL_ACTION_TOOLS
 from nora.domain.blocks import graph_result_status
-from nora.memory import begin_pass_tool, record_pass_tool
+from nora.memory import begin_pass_tool, mark_social_act, record_pass_tool
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +37,13 @@ def _unwrap_tool_status(result: Any, name: str = "") -> str | None:
 class PassToolRecorder(HookProvider):
     """Store every call in the active pass; a write that fails is counted, never fatal."""
 
+    def _after_step(self, event: AfterModelCallEvent) -> None:
+        """Note a social act before any call of its step runs, so that no send gets ahead of it."""
+        answer = event.stop_response
+        for block in answer.message["content"] if answer is not None else ():
+            if block.get("toolUse", {}).get("name") in SOCIAL_ACTION_TOOLS:
+                mark_social_act()
+
     def _before_pass_tool(self, event: BeforeToolCallEvent) -> None:
         begin_pass_tool(dict(event.tool_use), native=is_own_tool(event.tool_use["name"]))
 
@@ -45,5 +59,6 @@ class PassToolRecorder(HookProvider):
             log.exception("Pass tool evidence write failed")
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
+        registry.add_callback(AfterModelCallEvent, self._after_step)
         registry.add_callback(BeforeToolCallEvent, self._before_pass_tool)
         registry.add_callback(AfterToolCallEvent, self._record_pass_tool)
