@@ -87,6 +87,7 @@ def offers_route(reads: OfferReads) -> CollectionRoute[OfferItem]:
 
     return CollectionRoute(
         contract=ContractName.GRAPH, collection="offers", stable_name="offers",
+        summary="List the open offers of a unit.",
         item_type=OfferItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         item_handler=_get, query_type=OfferListParams, paged=True,
         description="A unit's open offers, for whoever may see the matter each is about. One that "

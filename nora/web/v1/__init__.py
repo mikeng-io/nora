@@ -26,6 +26,9 @@ from .envelope import (
 from .envelope import (
     ScopePayload as ScopePayload,
 )
+from .health import HealthPart as HealthPart
+from .health import MeasureHealth as MeasureHealth
+from .health import measured_health_route as measured_health_route
 from .operations import FreshProofCheck as FreshProofCheck
 from .operations import OperationEnvelope as OperationEnvelope
 from .operations import OperationHandler as OperationHandler
@@ -34,6 +37,8 @@ from .operations import OperationKindSpec as OperationKindSpec
 from .operations import OperationRoute as OperationRoute
 from .operations import RecordOperation as RecordOperation
 from .page_traces import PageTraces as PageTraces
+from .part import build_part as build_part
+from .part import build_service_door as build_service_door
 from .reports import ReportRoute as ReportRoute
 from .routes import CONTRACT_PATH as CONTRACT_PATH
 from .routes import CollectionRoute as CollectionRoute

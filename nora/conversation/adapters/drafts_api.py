@@ -142,6 +142,7 @@ def drafts_route(
 
     return CollectionRoute(
         contract=ContractName.GRAPH, collection="drafts", stable_name="drafts",
+        summary="List the drafts Nora made for the caller to approve.",
         item_type=DraftItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, item_handler=_get, paged=True,
         description="The caller's own drafts, newest first. `approved` is on its way; `sent`, "

@@ -286,6 +286,7 @@ def add_blob_paths(
         paths[blob.path] = {
             "get": {
                 "operationId": f"get_{blob.stable_name}",
+                "summary": "Read the bytes of one file by its key, whole or in part.",
                 "x-nora-contract": blob.contract.value,
                 "x-nora-collection": "blobs",
                 "x-nora-name": blob.stable_name,

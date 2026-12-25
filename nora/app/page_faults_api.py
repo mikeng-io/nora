@@ -78,6 +78,7 @@ def page_faults_route(sender: PageFaultSender | None) -> ReportRoute:
 
     return ReportRoute(
         contract=ContractName.SYSTEM, collection="page-faults", stable_name="page_faults",
+        summary="Tell Nora that a page of the web app broke.",
         body_type=PageFault, take=_take, max_body_bytes=_MOST_BYTES,
         description="A page of the web app broke. Whoever runs Nora may have these passed on to "
         "Sentry, without who sent it; otherwise it is let go. The answer is the same.",

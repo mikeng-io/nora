@@ -35,7 +35,7 @@ A read searches what Nora can answer from, never the raw record row by row.
 
 | indexed | by text | by vector |
 |---|---|---|
-| claims, entities, intentions | their content and names, a claim's [title and value](claims.md#the-parts-of-a-claim) apart from its content | their content |
+| claims, entities, intentions | their content and names, a claim's [title and value](claims.md#the-label) apart from its content | their content |
 | conversation, as [exchanges](observation.md#aggregates) | who said what, in order | the exchange's text |
 | other computed episodes: stays, trips, co-locations, outings | who, where and when | that text |
 | visual media items: images, stickers, GIFs, video | the [shared reading summary](../media/comprehension.md#one-read-three-levels-of-detail), including any coverage caveat | the bytes, in the same space as text; a GIF or video by frames sampled from it |

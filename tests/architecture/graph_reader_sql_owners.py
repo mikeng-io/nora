@@ -24,6 +24,7 @@ ENGINE_SQL_OWNERS = (
     | {("nora.memory.adapters.matters", "open_matters"),
        ("nora.memory.adapters.matters", "matters_like"),
        ("nora.memory.adapters.matters", "_hangs"),
+       ("nora.memory.adapters.matters", "_goes_on"),
        ("nora.memory.adapters.matters", "_parts"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.still_hung"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.standing_alone")}
@@ -126,7 +127,7 @@ ENGINE_SQL_OWNERS = (
             # a wide filter, judged again over the rows the reader may see.
             "ties",
             "matter_at",
-            "not_over",
+            "listed",
             "deed_ids_serving",
             "stop_ids",
             "change_askers",

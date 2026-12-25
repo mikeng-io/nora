@@ -114,7 +114,8 @@ def _routes(owner: Owner) -> tuple[tuple[CollectionRoute[Any], ...], tuple[Opera
     everyone = frozenset(CallerKind)
     reads = tuple(
         CollectionRoute(contract=contract, collection="items", stable_name=f"{contract}_items",
-                        item_type=Item, callers=everyone, list_handler=owner.list)
+                        item_type=Item, callers=everyone, list_handler=owner.list,
+                        summary="List the items.")
         for contract in (ContractName.INTAKE, ContractName.MANAGEMENT)
     )
     operations = (OperationRoute(
@@ -236,7 +237,7 @@ def test_a_registered_kind_the_private_door_does_not_serve_stops_the_start() -> 
                                    contracts=frozenset({ContractName.INTAKE}),
                                    kinds=frozenset({"intake.message"}))
     reads, operations = _routes(Owner())
-    with pytest.raises(ValueError, match=r"'intake\.message', which the private door does not"):
+    with pytest.raises(ValueError, match=r"'intake\.message', which this server does not"):
         build_private_door(routes=reads, operations=operations, metrics=Metrics(),
                            token=OP_TOKEN, services=Services([(unserved, BRIDGE_RECOGNISER)]))
 

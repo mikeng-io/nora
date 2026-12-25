@@ -150,3 +150,22 @@ class Metrics:
 
     def render(self) -> str:
         return generate_latest(self._registry).decode("utf-8")
+
+
+def api_read_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
+    """Counts each read of Nora's API that a door answered, by contract, collection and outcome."""
+
+    def _record(contract: str, collection: str, outcome: str) -> None:
+        metrics.inc("nora_api_reads_total",
+                    contract=contract, collection=collection, outcome=outcome)
+
+    return _record
+
+
+def api_operation_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
+    """Counts each operation of Nora's API that a door answered, by contract, kind and outcome."""
+
+    def _record(contract: str, kind: str, outcome: str) -> None:
+        metrics.inc("nora_api_operations_total", contract=contract, kind=kind, outcome=outcome)
+
+    return _record

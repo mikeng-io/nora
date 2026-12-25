@@ -173,11 +173,11 @@ async def offers(world: Any, aiohttp_client: Any) -> AsyncIterator[Offers]:
         reads = OfferReads(
             graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask, screen=_screen(),
             holders=SqlOfferHolders(offers.engine), room_label=_label, clock=offers.clock,
-            taken=taken, may_speak=functools.partial(may_speak, offers))
+            taken=taken, may_speak=functools.partial(may_speak, offers), read_timeout=60)
         return build_public_door(
             routes=(offers_route(reads), threads_route(
                 graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,
-                screen=_screen(), clock=offers.clock, offers=reads)),
+                screen=_screen(), clock=offers.clock, offers=reads, read_timeout=60)),
             operations=(pick_operations_route(
                 picks=offers.picks, access=offers, taken=taken, clock=offers.clock,
                 see=lambda viewer, offer: reads.get_offer(viewer, offer_id=offer)),),

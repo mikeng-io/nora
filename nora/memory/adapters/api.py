@@ -207,6 +207,7 @@ def claims_route(
         contract=ContractName.GRAPH,
         collection="claims",
         stable_name="claims",
+        summary="List the newest of what Nora believes about the caller in a unit.",
         item_type=ClaimItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list_claims,

@@ -42,6 +42,7 @@ class ServiceConfig(BaseModel):
 
     contracts: tuple[ContractName, ...] = ()
     kinds: tuple[str, ...] = ()
+    collections: tuple[str, ...] | None = None
     sources: tuple[str, ...] = ()
     platform_account: str | None = None
     recogniser_env: str = Field(min_length=1)
@@ -245,6 +246,8 @@ class ApiConfig(BaseModel):
             (ServiceRegistration(
                 name=name, contracts=frozenset(service.contracts), kinds=frozenset(service.kinds),
                 sources=frozenset(service.sources), platform_account=service.platform_account,
+                collections=(None if service.collections is None
+                             else frozenset(service.collections)),
             ), service.recogniser_env)
             for name, service in self.services.items()
         )

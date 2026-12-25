@@ -21,7 +21,7 @@ one page at a time sends what a person wrote, which needs the browser's locks.
 public route, rewrite it from the repository root:
 
 ```bash
-NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py
+make api-contract
 ```
 
 `npm run contract` turns it into `src/api/contract.gen.ts`, which is not
@@ -132,6 +132,13 @@ so that every open page of the device asks again.
 `src/shell/push.ts` is this browser as one that can be told that Nora wrote, `rings.ts` the devices as she keeps them.
 `worker.js` shows the notice: fixed words, which the page leaves for it in the chosen language, whatever a push may carry.
 The sample asks no browser and calls no push service.
+
+## The API's page
+
+`src/reference/` shows the contract document at `/api`, for whoever is signed in, with Swagger UI. Its code comes when the page is
+opened and is kept on a device only from then on (`RARE` in `installable.ts`). `reader.ts` decides what can be tried: reads, with the
+person's own session. A change is only described, because it needs what `submit` does for it. `package.json` switches off what Swagger's
+package would tell its maker when it is installed (`scarfSettings`).
 
 ## When a page breaks
 

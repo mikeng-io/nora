@@ -215,6 +215,7 @@ def places_route(
 
     return CollectionRoute(
         contract=ContractName.PRESENCE, collection="places", stable_name="places",
+        summary="List the saved places the caller may see.",
         item_type=PlaceItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         item_handler=_get, paged=True,
         description=(

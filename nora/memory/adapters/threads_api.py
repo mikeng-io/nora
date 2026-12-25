@@ -374,6 +374,7 @@ def threads_route(
         contract=ContractName.GRAPH,
         collection="threads",
         stable_name="threads",
+        summary="List the matters going on in a unit.",
         item_type=ThreadItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list,

@@ -165,6 +165,7 @@ def positions_route(
         contract=ContractName.PRESENCE,
         collection="positions",
         stable_name="positions",
+        summary="List where the people the caller may see are now.",
         item_type=PositionItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list_positions,

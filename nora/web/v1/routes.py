@@ -33,6 +33,7 @@ _COLLECTION_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 STABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
 _PARAM_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PAGING_FIELDS = frozenset({"cursor", "limit"})
+_SENTENCE_RE = re.compile(r"[A-Z][^.\n]{8,118}\.")
 
 RecordRead = Callable[[str, str, str], None]
 TraceId = Callable[[], str | None]
@@ -43,6 +44,17 @@ ItemHandler = Callable[[ReadRequest], Awaitable[Read[ItemT]]]
 def _validate_model_type(value: Any, *, field_name: str) -> None:
     if not (isinstance(value, type) and issubclass(value, BaseModel)):
         raise TypeError(f"{field_name} must be a Pydantic BaseModel subclass")
+
+
+def check_summary(summary: str, *, of: str) -> None:
+    """Refuse a route that does not say in one plain sentence what it gives or does."""
+    if not isinstance(summary, str) or not _SENTENCE_RE.fullmatch(summary):
+        raise ValueError(f"{of} needs a summary: one sentence of at most 120 characters")
+
+
+def _one_of(collection: str, item_name: str | None) -> str:
+    """What one item is called: the collection's own word without its plural, unless named."""
+    return item_name or collection.replace("-", " ").removesuffix("s")
 
 
 def _check_reserved_fields(
@@ -101,8 +113,11 @@ class SignInStep(Generic[ReqT, RespT]):
     handler: SignInHandler[ReqT] | SessionStepHandler[ReqT]
     sets_session_cookie: bool = False
     needs_session: bool = False
+    #: What the step does, in one sentence of the contract document.
+    summary: str = field(kw_only=True)
 
     def __post_init__(self) -> None:
+        check_summary(self.summary, of=f"sign-in step {self.step!r}")
         if not isinstance(self.step, SignInStepName):
             raise ValueError(f"unknown sign-in step: {self.step!r}")
         if not (isinstance(self.request_type, type) and issubclass(self.request_type, BaseModel)):
@@ -135,6 +150,8 @@ class SubCollectionRoute(Generic[ItemT]):
     item_param: str = "sub_id"
     #: Whether its pages say which time they speak for (`Page.covers`).
     covers: bool = False
+    #: What one of them is called, where it is not `name` without its plural.
+    item_name: str | None = None
 
     def __post_init__(self) -> None:
         if not _COLLECTION_RE.fullmatch(self.name):
@@ -164,6 +181,11 @@ class SubCollectionRoute(Generic[ItemT]):
         """Pydantic model used to validate and describe one sub-collection item."""
         return self.detail_type if self.detail_type is not None else self.item_type
 
+    @property
+    def one(self) -> str:
+        """What one item is called in a sentence."""
+        return _one_of(self.name, self.item_name)
+
 
 @dataclass(frozen=True)
 class CollectionRoute(Generic[ItemT]):
@@ -174,7 +196,9 @@ class CollectionRoute(Generic[ItemT]):
     stable_name: str
     item_type: type[ItemT]
     callers: frozenset[CallerKind]
-    list_handler: ListHandler[ItemT]
+    #: None for a collection that is only asked for by a query, such as one whose filter is a
+    #: platform's own word, which no path may hold.
+    list_handler: ListHandler[ItemT] | None = None
     item_handler: ItemHandler[Any] | None = None
     detail_type: type[BaseModel] | None = None
     query_type: type[BaseModel] | None = None
@@ -186,8 +210,14 @@ class CollectionRoute(Generic[ItemT]):
     max_limit: int = MAX_PAGE_LIMIT
     #: What a caller should know to read the list, said in the contract document.
     description: str | None = None
+    #: What the list gives, in one sentence of the contract document. What is said of one item, a
+    #: query and a sub-collection follows from the names.
+    summary: str = field(kw_only=True)
+    #: What one of them is called, where it is not `collection` without its plural.
+    item_name: str | None = None
 
     def __post_init__(self) -> None:
+        check_summary(self.summary, of=f"route {self.stable_name!r}")
         if isinstance(self.max_limit, bool) or not isinstance(self.max_limit, int) or not (
             MAX_PAGE_LIMIT <= self.max_limit <= LARGEST_PAGE_LIMIT
         ):
@@ -231,7 +261,10 @@ class CollectionRoute(Generic[ItemT]):
             not isinstance(caller, CallerKind) for caller in self.callers
         ):
             raise TypeError("CollectionRoute.callers must be a frozenset of CallerKind")
-        if not callable(self.list_handler):
+        if self.list_handler is None:
+            if self.query_handler is None or self.query_type is not None:
+                raise ValueError("a CollectionRoute without a list_handler is a query's alone")
+        elif not callable(self.list_handler):
             raise TypeError("CollectionRoute.list_handler must be callable")
         if self.item_handler is not None and not callable(self.item_handler):
             raise TypeError("CollectionRoute.item_handler must be callable when set")
@@ -245,6 +278,11 @@ class CollectionRoute(Generic[ItemT]):
     def effective_detail_type(self) -> type[BaseModel]:
         """Pydantic model used to validate and describe one item."""
         return self.detail_type if self.detail_type is not None else self.item_type
+
+    @property
+    def one(self) -> str:
+        """What one item is called in a sentence."""
+        return _one_of(self.collection, self.item_name)
 
     @property
     def list_path(self) -> str:

@@ -23,6 +23,7 @@ from nora.app.telegram_inside import TelegramInside
 from nora.app.work_upkeep import Upkeep
 from nora.domain.lineage import PORTAL, room_key
 from nora.domain.work_nudges import WorkKind, WorkNudges, send_nudge
+from nora.infra.sql.engine import one_piece_of_work
 from nora.infra.sql.work_nudges import nudges_of
 from nora.obs.health import serve
 from nora.people import OPERATOR_TOKEN_ENV
@@ -256,9 +257,14 @@ class WorkDoorProcess:
                 look = self._door.work(WorkKind(asked["kind"]), str(asked["key"]))
         except (LookupError, TypeError, ValueError):
             return web.json_response({"error": "send one kind and one key"}, status=400)
-        call = asyncio.ensure_future(look)
+        call = asyncio.ensure_future(self._whole(look))
         self._calls.add(call)
         call.add_done_callback(self._calls.discard)
         answer = await call
         body = {"state": answer.state, **({"at": answer.at.isoformat()} if answer.at else {})}
         return web.json_response(body, status=503 if answer.state == "unavailable" else 200)
+
+    async def _whole(self, look: Awaitable[Answer]) -> Answer:
+        async with (one_piece_of_work(self.deps.bridge_runtime.store._engine),
+                    self._telegram.one_piece_of_work()):
+            return await look

@@ -29,7 +29,7 @@ headers may name another.
 |---|---|---|
 | **a person** | a live [session](../web/sign-in.md) in the browser, or the command line's [client sign-in](#client-sign-in) | themselves, with what [access](../identity/access.md) allows them now |
 | **an MCP client** | the token of its [grant](#mcp), never the person's session | the person who gave the grant, within what they are allowed now, the kinds the grant names and the limits on [what leaves](#mcp) |
-| **a service** | its own credential, shared with no other service | itself, within the contracts, kinds, sources and platform account it is registered for; one bridge can never submit for another |
+| **a service** | its own credential, shared with no other service | itself, within the contracts, collections, kinds, sources and platform account it is registered for; one bridge can never submit for another |
 | **the operator at the host** | the operator credential, on the private door and, one for each, at a process they change | the installation: [management](../identity/access.md#scoped-authority) at installation level, `system`, and Nora's lessons: reading them in `graph` and correcting them through `intake`; correcting who a picture [shows](../media/recognition.md#where-references-come-from), through `intake` |
 
 **The door asks, not the route.** Every route behind a door has a caller established before
@@ -85,7 +85,7 @@ theirs. It is part of the installation and never an identity. It holds no sessio
 or grant, and [access](../identity/access.md) is never asked about it.
 
 - **The installation registers it.** The installation's settings name each service with
-  the contracts, kinds, sources and platform account it may use. Nothing a service sends
+  the contracts, collections, kinds, sources and platform account it may use. Nothing a service sends
   widens that, and a process the settings do not name is an unknown caller.
 - **One credential for each server it calls, issued at the host.** The operator issues them
   with `nora auth`, a [host command](#the-command-line), when the service is set up. They are

@@ -196,6 +196,7 @@ def messages_route(
         contract=ContractName.GRAPH,
         collection="messages",
         stable_name="messages",
+        summary="List the messages of one of the caller's own direct rooms with Nora.",
         item_type=MessageItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list_messages,

@@ -18,6 +18,16 @@ workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required
 | **CI** dispatch, `default` | manual, at any branch or ref | every backend test, plus browser and Ory journeys with longer timeouts | — |
 | **CI** dispatch, `named` | manual, with up to 50 failed test IDs | only the named failures, validated against hosted failures, optionally repeated | — |
 
+A shard starts its longest files first, by recorded time. The few files listed in
+`scripts/pytest_order.py` also share their tests among its workers, so a test there must pass
+without the others of its file and use no fixed Docker name or address.
+
+A pull request of text alone, Markdown that neither Nora nor a service reads, runs no
+code tests: `contracts` runs only the text checks (`TEXT_CHECKS` in
+`scripts/affected_tests.py`), and Affected runs a test only when the record shows it
+opened a changed page or listed the folder of a new one. A test newer than the record
+goes by what it names.
+
 The fast backend baseline runs unit and domain tests recorded under 0.1
 seconds of total JUnit time, setup included, on the newest qualifying master Complete run that
 published a record, tests at those levels without a record, and the plumbing
@@ -49,9 +59,12 @@ the diff hits its paths. A path that nothing reaches runs nothing.
 | `.py` under `nora/`, `evals/`, `scripts/` or `deploy/` | the tests that ran a changed block; when import-time code changed, also every test that ran the file, the tests that import it and the ones that ran a module importing it |
 | a test helper | the tests that import it or use its fixtures |
 | a migration | the tests that use the database, and the ones that list the migrations |
-| any other file | the tests that opened it, or that name it |
+| any other file | the tests that opened it, or that name it; a document named in a test does not reach the tests that borrow that test's helpers |
 | an added or deleted file | also the tests that listed its directory |
 | every path | the `tests/architecture/` checks that read the tree through git |
+
+A change of documents alone leaves out two slow tests that read no document:
+`_NOT_DOCUMENT_READERS` in `scripts/affected_tests.py`.
 
 These run every test: `pyproject.toml`, `uv.lock`, `.python-version`, `Makefile`,
 `alembic.ini`, `.github/actions/`, a `conftest.py` the suite loads, a data file under

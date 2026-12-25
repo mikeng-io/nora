@@ -46,18 +46,18 @@ is in.
 
 ## Retention and forgetting
 
-- Each item source has a retention horizon, set in configuration. Past it the
-  item's content is deleted and its row becomes a **tombstone**: id, kind,
-  unit, time and a content hash. Edges keep pointing at the tombstone, so a
-  citation becomes a deleted-source citation and a closed-by edge still proves
-  the intention was closed.
+- **What was said is kept**, because every belief rests on it and its story is told from it. An
+  installation may set a horizon for an item source. Past it the item's content
+  is deleted and its row becomes a **tombstone**: id, kind, unit, time and a
+  content hash. Edges keep pointing at the tombstone, so a citation becomes a
+  deleted-source citation and a closed-by edge still proves the intention was closed.
 - An aggregate rebuilt across expired input records that span as **expired
   coverage**, never as observed absence; a condition over it evaluates
   unknown.
 - A forget request from a person hides at once what it names from rendering and
   retrieval, in every later read, a restore or replay of an earlier moment
-  included; physical deletion follows the source's horizon or the request's
-  own terms.
+  included; physical deletion follows the request's own terms, or the source's
+  horizon where one is set.
   What a forget names includes every revision of a named claim.
 - Aggregates rebuild from what remains, at their watermark.
   A summary built before a forget that could have fed it is unavailable until

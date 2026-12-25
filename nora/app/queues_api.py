@@ -156,6 +156,7 @@ def queues_route(
         contract=ContractName.SYSTEM,
         collection="queues",
         stable_name="queues",
+        summary="List each platform's queue, with what came in and what is being worked on.",
         item_type=QueueItem,
         callers=frozenset({CallerKind.OPERATOR}),
         list_handler=_list_queues,

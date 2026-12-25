@@ -243,6 +243,7 @@ def people_route(
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="people", stable_name="people",
+        summary="List the people Nora knows within a resource the caller manages.",
         item_type=PersonItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, query_type=PeopleQuery, paged=True,
         query_body_type=PeopleSearch, query_handler=_list,
@@ -298,6 +299,7 @@ def access_changes_route(
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="changes", stable_name="access_changes",
+        summary="List what access was given and taken back on a resource.",
         item_type=ChangeItem, callers=frozenset({CallerKind.PERSON}),
         list_handler=_list, query_type=ChangesQuery, paged=True,
         description="What was given and taken back on one resource, or within it, newest first, "
