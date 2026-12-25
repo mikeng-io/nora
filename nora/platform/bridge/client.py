@@ -55,8 +55,9 @@ log = logging.getLogger("nora.platform.bridge.client")
 
 #: What says that the act was not done and will not be.
 _REFUSED = ("rejected", "unsupported", "denied")
-#: An operation of the wrong shape or too large: turned away before anything was begun.
-_NOT_READ = (400, 413)
+#: What the bridge's door answers, without an outcome, to an operation it does not let in: of the
+#: wrong shape or too large, or of a caller or a kind it does not know. Nothing was begun.
+_TURNED_AWAY = (400, 401, 403, 404, 413)
 #: How long an act may take before nobody waits for its end, and how often its record is asked
 #: meanwhile. Signal gives a message with a file 60 seconds, Telegram 30 for each part.
 _ACT_SECONDS, _ASK_AGAIN_SECONDS = 90.0, 1.0
@@ -150,7 +151,7 @@ class BridgeAdapter(DegradeLatch):
         try:
             outcome, item = await self._calls.submit(operation)
         except BridgeUnavailableError as exc:
-            if exc.status in _NOT_READ:
+            if exc.status in _TURNED_AWAY:
                 return {"outcome": "rejected"}
             return await self._reconcile(operation["id"], until)
         if outcome == "complete" or outcome in _REFUSED:
