@@ -7,8 +7,9 @@ for. The nightly Complete runs every test.
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Iterable, Iterator
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import NamedTuple
 
 from scripts import affected_tests
@@ -45,20 +46,36 @@ TOOLS = (
 NIGHTLY = frozenset(file for tool in TOOLS for file in tool.tests)
 
 
+def _imports(path: Path) -> Iterator[str]:
+    """The files under `tests/` that a module may import, whether they are there or not."""
+    for node in ast.walk(ast.parse(path.read_text())) if path.is_file() else ():
+        names = [alias.name for alias in node.names] if isinstance(
+            node, (ast.Import, ast.ImportFrom)) else []
+        if isinstance(node, ast.ImportFrom):
+            names = [node.module or "", *(f"{node.module}.{name}" for name in names)]
+        yield from (f"{name.replace('.', '/')}.py" for name in names if name.startswith("tests."))
+
+
+def _borrowed(repo: Path, file: str) -> set[str]:
+    """A test file, the test modules it imports, and what those import."""
+    found: set[str] = set()
+    new = {file}
+    while new:
+        found |= new
+        new = {name for path in new for name in _imports(repo / path)} - found
+    return found
+
+
 def _held(repo: Path, changed: list[str]) -> Iterator[str]:
     """The nightly tests this diff can break. No record is asked: a push's run leaves them out."""
-    helpers = [path for path in changed if path.startswith("tests/")]
-    if any(map(affected_tests.needs_record, helpers)):
-        yield from NIGHTLY
-    borrowed = {PurePosixPath(path).stem for path in helpers if path.endswith(".py")}
     for tool in TOOLS:
-        if any(path.startswith(tool.made_of) and not path.endswith(".md") for path in changed):
-            yield from tool.tests
-    for file in NIGHTLY:
-        if (repo / file).is_file() and (
-            file in changed or any(name in (repo / file).read_text() for name in borrowed)
-        ):
-            yield file
+        touched = any(path.startswith(tool.made_of) and not path.endswith(".md")
+                      for path in changed)
+        for file in tool.tests:
+            if (repo / file).is_file() and (
+                touched or not _borrowed(repo, file).isdisjoint(changed)
+            ):
+                yield file
 
 
 def settle(repo: Path, files: Iterable[str], changed: list[str]) -> tuple[list[str], list[str]]:
@@ -66,6 +83,6 @@ def settle(repo: Path, files: Iterable[str], changed: list[str]) -> tuple[list[s
     files = set(files)
     if not changed or any(map(affected_tests._stays_all, changed)):
         return sorted(files), []
-    held = {file for file in _held(repo, changed) if (repo / file).is_file()}
+    held = set(_held(repo, changed))
     waiting = files & (NIGHTLY - held)
     return sorted((files | held) - waiting), sorted(waiting)

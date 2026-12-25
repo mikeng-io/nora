@@ -22,11 +22,12 @@ FILES = (EVAL, CI, NORA)
 
 @pytest.fixture
 def repo(tmp_path):
-    """The three files, where the evaluation's test borrows from another test."""
+    """The three files, where the evaluation's test borrows from a test that borrows from one."""
     for file in FILES:
         (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / file).write_text("def test_ok():\n    pass\n")
     (tmp_path / EVAL).write_text("from tests.integration.test_bridge import app\n")
+    (tmp_path / "tests/integration/test_bridge.py").write_text("import tests.builders\n")
     return tmp_path
 
 
@@ -40,9 +41,11 @@ def repo(tmp_path):
     (["scripts/ci_shards.py"], {EVAL}),
     (["nora/memory/app/admission.py", EVAL], {CI}),
     (["tests/integration/test_bridge.py"], {CI}),
-    (["tests/builders.py"], set()),
+    (["tests/builders.py"], {CI}),
+    (["tests/other.py"], {EVAL, CI}),
 ], ids=["nora", "evaluation", "its page", "its data", "evaluated Nora", "scripts",
-        "the test itself", "a test it borrows from", "a test helper"])
+        "the test itself", "a test it borrows from",
+        "a helper of that one", "a helper of no such test"])
 def test_a_change_to_a_tool_runs_its_slow_tests_and_any_other_leaves_them_to_the_night(
     repo, selected, changed, waiting,
 ):
