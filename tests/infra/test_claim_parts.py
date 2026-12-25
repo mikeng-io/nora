@@ -113,6 +113,7 @@ async def test_only_what_still_stands_and_lacks_a_part_is_due(scenario):
     assert set(found) == {"fact", "theirs", "direct", "unlabelled", "unsorted"}
     # The first may be read by others than the next two, so it is asked about beside neither.
     assert len({found[key].audience for key in ("fact", "theirs", "direct")}) == 3
+    assert found["direct"].room == f"signal:{DM}"
 
 
 async def test_the_reviser_fills_only_what_is_missing_once_and_changes_nothing_else(scenario):
