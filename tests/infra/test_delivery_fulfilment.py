@@ -10,7 +10,8 @@ import sqlalchemy as sa
 from nora.domain.ports import ReactionResult
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION, NORA_ACT, NORA_ACT_OUTCOME
 from nora.memory import wire
-from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
+from nora.memory.adapters.delivery_arbitration import DeliveryReadError, SqlDeliveryHistory
+from nora.memory.adapters.legacy_agenda import seed_scheduled_intention
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_proactive_claims import claim_rows, seed_due
@@ -79,8 +80,10 @@ async def test_only_the_answer_settles_a_delivery(scenario, progress):
     ({"occasion": "wake"}, "request", True),
     ({"occasion": "wake"}, "exchange", True),
     ({"occasion": "called"}, "post", True),
+    ({"occasion": None}, None, True),
     ({"occasion": "wake", "done_when_form": "identity_event"}, "post", True),
-], ids=["nothing", "a-post", "her-words", "a-request", "its-exchange", "called", "an-answer"])
+], ids=["nothing", "a-post", "her-words", "a-request", "its-exchange", "called",
+        "no-pass-of-hers", "an-answer"])
 async def test_words_are_owed_only_where_a_person_stands_behind_the_intention(
     scenario, fields, cited, owed,
 ):
@@ -95,3 +98,22 @@ async def test_words_are_owed_only_where_a_person_stands_behind_the_intention(
         await write_edge(scenario, "opened", cited, "cites")
     history = SqlDeliveryHistory(scenario.engine)
     assert [await history.owes_words(UNIT, key, NOW) for key in ("opened", "moved")] == [owed, owed]
+
+
+async def test_an_imported_reminder_owes_its_words(scenario):
+    async with scenario.engine.begin() as conn:
+        imported = await seed_scheduled_intention(
+            conn, unit=UNIT, room=f"signal:{ROOM}", requester=PERSON,
+            text="Generated reminder", created_at=NOW, due_at=NOW)
+    assert await SqlDeliveryHistory(scenario.engine).owes_words(UNIT, imported, NOW)
+
+
+async def test_whom_words_are_owed_is_unknown_where_the_revisions_are_cut(scenario):
+    await intention(scenario, "revision-0", state="superseded", occasion="called")
+    for number in range(1, 33):
+        await intention(scenario, f"revision-{number}", replaces=f"revision-{number - 1}",
+                        occasion="wake", state="open" if number == 32 else "superseded")
+    history = SqlDeliveryHistory(scenario.engine)
+    assert await history.owes_words(UNIT, "revision-31", NOW)
+    with pytest.raises(DeliveryReadError, match="revisions_cut"):
+        await history.owes_words(UNIT, "revision-32", NOW)

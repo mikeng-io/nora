@@ -13,6 +13,7 @@ from nora.agent.toolkit.results import (
     HELD,
     MAY_HAVE_ARRIVED,
     NO_LONGER_ALLOWED,
+    NOBODY_WAITS,
     _record,
     _send_status,
     send_message_text,
@@ -352,7 +353,7 @@ def _make_message_send(deps):
             result = {"status": HELD, "note": note}
         if (result.get("status") in ("refused", "unavailable")
                 and getattr(deps.deliverer, "last_outcome", "") == ACTED_INSTEAD):
-            result = {"status": "refused", "note": _ACTED_INSTEAD}
+            result = {"status": "refused", "note": NOBODY_WAITS}
         if result.get("status") == "ok" and note_text is not None:
             from nora.memory import record_pass_handoff_note
 
@@ -402,10 +403,6 @@ _HELD_NOTES = {
              "Do not send it again or in other words.",
     "send_uncertain": MAY_HAVE_ARRIVED,
 }
-_ACTED_INSTEAD = (
-    "Nothing was sent. Nobody asked for the action you took here, so nobody is waiting to hear "
-    "of it. End now, without a message."
-)
 _NOT_TAKEN = (
     "The message did not go out and nobody saw it. Its words are not the reason, so do not "
     "reword it. You may try once more with the same words."

@@ -11,14 +11,13 @@ from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire, _ReplyAd
 from nora.domain.identity import PlatformIdentity
 from nora.domain.models import ConversationTarget
 from nora.memory import (
-    ACTED_INSTEAD,
+    RECHECK_UNAVAILABLE,
     ActAuthority,
     ActEnvelope,
-    ActRefused,
     DueIntention,
     ProactiveClaim,
     act_event,
-    mark_acted_by_herself,
+    mark_social_act,
 )
 from nora.obs.metrics import Metrics
 
@@ -86,18 +85,18 @@ async def test_a_zero_fire_budget_times_out_before_settlement_starts() -> None:
     assert claims.settlements == 0
 
 
-async def test_words_stay_unsent_after_her_own_act_when_nobody_can_say_whom_they_are_owed() -> None:
-    recheck = AsyncMock()
+async def test_unreadable_owed_words_leave_the_occurrence_to_be_tried_again() -> None:
+    recheck, acts = AsyncMock(), AsyncMock(spec=ActEnvelope)
     recheck.recheck.return_value.status = "deliver"
     recheck.owes_words.side_effect = RuntimeError("generated failure")
     authority = ActAuthority("generated-unit", intention="generated-intention")
     admission = _ReplyAdmission(
-        recheck, AsyncMock(spec=ActEnvelope), authority,
-        ConversationTarget("signal", "generated-room", "group"), lambda: datetime.now(UTC),
-        "generated-occurrence", AsyncMock(return_value=True),
+        recheck, acts, authority, ConversationTarget("signal", "generated-room", "group"),
+        lambda: datetime.now(UTC), "generated-occurrence", AsyncMock(return_value=True),
     )
     with act_event("generated-pass", authority):
         assert await admission.allowed()
-        mark_acted_by_herself()
-        with pytest.raises(ActRefused, match=ACTED_INSTEAD):
-            await admission.allowed()
+        mark_social_act()
+        assert [await admission.allowed(), await admission.allowed()] == [False, False]
+    acts.record_silence.assert_awaited_once_with(
+        authority, reason=RECHECK_UNAVAILABLE, recheck_reason="read_failed")

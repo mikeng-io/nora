@@ -164,8 +164,8 @@ class SqlDeliveryHistory:
             return DeliveryEvidence(True, origin)
 
     async def owes_words(self, unit: str, intention: str, now: datetime) -> bool:
-        """Opened while answering somebody, citing what a person wrote, or done by an answer, here
-        or in what it revises. An act of her own cites the post alone."""
+        """Opened while answering somebody or by no pass of hers, as an imported reminder; citing
+        what a person wrote; or done by an answer: here or in what it revises."""
         own: list[str] = []
         head: str | None = intention
         async with open_mechanical_graph(
@@ -178,10 +178,12 @@ class SqlDeliveryHistory:
                     raise DeliveryReadError(read.cause or "missing delivery authority")
                 [row] = read.values
                 image = row.image or {}
-                if (image.get("occasion") == "called"
+                if (image.get("occasion") in (None, "called")
                         or image.get("done_when_form") == "identity_event"):
                     return True
                 head = row.replaces
+            if head is not None:
+                raise DeliveryReadError("revisions_cut")
             links = await graph.edges(tuple(own), ("cites",))
             cited = await graph.open_rows(tuple(
                 link.edge.target for link in links.values

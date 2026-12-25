@@ -47,8 +47,8 @@ from nora.memory import (
     ReadingRoom,
     Unfinished,
     act_pass,
-    acted_by_herself,
     pass_shown,
+    pass_social_act,
     record_pass_failure,
     record_pass_lost_tools,
     seed_pass_shown,
@@ -173,8 +173,16 @@ class _ReplyAdmission:
         intention = self._authority.intention
         if intention is None:
             raise ValueError("a due reply requires intention authority")
-        if acted_by_herself() and not await self._owes_words(intention):
-            raise ActRefused(ACTED_INSTEAD)
+        if pass_social_act():
+            owed = await self._owes_words(intention)
+            if owed is None:
+                await self._acts.record_silence(
+                    self._authority, reason=RECHECK_UNAVAILABLE, recheck_reason="read_failed",
+                )
+                self.withheld = True
+                return False
+            if not owed:
+                raise ActRefused(ACTED_INSTEAD)
         result = await self._recheck.recheck(
             intention, self._destination, self._clock(), occurrence=self._occurrence,
         )
@@ -196,13 +204,14 @@ class _ReplyAdmission:
             raise ActRefused(STOPPED)
         return False
 
-    async def _owes_words(self, intention: str) -> bool:
+    async def _owes_words(self, intention: str) -> bool | None:
+        """None while it cannot be told, so that the occurrence is tried again."""
         try:
             return await self._recheck.owes_words(
                 self._authority.unit or "", intention, self._clock())
-        except Exception as error:  # noqa: BLE001 - a look that fails lets nothing out
+        except Exception as error:  # noqa: BLE001 - unknown is not "nobody"
             log.error("Whom a due intention owes words is unreadable (%s)", type(error).__name__)
-            return False
+            return None
 
 
 class ProactiveFire:
