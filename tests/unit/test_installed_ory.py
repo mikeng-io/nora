@@ -270,7 +270,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Ten changes independent of Ory are allowed only forward, from a base that predates them.
+    # Eleven changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -316,6 +316,18 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
                             for model in (old_model, new_model))
     if "/ready" not in " ".join(old_check["test"]):
         new_check["test"] = [part.replace("/ready", "/live") for part in new_check["test"]]
+    if "SIGNAL_BRIDGE_CREDENTIAL" not in old_nora["environment"]:
+        # Each bridge's own credentials, empty until they are set, in place of the shared bearer.
+        for name in ("nora", "signal-bridge", "discord-bridge", "bridge-projection"):
+            before, after = old_model["services"][name], new_model["services"][name]
+            for setting in [n for n in after["environment"] if n.endswith(
+                    ("_RECOGNISER", "_BRIDGE_CREDENTIAL", "_PROJECTION_CREDENTIAL"))]:
+                assert after["environment"].pop(setting) == ""
+            if name in ("signal-bridge", "bridge-projection"):
+                before["environment"].pop("NORA_BRIDGE_API_TOKEN")
+            if name in ("signal-bridge", "discord-bridge"):
+                assert after["healthcheck"]["test"][-1].endswith("/ready")
+                before["healthcheck"]["test"] = after["healthcheck"]["test"]
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "

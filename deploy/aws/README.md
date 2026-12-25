@@ -22,7 +22,12 @@ makes:
   (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a reflection,
   a sign-in code. Once an hour a schedule has it look for work whose message was lost.
 - **an address for Telegram** as a fourth function, which
-  [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message.
+  [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message. It
+  records the message and starts her work, and loads nothing else of Nora.
+
+The last two begin [from a snapshot](https://docs.aws.amazon.com/lambda/latest/dg/snapstart.html): AWS
+starts each once when you deploy, keeps its memory, and begins every run from that in about a second,
+where a whole start takes 6 to 10. A setting that keeps one from starting fails the deploy.
 
 Signal and Discord need a bridge that always runs. The stack has none yet: it would be a second small
 task, at about $13 a month in Singapore.
@@ -43,12 +48,14 @@ At list price, a month of 730 hours, with nobody signing in:
 | the secret with Nora's files | $0.40 | $0.40 |
 | [her last two images](https://aws.amazon.com/ecr/pricing/), 0.4 GB each | $0.08 | $0.08 |
 | the hourly look for lost work, at about 10 seconds each | $0.17 | $0.17 |
-| **together** | **$15.40** | **$13.61** |
+| [two snapshots](https://aws.amazon.com/lambda/pricing/), by the memory of their functions | about $9 | about $9 |
+| **together** | **about $24** | **about $22** |
 
 The registry keeps up to five images, and the three older ones add at most $0.12. The
 [functions](https://aws.amazon.com/lambda/pricing/) cost nothing while nobody calls them. A
-thousand calls of the web API cost less than $0.01. A start is paid as well: a thousand of them, at 6
-to 10 seconds each, cost $0.14 to $0.23. A thousand messages that she answers in 10 seconds each cost
+thousand calls of the web API cost less than $0.01. A start of the web API is paid as well: a thousand of
+them, at 6 to 10 seconds each, cost $0.14 to $0.23. A thousand starts of her work from its snapshot cost
+$0.24. A thousand messages that she answers in 10 seconds each cost
 about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/bedrock/pricing/) takes
 for them: 3 to 4 cents a message. She also reflects on what was said, for about 20 cents each time. That
 can be the largest part: one an hour, day and night, would be about $146 a month. AWS asks the queue for messages about 650,000 times a month, and
@@ -182,21 +189,24 @@ python3 -c 'import json, sys; print(json.dumps({name: "".join(
   aws secretsmanager create-secret --name nora-files --secret-string file:///dev/stdin
 ```
 
-It prints the secret's `ARN`. To change the files later, end the command with
-`aws secretsmanager put-secret-value --secret-id nora-files --secret-string file:///dev/stdin`.
+It prints the secret's `ARN` and its `VersionId`; the stack asks for both. To change the files later,
+end the command with
+`aws secretsmanager put-secret-value --secret-id nora-files --secret-string file:///dev/stdin`, and
+update the stack with the new `VersionId` as `FilesVersion`: a snapshot reads them only once.
 
 **3. The stack.** In this folder, `uv run python app.py` writes the template, with no AWS account.
 Then deploy it in one of two ways:
 
 - **In the browser.** In the CloudFormation console choose *Create stack*, upload
   `cdk.out/Nora.template.json`, name the stack `Nora`, paste the database's address, the image's
-  (`ImageUri`) and the secret's ARN (`NoraFiles`), and allow it to create IAM resources.
+  (`ImageUri`), the secret's ARN (`NoraFiles`) and its version (`FilesVersion`), and allow it to
+  create IAM resources.
 - **From the command line.** The address is not kept in your shell's history this way:
 
   ```bash
   read -rs ADDRESS && aws cloudformation deploy --stack-name Nora --capabilities CAPABILITY_IAM \
     --template-file cdk.out/Nora.template.json --parameter-overrides DatabaseAddress="$ADDRESS" \
-    ImageUri="$REGISTRY/nora:TAG" NoraFiles=ARN
+    ImageUri="$REGISTRY/nora:TAG" NoraFiles=ARN FilesVersion=VERSION_ID
   ```
 
   A later one keeps every value you leave out.
@@ -301,8 +311,8 @@ The stack's other outputs say what is left to do:
 
 When the database's address or its password changes, update the stack with the new address, and then
 choose *Force new deployment* on its service in the ECS console: a running task does not read it
-again. A function that is running does not either, nor a change to Nora's files; any change to its
-configuration, such as its description, starts it anew.
+again. Her functions do not either. Write Nora's files once more, changed or not, and update the stack
+with their new `FilesVersion`, which starts every function anew.
 
 ## How it is kept closed
 

@@ -331,6 +331,8 @@ class Aws(BaseHTTPRequestHandler):
         elif self.path == "/v1/chat/completions":
             Aws.asked += json.dumps(asked).encode()
             return self.speak(asked)
+        elif asked["SecretId"] == "NoraFiles" and asked.get("VersionId") != "0" * 32:
+            return self.send_error(400)  # a snapshot keeps what it read: the version must be named
         else:
             said = {"SecretString": json.loads(os.environ["HELD"])[asked["SecretId"]]}
         self.say(json.dumps(said).encode())
@@ -443,7 +445,8 @@ def run(template, image, emulator, database):
                MADE[re.sub(r"[0-9A-F]{8}$", "", value["Fn::GetAtt"][0])]
                if "Fn::GetAtt" in value else re.sub(r"[0-9A-F]{8}$", "", value["Ref"])
                for key, value in function["Environment"]["Variables"].items()}
-        env |= {"AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
+        env |= {"FILES_VERSION": "0" * 32,
+                "AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
                 "AWS_ACCESS_KEY_ID": "made-up", "AWS_SECRET_ACCESS_KEY": "made-up-role-key",
                 "AWS_ENDPOINT_URL_SECRETS_MANAGER": f"http://{name}-aws:9000",
                 "AWS_LAMBDA_FUNCTION_TIMEOUT": str(function["Timeout"]),
@@ -507,6 +510,10 @@ class Function:
 
     def log(self) -> str:
         return docker("logs", self.name)
+
+    def started(self) -> float:
+        """The seconds that its start took, as the emulator counts them."""
+        return float(re.search(r"INIT REPORT\(durationMs: ([\d.]+)", self.log())[1]) / 1000
 
     def told(self, what: str = "") -> str:
         return docker(
@@ -707,12 +714,13 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
     assert calls("/telegram", **secret) == 200, events.log()
     # All that it asked of AWS and the sign-in service since its start, which its role allows.
     asked = docker("logs", f"{events.name}-gateway")[before:]
-    assert "/kratos-admin/" in asked and "/keto-read/" in asked
+    assert "/keto-read/" in asked
     assert not [call for call in re.findall(r'"([A-Z]+ /\S*) HTTP', asked) if not re.match(
-        r"GET /kratos-admin/admin/identities/|(GET|POST) /keto-read/|HEAD /FILES|POST /$|"
+        r"(GET|POST) /keto-read/|POST /$|"
         r"POST /bot|POST /v1/traces", call)], asked
     [nudge] = [json.loads(sent["MessageBody"]) for sent in json.loads(events.told("queue"))]
     assert nudge == {"kind": "room", "key": f"telegram:{ROOM}"}
+    received = events.started()
     docker("rm", "-f", "-v", events.name, f"{events.name}-aws", f"{events.name}-gateway")
 
     work = run("Work", files={**files, "config.toml": here}, router=f"{task.name}-router",
@@ -733,5 +741,6 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
     # queue would hold back what follows.
     assert json.loads(work.invoke(_nudge(kind="reminder", key="home"))) == {"state": "unavailable"}
     with capsys.disabled():
-        print(f"\nanswer from a cold start {answered:.1f} s, a sweep {swept:.1f} s, "
+        print(f"\nstart: receiver {received:.1f} s, work {work.started():.1f} s; "
+              f"answer from a cold start {answered:.1f} s, a sweep {swept:.1f} s, "
               + docker("stats", "--no-stream", "--format", "{{.MemUsage}}", work.name).strip())
