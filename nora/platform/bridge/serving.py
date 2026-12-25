@@ -37,6 +37,8 @@ from nora.web.v1 import (
 from nora.web.v1.services import Services
 
 RECOGNISER_ENV = "NORA_BRIDGE_RECOGNISER"
+#: The bearer several services share, from before each caller had a credential of its own.
+SHARED_ENV = ("NORA_BRIDGE_API_TOKEN", "NORA_BRIDGE_TOKEN")
 PROJECTION_RECOGNISER_ENV = "NORA_BRIDGE_PROJECTION_RECOGNISER"
 OPERATOR_RECOGNISER_ENV = "NORA_BRIDGE_OPERATOR_RECOGNISER"
 
@@ -71,16 +73,20 @@ def services_from_env(
     more: Mapping[str, ServiceRegistration] | None = None,
 ) -> Services:
     """`bridge_services` of a bridge in a container of its own; `more` is by the name of each one's
-    recogniser. A recogniser it cannot read stops its start: that is a setting to be put right,
-    and nothing was captured yet."""
+    recogniser. A recogniser it cannot read, or a shared bearer that opens the contract too, stops
+    its start: that is a setting to be put right, and nothing was captured yet."""
     try:
-        return bridge_services(
+        services = bridge_services(
             *(env.get(name, "").strip() for name in (
                 RECOGNISER_ENV, PROJECTION_RECOGNISER_ENV, OPERATOR_RECOGNISER_ENV)),
             herself=herself,
             more=[(who, env.get(name, "").strip()) for name, who in (more or {}).items()])
     except ValueError as exc:
         raise SystemExit(f"a bridge's recogniser is not one: {exc}") from exc
+    for name in SHARED_ENV:
+        if services.identify(f"Bearer {env.get(name, '').strip()}") is not None:
+            raise SystemExit(f"{name} is the credential of one caller too: each needs its own")
+    return services
 
 
 def health_parts(
@@ -158,5 +164,6 @@ def bridge_part(
         record_operation=None if metrics is None else api_operation_recorder(metrics),
         trace_id=current_trace_id,
         root={"/live": _live, "/ready": _ready, "/metrics": _metrics})
-    instrument_aiohttp_app(app, polled=True)
+    instrument_aiohttp_app(app, known=lambda request: services.identify(
+        request.headers.get("Authorization")) is not None)
     return app

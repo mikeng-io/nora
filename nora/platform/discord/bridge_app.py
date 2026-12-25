@@ -25,14 +25,13 @@ from nora.domain.observations import Operation
 from nora.domain.operation_records import OperationRecords
 from nora.domain.ports import (
     Mention,
-    OutboundAttachment,
     OutboundQuote,
 )
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import UnknownAccessDrops, unread_list
-from nora.platform.bridge.custody import Custody
+from nora.platform.bridge.custody import Custody, attached_file
 from nora.platform.bridge.envelope import (
     Envelope,
     canonical_source_key,
@@ -1287,11 +1286,10 @@ class DiscordRestActionService:
             return ActionReply("rejected", kind="thread_refused", message="thread not admitted")
         try:
             if op == "send":
-                attachments = [self._attachment(att) for att in r.get("attachments") or ()]
-                if None in attachments:
-                    # Never the words without the picture they promise.
-                    return ActionReply("rejected", kind="attachment_missing",
-                                       message="custody key absent")
+                asked = r.get("attachments") or ()
+                files = self._bridge.custody.files_of(asked)
+                if isinstance(files, str):  # never the words without the picture they promise
+                    return ActionReply("rejected", kind=files, message="nothing was sent")
                 result = await bridge._sender.send(
                     target, str(r.get("text") or ""),
                     mentions=tuple(
@@ -1301,7 +1299,7 @@ class DiscordRestActionService:
                             recipient=str(m.get("recipient") or ""),
                             handle=m.get("handle"))
                         for m in r.get("mentions") or ()),
-                    attachments=tuple(a for a in attachments if a is not None),
+                    attachments=tuple(map(attached_file, asked, files)),
                     quote=self._quote(r.get("quote")),
                     request_id=aid,
                 )
@@ -1376,13 +1374,3 @@ class DiscordRestActionService:
             ts=int(q.get("ts") or 0), author_id=str(q.get("author_id") or ""),
             platform_message_id=str(q["platform_message_id"]))
 
-    def _attachment(self, att: Any) -> OutboundAttachment | None:
-        """Read custody bytes so a stale reference cannot stand in for an attachment."""
-        path = (self._bridge.custody.path(str(att.get("key") or ""))
-                if isinstance(att, Mapping) else None)
-        if path is None or not path.is_file():
-            return None
-        return OutboundAttachment(
-            content=path.read_bytes(),
-            media_type=str(att.get("media_type") or "application/octet-stream"),
-            filename=str(att.get("file_name") or "attachment"))

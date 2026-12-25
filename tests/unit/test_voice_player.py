@@ -43,8 +43,7 @@ async def world(tmp_path):
 
 @pytest.fixture
 async def control(world):
-    client = BridgeControlClient(
-        BridgeEndpoint(world[1].address, NORA_CREDENTIAL), voice_seconds=1.0)
+    client = BridgeControlClient(BridgeEndpoint(world[1].address, NORA_CREDENTIAL))
     yield client
     await client.close()
 
@@ -116,6 +115,7 @@ async def test_a_song_still_on_its_way_when_nora_gives_up_is_told_as_unknown(
         world, control, monkeypatch):
     monkeypatch.setattr(calls, "_SUBMIT_SECONDS", 0.15)
     controller, _player = world
+    control._voice_seconds = 1.0
     controller.gate = asyncio.Event()
     asyncio.get_running_loop().call_later(1.3, controller.gate.set)
 
@@ -163,6 +163,7 @@ async def test_a_reply_still_under_way_when_nora_gives_up_is_unknown_and_never_w
     monkeypatch.setattr(calls, "_SUBMIT_SECONDS", 0.15)
     controller, player = world
     await player.hub.join(GUILD, ROOM)
+    control._voice_seconds = 1.0
     controller.gate = asyncio.Event()
     asyncio.get_running_loop().call_later(1.3, controller.gate.set)
 

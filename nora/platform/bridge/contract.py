@@ -10,7 +10,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, Protocol, get_args
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from nora.domain.api import (
     CallerKind,
@@ -28,6 +35,7 @@ from nora.domain.api import (
 )
 from nora.domain.operation_records import Effect, OperationRecords
 from nora.domain.polls import LIMITS
+from nora.domain.utf16 import utf16_len
 from nora.web.v1 import (
     BlobRef,
     BlobRoute,
@@ -184,10 +192,11 @@ class ActAuthority(_Sent):
 
 
 class TextMention(_Sent):
-    """Somebody named in the text, in UTF-16 code units."""
+    """Somebody named in the text, in UTF-16 code units. It lies inside the text, and no two of
+    them share a unit; a send with one that does not is refused whole."""
 
-    start: int
-    length: int
+    start: int = Field(ge=0)
+    length: int = Field(ge=1)
     account: Annotated[str, StringConstraints(max_length=128)]
     handle: str | None = None
 
@@ -249,6 +258,14 @@ class Send(_InRoom):
     preview: PagePreview | None = None
     attachments: list[AttachedFile] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
     quote: QuotedMessage | None = None
+
+    @model_validator(mode="after")
+    def _mentions_lie_in_the_text(self) -> Send:
+        end, at = 0, utf16_len(self.text)
+        for mention in sorted(self.mentions, key=lambda m: m.start):
+            if mention.start < end or (end := mention.start + mention.length) > at:
+                raise ValueError("a mention lies outside the text, or over another")
+        return self
 
 
 class _OnMessage(_InRoom):

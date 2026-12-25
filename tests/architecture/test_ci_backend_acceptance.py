@@ -218,7 +218,7 @@ def test_graph_reader_comparison_has_its_own_pull_request_budget():
     assert comparison['env'] == contracts['env']
     assert comparison['timeout-minutes'] == 5
     assert comparison['if'] == (
-        "${{ always() && inputs.level != 'named' && github.event_name == 'pull_request' && "
+        "${{ !cancelled() && inputs.level != 'named' && github.event_name == 'pull_request' && "
         "(needs.classify.result != 'success' || "
         "fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}"
     )

@@ -277,7 +277,7 @@ class PlayerWorld:
         """Start it, up to where Discord is there and it has taken up what there was."""
         await self.stop()
         self.hub = VoiceControllerHub({GUILD: VoiceControllerClient(
-            self._controller, OWNER_CREDENTIAL, attempt_seconds=0.5, request_seconds=1.5)})
+            self._controller, OWNER_CREDENTIAL, attempt_seconds=0.5, request_seconds=3.0)})
         queue, sessions = self.stores
         self.manager = MusicPlayerManager(
             queue_store=queue, session_store=sessions, track_source=self.source,
