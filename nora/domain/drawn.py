@@ -9,10 +9,11 @@ import re
 #: What Markdown and Mermaid take away or turn into another character when a text is drawn.
 _ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~\n])")
 _DIAGRAM_ENTITY = re.compile(r"(?<!&)#([0-9]+|[A-Za-z]+);")
-#: Markdown reads a reference only with its end; HTML, which a diagram's labels are, without too.
-_REFERENCE = r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31})"
-_MARKDOWN_REFERENCE = re.compile(f"{_REFERENCE};")
-_DIAGRAM_REFERENCE = re.compile(f"{_REFERENCE};?")
+#: Prose reads a reference only with its end, and none longer than a character needs.
+_PROSE_REFERENCE = re.compile(
+    r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+#: What no number of a character needs: `html.unescape` fails on thousands of digits.
+_PADDED, _NO_CHARACTER = re.compile(r"&#0{8,}(?=[0-9])"), re.compile(r"&#0*[1-9][0-9]{7,};?")
 _LABEL_TAG = re.compile(r"</?(?:br|b|i|em|strong|u|s|sub|sup|small|code)[ \t]*/?>", re.IGNORECASE)
 _LINE_MARK = re.compile(r"(?m)^[ \t]*(?:>[ \t]?|[-+*][ \t]+|#{1,6}[ \t]+)+")
 _MARKUP = re.compile(r"[*`]+|(?<![0-9A-Za-z])_+|_+(?![0-9A-Za-z])")
@@ -25,6 +26,7 @@ def as_drawn(text: str, *, diagram: bool = True) -> str:
     if diagram:
         text = _DIAGRAM_ENTITY.sub(
             lambda m: f"&{'#' if m[1].isdigit() else ''}{m[1]};", text)
-    text = (_DIAGRAM_REFERENCE if diagram else _MARKDOWN_REFERENCE).sub(
-        lambda m: html.unescape(m[0]), text)
+        text = html.unescape(_NO_CHARACTER.sub("\ufffd", _PADDED.sub("&#", text)))
+    else:
+        text = _PROSE_REFERENCE.sub(lambda m: html.unescape(m[0]), text)
     return _MARKUP.sub("", _LINE_MARK.sub("", _LABEL_TAG.sub("", text)))

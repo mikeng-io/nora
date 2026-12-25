@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from nora.documents.check import check_document
+from nora.domain.drawn import as_drawn
 
 
 def _text(block: dict[str, Any]) -> str:
@@ -33,3 +34,13 @@ def test_prose_that_only_resembles_a_reference_stays_as_it_is() -> None:
     said = f"See #1234; then ticket #12; and ?a=1&region=hk&copy=2 and &#{'1' * 5000};"
 
     assert said in _text({"type": "Markdown", "props": {"text": said}})
+
+
+@pytest.mark.parametrize("written", [
+    "b#108;ue", "b#000000108;ue", "b&#x000006C;ue", "b&#108ue", f"b&#{'0' * 5000}108;ue"])
+def test_a_diagram_reads_a_reference_however_its_number_is_written(written: str) -> None:
+    assert as_drawn(written) == "blue"
+
+
+def test_a_number_that_is_no_character_never_fails_the_reading() -> None:
+    assert as_drawn(f"a&#{'1' * 5000};b") == "a\ufffdb"
