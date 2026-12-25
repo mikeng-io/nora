@@ -50,7 +50,7 @@
 | block | one declared unit of a pass's context, with a type, an order and a scope |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | block placement | whether a declared block sits in the cached header or the part rebuilt every turn; one volatile byte in the header ends the prefix-cache hit for everything after it |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | block source | the ordinary function that builds one declared block type; the declaration that places it is the interface |  | [design/agent/assembly.md](design/agent/assembly.md) |
-| bridge operations | the queue's persistence and retention settings, the bridge metrics and lifecycle logs, and the cutover and backout order |  | [operations/bridge-operations.md](operations/bridge-operations.md) |
+| bridge operations | the queue's persistence and retention settings, the bridge metrics and lifecycle logs, the order in which bridges and Nora are replaced, and the cutover and backout order |  | [operations/bridge-operations.md](operations/bridge-operations.md) |
 | bridge stub | the isolated implementation of a platform bridge's self, health, read and action endpoints, built from the case world's transports and handles |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | brief | the typed hand-over of a job, interpreted once by Nora, from which the sub-agent never re-reads the room |  | [design/subagents/README.md](design/subagents/README.md) |
 | browser task | one objective with its own tabs in a scope's browser, observed and acted on step by step |  | [design/computer/browser.md](design/computer/browser.md) |
