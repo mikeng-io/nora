@@ -18,6 +18,7 @@ The database is built ONCE for this module and truncated between tests
 
 from __future__ import annotations
 
+import random
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -603,6 +604,23 @@ async def test_a_retracted_unclaimed_stimulus_is_not_pending(store):
     assert view.pending == ()
 
 
+async def _arrive(store: Any, rng: random.Random, made: list[int], t: int) -> None:
+    """One more stimulus of a random kind, due now or later."""
+    kind = rng.choice(["message", "message", "rollup", "time", "self"])
+    n = len(made) + 1
+    if kind == "message":
+        stim = _msg(f"messages:{n}", at=t)
+    elif kind == "rollup":
+        stim = _kind("rollup", f"colocation|p1,p2|{n}", at=t)
+    elif kind == "time":
+        stim = _kind("time", f"floor:{n}", at=t, due=t + rng.choice([0, 30_000, 600_000]))
+    else:
+        stim = _kind("self", f"ref{n}", at=t, due=t + rng.choice([0, 90_000, 900_000]))
+    sid = await store.append(stimulus=stim, recorded_at_ms=t)
+    assert sid is not None
+    made.append(sid)
+
+
 @pytest.mark.parametrize("seed", range(8))
 async def test_a_random_run_of_wakes_claims_every_stimulus_exactly_once(store, seed):
     """The load-bearing invariant of D2: drive `decide` and the store with a
@@ -611,8 +629,6 @@ async def test_a_random_run_of_wakes_claims_every_stimulus_exactly_once(store, s
     claimed sets back: together they are EVERY stimulus, each once. A wake that
     advanced the watermark over a message it did not claim would lose it; one
     that forgot to advance would take it twice."""
-    import random
-
     from nora.domain.stimuli import WakePolicy, decide
 
     rng = random.Random(seed)
@@ -623,21 +639,6 @@ async def test_a_random_run_of_wakes_claims_every_stimulus_exactly_once(store, s
     made: list[int] = []
     claimed: list[int] = []
     t = NOW
-
-    async def arrive() -> None:
-        kind = rng.choice(["message", "message", "rollup", "time", "self"])
-        n = len(made) + 1
-        if kind == "message":
-            stim = _msg(f"messages:{n}", at=t)
-        elif kind == "rollup":
-            stim = _kind("rollup", f"colocation|p1,p2|{n}", at=t)
-        elif kind == "time":
-            stim = _kind("time", f"floor:{n}", at=t, due=t + rng.choice([0, 30_000, 600_000]))
-        else:
-            stim = _kind("self", f"ref{n}", at=t, due=t + rng.choice([0, 90_000, 900_000]))
-        sid = await store.append(stimulus=stim, recorded_at_ms=t)
-        assert sid is not None
-        made.append(sid)
 
     async def tick() -> bool:
         view = await store.view(unit=UNIT, mode="live", now_ms=t, limit=1000)
@@ -657,7 +658,7 @@ async def test_a_random_run_of_wakes_claims_every_stimulus_exactly_once(store, s
 
     for _ in range(40):
         for _ in range(rng.randint(0, 3)):
-            await arrive()
+            await _arrive(store, rng, made, t)
         t += rng.randint(5, 400) * 1000
         await tick()
     end = t + 60 * 3_000_000
@@ -698,8 +699,6 @@ async def test_tracked_wakes_that_fail_expire_or_carry_still_claim_every_stimulu
     claims its set; so every stimulus is claimed by a closing wake or is still
     pending, and one claimed twice was carried back. Both stores run every seed;
     the SQL one is the one that has to hold."""
-    import random
-
     from nora.domain.ports import NewCarry, NewWakeOutcome
     from nora.domain.stimuli import WakeGuard, WakePolicy, decide
 
@@ -719,21 +718,6 @@ async def test_tracked_wakes_that_fail_expire_or_carry_still_claim_every_stimulu
     closed_claims: list[int] = []
     carried_ever: set[int] = set()
     t = NOW
-
-    async def arrive() -> None:
-        kind = rng.choice(["message", "message", "rollup", "time", "self"])
-        n = len(made) + 1
-        if kind == "message":
-            stim = _msg(f"messages:{n}", at=t)
-        elif kind == "rollup":
-            stim = _kind("rollup", f"colocation|p1,p2|{n}", at=t)
-        elif kind == "time":
-            stim = _kind("time", f"floor:{n}", at=t, due=t + rng.choice([0, 30_000, 600_000]))
-        else:
-            stim = _kind("self", f"ref{n}", at=t, due=t + rng.choice([0, 90_000, 900_000]))
-        sid = await store.append(stimulus=stim, recorded_at_ms=t)
-        assert sid is not None
-        made.append(sid)
 
     async def tick() -> bool:
         view = await store.view(unit=UNIT, mode="live", now_ms=t, limit=limit,
@@ -779,7 +763,7 @@ async def test_tracked_wakes_that_fail_expire_or_carry_still_claim_every_stimulu
 
     for _ in range(40):
         for _ in range(rng.randint(0, 3)):
-            await arrive()
+            await _arrive(store, rng, made, t)
         t += rng.randint(5, 400) * 1000
         await tick()
     end = t + 300 * 3_000_000
