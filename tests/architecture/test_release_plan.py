@@ -433,7 +433,8 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
     assert workflow[True]["push"] == {"branches": ["master"]}
     job = workflow["jobs"]["release-please"]
     assert "concurrency" not in workflow, "a skipped run would take the place of one that waits"
-    assert job["concurrency"] == {"group": "release-please", "cancel-in-progress": False}
+    assert job["concurrency"] == {
+        "group": "release-please", "cancel-in-progress": False, "queue": "max"}
     assert job["if"] == (
         "github.repository == 'mikeng-io/nora' && github.ref == 'refs/heads/master' && "
         "github.event.workflow_run.event != 'pull_request'")

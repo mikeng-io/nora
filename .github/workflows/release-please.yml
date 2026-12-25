@@ -43,6 +43,8 @@ jobs:
     concurrency:
       group: release-please
       cancel-in-progress: false
+      # All wait in line. By default a run that comes later cancels the owner's waiting one.
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
