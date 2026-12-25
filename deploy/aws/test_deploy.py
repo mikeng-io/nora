@@ -338,7 +338,8 @@ def test_what_a_test_made_first_is_kept_once_a_live_stack_uses_it(desk, make, be
     else:
         make("up", MODE="test")
         desk.aws.stacks[-1]["StackStatus"] = "DELETE_COMPLETE"  # and then the command was stopped
-    make("up", MODE="live")
+    make("up")  # without a word it is live, after a test that failed too
+    assert _values(desk)["Mode"] == "live"
     [*_, bucket] = desk.aws.buckets
     desk.aws.stacks[-1]["StackStatus"] = "DELETE_COMPLETE"  # somebody deleted it in the console
     make("down")

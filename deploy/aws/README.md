@@ -214,7 +214,8 @@ when AWS has room. Until then nobody signs in, and she may not answer. The peopl
 database and lose nothing. A stack stays in the mode it was made in, and one made without these commands is `live`.
 
 **When it fails,** it prints the first thing that went wrong, what her functions said, and the names of the logs.
-Correct it and type the same command again: a stack whose first try failed is deleted and made anew.
+Correct it and type the same command again, `MODE=test` included: a stack whose first try failed is deleted and
+made anew.
 
 - The usual reason for a failure at `Schema` is a wrong address of the database.
 - The sign-in service makes a database and a role for each of its two parts, fills them, and starts. If it cannot,

@@ -259,7 +259,8 @@ class Installation:
             raise Stopped("AWS could not undo an update. In the CloudFormation console choose "
                           "`Continue update rollback`, then type the same command again.")
         first = not stack or status in FAILED_FIRST
-        mode = self.given.get("MODE") or made_as or "live"
+        # A first try that failed made nothing that could have a mode.
+        mode = self.given.get("MODE") or ("live" if first else made_as)
         if not first and mode != made_as:
             raise Stopped(
                 f"This stack was made as {made_as} and stays so. For another beside it, "
