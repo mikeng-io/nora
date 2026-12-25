@@ -142,7 +142,7 @@ class PresenceStore:
             m.circle_id == circle_id, m.person_id == person_id,
         ).order_by(m.at_ms.desc(), m.id.desc()).limit(1)
         # A row lock reaches the disk at commit: an unchanged state, nearly every poll, takes none.
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             if await conn.scalar(latest) == state:
                 return False
         async with self._engine.begin() as conn:
