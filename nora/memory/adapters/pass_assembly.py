@@ -85,6 +85,7 @@ class PassAssembler:
                         other, ids, bounds,
                         concerns=concerns, as_of=as_of, now=clock or now,
                     )
+                    check = check.of_share("profiles")
                     if check.status == "unavailable":
                         raise RetrievalUnavailableError(check.cause or "reading_room_unavailable")
                     permitted = {row.graph_id for row in check.rows}
@@ -279,8 +280,9 @@ def _presentation_order(
     engagement = choice.input_type not in (WakeInput, ReviewInput)
     chosen = choice.presentations
     if "lessons" in chosen:
-        rows = lessons(claims, skills=choice.input_type is WakeInput)
-        early.append(builder.lessons_block(claims.of_share("lessons"), rows))
+        with_skills = choice.input_type is WakeInput
+        rows, read = lessons(claims, skills=with_skills), claims.of_share("lessons")
+        early.append(builder.lessons_block(read.of_share("skills") if with_skills else read, rows))
         shown.update(row.graph_id for row in rows)
     if "profile" in chosen:
         subjects = (*seeds.collective, *seeds.people)

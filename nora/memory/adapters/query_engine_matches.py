@@ -12,6 +12,7 @@ from nora.infra.sql.audit import _latest_edit
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
+    ENTITY,
     GRAPH_EXCHANGE,
     GRAPH_SEARCH,
     REGISTRY,
@@ -371,7 +372,8 @@ async def claim_seeds(read: SqlGraphRead, subjects: tuple[str, ...], limit: int)
         for share, (parts, portion) in CLAIM_SHARES.items():
             places = max(1, int(limit * portion))
             held: list[str] = []
-            async for keys in _stream(read, _claims_about(read, subjects, parts)):
+            about = _claims_about(read, subjects, parts, rooms_only=share == "situations")
+            async for keys in _stream(read, about):
                 batch, _ = await _admitted(read, keys)
                 states = {row.graph_id: row.state for row in batch}
                 held.extend(key for key in keys
@@ -384,13 +386,17 @@ async def claim_seeds(read: SqlGraphRead, subjects: tuple[str, ...], limit: int)
 
 
 def _claims_about(
-    read: SqlGraphRead, subjects: tuple[str, ...], parts: tuple[ClaimPart, ...],
+    read: SqlGraphRead, subjects: tuple[str, ...], parts: tuple[ClaimPart, ...], *,
+    rooms_only: bool,
 ) -> sa.Select[Any]:
-    """The claims of `parts`, a turn for each subject, so none crowds out another."""
+    """The newest claims, a turn for each subject and part, so none crowds out another."""
     c, e = CLAIM.c, EDGE.c
     about = sa.select(e.src_id, e.dst_id).where(
         e.unit == read.unit, e.dst_id.in_(subjects), e.type == "about",
         e.state == "live", graph_visible(EDGE), not_about_sighting(e),
+        # Only what is about a room says where its conversation stands, so only that is shown.
+        *((e.dst_id.in_(sa.select(ENTITY.c.id).where(
+            ENTITY.c.unit == read.unit, ENTITY.c.pointer_kind == "room")),) if rooms_only else ()),
     ).distinct().subquery()
     claim = sa.select(c.id, c.part, c.asserted_at).where(
         c.unit == read.unit, c.id == about.c.src_id, c.state.in_(("live", "awaiting_weighing")),
@@ -398,11 +404,10 @@ def _claims_about(
         sa.func.coalesce(c.occurred_at, c.asserted_at) <= read._time.seed_end,
         graph_visible(CLAIM),
     ).limit(1).lateral()
-    order = (
-        sa.case({part: rank for rank, part in enumerate(parts)}, value=claim.c.part),
-        claim.c.asserted_at.desc(), claim.c.id,
+    turn = sa.func.row_number().over(
+        partition_by=(about.c.dst_id, claim.c.part),
+        order_by=(claim.c.asserted_at.desc(), claim.c.id),
     )
-    turn = sa.func.row_number().over(partition_by=about.c.dst_id, order_by=order)
     turns = sa.select(claim.c.id, claim.c.asserted_at, turn.label("turn")).select_from(
         about.join(claim, sa.true()),
     ).subquery()

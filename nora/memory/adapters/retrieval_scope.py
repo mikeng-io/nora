@@ -283,8 +283,16 @@ def _permits(
             section_permits(entries, target, origin=origin) for _, entries in lineage.sections
         )
 
+    here = target.room
+
+    def crosses(source_room: str | None) -> bool:
+        """The web app shows what came from a direct room to that room's holder alone."""
+        return here is None or here.platform != PORTAL or any(
+            room.persons == here.persons for room in target.resolve(source_room))
+
     def claim_entry_permits(entry: LineageEntry) -> bool:
-        if entry.origin in dm_rooms and entry.kind in (MESSAGE, UNRESOLVED):
+        if (entry.origin in dm_rooms and entry.kind in (MESSAGE, UNRESOLVED)
+                and crosses(entry.origin)):
             # A claim may be read across a DM boundary while its evidence stays in the DM.
             return entry_permits(replace(entry, origin=reading_room), target, origin=reading_room)
         return entry_permits(entry, target, origin=origin)

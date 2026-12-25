@@ -86,13 +86,14 @@ class RetrievalBounds:
             raise ValueError("invalid graph ceiling")
 
 
-ClaimShare = Literal["profiles", "situations", "lessons"]
+ClaimShare = Literal["profiles", "situations", "lessons", "skills"]
 #: Each block's claims and their part of the row bound: no block's claims take another's places.
 #: Together they stay within the two bounds of rows one load opens.
 CLAIM_SHARES: Mapping[ClaimShare, tuple[tuple[ClaimPart, ...], float]] = {
     "profiles": (("fact", "trait", "guess"), 1),
     "situations": (("situation",), 0.5),
-    "lessons": (("lesson", "skill"), 0.25),
+    "lessons": (("lesson",), 0.25),
+    "skills": (("skill",), 0.25),
 }
 
 
