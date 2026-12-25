@@ -232,7 +232,9 @@ class _OnceAdopted:
         self._submit, self.get = records.submit, records.get
 
     async def submit(self, request: OperationRequest, *, effect: Effect) -> OperationAnswer[Any]:
-        if isinstance(request.payload, PlaybackEvent) and not self._hub.adopted:
+        asked = request.payload
+        if (isinstance(asked, PlaybackEvent) and asked.subject in self._hub.guild_ids
+                and not self._hub.adopted):
             return OperationAnswer(
                 outcome=OperationOutcome.UNAVAILABLE, payload=None, complete=False,
                 observed_at=datetime.now(UTC), source=self._source,

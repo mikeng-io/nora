@@ -109,6 +109,7 @@ from nora.people import (
     RecognitionOperations,
     SocialChoiceOperations,
     SqlStatementReads,
+    app_sign_in,
     managed_services,
     named_viewable_rooms,
     ory_session,
@@ -632,6 +633,9 @@ def public_door(parts: DoorParts) -> web.Application:
         if parts.page_visits else None,
         issuer=parts.issuer, issuer_url=parts.issuer_url, resource_url=parts.url, apps=parts.apps,
         in_a_unit=access.in_a_unit,
+        app_sign_in=None if parts.issuer is None or not parts.issuer_url else app_sign_in(
+            managed, parts.issuer, apps=parts.apps, issuer_url=parts.issuer_url,
+            portal_origin=parts.portal_origin),
         statements=managed.statements,
         fresh_proof_seconds=None if parts.issuer is None else parts.fresh_proof_seconds,
     )

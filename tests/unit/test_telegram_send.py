@@ -82,7 +82,8 @@ async def test_a_reply_quotes_on_the_first_post_and_stays_in_its_forum_topic(fak
     assert reply.state == "confirmed"
     params = [m["params"] for m in fake.sent]
     assert all(p["message_thread_id"] == 77 for p in params)
-    assert params[0]["reply_parameters"]["message_id"] == 41
+    # Telegram counts messages in each chat, and looks a number up in this one unless told another.
+    assert params[0]["reply_parameters"] == {"message_id": 41, "allow_sending_without_reply": True}
     assert all("reply_parameters" not in p for p in params[1:])
 
 

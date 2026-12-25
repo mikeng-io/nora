@@ -911,6 +911,10 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # redirect_url = "https://game.example/enter/back"   # the one address people are sent back to
 # stay_seconds = 3600                                # how long it lets them stay, as at the issuer
 
+# [api.apps.example-game.discord]            # only where Discord shows the app as an Activity
+# application_id = "<its Application ID>"    # both from General Information in Discord's portal
+# public_key = "<its Public Key>"            # public, 64 hex digits; never the bot's token
+
 # [api.services.<name>] — one of Nora's own services on her private door; none by default.
 # `nora auth service` issues its credential, which only the service is given; Nora keeps the
 # printed recogniser in secret.toml under `recogniser_env`. Replacing it is swap and restart.

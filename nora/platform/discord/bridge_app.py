@@ -345,6 +345,7 @@ class DiscordBridge:
         self._reactor = DiscordReactor(bot_token, base_url=api_base)
 
         self.self_id = ""
+        self._told: Any = None  # the client that is, or was, on the gateway under that id
         self.connected_at_ms = 0
         self._listener: DiscordListener | None = None
         # Serialize across channels and custody awaits so callbacks cannot observe the same
@@ -521,7 +522,7 @@ class DiscordBridge:
         client = self._client
         user = getattr(client, "user", None) if client is not None else None
         if user is not None:
-            self.self_id = str(user.id)
+            self.self_id, self._told = str(user.id), client
         self.connected_at_ms = int(time.time() * 1000)
         self._frames.clear()
         log.info("discord gateway connected as %s", self.self_id)
@@ -1250,10 +1251,10 @@ class DiscordBridge:
     # ---- identity / health ----------------------------------------------------
 
     def _own_account(self) -> tuple[str, str | None] | None:
-        """Nora's id there and her handle, None before the gateway told them."""
-        if not self.self_id:
+        """Nora's id and handle, None until the client that lives now, no earlier one, is told."""
+        if self._told is None or self._told is not self.current_client():
             return None
-        user = getattr(self._client, "user", None) if self._client else None
+        user = getattr(self._told, "user", None)
         return self.self_id, render_handle(
             getattr(user, "name", None), getattr(user, "discriminator", None))
 

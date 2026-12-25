@@ -38,6 +38,7 @@ from nora.platform.bridge.calls import (
 from nora.platform.bridge.contract import (
     CAPTURE,
     HAND_OVER,
+    MAX_TEXT_MARKS,
     RATE_LIMITED,
     SESSION,
     SIGN_IN,
@@ -54,6 +55,8 @@ log = logging.getLogger("nora.platform.bridge.client")
 
 #: What says that the act was not done and will not be.
 _REFUSED = ("rejected", "unsupported", "denied")
+#: An operation of the wrong shape or too large: turned away before anything was begun.
+_NOT_READ = (400, 413)
 #: How long an act may take before nobody waits for its end, and how often its record is asked
 #: meanwhile. Signal gives a message with a file 60 seconds, Telegram 30 for each part.
 _ACT_SECONDS, _ASK_AGAIN_SECONDS = 90.0, 1.0
@@ -146,10 +149,14 @@ class BridgeAdapter(DegradeLatch):
         until = asyncio.get_running_loop().time() + _ACT_SECONDS
         try:
             outcome, item = await self._calls.submit(operation)
-        except BridgeUnavailableError:
+        except BridgeUnavailableError as exc:
+            if exc.status in _NOT_READ:
+                return {"outcome": "rejected"}
             return await self._reconcile(operation["id"], until)
-        conflict = item.get("reason") == "operation_conflict"
-        if (outcome == "complete" or outcome in _REFUSED) and not (conflict and self._owner):
+        if outcome == "complete" or outcome in _REFUSED:
+            if item.get("reason") == "operation_conflict":
+                # The record under the id is of another act, whose end says nothing of this one.
+                log.warning("an act was refused: its id is spent on another; nothing was sent")
             return {**item, "outcome": outcome}
         return await self._reconcile(operation["id"], until)
 
@@ -273,9 +280,9 @@ class BridgeAdapter(DegradeLatch):
             "send", target, self._next_action_id("send"), subject=target.conversation_id,
             text=text,
             mentions=[{"start": m.start, "length": m.length, "account": m.recipient,
-                       "handle": m.handle} for m in mentions],
+                       "handle": m.handle} for m in mentions[:MAX_TEXT_MARKS]],
             styles=[{"start": s.start, "length": s.length, "style": s.style.value.lower()}
-                    for s in styles],
+                    for s in styles[:MAX_TEXT_MARKS]],
             preview=vars(preview) if preview else None, attachments=keys,
             quote=None if quote is None else {
                 "id": quote.platform_message_id, "account": quote.author_id,

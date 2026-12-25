@@ -10,7 +10,14 @@ from typing import Any
 import aiohttp
 import pytest
 
-from nora.platform.bridge.contract import KIND_NAMES
+from nora.platform.bridge.contract import (
+    KIND_NAMES,
+    KINDS,
+    MAX_ATTACHMENTS,
+    PlatformActivityQuery,
+    PlatformMembersQuery,
+    PlatformRoomsQuery,
+)
 from nora.platform.bridge.serving import RECOGNISER_ENV, services_from_env
 from nora.platform.discord.bridge_app import OFFERS as DISCORD
 from nora.platform.telegram.bridge import OFFERS as TELEGRAM
@@ -103,6 +110,23 @@ async def test_a_bridge_serves_the_document_that_is_committed_for_it(
         served = await _document(await world.start())
 
     assert json.loads(json.dumps(served)) == read_part(f"{platform}-bridge")
+
+
+def test_every_list_a_caller_sends_has_a_most() -> None:
+    """One small request could else name the same large file over and over."""
+    def unbounded(at: Any, path: str) -> list[str]:
+        if isinstance(at, list):
+            return [found for item in at for found in unbounded(item, path)]
+        if not isinstance(at, dict):
+            return []
+        here = [path] if at.get("type") == "array" and "maxItems" not in at else []
+        return here + [found for key, item in at.items()
+                       for found in unbounded(item, f"{path}/{key}")]
+
+    asked = {kind.__name__: kind.model_json_schema() for kind in (
+        *KINDS, PlatformRoomsQuery, PlatformMembersQuery, PlatformActivityQuery)}
+    assert unbounded(asked, "") == []
+    assert asked["Send"]["properties"]["attachments"]["maxItems"] == MAX_ATTACHMENTS == 10
 
 
 def test_every_bridge_offers_what_its_document_says() -> None:

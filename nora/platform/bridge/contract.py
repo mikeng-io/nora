@@ -27,6 +27,7 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.operation_records import Effect, OperationRecords
+from nora.domain.polls import LIMITS
 from nora.web.v1 import (
     BlobRef,
     BlobRoute,
@@ -49,6 +50,11 @@ MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_MEMBERS_PAGE = 1000
 #: How many accounts one question about activity names.
 MAX_ASKED_ACCOUNTS = 100
+#: Files in one message: Discord takes no more (its error 30015), and Nora's own work keeps to it.
+MAX_ATTACHMENTS = 10
+#: Names, or styles, in one text: as many of the shortest, `@x`, as Discord's longest text holds.
+MAX_TEXT_MARKS = 1000
+MAX_POLL_OPTIONS = max(limits.max_options for limits in LIMITS.values())
 #: Bytes in custody are told apart by whoever reads them.
 FILE_MEDIA_TYPE = "application/octet-stream"
 #: The reason of a send the platform refused for coming too soon.
@@ -238,10 +244,10 @@ class Send(_InRoom):
     kind: Literal["send"]
     subject: Id = Field(description="The room, by the platform's own word.")
     text: str
-    mentions: list[TextMention] = Field(default_factory=list)
-    styles: list[TextFormat] = Field(default_factory=list)
+    mentions: list[TextMention] = Field(default_factory=list, max_length=MAX_TEXT_MARKS)
+    styles: list[TextFormat] = Field(default_factory=list, max_length=MAX_TEXT_MARKS)
     preview: PagePreview | None = None
-    attachments: list[AttachedFile] = Field(default_factory=list)
+    attachments: list[AttachedFile] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
     quote: QuotedMessage | None = None
 
 
@@ -283,7 +289,7 @@ class Poll(_InRoom):
     kind: Literal["poll"]
     subject: Id = Field(description="The room, by the platform's own word.")
     question: str
-    options: list[str]
+    options: list[str] = Field(max_length=MAX_POLL_OPTIONS)
     multiple: bool = False
 
 
@@ -293,7 +299,7 @@ class Vote(_InRoom):
     kind: Literal["vote"]
     room: Id
     subject: Id = Field(description="The poll, as its bridge named it when it was captured.")
-    options: list[str]
+    options: list[str] = Field(max_length=MAX_POLL_OPTIONS)
 
 
 class ShowTyping(_InRoom):

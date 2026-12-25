@@ -102,6 +102,8 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
     noted: list[int] = []
     monkeypatch.setattr(
         VoiceControllerHub, "note_event", lambda _hub, _server, number: noted.append(number))
+    hub = VoiceControllerHub({SERVER: VoiceControllerClient("http://unused")})
+    await hub.adopt_boot_voice_sessions(())  # Discord is there, and no connection is
     async with _kept(clean_pg_url) as store:
         async def _start() -> str:
             async def _not_inspected() -> None:
@@ -118,7 +120,7 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
             deps = SimpleNamespace(
                 woken_utterances=wire.woken(cfg, store, _handed_on, {SERVER: ROOM}.get),
                 voice_events=controller_events(
-                    None, VoiceControllerHub({SERVER: VoiceControllerClient("http://unused")}),
+                    None, hub,
                     records=tmp_path / "voice-events.sqlite", source="nora"),
                 registry=AdapterRegistry(adapters={}, identities={}), audit=FakeRecordStore(),
                 doctrine_store=None, bridge_runtime=SimpleNamespace(

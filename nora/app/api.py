@@ -94,6 +94,7 @@ from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
     MAX_TOKEN_LIFETIME,
     OPERATOR_TOKEN_ENV,
+    AppSignIn,
     AuthorityService,
     CodeSignIn,
     DoorPeople,
@@ -109,6 +110,7 @@ from nora.people import (
     SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
+    app_sign_in_steps,
     identify_bearer,
     identify_operator,
     identify_person_token,
@@ -203,10 +205,11 @@ def build_public_door(
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
     identities: RoomHolds | None = None, apps: Sequence[App] = (), traces: PageTraces | None = None,
     in_a_unit: Callable[[str], Awaitable[bool]] | None = None,
+    app_sign_in: AppSignIn | None = None,
 ) -> web.Application:
-    """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
-    of `sign_in` (or each unavailable), `providers` and `proofs` bound to `portal_origin`; an
-    `issuer` adds its tokens for `resource_url`, metadata naming `issuer_url` and its hand-offs."""
+    """The instrumented door for person routes: a session (cookie or bearer, never both), and the
+    sign-in steps for `portal_origin`, of which one without its part is unavailable or refuses; an
+    `issuer` adds its tokens for `resource_url`, metadata of `issuer_url` and its hand-offs."""
     if sign_in is not None and sign_in_unavailable:
         raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
@@ -246,6 +249,7 @@ def build_public_door(
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
     steps += () if providers is None else provider_sign_in_steps(providers)
     steps += () if proofs is None else proof_steps(proofs, codes=sign_in)
+    steps += () if portal_origin is None else app_sign_in_steps(app_sign_in)
     close_hooks = tuple(part.close for part in (sign_in, providers) if part is not None)
 
     app = build_door(

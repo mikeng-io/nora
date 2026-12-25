@@ -12,6 +12,7 @@ from nora.infra.ory.http import (
     request,
 )
 from nora.infra.ory.hydra import HydraClient
+from nora.infra.ory.hydra_walk import hydra_walk
 from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
 from nora.infra.ory.kratos import (
     KratosClient,
@@ -43,5 +44,6 @@ __all__ = [
     "OryTransportError",
     "RelationTuple",
     "SignedSession",
+    "hydra_walk",
     "request",
 ]

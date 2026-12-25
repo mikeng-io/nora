@@ -508,6 +508,17 @@ async def test_a_refused_token_is_misconfiguration_the_app_refuses_to_start_with
         await _registry(client)
 
 
+async def test_a_bot_whose_token_is_taken_back_has_no_account_any_more(world):
+    bridge = world.bridge()
+    client = await world.client(bridge)
+    world.fake.refuse_next.append((401, "Unauthorized", None))
+    await bridge.capture()  # it learns who it is, and is refused at its first reading
+    assert (bridge.state, bridge.me is None) == ("token_refused", False)
+    async with BridgeCalls(_endpoint(client)) as calls:
+        with pytest.raises(BridgeUnavailableError, match="own-accounts -> 503"):
+            await calls.own_accounts()
+
+
 async def _registry(client: TestClient) -> AdapterRegistry:
     """Nora at her start, whose wait for this bridge is over at once."""
     ticks = iter(range(0, 10_000, 30))

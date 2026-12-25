@@ -192,7 +192,8 @@ def _sign_in_responses(
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         },
         "403": {
-            "description": "Request origin refused.",
+            "description": "Request origin refused." if not step.from_server else
+            "`refused` whatever did not fit; `forbidden` where an origin is named, as by a page.",
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         } if not step.needs_session else {
             "description": "The origin or what was shown was refused, or fresh proof is "
@@ -208,7 +209,7 @@ def _sign_in_responses(
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         },
     }
-    if step.success_status == 200:
+    if step.success_status == 200 and not step.from_server:
         responses["401"] = _UNAUTHORIZED
     return responses
 

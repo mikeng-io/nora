@@ -280,7 +280,7 @@ def test_discord_entry_serves_v1_before_connecting(
 async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
         clean_pg_url, _redis_container, tmp_path, example_config_path):
     """The rendered compose environment and a generated config with one audio controller: the
-    process has the player of that server, takes its controller's events once, refuses those of a
+    process has the player of that server, takes its controller's events, refuses those of a
     server that is not configured, and has made its folder for attachments."""
     _write_config(
         example_config_path, tmp_path / "config.toml",
@@ -319,9 +319,9 @@ async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
                     told = await r.json()
                     return told["outcome"], (told.get("payload") or {}).get("recorded_at")
 
-            first = await report()
-            assert first[0] == "complete"
-            assert await report() == first
+            # Discord never comes here, so what was playing is not known, and it is asked to tell
+            # it again.
+            assert await report() == ("unavailable", None)
             assert (await report(id="evt-2", subject="not-configured"))[0] == "rejected"
 
             key, blob = str(uuid4()), b"\x01\x02\x03" * 16
