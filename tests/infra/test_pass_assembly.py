@@ -639,7 +639,9 @@ async def test_profile_uses_incoming_about_edges_to_probe_claims(scenario):
     finally:
         sa.event.remove(engine, "before_cursor_execute", capture)
     assert "claim:profile-about" in str(profiles[key].block())
-    assert any("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql for sql in statements)
+    # Every share of the claims comes from one look at those edges.
+    assert sum("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql
+               for sql in statements) == 1
 
 
 async def test_situations_take_no_place_from_a_profile_or_the_lessons(scenario):
