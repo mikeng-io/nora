@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.0.18](https://github.com/mikeng-io/nora/compare/v8.0.17...v8.0.18) (2026-12-25)
+
+
+### Features
+
+* **location:** tell a person in their own web chat what their map shows ([0437db2](https://github.com/mikeng-io/nora/commit/0437db2ede6eea32e8017b3b7a02ca439558d0f6))
+
+
+### Bug Fixes
+
+* **location:** mean the person themself in their own web chat ([c45c868](https://github.com/mikeng-io/nora/commit/c45c868cf3200d8c5f9856949af07cf77de7a7c1))
+* **location:** say that who shares need not be in the conversation ([3677c6e](https://github.com/mikeng-io/nora/commit/3677c6e0ed6bf021752c79657adddc29676d572c))
+
 ## [8.0.17](https://github.com/mikeng-io/nora/compare/v8.0.16...v8.0.17) (2026-12-25)
 
 
