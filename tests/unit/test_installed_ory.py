@@ -270,7 +270,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Twelve changes independent of Ory are allowed only forward, from a base that predates them.
+    # Thirteen changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -337,6 +337,22 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         if name not in old_nora["depends_on"]:
             assert new_nora["depends_on"].pop(name) == {
                 "condition": "service_healthy", "required": False}
+    if "VOICE_WAKE_CREDENTIAL" not in old_model["services"]["voice-wake"]["environment"]:
+        # The voice contract: a credential for each caller, empty until set, and new addresses.
+        for name, gone, come in (
+            ("discord-bridge", ["NORA_BRIDGE_API_TOKEN"], {"VOICE_CONTROLLER_CREDENTIAL": ""}),
+            ("voice-sidecar", ["NORA_EVENT_URL"], {
+                "VOICE_CONTROLLER_RECOGNISER": "", "VOICE_CONTROLLER_OPERATOR_RECOGNISER": "",
+                "VOICE_OWNER_CREDENTIAL": "", "VOICE_OWNER_URL": "http://discord-bridge:18093"}),
+            ("voice-wake", ["NORA_INGEST_URL"], {
+                "VOICE_WAKE_CREDENTIAL": "", "NORA_INTAKE_URL": "http://nora:9110"})):
+            before, after = old_model["services"][name], new_model["services"][name]
+            for setting in gone:
+                before["environment"].pop(setting)
+            assert {setting: after["environment"].pop(setting, None) for setting in come} == come
+            if name != "discord-bridge":
+                assert "/ready" in after["healthcheck"]["test"][-1]
+                before["healthcheck"]["test"] = after["healthcheck"]["test"]
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "
