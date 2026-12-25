@@ -131,7 +131,7 @@ async def test_a_switch_needs_fresh_proof_either_way(door: Door, kind: str) -> N
     before = await door.told()
     door.fresh["is"] = False
     status, said = await door.switch("unitadmin", kind)
-    assert (status, said["error"], await door.told()) == (403, "fresh_proof_required", before)
+    assert (status, said.get("error"), await door.told()) == (403, "fresh_proof_required", before)
 
 
 async def test_a_switch_sent_again_changes_nothing_that_was_changed_since(door: Door) -> None:

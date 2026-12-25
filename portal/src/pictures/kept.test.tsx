@@ -51,10 +51,12 @@ async function look(words: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, words); field.dispatchEvent(new Event("input", { bubbles: true })); });
 }
 
-/** What comes upon the gallery on the map's page, in «Go to» and at its own address. */
+/** What comes upon the gallery on the map's page, on somebody's, in «Go to» and at its own address. */
 async function comesUpon({ jump, client, go }: Awaited<ReturnType<typeof open>>, there: boolean) {
   await go("/circle");
   await vi.waitFor(() => onceDone(() => expect([client.isFetching(), heads(".panel").length > 1, heads(".panel").includes("Pictures")]).toEqual([0, true, there])), SLOW);
+  await go("/people/person-theo");
+  await vi.waitFor(() => onceDone(() => expect([heads("main").includes("Rooms you share"), heads("main").includes("Pictures")]).toEqual([true, there])), SLOW);
   await act(async () => jump.set(true));
   await look("pictures");
   await vi.waitFor(() => onceDone(() => expect([found().length > 0, found().includes("Pictures")]).toEqual([true, there])), SLOW);
