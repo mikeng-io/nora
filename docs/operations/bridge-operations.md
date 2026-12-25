@@ -159,12 +159,12 @@ Validate the copy **with the new release's image**. From step 2 to the end nothi
    which is its `/ready`, or when one of the others stays unhealthy.
 7. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
 
-Nora is silent from step 3 until she has started, for a little over a minute. About half of it is
+Nora is silent from step 3 until she has started, for about a minute. About half of it is
 the wrapper's checking, which comes before it replaces anything. What people write meanwhile is
 answered afterwards. On Discord, what they write while its bridge is replaced is a gap of 10 to
 16 seconds in the rehearsal, until the new one has logged in. In a voice room, the
-sentence she is saying at step 3 is cut off, and what somebody says while the wake gate starts is
-not heard.
+sentence she is saying at step 3 is cut off, and what somebody says from then until the wake gate
+has started is not heard.
 
 If the wrapper refuses the release before it replaces anything, put the old `config.toml` back and
 `docker start` the three that were stopped, `voice-sidecar` first. Telegram's bridge goes back the
