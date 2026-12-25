@@ -27,6 +27,7 @@ from nora.agent import replay_capture
 from nora.app import graph_observe
 from nora.domain.identity import room_handle
 from nora.domain.run_budget import RunBudget, RunBudgetError
+from nora.engagement.subagents_context import SubagentsContextReader
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.schema import MESSAGES
@@ -130,7 +131,11 @@ async def test_replay_sends_the_source_message_through_the_front_door(
     assert _REPLAY_TEXT not in json.dumps([started, admitted])
 
 
-async def test_subagents_context_uses_the_subject_clock(clean_pg_url, pg_template, tmp_path):
+async def test_subagents_context_uses_the_subject_clock(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    # A read past its second leaves the block out, as a busy machine once did here.
+    monkeypatch.setitem(SubagentsContextReader.__init__.__kwdefaults__, "timeout", 30)
     model = GeneratedModel()
     case = _case(tmp_path, {"compute_jobs": [{"state": "delivered", "report": _REPORT}]})
     with evidence_run(tmp_path):
