@@ -72,7 +72,11 @@ def test_files(repo: Path) -> list[str]:
 
 
 def publish_plan(repo: Path) -> None:
+    from scripts.tool_tests import NIGHTLY
+
     files = test_files(repo)
+    if os.environ.get("GITHUB_EVENT_NAME") == "push":
+        files = [file for file in files if file not in NIGHTLY]
     durations = json.loads((repo / DURATIONS).read_text()) if (repo / DURATIONS).exists() else {}
     shards = plan_shards(files, SHARDS, durations)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
@@ -269,8 +273,20 @@ def fast_class(shards: Iterable[Path]) -> dict[str, list[str]]:
     }
 
 
+def merge_run(directory: Path, repo: Path) -> None:
+    """Merge this run's shards over the times earlier runs recorded, where GitHub has them."""
+    try:
+        latest_durations(repo)
+    except Exception as error:  # noqa: BLE001 - times only weigh machines, no verdict needs them
+        print(f"earlier times unavailable: {type(error).__name__}")
+    merge_shards(directory, repo)
+
+
 def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
-    """Merge the newest completed attempt of each shard in this run."""
+    """Merge the newest completed attempt of each shard in this run.
+
+    A file this run left out keeps its earlier time, so that a later plan can weigh it.
+    """
     from scripts import fixture_record
 
     bundles: dict[int, tuple[int, Path]] = {}
@@ -301,6 +317,9 @@ def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
         (path.with_name(fixture_record.RECORD_NAME) for path in records),
         repo / fixture_record.RECORD_NAME, testmon_record.dep_hash(repo),
     )
+    earlier = json.loads((repo / DURATIONS).read_text()) if (repo / DURATIONS).exists() else {}
+    durations = {**{file: earlier[file] for file in test_files(repo) if file in earlier},
+                 **durations}
     (repo / DURATIONS).write_text(json.dumps(durations, indent=1, sort_keys=True))
     (repo / FAST_CLASS).write_text(json.dumps(classification))
 

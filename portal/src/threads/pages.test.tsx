@@ -325,7 +325,7 @@ test("where a place is still open, both are named, and one that cannot be told i
   await sees(() => expect(box.querySelector(".side")!.textContent).toContain("Harbour Lane or Kiln Street, not settled yet"));
   await act(async () => root.unmount());
   const { event, ...dinner } = sample("thread-dinner");
-  one({ ...dinner, event: { ...event!, places: [{ id: null, name: "Harbour Lane" }, { id: null, name: null }] } });
+  one({ ...dinner, event: { ...event!, places: [{ id: null, name: "Harbour Lane", point: null, words: null }, { id: null, name: null, point: null, words: null }] } });
   await show(() => <ThreadPage id="thread-dinner" />);
   await sees(() => expect(headings()).toContain("Wednesday, 19:30"));
   expect(box.querySelector(".side")!.textContent).not.toContain("Harbour Lane");

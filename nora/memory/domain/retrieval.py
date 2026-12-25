@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 from nora.domain.lineage import LiveRoom, RenderRoom
-from nora.memory.domain.events import PartOfDay
+from nora.memory.domain.events import EventPlace, PartOfDay
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES, SEARCHABLE_SOURCES
 
@@ -192,6 +192,7 @@ class RetrievedRow:
     unavailable: str | None = None
     part: ClaimPart | None = None
     part_of_day: PartOfDay | None = None
+    places: tuple[EventPlace, ...] = ()
     pointer_kind: PointerKind | None = None
     support: RetrievedSupport | None = None
     items_since: int | None = None

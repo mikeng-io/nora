@@ -12,7 +12,7 @@ from nora.domain.lineage import PORTAL, Lineage, split_room
 from nora.memory.domain.graph import Kind
 
 if TYPE_CHECKING:
-    from nora.memory.domain.events import Event, SetEvent
+    from nora.memory.domain.events import Event, EventPlace, SetEvent
 
 ExposureOrder = EXPOSURE_ORDER
 Occasion = Literal[
@@ -209,6 +209,8 @@ class CreateClaim(ProposalFields):
     sort: str | None = None
     #: The part of the day `valid_from` begins, while no hour is known.
     part_of_day: str | None = None
+    #: Where a plan takes place.
+    places: tuple[EventPlace, ...] = ()
     #: The parts a revision says nothing about: see `revisions`.
     unnamed: frozenset[str] = frozenset()
     #: When it was told, where the operator only dates it. Any other writer tells it now.

@@ -97,9 +97,9 @@ async def test_the_claim_reviser_stands_only_where_it_is_turned_on(env, enabled)
     env.write_text(tomli_w.dumps(cfg))
     app = await build_app(env)
     try:
-        reviser = app.deps.wake_poller._reviser
-        assert (reviser is not None) is enabled
-        if enabled:
+        upkeep = app.deps.wake_poller._upkeep
+        assert len(upkeep) == enabled
+        for reviser in upkeep:
             assert (reviser._pause, hasattr(reviser._asked, "complete")) == (7, True)
     finally:
         await app.shutdown()
