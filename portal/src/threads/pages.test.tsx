@@ -331,6 +331,38 @@ test("where a place is still open, both are named, and one that cannot be told i
   expect(box.querySelector(".side")!.textContent).not.toContain("Harbour Lane");
 });
 
+test("a place that nobody saved has a small map where Nora found it, says whose data that is, and has a way there by its name", async () => {
+  const { event, ...dinner } = sample("thread-dinner"), found = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, words: "Cedar Hall & Yard" }, bare = { ...found, name: "Willow Yard", point: null, words: "Willow Yard" };
+  const told = async (places: NonNullable<ThreadDetail["event"]>["places"], more = {}) => {
+    const thread = { ...dinner, event: { ...event!, places, ...more } };
+    answers((path, query) => (path === ONE ? ok(thread) : path === LIST ? ok(page("since" in query && !thread.event.since ? [] : [thread])) : undefined));
+    await show(() => <ThreadPage id="thread-dinner" />);
+    await sees(() => expect(box.querySelector(".takes")).toBeTruthy());
+    const side = box.querySelector(".side")!, says = side.textContent!;
+    const seen = { map: side.querySelector(".scene")?.tagName ?? null, ways: [...side.querySelectorAll<HTMLAnchorElement>("a[target=_blank]")].map((a) => new URL(a.href).searchParams.get("query")), named: /Cedar Hall/.test(says), credit: says.includes("CSDI Portal") };
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+    return seen;
+  };
+  expect(await told([found])).toEqual({ map: "A", ways: ["Cedar Hall & Yard"], named: true, credit: true });
+  expect(await told([bare])).toEqual({ map: null, ways: ["Willow Yard"], named: false, credit: false });
+  expect((await told([found, bare])).ways).toEqual(["Cedar Hall & Yard", "Willow Yard"]);
+  // Without a day it is on no large map, so the small one leads nowhere.
+  expect(await told([found], { since: null, until: null, date: null })).toMatchObject({ map: "DIV", credit: true });
+  expect(await told([{ ...bare, words: null }])).toMatchObject({ map: null, ways: [] });
+});
+
+test("the list says whose data a found place is, and shows neither of two places before the saved ones are read", async () => {
+  const { event, ...dinner } = sample("thread-dinner"), found = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, words: "Cedar Hall" };
+  let read: () => void = () => {};
+  const waits = new Promise<void>((done) => (read = done)), list = (places: object[]) => page([{ ...dinner, event: { ...event!, places } } as ThreadDetail]);
+  answers((path) => (path === LIST ? ok(list([event!.places[0]!, found])) : path === "/v1/presence/places" ? waits.then(() => ok(page([]))) : undefined));
+  await show(() => <ThreadsPage />);
+  await sees(() => expect([box.querySelectorAll("a.thumb").length, box.querySelectorAll(".thumb.waits").length, box.textContent!.includes("CSDI Portal")]).toEqual([0, 1, true]));
+  await act(async () => read());
+  await sees(() => expect(box.querySelectorAll("a.thumb")).toHaveLength(1));
+});
+
 test("a thread that is open after its event ended leads to the place, for the map has the event no more", async () => {
   const dinner = sample("thread-dinner"), leads = (link: string) => box.querySelector(link)?.getAttribute("href");
   const pages = async (coming: ThreadDetail[]) => {
