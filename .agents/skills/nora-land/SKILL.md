@@ -43,6 +43,13 @@ git log -1 --format='%H %B'
 git push -u origin HEAD
 ```
 
+## Try it
+
+Before the PR opens, run the change for real and see it work, as
+[the workflow](../../../docs/engineering/orchestration.md#run-the-real-thing-first)
+sets out. If it does not work, go back to Iterate. Keep what you ran and saw
+for the PR's gate section.
+
 ## Hosted checks
 
 Look up the working branch with `gh pr view "$BRANCH"`. If the effort has no
