@@ -231,6 +231,7 @@ def build_public_door(
     fresh_proof_seconds: float | None = None, statements: StatementRecord | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
     identities: RoomHolds | None = None, apps: Sequence[App] = (), traces: PageTraces | None = None,
+    member_units: Callable[[str], Awaitable[Sequence[str]]] | None = None,
 ) -> web.Application:
     """The instrumented door for person routes: a session (cookie or bearer, never both), the steps
     of `sign_in` (or each unavailable), `providers` and `proofs` bound to `portal_origin`; an
@@ -300,7 +301,7 @@ def build_public_door(
             and fresh_proof_seconds is not None and statements is not None):
         register_issuer_hand_offs(
             app, issuer=issuer, portal_origin=portal_origin, issuer_url=issuer_url,
-            audience=resource_url, apps=apps, bindings=bindings,
+            audience=resource_url, apps=apps, bindings=bindings, member_units=member_units,
             kinds=frozenset(f"{o.contract.value}.{k.kind}" for o in operations for k in o.kinds),
             fresh_proof=FreshProof(
                 bindings=bindings, sessions=sessions, statements=statements,

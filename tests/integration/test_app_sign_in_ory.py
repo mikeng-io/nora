@@ -21,11 +21,12 @@ import pytest
 
 from nora.domain.authentication import App
 from nora.domain.managed import PersonLifecycle
-from nora.domain.management import Scope, ScopeKind
+from nora.domain.management import Scope
 from scripts import komodo_deploy
 from tests.integration.managed_ory import _docker
 from tests.integration.test_client_sign_in_ory import (
     MEMBER_OF,
+    ROOM_OF_IT,
     _Browser,
     _World,
     _world,
@@ -264,7 +265,6 @@ async def test_an_app_is_told_of_nobody_without_a_current_membership(
 ) -> None:
     async with _world(tmp_path, apps=(GAME,)) as world, _browsing(world, world.alpha) as alpha:
         _register(world, GAME)
-        elsewhere = Scope(ScopeKind.ROOM, "room")
 
         async def member(scope: Scope, is_member: bool) -> None:
             await world.bindings.set_membership(
@@ -274,10 +274,10 @@ async def test_an_app_is_told_of_nobody_without_a_current_membership(
             return await alpha.post(
                 "consent", {"challenge": await _consent(alpha, _asks(world, GAME))})
 
-        await member(elsewhere, True)
+        await member(ROOM_OF_IT, True)
         await member(MEMBER_OF, False)
         assert await _code(world, alpha, GAME)  # one that is left is enough, whichever it is
-        await member(elsewhere, False)
+        await member(ROOM_OF_IT, False)
         assert await asked() == (403, {"error": "refused"})  # the last one has ended
         world.bindings.memberships.clear()
         assert await asked() == (403, {"error": "refused"})  # and there never was one
@@ -286,6 +286,12 @@ async def test_an_app_is_told_of_nobody_without_a_current_membership(
         with monkeypatch.context() as unread:
             unread.setattr(world.bindings, "memberships_for", AsyncMock(side_effect=OSError))
             assert await asked() == (503, {"error": "unavailable"})
+        world.topology.down = True  # nor when it cannot be read which unit it is of
+        assert await asked() == (503, {"error": "unavailable"})
+        world.topology.down = False
+        named = world.topology.units.pop(MEMBER_OF.id)  # a unit the settings no longer name
+        assert await asked() == (403, {"error": "refused"})
+        world.topology.units[MEMBER_OF.id] = named
         assert await _code(world, alpha, GAME)
 
 

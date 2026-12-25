@@ -23,6 +23,7 @@ from nora.domain.managed import OutcomeStatus, denied
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.client_sign_in import (
     HandOff,
+    MemberUnits,
     answer_login,
     decide_consent,
     describe_consent,
@@ -133,11 +134,11 @@ def _view(
 def register_issuer_hand_offs(
     app: web.Application, *, issuer: Issuer, fresh_proof: FreshProof, portal_origin: str,
     issuer_url: str, audience: str, bindings: BindingStore, kinds: frozenset[str] = frozenset(),
-    apps: Sequence[App] = (),
+    apps: Sequence[App] = (), member_units: MemberUnits | None = None,
 ) -> None:
     """Serve the issuer's hand-offs, which lead only to `issuer_url`, behind the door's own check of
     the browser's session. `kinds` are the operations this door serves: an approval names no other.
-    `apps` are those the installation names."""
+    `apps` are those the installation names, for whoever has a unit in `member_units`."""
 
     async def _code(caller: Caller, body: CodeHandOff) -> HandOff:
         return await take_code(caller, challenge=body.challenge, user_code=body.user_code,
@@ -148,7 +149,7 @@ def register_issuer_hand_offs(
 
     async def _consent(caller: Caller, body: ConsentHandOff) -> HandOff:
         return await describe_consent(caller, challenge=body.challenge, issuer=issuer,
-                                      bindings=bindings, apps=apps)
+                                      bindings=bindings, apps=apps, member_units=member_units)
 
     async def _decision(caller: Caller, body: ConsentDecision) -> HandOff:
         named = None if body.kinds is None else frozenset(body.kinds)

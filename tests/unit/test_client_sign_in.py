@@ -33,7 +33,6 @@ from nora.domain.managed import (
     PersonLifecycle,
     complete,
 )
-from nora.domain.management import Scope, ScopeKind
 from nora.infra.ory.hydra import HydraClient, _asked_of
 from nora.obs.metrics import Metrics
 from nora.people import FreshProof, register_issuer_hand_offs
@@ -54,6 +53,10 @@ COMMAND_LINE = ConsentRequest(
     request_id="consent-1", subject="person_alpha", client_id="cli-1",
     client_name="nora command line", scopes=("offline_access",), audience=("https://nora.example",),
     grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False)
+
+
+async def _in_a_unit(_person: str) -> tuple[str, ...]:
+    return ("unit",)
 
 
 @pytest.mark.parametrize("change", [
@@ -276,13 +279,11 @@ async def test_a_way_on_is_given_only_to_the_issuer_the_settings_name(
 
     bindings = FakeBindingStore()
     bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
-    await bindings.set_membership(
-        person_id="person_alpha", scope=Scope(ScopeKind.UNIT, "unit"), member=True, source="test")
     app = web.Application(middlewares=[signed_in])
     register_issuer_hand_offs(
         app, issuer=Leading(), portal_origin="https://portal.example",  # type: ignore[arg-type]
         issuer_url="https://auth.example/", audience="https://portal.example",
-        bindings=bindings, apps=(APP,), fresh_proof=FreshProof(
+        bindings=bindings, apps=(APP,), member_units=_in_a_unit, fresh_proof=FreshProof(
             bindings=bindings, sessions=FakeSessionAuthority(),
             statements=FakeStatementRecord(), window=timedelta(minutes=5)))
     async with TestClient(TestServer(app)) as client:
@@ -417,11 +418,9 @@ async def test_an_app_is_told_no_name_where_nora_has_none_and_nothing_where_she_
 
     async def ask() -> HandOff:
         return await describe_consent(caller, challenge="c", bindings=bindings, apps=(APP,),
-                                      issuer=Asking())  # type: ignore[arg-type]
+                                      member_units=_in_a_unit, issuer=Asking())  # type: ignore[arg-type]
 
     assert (await ask()).outcome.status is OutcomeStatus.UNAVAILABLE and told == []
     bindings.people["person_alpha"] = ManagedPerson(
         "person_alpha", PersonLifecycle.ACTIVE, display_name=" ")
-    await bindings.set_membership(
-        person_id="person_alpha", scope=Scope(ScopeKind.UNIT, "unit"), member=True, source="test")
     assert (await ask()).redirect_to == "https://issuer.example/next" and told == [""]
