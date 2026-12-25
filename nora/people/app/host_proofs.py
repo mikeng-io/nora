@@ -1,5 +1,5 @@
 """A person's strong proofs as whoever runs Nora looks after them at the host
-(docs/design/web/sign-in.md, «At the host»): see them, remove one, and give the person a host
+(docs/design/web/host-proofs.md): see them, remove one, and give the person a host
 code, which counts once as a fresh strong proof so that they can set up their next one."""
 
 from __future__ import annotations
