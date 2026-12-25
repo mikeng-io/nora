@@ -37,7 +37,7 @@ const (
 
 func TestMain(m *testing.M) {
 	if outside := os.Getenv(outsideEnv); outside != "" {
-		bridge.JournalRetry = 100 * time.Millisecond
+		bridge.JournalRetry, stopWithin = 100*time.Millisecond, 3*time.Second
 		os.Exit(run(os.Args[1:], standInFor(outside)))
 	}
 	os.Exit(m.Run())

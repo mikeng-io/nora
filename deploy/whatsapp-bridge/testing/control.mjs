@@ -52,12 +52,13 @@ async function stop() {
   return gone;
 }
 
-/** As `docker stop` does it. Answers with its exit code and the seconds it took. */
-async function ask() {
+/** As `docker stop` does it, or twice. Answers with its exit code and the seconds it took. */
+async function ask({ twice = false }) {
   stopped = true;
   const began = performance.now();
   const gone = new Promise((resolve) => { bridge.once('exit', resolve); });
   bridge.kill('SIGTERM');
+  if (twice) setTimeout(() => bridge.kill('SIGTERM'), 300);
   const code = await gone;
   events = null;
   return { code, seconds: (performance.now() - began) / 1000 };

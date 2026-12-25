@@ -688,9 +688,9 @@ const atMost = (ms, work) => Promise.race([work,
 
 /** Asked to stop: take no call in any more, let the acts under way end, keep what WhatsApp gave, and
  * leave. An act that takes longer has its record begun, so it is in doubt and never repeated. Docker
- * kills the container after 10 s. */
+ * kills the container after 10 s. A second signal ends it at once. */
 async function stop() {
-  if (stopping) return;
+  if (stopping) process.exit(1);
   stopping = true;
   log('stopping');
   scheduleReconnect.cancel();

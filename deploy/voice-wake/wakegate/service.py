@@ -72,6 +72,8 @@ class Config:
     # A frame that has started but not finished within this many seconds is a
     # stalled peer, and its connection is closed. An idle seam is not.
     frame_read_timeout_s: float = 10.0
+    # What an admitted utterance has to reach Nora after a stop request; Docker kills after 10 s.
+    stop_timeout_s: float = 5.0
     # No guild and no channel: both arrive with each connection, in its hello, so
     # one gate serves every guild.
     idle_timeout_s: float = 600.0
@@ -121,6 +123,7 @@ _SCORE_REPORT_CHUNKS = 50
 #: Seconds between `wake summary` lines. Five minutes: frequent enough that a
 #: dead gate is visible the same day, rare enough to grep a week of them.
 _SUMMARY_INTERVAL_S = 300.0
+_STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
 
 class WakeService:
@@ -257,16 +260,24 @@ class WakeService:
                       exc_info=task.exception())
 
     async def close(self) -> None:
-        """End the seam connections and the utterances in flight, and wait for both."""
+        """End the seam connections at once. The utterances in flight may still reach Nora, for
+        `stop_timeout_s` at most."""
         self._closing = True
         for state in self._users.values():
             if state.inactivity is not None:
                 state.inactivity.cancel()
                 state.inactivity = None
-        tasks = [*self._seam, *self._inflight.values()]
-        for task in tasks:
+        seam, telling = list(self._seam), list(self._inflight.values())
+        for task in seam:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        if telling:
+            _, late = await asyncio.wait(telling, timeout=self._cfg.stop_timeout_s)
+            if late:
+                log.warning("stopping: %d utterances are given up, and Nora may not have them",
+                            len(late))
+            for task in late:
+                task.cancel()
+        await asyncio.gather(*seam, *telling, return_exceptions=True)
         self._inflight.clear()
 
     def _arm_inactivity(self, key: Speaker, state: _UserState) -> None:
@@ -506,6 +517,17 @@ class WakeService:
         # speech from anything on the private network.
         if not self._cfg.bridge_token:
             raise RuntimeError("NORA_BRIDGE_TOKEN is not set; refusing to serve an open seam")
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def _asked() -> None:
+            """The first signal stops the gate, and gives a second one its default: the end."""
+            for sig in _STOP_SIGNALS:
+                loop.remove_signal_handler(sig)
+            stop.set()
+
+        for sig in _STOP_SIGNALS:
+            loop.add_signal_handler(sig, _asked)
         runner = web.AppRunner(self.probes(), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, self._cfg.health_host, self._cfg.health_port).start()
@@ -528,10 +550,6 @@ class WakeService:
             self._cfg.model_path if self._model_available else "DISABLED",
             self._cfg.threshold, self._cfg.nora_url,
         )
-        stop = asyncio.Event()
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, stop.set)
         try:
             await stop.wait()  # the container's SIGTERM ends us
         finally:

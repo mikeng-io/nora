@@ -389,6 +389,17 @@ async def test_a_bridge_that_is_asked_to_stop_ends_what_it_does_and_keeps_what_i
         assert await bridge.sent() == ["text"]
 
 
+async def test_a_second_stop_signal_ends_the_bridge_at_once(
+    clean_pg_url: str, redis_url: str, tmp_path: Path,
+) -> None:
+    async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
+        await bridge.ask("POST", "/hold", seconds=3)
+        sending = asyncio.create_task(nora.send(target=TARGET, text="hello"))
+        await _until(bridge.sent)
+        ended = await bridge.ask("POST", "/ask-to-stop", twice=True)
+        assert (ended["code"], ended["seconds"] < 1.5, (await sending).ok) == (1, True, False)
+
+
 async def test_the_bridge_outlives_the_connections_postgres_closes(
     clean_pg_url: str, redis_url: str, redis_client: Any, tmp_path: Path,
 ) -> None:

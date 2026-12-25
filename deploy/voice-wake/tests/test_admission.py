@@ -104,8 +104,8 @@ async def test_a_finished_utterance_frees_its_slot():
     assert svc._inflight == {}
 
 
-async def test_close_cancels_and_awaits_the_utterances_in_flight():
-    svc = _service(max_utterances=4)
+async def test_close_gives_up_the_utterances_that_take_too_long_and_says_how_many(caplog):
+    svc = _service(max_utterances=4, stop_timeout_s=0.05)
     blocking = _Blocking()
     svc._handle_utterance = blocking  # type: ignore[method-assign]
     svc._fire(Speaker(GUILD, ROOM, "u1"), object(), _state())
@@ -116,6 +116,7 @@ async def test_close_cancels_and_awaits_the_utterances_in_flight():
 
     assert blocking.cancelled == 2
     assert svc._inflight == {}
+    assert "2 utterances are given up" in caplog.text
 
 
 class _FakeReader:

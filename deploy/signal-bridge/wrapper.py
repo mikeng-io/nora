@@ -676,6 +676,7 @@ async def run(cfg: BridgeConfig) -> None:
         await asyncio.wait({receiving})
         bridge.stop_replay()
         replay_task.cancel()
+        await asyncio.wait({replay_task})
         await engine.dispose()
 
 
@@ -711,8 +712,10 @@ async def _receive(cfg: BridgeConfig, bridge: Bridge) -> None:
             await asyncio.wait_for(child.wait(), timeout=_CHILD_SECONDS)
         except TimeoutError:
             child.kill()
+            await child.wait()
         await asyncio.wait({capturing}, timeout=1)
         capturing.cancel()
+        await asyncio.wait({capturing})
 
 
 def main() -> None:

@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -212,6 +213,24 @@ async def test_a_bridge_that_is_asked_to_stop_ends_what_it_does_and_keeps_what_i
     assert await asyncio.to_thread(world.process.wait, 2.5) == 0
     said = [str(fields) for _, fields in await redis_client.xrange(STREAM)]
     assert len(said) == 1 and "while it ends" in said[0]
+
+
+@pytest.mark.parametrize("twice", [False, True], ids=["by its own limit", "by a second signal"])
+async def test_an_end_that_hangs_is_given_up(world: InstagramWorld, twice: bool) -> None:
+    """A volume that never answers holds the reader of the list of rooms for ever."""
+    _admits(world)
+    await world.start()
+    assert world.process is not None
+    (world.kept / "instagram.json").unlink()
+    os.mkfifo(world.kept / "instagram.json")
+    await asyncio.sleep(2.5)  # it reads the list every two seconds
+    world.process.terminate()
+    await asyncio.sleep(0.5)
+    assert world.process.poll() is None
+    if twice:
+        world.process.terminate()
+    ended = await asyncio.to_thread(world.process.wait, 1 if twice else 5)
+    assert ended == (-signal.SIGTERM if twice else 1)
 
 
 async def test_a_message_of_another_room_is_refused_before_anything_is_sent(

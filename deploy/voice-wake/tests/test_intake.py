@@ -3,8 +3,12 @@ answers: one utterance keeps one id through all its attempts, and no log line ho
 
 # ruff: noqa: S101, S105, S106 - synthetic protocol tests use assertions and a fake credential.
 
+import asyncio
 import logging
+import os
+import signal
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import aiohttp
 import numpy as np
@@ -126,3 +130,46 @@ async def test_two_utterances_of_one_speaker_have_two_ids_and_the_metrics_count_
     assert len({body["id"] for _, _, body in nora.seen}) == 2
     assert 'nora_wake_utterances_total{outcome="complete"} 1' in svc.metrics()
     assert 'nora_wake_utterances_total{outcome="rejected"} 1' in svc.metrics()
+
+
+async def test_a_stop_request_lets_nora_be_told_what_is_in_recognition(nora, monkeypatch):
+    recognising, recognised = asyncio.Event(), asyncio.Event()
+
+    async def words(*_args, **_kwargs):
+        recognising.set()
+        await recognised.wait()
+        return WORDS
+
+    monkeypatch.setattr(service_mod, "transcribe", words)
+    svc = WakeService(Config(
+        model_path="/nonexistent", nora_url=str(nora.make_url("")), nora_credential=CREDENTIAL,
+        bridge_token="t", listen_host="127.0.0.1", listen_port=0, health_host="127.0.0.1",
+        health_port=0))
+    nora.answers.append(_said("complete"))
+    running = asyncio.create_task(svc.run())
+    async with asyncio.timeout(5):
+        while svc._server is None:
+            await asyncio.sleep(0.01)
+        state = SimpleNamespace(model=SimpleNamespace(reset=lambda: None), vad=None, wakes=0,
+                                utterances=0)
+        svc._fire(Speaker("100000000000000203", "100000000000000401", "100000000000000501"),
+                  Utterance(audio=np.zeros(1600, dtype=np.int16), peak_score=0.9), state)
+        await recognising.wait()
+
+        os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.sleep(0.2)
+        assert not running.done()
+        assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL, "a second one ends it at once"
+        recognised.set()
+        await running
+
+    assert [body["words"] for _, _, body in nora.seen] == [WORDS]
+
+
+async def test_a_stop_request_that_comes_while_the_gate_starts_is_kept():
+    svc = WakeService(Config(
+        model_path="/nonexistent", bridge_token="t", listen_host="127.0.0.1", listen_port=0,
+        health_host="127.0.0.1", health_port=0))
+    asyncio.get_running_loop().call_soon(os.kill, os.getpid(), signal.SIGTERM)
+
+    await asyncio.wait_for(svc.run(), timeout=2)
