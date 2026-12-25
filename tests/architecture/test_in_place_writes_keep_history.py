@@ -62,6 +62,7 @@ _RAW = re.compile(
 _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
     "nora/infra/sql/presence.py": frozenset({"presence_places"}),
     "nora/infra/sql/room_holds.py": frozenset({"room_hold", "work_hold"}),
+    "nora/media/adapters/small_copy_store.py": frozenset({"small_copy", "clean_film"}),
     "nora/infra/sql/mobility_writes.py": frozenset({"presence_stays", "presence_trips"}),
     "nora/memory/adapters/stored_item_planes.py": frozenset(BACKFILL_ITEM_SOURCES),
     "nora/memory/adapters/exposure_repair.py": frozenset({"claim", "intention"}),

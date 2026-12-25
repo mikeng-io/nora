@@ -5,7 +5,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypeVar
+
+Made_co = TypeVar("Made_co", covariant=True)
+Made_contra = TypeVar("Made_contra", contravariant=True)
 
 #: The long side of a small copy, in pixels; a smaller original keeps its size.
 LONG_SIDE = 640
@@ -71,23 +74,26 @@ class MakingFailedError(Exception):
     """It ran out of memory, or its decoder failed: another try may go better."""
 
 
-class SmallCopyMaker(Protocol):
-    async def make(self, data: bytes, *, video: bool) -> MadeCopy:
+class SmallCopyMaker(Protocol[Made_co]):
+    """Makes a small copy, or a clean film."""
+
+    async def make(self, data: bytes, *, video: bool) -> Made_co:
         """Raises `CannotBeMadeError`, `MakingFailedError` when another try may go better, or
         anything else when it could not start, which is no fault of the original. Cancelled, it
         stops at once whatever it runs."""
         ...
 
 
-class SmallCopyStore(Protocol):
-    """Which held media have a small copy, over every unit's readable posts."""
+class SmallCopyStore(Protocol[Made_contra]):
+    """Which held media have a small copy, over every unit's readable posts and rooms; or which
+    videos of shared rooms have a clean film."""
 
     async def without_copy(self, *, limit: int) -> tuple[Original, ...]:
         """Readable media with none and not given up on: the newest never tried, then the one
         tried longest ago, so that no number of failures keeps another waiting."""
         ...
 
-    async def begin(self, original: str, sha256: str, made: MadeCopy) -> bool:
+    async def begin(self, original: str, sha256: str, made: Made_contra) -> bool:
         """Name the bytes before they are stored. False when another process already did."""
         ...
 

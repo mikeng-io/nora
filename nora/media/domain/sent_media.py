@@ -12,6 +12,7 @@ from uuid import UUID
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.domain.media import PICTURE_NOTES
 from nora.media.domain.attachments import FileKey, FilePlace, FileScope, SentFile, decode_file
+from nora.media.domain.clean_film import CleanFilm
 from nora.media.domain.gallery import GalleryPlace, MediumKey, Size, SmallCopy
 
 T = TypeVar("T")
@@ -31,10 +32,18 @@ def holds_notes(media_type: str, piece: bytes) -> bool:
     return notes is None or any(mark in piece for mark in notes)
 
 
+def _plain(media_type: str) -> str:
+    return media_type.split(";", 1)[0].strip().lower()
+
+
+def is_a_video(media_type: str) -> bool:
+    return _plain(media_type).startswith("video/")
+
+
 @dataclass(frozen=True, slots=True)
 class RoomMedium:
-    """A held picture or video of a message, with its `place` in the unit's walk, its small copy
-    and what Nora says it shows."""
+    """A held picture or video of a message, with its `place` in the unit's walk, its small copy,
+    a shared room's video's clean film, and what Nora says it shows."""
 
     file: SentFile
     place: FilePlace
@@ -43,14 +52,15 @@ class RoomMedium:
     height: int | None
     seconds: float | None
     reading: str | None = None
+    film: CleanFilm | None = None
 
     @property
     def media_type(self) -> str:
-        return self.file.media_type.split(";", 1)[0].strip().lower()
+        return _plain(self.file.media_type)
 
     @property
     def is_video(self) -> bool:
-        return self.media_type.startswith("video/")
+        return is_a_video(self.file.media_type)
 
 
 def blob_key(key: FileKey, size: Size) -> str:

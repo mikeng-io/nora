@@ -102,6 +102,9 @@ _UNRESOLVABLE: frozenset[tuple[str, str, str, str]] = frozenset(
         ("nora/obs/metrics.py", "inc", "inc", "value"),
         ("nora/obs/metrics.py", "observe", "observe", "value"),
         ("nora/presence/collector.py", "_count", "inc", "name"),
+        # Two names given at construction, each read back by a test under `tests/infra`.
+        ("nora/media/app/small_copies.py", "_make_due", "inc", "self._counted"),
+        ("nora/media/app/small_copies.py", "_failed", "inc", "self._counted"),
         ("nora/location/app/circles.py", "inc", "inc", "metric"),
         ("nora/memory/app/acts.py", "record_act_outcome", "observe", "act"),
         ("nora/memory/app/acts.py", "stream", "observe", "act"),

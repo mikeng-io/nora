@@ -463,8 +463,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                        'SqlFaceReferences.refuse publish': 1,
                                        'SqlFaceReferences._refuse sa.delete FACE_REFERENCE': 1},
  # Small copies are Nora's own derived bytes: their rows and their deletion stay in her stores.
- 'media/adapters/small_copy_store.py': {'SqlSmallCopies.gone sa.delete SMALL_COPY': 1,
-                                        'SqlSmallCopies.let_go sa.delete SMALL_COPY': 1},
+ 'media/adapters/small_copy_store.py': {'_Copies.gone sa.delete table': 1,
+                                        '_Copies.let_go sa.delete table': 1},
  # Decodes one picture or video apart; it writes only its answer.
  'media/adapters/small_copy_maker.py': {'_answer_of asyncio.create_subprocess_exec': 1},
  'media/adapters/small_copy_process.py': {'_tool subprocess.run': 1},

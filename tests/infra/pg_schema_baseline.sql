@@ -433,6 +433,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT account_relink_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
@@ -481,6 +482,7 @@ ADD CONSTRAINT ck_social_item_state_graph_pair CHECK (((unit IS NULL) = (graph_i
 ADD CONSTRAINT ck_social_poll_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_tool_call_log_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT claim_support_pkey PRIMARY KEY (claim_id, unit);
+ADD CONSTRAINT clean_film_pkey PRIMARY KEY (original_sha256);
 ADD CONSTRAINT cognition_carry_pkey PRIMARY KEY (id);
 ADD CONSTRAINT cognition_self_wake_pkey PRIMARY KEY (id);
 ADD CONSTRAINT cognition_self_wake_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.cognition_session(id);
@@ -956,6 +958,7 @@ ALTER TABLE ONLY public.claim_support
 ALTER TABLE ONLY public.claim_support
 ALTER TABLE ONLY public.claim_support
 ALTER TABLE ONLY public.claim_support
+ALTER TABLE ONLY public.clean_film
 ALTER TABLE ONLY public.cognition_carry
 ALTER TABLE ONLY public.cognition_self_wake
 ALTER TABLE ONLY public.cognition_self_wake
@@ -1756,6 +1759,11 @@ CONSTRAINT ck_claim_support_graph_pair CHECK (((unit IS NULL) = (graph_id IS NUL
 CONSTRAINT ck_claim_support_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_claim_support_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_claim_support_tally CHECK (((support_count >= 0) AND ((support_count = 0) = (last_evidenced_at IS NULL))))
+CONSTRAINT ck_clean_film_attempts CHECK ((attempts >= 0)),
+CONSTRAINT ck_clean_film_described CHECK (((film_sha256 IS NULL) OR ((size > 0) AND (width > 0) AND (height > 0) AND (seconds >= (0)::double precision) AND (codecs <> ''::text)))),
+CONSTRAINT ck_clean_film_names_its_bytes CHECK (((state = 'failed'::text) = (film_sha256 IS NULL))),
+CONSTRAINT ck_clean_film_sha256 CHECK (((original_sha256 ~ '^[0-9a-f]{64}$'::text) AND ((film_sha256 IS NULL) OR (film_sha256 ~ '^[0-9a-f]{64}$'::text)))),
+CONSTRAINT ck_clean_film_state CHECK ((state = ANY (ARRAY['kept'::text, 'going'::text, 'failed'::text])))
 CONSTRAINT ck_cognition_carry_state CHECK ((state = ANY (ARRAY['carried'::text, 'released'::text, 'struck'::text])))
 CONSTRAINT ck_cognition_self_wake_outcome CHECK ((outcome = ANY (ARRAY['recorded'::text, 'refused'::text]))),
 CONSTRAINT ck_cognition_self_wake_outcome_shape CHECK (((outcome = 'recorded'::text) OR (refusal_reason IS NOT NULL))),
@@ -2599,6 +2607,7 @@ CREATE INDEX idx_bridge_event_conv ON public.bridge_event USING btree (platform,
 CREATE INDEX idx_bridge_work_claim ON public.bridge_work USING btree (state, due_at);
 CREATE INDEX idx_bridge_work_conv ON public.bridge_work USING btree (platform, account_key, conversation_id, ordinal);
 CREATE INDEX idx_browser_tasks_scope_open ON public.browser_tasks USING btree (scope, instance) WHERE (status = 'open'::text);
+CREATE INDEX idx_clean_film_film ON public.clean_film USING btree (film_sha256);
 CREATE INDEX idx_cognition_carry_unit_stimulus ON public.cognition_carry USING btree (unit, stimulus_id, id);
 CREATE INDEX idx_cognition_self_wake_unit_recorded ON public.cognition_self_wake USING btree (unit, recorded_at);
 CREATE INDEX idx_cognition_self_wake_unit_ref ON public.cognition_self_wake USING btree (unit, wake_ref);
@@ -2862,6 +2871,7 @@ CREATE TABLE public.bridge_work (
 CREATE TABLE public.browser_tasks (
 CREATE TABLE public.claim (
 CREATE TABLE public.claim_support (
+CREATE TABLE public.clean_film (
 CREATE TABLE public.cognition_carry (
 CREATE TABLE public.cognition_self_wake (
 CREATE TABLE public.cognition_session (
@@ -4641,6 +4651,7 @@ attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
+attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 1 NOT NULL,
 attribute text,
 attribute text,
@@ -4826,6 +4837,7 @@ coalesce(nullif(p_object->>'description', ''),
 code_hash text,
 code_hash text,
 code_version text NOT NULL,
+codecs text,
 col text;
 collab boolean DEFAULT false NOT NULL,
 collection text NOT NULL,
@@ -5295,6 +5307,7 @@ field_meta jsonb DEFAULT '{}'::jsonb NOT NULL,
 file text NOT NULL,
 filename text,
 files jsonb NOT NULL,
+film_sha256 text,
 finished_at timestamp with time zone,
 finished_at timestamp with time zone,
 finished_at timestamp with time zone,
@@ -5391,6 +5404,7 @@ head_revision_id uuid NOT NULL,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid,
 heard timestamp with time zone,
+height integer,
 height integer,
 height integer,
 held_until timestamp with time zone NOT NULL
@@ -6270,6 +6284,7 @@ origin_room text,
 origin_room text,
 origin_room text,
 original_height integer,
+original_sha256 text NOT NULL,
 original_sha256 text NOT NULL,
 original_width integer,
 outcome text DEFAULT ''::text NOT NULL,
@@ -7208,6 +7223,7 @@ scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 sealed text,
 seconds double precision,
+seconds double precision,
 seconds integer NOT NULL,
 seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -7269,6 +7285,7 @@ situation jsonb NOT NULL,
 size bigint DEFAULT '0'::bigint NOT NULL,
 size bigint DEFAULT '0'::bigint NOT NULL,
 size bigint NOT NULL,
+size bigint,
 size bigint,
 size integer DEFAULT 0 NOT NULL,
 size_bytes bigint NOT NULL,
@@ -7418,6 +7435,7 @@ state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'prepared'::text NOT NULL,
 state text DEFAULT 'waiting'::text NOT NULL,
+state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
@@ -7649,6 +7667,7 @@ trace_id text,
 tracked integer DEFAULT 0 NOT NULL,
 transcript jsonb NOT NULL,
 transition text NOT NULL,
+tried_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 tried_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 tries integer DEFAULT 0 NOT NULL,
 trigger jsonb,
@@ -7978,6 +7997,7 @@ watch_edge text NOT NULL,
 weighed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 why text NOT NULL,
 why text NOT NULL,
+width integer,
 width integer,
 width integer,
 window_end timestamp with time zone,

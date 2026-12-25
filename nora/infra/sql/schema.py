@@ -76,6 +76,7 @@ from nora.infra.sql.schema_documents import (
 )
 from nora.infra.sql.schema_drafts import DRAFTS as DRAFTS
 from nora.infra.sql.schema_file_uploads import FILE_UPLOADS as FILE_UPLOADS
+from nora.infra.sql.schema_gallery import CLEAN_FILM as CLEAN_FILM
 from nora.infra.sql.schema_gallery import SMALL_COPY as SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_LISTS as MUSIC_LISTS
 from nora.infra.sql.schema_managed import (

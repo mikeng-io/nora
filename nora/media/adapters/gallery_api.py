@@ -23,6 +23,7 @@ from nora.media.adapters.attachments_api import DirectSource, RoomSource
 from nora.media.app.gallery import SERVED_TYPES, GalleryReads, Named, ShownMedium
 from nora.media.app.whole_gallery import ShownItem, ShownRoomMedium, WholeGallery
 from nora.media.domain import sent_media
+from nora.media.domain.clean_film import FILM_TYPE
 from nora.media.domain.gallery import decode_blob
 from nora.media.domain.sent_media import blob_key
 from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, PersonRef, RoomRef
@@ -113,7 +114,8 @@ class MediaCopy(BaseModel):
 
 
 class MediaFile(BaseModel):
-    """The picture or video itself; its measures are the item's own."""
+    """The picture or video itself; its measures are the item's own. Of a video of a shared room it
+    is a copy with the same pictures and sound, without what its camera wrote beside them."""
 
     key: str
     hash: str
@@ -121,6 +123,9 @@ class MediaFile(BaseModel):
     size: int
     width: int | None = None
     height: int | None = None
+    codecs: str | None = Field(None, description=(
+        "What a video of a shared room is encoded with, as RFC 6381 writes it, so that a page can "
+        "ask its browser whether it plays; null for a picture and wherever nobody looked."))
 
 
 class MediaItem(BaseModel):
@@ -155,8 +160,9 @@ class MediaDetail(MediaItem):
     full: MediaFile | None = Field(None, description="Null when `withheld` says why.")
     withheld: Literal["type", "may_tell_where"] | None = Field(None, description=(
         "`type`: a browser is not sent such a file, as with HEIC. `may_tell_where`: it was sent in "
-        "a shared room and may say where it was taken, as any video there and a picture that still "
-        "holds its camera's notes. Other reasons may come."))
+        "a shared room and may say where it was taken, as a picture that still holds its camera's "
+        "notes and a video of which no copy without them is there, or not yet. Other reasons may "
+        "come."))
     reading: str | None = None
     caption: str | None = None
     faces_sought: bool = Field(description=(
@@ -206,6 +212,10 @@ def _to_item(shown: ShownItem) -> MediaItem:
 
 def _full(shown: ShownItem) -> MediaFile | None:
     medium = shown.medium
+    if isinstance(shown, ShownRoomMedium) and shown.full and (film := shown.medium.film):
+        return MediaFile(
+            key=shown.full, hash=film.sha256, media_type=FILM_TYPE, size=film.size,
+            width=film.facts.width, height=film.facts.height, codecs=film.facts.codecs)
     if isinstance(shown, ShownMedium):
         key = shown.medium.key.blob("full") if medium.media_type in SERVED_TYPES else None
         sha256, size = shown.medium.sha256, shown.medium.size

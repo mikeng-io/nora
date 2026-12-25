@@ -5,6 +5,7 @@ owns:
   - custody completes before the record promises bytes: "a handle exists only for bytes Nora holds"
   - media handle: "the short prefix of an item's hash that a transcript cites it by"
   - small copy: "a small upright picture, or a video's still, made once from held bytes, that lives and is seen only as long as its original may be"
+  - clean film: "a copy of a video sent in a shared room, with the same pictures and sound and nothing its camera wrote beside them, that lives and is seen only as long as its original may be"
   - sent file: "a held file that a person's message carried, other than a picture or a video, as whoever may see that message now finds it"
   - media label: "the kind of an item (image, voice note, audio, video, document) drawn from its registered media type"
 area: media
@@ -89,8 +90,9 @@ message that names them after.
 - A moving picture keeps its movement in the copy. **A picture no copy can be made of is one
   she does not have**, as an attachment that never arrived: a photo in a format the library
   cannot write, one that is damaged, or one too large to hold uncompressed.
-- **A video keeps its place.** What a camera writes into a video is not taken out, neither
-  here nor when one comes from a platform.
+- **A video keeps its place.** What a camera writes into a video is not taken out of what is
+  stored, neither here nor when one comes from a platform. A shared room is shown a
+  [copy](#the-store) without it.
 - Nothing that comes from a platform changes by this: it is read as it is stored.
 
 ## The store
@@ -111,6 +113,17 @@ carries nothing the original says about itself, such as where it was taken. It g
 original, whatever ends that: expiry, removal at the source, forgetting or revocation; and it stays
 while any post or room still shows the same picture. Whoever may see the original may see it, and
 nobody else.
+
+A **clean film** of each video that a shared room shows is made, kept and let go in the same way.
+
+- **Nothing is encoded anew.** It holds the first track of pictures and the first of sound as they
+  were, stands upright, and has only what a player needs to show them. The notes an encoder or a
+  camera put between the pictures are gone too.
+- **It is read back before it is kept**, against a list of what may be in it, not of what may not.
+  Whatever is unknown there gives no film, as does one that no browser plays, or that could not be
+  played right without what was taken out. The video then stays a still.
+- What an encoder wrote inside the coded sound itself is not looked for.
+- It takes about as much room as the original, which is kept for Nora and for whoever sent it.
 
 ## Scope
 
@@ -154,9 +167,10 @@ downloaded in the portal, with its name, who sent it and when.
 - **Pictures and videos are not among them** but in the [gallery](../web/gallery.md#what-it-shows), under
   these same rules of who sees one and when it goes. There WhatsApp's from before its bridge passed on
   what was meant to vanish are left out, because a picture is what is most often sent to be seen once.
-  A shared room's picture is given whole only when its bytes hold no notes of a camera's, and a shared
-  room's video never: whoever joined later did not have them from the app, and they may say where it was
-  taken. Whoever opens such a one is told that this is why. The holder of a direct room has their own as it is stored.
+  A shared room's picture is given whole only when its bytes hold no notes of a camera's, and of a shared
+  room's video only the [clean film](#the-store), never the original: whoever joined later did not have them
+  from the app, and they may say where it was taken. Whoever opens one that is held back is told that this
+  is why. The holder of a direct room has their own as it is stored.
 - A picture or video sent under another type is not handed out: the original may still say where it was taken. Its own bytes tell which it is: a file whose
   tracks are all sound leaves, one that has a picture track does not.
 

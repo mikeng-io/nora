@@ -166,14 +166,17 @@ class WholeGallery:
             room, key = medium.file.room, medium.file.key
             if room is None and key not in direct:
                 continue
-            # A video keeps where it was filmed: whoever joined later never had that from the app.
+            # A video keeps where it was filmed: whoever joined later never had that from the app,
+            # so in a shared room it is its clean film or nothing.
+            held_back = room is not None and medium.is_video and medium.film is None
             full = direct.get(key) if room is None else (
-                None if medium.is_video else blob_key(key, "full"))
+                None if held_back else blob_key(key, "full"))
+            served = medium.film is not None or medium.media_type in SERVED_TYPES
             found.append(ShownRoomMedium(
                 medium, self._authority.named(room) if room is not None else None,
-                full if medium.media_type in SERVED_TYPES else None,
+                full if served else None,
                 released(medium.reading, self._screen) if texts else None,
-                may_tell_where=room is not None and medium.is_video))
+                may_tell_where=held_back))
         return tuple(found)
 
     async def _one(self, viewer: str, scope: FileScope, key: FileKey) -> ShownRoomMedium:
@@ -190,7 +193,8 @@ class WholeGallery:
 
         async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[ShownItem, bool]:
             shown = await self._with_people(await self._one(viewer, scope, key))
-            if shown.room is None or shown.full is None or self._blobs is None:
+            if (shown.room is None or shown.full is None or self._blobs is None
+                    or shown.medium.film is not None):
                 return shown, True
             tells = await self._tells_where(self._blobs, shown.medium.file.sha256)
             # It, or a name in it, may have gone while that was read.
@@ -244,8 +248,9 @@ class WholeGallery:
         return await self._authority.twice(viewer, _load)
 
     async def get_blob(self, viewer: str, token: str) -> Read[OpenedMedium]:
-        """The bytes of a medium or of its small copy. Whether both may still be read is asked
-        after the whole file was checked, which can take a while."""
+        """The bytes of a medium, or of its small copy; of a shared room's video, those of its clean
+        film. Whether both may still be read is asked after the whole file was checked, which can
+        take a while."""
         named = decode_blob(token)
         if named is None:
             return await self._posts.get_blob(viewer, token)
@@ -254,14 +259,17 @@ class WholeGallery:
         async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[OpenedMedium, bool]:
             if self._blobs is None:
                 raise Unsettled
-            sha256 = self._sha256(await self._one(viewer, scope, key), size)
+            asked = await self._one(viewer, scope, key)
+            sha256, film = self._sha256(asked, size), asked.medium.film
             blob = await self._blobs.open(key=sha256)
             if blob is None:
                 raise NotVisible
             media_type = sniff_media_type(blob.head)
-            # A film that was sent as a picture tells too, whatever it holds.
+            # A film that was sent as a picture tells too, whatever it holds; a clean one was read
+            # back when it was made.
+            clean = film is not None and film.sha256 == blob.sha256
             if media_type not in SERVED_TYPES or (
-                    size == "full" and await _tells(blob, media_type)):
+                    size == "full" and not clean and await _tells(blob, media_type)):
                 raise NotVisible
             if self._sha256(await self._one(viewer, scope, key), size) != blob.sha256:
                 raise NotVisible
@@ -277,5 +285,7 @@ class WholeGallery:
         if size == "small" and medium.small is not None:
             return medium.small.sha256
         if size == "full" and shown.room is not None and shown.full is not None:
-            return medium.file.sha256
+            if medium.is_video and medium.film is None:
+                raise NotVisible
+            return medium.film.sha256 if medium.film is not None else medium.file.sha256
         raise NotVisible

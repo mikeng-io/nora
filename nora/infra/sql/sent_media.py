@@ -81,9 +81,12 @@ def is_readable() -> sa.ColumnElement[bool]:
     return sa.and_(named, vanishes(_M.raw_json).is_not(None))
 
 
-def sent_pictures(files_stay: Collection[str], *, edited: bool) -> sa.Select[Any]:
+def sent_pictures(
+    files_stay: Collection[str], *which: sa.ColumnElement[bool], edited: bool,
+) -> sa.Select[Any]:
     """Every picture and video that anybody may be shown of a room. With `edited`, only those of
-    messages an edit may have taken one off, with both envelopes; without, all the others."""
+    messages an edit may have taken one off, with both envelopes; without, all the others. `which`
+    asks for less."""
     touched = sa.and_(_M.platform.not_in(sorted(files_stay)),
                       sa.exists().where(MESSAGE_EDIT.c.message_id == _M.id))
     size = BLOB.op("->>")("size")
@@ -100,4 +103,4 @@ def sent_pictures(files_stay: Collection[str], *, edited: bool) -> sa.Select[Any
     return sa.select(*columns).select_from(MESSAGES.join(CARRIED, sa.true())).where(
         *readable_messages(), is_readable(), is_a_picture(), touched if edited else ~touched,
         _M.unit.is_not(None),
-        sa.or_(_M.conversation_type == "group", _M.direct_owner.is_not(None)))
+        sa.or_(_M.conversation_type == "group", _M.direct_owner.is_not(None)), *which)

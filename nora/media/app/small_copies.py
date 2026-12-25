@@ -1,6 +1,7 @@
-"""Makes the small copy of every held picture and video, a few at a time and newest first, and
-deletes each with its original. Whether an original may still be read decides both, so whatever
-ends it, its copy ends too. Nothing here logs a hash."""
+"""Makes the small copy of every held picture and video, and the clean film of every video of a
+shared room, a few at a time and newest first, and deletes each with its original. Whether an
+original may still be read decides both, so whatever ends it, its copy ends too. Nothing here logs
+a hash."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Any, Generic, Protocol, TypeVar
 
 from nora.domain.ports import BlobStore
 from nora.media.domain.small_copies import (
@@ -20,6 +22,14 @@ from nora.media.domain.small_copies import (
     SmallCopyStore,
 )
 from nora.obs.metrics import Metrics
+
+
+class Made(Protocol):
+    @property
+    def data(self) -> bytes: ...
+
+
+M = TypeVar("M", bound=Made)
 
 log = logging.getLogger("nora.media.small_copies")
 
@@ -35,12 +45,18 @@ STORE_IS_DOWN = 3
 PUT_GRACE_SECONDS = 3600.0
 
 
-class SmallCopies:
+class SmallCopies(Generic[M]):
+    """One kind of copy. `then` is another kind, seen to after this one in the same loop, so that
+    two are never made at once; `counted` is the metric of its outcomes."""
+
     def __init__(
-        self, *, store: SmallCopyStore, maker: SmallCopyMaker, blobs: BlobStore, metrics: Metrics,
-        making: bool, make_seconds: float = MAKE_SECONDS,
+        self, *, store: SmallCopyStore[M], maker: SmallCopyMaker[M], blobs: BlobStore,
+        metrics: Metrics, making: bool, make_seconds: float = MAKE_SECONDS,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        counted: str = "nora_small_copies_total", then: SmallCopies[Any] | None = None,
     ) -> None:
+        self._counted = counted
+        self._then = then
         self._store = store
         self._maker = maker
         self._blobs = blobs
@@ -52,11 +68,14 @@ class SmallCopies:
     async def run(self) -> None:
         while True:
             await self._sleep(TICK_SECONDS)
-            try:
-                await self.tick()
-            except Exception as exc:  # noqa: BLE001 - never a traceback that could name a picture
-                log.error("small copies: a tick failed: %s", type(exc).__name__)
-                self._metrics.inc("nora_errors_total", stage="small_copies")
+            kind: SmallCopies[Any] | None = self
+            while kind is not None:
+                try:
+                    await kind.tick()
+                except Exception as exc:  # noqa: BLE001 - its traceback could name a picture
+                    log.error("small copies: a tick failed: %s", type(exc).__name__)
+                    self._metrics.inc("nora_errors_total", stage="small_copies")
+                kind = kind._then
 
     async def tick(self) -> None:
         await self._store.let_go()
@@ -96,7 +115,7 @@ class SmallCopies:
         finally:  # What was made before a failure is shown all the same.
             if made:
                 await self._store.keep(made)
-                self._metrics.inc("nora_small_copies_total", len(made), outcome="made")
+                self._metrics.inc(self._counted, len(made), outcome="made")
 
     def _store_failed(self, what: str, exc: Exception) -> None:
         log.error("small copies: a %s failed: %s", what, type(exc).__name__)
@@ -130,4 +149,4 @@ class SmallCopies:
     ) -> None:
         await self._store.failed(original.sha256, for_good=for_good, size=size)
         self._metrics.inc(
-            "nora_small_copies_total", outcome="impossible" if for_good else "failed")
+            self._counted, outcome="impossible" if for_good else "failed")

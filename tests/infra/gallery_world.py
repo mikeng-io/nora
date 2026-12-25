@@ -25,12 +25,12 @@ from nora.domain.sightings import Sighting
 from nora.infra.sql.cognitive_graph_schema import CLAIM, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
-from nora.infra.sql.schema_gallery import SMALL_COPY
+from nora.infra.sql.schema_gallery import CLEAN_FILM, SMALL_COPY
 from nora.media import gallery_routes, media_blob_route
 from nora.media import wire as media_wire
-from nora.media.adapters.small_copy_maker import SmallCopyProcess
+from nora.media.adapters.small_copy_maker import CleanFilmProcess, SmallCopyProcess
 from nora.media.adapters.small_copy_process import RefusedError, shrink
-from nora.media.adapters.small_copy_store import SqlSmallCopies
+from nora.media.adapters.small_copy_store import SqlCleanFilms, SqlSmallCopies
 from nora.media.app.small_copies import SmallCopies
 from nora.media.domain.face_references import LearnedFace
 from nora.media.domain.small_copies import LONG_SIDE, MOST_PIXELS, CannotBeMadeError, MadeCopy
@@ -234,6 +234,19 @@ class GalleryWorld:
             await loop.tick()
         return loop
 
+    async def cleaned(self, *, times: int = 1, **changes: Any) -> None:
+        """The same for the clean films."""
+        loop = SmallCopies(**{
+            "store": SqlCleanFilms(self.engine), "maker": CleanFilmProcess(), "blobs": self.blobs,
+            "metrics": self.world.metrics, "making": True, "counted": "nora_clean_films_total",
+            **changes})
+        for _ in range(times):
+            await loop.tick()
+
+    async def films(self) -> dict[str, Any]:
+        async with self.engine.connect() as conn:
+            return {r.original_sha256: r for r in await conn.execute(sa.select(CLEAN_FILM))}
+
     async def small(self) -> dict[str, Any]:
         async with self.engine.connect() as conn:
             return {r.original_sha256: r for r in await conn.execute(sa.select(SMALL_COPY))}
@@ -241,8 +254,9 @@ class GalleryWorld:
     async def hours_later(self, hours: float = 2) -> None:
         """Let the time a copy or a failure must rest go by."""
         async with self.engine.begin() as conn:
-            await conn.execute(sa.update(SMALL_COPY).values(
-                tried_at=SMALL_COPY.c.tried_at - timedelta(hours=hours)))
+            for table in (SMALL_COPY, CLEAN_FILM):
+                await conn.execute(sa.update(table).values(
+                    tried_at=table.c.tried_at - timedelta(hours=hours)))
         for key in self.blobs.put_at:
             self.blobs.put_at[key] -= hours * 3600
 

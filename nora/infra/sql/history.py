@@ -283,6 +283,7 @@ NOT_RESTORED: dict[str, str] = {
     "music_songs": "the songs a group's music found and played; no turn reads them",
     "music_sounds": "fetched again when a list wants the song; let go once it was played",
     "small_copy": "made again from the original while a held post still shows it",
+    "clean_film": "made again from the original while a shared room still shows it",
     "music_work": "fetching for a group's music, claimed and redone from the list",
     "activity_head": "live state and debounce only, rebuilt by the next poll",
     "activity_admission": "intake deduplication only, no collector runs during replay",

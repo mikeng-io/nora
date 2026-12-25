@@ -1,4 +1,5 @@
-"""Makes one small copy in a process of its own, run as a script (`small_copy_maker` starts it).
+"""Makes one small copy, or the clean film of a video, in a process of its own, run as a script
+(`small_copy_maker` starts it).
 
 A thread that decodes cannot be stopped; this can. It takes the original on stdin and the limits as
 one JSON argument, and writes a line of JSON, then the copy. An answer without a copy means there
@@ -10,6 +11,7 @@ import contextlib
 import json
 import os
 import resource
+import shutil
 import subprocess
 import sys
 from io import BytesIO
@@ -24,6 +26,12 @@ _STILL_AT = 1.0
 _ORIENTATION = 0x0112
 #: The orientations that swap width and height.
 _ON_ITS_SIDE = (5, 6, 7, 8)
+#: The units of a film's stream that are its pictures and their setup, by the codecs browsers play.
+#: Whoever started this holds the same list (`clean_film`) and reads the copy back by it.
+_PICTURE_UNITS = {"h264": "1|5|7|8", "hevc": "0-9|16-21|32-34"}
+#: The setup of HEVC: how long it is before its units, those that belong there, and how far into a
+#: film just written it begins and ends.
+_SETUP_HEAD, _SETUP_UNITS, _SETUP_WITHIN = 23, (32, 33, 34), 1024 * 1024
 
 
 class RefusedError(Exception):
@@ -78,14 +86,18 @@ def _tool(*args: str) -> bytes:
         stderr=subprocess.DEVNULL).stdout
 
 
-def _still(video: bytes, *, most_pixels: int) -> tuple[bytes, float | None]:
-    """One frame of a video as PNG, and the video's length."""
+def _taken_in(most_pixels: int) -> tuple[str, ...]:
+    """Write the video to a file and say how it is to be read."""
     # Video containers need a file that can be sought in; whoever started this deletes the folder.
     with open("original", "wb") as file:
-        file.write(video)
+        shutil.copyfileobj(sys.stdin.buffer, file)
     # Read as MP4 whatever it looks like: a playlist would have another file of this machine opened.
-    quiet = ("-hide_banner", "-loglevel", "error", "-threads", "1", "-max_pixels", str(most_pixels),
-             "-f", "mov")
+    return ("-hide_banner", "-loglevel", "error", "-threads", "1", "-max_pixels", str(most_pixels),
+            "-f", "mov")
+
+
+def _still(quiet: tuple[str, ...]) -> tuple[bytes, float | None]:
+    """One frame of a video as PNG, and the video's length."""
     seconds = None
     with contextlib.suppress(ValueError, subprocess.CalledProcessError):
         told = float(_tool("ffprobe", *quiet, "-show_entries", "format=duration", "-of",
@@ -96,21 +108,95 @@ def _still(video: bytes, *, most_pixels: int) -> tuple[bytes, float | None]:
                  "-threads", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"), seconds
 
 
-def _limit(memory: int, seconds: int) -> None:
+def _codecs(quiet: tuple[str, ...]) -> tuple[str | None, bool]:
+    """What the film is encoded with, None where no copy could be played; whether it has sound."""
+    told = json.loads(_tool("ffprobe", *quiet, "-show_streams", "-of", "json", "file:original"))
+    films = [one for one in told["streams"] if one["codec_type"] == "video"
+             and not one["disposition"]["attached_pic"]]
+    sounds = [one for one in told["streams"] if one["codec_type"] == "audio"]
+    codec = films[0]["codec_name"] if films else None
+    # Colours only Dolby's own notes explain are wrong without them.
+    alone = any(side.get("dv_bl_signal_compatibility_id") == 0
+                for one in films[:1] for side in one.get("side_data_list", ()))
+    if codec not in _PICTURE_UNITS or alone or any(
+            one["codec_name"] != "aac" for one in sounds[:1]):
+        return None, False
+    return codec, bool(sounds)
+
+
+def _clean(quiet: tuple[str, ...]) -> str | None:
+    """Write the film again as it is encoded, without the rest; the new file, or None for none."""
+    codec, sounds = _codecs(quiet)
+    if codec is None:
+        return None
+
+    def _written_again(original: str, copy: str) -> None:
+        _tool("ffmpeg", *quiet, "-i", f"file:{original}", "-map", "0:V:0",
+              *(("-map", "0:a:0") if sounds else ()), "-c", "copy", "-map_metadata", "-1",
+              "-map_chapters", "-1", "-bsf:v", f"filter_units=pass_types={_PICTURE_UNITS[codec]}",
+              *(("-tag:v", "hvc1") if codec == "hevc" else ()), "-write_tmcd", "0",
+              "-fflags", "+bitexact", "-movflags", "+faststart", "-f", "mp4", f"file:{copy}")
+
+    _written_again("original", "copy")
+    if codec == "hevc" and _setup_cleaned("copy"):
+        _written_again("copy", "again")
+        return "again"
+    return "copy"
+
+
+def _setup_cleaned(name: str) -> bool:
+    """Take the notes out of the setup of a film just written; whether there were any."""
+    # The tool passes the setup on as it is. A gap stays there until the film is written once more.
+    with open(name, "r+b") as file:
+        start = file.read(_SETUP_WITHIN)
+        at = start.find(b"hvcC") + 4
+        size = int.from_bytes(start[at - 8:at - 4], "big") - 8
+        setup = start[at:at + size]
+        if at < 8 or size < _SETUP_HEAD or len(setup) < size:
+            return False
+        kept, arrays, here = 0, b"", _SETUP_HEAD
+        for _ in range(setup[_SETUP_HEAD - 1]):
+            begins = here
+            here += 3
+            for _ in range(int.from_bytes(setup[begins + 1:begins + 3], "big")):
+                here += 2 + int.from_bytes(setup[here:here + 2], "big")
+            if setup[begins:begins + 1] and setup[begins] & 63 in _SETUP_UNITS:
+                kept, arrays = kept + 1, arrays + setup[begins:here]
+        clean = setup[:_SETUP_HEAD - 1] + bytes([kept]) + arrays
+        gap = size - len(clean)
+        if gap < 8:  # No notes, or too few to be a box of nothing; then the copy is refused.
+            return False
+        file.seek(at - 8)
+        file.write((len(clean) + 8).to_bytes(4, "big") + b"hvcC" + clean
+                   + gap.to_bytes(4, "big") + b"free" + bytes(gap - 8))
+    return True
+
+
+def _limit(memory: int, seconds: int, most_bytes: int) -> None:
     """Bounds that whatever this starts inherits, and that hold if Nora is no more."""
     if sys.platform == "linux":  # Elsewhere the kernel does not keep this one.
         resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # A film may name the same bytes as many samples over, and would be written far larger.
+    resource.setrlimit(resource.RLIMIT_FSIZE, (most_bytes, most_bytes))
     with contextlib.suppress(OSError):
         os.nice(10)
 
 
 def main(asked: dict[str, Any]) -> None:
-    _limit(asked["memory"], asked["seconds"])
-    data, seconds = sys.stdin.buffer.read(), None
+    _limit(asked["memory"], asked["seconds"], asked["most_bytes"])
+    if asked["film"]:
+        name = _clean(_taken_in(asked["most_pixels"]))
+        sys.stdout.buffer.write(b"{}\n")
+        if name is not None:
+            with open(name, "rb") as film:
+                shutil.copyfileobj(film, sys.stdout.buffer)
+        return
     if asked["video"]:
-        data, seconds = _still(data, most_pixels=asked["most_pixels"])
+        data, seconds = _still(_taken_in(asked["most_pixels"]))
+    else:
+        data, seconds = sys.stdin.buffer.read(), None
     copy, small = b"", None
     size: tuple[int, int] | None
     try:

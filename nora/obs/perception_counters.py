@@ -25,4 +25,7 @@ PERCEPTION_COUNTERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("nora_small_copies_total",
      "Small copies of held pictures and videos, by outcome: made; failed (tried again, a few "
      "times); impossible (the original gives none).", ("outcome",)),
+    ("nora_clean_films_total",
+     "Clean films of videos sent in shared rooms, by the same outcomes; without one a video stays "
+     "a still.", ("outcome",)),
 )

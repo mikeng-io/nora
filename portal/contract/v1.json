@@ -3763,7 +3763,7 @@
        }
       ],
       "default": null,
-      "description": "`type`: a browser is not sent such a file, as with HEIC. `may_tell_where`: it was sent in a shared room and may say where it was taken, as any video there and a picture that still holds its camera's notes. Other reasons may come.",
+      "description": "`type`: a browser is not sent such a file, as with HEIC. `may_tell_where`: it was sent in a shared room and may say where it was taken, as a picture that still holds its camera's notes and a video of which no copy without them is there, or not yet. Other reasons may come.",
       "title": "Withheld"
      }
     },
@@ -3779,8 +3779,21 @@
     "type": "object"
    },
    "MediaFile": {
-    "description": "The picture or video itself; its measures are the item's own.",
+    "description": "The picture or video itself; its measures are the item's own. Of a video of a shared room it\nis a copy with the same pictures and sound, without what its camera wrote beside them.",
     "properties": {
+     "codecs": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What a video of a shared room is encoded with, as RFC 6381 writes it, so that a page can ask its browser whether it plays; null for a picture and wherever nobody looked.",
+      "title": "Codecs"
+     },
      "hash": {
       "title": "Hash",
       "type": "string"

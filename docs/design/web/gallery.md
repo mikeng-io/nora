@@ -35,8 +35,9 @@ thing, room, time or words. A picture whose bytes have expired leaves it.
 - **A room's picture says who is in it where it is opened**, if she [names people there](../media/recognition.md#in-pictures-people-send-in-a-group-room). The
   names have no place in it, and *not me* takes one off. The list and its choice of a person leave them out.
   Where she never looks, as in a direct room or one open to anyone, it says that, so that nobody is told of a fault.
-- **A shared room's video is a still with its length** and cannot be played here: the file may say
-  where it was filmed. What else is held back is in [custody](../media/custody.md#files-people-sent).
+- **A shared room's video plays from its [clean film](../media/custody.md#the-store)**, and is saved
+  as that. While there is none it is a still with its length. What else is held back is in
+  [custody](../media/custody.md#files-people-sent).
 
 The list shows small copies, under the same access as the picture. Opening one shows the
 picture and its reading at once. Its marks are a read of their own, because finding the faces

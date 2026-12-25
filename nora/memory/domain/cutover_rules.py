@@ -95,6 +95,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "access_statement", "account_relink", "analytics_watermark", "artifacts", "assess_report",
     "blob_tombstone",
     "bridge_action", "bridge_event", "bridge_event_alias", "bridge_work", "browser_tasks",
+    "clean_film",
     "cognition_carry", "cognition_self_wake", "cognition_session", "cognition_session_close",
     "cognition_wake",
     "cognition_wake_outcome", "comprehend_result", "comprehend_web_page", "compute_job_lease",

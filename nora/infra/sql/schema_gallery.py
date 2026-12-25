@@ -1,4 +1,5 @@
-"""The small copies of held pictures and videos, one row per original (media's)."""
+"""The small copies of held pictures and videos, and the clean films of videos, each one row per
+original (media's)."""
 
 from __future__ import annotations
 
@@ -43,3 +44,40 @@ SMALL_COPY = sa.Table(
 )
 
 IDX_SMALL_COPY_SMALL = sa.Index("idx_small_copy_small", SMALL_COPY.c.small_sha256)
+
+# The states are those of `small_copy`. Only videos that a shared room shows have a row.
+CLEAN_FILM = sa.Table(
+    "clean_film",
+    METADATA,
+    sa.Column("original_sha256", sa.Text, primary_key=True),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("film_sha256", sa.Text),
+    sa.Column("size", sa.BigInteger),
+    # As it is seen, upright.
+    sa.Column("width", sa.Integer),
+    sa.Column("height", sa.Integer),
+    sa.Column("seconds", sa.Float),
+    sa.Column("codecs", sa.Text),
+    sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column(
+        "tried_at", sa.DateTime(timezone=True), nullable=False,
+        server_default=sa.text("clock_timestamp()"),
+    ),
+    sa.CheckConstraint("state IN ('kept', 'going', 'failed')", name="ck_clean_film_state"),
+    sa.CheckConstraint(
+        "original_sha256 ~ '^[0-9a-f]{64}$' "
+        "AND (film_sha256 IS NULL OR film_sha256 ~ '^[0-9a-f]{64}$')",
+        name="ck_clean_film_sha256",
+    ),
+    sa.CheckConstraint(
+        "(state = 'failed') = (film_sha256 IS NULL)", name="ck_clean_film_names_its_bytes",
+    ),
+    sa.CheckConstraint(
+        "film_sha256 IS NULL OR (size > 0 AND width > 0 AND height > 0 AND seconds >= 0 "
+        "AND codecs <> '')",
+        name="ck_clean_film_described",
+    ),
+    sa.CheckConstraint("attempts >= 0", name="ck_clean_film_attempts"),
+)
+
+IDX_CLEAN_FILM_FILM = sa.Index("idx_clean_film_film", CLEAN_FILM.c.film_sha256)

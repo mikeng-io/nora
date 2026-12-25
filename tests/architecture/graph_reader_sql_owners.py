@@ -387,8 +387,8 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.social_item_writes", "SocialItemWrites.without_file"),
     # Whose choice to ask before a read: the posters' ids alone.
     ("nora.infra.sql.social_choice_store", "SqlSocialChoiceStore._posters"),
-    ("nora.media.adapters.small_copy_store", "SqlSmallCopies.without_copy"),
-    ("nora.media.adapters.small_copy_store", "SqlSmallCopies.let_go"),
+    ("nora.media.adapters.small_copy_store", "_Copies.without_copy"),
+    ("nora.media.adapters.small_copy_store", "_Copies.let_go"),
     ("nora.memory.adapters.sighting_limits", "named_by"),
     ("nora.media.adapters.gallery_store", "_texts"),
 } | {
@@ -409,6 +409,8 @@ WRITE_SQL_OWNERS = {
     ("nora.media.adapters.sent_media_store", "SqlSentMedia.medium"),
     ("nora.infra.sql.attachment_notices", "tell_small_copies"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._shown"),
+    ("nora.media.adapters.small_copy_store", "SqlCleanFilms._shown"),
+    ("nora.media.adapters.small_copy_store", "_sent"),
 } | {
     # Those of group rooms: which wait for a look, and whom she recognised in one that its
     # reader is already shown. A name is told beside its message, never as a row of its own.

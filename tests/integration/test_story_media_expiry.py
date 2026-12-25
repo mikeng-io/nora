@@ -38,7 +38,7 @@ from nora.infra.sql.schema import (
     STICKER_INDEX,
 )
 from nora.infra.sql.schema_file_uploads import FILE_UPLOADS
-from nora.infra.sql.schema_gallery import SMALL_COPY
+from nora.infra.sql.schema_gallery import CLEAN_FILM, SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_SONGS, MUSIC_SOUNDS
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.obs.metrics import Metrics
@@ -549,6 +549,10 @@ HOLDERS: dict[str, Callable[[str], tuple[sa.Table, dict[str, Any]]]] = {
     "small_copy.small_sha256": lambda sha: (SMALL_COPY, {
         "original_sha256": "0" * 64, "state": "kept", "small_sha256": sha,
         "width": 1, "height": 1, "original_width": 1, "original_height": 1,
+    }),
+    "clean_film.film_sha256": lambda sha: (CLEAN_FILM, {
+        "original_sha256": "0" * 64, "state": "kept", "film_sha256": sha, "size": 1,
+        "width": 1, "height": 1, "seconds": 1.0, "codecs": "avc1.42E01E",
     }),
 }
 

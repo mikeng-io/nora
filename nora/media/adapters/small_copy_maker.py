@@ -1,4 +1,5 @@
-"""Has each small copy made in a process that is killed at the limit, with whatever it started."""
+"""Has each small copy and each clean film made in a process that is killed at the limit, with
+whatever it started."""
 
 from __future__ import annotations
 
@@ -10,7 +11,10 @@ import signal
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
+from nora.media.adapters.clean_film import UncleanError, read_back
+from nora.media.domain.clean_film import MadeFilm
 from nora.media.domain.small_copies import (
     LONG_SIDE,
     MAKE_SECONDS,
@@ -33,19 +37,43 @@ class SmallCopyProcess:
         self._memory = memory
 
     async def make(self, data: bytes, *, video: bool) -> MadeCopy:
-        if len(data) > (MOST_VIDEO_BYTES if video else MOST_PICTURE_BYTES):
-            raise CannotBeMadeError
-        asked = json.dumps({
-            "video": video, "long_side": LONG_SIDE, "most_pixels": MOST_PIXELS,
-            "memory": self._memory, "seconds": int(MAKE_SECONDS)})
-        with tempfile.TemporaryDirectory(prefix="small-copy-") as folder:
-            answer = await _answer_of(asked, data, folder)
-        head, _, copy = answer.partition(b"\n")
-        told = json.loads(head)
+        told, copy = await _made(data, self._memory, video=video, film=False)
         if not copy:
             raise CannotBeMadeError(tuple(told["size"]) if told["size"] else None)
         (width, height), (upright_width, upright_height) = told["small"], told["size"]
         return MadeCopy(copy, width, height, upright_width, upright_height, told["seconds"])
+
+
+class CleanFilmProcess:
+    """Satisfies `SmallCopyMaker` for clean films. What the process wrote is read back here."""
+
+    def __init__(self, *, memory: int = MOST_MEMORY) -> None:
+        self._memory = memory
+
+    async def make(self, data: bytes, *, video: bool) -> MadeFilm:
+        if not video:
+            raise CannotBeMadeError
+        _, film = await _made(data, self._memory, video=True, film=True)
+        try:
+            # Every unit of a long film is looked at, while others are answered.
+            return MadeFilm(film, await asyncio.to_thread(read_back, film))
+        except UncleanError as exc:
+            raise CannotBeMadeError from exc
+
+
+async def _made(
+    data: bytes, memory: int, *, video: bool, film: bool,
+) -> tuple[dict[str, Any], bytes]:
+    """What the process told of the copy, and the copy, empty when there can be none."""
+    if len(data) > (MOST_VIDEO_BYTES if video else MOST_PICTURE_BYTES):
+        raise CannotBeMadeError
+    asked = json.dumps({
+        "video": video, "film": film, "long_side": LONG_SIDE, "most_pixels": MOST_PIXELS,
+        "memory": memory, "seconds": int(MAKE_SECONDS), "most_bytes": MOST_VIDEO_BYTES})
+    with tempfile.TemporaryDirectory(prefix="small-copy-") as folder:
+        answer = await _answer_of(asked, data, folder)
+    head, _, copy = answer.partition(b"\n")
+    return json.loads(head), copy
 
 
 async def _answer_of(asked: str, data: bytes, folder: str) -> bytes:
