@@ -56,6 +56,7 @@ export const hant: Catalogue = {
   "act.noSpeaking": "你現在不能在那個聊天室發言，所以甚麼也沒有做。",
 
   "who.asking": "正在確認你是誰",
+  "who.waking": "Nora 還未回應。如果靜了一段時間，她可能要幾秒鐘才醒來，很少超過十秒。",
   "who.away": "聯絡不上 Nora，所以這裏未能確認你是誰。會一直重試。",
   "away.title": "聯絡不上 Nora",
   "away.line": "Nora 的資料不會存放在這部裝置上，所以暫時沒有東西可以顯示。你仍然可以寫給她：訊息會先留在這裏，等她有回應便送出。",
@@ -1689,7 +1690,6 @@ export const hant: Catalogue = {
   "signin.stays": "你會在這部裝置保持登入，直到你登出或登入過期。",
   "signin.again": "換一個號碼，或者再試一次",
   "signin.noWay": "這裏還未有方法登入，請聯絡管理這個 Nora 的人。",
-  "signin.waking": "Nora 還未回應。靜了一段時間後，她要幾秒鐘才醒來，很少超過十秒。",
   "signin.wrongCode": "驗證碼不正確，或者已經過期。",
   "signin.unavailable": "暫時未能確認登入，請稍後再試。",
 

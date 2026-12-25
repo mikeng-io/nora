@@ -27,7 +27,7 @@ import { Again, Broken } from "./Lost";
 import { opening, Opened } from "./opening";
 import { doubt, endedItself, onOthers, present, recall, session, useManageNamed, useMe } from "./session";
 import { useLiveChanges } from "./live";
-import { Waiting } from "./states";
+import { Waiting, Waking } from "./states";
 import { Clocks } from "./Clocks";
 import { useOffline } from "./online";
 import { attempt } from "./store";
@@ -124,13 +124,13 @@ function Own({ said, ended, children }: { said: Parameters<typeof saidAlready>[1
 
 function Asking({ away }: { away: boolean }) {
   // The shape of the page stands already for whoever was last here, and stays until she has said that it is them.
-  if (opening() && !away) return <p className="sr" role="status">{t("who.asking")}</p>;
+  if (opening() && !away) return <><p className="sr" role="status">{t("who.asking")}</p><Waking over /></>;
   return (
     <main className="gate asking">
       <div className="box">
         <div className="mark"><img src={emblem} alt="" /><span>NORA</span></div>
         <p className="soft" role="status">{t(away ? "who.away" : "who.asking")}</p>
-        {away && <Again />}
+        {away ? <Again /> : <Waking />}
         <Opened />
       </div>
     </main>

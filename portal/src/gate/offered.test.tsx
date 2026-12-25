@@ -50,7 +50,7 @@ test("the sample's sign-in asks which way", async () => {
 test("whoever waits for the ways in is told so and about how long, and no longer than the wait lasts", async () => {
   let answer = (_: Response) => {};
   door = { answer: async ({ url }) => (url.endsWith("/ways") ? new Promise<Response>((r) => { answer = r; }) : undefined) };
-  const waking = "a few seconds to wake up, seldom more than ten";
+  const waking = "she may need a few seconds to wake up, seldom more than ten";
   await open("/sign-in", true);
   await sees(() => expect(box.querySelector(".box .tacked")).not.toBeNull());
   await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector('.box [role="status"]')?.textContent).toContain(waking); }, { timeout: 2_000 });
