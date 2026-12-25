@@ -916,7 +916,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # printed recogniser in secret.toml under `recogniser_env`. Replacing it is swap and restart.
 
 # [api.services.example-bridge]   # optional: kinds = ["contract.kind"], sources, platform_account
-# contracts = ["intake"]           # what it may reach, reads included
+# contracts = ["intake"]           # optional: collections = ["intake.<name>"], all it may read
 # recogniser_env = "NORA_SERVICE_EXAMPLE_BRIDGE"
 
 # A bridge handing its events over through intake: kinds = ["intake.event"],

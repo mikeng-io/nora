@@ -61,8 +61,8 @@ def ways_in(session_cookie: str | None) -> tuple[WayIn, ...]:
             WayIn("service", CallerKind.SERVICE, {
                 "type": "http", "scheme": "bearer",
                 "description": "The credential of one registered service, which begins with "
-                f"`{SERVICE_CREDENTIAL_PREFIX}`. It reaches only the contracts and kinds that "
-                "service is registered for; any other is not found."}),
+                f"`{SERVICE_CREDENTIAL_PREFIX}`. It reaches only the contracts, "
+                "collections and kinds that service is registered for; any other is not found."}),
         )
     return (
         WayIn(SESSION_SCHEME, CallerKind.PERSON, {
@@ -84,17 +84,19 @@ def _about(ways: Sequence[WayIn]) -> str:
         return ("How people read Nora and tell her something. A browser calls it with the session "
                 "cookie, any other client with a bearer token, and never with both. What is "
                 "answered is what the person signed in may see.")
-    return ("What Nora's own network reads of her and tells her: the operator and each registered "
-            "service, by a bearer credential of its own.")
+    return ("What one process of Nora's serves on her own network, to the operator and each "
+            "registered service, by a bearer credential of its own.")
 
 
 def _security(ways: Sequence[WayIn]) -> list[dict[str, list[str]]]:
     return [{way.name: []} for way in ways]
 
 
-def describe_door(document: dict[str, Any], ways: Sequence[WayIn]) -> dict[str, Any]:
-    """`document` with its servers, ways in and tags. An operation whose callers have fewer ways
-    in than the door says so; every one must already say in a `summary` what it does."""
+def describe_door(
+    document: dict[str, Any], ways: Sequence[WayIn], about: str | None = None,
+) -> dict[str, Any]:
+    """`document` with its servers, ways in, tags and what it is `about`. An operation whose callers
+    have fewer ways in than the door says so; every one must already have a `summary`."""
     used: set[str] = set()
     for path, methods in document["paths"].items():
         for method, operation in methods.items():
@@ -110,7 +112,7 @@ def describe_door(document: dict[str, Any], ways: Sequence[WayIn]) -> dict[str, 
     described = {**{c.value: said for c, said in CONTRACT_DESCRIPTIONS.items()}, **_OTHER_TAGS}
     return {
         **document,
-        "info": {**document["info"], "description": _about(ways)},
+        "info": {**document["info"], "description": about or _about(ways)},
         "servers": SERVERS,
         "security": _security(ways),
         "tags": [{"name": name, "description": said}

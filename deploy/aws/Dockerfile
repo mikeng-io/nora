@@ -11,8 +11,12 @@ ENV AWS_LWA_READINESS_CHECK_PATH=/live
 ENV AWS_LWA_ASYNC_INIT=true
 
 COPY start.py /opt/nora/start.py
-# A function's disk is read-only, so without this every cold start compiles all of it again.
-RUN ["/app/.venv/bin/python", "-m", "compileall", "-q", "/app/nora", "/app/plugins", "/app/.venv/lib"]
+# A function's disk is read-only, so whatever is left out here is compiled again by every cold start.
+# Python's own library is in it, because its image has none compiled. Unchecked, so that no file's
+# date, which AWS may change, can make a compiled one count as old.
+USER root
+RUN ["/app/.venv/bin/python", "-m", "compileall", "-q", "-f", "-j", "0", "--invalidation-mode", "unchecked-hash", "/usr/local/lib/python3.12", "/app/nora", "/app/plugins", "/app/.venv/lib"]
+USER nora
 
 ENTRYPOINT ["/app/.venv/bin/python", "/opt/nora/start.py"]
 CMD ["nora.app.public_door_process"]

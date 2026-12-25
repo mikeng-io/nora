@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.0.8](https://github.com/mikeng-io/nora/compare/v8.0.7...v8.0.8) (2026-12-25)
+
+
+### Features
+
+* **api:** the API describes itself in full, and shows it as a page ([74ee8ff](https://github.com/mikeng-io/nora/commit/74ee8ff9057efdea3629a901dd15ce16fffc0a52))
+
+
+### Bug Fixes
+
+* **api:** what the review of the API's description found ([271c2e2](https://github.com/mikeng-io/nora/commit/271c2e2aae8fbc6d55e9c3368583636788551b49))
+* **deploy:** keep the release's log limits where a host names no driver ([a1fde94](https://github.com/mikeng-io/nora/commit/a1fde94fb47f3081e5deaed1879391ca411c79e8))
+* **deploy:** let a host say how a released service logs ([6186a6e](https://github.com/mikeng-io/nora/commit/6186a6ef642da0f37a20c2d6d6ffd1f7b479da7c))
+
 ## [8.0.7](https://github.com/mikeng-io/nora/compare/v8.0.6...v8.0.7) (2026-12-25)
 
 

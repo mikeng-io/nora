@@ -1,14 +1,13 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.time_text import ZONE
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -39,7 +38,7 @@ from nora.infra.sql.schema import (
 )
 from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.domain.conditions import OwnDelivery
-from nora.memory.domain.matters import AHEAD, MATTERS, PLAN, SILENT_FOR
+from nora.memory.domain.matters import MATTERS, PLAN, SILENT_FOR
 from nora.memory.domain.registration import ITEM_SOURCES
 
 
@@ -237,16 +236,12 @@ def matter_at(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
         sa.exists().where(tied.c.id == claim.id, tied.c.said == _HELD))))
 
 
-def not_over(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
-    """Not `is_over` in SQL, for a matter's columns: a word of one of its parts counts for it."""
-    day_over = sa.func.timezone(ZONE, sa.func.date_trunc(
-        "day", sa.func.timezone(ZONE, claim.valid_from)) + timedelta(days=1))
-    since = sa.func.greatest(at - SILENT_FOR, sa.case(
-        (sa.and_(claim.sort == PLAN, day_over <= at), day_over)))
+def listed(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
+    """`on_list` in SQL, for a matter's columns: a word of one of its parts counts for it."""
     return sa.or_(claim.valid_to > at, sa.and_(claim.valid_to.is_(None), sa.or_(
-        claim.sort.is_(None), claim.sort.not_in(AHEAD),
-        sa.func.coalesce(claim.occurred_at, claim.asserted_at) > since,
-        sa.exists().where(tied.c.id == claim.id, tied.c.said > since))))
+        claim.valid_from > at - SILENT_FOR,
+        sa.func.coalesce(claim.occurred_at, claim.asserted_at) > at - SILENT_FOR,
+        sa.exists().where(tied.c.id == claim.id))))
 
 
 async def open_anchor_ids(
@@ -265,7 +260,7 @@ async def open_anchor_ids(
     ).order_by(i.id)
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
-        matter_at(c, at, tied), not_over(c, at, tied),
+        matter_at(c, at, tied), listed(c, at, tied),
         (no_room & c.origin_room.is_(None)) | c.origin_room.in_(rooms),
     ).order_by(c.id)
     if with_event:

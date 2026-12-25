@@ -7,7 +7,7 @@
 # command changes; this file follows them, not the other way round.
 
 .PHONY: bridge test test-all test-fast test-affected lint typecheck imports gate gate-fresh gate-reuse _gate full-gate _full-gate \
-        setup hooks schema-parity heads decision-numbers \
+        setup hooks schema-parity heads decision-numbers api-contract \
         eval-adversarial-corpora \
         build \
         branches gc archive
@@ -199,6 +199,12 @@ decision-numbers:
 # constraint and the `ts DESC` index ordering, so this is the real one).
 schema-parity:
 	uv run pytest -q tests/infra/test_schema_parity.py
+
+# After a change to a route of Nora's own doors: the committed contract document of each, then
+# whether every server's can still be put together to one (scripts/api_contract.py).
+api-contract:
+	NORA_WRITE_PORTAL_CONTRACT=1 uv run python -m scripts.pytest_gate tests/web/test_portal_contract.py
+	uv run python -m scripts.api_contract > /dev/null
 
 # --- live evals (docs/operations/eval-sop.md "What gates a change"; they need the model
 # and run on the deploy host, never part of the gate) ---
