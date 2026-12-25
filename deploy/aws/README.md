@@ -268,7 +268,7 @@ aws sqs send-message --queue-url WORK_QUEUE --message-group-id sweep \
   --message-deduplication-id "$(uuidgen)" --message-body '{"kind": "sweep"}'
 ```
 
-At most two pieces of work run at once, each for at most 30 minutes, and one room's follow each other.
+At most twenty pieces of work run at once, each for at most 30 minutes, and one room's follow each other.
 When a run ends without knowing what is left, the work stays recorded: the room's next message or the
 hourly look takes it up. When a run is cut off, by its limit or a crash, AWS tries its message once more
 after 30 minutes, and work under the same key waits until then.

@@ -521,8 +521,9 @@ Validations.of(work).acknowledge(Acknowledgment(
 functions.CfnEventSourceMapping(
     stack, "WorkFromQueue", function_name=work_version.ref, event_source_arn=queue.queue_arn,
     batch_size=1,
-    # The least AWS takes. It bounds the bill and the connections to a small database.
-    scaling_config=functions.CfnEventSourceMapping.ScalingConfigProperty(maximum_concurrency=2))
+    # It bounds the connections to a small database. It must stay far above what runs at once: near
+    # its limit AWS takes a message and holds it, with its whole room, until a long run has ended.
+    scaling_config=functions.CfnEventSourceMapping.ScalingConfigProperty(maximum_concurrency=20))
 
 # Telegram calls it with each message. It loads what records one and nothing else of Nora, and
 # nothing of a call is read before Telegram's secret is.
