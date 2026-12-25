@@ -315,6 +315,7 @@ def documents_route(
         contract=ContractName.FILES,
         collection="documents",
         stable_name="documents",
+        summary="List the documents of the rooms the caller may view.",
         item_type=DocumentItem,
         detail_type=DocumentDetail,
         callers=frozenset({CallerKind.PERSON}),

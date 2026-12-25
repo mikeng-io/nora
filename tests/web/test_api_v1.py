@@ -147,7 +147,7 @@ def _widget_route() -> CollectionRoute[_Widget]:
     return CollectionRoute(
         contract=ContractName.FILES,
         collection="widgets",
-        stable_name="gadgets",
+        stable_name="gadgets", summary="List the widgets.",
         item_type=_Widget,
         callers=frozenset({CallerKind.OPERATOR}),
         list_handler=_list,
@@ -471,7 +471,7 @@ async def test_route_excluding_operator_is_indistinguishable_from_unknown_path(
     hidden = CollectionRoute(
         contract=ContractName.MANAGEMENT,
         collection="hidden",
-        stable_name="hidden",
+        stable_name="hidden", summary="List what nobody may see.",
         item_type=_Widget,
         callers=frozenset(),
         list_handler=_hidden_list,
@@ -513,7 +513,7 @@ async def test_raising_handler_answers_unavailable_503_without_logging_request_v
     broken = CollectionRoute(
         contract=ContractName.SYSTEM,
         collection="broken",
-        stable_name="broken",
+        stable_name="broken", summary="List what always breaks.",
         item_type=_Widget,
         callers=frozenset({CallerKind.OPERATOR}),
         list_handler=_fail_list,
@@ -553,7 +553,7 @@ def test_duplicate_stable_name_or_path_refuses_to_build() -> None:
     dup_name = CollectionRoute(
         contract=ContractName.FILES,
         collection="other_widgets",
-        stable_name="gadgets",
+        stable_name="gadgets", summary="List the other widgets.",
         item_type=_Widget,
         callers=frozenset({CallerKind.OPERATOR}),
         list_handler=route_a.list_handler,
@@ -561,7 +561,7 @@ def test_duplicate_stable_name_or_path_refuses_to_build() -> None:
     dup_path = CollectionRoute(
         contract=ContractName.FILES,
         collection="widgets",
-        stable_name="other_name",
+        stable_name="other_name", summary="List the widgets again.",
         item_type=_Widget,
         callers=frozenset({CallerKind.OPERATOR}),
         list_handler=route_a.list_handler,
@@ -588,7 +588,7 @@ def test_two_different_types_under_one_name_refuse_to_build() -> None:
     second = CollectionRoute(
         contract=ContractName.GRAPH,
         collection="widgets",
-        stable_name="others",
+        stable_name="others", summary="List the other widgets.",
         item_type=other,
         callers=frozenset({CallerKind.OPERATOR}),
         list_handler=first.list_handler,

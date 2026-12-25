@@ -233,6 +233,7 @@ export const routes: [string, RegExp, Handler][] = [
     const { line, at } = taken;
     return json({ ...ok({ id: said.id, kind, subject: line, outcome: "complete", recorded_at: at }), outcome: "complete" });
   }],
+  ["GET", /^\/v1\/contract$/, async () => json((await import("../../../contract/v1.json")).default)],
   ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],
   ["GET", /^\/v1\/music\/songs$/, () => json(sampleMusic.songs())],
   ["GET", /^\/v1\/music\/songs\/([^/]+)$/, (m) => json(sampleMusic.song(m[1]!))],

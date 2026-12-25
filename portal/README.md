@@ -133,6 +133,13 @@ so that every open page of the device asks again.
 `worker.js` shows the notice: fixed words, which the page leaves for it in the chosen language, whatever a push may carry.
 The sample asks no browser and calls no push service.
 
+## The API's page
+
+`src/reference/` shows the contract document at `/api`, for whoever is signed in, with Swagger UI. Its code comes when the page is
+opened and is kept on a device only from then on (`RARE` in `installable.ts`). `reader.ts` decides what can be tried: reads, with the
+person's own session. A change is only described, because it needs what `submit` does for it. `package.json` switches off what Swagger's
+package would tell its maker when it is installed (`scarfSettings`).
+
 ## When a page breaks
 
 `src/reports.ts` [tells Nora](../docs/design/web/README.md#when-a-page-breaks) at `POST /v1/system/page-faults`. `watched`

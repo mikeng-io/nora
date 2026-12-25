@@ -156,6 +156,7 @@ def computer_exports_route(
         contract=ContractName.FILES,
         collection="exports",
         stable_name="computer_exports",
+        summary="List the files from Nora's computer that she sent in rooms the caller may view.",
         item_type=ExportItem,
         detail_type=ExportDetail,
         callers=frozenset({CallerKind.PERSON}),

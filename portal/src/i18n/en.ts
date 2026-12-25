@@ -117,6 +117,7 @@ export const en = {
   "read.devices": "Your devices",
   "read.rings": "Which devices are told",
   "read.health": "Nora's health",
+  "read.contract": "The description of Nora's API",
   "read.past": "What happened before",
 
   "threads.title": "Threads",
@@ -1286,6 +1287,11 @@ export const en = {
   "settings.leave": "Signing out",
   "settings.leaveNote": "Under You, with every device you are signed in on.",
   "settings.toYou": "Go to You",
+  "settings.apiNote": "What another program can ask Nora, and how.",
+  "settings.toApi": "Open",
+
+  "api.title": "Nora's API",
+  "api.lede": "Everything the portal reads and does goes through it, and so can another program. Reads can be tried here, as you. Changes are only described.",
 
   "sample.title": "Sample data",
   "sample.lede": "These people and places are invented. Use these to see how each screen behaves.",

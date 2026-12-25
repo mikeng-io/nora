@@ -95,6 +95,7 @@ def page_visits_route(*, enabled: bool) -> ReportRoute:
 
     return ReportRoute(
         contract=ContractName.SYSTEM, collection="page-visits", stable_name="page_visits",
+        summary="Tell Nora how long a page of the web app took.",
         body_type=PageVisit, take=_take, max_body_bytes=_MOST_BYTES,
         description="How long a page of the web app took to be usable, and each request it made "
         "for that. Whoever runs Nora may have these kept among her traces, without who sent it; "

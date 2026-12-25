@@ -118,6 +118,7 @@ export const hans: Catalogue = {
   "read.devices": "你的设备",
   "read.rings": "哪些设备会收到通知",
   "read.health": "Nora 的运行状况",
+  "read.contract": "Nora 的 API 说明",
   "read.past": "以往的记录",
 
   "threads.title": "事情",
@@ -1269,6 +1270,11 @@ export const hans: Catalogue = {
   "settings.leave": "退出登录",
   "settings.leaveNote": "在“你”那一页，和你已登录的所有设备在一起。",
   "settings.toYou": "前往“你”",
+  "settings.apiNote": "其他程序可以向 Nora 要什么，以及怎样要。",
+  "settings.toApi": "打开",
+
+  "api.title": "Nora 的 API",
+  "api.lede": "这个网站读取和做的一切都经过它，其他程序也可以用。你可以在这里以自己的身份试用读取；更改只有说明。说明是英文。",
 
   "sample.title": "示例数据",
   "sample.lede": "这些人和地方都是虚构的。用下面的开关，看看每个画面会怎样。",
