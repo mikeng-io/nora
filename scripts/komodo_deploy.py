@@ -569,7 +569,7 @@ def validate_social_write(service: dict, config: Path) -> None:
 def validate_bridge_credentials(model: dict, settings: dict) -> None:
     """Each bridge in use has its two pairs, or their names are printed: without one it stays
     unhealthy, and a release that has begun cannot be tried again. An older bridge knows none, and
-    where Nora holds the connection herself no bridge is in use."""
+    only a written `mode = "direct"` says that a bridge which is there is not in use."""
     def said(service: str, name: str) -> str:
         return (model['services'].get(service, {}).get('environment') or {}).get(name) or ''
 
@@ -579,8 +579,7 @@ def validate_bridge_credentials(model: dict, settings: dict) -> None:
         environment = model['services'].get(bridge, {}).get('environment') or {}
         if ('NORA_BRIDGE_RECOGNISER' not in environment
                 or not config.get('enabled', platform == 'signal')
-                or config.get('mode', 'direct' if platform in ('signal', 'discord')
-                              else 'bridge') != 'bridge'):
+                or config.get('mode') == 'direct'):
             continue
         for kind, caller in (('', 'nora'), ('PROJECTION_', 'bridge-projection')):
             name = f'{platform.upper()}_BRIDGE_{kind}'

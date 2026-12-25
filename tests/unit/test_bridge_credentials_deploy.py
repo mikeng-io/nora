@@ -98,7 +98,7 @@ def test_the_wrapper_asks_nothing_for_a_bridge_not_in_use_or_of_an_older_release
 
 def test_the_wrapper_asks_nothing_for_a_bridge_where_nora_holds_the_connection_herself():
     validate_bridge_credentials(_resolved(set()), {"platforms": {
-        "signal": {"mode": "direct"}, "discord": {"enabled": True}}})
+        "signal": {"mode": "direct"}, "discord": {"enabled": True, "mode": "direct"}}})
 
 
 def test_the_wrapper_asks_for_the_credential_the_settings_name(capsys):
