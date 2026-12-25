@@ -257,7 +257,8 @@ class Installation:
                 "`make aws-status`. When its deletion failed, end that with `make aws-down`.")
         if status == "UPDATE_ROLLBACK_FAILED":
             raise Stopped("AWS could not undo an update. In the CloudFormation console choose "
-                          "`Continue update rollback`, then type the same command again.")
+                          "`Continue update rollback`, and if that fails again, skip `Schema` in its "
+                          "advanced options. Then type the same command again.")
         first = not stack or status in FAILED_FIRST
         # A first try that failed made nothing that could have a mode.
         mode = self.given.get("MODE") or ("live" if first else made_as)

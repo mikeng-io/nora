@@ -25,7 +25,7 @@ template they use. Its stack makes:
 - **the [web app](../../portal/README.md) and Nora's web API**
   ([`nora public-door`](../../docs/operations/configuration.md#the-public-api-door)) as one Lambda
   function with an address of its own, and a second function that brings her database's schema up to
-  date before each new image is used. The pages are in the image, and
+  date before each new image and each change of the files is used. The pages are in the image, and
   [the file server that sends them at home](../portal/README.md) sends them here, with the same settings.
 - **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
   (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a
@@ -217,7 +217,9 @@ database and lose nothing. A stack stays in the mode it was made in, and one mad
 Correct it and type the same command again, `MODE=test` included: a stack whose first try failed is deleted and
 made anew.
 
-- The usual reason for a failure at `Schema` is a wrong address of the database.
+- The usual reason for a failure at `Schema` is a wrong address of the database. When the address before it no
+  longer works either, AWS cannot undo the update: choose *Continue update rollback* in the CloudFormation console,
+  skip `Schema` there, and type the command again with the right address.
 - The sign-in service makes a database and a role for each of its two parts, fills them, and starts. If it cannot,
   the reason is in the log group whose name starts with `Nora-SignInLog`.
 - When something stops working after a good `up`, what keeps a function from starting is in the log group whose
