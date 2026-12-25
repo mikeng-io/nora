@@ -33,8 +33,8 @@ def in_own_chat(deps: Any, reader: Any, tools: dict[str, Tool]) -> dict[str, Too
     if not reader.own_chat:
         return tools
     own = _OwnChat(deps, reader)
-    return {**tools, "location_read": own.now(tools["location_read"]),
-            "location_query": own.past(tools["location_query"]),
+    return {**tools, "location_read": own.where_now(tools["location_read"]),
+            "location_query": own.where_then(tools["location_query"]),
             "routine_read": own.habits(tools["routine_read"])}
 
 
@@ -77,7 +77,7 @@ class _OwnChat:
             "This is of the person asking alone, not of everyone: say so. Somebody else is asked "
             f"about by name. {answer.get('note', '')}").strip()}
 
-    def now(self, tool: Tool) -> Tool:
+    def where_now(self, tool: Tool) -> Tool:
         @wraps(tool)
         async def location_read(person: str) -> dict:
             ref, refused = await self._whom(person)
@@ -95,7 +95,7 @@ class _OwnChat:
 
         return location_read
 
-    def past(self, tool: Tool) -> Tool:
+    def where_then(self, tool: Tool) -> Tool:
         @wraps(tool)
         async def location_query(
             what: str, name: str | None = None, days: int = 7, date: str | None = None,

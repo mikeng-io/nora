@@ -43,6 +43,7 @@ from nora.memory.app.act_scope import act_event
 from nora.memory.wire import SqlPastDays
 from nora.obs.metrics import Metrics
 from nora.people import named_viewable_rooms
+from nora.testing.fakes import FakeReverseGeocoder
 from nora.testing.managed import FakeIdentityRegistry
 from tests.integration.portal_world import GROUP, OTHER, PERSON
 from tests.integration.portal_world import UNIT as PORTAL_UNIT
@@ -360,12 +361,8 @@ async def test_a_pause_between_the_reads_of_a_day_gives_nothing(world: World) ->
 async def test_a_street_looked_up_there_is_kept_from_groups_as_a_place_is(own: bool) -> None:
     street = "128 Generated Harbour Promenade, Fixture District, Example City"
 
-    class Geocoder:
-        async def address_for(self, *, lat: float, lng: float) -> str:
-            return street
-
     look = _make__place_by_coordinate(SimpleNamespace(
-        geocoder=Geocoder(), metrics=Metrics(), _disclosed_live_addresses=set(),
+        geocoder=FakeReverseGeocoder(street), metrics=Metrics(), _disclosed_live_addresses=set(),
         circle_reader=SimpleNamespace(own_chat=own)))
     with act_event("fixture-pass", SimpleNamespace(pass_context=None)):
         assert (await look(1.0, 2.0))["address"] == street
