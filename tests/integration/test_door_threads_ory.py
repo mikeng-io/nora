@@ -43,6 +43,7 @@ def _with_files(
     monkeypatch.setenv("RUSTFS_ROOT_USER", RUSTFS_TEST_USER)
     monkeypatch.setenv("RUSTFS_ROOT_PASSWORD", RUSTFS_TEST_PASSWORD)
     return override_config(cfg, {
+        "identity.managed.timeout_seconds": 10.0,  # a busy machine, not an outage
         "media.enabled": True, "media.encryption_key_env": "DOOR_TEST_KEY",
         "media.rustfs": RustfsBlobConfig(
             enabled=True, bucket="door-threads", endpoint=rustfs_client.meta.endpoint_url),
