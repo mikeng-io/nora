@@ -104,12 +104,18 @@ async def test_a_reminder_begun_on_the_last_day_of_a_short_month_is_asked_about(
 
 
 async def test_a_yearly_reminder_on_a_leap_day_comes_back_to_it_after_a_change(series):
-    world = await _opened(series, date(2028, 2, 29), every="yearly", day=29)
+    world = await _opened(series, date(2028, 2, 29), every="yearly")
+    assert (await world.held())["trigger"]["recurrence"]["day"] == 29
     await _says(world, [date(2028, 2, 29)])
     await _admitted(_changed(world, date(2028, 5, 1)))
     await _says(world, [date(2029, 2, 28)])
     await _admitted(_changed(world, date(2029, 5, 1), omitted=True))
     await _says(world, [date(2030, 2, 28), date(2031, 2, 28), date(2032, 2, 29)])
+
+
+async def test_a_yearly_reminder_at_the_end_of_a_short_month_is_set_without_a_question(series):
+    world = await _opened(series, date(2027, 4, 30), every="yearly")
+    await _says(world, [date(2027, 4, 30), date(2028, 4, 30)])
 
 
 async def test_an_ordinary_monthly_reminder_is_set_and_moved_without_a_question(series):

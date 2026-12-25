@@ -163,10 +163,11 @@ def with_day(value: object, held: object = None) -> object:
 
 
 def day_unclear(value: object, held: object = None) -> bool:
-    """Whether a trigger leaves out its day and starts at the end of a short month, so that it may
-    mean that day or the last of every month."""
+    """Whether a monthly trigger leaves out its day and starts at the end of a short month, so that
+    it may mean that day or the last of every month."""
     trigger = decode_time_trigger(value)
-    if trigger is None or trigger.recurrence is None or trigger.recurrence.day in (None, 31):
+    if trigger is None or trigger.recurrence is None or trigger.recurrence.day == 31 \
+            or trigger.recurrence.every is not Recurrence.MONTHLY:
         return False
     rule = cast(Mapping[str, object], cast(Mapping[str, object], value)["recurrence"])
     return rule.get("day") is None and _falls_on(trigger, 31) and _day_held(trigger, held) is None
