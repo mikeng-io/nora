@@ -28,5 +28,6 @@ def as_drawn(text: str, *, diagram: bool = True) -> str:
             lambda m: f"&{'#' if m[1].isdigit() else ''}{m[1]};", text)
         text = html.unescape(_NO_CHARACTER.sub("\ufffd", _PADDED.sub("&#", text)))
     else:
-        text = _PROSE_REFERENCE.sub(lambda m: html.unescape(m[0]), text)
+        # A mark counts by what is written beside it, which a reference is not yet a letter in.
+        text = _PROSE_REFERENCE.sub(lambda m: html.unescape(m[0]), _MARKUP.sub("", text))
     return _MARKUP.sub("", _LINE_MARK.sub("", _LABEL_TAG.sub("", text)))

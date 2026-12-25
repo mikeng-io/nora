@@ -172,7 +172,8 @@ async def test_relay_refuses_an_internal_quote_before_speaking():
 
 @pytest.mark.parametrize("written", [
     PRIVATE, "".join(f"&#{ord(letter)};" for letter in PRIVATE),
-], ids=["as it is", "in character references"])
+    PRIVATE.replace(" ", "_"), PRIVATE.replace("blue", "&#98;_lue_"),
+], ids=["as it is", "in character references", "joined by marks", "a mark beside a reference"])
 async def test_document_publish_returns_a_finding_for_an_internal_quote(written: str):
     publish = _tools(_service())["document_publish"]
     spec = _doc(PUBLIC)
