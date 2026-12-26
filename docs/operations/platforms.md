@@ -29,7 +29,7 @@ Nora refuses to start without `[platforms.signal]` enabled (`StartupError: no pl
 
 Run `uv run nora auth service` (or the same command inside Nora's container) once for each pair the platform needs. Each run prints one `credential` and one `recogniser`, shown once and not stored. Never reuse a pair across two services.
 
-Put credentials and recognisers in `secret.toml` under `[credentials]`. The full map of variable names, consumers and `NORA_BRIDGE_TOKEN` requirements lives in [configuration](configuration.md#consumer-and-delivery-map); do not maintain a second copy here. For non-secret variables required by the bridges (`NORA_BRIDGE_CORRELATION_KEY` as hex, URL-safe Redis ACL passwords), see the same table and `.env.example`.
+Put credentials and recognisers in `secret.toml` under `[credentials]`. The full map of variable names, consumers and `NORA_BRIDGE_TOKEN` requirements lives in [configuration](configuration.md#consumer-and-delivery-map); do not maintain a second copy here.
 
 A bridge without `NORA_BRIDGE_RECOGNISER` keeps capturing messages, answers `503` on `/ready`, and rejects Nora's calls. A malformed recogniser stops the bridge from starting.
 
@@ -128,15 +128,12 @@ Signal cannot be turned off while Nora runs: setting `[platforms.signal] enabled
 
 ## Telegram
 
-`telegram-bridge` long-polls the Telegram Bot API over outbound HTTPS and publishes no port. It is not part of `docker-compose.yml`; its service is the overlay [deploy/telegram-bridge/compose.yaml](../../deploy/telegram-bridge/compose.yaml). For webhook mode without a bridge container, see [work-door.md](work-door.md#let-telegram-call-her).
-
-For full Telegram group/DM onboarding steps, follow [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge).
+Telegram's bridge is not supported on a release host yet: the release wrapper does not build or start `telegram-bridge` (`scripts/komodo_deploy.py`). For manual setup, see [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge). For webhook mode without a bridge container, see [work-door.md](work-door.md#let-telegram-call-her).
 
 ### What you need
 
 - A Telegram bot token from `@BotFather` (`/newbot`), with Group Privacy turned off so the bot receives all messages in admitted groups.
 - Writable `./state/bridge/telegram` for the capture journal.
-- The `telegram-bridge` image built or pulled locally: the release pipeline does not build `telegram-bridge`.
 
 ### Credentials
 
@@ -165,9 +162,7 @@ credential_env = "TELEGRAM_BRIDGE_CREDENTIAL"
 
 ### Start
 
-Place the release's `deploy/telegram-bridge/compose.yaml` at `compose.d/telegram-bridge.yaml` under the runtime root (the wrapper layers every `compose.d/*.yaml` drop-in onto Compose via `scripts/secret_delivery.py`), start `telegram-bridge` per [bridge operations](bridge-operations.md#on-a-host-with-the-release-wrapper), then apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper). Note that `runbook.md` 4b-2 and `bridge-operations.md` disagree on Komodo hosts because the release pipeline does not build this image.
-
-`telegram-bridge` listens on private port `18094` and publishes no host port.
+Not supported through the release wrapper; follow [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge).
 
 ### How to see it works
 
@@ -177,7 +172,7 @@ Place the release's `deploy/telegram-bridge/compose.yaml` at `compose.d/telegram
 
 ### How to disconnect
 
-Set `[platforms.telegram] enabled = false` in `config.toml`, remove `compose.d/telegram-bridge.yaml` if installed, apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) so Nora restarts without Telegram, and stop the `telegram-bridge` container. Revoke the bot token in `@BotFather` (`/revoke`) if retiring the bot.
+Set `[platforms.telegram] enabled = false` in `config.toml`, stop the `telegram-bridge` container as described in [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge), and revoke the bot token in `@BotFather` (`/revoke`) if retiring the bot.
 
 ---
 
