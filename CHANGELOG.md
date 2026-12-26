@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.0.23](https://github.com/mikeng-io/nora/compare/v8.0.22...v8.0.23) (2026-12-26)
+
+
+### Features
+
+* **portal:** load Settings and the menu's choice of light or dark by themselves ([33f6958](https://github.com/mikeng-io/nora/commit/33f69585a0672d27022aff8f622efbe8d4c7586c))
+* **portal:** move Settings and the choice of light or dark to the ready set ([72b55ef](https://github.com/mikeng-io/nora/commit/72b55ef842293ed1d85458dd2c05f85b71729ce3))
+
+
+### Bug Fixes
+
+* **portal:** keep the focus apart from the choice in high contrast colours ([766529b](https://github.com/mikeng-io/nora/commit/766529b549b4d676774f809c1f4a0721e88f44b5))
+* **portal:** show what is chosen and what is on in high contrast colours ([cc3ed3d](https://github.com/mikeng-io/nora/commit/cc3ed3d8f1baeb1f3da8ce814f249e493f65a86f))
+
 ## [8.0.22](https://github.com/mikeng-io/nora/compare/v8.0.21...v8.0.22) (2026-12-25)
 
 
