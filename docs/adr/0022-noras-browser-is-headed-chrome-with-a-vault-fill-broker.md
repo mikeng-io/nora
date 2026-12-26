@@ -6,7 +6,7 @@ owns: []
 
 # 0022 · Nora's browser is headed Chrome in sbx, driven in tiers, with credentials only through a vault fill broker
 
-- **Status:** accepted (2026-10-07, operator); Decision 2 superseded in part for the target HTTP egress architecture by [0035](0035-shared-smokescreen-http-egress.md), implementation pending.
+- **Status:** accepted (2026-10-07, operator); Decision 2 superseded in part for the target HTTP egress architecture by [0035](0035-shared-smokescreen-http-egress.md), implementation pending. Decisions 3 and 4, for logged-in profiles and their credentials, superseded by [0052](0052-noras-own-site-accounts-live-in-one-sandbox-read-by-opencli-first.md).
 - **Date:** 2026-10-07
 - **Extends:** [0019](0019-noras-computer-runs-in-an-sbx-microvm.md) and
   `design/browser-runtime/browser.md` (the browser, which this

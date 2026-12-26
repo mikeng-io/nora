@@ -30,7 +30,8 @@ vulnerability reporting is in the repository's security policy.
 | **portal** | the internet reaches the public door of Nora's API and the sign-in steps it exposes; that door accepts only a person's session or a client sign-in they approved, checked on every request, and serves only what each may call ([callers](../api/callers.md#two-doors-one-api)) |
 | **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Each bridge proves itself to her with a credential of its own ([platform](../platform/README.md), [identity](../identity/README.md)) |
 | **agent runtime** | untrusted message and web text reaches a model that makes tool calls with side effects; what may leave is bounded by [boundaries](../cognition/boundaries.md) |
-| **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and credentials reach it only through a fill broker; one rented on AWS has no role or credential, and a network with no way out: only a clock and a name service of its host answer there. That service gives every name an empty answer and passes no question on, as the log of a zone's own name server showed ([computer](../computer/README.md)). Trusted sub-agent runners and the untrusted computer sandbox never share an execution environment, role or credentials |
+| **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and it holds no credential; one rented on AWS has no role or credential, and a network with no way out: only a clock and a name service of its host answer there. That service gives every name an empty answer and passes no question on, as the log of a zone's own name server showed ([computer](../computer/README.md)). Trusted sub-agent runners and the untrusted computer sandbox never share an execution environment, role or credentials |
+| **accounts sandbox** | Nora's signed-in site browser runs in a virtual machine of its own, reaches only the listed sites and takes calls from the social bridge alone, which holds the credentials; a page that breaks out reaches the site sessions there and neither the host nor Nora ([own site accounts](../social/accounts.md)) |
 | **data stores** | the record, the graph, held media and the embedder are reachable only from the host and the private network |
 | **presence** | a live position source feeds location history ([location](../location/README.md)), and digital activity sources feed an operational live head, bounded session history and operational coverage ([presence](../presence/README.md), [digital activity](../presence/digital-activity.md)) |
 | **social writer** | an authenticated, isolated write boundary independently verifies per-action authorisation, a frozen write allowlist, rate limits and durable account-wide halt state; platforms sharing one session across messaging, reads and writes do not isolate credentials by endpoint alone ([social actions](../social/actions.md)) |
@@ -48,8 +49,8 @@ The operator names three as critical:
 3. platform sessions and keys, which let an attacker read, send and execute permitted social writes as Nora.
 
 Also protected, and not named critical: live location, digital activity and
-their histories; the secrets (model, bridge, computer, location and search
-credentials, and what the sandbox's vault holds); and the host and sandbox
+their histories; the secrets (model, bridge, computer, location, search
+and site account credentials); and the host and sandbox
 themselves.
 
 ## Attackers
@@ -83,7 +84,8 @@ The operator rules all five in scope, none out.
 | sign-in, the identity check on every request, sign-in codes, fresh proof | [sign-in](../web/sign-in.md) |
 | client sign-in by OAuth, issued by each Nora's own Hydra, each token bound to her and asked about on every request | [callers](../api/callers.md#client-sign-in) |
 | what a card may name and do | [cards](../web/cards.md) |
-| sandbox egress rules and credentials by broker only | [computer](../computer/README.md) |
+| sandbox egress rules, and no credential in the computer | [computer](../computer/README.md) |
+| Nora's own site accounts: their sandbox, their credentials and one sign-in at most | [own site accounts](../social/accounts.md) |
 | mutative social target provenance, risk-tiered occasion permits, isolated bridge write allowlist and anti-ban circuit breakers | [social actions](../social/actions.md) |
 
 ## Accepted risk

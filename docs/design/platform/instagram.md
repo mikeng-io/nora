@@ -16,7 +16,8 @@ links:
 ## Account and service boundary
 
 The Instagram bridge holds one authenticated session and its realtime
-connection. Messaging (threads, messages, reactions, members) is served as the
+connection. The session is born in the [accounts sandbox](../social/accounts.md), and
+the bridge asks for it when it starts without one or is signed out. Messaging (threads, messages, reactions, members) is served as the
 [`platform` contract](README.md) every bridge serves, and social
 (accounts, stories, posts, comments; see the [social bundle](../social/instagram.md))
 share the session and the upstream gateway, not their interfaces. Every
