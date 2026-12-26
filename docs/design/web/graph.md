@@ -123,13 +123,15 @@ two steps, because only one of them decides what the picture looks like:
 | **the words** | the sentence or the words of a few rows that are named | where somebody looks, and what lies beside it |
 
 - **It opens on the first answer**, the newest rows of the group that is shown elsewhere, and grows by every
-  answer after it: the weeks before, three months in all, join at the far end by themselves, the newer first. An
+  answer after it: the weeks before, two months in all, join at the far end by themselves, the newer first. An
   edge may name a row further back; it is drawn once that row has been read.
 - **What goes on is what [Threads](threads.md#the-list) lists**, by the same names, and is there however old it is.
   Only where that list cannot be read does the place read everything that is still open.
 - **A row whose address was opened goes first**, with what it rests on. It can be read before there is a picture,
   which waits for it a moment at most and then comes in behind it.
-- **Older months join at the far end** when a hand goes there, before it arrives, up to a year back.
+- **Older months join at the far end** when a hand goes there, before it arrives, up to a year back. They come
+  by themselves too while a search, a person or a room that is looked at alone finds nothing in what was read: the place says
+  so, and says that there is nothing only once all of it was read. A list says how far back it goes.
 - **An answer is a stretch without a gap**, so what is drawn of it is all there is of those days, and nothing that
   stands moves when the next one comes. When Nora answers that part of it could not be read, the place draws what came and says
   that some of it is missing. So does the opening picture when a part of it fails again and again,
