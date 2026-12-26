@@ -98,12 +98,16 @@ def test_serve_makes_the_sandbox_opens_the_sites_alone_and_ends_with_it(host: Ho
 
 
 @NEEDS_BASH
-@pytest.mark.parametrize(("answers", "code"), [("2", 9), ("0", 8)])
-def test_serve_ends_when_the_machine_is_silent(host: Host, answers: str, code: int) -> None:
+@pytest.mark.parametrize(("answers", "code", "said"), [
+    ("2", 9, "silent"), ("0", 8, "did not answer in time")])
+def test_serve_ends_when_the_machine_is_silent(
+    host: Host, answers: str, code: int, said: str,
+) -> None:
     (host.fake / "lasts").write_text("30")
     (host.fake / "answers").write_text(answers)
     host.env["NORA_ACCOUNTS_START_LOOKS"] = "2"
-    assert host.run("serve").returncode == code
+    done = host.run("serve")
+    assert done.returncode == code and said in done.stderr
 
 
 @NEEDS_BASH
