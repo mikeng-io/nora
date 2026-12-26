@@ -165,6 +165,7 @@ the one before it:
 | **where** | the place it takes place at, or each one while the choice is open, as it was told | plans |
 | **due** | the day it has to be done by | situations |
 | **owed by**, **owed to** | who has to do it, and for whom | situations |
+| **desire** | that it says what somebody wants to be so, and who | a lasting aim: traits; one that can be fulfilled: situations; one only concluded: guesses |
 
 - **A part exists only where code or a page acts on it.** Everything else stays in the belief.
 - **One label for every reader**, people and Nora alike. People see it first, with the belief one tap

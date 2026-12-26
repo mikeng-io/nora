@@ -92,6 +92,7 @@ part is [emergence](emergence.md).
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
 | [claims](claims.md) | profile parts, situations, how a claim ends, the belief and its label, what something new does, support and precedence, disputes and decay |
 | [Cognitive Cycle](cycle.md) | remembering and understanding, the movements, the area, consolidation, who runs it |
+| [reflection](reflection.md) | how one reflection runs the cycle: gather, notice, think, intend, settle; putting her own mind in order |
 | [acts](acts.md) | the act envelope; delegated work |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | [loops](loop.md) | OODAS, the engagement and reflection loops, what Nora will, can and did do, actions, passes, what a pass leaves, following up across passes, what keeps them open |

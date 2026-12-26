@@ -7,7 +7,7 @@ owns:
   - understand: "Nora can say what a thing means, why, and what to expect next, and changes her mind when it turns out otherwise"
   - grow: "what Nora lives through changes what she believes, how she does things and what she wants"
   - area: "the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see"
-  - noticing: "telling, of all that landed, what deserves thought: what touches a desire, contradicts a prediction or answers something open"
+  - noticing: "telling, of all that landed, what deserves thought: what touches a desire, contradicts a prediction, answers something open or lands where nothing is held"
   - consolidation: "the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop"
   - association: "judging which things in an area belong together, and why"
   - conclusion: "what Nora takes to be behind things that belong together, held as a guess until events settle it"
@@ -60,7 +60,8 @@ The examples are invented.
 
 The [stages](loop.md#oodas) say who may write what; the movements say what happens to the
 state. From *lands* to *changes* it repeats until nothing new connects or a bound stops it.
-**Consolidation** is *means* and *changes*, as reflection runs them.
+**Consolidation** is *means* and *changes*, as reflection runs them. How one reflection goes
+through them is told in [reflection](reflection.md).
 
 | movement | reflection | engagement | leaves in the graph |
 |---|---|---|---|
@@ -73,12 +74,13 @@ state. From *lands* to *changes* it repeats until nothing new connects or a boun
 
 So talking uses what reflecting understood, and leaves the understanding of the talk to it.
 
-**Reflection looks two ways, and writes both into the same graph:**
+**Reflection looks three ways, and writes all into the same graph:**
 
 | | looks at | asks | changes |
 |---|---|---|---|
 | **consolidation** | what happened | what does it mean? | beliefs, desires, guesses |
 | **[study](loop.md#oodas)** | what she did | was it right, and why or why not? | the belief, the desire or the intention behind it, what followed from them, and a lesson |
+| **[organising](reflection.md#organising-what-she-holds)** | what she holds | does it stand as it should? | how it is joined, named and ended; never how true it is |
 
 What she did is an event like any other, so looking back on it is no talk with herself. She looks
 back when it can be known how it came out, not when it is done. A correction that somebody gives in
@@ -98,6 +100,7 @@ follows only there. Nora notices what
 | touches a **desire** | Ana cannot study, and wants to pass | the client asks about the date |
 | contradicts a **prediction** | the exam is over and Ana is still tired | the release did not move |
 | answers something **open** | Ben says it is the new job | somebody names the reviewer |
+| lands where **nothing is held** | Ana goes climbing for the third time | a new name in every review |
 
 - **What is not noticed is kept.** It stays in the graph as an event and comes back when something
   later lands near it, so passing it over once loses nothing.
@@ -202,7 +205,8 @@ can answer where people do not:
 
 ## Rules
 
-- **The world starts the cycle**: an event, or the day on which something expected did not come.
+- **The world starts the cycle**: an event, or the day on which something expected did not come. Only
+  putting her own mind in order starts from the graph, and it makes nothing truer.
 - **Her own conclusion may point her attention and is never support.** It can open the next area; it
   makes nothing truer, or she would confirm herself.
 - **Silence says something only where something was expected**, and only while the source that would

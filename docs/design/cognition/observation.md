@@ -211,6 +211,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | a presence or activity change: arriving at or leaving a place, starting or ending travel, a settled play or voice session, or a discrete activity milestone | record: a presence event or an activity event admitted by [wake policy](wake-policy.md); never a computed episode or a raw availability flap |
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
 | a verdict written | study's verify |
+| a guess or a lesson graded, whatever the grade | study's judge; it lands in the area of the belief it is about ([reflection](reflection.md#what-brings-it-back)) |
 | a person's correction aimed at Nora, or a person's statement about themselves | record |
 | an engagement pass that left [leftovers](loop.md#what-a-pass-leaves) | stimulate, once per pass, carrying its deed |
 | delegated work that ended, done, failed or cancelled, after its pass did | record, once per job: it names the job's outcome and the refolded deed |

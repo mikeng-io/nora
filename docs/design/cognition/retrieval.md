@@ -117,6 +117,8 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   A wake also anchors each of its people's most confident home places and
   workplaces current in its window, a few of each kind, never an unlabeled place
   and never a co-location member's; any other place is reached by search.
+- **wake, in parts**: each claimed change is an anchor of its own, and what the changes share makes them
+  a [gathering](reflection.md#gather). Its area is searched with the words of what came in, never with none.
 - **review**: the rows due for verification or grading and a bounded window
   of later evidence about each.
 

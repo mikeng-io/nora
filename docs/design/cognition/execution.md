@@ -201,7 +201,9 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - A proactive pass that ends in recorded silence settles its occurrence, not its
   intention: the intention closes only on the act its condition names.
 - A late pass cannot close over work a later one has claimed.
-- Reaching a round, token or time bound is a failed pass, not a normal end.
+- Reaching a round, token or time bound is a failed pass, not a normal end. A wake settles
+  [each gathering by itself](reflection.md#what-holds-the-steps-together): those it finished are closed
+  and only the others' claims are released, to come first in the next wake.
   What was admitted stays durable and is safe to meet again on retry.
 - A claimed stimulus that the wake's scope may not read is closed alone with that
   reason, but only when the refusal is certain, judged at the row's current
