@@ -104,6 +104,7 @@ part is [emergence](emergence.md).
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
 | [claims](claims.md) | profile parts, situations, how a claim ends, the belief and its label, what something new does, support and precedence, disputes and decay |
 | [Cognitive Cycle](cycle.md) | remembering and understanding, the movements, initiative, the area, consolidation, who runs it |
+| [relations](relations.md) | what is between people: how it is held, learned by trying, and comes to mind before she speaks |
 | [expecting](expecting.md) | what a belief expects, when a miss counts, and how she finds out by herself that she was wrong |
 | [reflection](reflection.md) | how one reflection runs the cycle: gather, notice, think, intend, settle; putting her own mind in order |
 | [acts](acts.md) | the act envelope; delegated work |

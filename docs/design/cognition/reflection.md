@@ -32,7 +32,7 @@ small tree of its own. So the list never reaches the step that thinks.
 | **gather** | code | everything waiting in the unit, what she wants whose day has come, and places in the graph that look out of order | brings back the [area](cycle.md#the-area) of each, and puts those whose areas meet into one gathering | gatherings |
 | **notice** | model, one quick look | every gathering in short, and what is **in mind** | says which deserve thought and what each touches; joins two that belong together | the chosen ones, in order; the others are passed over |
 | **think** | model, one gathering at a time | that gathering with its whole area, and what it touches | joins, concludes, changes, expects; looks back where it holds something she did or expected; puts it in order | beliefs, desires, guesses, lessons |
-| **intend** | model, once, after all thinking | what changed, the desires it touches, her open intentions, what she can do | commits, changes, ends or leaves | intentions |
+| **intend** | model, once, after all thinking | what changed, the desires it touches, [what is between the people](relations.md), her open intentions, what she can do | commits, changes, ends or leaves | intentions |
 | **settle** | code | what each step wrote | checks that every change was thought about, passed over or given back | an ended reflection |
 
 One day, run through:

@@ -35,6 +35,7 @@ bounds. Passes differ only in those.
 | block | presents |
 |---|---|
 | **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block reports how the read went |
+| **relations** | [what is between](relations.md) the people who will hear her, those it is about and Nora |
 | **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, her newest [deeds](observation.md#deeds) with their handoff notes, and the situation claims about where the conversation stands |
 | **in_mind** | the desires, predictions and open questions [near what came in](reflection.md#notice), and Nora's own desires |
 | **lessons** | the claims about Nora's practice in the unit |
@@ -104,7 +105,7 @@ connects to; what she can use.
 | | called | proactive | wake | review |
 |---|---|---|---|---|
 | floor | doctrine; the message and what it quotes or was [asked about](../web/chat.md#asking-about-what-is-on-screen); transcript; rooms; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; the destination’s document index; transcript; rooms; members; clock and presence; the tool catalogue | doctrine; `changes`; clock; members of the whole unit; presence and transcript for rooms with claimed changes; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
-| presentations | profiles, intentions and situations, lessons, connected records | profiles, intentions and situations, lessons, connected records | profiles, intentions and situations, lessons with their handles, connected records | none |
+| presentations | profiles, relations, intentions and situations, lessons, connected records | profiles, relations, intentions and situations, lessons, connected records | profiles, relations, intentions and situations, lessons with their handles, connected records | none |
 | pull | read tools | read tools | read tools | read tools |
 | settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |
 

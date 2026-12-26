@@ -127,7 +127,7 @@ then ask whether anybody needs help. She goes in with what she wants and looks f
 | **asks first** | speaks for somebody, spends money, does what cannot be taken back |
 
 - **Whether to say something, to whom and how is judged from what people are to each other**, and never
-  read off a rule. What stands between two people is held in the graph like anything else:
+  read off a rule. [What is between people](relations.md) is held in the graph like anything else:
 
 | what she knows | then |
 |---|---|

@@ -308,6 +308,7 @@
 | reference | the numbers made from one picture of a face or a thing Nora has learned, which later pictures are compared with |  | [design/media/recognition.md](design/media/recognition.md) |
 | reflection loop | Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | registering a room from a chat |  |  | [design/identity/administration.md](design/identity/administration.md) |
+| relation | what people are to each other, Nora among them: held as beliefs about all of them together, each side's own view apart |  | [design/cognition/relations.md](design/cognition/relations.md) |
 | remember | what Nora holds comes back by itself when something touches it; storing alone is not remembering |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | reminder | the scheduled delivery of an intention to its person or room, put to Nora as a request when it comes due and never a stored message replayed |  | [design/agenda/README.md](design/agenda/README.md) |
 | replay checkpoint | a saved snapshot of a trial's database copy at a decision point, from which behaviour cases start |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
