@@ -21,14 +21,14 @@ _MAX_ANSWER = 10_000_000
 Health = Literal["unknown", "ok", "restarting", "unavailable"]
 
 
-def _browser_spoke(out: str) -> bool:
+def _cookies(out: str) -> dict[str, bool]:
     # OpenCLI ends well over a frozen browser too, and then calls every site an error. Only a
     # session that is there or is not there was read from the browser.
     try:
-        rows = json.loads(out)["data"]
-        return any(isinstance(row["logged_in"], bool) for row in rows)
+        return {str(row["site"]): row["logged_in"] for row in json.loads(out)["data"]
+                if isinstance(row["logged_in"], bool)}
     except (ValueError, KeyError, TypeError):
-        return False
+        return {}
 
 
 class AccountsSandbox:
@@ -98,8 +98,21 @@ class AccountsSandbox:
             self._repair = asyncio.create_task(self._check_and_restart())
 
     async def _answers(self) -> bool:
+        return bool(await self._session_cookies())
+
+    async def _session_cookies(self) -> dict[str, bool]:
         code, out, _ = await self._ask("/check", {}, self._check_seconds)
-        return code == 0 and _browser_spoke(out)
+        return _cookies(out) if code == 0 else {}
+
+    async def cookies(self) -> dict[str, bool]:
+        """Which sites hold a session cookie, none that could not be read. A silent browser is
+        looked after as for a read."""
+        found = await self._session_cookies()
+        if found:
+            self.health = "ok"
+        else:
+            self._look()
+        return found
 
     async def _check_and_restart(self) -> None:
         # Twice, because a browser that is only starting is silent too.

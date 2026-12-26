@@ -29,6 +29,14 @@ systemctl --user enable --now nora-accounts
 Then `[social.accounts] enabled = true` in `config.toml`: the next deployment runs the bridge and
 Nora reads through it. `false` goes back to `[social] bridge_url`.
 
+With SigNoz, install `docker-compose.signoz-accounts.yaml` of nora-observability in `compose.d` just
+before switching on, so that it can read the bridge, and remove it before switching off: Compose
+refuses a file about a service that is not there, and the deployment stops.
+
+After a new sign-in the alarm ends by itself: at the next look, within ten minutes, where the old
+cookie was gone and the site answers; otherwise with the first read that works, or the check once a
+day. Do not sign in a second time because the alarm is still there.
+
 `NORA_ACCOUNTS_SCREEN_IP` is read when the machine is made. Without it no screen is published. The
 screen (VNC, port 5903) is where the operator does what a site asks of a person. VNC uses eight
 characters of its password, so make them random.
@@ -42,6 +50,10 @@ Before the switch, on the host: `sbx policy check network --sandbox nora-account
   service starts it again when the machine is. `GET /health` at the bridge names the sandbox `ok`,
   `restarting`, `unavailable`, or `unknown` before the first read. By hand:
   `systemctl --user restart nora-accounts`, then `journalctl --user -u nora-accounts`.
+- **A session is lost.** The same `/health` names each account `signed_in`, `signed_out` or `unknown`,
+  with the time of the last proof. The alarms are the monitoring's, from the bridge's `/metrics`:
+  `nora_own_account_signed_out`, `nora_own_account_unproved_seconds` (a check that has been blind for
+  days) and `nora_accounts_sandbox_unavailable`. A bridge that is gone is a scrape target that is down.
 - **A new Chrome or OpenCLI** comes with a release. Copy the folder again, `nora-accounts build`, stop the unit,
   `nora-accounts recreate`, start the unit. The profile is carried over. If it cannot be put back,
   its only copy stays in `~/.local/state/nora-accounts`, as the command says: `load` that file.

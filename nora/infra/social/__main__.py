@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from pathlib import Path
 
 from aiohttp import web
 
@@ -16,6 +17,7 @@ from nora.obs.logging import setup_logging
 from nora.web.v1.services import Services
 
 from .accounts_sandbox import AccountsSandbox
+from .accounts_sessions import AccountSessions
 from .bridge_server import SocialBridge
 
 
@@ -45,8 +47,11 @@ def build_bridge(env: Mapping[str, str]) -> SocialBridge:
         raise SystemExit(f"NORA_SOCIAL_BRIDGE_RECOGNISER is not one: {exc}") from exc
     if callers.identify(f"Bearer {credential}") is not None:
         raise SystemExit("Nora and the social bridge need a credential each")
+    sandbox = AccountsSandbox(url=url, credential=credential)
+    state = Path(env.get("NORA_SOCIAL_BRIDGE_STATE_DIR", "/app/data"))
     return SocialBridge(
-        callers=callers, sandbox=AccountsSandbox(url=url, credential=credential))
+        callers=callers, sandbox=sandbox,
+        sessions=AccountSessions(sandbox, state / "sessions.json"))
 
 
 def main() -> None:

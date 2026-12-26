@@ -1621,7 +1621,10 @@ x-nora-accounts:
         NORA_ACCOUNTS_SANDBOX_CREDENTIAL: ${ACCOUNTS_SANDBOX_CREDENTIAL:-}
         NORA_ACCOUNTS_SANDBOX_URL: http://172.17.0.1:18766
         NORA_SOCIAL_BRIDGE_HOST: 0.0.0.0
+        NORA_SOCIAL_BRIDGE_STATE_DIR: /app/data
         TZ: Asia/Hong_Kong
+      # Since when each session is proved. The image owns /app/data, so a new volume is writable.
+      volumes: ["accounts-state:/app/data"]
       read_only: true
       tmpfs: ["/tmp:size=16m"]
       cap_drop: [ALL]
@@ -1639,6 +1642,9 @@ x-nora-accounts:
       logging:
         driver: json-file
         options: {max-size: "10m", max-file: "3"}
+
+  volumes:
+    accounts-state: {}
 
 # The release wrapper materialises this extension only with deploy_ory enabled.
 # Compose interpolates extensions too. Escape literal dollars for both readers.

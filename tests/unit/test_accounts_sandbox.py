@@ -105,7 +105,7 @@ async def test_a_read_reaches_opencli_and_comes_back_out_of_its_envelope(world) 
     said = await _read(url)
     assert said["status"] == "ok" and "space" in said["text"]
     assert it.asked() == ["twitter profile nasa -f json"]
-    assert await _health(url) == {"ok": True, "sandbox": "ok"}
+    assert (await _health(url))["sandbox"] == "ok"
 
 
 @pytest.mark.parametrize("credential", ["", BRIDGE], ids=["none", "of-another"])

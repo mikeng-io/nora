@@ -109,7 +109,9 @@ Overrides (environment, all optional): `NORA_PROBE_CHROME_DB`,
 `NORA_PROBE_BRIDGE_DIR` (the service template sets `%h/workspace/nora/state/instagram`),
 `NORA_PROBE_BRIDGE_CONTAINER`, `NORA_PROBE_STATE_FILE`, `OPENCLI_BIN`,
 `OPENCLI_PROFILE` (default `nora`; blank refuses to start),
-`NORA_PROBE_LIVE_INTERVAL_S`.
+`NORA_PROBE_LIVE_INTERVAL_S`, `NORA_PROBE_NETWORKS` (default `instagram,x,linkedin`; `instagram`
+once the [accounts sandbox](../accounts-sandbox/README.md) holds the other two, whose sessions its
+own bridge then judges).
 
 ## Reading the state file
 

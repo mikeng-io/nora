@@ -35,6 +35,8 @@ def test_switched_on_it_adds_the_bridge_and_each_holds_only_its_own(host: Host) 
     assert bridge["image"] == host.manifest["services"]["nora"]
     assert "ports" not in bridge and set(bridge["networks"]) == {"nora"}
     given, held = bridge["environment"], host.credentials
+    [state] = bridge["volumes"]
+    assert (state["type"], state["target"]) == ("volume", given["NORA_SOCIAL_BRIDGE_STATE_DIR"])
     assert given["NORA_ACCOUNTS_SANDBOX_CREDENTIAL"] == held["ACCOUNTS_SANDBOX_CREDENTIAL"]
     assert given["NORA_SOCIAL_BRIDGE_RECOGNISER"] == held["SOCIAL_BRIDGE_RECOGNISER"]
     assert held["SOCIAL_BRIDGE_CREDENTIAL"] not in given.values()
