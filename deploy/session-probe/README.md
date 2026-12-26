@@ -34,9 +34,12 @@ It never logs in to anything. A dead session in Chrome needs a human in VNC.
    probe replace the bridge's jar with Chrome's. Both are the same account and
    the old jar is kept as `cookies.json.bak-*`; the worst case is Chrome's
    cookie already being revoked, which ends as an alert.
-3. At most once an hour per network (with jitter), runs the read-only
-   `opencli <twitter|linkedin> whoami`. HTTP 429 is recorded as ERROR, not
-   «logged out». The time of the last check is carried in the state file, so
+3. At most once an hour per network (with jitter), reads something only the
+   signed-in account gets: `opencli twitter timeline --type following --limit 1`
+   and `opencli linkedin whoami`. An answer with content is «logged in». Only
+   the site's own HTTP 401 is «logged out». Everything else is ERROR, OpenCLI's
+   exit 77 included: it also means that OpenCLI did not find something in the
+   page (X's `whoami` failed so in December 2026 with a live session). The time of the last check is carried in the state file, so
    the 10-minute timer does not repeat it. **Instagram has no such check**: its
    `whoami` answered 429 every time, and the bridge's `/health` plus the cookie
    comparison is the Instagram signal.
@@ -138,12 +141,14 @@ rule (`nora-observability:deploy/signoz/alerts/rules.yaml`): the `LogSink` line 
 journal under `SyslogIdentifier=nora-session-probe`, the ingester's journald
 match list picks it up, and the LOGS_BASED_ALERT notifies the slack-format
 channel — the retired `deploy/alert-bridge` path's replacement. Each
-`network:reason` is repeated at most every 12 hours.
+`network:reason` is written once, when it begins, and again only after a run
+saw it end. A failed measurement (`network` = `probe`) is written every time:
+the rule pages when six of them fall into 12 hours, which means a blind probe.
 
 | reason | meaning |
 |---|---|
 | `chrome_session_missing` / `_expired` / `_near_expiry` (<72h) | Chrome itself has no live session for that network |
-| `live_check_logged_out` | Chrome has a cookie but the site says logged out |
+| `live_check_logged_out` | Chrome has a cookie but the site answers HTTP 401 |
 | `bridge_logged_out_same_cookie` / `bridge_checkpointed_same_cookie` | the bridge already has Chrome's exact cookie and is still refused; a sync cannot help |
 | `bridge_disconnected_same_cookie` | the bridge says authenticated but has stayed disconnected for two runs, and already holds Chrome's exact cookie; a sync cannot help |
 | `bridge_stopped_by_probe_start_failed` | the probe stopped the bridge and `docker start` failed (this run or a recovery run); the marker stays until a start succeeds, so start it by hand |

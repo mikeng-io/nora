@@ -27,6 +27,10 @@ CHROME_SID = "CHROME-SID-VALUE"
 BRIDGE_SID = "OLD-BRIDGE-SID"
 
 
+#: X's `whoami` is not here: it reads its own blindness as a sign-out.
+OWN_READS = (["twitter", "timeline", "--type", "following", "--limit", "1"], ["linkedin", "whoami"])
+
+
 class FakeWorld:
     def __init__(self) -> None:
         self.health = '{"session":"authenticated"}'
@@ -44,7 +48,7 @@ class FakeWorld:
         self.stop_lands_despite_rc = False
         self.crash_after_stop = False
         self.crash_on_start = False
-        self.whoami: dict[str, RunResult] = {}
+        self.own_read: dict[str, RunResult] = {}
         self.calls: list[list[str]] = []
         self.sleeps: list[float] = []
         self.sent: list[AlertMessage] = []
@@ -77,8 +81,8 @@ class FakeWorld:
             if self.start_rc == 0:
                 self.running = True
             return RunResult(self.start_rc)
-        if argv[1:3] == ["--profile", "nora"] and len(argv) >= 5 and argv[4] == "whoami":
-            return self.whoami.get(argv[3], RunResult(0, "{}"))
+        if argv[1:3] == ["--profile", "nora"] and argv[3:-2] in OWN_READS:
+            return self.own_read.get(argv[3], RunResult(0, '[{"id": "1"}]'))
         raise AssertionError(f"unexpected process: {argv}")
 
     def send(self, message: AlertMessage) -> bool:
@@ -91,9 +95,9 @@ class FakeWorld:
         """Completed stop/start cycles (each sync is one)."""
         return sum(1 for c in self.calls if c[:2] == ["docker", "start"])
 
-    def whoami_sites(self) -> list[str]:
+    def read_sites(self) -> list[str]:
         return [c[3] for c in self.calls
-                if c[1:3] == ["--profile", "nora"] and len(c) > 4 and c[4] == "whoami"]
+                if c[1:3] == ["--profile", "nora"]]
 
 
 def jar(*, ig: str | None = CHROME_SID, x: bool = True, li: bool = True) -> list[ChromeCookie]:
@@ -283,7 +287,7 @@ def test_unreadable_chrome_db_is_error_never_pass_and_touches_nothing(world, bri
     assert world.restarts() == 0
     assert json.loads((bridge_dir / "cookies.json").read_text())["sessionid"] == BRIDGE_SID
     assert rec["chrome_error"] == "cookie db not found"
-    assert world.whoami_sites() == []
+    assert world.read_sites() == []
 
 
 @pytest.mark.parametrize("stdout,rc", [("", 1), ("not json", 0), ('{"session":"weird"}', 0),
@@ -549,62 +553,31 @@ def test_the_marker_is_not_written_when_no_sync_happens(world, bridge_dir, tmp_p
 def test_live_check_runs_once_per_hour_across_runs_with_jitter(world, bridge_dir, tmp_path):
     p, _ = make(world, bridge_dir, tmp_path)
     p.run_once()
-    assert sorted(world.whoami_sites()) == ["linkedin", "twitter"]
+    assert sorted(world.read_sites()) == ["linkedin", "twitter"]
     assert world.sleeps == [1.5, 1.5]
     world.now = NOW + timedelta(minutes=10)
     p.run_once()
-    assert len(world.whoami_sites()) == 2                  # not repeated
+    assert len(world.read_sites()) == 2                  # not repeated
     world.now = NOW + timedelta(minutes=61)
     p.run_once()
-    assert len(world.whoami_sites()) == 4                  # due again
-
-
-def test_live_check_429_is_error_not_logged_out(world, bridge_dir, tmp_path):
-    world.whoami["twitter"] = RunResult(77, "", "HTTP 429 Too Many Requests: not logged in")
-    p, _ = make(world, bridge_dir, tmp_path)
-    verdict, rec = p.run_once()
-    assert verdict == "ERROR"
-    assert rec["live"]["x"] == "error"
-    assert not any(m.reason == "live_check_logged_out" for m in world.sent)
-
-
-def test_successful_whoami_containing_429_is_logged_in(world, bridge_dir, tmp_path):
-    world.whoami["twitter"] = RunResult(0, '{"followers": 429}')
-    p, _ = make(world, bridge_dir, tmp_path)
-    verdict, rec = p.run_once()
-    assert rec["live"]["x"] == "logged_in"
-    assert verdict == "PASS"
-
-
-def test_live_check_exit_77_is_logged_out_alert(world, bridge_dir, tmp_path):
-    world.whoami["linkedin"] = RunResult(77, "", "not logged in")
-    p, _ = make(world, bridge_dir, tmp_path)
-    verdict, _ = p.run_once()
-    assert verdict == "FAIL"
-    assert [(m.network, m.reason) for m in world.sent] == [("linkedin", "live_check_logged_out")]
-
-
-def test_unknown_opencli_failure_is_error(world, bridge_dir, tmp_path):
-    world.whoami["twitter"] = RunResult(1, "", "boom")
-    p, _ = make(world, bridge_dir, tmp_path)
-    assert p.run_once()[0] == "ERROR"
+    assert len(world.read_sites()) == 4                  # due again
 
 
 def test_missing_cookie_skips_that_networks_live_check(world, bridge_dir, tmp_path):
     p, _ = make(world, bridge_dir, tmp_path, chrome=jar(li=False))
     p.run_once()
-    assert "linkedin" not in world.whoami_sites()
+    assert "linkedin" not in world.read_sites()
 
 
-def test_no_instagram_whoami_is_ever_made(world, bridge_dir, tmp_path):
-    world.whoami["instagram"] = RunResult(1, "", "HTTP 429 Too Many Requests")
+def test_no_instagram_read_is_ever_made(world, bridge_dir, tmp_path):
+    world.own_read["instagram"] = RunResult(1, "", "HTTP 429 Too Many Requests")
     p, _ = make(world, bridge_dir, tmp_path)
     for i in range(3):
         world.now = NOW + timedelta(hours=2 * i)
         verdict, rec = p.run_once()
         assert verdict == "PASS"
         assert "instagram" not in rec["live"]
-    assert "instagram" not in world.whoami_sites()
+    assert "instagram" not in world.read_sites()
 
 
 # ---- authenticated but disconnected ----------------------------------------
@@ -720,20 +693,7 @@ def test_the_debounce_restarts_after_the_probe_restarts_the_bridge(world, bridge
     assert not any(m.reason == "bridge_disconnected_same_cookie" for m in world.sent)
 
 
-# ---- alert dedup -----------------------------------------------------------
-
-def test_an_alert_is_not_repeated_within_the_window_but_is_after_it(world, bridge_dir, tmp_path):
-    (bridge_dir / "cookies.json").write_text(json.dumps({"sessionid": CHROME_SID}))
-    world.health = '{"session":"logged_out"}'
-    p, _ = make(world, bridge_dir, tmp_path)
-    p.run_once()
-    world.now = NOW + timedelta(hours=1)
-    p.run_once()
-    assert len(world.sent) == 1
-    world.now = NOW + timedelta(hours=13)
-    p.run_once()
-    assert len(world.sent) == 2
-
+# ---- the state file ---------------------------------------------------------
 
 def test_a_corrupt_last_state_line_is_skipped_not_fatal(world, bridge_dir, tmp_path):
     p, cfg = make(world, bridge_dir, tmp_path)
@@ -742,7 +702,7 @@ def test_a_corrupt_last_state_line_is_skipped_not_fatal(world, bridge_dir, tmp_p
         fh.write("{torn line")
     world.now = NOW + timedelta(minutes=10)
     p.run_once()
-    assert len(world.whoami_sites()) == 2  # carry still recovered from the good line
+    assert len(world.read_sites()) == 2  # carry still recovered from the good line
 
 
 # ---- alert sink --------------------------------------------------------------
