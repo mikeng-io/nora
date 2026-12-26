@@ -247,6 +247,8 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
 - A **constraint** is an explicit, applicable restriction: diet, budget,
   compatibility, size, an exclusion. Low affinity, a question or a guess is
   never a constraint.
+- Who owes a matter and whom it is owed to are among the people the claim is about, and see it as
+  they see every claim about them.
 - An interest is an edge from a person to a topic or thing; its weight is its
   evidence counted by code.
 

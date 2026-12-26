@@ -245,7 +245,8 @@ def _due(raw: Mapping[str, object]) -> date | None:
     if raw.get("due") in (None, ""):
         return None
     at = read_time(raw["due"])
-    if at is None or at.year == date.max.year:  # no day follows its last one
+    # At either end of the calendar there is no day beside it to count to.
+    if at is None or at.year in (date.min.year, date.max.year):
         raise InvalidFieldError("due")
     return at.astimezone(HKT).date()
 
