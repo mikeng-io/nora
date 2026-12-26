@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
 import { group } from "../threads/group";
-import { breakOff, graphQuery, openingQuery, OUT, SLICES, WINDOW, type Held } from "./holdings";
+import { breakOff, FARTHEST, graphQuery, openingQuery, OUT, SLICES, WINDOW, type Held } from "./holdings";
 import { lineSize, markSize } from "./loom";
 import type { Graph, Knot } from "./model";
 import { hours, line, matter, memory, nora, NOW, row } from "./testing";
@@ -46,7 +46,7 @@ test("the slices follow each other without a gap or a row that comes twice, howe
 });
 
 test("the newest weeks and what is open are there first, and the weeks before them join in their order, whichever comes sooner", async () => {
-  nora.begin([...matter(), said("this month", 20), said("last month", 40), said("before", 80)]);
+  nora.begin([...matter(), said("this month", 20), said("last month", 40), said("before", 55)]);
   // The slice from 30 to 45 days ago takes the longest.
   nora.lag = (asked) => ("until" in asked && asked.until && hours(-day(30)) === asked.until ? 5_000 : 100);
   const { client, page } = await look();
@@ -73,7 +73,7 @@ test("the first answer is drawn while all others are still on their way, and not
   expect([first.knots.length, first.of("aim") !== undefined, first.lanes.length]).toEqual([125, true, 4]);
   nora.lag = null;
   await pass(400_000);
-  expect([graph.get().knots.length, graph.get().since, graph.get().lanes]).toEqual([406, -4 * WINDOW, first.lanes]);
+  expect([graph.get().knots.length, graph.get().since, graph.get().lanes]).toEqual([406, -FARTHEST, first.lanes]);
   for (const { k, at } of places) expect([graph.get().of(k.row.id), [k.t, k.y, k.z]]).toEqual([k, at]);
   // Each stretch is one drawing, however many answers it came in.
   expect(graph.get().layers).toHaveLength(SLICES + 1);
@@ -111,7 +111,7 @@ test("what goes on is what Threads lists, by its name before its words came and 
 
 test("never more than a few questions are out at once, words and all, and the newest weeks are asked for first", async () => {
   const units = Array.from({ length: 5 }, (_, i) => `unit ${i}`);
-  nora.begin(Array.from({ length: 200 }, (_, i) => said(`said-${i}`, i / 3)));
+  nora.begin(Array.from({ length: 200 }, (_, i) => said(`said-${i}`, i / 4)));
   nora.units = Object.fromEntries(nora.rows.map((r, i) => [r.id, units[i % 5]!]));
   nora.takes = 1_000;
   const { page } = await look(memory(...units));
@@ -125,12 +125,13 @@ test("never more than a few questions are out at once, words and all, and the ne
 });
 
 test("who leaves has nothing more asked, and whoever comes back has it read on from there", async () => {
-  nora.begin([...matter(), said("last month", 40), said("before", 80)]);
+  nora.begin([...matter(), said("last month", 40), said("before", 55)]);
   nora.takes = 1_000;
+  nora.lag = (asked) => ("until" in asked && asked.until === hours(-day(45)) ? 2_000 : 0);
   const { client, page, leave } = await look();
   await pass(1_100);
   const held = page.getCurrentResult().data!;
-  expect([held.graph.get().since, held.graph.get().of("before")]).toEqual([-60, undefined]);
+  expect([held.graph.get().since, held.graph.get().of("before")]).toEqual([-45, undefined]);
   leave();
   breakOff(client);
   const count = nora.shapes.length;
@@ -141,7 +142,7 @@ test("who leaves has nothing more asked, and whoever comes back has it read on f
   expect(again).toBe(held);
   await pass(1_500);
   // The newest slices are there already, so the first questions are for those before them.
-  expect(nora.shapes[0]).toMatchObject({ until: hours(-day(60)) });
+  expect(nora.shapes[0]).toMatchObject({ until: hours(-day(45)) });
   await pass(10_000);
   expect([held.graph.get().since <= -WINDOW, held.graph.get().of("before") !== undefined, held.graph.get().whole]).toEqual([true, true, true]);
 });
@@ -289,14 +290,14 @@ test("a row whose address was opened and that does not answer keeps the picture 
 
 test("older rows join at the far end, and nothing that was there moves", async () => {
   const cleo = { id: "cleo", name: "Cleo" };
-  const early = [said("early", 100), row("hers", "item", "message", day(95), { by: "cleo", people: [cleo] }), row("their plan", "claim", "situation", day(94), { state: "settled", people: [cleo], lines: line("cites", "hers") })];
-  nora.begin([...matter(), said("first", 80), row("recalls", "claim", "fact", day(70), { state: "current", people: [cleo], lines: line("cites", "early") }), ...early]);
+  const early = [said("early", 70), row("hers", "item", "message", day(65), { by: "cleo", people: [cleo] }), row("their plan", "claim", "situation", day(64), { state: "settled", people: [cleo], lines: line("cites", "hers") })];
+  nora.begin([...matter(), said("first", 50), row("recalls", "claim", "fact", day(40), { state: "current", people: [cleo], lines: line("cites", "early") }), ...early]);
   const { held } = await look();
   const was = held.graph.get(), places = was.knots.map((k) => ({ k, at: [k.t, k.y, k.z] })), lines = was.layers[1];
   held.earlier(-20);
   await pass(1);
   expect(held.graph.get()).toBe(was);
-  held.earlier(-75);
+  held.earlier(-45);
   await pass(1);
   const now = held.graph.get();
   expect(ids(now.knots)).toEqual(["early", "hers", "their plan", "first", "recalls", "asked", "agreed", "talk", "belief", "aim", "step"]);
@@ -331,7 +332,7 @@ test("a read of older months ends where the newer ones begin", async () => {
   nora.begin([said("today", 0.1), said("old", 100)]);
   const { held } = await look();
   nora.shapes = [];
-  held.earlier(-75);
+  held.earlier(-45);
   await pass(1);
   expect(nora.shapes.map((a) => ("until" in a ? a.until : null)).toSorted().at(-1)).toBe(hours(-day(WINDOW)));
   expect(nora.shapes).toHaveLength(SLICES);
@@ -653,7 +654,7 @@ test("a row that is opened is read again at once, however short a while ago that
 });
 
 test("a busy group is read a few pages at a time, whichever unit they are of: a small one of the newest days first, then large ones", async () => {
-  nora.begin(Array.from({ length: 3_000 }, (_, i) => said(`said-${i}`, i / 40)));
+  nora.begin(Array.from({ length: 3_000 }, (_, i) => said(`said-${i}`, i / 60)));
   nora.units = Object.fromEntries(nora.rows.filter((_, i) => i % 3 === 0).map((r) => [r.id, "other"]));
   nora.takes = 10;
   const { page } = await look(memory("unit", "other"));
@@ -707,11 +708,23 @@ test("with nothing in the last months it goes further back by itself, as far as 
   nora.begin([said("spring", 200), said("winter", 340)]);
   const { held } = await look();
   await pass(100);
-  expect([ids(held.graph.get().knots), held.graph.get().since]).toEqual([["spring"], -3 * WINDOW]);
+  expect([ids(held.graph.get().knots), held.graph.get().since]).toEqual([["spring"], -4 * WINDOW]);
   nora.begin([]);
   const { held: none } = await look();
   await pass(100);
-  expect([none.graph.get().knots, none.graph.get().since]).toEqual([[], -4 * WINDOW]);
+  expect([none.graph.get().knots, none.graph.get().since]).toEqual([[], -FARTHEST]);
+});
+
+test("while nothing of what alone is looked at is there it goes further back by itself, no further than the first of it", async () => {
+  nora.begin([said("today", 1), said("hers", 130, { by: "cleo" }), said("older", 350)]);
+  const { held } = await look();
+  expect(held.graph.get().since).toBe(-WINDOW);
+  held.only((r) => r.by === "cleo");
+  await pass(100);
+  expect([held.graph.get().of("hers")!.faint, held.graph.get().since]).toEqual([false, -3 * WINDOW]);
+  held.only((r) => r.by === "nobody");
+  await pass(100);
+  expect(held.graph.get().since).toBe(-FARTHEST);
 });
 
 test("with nothing to look at it goes on further back though a read failed and whoever looked left", async () => {

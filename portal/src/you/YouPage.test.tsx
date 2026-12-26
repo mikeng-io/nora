@@ -7,9 +7,9 @@ import type { View } from "./views";
 
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a> }));
 // The glass controls as plain ones: what is tried here is what they are given and what they do.
+vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 vi.mock("glisse", () => ({
   SegmentedControl: ({ items, value, onValueChange, "aria-label": label }: { items: { value: string; label: string }[]; value: string; onValueChange: (value: string) => void; "aria-label": string }) => <div role="radiogroup" aria-label={label}>{items.map((i) => <button key={i.value} role="radio" aria-checked={i.value === value} onClick={() => onValueChange(i.value)}>{i.label}</button>)}</div>,
-  Modal: ({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) => (open ? <div role="dialog">{children}<button onClick={() => onOpenChange(false)}>close</button></div> : null),
 }));
 
 let root: Root | undefined, box: HTMLElement;
@@ -174,7 +174,7 @@ test("nothing goes on when the window was closed while the code was looked at", 
   checking = new Promise((go) => { answered = go; });
   await toCode();
   await send();
-  await press(button("close"));
+  await press(button("Leave it as it is"));
   await act(async () => { answered(); await new Promise((told) => setTimeout(told, 50)); });
   expect(sent).toHaveLength(1);
 });
@@ -203,7 +203,7 @@ test("leaving the proof changes nothing", async () => {
   const { sent } = await open({ state: "off", since: null }, [asks]);
   await press(lever());
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
-  await press(button("close"));
+  await press(button("Leave it as it is"));
   expect(sent).toHaveLength(1);
   expect(lever()?.getAttribute("aria-checked")).toBe("false");
   expect(box.querySelector(".danger")).toBeNull();
@@ -405,8 +405,8 @@ test("a try that was carried out unheard leaves the belief and what was said of 
   expect(slip(TEA.text!).querySelector("[role=alert]")?.textContent).toContain("Nora did not answer");
   // Leaving the window that asks for proof is no answer either.
   await press(inSlip(TEA.text!, "Forget it"));
-  await sees(() => expect(button("close")).toBeDefined());
-  await press(button("close"));
+  await sees(() => expect(button("Leave it as it is")).toBeDefined());
+  await press(button("Leave it as it is"));
   await sees(() => expect(inSlip(TEA.text!, "Forget it")?.disabled).toBe(false));
   expect(slips()).toEqual([TEA.text, RUN.text]);
   await press(inSlip(TEA.text!, "Forget it"));
@@ -417,17 +417,19 @@ test("a try that was carried out unheard leaves the belief and what was said of 
 test("the keyboard waits for the window that asked for proof, and goes on to the next group where a group is gone", async () => {
   const GUESS = belief("guess", "You prefer mornings", 12, { part: "guess", reasoning: "abduced" });
   const { held } = await open(off, [done], [TEA, GUESS]);
-  const asked = document.createElement("dialog");
-  asked.open = true;
+  // It keeps the keyboard until it has faded.
+  const asked = Object.assign(document.createElement("div"), { className: "proof", tabIndex: -1 });
   document.body.append(asked);
   held.beliefs = [GUESS];
   await press(inSlip(TEA.text!, "Forget"));
-  await press(inSlip(TEA.text!, "Forget it"));
+  const forgets = press(inSlip(TEA.text!, "Forget it"));
+  asked.focus();
+  await forgets;
   await sees(() => expect(slips()).toEqual([GUESS.text]));
-  expect(document.activeElement).toBe(document.body);
-  asked.dispatchEvent(new Event("close"));
-  await sees(() => expect(document.activeElement).toBe(opener(GUESS.text!)));
+  await new Promise((go) => setTimeout(go, 120));
+  expect(document.activeElement).toBe(asked);
   asked.remove();
+  await sees(() => expect(document.activeElement).toBe(opener(GUESS.text!)));
 });
 
 test("what the conversation was asked about goes with the belief that is forgotten", async () => {
@@ -454,8 +456,8 @@ test("a belief whose first try was not heard stays when another is left at the p
   await act(async () => client.invalidateQueries({ queryKey: ["claims"] }));
   await press(inSlip(TEA.text!, "Forget"));
   await press(inSlip(TEA.text!, "Forget it"));
-  await sees(() => expect(button("close")).toBeDefined());
-  await press(button("close"));
+  await sees(() => expect(button("Leave it as it is")).toBeDefined());
+  await press(button("Leave it as it is"));
   await sees(() => expect(inSlip(TEA.text!, "Forget it")?.disabled).toBe(false));
   expect(slips()).toEqual([TEA.text, RUN.text]);
 });
@@ -674,10 +676,10 @@ test("where the window that asks for proof is left, the keyboard is back on what
   const leave = async (from: () => Element | null | undefined) => {
     (from() as HTMLElement).focus();
     await press(from());
-    await sees(() => expect(button("close")).toBeDefined());
+    await sees(() => expect(button("Leave it as it is")).toBeDefined());
     // The window holds the keyboard while it is there.
-    button("close")!.focus();
-    await press(button("close"));
+    button("Leave it as it is")!.focus();
+    await press(button("Leave it as it is"));
     await sees(() => expect(document.activeElement).toBe(from()));
   };
   await leave(() => inSlip(TEA.text!, "Forget it"));
@@ -737,7 +739,7 @@ test("a passkey is asked about once more, needs proof, and can be kept", async (
   await press(button("Remove"));
   await press(button("Remove it"));
   await sees(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull());
-  await press(button("close"));
+  await press(button("Leave it as it is"));
   expect(row("This phone")).toHaveLength(1);
   expect(sent.map((s) => [s.kind, s.subject])).toEqual([["remove_proof", "passkey:0a1b2c3d4e5f"]]);
 });
@@ -812,7 +814,7 @@ test("their public posts are read until they say no, which needs no proof; a yes
   expect(box.querySelector("[role=dialog]")).toBeNull();
   await press(social());
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
-  await press(button("close"));
+  await press(button("Leave it as it is"));
   expect(social()?.getAttribute("aria-checked")).toBe("false");
   expect(sent.map((s) => s.kind)).toEqual(["turn_off_social_reading", "turn_on_social_reading"]);
 });

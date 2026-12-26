@@ -402,11 +402,14 @@ async def test_a_stalled_client_blocks_no_write_and_no_one_else_and_holds_no_poo
     _, flowing, _ = await _stream(live, "alice", sent=sent)
     _, _, _ = await _stream(live, "bob")
     both = b"".join(notice_frame(ContractName.FILES, c, CONTENT) for c in WRITTEN_COLLECTIONS)
-    for n in range(TIMINGS.slow_bound + 2):
-        await asyncio.wait_for(_create(live, title=f"doc {n}"), 15)  # the write completes
-        assert await asyncio.wait_for(sent.get(), 15) == both  # and the other stream is told
-        assert live.engine.pool.checkedout() == 0
-    await asyncio.wait_for(stalled, 15)  # past its bound
+    # The stalled send takes what waits with it, one notice or more, so how many writes pass
+    # the bound is not fixed.
+    async with asyncio.timeout(30):
+        while not stalled.done():
+            await asyncio.wait_for(_create(live), 15)  # the write completes
+            assert await asyncio.wait_for(sent.get(), 15) == both  # and the other stream is told
+            assert live.engine.pool.checkedout() == 0
+    stalled.result()
     assert not flowing.done()
     raw = await asyncpg.connect(listen_dsn(live.url))
     try:

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from datetime import datetime
+from functools import cache, lru_cache
 from typing import Any
 
 import sqlalchemy as sa
@@ -292,6 +293,25 @@ async def newest_room_items(
     return tuple((await conn.execute(statement)).tuples())
 
 
+@lru_cache(maxsize=16)
+def _kinds(rooms: int) -> sa.CompoundSelect[Any]:
+    m = MESSAGES.c
+
+    def kind(platform: Any, ref: Any, pick: Any) -> sa.ScalarSelect[Any]:
+        # A line says `dm` or `group`, so the least and the greatest kind tell both; each is
+        # one probe of `idx_messages_room_kind`, never a scan of the room's history.
+        return sa.select(pick(m.conversation_type)).where(
+            m.conversation_id == ref, m.platform == platform,
+        ).scalar_subquery()
+
+    named = [tuple(sa.bindparam(f"{part}_{index}", type_=sa.Text) for part in ("platform", "ref"))
+             for index in range(rooms)]
+    return sa.union_all(*(
+        sa.select(platform, ref, kind(platform, ref, sa.func.min), kind(platform, ref, sa.func.max))
+        for platform, ref in named
+    ))
+
+
 async def recorded_room_kinds(
     conn: AsyncConnection, rooms: tuple[tuple[str, str], ...],
 ) -> dict[tuple[str, str], frozenset[str]]:
@@ -299,23 +319,11 @@ async def recorded_room_kinds(
     lines count too, since a room's kind is not its content."""
     if not rooms:
         return {}
-    m = MESSAGES.c
-
-    def kind(platform: str, ref: str, pick: Any) -> sa.ScalarSelect[Any]:
-        # A line says `dm` or `group`, so the least and the greatest kind tell both; each is
-        # one probe of `idx_messages_room_kind`, never a scan of the room's history.
-        return sa.select(pick(m.conversation_type)).where(
-            m.conversation_id == ref, m.platform == platform,
-        ).scalar_subquery()
-
-    statement = sa.union_all(*(
-        sa.select(sa.literal(platform), sa.literal(ref),
-                  kind(platform, ref, sa.func.min), kind(platform, ref, sa.func.max))
-        for platform, ref in rooms
-    ))
+    asked = {f"{part}_{index}": value for index, room in enumerate(rooms)
+             for part, value in zip(("platform", "ref"), room, strict=True)}
     return {
         (platform, ref): frozenset(found for found in (least, greatest) if found is not None)
-        for platform, ref, least, greatest in await conn.execute(statement)
+        for platform, ref, least, greatest in await conn.execute(_kinds(len(rooms)), asked)
     }
 
 
@@ -487,14 +495,11 @@ def never_sent(message: Any) -> sa.ColumnElement[bool]:
         sa.or_(message.is_nora == 0, message.delivery_status == "sent"), sa.false()))
 
 
-async def unsent_rows(conn: AsyncConnection, unit: str, keys: tuple[str, ...]) -> set[str]:
-    """Of `keys`, Nora's messages never delivered, and what of them was a picture, an edit, a
-    reaction or a removal."""
-    if not keys:
-        return set()
-    m = MESSAGES.c
+@cache
+def _unsent() -> sa.CompoundSelect[Any]:
+    m, unit = MESSAGES.c, sa.bindparam("unsent_unit", type_=sa.Text)
     # One array, however many keys: a page's line ends reach thousands.
-    asked = sa.bindparam("unsent_keys", list(keys), type_=pg.ARRAY(sa.Text))
+    asked = sa.bindparam("unsent_keys", type_=pg.ARRAY(sa.Text))
     paths = [sa.select(m.graph_id).where(
         m.unit == unit, m.graph_id == sa.any_(asked), never_sent(m))]
     for name in _OF_A_MESSAGE:
@@ -502,4 +507,12 @@ async def unsent_rows(conn: AsyncConnection, unit: str, keys: tuple[str, ...]) -
         paths.append(sa.select(t.graph_id).join_from(
             METADATA.tables[name], MESSAGES, m.id == t.message_id,
         ).where(t.unit == unit, t.graph_id == sa.any_(asked), never_sent(m)))
-    return set(await conn.scalars(sa.union_all(*paths)))
+    return sa.union_all(*paths)
+
+
+async def unsent_rows(conn: AsyncConnection, unit: str, keys: tuple[str, ...]) -> set[str]:
+    """Of `keys`, Nora's messages never delivered, and what of them was a picture, an edit, a
+    reaction or a removal."""
+    if not keys:
+        return set()
+    return set(await conn.scalars(_unsent(), {"unsent_unit": unit, "unsent_keys": list(keys)}))

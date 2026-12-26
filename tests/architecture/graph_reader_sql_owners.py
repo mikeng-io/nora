@@ -72,6 +72,9 @@ ENGINE_SQL_OWNERS = (
             "_changed_after",
         )
     }
+    # The content of rows already admitted, by the same projections of their tables.
+    | {("nora.memory.adapters.query_engine_reuse", name)
+       for name in ("_live_contents", "read_contents")}
     | {
         # The clock projection: a row's versions held at a replay clock.
         ("nora.memory.adapters.query_engine_held", name)
@@ -122,7 +125,9 @@ ENGINE_SQL_OWNERS = (
         for name in (
             "_about_items",
             "about_items",
+            "_unsent",
             "unsent_rows",
+            "_kinds",
             "enrichment_keys",
             "occurrence_counts",
             "delivery_keys",
@@ -156,13 +161,13 @@ ENGINE_SQL_OWNERS = (
     # carried; and what the pictures of the messages a claim cites show.
     | {("nora.memory.adapters.query_engine_holdings", name)
        for name in ("holding_candidates", "_candidates", "_paths", "open_holding_ids",
-                    "outbound_edge_ids", "message_facts", "message_media", "newest_media",
-                    "media_shown")}
+                    "_leaving", "outbound_edge_ids", "_facts", "message_facts", "message_media",
+                    "newest_media", "media_shown")}
     # Of rows already admitted: whether each says anything, the one row it only holds and the
     # lines of its newest claims. They answer ids alone, each then admitted like any other.
     | {("nora.memory.adapters.query_engine_told", name)
        for name in ("_stands", "_body", "_worded", "_picture", "says_something",
-                    "_held_alone", "_silent", "note_edge_ids")}
+                    "_alone", "_held_alone", "_saying_nothing", "_silent", "note_edge_ids")}
     # Past days on the portal's map: only the people, circles and units its targets name, which
     # the map read mints from who may see whom. `_trip` alone names a trip by its id, to learn
     # whose it is and when, and shows nothing by itself. No row goes to a model.

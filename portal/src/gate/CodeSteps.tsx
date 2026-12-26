@@ -1,10 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { SegmentedControl } from "glisse";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@portal/ui/button";
+import { Input } from "@portal/ui/input";
 import { api } from "../api/client";
 import { sampled } from "../api/demo";
 import { q } from "../api/queries";
 import { t } from "../i18n";
+import { OneOf } from "../shell/OneOf";
 import { Waiting } from "../shell/states";
 import { attempt } from "../shell/store";
 import type { End } from "./Passkey";
@@ -101,20 +103,20 @@ export function CodeSteps({ to, without, check, done, leave, go, other, stays = 
   if (!sent && !platform) return (without || leave) && (
     <div key="without" className="box">
       {without}
-      {leave && <button type="button" className="b q" onClick={leave}>{other}</button>}
+      {leave && <Button variant="ghost" size="lg" onClick={leave}>{other}</Button>}
     </div>
   );
   if (!sent) return (
     <form key="account" className="box" onSubmit={(e) => (e.preventDefault(), void askCode(platform!))}>
       <p className="soft">{t("signin.codeLede")}</p>
-      {to.length > 1 && <SegmentedControl aria-label={t("signin.where")} value={platform} onValueChange={(p) => setPlatform(p as Platform)} items={to.map((p) => ({ value: p, label: t(`platform.${p}`) }))} />}
+      {to.length > 1 && <OneOf label={t("signin.where")} value={platform!} onChoose={setPlatform} items={to.map((p) => ({ value: p, label: t(`platform.${p}`) }))} />}
       <div className="field">
         <label htmlFor="acct">{t(platform === "signal" ? "signin.accountSignal" : "signin.accountWhatsapp")}</label>
         <Suspense fallback={<Waiting many={1} />}><PhoneField id="acct" field={field} value={phone} onChange={(next) => { if (next.text !== phone?.text || next.country !== phone.country) setError(null); setPhone(next); }} /></Suspense>
       </div>
       {error && <p className="note bad" role="alert">{error}</p>}
-      <button className="b pri" disabled={busy}>{t("signin.sendCode")}</button>
-      {leave && <button type="button" className="b q" onClick={leave}>{other}</button>}
+      <Button type="submit" size="lg" disabled={busy}>{t("signin.sendCode")}</Button>
+      {leave && <Button variant="ghost" size="lg" onClick={leave}>{other}</Button>}
     </form>
   );
   return (
@@ -122,14 +124,14 @@ export function CodeSteps({ to, without, check, done, leave, go, other, stays = 
       <p id="code-sent" className="soft" role="status">{t("signin.codeSent", { platform: t(`platform.${sent.platform}`) })}</p>
       <div className="field">
         <label htmlFor="code">{t("signin.codeLabel")}</label>
-        <input ref={field} id="code" className="input mono" inputMode="numeric" autoComplete="one-time-code" aria-describedby="code-sent" value={code} onChange={(e) => setCode(digits(e.target.value))} required />
+        <Input ref={field} id="code" className="mono" inputMode="numeric" autoComplete="one-time-code" aria-describedby="code-sent" value={code} onChange={(e) => setCode(digits(e.target.value))} required />
       </div>
       <p className="small soft">{t("signin.noneCame")}</p>
       {sampled && <p className="small soft">{t("sample.codeHint")}</p>}
       {error && <p className="note bad" role="alert">{error}</p>}
-      <button className="b pri" disabled={busy}>{go}</button>
+      <Button type="submit" size="lg" disabled={busy}>{go}</Button>
       {stays && <p className="small soft">{t("signin.stays")}</p>}
-      <button type="button" className="b q" onClick={() => turn(null)}>{t("signin.again")}</button>
+      <Button variant="ghost" size="lg" onClick={() => turn(null)}>{t("signin.again")}</Button>
     </form>
   );
 }

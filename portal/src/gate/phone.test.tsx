@@ -104,6 +104,16 @@ test("the list is searched and gone through by keyboard, and the country is reme
   expect({ ...localStorage }).toEqual({ "nora.language": "en", "nora/country": "FR" });
 });
 
+test("Escape in the list is not heard by a window that the field stands in", async () => {
+  await act(async () => dial().click());
+  const heard: string[] = [], hear = (e: KeyboardEvent) => void heard.push(e.key);
+  document.addEventListener("keydown", hear);
+  await press("a");
+  await press("Escape");
+  document.removeEventListener("keydown", hear);
+  expect(heard).toEqual(["a"]);
+});
+
 test("a country is found by its name in the reader's language or in English, its letters and its calling code", async () => {
   const first = (text: string) => search(text)[0]?.name;
   expect(["hong", "HK", "852", "+852", "united states", "uk", "1", "44", "reunion"].map(first)).toEqual(["Hong Kong", "Hong Kong", "Hong Kong", "Hong Kong", "United States", "United Kingdom", "United States", "United Kingdom", "Réunion"]);

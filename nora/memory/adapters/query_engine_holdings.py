@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -30,10 +30,15 @@ from nora.infra.sql.graph_time_schema import (
     row_time,
 )
 from nora.infra.sql.mobility import current_build_id
-from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
+from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.adapters.query_engine_ranges import never_sent
 from nora.memory.adapters.query_engine_rows import GraphReadError, media_reading
-from nora.memory.adapters.query_engine_told import note_edge_ids, says_something, told_rows
+from nora.memory.adapters.query_engine_told import (
+    _stands,
+    note_edge_ids,
+    says_something,
+    told_rows,
+)
 from nora.memory.domain.holdings import (
     LINE_TYPES,
     LINES_EXAMINED_PER_ROW,
@@ -63,21 +68,23 @@ ROUNDS = 4
 
 Key = tuple[datetime, str]
 _T = TypeVar("_T")
-#: What differs from page to page of `holding_candidates`.
+#: What differs from one question to the next is bound: whose it is and in which unit too, so that
+#: its text is written once for everybody and holds nothing of anybody.
+_UNIT = sa.bindparam("holding_unit", type_=sa.Text)
+_VIEWER_IDS = sa.bindparam("viewer_ids", type_=pg.ARRAY(sa.Text))
 _SINCE, _UNTIL, _AFTER_AT = (sa.bindparam(name, type_=sa.DateTime(timezone=True))
                              for name in ("since", "until", "after_at"))
 _AFTER_KEY = sa.bindparam("after_key", type_=sa.Text)
 _CAP = sa.bindparam("cap", type_=sa.Integer)
 
 
-def _rooms(table: sa.Table, refs: tuple[str, ...], roomless: bool) -> list[Any]:
+def _rooms(table: sa.Table, refs: Sequence[Any], roomless: bool) -> list[Any]:
     rooms: list[Any] = [table.c.origin_room == ref for ref in refs]
     return [*rooms, table.c.origin_room.is_(None)] if roomless else rooms
 
 
 def _paths(
-    table: sa.Table, unit: str, refs: tuple[str, ...], roomless: bool,
-    viewer_ids: Collection[str], follows: bool,
+    table: sa.Table, refs: Sequence[sa.BindParameter[str]], roomless: bool, follows: bool,
 ) -> list[sa.Select[Any]]:
     """One ordered read of `table` per room, and one for its roomless rows."""
     at, key, shown = row_time(table), row_key(table), holding_rows(table)
@@ -86,7 +93,7 @@ def _paths(
         c = CLAIM.c
         # A retired fact, trait or guess is never sent, nor another person's.
         extra = [sa.or_(c.part == "situation", c.state != "retired"),
-                 sa.or_(c.part == "situation", c.identities.contained_by(sorted(viewer_ids)))]
+                 sa.or_(c.part == "situation", c.identities.contained_by(_VIEWER_IDS))]
     if table is MESSAGES:
         extra.append(sa.not_(never_sent(MESSAGES.c)))
     if "build_id" in table.c:
@@ -96,21 +103,24 @@ def _paths(
         extra += [at <= _AFTER_AT, sa.or_(at < _AFTER_AT, key > _AFTER_KEY)]
     return [
         sa.select(key.label("id"), at.label("at"))
-        .where(table.c.unit == unit, room, shown, at > _SINCE, at <= _UNTIL, *extra)
+        .where(table.c.unit == _UNIT, room, shown, at > _SINCE, at <= _UNTIL, *extra)
         # The room is one value here; naming it keeps a roomless read in key order too.
         .order_by(table.c.origin_room, at.desc(), key).limit(_CAP)
         for room in _rooms(table, refs, roomless)
     ]
 
 
-@functools.lru_cache(maxsize=16)  # ponytail: 1 to 4 MB each, so for a few members at a time
-def _candidates(
-    unit: str, refs: tuple[str, ...], roomless: bool, viewer_ids: tuple[str, ...], follows: bool,
-) -> sa.Select[Any] | None:
+def _room_key(index: int) -> str:
+    return f"room_{index}"
+
+
+@functools.lru_cache(maxsize=16)  # ponytail: up to 4 MB each, a few for each number of rooms
+def _candidates(rooms: int, roomless: bool, follows: bool) -> sa.Select[Any] | None:
     # It has a part per room and table: writing it anew for every page cost as much as answering it.
+    refs = tuple(sa.bindparam(_room_key(index), type_=sa.Text) for index in range(rooms))
     tables = (CLAIM, INTENTION, *(METADATA.tables[name] for name in HOLDING_ITEM_TABLES))
     paths = [path for table in tables
-             for path in _paths(table, unit, refs, roomless, viewer_ids, follows)]
+             for path in _paths(table, refs, roomless, follows)]
     if not paths:
         return None
     union = sa.union_all(*paths).subquery()
@@ -124,13 +134,24 @@ async def holding_candidates(
     """Up to `cap` rows a member could be sent, of every kind that says something, by (time
     desc, id), after `after`: one ordered read per room and table, and one for roomless rows,
     merged."""
-    statement = _candidates(unit, refs, roomless, tuple(sorted(viewer_ids)), after is not None)
+    statement = _candidates(len(refs), roomless, after is not None)
     if statement is None:
         return ()
-    asked: dict[str, Any] = {"since": span.since, "until": span.until, "cap": cap}
+    asked: dict[str, Any] = {
+        _UNIT.key: unit, _VIEWER_IDS.key: sorted(viewer_ids),
+        **{_room_key(index): ref for index, ref in enumerate(refs)},
+        "since": span.since, "until": span.until, "cap": cap,
+    }
     if after is not None:
         asked |= {"after_at": after[0], "after_key": after[1]}
     return tuple((at, key) for key, at in await conn.execute(statement, asked))
+
+
+@functools.cache
+def _facts() -> sa.Select[Any]:
+    m = MESSAGES.c
+    return sa.select(m.id, m.is_nora, sa.not_(_stands(m.id)), m.graph_id).where(
+        m.unit == _UNIT, m.id == sa.any_(sa.bindparam("native_ids", type_=pg.ARRAY(sa.BigInteger))))
 
 
 async def message_facts(
@@ -141,12 +162,9 @@ async def message_facts(
     the messages of rows already admitted."""
     if not native_ids:
         return {}
-    m, d = MESSAGES.c, MESSAGE_DELETE.c
-    removed = sa.exists(sa.select(d.id).where(d.message_id == m.id, graph_visible(MESSAGE_DELETE)))
-    statement = sa.select(m.id, m.is_nora, removed, m.graph_id).where(
-        m.unit == unit, m.id.in_(native_ids))
+    asked = {_UNIT.key: unit, "native_ids": list(native_ids)}
     return {key: (bool(nora), bool(gone), graph_id)
-            for key, nora, gone, graph_id in await conn.execute(statement)}
+            for key, nora, gone, graph_id in await conn.execute(_facts(), asked)}
 
 
 #: Of one picture: its message, its row, the handle and the words it is named in, and its carrier.
@@ -260,6 +278,23 @@ async def open_holding_ids(
     return tuple(await conn.scalars(sa.select(union.c.id).order_by(union.c.id).limit(cap)))
 
 
+@functools.cache
+def _leaving() -> sa.Select[Any]:
+    # As two arrays, so that the statement is one and the same however many sources it has.
+    ids, after = (sa.bindparam(name, type_=pg.ARRAY(sa.Text)) for name in ("sources", "after"))
+    keys = sa.func.unnest(ids, after).table_valued(
+        sa.column("src", sa.Text), sa.column("after", sa.Text),
+    ).render_derived(name="holding_sources")
+    e = EDGE.c
+    leaving = sa.select(e.id).where(
+        e.unit == _UNIT, e.src_id == keys.c.src, e.type.in_(LINE_TYPES), e.state == "live",
+        e.id > keys.c.after,
+    ).order_by(e.id).limit(_CAP).correlate(keys).lateral()
+    # Ordered here too: the walk goes on after the last id of each source.
+    return sa.select(keys.c.src, leaving.c.id).select_from(
+        keys.join(leaving, sa.true())).order_by(leaving.c.id)
+
+
 async def outbound_edge_ids(
     conn: AsyncConnection, unit: str, sources: tuple[tuple[str, str], ...], cap: int,
 ) -> tuple[tuple[str, str], ...]:
@@ -267,20 +302,9 @@ async def outbound_edge_ids(
     at most `cap` a source, by id."""
     if not sources:
         return ()
-    # As two arrays, so that the statement is one and the same however many sources it has.
-    ids, after = (sa.cast(list(column), pg.ARRAY(sa.Text)) for column in zip(*sources, strict=True))
-    keys = sa.func.unnest(ids, after).table_valued(
-        sa.column("src", sa.Text), sa.column("after", sa.Text),
-    ).render_derived(name="holding_sources")
-    e = EDGE.c
-    leaving = sa.select(e.id).where(
-        e.unit == unit, e.src_id == keys.c.src, e.type.in_(LINE_TYPES), e.state == "live",
-        e.id > keys.c.after,
-    ).order_by(e.id).limit(cap).correlate(keys).lateral()
-    # Ordered here too: the walk goes on after the last id of each source.
-    statement = sa.select(keys.c.src, leaving.c.id).select_from(
-        keys.join(leaving, sa.true())).order_by(leaving.c.id)
-    return tuple((src, key) for src, key in await conn.execute(statement))
+    ids, after = zip(*sources, strict=True)
+    asked = {_UNIT.key: unit, "sources": list(ids), "after": list(after), "cap": cap}
+    return tuple((src, key) for src, key in await conn.execute(_leaving(), asked))
 
 
 async def range_rows(
