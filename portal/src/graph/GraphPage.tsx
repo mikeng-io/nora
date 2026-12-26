@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Film, List, Maximize, Minus, Plus, X } from "lucide-react";
-import { Button, Spinner } from "glisse";
+import { Button } from "glisse";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Spinner } from "@portal/ui/spinner";
 import type { Holding, HoldingKind } from "../api/holdings";
 import { inLanguage, t } from "../i18n";
 import { talk } from "../conversation/state";
@@ -238,7 +239,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
           <span><svg className="gm open" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16C3 2 17 2 17 16" strokeWidth="2.4" strokeLinecap="round" /></svg>{t("graph.kind.open")}</span>
         </div>}
         <div className="gnote">
-          {graph && (who || room) && !told && !reading && <Only who={who} room={room} graph={graph} clear={() => go({ who: undefined, room: undefined })} />}
+          {graph && (who || room) && !told && !reading && <Only who={who} room={room} graph={graph} back={back} clear={() => go({ who: undefined, room: undefined })} />}
           <ReadNotice error={read.error} what={t("read.graph")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
           {trouble > 0 && <p role="status">{t("graph.trouble")}</p>}
           {lacks && <p role="status">{t("graph.partly")}</p>}
@@ -271,7 +272,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
 /** Until the first of it is there: that it is on its way, and how much of it came. */
 function Coming() {
   const many = coming.use();
-  return <p className="gcoming"><Spinner size="sm" aria-hidden="true" /> <span role="status">{t("graph.coming")}</span> <span className="mono" aria-hidden="true">{many > 0 && number().format(many)}</span></p>;
+  return <p className="gcoming"><Spinner aria-hidden="true" role={undefined} aria-label={undefined} /> <span role="status">{t("graph.coming")}</span> <span className="mono" aria-hidden="true">{many > 0 && number().format(many)}</span></p>;
 }
 
 /** What each part of the page wants done whenever the picture was drawn, one for each part. */

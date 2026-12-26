@@ -28,7 +28,7 @@ NAMED_TEST_FILES = frozenset({
     "tests/infra/test_graph_query_wall_time.py",
 })
 
-SHARDS = 12
+SHARDS = 16
 DURATIONS = "test-durations.json"
 FAST_CLASS = "fast-class.json"
 _FAST_SECONDS = Decimal("0.1")

@@ -8,6 +8,7 @@ answers. Nothing here decides who sees a row: every row it leads to is admitted 
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -34,9 +35,10 @@ NOTES = 8
 _ALWAYS = frozenset({"message_delete", "fetched_pages", "social_item"})
 
 
-def _asked(name: str, ids: tuple[str, ...]) -> sa.ColumnElement[Any]:
-    # One array, however many keys: a page's line ends reach thousands.
-    return sa.any_(sa.bindparam(name, list(ids), type_=pg.ARRAY(sa.Text), unique=True))
+#: Bound for each question, so that its text is written once for everybody.
+_UNIT = sa.bindparam("told_unit", type_=sa.Text)
+#: One array, however many keys: a page's line ends reach thousands.
+_ASKED = sa.any_(sa.bindparam("told_ids", type_=pg.ARRAY(sa.Text)))
 
 
 def _stands(message_id: sa.ColumnElement[Any]) -> sa.ColumnElement[bool]:
@@ -104,27 +106,38 @@ def says_something(table: sa.Table) -> sa.ColumnElement[bool]:
     return sa.true()
 
 
+@functools.cache
+def _alone() -> sa.CompoundSelect[Any]:
+    e, m = GRAPH_EXCHANGE.c, MESSAGES.c
+    alone = sa.select(e.graph_id, e.members[1]).where(
+        e.unit == _UNIT, e.graph_id == _ASKED, e.state == "live",
+        sa.func.cardinality(e.members) == 1)
+    pictured = sa.select(m.graph_id, _picture()).where(
+        m.unit == _UNIT, m.graph_id == _ASKED, _stands(m.id))
+    return sa.union_all(alone, pictured)
+
+
 async def _held_alone(
     conn: AsyncConnection, unit: str, ids: tuple[str, ...],
 ) -> dict[str, str]:
-    e, m = GRAPH_EXCHANGE.c, MESSAGES.c
-    alone = sa.select(e.graph_id, e.members[1]).where(
-        e.unit == unit, e.graph_id == _asked("exchanges", ids), e.state == "live",
-        sa.func.cardinality(e.members) == 1)
-    pictured = sa.select(m.graph_id, _picture()).where(
-        m.unit == unit, m.graph_id == _asked("messages", ids), _stands(m.id))
-    found = await conn.execute(sa.union_all(alone, pictured))
+    found = await conn.execute(_alone(), {_UNIT.key: unit, "told_ids": list(ids)})
     return {key: held for key, held in found if held is not None}
 
 
-async def _silent(conn: AsyncConnection, unit: str, ids: tuple[str, ...]) -> set[str]:
+@functools.cache
+def _saying_nothing() -> sa.CompoundSelect[Any]:
     tables = [METADATA.tables[name] for name in HOLDING_ITEM_TABLES if name not in _ALWAYS]
-    return set(await conn.scalars(sa.union_all(*(
+    return sa.union_all(*(
         sa.select(row_key(table)).where(
-            table.c.unit == unit, row_key(table) == _asked("rows", ids),
+            table.c.unit == _UNIT, row_key(table) == _ASKED,
             sa.not_(sa.func.coalesce(says_something(table), sa.false())))
         for table in tables
-    ))))
+    ))
+
+
+async def _silent(conn: AsyncConnection, unit: str, ids: tuple[str, ...]) -> set[str]:
+    return set(await conn.scalars(
+        _saying_nothing(), {_UNIT.key: unit, "told_ids": list(ids)}))
 
 
 async def told_rows(

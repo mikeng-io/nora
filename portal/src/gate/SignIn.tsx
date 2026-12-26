@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Button } from "@portal/ui/button";
 import emblem from "../../../assets/nora-emblem.svg";
 import { api } from "../api/client";
 import { demo } from "../api/demo";
@@ -89,14 +90,14 @@ export function SignIn({ next = "/" }: { next?: string }) {
         {ended && <p className="note" role="status">{t("signin.ended")}</p>}
         {back && <p ref={came} tabIndex={-1} className={back.why === "answer" ? "soft" : "note"} role="status">{t(CAME[back.why], back.at && { platform: t(`platform.${back.at}`) })}</p>}
         {back?.why === "answer" ? <Waiting /> : <>
-          {back?.inside && <button className="b" onClick={() => { undone.set(back.again); history.replace(next); }}>{t("provider.stay")}</button>}
+          {back?.inside && <Button variant="outline" size="lg" onClick={() => { undone.set(back.again); history.replace(next); }}>{t("provider.stay")}</Button>}
           {!byCode && !ways.data && unknown}
           {!byCode && ways.data && !choice && <p className="soft">{t("signin.noWay")}</p>}
           {!byCode && choice && (
             <>
               <p className="soft" style={{ marginBottom: 8 }}>{t("signin.lede")}</p>
               {byPasskey && <Passkey go="signin.passkey" check={(body) => opened(api.POST("/v1/sign-in/passkey-session", { body }))} done={enter} />}
-              {to.length > 0 && <button className="b" onClick={() => setByCode(true)}><MessageCircle className="i" aria-hidden="true" />{t("signin.code")}</button>}
+              {to.length > 0 && <Button variant="outline" size="lg" onClick={() => setByCode(true)}><MessageCircle aria-hidden="true" />{t("signin.code")}</Button>}
               {providers.map((p) => <Provider key={p} of={p} go="signin.provider" next={next} />)}
               <p className="small soft">{t("signin.stays")}</p>
             </>

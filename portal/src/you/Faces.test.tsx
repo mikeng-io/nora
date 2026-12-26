@@ -12,9 +12,9 @@ import { askAgain, facesAsked, present, signedOut } from "../shell/session";
 import { FacesAsked, facesLed } from "./Faces";
 import { onceDone } from "../testWait";
 
+vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 vi.mock("glisse", () => ({
   SegmentedControl: () => null, Switch: () => null, Glass: "div",
-  Modal: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div role="dialog">{children}</div> : null),
 }));
 
 /** What waits for an answer on a page, or says there what happened. */

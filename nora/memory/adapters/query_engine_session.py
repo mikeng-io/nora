@@ -31,7 +31,7 @@ from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_ranges import room_item_ids, standing_candidates
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
 from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
-from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse
+from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse, read_contents
 from nora.memory.adapters.query_engine_review import review_pages
 from nora.memory.adapters.query_engine_rows import (
     GraphReadError,
@@ -665,7 +665,7 @@ class SqlGraphRead:
             admitted[key][0] for key in content_ids
             if not admitted[key][0].tombstoned and not admitted[key][2]
             and not admitted[key][1].get("aggregate_unavailable")]
-        load = partial(read_versions, self._conn, self._unit, time=self._time, content=True)
+        load = partial(read_contents, self._conn, self._unit, time=self._time)
         payloads = await (load(wanted) if self._reuse is None
                           else self._reuse.contents(wanted, load))
         rows: list[tuple[GraphRow, str | None]] = []

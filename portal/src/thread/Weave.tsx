@@ -108,10 +108,10 @@ export function Weave() {
     const regain = () => { gone = false; weave = weaver(el) ?? weave; resize(); ink(); };
     el.addEventListener("webglcontextlost", lose);
     el.addEventListener("webglcontextrestored", regain);
-    // One that lies still looks no more by itself, so it looks again once what was still coming has settled.
+    // One that lies still, or had nowhere to be before the page came, looks no more by itself, so it looks again once what was still coming has settled.
     const settles = new MutationObserver(() => {
       changed = true;
-      if (!still() && ease !== 2) return;
+      if (frame && !still() && ease !== 2) return;
       clearTimeout(settled);
       settled = window.setTimeout(ask, 200);
     });

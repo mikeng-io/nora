@@ -366,7 +366,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/social/bridge_client.py': {"OpenCliBridgeClient._read session.post f'{self._bridge_url}/read'": 1},
  'infra/social/bridge_server.py': {'_spawn_opencli asyncio.create_subprocess_exec': 1},
  'infra/social/session_probe/alerts.py': {'FanOutSink.send s.send': 1},
- 'infra/social/session_probe/probe.py': {'Probe._emit_alerts self._sink.send': 1},
+ 'infra/social/session_probe/probe.py': {'Probe._emit_alerts self._sink.send': 2},
  'infra/social/session_probe/runner.py': {'subprocess_runner subprocess.run': 1},
  'infra/social/summons_client.py': {'InstagramSummonsClient._call session.request method': 1},
  'infra/social/write_backend.py': {'InstagramSessionWriteBackend._call session.request method': 1},

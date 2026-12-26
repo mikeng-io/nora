@@ -12,7 +12,7 @@ links:
 
 ## Provider and supported surfaces
 
-One read-only backend serves a read and a free-text search. Only readable page
+One read-only backend, through [Nora's own account](accounts.md), serves a read and a free-text search. Only readable page
 shapes count: a post, a profile and an account's recent posts. A login wall,
 home timeline, search page, settings page or another network's link is not a
 post.

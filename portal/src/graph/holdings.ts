@@ -12,8 +12,9 @@ import { group } from "../threads/group";
 import { DAY, type Graph, type Knot } from "./model";
 import { weaver, type Found } from "./weave";
 
-/** How many days are read at once, in how many slices side by side, and how far back it goes at most. */
-export const WINDOW = 90, SLICES = 6, FARTHEST = 4 * WINDOW;
+/** How many days are read at once, in how many slices side by side, and how far back it goes at most. Two months are nearly nine tenths of the picture's length, and Nora
+    has to look at every row of a day, whatever is drawn of it: so the third is read only for whoever goes there. */
+export const WINDOW = 60, SLICES = 4, FARTHEST = 6 * WINDOW;
 /** How near to the end of what was read a hand may come before the next part is asked for, in days. */
 const AHEAD = 30;
 /** Rows of a small page, few enough that it never runs out of room for their lines: the first of the newest days, since somebody waits for it. Rows of any other, many since each
@@ -45,7 +46,7 @@ export type Held = {
   say: (knots: Iterable<Knot>, now?: boolean) => void;
   /** Hears which matters go on, as Threads lists them: `null` when that cannot be read, and nothing while it is still asked for. */
   name: (matters?: readonly ThreadItem[] | null) => void;
-  /** Has everything step back but the rows that are meant, or nothing. */
+  /** Has everything step back but the rows that are meant, or nothing. While none of them is there it goes further back by itself. */
   only: (is: ((row: Holding) => boolean) | null) => void;
   /** Reads all of Nora's own sentences, for whoever is about to search in them. */
   hers: () => void;
@@ -327,10 +328,12 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
     // A hand may have gone further back meanwhile, or there is nothing yet to look at.
     back().catch(() => {});
   }
+  /** Whether there is anything to look at, beside what steps back. */
+  const shows = () => graph.get().knots.some((k) => !k.faint);
   async function back() {
-    const { since, knots } = graph.get();
+    const { since } = graph.get();
     // While there is nothing yet to look at it goes on by itself.
-    if (!filled() || reading.get() || performance.now() < rests || since <= -FARTHEST || (knots.length && reach > since + AHEAD)) return;
+    if (!filled() || reading.get() || performance.now() < rests || since <= -FARTHEST || (reach > since + AHEAD && shows())) return;
     reading.set(true);
     try {
       const more = await rows([slices(since - WINDOW, since)]);
@@ -341,7 +344,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       quietly();
     } catch (error) {
       // What is refused now is refused in a moment too, however many notices come.
-      if (error instanceof Refused) rests = performance.now() + APART;
+      if (error instanceof Refused || error instanceof SignedOut) rests = performance.now() + APART;
       throw error;
     } finally {
       reading.set(false);
@@ -349,7 +352,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
     await back();
   }
   /** With nothing to look at there is no hand that could go further back. */
-  function onward() { if (!graph.get().knots.length) back().catch(() => {}); }
+  function onward() { if (!shows()) back().catch(() => {}); }
 
   /** Reads the shape again as far as it is loaded. What that does not have any more, and what changed, is read by name. */
   async function shape() {
@@ -399,7 +402,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       knows();
       anchors = anchors.then(anchor).catch(() => {});
     },
-    only(is) { void only(is); },
+    only(is) { void only(is).then(onward); },
     hers() { searched = true; quietly(); },
     earlier(day) { reach = Math.min(reach, day); back().catch(() => {}); },
     async one(id) {

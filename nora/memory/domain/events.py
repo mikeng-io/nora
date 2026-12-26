@@ -102,6 +102,8 @@ class Event:
     part_of_day: PartOfDay | None = None
     places: tuple[EventPlace, ...] = ()
     created_by: str | None = None
+    #: Whether `day` is not when it takes place but the day it has to be done by.
+    due: bool = False
 
     def span(self) -> tuple[datetime, datetime] | None:
         """When it begins and ends, alike without a known end; a day is the whole of it, an

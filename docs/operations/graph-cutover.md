@@ -185,7 +185,7 @@ purpose:
 
 - source readings, their registrations and the history of both (`0169`). A reading someone asked to
   forget keeps its history, so that history stays in the comparison;
-- the stretches of those readings, which `0222` makes from them;
+- the stretches of those readings, which `0223` makes from them;
 - the columns those migrations add, listed under `added`;
 - the platform that `0181` puts before a bare room: the seven tables under `placed` compare the full
   room on both sides;
@@ -208,7 +208,7 @@ be by a key that an index serves:
 SET TimeZone = 'UTC';
 WITH added(tablename, columns) AS (VALUES
   ('presence_event', '{coverage}'), ('intention_verdict', '{coverage}'),
-  ('presence_fixes', '{arrived_ms}'), ('claim', '{title,summary,attribute,value,sort,part_of_day,parts_checked_at,places}'),
+  ('presence_fixes', '{arrived_ms}'), ('claim', '{title,summary,attribute,value,sort,part_of_day,parts_checked_at,places,due,owed_by,owed_to}'),
   ('graph_stimulus', '{coverage,platform,event_kind}'),
   ('graph_stimulus_claim', '{trigger_rule,trigger_room,close_reason,deferred}'),
   ('pending_pass_stimulus', '{lost_tools,lost_room,lost_intention}'),

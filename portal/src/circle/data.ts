@@ -46,7 +46,7 @@ export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(eve
 /** An event with the day it is on; none while no day is known. */
 export const dated = (event: Event | null): Coming | null => (event?.date ? { event, day: dayOfDate(event.date) } : null);
 /** Whether it is today or later, or began before and is still going on. */
-export const notOver = ({ event, day }: Coming) => day >= 0 || (!!event.to && Date.parse(event.to) > nowMs());
+export const notOver = ({ event, day }: Coming) => day >= 0 || event.overdue || (!!event.to && Date.parse(event.to) > nowMs());
 
 type Reads = {
   places: MapPlace[]; events: ThreadItem[];
@@ -124,7 +124,8 @@ export function weekOf(read: Reads, sharers: Sharer[] | null, parts: Pick<Week, 
     placeNow: ({ where }) => where && { id: where.id, name: (where.id && placeOf(where.id)?.name) || where.name },
     day: dayOn,
     tracks: (n) => dayOn(n).tracks,
-    events: read.events.flatMap((th) => dated(eventOf(th)) ?? []).filter(notOver).sort((a, b) => beginsAt(a) - beginsAt(b)),
+    // What has to be done by a day takes place nowhere and at no time of it, so it is no outing.
+    events: read.events.flatMap((th) => dated(eventOf(th)) ?? []).filter((c) => !c.event.due && notOver(c)).sort((a, b) => beginsAt(a) - beginsAt(b)),
   };
 }
 

@@ -41,6 +41,7 @@ from nora.memory.adapters.retrieval_scope import read_cause
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.events import PartOfDay, places_from_json
 from nora.memory.domain.graph import ClaimPart, PointerKind
+from nora.memory.domain.matters import stored_day
 from nora.memory.domain.query_engine import ROW_UNAVAILABLE, GraphEdge, GraphRow
 from nora.memory.domain.registration import ITEM_SOURCES
 from nora.memory.domain.retrieval import (
@@ -195,6 +196,7 @@ async def _load_rows(
                 part=cast(ClaimPart | None, image.get("part")),
                 part_of_day=cast(PartOfDay | None, image.get("part_of_day")),
                 places=places_from_json(image.get("places")),
+                due=stored_day(image.get("due")), owed=_owed(image),
                 pointer_kind=cast(PointerKind | None, image.get("pointer_kind")),
                 pointer_ref=ref if not unavailable else None,
                 room_id=audience.scope.room_keys.get(str(image.get("origin_room") or "")),
@@ -490,6 +492,10 @@ async def _room_count(read: SqlGraphRead, row: GraphRow) -> tuple[int | None, st
     if counted.status != "ok":
         return None, "items_since_unavailable"
     return counted.values[0], None
+
+
+def _owed(image: Mapping[str, object]) -> tuple[str | None, str | None]:
+    return cast(str | None, image.get("owed_by")), cast(str | None, image.get("owed_to"))
 
 
 async def _people(read: SqlGraphRead, row: GraphRow) -> tuple[RetrievedIdentity, ...]:

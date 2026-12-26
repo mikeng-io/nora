@@ -4,7 +4,6 @@ import { CirclePage } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
 import { HandOn } from "./gate/HandOn";
 import { Legal } from "./gate/Legal";
-import { SignIn } from "./gate/SignIn";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
 import { choosingOf, useGallery } from "./pictures/data";
@@ -27,6 +26,7 @@ import { ThreadsPage } from "./threads/ThreadsPage";
 import { Weave } from "./thread/Weave";
 
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
+const SignIn = lazyRouteComponent(() => import("./gate/SignIn"), "SignIn");
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
 const SettingsPage = lazyRouteComponent(() => import("./settings/SettingsPage"), "SettingsPage");

@@ -1,22 +1,23 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { api, needsProof } from "../api/client";
 import type { Done, ProofWay } from "../api/proposed";
 import { leaving } from "../gate/Provider";
 import { ProofAsked, withProof } from "./proof";
 import { present, session } from "./session";
 
+vi.mock("@portal/ui/dialog", () => import("./inPlace"));
 vi.mock("glisse", () => ({
   SegmentedControl: () => null,
-  Modal: ({ open, title, children }: { open: boolean; title: string; children: ReactNode }) => (open ? <div role="dialog"><h2>{title}</h2>{children}</div> : null),
 }));
 
 const THEM = { person: { id: "person-you", name: "Ines" }, operator: false };
 let root: Root, box: HTMLElement, shown: object[], ways: object | null;
 /** How the proof that is shown is answered. */
 let reply: { status?: number; body?: object };
+beforeAll(() => import("./ProofWindow"));
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   shown = []; reply = {}; ways = { code_platforms: ["signal"], passkey: true, providers: [] };
@@ -90,6 +91,34 @@ test("what one person was asked is gone with their page, and is never put to the
   expect(box.querySelector("[role=dialog]")).toBeNull();
   await sees(() => expect(asked.end).toEqual({ outcome: "denied", reason: "left" }));
   expect([asked.times, shown]).toEqual([1, []]);
+});
+
+test("what is answered only once their page is gone is not asked of the next either", async () => {
+  let answer = (_: Done) => {}, end: Done | null = null;
+  void withProof(() => new Promise<Done>((go) => { answer = go; })).then((e) => { end = e; });
+  await act(async () => root.unmount());
+  root = createRoot(box);
+  await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><ProofAsked /></QueryClientProvider>));
+  await act(async () => answer({ outcome: "denied", reason: "needs_proof", step: "second_factor", steps: ["passkey"] }));
+  await sees(() => expect(end).toEqual({ outcome: "denied", reason: "left" }));
+  expect(box.querySelector("[role=dialog]")).toBeNull();
+});
+
+test("once their page is gone, nothing looks for the keyboard any more", async () => {
+  const pressed = document.body.appendChild(document.createElement("button"));
+  pressed.focus();
+  const asked = await ask();
+  pressed.disabled = true; // It cannot take the keyboard yet, so it is tried again and again.
+  pressed.blur();
+  await press("Leave it as it is");
+  await sees(() => expect(asked.end).not.toBeNull());
+  const looks = vi.spyOn(Document.prototype, "activeElement", "get");
+  await sees(() => expect(looks).toHaveBeenCalled());
+  await act(async () => root.unmount());
+  looks.mockClear();
+  await new Promise((go) => setTimeout(go, 200));
+  expect(looks).not.toHaveBeenCalled();
+  pressed.remove();
 });
 
 test("each way that Nora names is offered and no other, and where she wants something stronger by then that is", async () => {

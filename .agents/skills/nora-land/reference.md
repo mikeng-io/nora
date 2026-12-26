@@ -53,7 +53,7 @@ findings reported only in comments or check annotations.
 ## When master moved
 
 Master does not require an up-to-date branch, and a push to a ready PR starts up to
-24 of the 40 jobs GitHub runs at once. A reviewed PR whose every job on its head is
+28 of the 40 jobs GitHub runs at once. A reviewed PR whose every job on its head is
 green merges while behind master, with no new push, when:
 
 - GitHub reports no conflict; and

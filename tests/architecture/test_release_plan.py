@@ -427,7 +427,13 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
 
 @pytest.mark.parametrize(("workflow", "name", "limit"), [
     ("release-please", "release-please", 10), ("ci", "classify", 4),
-    ("ci", "checks", "${{ github.event_name == 'workflow_dispatch' && 8 || 4 }}")])
+    ("ci", "contracts", 5), ("ci", "graph-reader-pins", 5),
+    ("ci", "checks", "${{ github.event_name == 'workflow_dispatch' && 8 || 4 }}"),
+    ("affected", "affected-plan", 5), ("affected", "acceptance", 4),
+    ("affected", "affected-shard", "${{ needs.affected-plan.outputs.full == 'true' && 20 || 14 }}"),
+    ("complete", "classify", 4), ("complete", "complete-plan", 4),
+    ("complete", "complete-shard", 18), ("complete", "complete-record", 4),
+    ("complete", "complete-verdict", 5)])
 def test_a_checkout_that_hangs_is_stopped_and_tried_once_more(workflow, name, limit):
     job = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"][name]
     assert job["timeout-minutes"] == limit, "both tries and the work must fit"
