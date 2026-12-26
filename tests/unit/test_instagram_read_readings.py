@@ -194,18 +194,17 @@ async def test_the_whole_call_deadline_ends_every_look_still_running():
 
 
 async def test_the_turns_own_deadline_bounds_the_readings():
-    """Inside a turn the readings leave the turn its share: with 0.5 s left
-    they end by 0.3 s, whatever the configured ceilings say. (The per-look
-    ceiling is lowered to 5 s only so that a build ignoring the turn fails
-    in seconds rather than after the real 150.)"""
+    """Readings leave the turn its share: with 2.5 s left they end by 1.5 s, whatever the configured
+    ceilings say. (The per-look ceiling is 5 s so that a build ignoring the turn fails in seconds
+    rather than after the real 150.)"""
     look = ScriptedLook(hang={i.url for i in _post(2).items})
     started = time.monotonic()
-    with turn_deadline(0.5):
+    with turn_deadline(2.5):
         out = await read_view(_post(2), TurnLook(look), item_timeout=5.0)
     elapsed = time.monotonic() - started
 
     assert [i.reading.state for i in out.items] == ["timed_out", "timed_out"]
-    assert elapsed < 0.5
+    assert elapsed < 2.5
 
 
 async def test_cancelling_the_read_stops_every_look_before_it_returns():

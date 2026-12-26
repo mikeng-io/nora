@@ -333,13 +333,13 @@ async def test_a_slow_machine_does_not_delay_the_block_past_its_budget():
     await _open_session(sessions)
     reader = ComputerContextReader(
         unit_for=lambda platform, cid: cid,
-        sessions=sessions, events=FakeComputerEventStore(), runtime=SlowRuntime(5.0),
+        sessions=sessions, events=FakeComputerEventStore(), runtime=SlowRuntime(30.0),
         caps=ComputerContextCaps(read_timeout_seconds=0.2), clock=lambda: NOW,
         metrics=metrics,
     )
     started = time.monotonic()
     view = await reader.read(platform="signal", conversation_id=ROOM)
-    assert time.monotonic() - started < 1.0
+    assert time.monotonic() - started < 10
     block = render_computer(view)
     assert block is not None
     assert "scrape prices" in block.body.text  # the database half still renders

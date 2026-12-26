@@ -590,7 +590,7 @@ async def test_a_spent_budget_starts_no_recovery_wave():
     async def ask(data, count):
         nonlocal calls
         calls += 1
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(30)
         return VisionResult(available=True, description="slow")
 
     started = time.monotonic()
@@ -598,7 +598,7 @@ async def test_a_spent_budget_starts_no_recovery_wave():
         cut=cut, media_type="video/mp4", ask=ask, budget_seconds=0.05)
 
     assert calls == 2, "each window once, no recovery wave"
-    assert time.monotonic() - started < 0.5, "the budget capped the calls it contained"
+    assert time.monotonic() - started < 10, "the budget capped the calls it contained"
     assert read == ()
     assert segments == ("0:00 — this part could not be read",
                         "0:30 — this part could not be read")

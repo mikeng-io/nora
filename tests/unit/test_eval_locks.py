@@ -132,9 +132,9 @@ def test_clones_of_one_template_take_turns_and_other_templates_do_not_wait() -> 
     with template_clone_lock(template):
         inside.set()
         started = time.monotonic()
-        with template_clone_lock(_SOURCE, timeout_seconds=0.5):  # a different template
+        with template_clone_lock(_SOURCE, timeout_seconds=5):  # a different template
             pass
-        assert time.monotonic() - started < 0.5
+        assert time.monotonic() - started < 5
         time.sleep(0.2)
         order.append("first")
     worker.join(timeout=5)

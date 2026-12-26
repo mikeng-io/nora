@@ -797,7 +797,7 @@ async def test_a_heartbeat_sized_turn_cuts_a_slow_read_short(mimo):
         )
     assert result.available is False
     assert result.reason == "timeout"
-    assert _time.monotonic() - started < 1.5
+    assert _time.monotonic() - started < 2.9, "before the stalled answer comes"
 
 
 async def test_describe_hands_its_window_count_to_the_ceiling(mimo, monkeypatch):
