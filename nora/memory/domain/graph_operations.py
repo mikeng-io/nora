@@ -24,6 +24,7 @@ from nora.memory.domain.graph import Confidence, Grade, Reasoning
 from nora.memory.domain.operation_fields import (
     AboutInput,
     InvalidFieldError,
+    ThingInput,
     _ids,
     _instant,
     _string,
@@ -88,7 +89,7 @@ class ClaimFields(EvidenceInput):
     due: NotRequired[str]
     owed_by: NotRequired[str]
     owed_to: NotRequired[str]
-    about: NotRequired[list[AboutInput]]
+    about: NotRequired[list[AboutInput | ThingInput]]
 
 
 class ClaimInput(ClaimFields):

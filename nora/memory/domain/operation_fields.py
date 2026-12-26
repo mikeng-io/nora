@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from nora.memory.domain.admission_proposals import Link
 from nora.memory.domain.graph import Confidence, Reasoning
@@ -13,6 +13,11 @@ class AboutInput(TypedDict):
     target: str
     reasoning: Reasoning
     confidence: Confidence
+
+
+class ThingInput(TypedDict):
+    name: str
+    aliases: NotRequired[list[str]]
 
 
 class InvalidFieldError(ValueError):

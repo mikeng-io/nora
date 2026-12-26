@@ -151,12 +151,30 @@ _PART_FIELDS = {
         "what somebody was only asked. Empty when nobody owes it any more."
     ),
     "owed_to": "For whom they have to do it: nora, or a person ID.",
+    "about": (
+        "Everything the claim is about. A person, a room or anything whose ID is shown goes by "
+        "`target`. A place, business, game, product, project, course, organisation, show or event "
+        "with a name of its own goes by `name`, without looking it up first: it is linked to the "
+        "one known by that name, or added."
+    ),
+}
+
+#: A thing a claim is about, given by its name.
+_THING_FIELDS = {
+    "name": (
+        "Its own name in its fullest usual form, such as Cedar Hall. Never a person, a district "
+        "or a word that names no particular thing, such as dinner or the office. Two things of one "
+        "name need what tells them apart, such as Cedar Hall, Kyoto."
+    ),
+    "aliases": "Its other names and spellings that people use, also in other languages.",
 }
 
 
 def _describe_inputs(name: str, schema: dict) -> None:
     """Describe time formats and the graph rows each commitment field accepts."""
     definitions = schema.get("$defs", {})
+    for field_name, field in definitions.get("ThingInput", {}).get("properties", {}).items():
+        field["description"] = _THING_FIELDS[field_name]
     for owner in (schema, *definitions.values()):
         for field_name, field in owner.get("properties", {}).items():
             if field_name in _INSTANT_FIELDS:
