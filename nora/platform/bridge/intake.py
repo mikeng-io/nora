@@ -138,8 +138,12 @@ class IntakeSpool:
         return list(self._held())
 
     def report(self, now_ms: int) -> dict[str, Any]:
-        """How many are set aside and the oldest's age in seconds: counts only, no content."""
-        held = self._held()
+        """How many are set aside and the oldest's age in seconds: counts only, no content, and
+        neither while the disk will not say."""
+        try:
+            held = self._held()
+        except OSError:
+            return {"set_aside": None, "set_aside_oldest_seconds": None}
         oldest = min((e["at_ms"] if type(e.get("at_ms")) is int else now_ms for e in held),
                      default=None)
         return {"set_aside": len(held),

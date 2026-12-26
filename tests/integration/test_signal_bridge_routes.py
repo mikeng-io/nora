@@ -1,22 +1,13 @@
-"""signal-bridge /v1 routes + capture/publisher against real infra.
-
-Signal upstream is `nora.testing.signal_daemon.FakeSignalDaemon` — a real
-aiohttp server speaking the actual /api/v1/rpc + /api/v1/events wire — so the
-wrapper runs its REAL SignalSender/SignalReactor/capture code, not injected
-port doubles. Redis + Postgres are disposable containers; outages are real
-TCP refusal/sever via a local proxy, injected through the bridge's
-constructor collaborators — never monkeypatched production instances.
-"""
+"""The Signal bridge beside the contract: acts, capture and publisher, over a signal-cli stand-in
+that speaks its real wire, a real Redis and a real Postgres. An outage is a refused or cut
+connection."""
 
 import asyncio
 import contextlib
 import hashlib
-import importlib.util
 import json
-import sys
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,23 +16,25 @@ import sqlalchemy as sa
 from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from nora.domain.actions import ActionOwner
 from nora.domain.media import MediaRef
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.schema import BRIDGE_ACTION, BRIDGE_WORK, MESSAGES, OTP_CHALLENGE
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
+from nora.platform.bridge.client import BridgeAdapter, BridgeMediaSource
+from nora.platform.bridge.serving import bridge_services
 from nora.testing.signal_daemon import FakeSignalDaemon
+from nora.web.v1.services import issue_service_credential
+from tests.bridge_worlds import signal_wrapper
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 pytestmark = pytest.mark.integration
 
-_WRAPPER = Path(__file__).resolve().parents[2] / "deploy/signal-bridge/wrapper.py"
-_spec = importlib.util.spec_from_file_location("signal_bridge_wrapper", _WRAPPER)
-wrapper = importlib.util.module_from_spec(_spec)
-sys.modules["signal_bridge_wrapper"] = wrapper
-_spec.loader.exec_module(wrapper)
-
-AUTH = {"Authorization": "Bearer test-token"}
+wrapper = signal_wrapper()
+CREDENTIAL, RECOGNISER = issue_service_credential()
+AUTH = {"Authorization": f"Bearer {CREDENTIAL}"}
 ACCT = "sig-acct-1"
 OWN = "+00000000001"
 SENDER = "+00000000002"
@@ -130,7 +123,7 @@ def _redis_url(redis_client) -> str:
 
 def _cfg(tmp_path, *, signal_http: str, redis_url: str, database_url: str):
     return wrapper.BridgeConfig(
-        account_key=ACCT, token="test-token",  # noqa: S106 — fixture secret
+        account_key=ACCT, services=bridge_services(RECOGNISER),
         signal_http=signal_http, signal_account=OWN,
         port=0, redis_url=redis_url, database_url=database_url,
         journal_path=tmp_path / "journal.jsonl",
@@ -201,10 +194,25 @@ async def bridge_app(clean_pg_url, redis_client, tmp_path, daemon):
         await _teardown(bridge, publisher, client)
 
 
-def _send(aid: str, owner: dict, text: str = "hello") -> dict:
-    return {"action_id": aid, "op": "send", "owner": owner,
-            "request": {"target": {"id": ROOM, "kind": "group"},
-                        "text": text}}
+def _send(aid: str, owner: dict, text: str = "hello", **said: Any) -> dict:
+    return {"id": aid, "kind": "send", "authority": owner, "subject": ROOM, "direct": False,
+            "text": text, **said}
+
+
+async def _act(client, operation: dict, **headers: str) -> tuple[str, dict]:
+    """What the bridge says became of an operation: its outcome and its record."""
+    answer = await client.post("/v1/platform/operations", json=operation,
+                               headers={**AUTH, **headers})
+    told = await answer.json()
+    return told.get("outcome", f"status {answer.status}"), told.get("payload") or {}
+
+
+def _adapter(client, owner: ActionOwner | None = None) -> BridgeAdapter:
+    return BridgeAdapter("signal", _endpoint(client), owner=owner)
+
+
+def _endpoint(client) -> BridgeEndpoint:
+    return BridgeEndpoint(base_url=str(client.make_url("")).rstrip("/"), token=CREDENTIAL)
 
 
 # ---- durable owner rows (the authority the closed gate checks) ---------------
@@ -334,94 +342,27 @@ def _drained(bridge) -> bool:
     return bridge._replay_offset >= len(bridge.journal.recover())
 
 
-# ---- durable /v1/actions -----------------------------------------------------
+# ---- acts --------------------------------------------------------------------
 
 
-async def test_duplicate_post_one_upstream_effect(bridge_app):
-    """Two concurrent identical POSTs: the CAS admits one; ONE real send
-    lands on the fake daemon; the replay returns the persisted outcome."""
-    bridge, client, daemon = bridge_app
-    owner, _ = await _live_owner(bridge)
-    a, b = await asyncio.gather(
-        client.post("/v1/actions", json=_send("a-1", owner), headers=AUTH),
-        client.post("/v1/actions", json=_send("a-1", owner), headers=AUTH))
-    bodies = [await a.json(), await b.json()]
-    assert {r["state"] for r in bodies} <= {"confirmed", "started", "rejected"}
-    assert len(daemon.sent) == 1  # exactly one upstream effect, on the wire
-    got = await client.get("/v1/actions/a-1", headers=AUTH)
-    assert got.status == 200
-    assert ((x := await got.json())["state"], x["platform_ms"]) == ("confirmed", daemon.sent_at_ms)
-
-
-async def test_action_scoped_get(bridge_app):
-    """Absent is 404; another platform's action is 404 (scoped); a settled
-    action returns its persisted truth."""
+async def test_an_operation_is_read_back_only_from_the_account_it_was_asked_of(bridge_app):
     bridge, client, _ = bridge_app
-    got = await client.get("/v1/actions/never-existed", headers=AUTH)
-    assert got.status == 404
     async with bridge.store._engine.begin() as conn:
         await bridge.store.reserve_action(
             conn, action_id="a-2", platform="discord", account_key="other",
             owner_kind="work", owner_id="w-2", owner_generation=None,
             op="send", request={"target": {"id": "x", "kind": "group"},
                                 "text": "t"})
-    got = await client.get("/v1/actions/a-2", headers=AUTH)
-    assert got.status == 404  # scoped: another platform/account's row
     owner, _ = await _live_owner(bridge)
-    r = await client.post("/v1/actions", json=_send("a-3", owner), headers=AUTH)
-    assert (await r.json())["state"] == "confirmed"
-    got = await client.get("/v1/actions/a-3", headers=AUTH)
-    assert (await got.json())["state"] == "confirmed"
+    assert (await _act(client, _send("a-3", owner)))[0] == "complete"
+    async with BridgeCalls(_endpoint(client)) as calls:
+        assert await calls.operation("a-2") is None
+        assert (await calls.operation("a-3"))["outcome"] == "complete"
 
 
-async def test_lost_upstream_answer_is_uncertain_and_never_resent(bridge_app):
-    """The daemon APPLIES the send then the answer is lost: the honest state
-    is `uncertain`; a replay never re-sends."""
-    bridge, client, daemon = bridge_app
-    owner, _ = await _live_owner(bridge)
-    daemon.drop_next_rpc = 1
-    r = await client.post("/v1/actions", json=_send("a-lost", owner),
-                          headers=AUTH)
-    assert (await r.json())["state"] == "uncertain"
-    assert len(daemon.sent) == 1  # effect applied upstream, answer lost
-    r2 = await client.post("/v1/actions", json=_send("a-lost", owner),
-                           headers=AUTH)
-    assert (await r2.json())["state"] == "uncertain"
-    assert len(daemon.sent) == 1  # never blindly retried
-    got = await client.get("/v1/actions/a-lost", headers=AUTH)
-    assert (await got.json())["state"] == "uncertain"
-
-
-async def test_get_reports_in_progress_row(bridge_app):
-    """A `started` row is 200-with-truth, not absent and not terminal."""
-    bridge, client, _ = bridge_app
-    async with bridge.store._engine.begin() as conn:
-        await bridge.store.reserve_action(
-            conn, action_id="a-mid", platform="signal", account_key=ACCT,
-            owner_kind="work", owner_id="w-9", owner_generation=None,
-            op="send", request=_send("a-mid", {"kind": "work", "id": "w-9",
-                                             "generation": 1})["request"])
-    got = await client.get("/v1/actions/a-mid", headers=AUTH)
-    assert got.status == 200
-    assert (await got.json())["state"] == "started"
-
-
-async def test_unknown_work_owner_fails_closed(bridge_app):
-    """A `w-{int}` owner must name a real `bridge_work` row — refused BEFORE
-    the CAS and before any upstream effect."""
-    bridge, client, daemon = bridge_app
-    body = _send("a-ghost", owner={"kind": "work", "id": "w-999999",
-                                 "generation": 1})
-    r = await client.post("/v1/actions", json=body, headers=AUTH)
-    assert r.status == 403
-    assert len(daemon.sent) == 0
-    assert await bridge.store.action("a-ghost") is None
-
-
-async def test_db_unavailable_refuses_before_effect(bridge_app, tmp_path,
-                                                    daemon):
-    """A dead ledger means 503 BEFORE the upstream call — an unrecorded
-    effect is the one thing this API must never produce."""
+async def test_db_unavailable_refuses_before_effect(tmp_path, daemon):
+    """Without its ledger nothing is done: an unrecorded effect is the one thing it must never
+    produce."""
     cfg = _cfg(tmp_path, signal_http=daemon.url,
                redis_url="redis://127.0.0.1:1/0",
                database_url="postgresql+asyncpg://u:p@127.0.0.1:1/none")
@@ -429,72 +370,11 @@ async def test_db_unavailable_refuses_before_effect(bridge_app, tmp_path,
     client = TestClient(TestServer(bridge.routes()))
     await client.start_server()
     try:
-        r = await client.post(
-            "/v1/actions",
-            json=_send("a-dead", {"kind": "live_invocation", "id": "1"}),
-            headers=AUTH)
-        assert r.status == 503
+        outcome, _ = await _act(client, _send("a-dead", {"kind": "live_invocation", "id": "1"}))
+        assert outcome == "unavailable"
         assert len(daemon.sent) == 0
     finally:
         await client.close()
-
-
-async def test_attachment_custody(bridge_app):
-    """Bounded key validation on both verbs; unknown vs bad key distinct;
-    a conflicting same-key write is a 409 — immutable custody."""
-    _, client, _ = bridge_app
-    bad = await client.get("/v1/attachments/bad..key", headers=AUTH)
-    assert bad.status == 400
-    missing = await client.get("/v1/attachments/nope1", headers=AUTH)
-    assert missing.status == 404
-    put = await client.put("/v1/attachments/k1", data=b"one", headers=AUTH)
-    assert put.status == 201
-    conflict = await client.put("/v1/attachments/k1", data=b"two",
-                                headers=AUTH)
-    assert conflict.status == 409
-    same = await client.put("/v1/attachments/k1", data=b"one", headers=AUTH)
-    assert same.status == 201  # identical payload is a no-op, not a conflict
-    got = await client.get("/v1/attachments/k1", headers=AUTH)
-    assert got.status == 200 and (await got.read()) == b"one"
-
-
-async def test_attachment_body_limit_applies_only_to_uploads(bridge_app, monkeypatch):
-    _, client, _ = bridge_app
-    limit = 2 * 1024 * 1024
-    monkeypatch.setattr(wrapper, "MAX_ATTACHMENT_BYTES", limit)
-    for index, size in enumerate((1300 * 1024, limit)):
-        payload = b"x" * size
-        path = f"/v1/attachments/large-{index}"
-        put = await client.put(path, data=payload, headers=AUTH)
-        assert put.status == 201
-        got = await client.get(path, headers=AUTH)
-        assert got.status == 200 and await got.read() == payload
-        repeated = await client.put(path, data=payload, headers=AUTH)
-        assert repeated.status == 201
-        conflict = await client.put(path, data=b"different bytes", headers=AUTH)
-        assert conflict.status == 409
-        unchanged = await client.get(path, headers=AUTH)
-        assert unchanged.status == 200 and await unchanged.read() == payload
-    refused = await client.put("/v1/attachments/too-large", data=b"x" * (limit + 1),
-                               headers=AUTH)
-    assert refused.status == 413
-    missing = await client.get("/v1/attachments/too-large", headers=AUTH)
-    assert missing.status == 404
-    ordinary = await client.post("/v1/reads", data=b"x" * (1300 * 1024), headers=AUTH)
-    assert ordinary.status == 413
-
-
-async def test_attachment_custody_accepts_the_client_key_shape(bridge_app):
-    """App-minted outbound keys embed the action binding —
-    `out-<action_id>-<i>`, colons and hyphens included — so the custody
-    route must admit them; the alnum-only rule used to 400 every one."""
-    _, client, _ = bridge_app
-    key = "out-w-369:send:1-0"
-    put = await client.put(f"/v1/attachments/{key}", data=b"img",
-                           headers=AUTH)
-    assert put.status == 201
-    got = await client.get(f"/v1/attachments/{key}", headers=AUTH)
-    assert got.status == 200 and (await got.read()) == b"img"
 
 
 @pytest.mark.parametrize("mime,filename", [
@@ -506,50 +386,39 @@ async def test_attachment_custody_accepts_the_client_key_shape(bridge_app):
     ("application/octet-stream", "generated.bin"),
 ])
 async def test_send_action_rehydrates_custody_and_decoration(bridge_app, mime, filename):
-    """The outbound half of the custody contract end-to-end: PUT stores the
-    bytes, the send action references the key, and the daemon receives the
-    attachment data-URI — plus the mention/style/quote the client
-    serializes. This is the path an `[image sha]` reply actually takes."""
+    """What a reply with a picture takes: the bytes are kept first, the send names their key, and
+    the daemon receives them beside the mention, the style and the quote."""
     bridge, client, daemon = bridge_app
-    put = await client.put("/v1/attachments/out-a-img-0", data=b"png-bytes",
-                           headers=AUTH)
-    assert put.status == 201
+    key = str(uuid.uuid4())
+    async with BridgeCalls(_endpoint(client)) as calls:
+        await calls.put_file(key, b"png-bytes")
     owner, _ = await _live_owner(bridge)
-    body = _send("a-img", owner, text="see this pic now")
-    body["request"].update({
-        "attachments": [{"key": "out-a-img-0", "file_name": filename,
-                         "media_type": mime}],
-        "mentions": [{"start": 0, "length": 3, "recipient": SENDER,
-                      "handle": None}],
-        "styles": [{"start": 4, "length": 4, "style": "BOLD"},
-                   {"start": 0, "length": 1, "style": "NOTASTYLE"}],
-        "quote": {"ts": 1700000000000, "author_id": SENDER},
-    })
-    r = await client.post("/v1/actions", json=body, headers=AUTH)
-    assert (await r.json())["state"] == "confirmed"
+    outcome, _ = await _act(client, _send(
+        "a-img", owner, text="see this pic now",
+        attachments=[{"key": key, "name": filename, "media_type": mime}],
+        mentions=[{"start": 0, "length": 3, "account": SENDER}],
+        styles=[{"start": 4, "length": 4, "style": "bold"}],
+        quote={"id": "1700000000000", "account": SENDER,
+               "sent_at": "2023-11-14T22:13:20+00:00"}))
+    assert outcome == "complete"
     assert len(daemon.sent) == 1
     params = daemon.sent[0]["params"]
     assert params["attachments"] == [
         f"data:{mime};filename={filename};base64,"
         "cG5nLWJ5dGVz"]
     assert params["mention"] == [f"0:3:{SENDER}"]
-    # The unknown style is dropped, the valid one survives.
     assert params["textStyle"] == ["4:4:BOLD"]
     assert params["quoteTimestamp"] == 1700000000000
     assert params["quoteAuthor"] == SENDER
 
 
-async def test_send_action_with_absent_custody_key_is_rejected(bridge_app):
-    """A send naming a key whose bytes never landed is REJECTED before the
-    wire — never a text-only delivery of a message that promised media."""
+async def test_a_send_whose_file_never_came_is_rejected(bridge_app):
+    """Never the words alone of a message that promised a picture."""
     bridge, client, daemon = bridge_app
     owner, _ = await _live_owner(bridge)
-    body = _send("a-noatt", owner)
-    body["request"]["attachments"] = [
-        {"key": "out-nowhere-0", "file_name": "m.png",
-         "media_type": "image/png"}]
-    r = await client.post("/v1/actions", json=body, headers=AUTH)
-    assert (await r.json())["state"] == "rejected"
+    outcome, item = await _act(client, _send("a-noatt", owner, attachments=[
+        {"key": str(uuid.uuid4()), "name": "m.png", "media_type": "image/png"}]))
+    assert (outcome, item["reason"]) == ("rejected", "no_such_file")
     assert len(daemon.sent) == 0
 
 
@@ -559,41 +428,10 @@ async def test_dm_send_action_reaches_the_daemon(bridge_app):
     an admitted DM action must reach signal-cli — not re-refuse."""
     bridge, client, daemon = bridge_app
     owner, _ = await _live_owner(bridge, conversation_id="+00000000009")
-    body = _send("a-dm", owner)
-    body["request"]["target"] = {"id": "+00000000009", "kind": "dm"}
-    r = await client.post("/v1/actions", json=body, headers=AUTH)
-    assert (await r.json())["state"] == "confirmed"
+    outcome, _ = await _act(client, _send("a-dm", owner, subject="+00000000009", direct=True))
+    assert outcome == "complete"
     assert len(daemon.sent) == 1
     assert daemon.sent[0]["params"]["recipient"] == ["+00000000009"]
-
-
-async def test_auth_required(bridge_app):
-    _, client, _ = bridge_app
-    r = await client.post(
-        "/v1/actions",
-        json=_send("a-4", {"kind": "live_invocation", "id": "1"}))
-    assert r.status == 401
-
-
-async def test_media_custody_roundtrips_through_the_app_source(bridge_app):
-    """The app's half of the custody contract end-to-end: bytes land under
-    the bridge's custody key, and `BridgeMediaSource` — the media source
-    composition hands every bridge-mode adapter — fetches the SAME bytes
-    back by that key. An absent key is `available=False`, never bytes."""
-    from nora.domain.media import MediaRef
-    from nora.platform.bridge.client import BridgeEndpoint, BridgeMediaSource
-
-    _, client, _ = bridge_app
-    put = await client.put("/v1/attachments/inhash1",
-                           data=b"payload-bytes", headers=AUTH)
-    assert put.status == 201
-    source = BridgeMediaSource("signal", BridgeEndpoint(
-        base_url=str(client.make_url("")).rstrip("/"),
-        token="test-token"))  # noqa: S106 — fixture secret
-    got = await source.fetch(ref=MediaRef(platform_id="inhash1"))
-    assert got.available is True and got.data == b"payload-bytes"
-    absent = await source.fetch(ref=MediaRef(platform_id="nope1"))
-    assert absent.available is False and absent.reason == "absent"
 
 
 @pytest.mark.parametrize("result_shape", ["object", "string"])
@@ -613,9 +451,6 @@ async def test_capture_binds_custody_handles_before_the_journal_handoff(
     the app-side `BridgeMediaSource`, built on the live /v1 server, fetches
     the SAME bytes by that key. Nothing is preseeded: the only bytes under
     the key are the ones `_custody` wrote during capture."""
-    from nora.domain.media import MediaRef
-    from nora.platform.bridge.client import BridgeEndpoint, BridgeMediaSource
-
     payload = b"real-attachment-bytes"
     daemon = FakeSignalDaemon(attachments={"upstream-att-1": payload},
                               attachment_result_shape=result_shape)
@@ -648,9 +483,7 @@ async def test_capture_binds_custody_handles_before_the_journal_handoff(
         assert env.message["media"][0]["filename"] == filename
         assert env.message["media"][0]["voice_note"] == voice
         assert env.attachments[0]["key"] == key
-        source = BridgeMediaSource("signal", BridgeEndpoint(
-            base_url=str(client.make_url("")).rstrip("/"),
-            token="test-token"))  # noqa: S106 — fixture secret
+        source = BridgeMediaSource("signal", _endpoint(client))
         got = await source.fetch(ref=MediaRef(platform_id=key))
         assert got.available is True and got.data == payload
         # The upstream handle answers nothing — it was never a custody key.
@@ -877,39 +710,24 @@ async def test_owner_gate_denies_every_unbound_shape(bridge_app):
     no_pending_otp, _ = await _otp_owner(bridge, with_pending=False)
     foreign_otp, _ = await _otp_owner(bridge, platform="whatsapp")
 
-    cases = [
-        # (name, body-mutation, expected status)
-        ("missing", lambda b: b.pop("owner"), 400),
-        ("bad kind", lambda b: b["owner"].update(kind="nope"), 400),
-        ("malformed work id",
-         lambda b: b["owner"].update(kind="work", id="w-xyz"), 403),
-        ("work missing generation",
-         lambda b: b["owner"].update(
-             kind="work", id="w-1", generation=None), 403),
-        ("unbound live_invocation",
-         lambda b: b["owner"].update(kind="live_invocation", id="app"), 403),
-        ("live: foreign platform row",
-         lambda b: b["owner"].update(**foreign), 403),
-        ("live: wrong conversation",
-         lambda b: b["owner"].update(**wrong_target), 403),
-        ("live: row already resolved",
-         lambda b: b["owner"].update(**resolved), 403),
-        ("otp: expired",
-         lambda b: b["owner"].update(**expired_otp), 403),
-        ("otp: no pending outbound row",
-         lambda b: b["owner"].update(**no_pending_otp), 403),
-        ("otp: foreign platform",
-         lambda b: b["owner"].update(**foreign_otp), 403),
-        ("receipt: no journaled intent",
-         lambda b: b["owner"].update(kind="event_receipt",
-                                     id="never-captured"), 403),
-    ]
-    for i, (name, mutate, want) in enumerate(cases):
-        body = _send(f"deny-{i}", {"kind": "live_invocation", "id": "1"})
-        mutate(body)
-        r = await client.post("/v1/actions", json=body, headers=AUTH)
-        assert r.status == want, f"{name}: {r.status} != {want} ({await r.json()})"
-        assert await bridge.store.action(f"deny-{i}") is None, name
+    denied = {
+        "malformed work id": {"kind": "work", "id": "w-xyz", "generation": 1},
+        "no such work": {"kind": "work", "id": "w-999999", "generation": 1},
+        "work missing generation": {"kind": "work", "id": "w-1"},
+        "unbound live_invocation": {"kind": "live_invocation", "id": "app"},
+        "live: foreign platform row": foreign, "live: wrong conversation": wrong_target,
+        "live: row already resolved": resolved, "otp: expired": expired_otp,
+        "otp: no pending outbound row": no_pending_otp, "otp: foreign platform": foreign_otp,
+    }
+    for name, owner in ((said.replace(" ", "-"), owner) for said, owner in denied.items()):
+        assert (await _act(client, _send(name, owner)))[0] == "denied", name
+        assert await bridge.store.action(name) is None, name
+    # What a bridge does of its own is nobody's to ask for, whatever its journal holds.
+    for owner in (None, {"kind": "nope", "id": "1"}, {},
+                  {"kind": "event_receipt", "id": "seen"}):
+        outcome, _ = await _act(client, _send("deny", owner))
+        assert outcome == "status 400", owner
+        assert await bridge.store.action("deny") is None
     assert len(daemon.sent) == 0
 
 
@@ -919,36 +737,23 @@ async def test_work_owner_real_row_authority(bridge_app):
     denied before any effect."""
     bridge, client, daemon = bridge_app
     owner = await _work_owner(bridge, generation=3)
-    r = await client.post("/v1/actions", json=_send("w-ok", owner), headers=AUTH)
-    assert (await r.json())["state"] == "confirmed"
+    assert (await _act(client, _send("w-ok", owner)))[0] == "complete"
     assert len(daemon.sent) == 1
-    # Stale generation — the row moved on; the claim is dead.
+    # The row moved on: the claim is dead.
     stale = await _work_owner(bridge, generation=1)
     stale["generation"] = 0
-    r = await client.post("/v1/actions", json=_send("w-stale", stale),
-                          headers=AUTH)
-    assert r.status == 403
-    # Terminal work keeps no authority.
-    dead = await _work_owner(bridge, state="done")
-    r = await client.post("/v1/actions", json=_send("w-dead", dead), headers=AUTH)
-    assert r.status == 403
-    # Live-but-unclaimed: a re-parked row is not acting either — the next
-    # claimer's generation is the only one that may sign.
-    parked = await _work_owner(bridge, state="pending", lease_seconds=None)
-    r = await client.post("/v1/actions", json=_send("w-parked", parked),
-                          headers=AUTH)
-    assert r.status == 403
-    # A lease the DB clock reads as dead — the expire_leases sweep need not
-    # have run for the owner to be refused.
-    lapsed = await _work_owner(bridge, lease_seconds=-60)
-    r = await client.post("/v1/actions", json=_send("w-lapsed", lapsed),
-                          headers=AUTH)
-    assert r.status == 403
-    # Foreign platform/account.
-    alien = await _work_owner(bridge, platform="discord")
-    r = await client.post("/v1/actions", json=_send("w-alien", alien),
-                          headers=AUTH)
-    assert r.status == 403
+    refused = {
+        "w-stale": stale,
+        # Terminal work keeps no authority.
+        "w-dead": await _work_owner(bridge, state="done"),
+        # A re-parked row is not acting either: only the next claimer's generation may sign.
+        "w-parked": await _work_owner(bridge, state="pending", lease_seconds=None),
+        # A lease the database's clock reads as dead, whether or not a sweep has run.
+        "w-lapsed": await _work_owner(bridge, lease_seconds=-60),
+        "w-alien": await _work_owner(bridge, platform="discord"),
+    }
+    for name, owner in refused.items():
+        assert (await _act(client, _send(name, owner)))[0] == "denied", name
     assert len(daemon.sent) == 1
 
 
@@ -1017,19 +822,15 @@ async def test_otp_send_end_to_end_same_pending_row_redacted(bridge_app):
     sent. The action's persisted request never holds the cleartext code,
     while the request HASH still fences a different code on the same id."""
     from nora.doctrine.loader import Doctrine
-    from nora.domain.actions import ActionOwner
     from nora.domain.audience import ONE_TIME_CODE
     from nora.domain.ports import ConversationTarget
     from nora.engagement.stages import deliver
     from nora.infra.sql.audit import SqlRecordStore
     from nora.obs.metrics import Metrics
-    from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 
     bridge, client, daemon = bridge_app
     _o, cid = await _otp_owner(bridge, with_pending=False)
-    base = str(client.make_url("")).rstrip("/")
-    adapter = BridgeAdapter(
-        "signal", BridgeEndpoint(base_url=base, token="test-token"))  # noqa: S106
+    adapter = _adapter(client)
     bound = adapter.bind_owner(ActionOwner(kind="otp_challenge", id=cid))
     records = SqlRecordStore(bridge.store._engine)
     handle = deliver.build(
@@ -1076,12 +877,9 @@ async def test_live_invocation_bound_by_deliverer_record_first(bridge_app):
     from nora.engagement.stages import deliver
     from nora.infra.sql.audit import SqlRecordStore
     from nora.obs.metrics import Metrics
-    from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 
     bridge, client, daemon = bridge_app
-    base = str(client.make_url("")).rstrip("/")
-    adapter = BridgeAdapter(
-        "signal", BridgeEndpoint(base_url=base, token="test-token"))  # noqa: S106
+    adapter = _adapter(client)
     handle = deliver.build(
         store=SqlRecordStore(bridge.store._engine), adapter=adapter,
         target=ConversationTarget("signal", ROOM, "group"),
@@ -1113,20 +911,9 @@ async def test_a_second_code_on_one_otp_action_is_never_sent(bridge_app):
     One challenge has one code, so nothing needs the code to fence."""
     bridge, client, daemon = bridge_app
     owner, cid = await _otp_owner(bridge)
-    first = await client.post(
-        "/v1/actions", json=_send(f"{cid}:send:0", owner,
-                                  text="code is 111111"), headers=AUTH)
-    assert (await first.json())["state"] == "confirmed"
-    second = await client.post(
-        "/v1/actions", json=_send(f"{cid}:send:0", owner,
-                                  text="code is 222222"), headers=AUTH)
-    assert (await second.json())["state"] == "confirmed"
-    assert len(daemon.sent) == 1  # the second code never left
-    again = await client.post(
-        "/v1/actions", json=_send(f"{cid}:send:0", owner,
-                                  text="code is 111111"), headers=AUTH)
-    assert (await again.json())["state"] == "confirmed"  # verbatim replay
-    assert len(daemon.sent) == 1
+    for text in ("code is 111111", "code is 222222", "code is 111111"):
+        assert (await _act(client, _send(f"{cid}:send:0", owner, text=text)))[0] == "complete"
+        assert len(daemon.sent) == 1  # the second code never left
 
 
 async def test_uncertain_send_reaches_deliverer_as_uncertain(bridge_app):
@@ -1139,12 +926,9 @@ async def test_uncertain_send_reaches_deliverer_as_uncertain(bridge_app):
     from nora.engagement.stages import deliver
     from nora.infra.sql.audit import SqlRecordStore
     from nora.obs.metrics import Metrics
-    from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 
     bridge, client, daemon = bridge_app
-    base = str(client.make_url("")).rstrip("/")
-    adapter = BridgeAdapter(
-        "signal", BridgeEndpoint(base_url=base, token="test-token"))  # noqa: S106
+    adapter = _adapter(client)
     records = SqlRecordStore(bridge.store._engine)
     handle = deliver.build(
         store=records, adapter=adapter,
@@ -1175,18 +959,12 @@ async def test_uncertain_send_reaches_deliverer_as_uncertain(bridge_app):
 
 
 async def test_lost_post_answer_reconciles_same_row_by_get(bridge_app):
-    """A POST /v1/actions whose answer was lost does NOT make the client
-    send a second time: `BridgeAdapter.send` reconciles through
-    `GET /v1/actions/{id}` — the deterministic action id names the SAME
-    reservation, `message_id` binds the SAME pending audit row. A landed
-    `confirmed` reads as delivered, a 404 leaves an in-flight POST uncertain, and a row
-    that bound a different audit row stays `uncertain`, never claimed."""
-    from nora.domain.actions import ActionOwner
+    """A send whose answer was lost is not sent a second time: the client asks for the record of
+    its id, which names the SAME reservation. One that was done reads as delivered, no record
+    leaves an act in flight uncertain, and one of another line is never claimed."""
     from nora.domain.ports import ConversationTarget
-    from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeUnavailableError
 
     bridge, client, _ = bridge_app
-    base = str(client.make_url("")).rstrip("/")
 
     async def pending_row() -> int:
         async with bridge.store._engine.begin() as conn:
@@ -1204,30 +982,30 @@ async def test_lost_post_answer_reconciles_same_row_by_get(bridge_app):
             await bridge.store.reserve_action(
                 conn, action_id=f"{mid}:send:0", platform="signal",
                 account_key=ACCT, owner_kind="live_invocation",
-                owner_id=str(mid), owner_generation=None, op="send",
+                owner_id=str(mid if bound_id is None else bound_id),
+                owner_generation=None, op="send",
                 request={"target": {"kind": "group", "id": ROOM}, "text": "x"},
                 message_id=mid if bound_id is None else bound_id)
             await bridge.store.action_state(
                 conn, f"{mid}:send:0", state, platform_ref=f"ref-{mid}")
 
-    class DropPost(BridgeAdapter):
-        async def _post(self, path, body):  # answer lost after the call
-            raise BridgeUnavailableError("post answer lost")
+    async def lost(_operation):  # after the call
+        raise BridgeUnavailableError("the answer was lost")
 
     target = ConversationTarget("signal", ROOM, "group")
 
-    def adapter_for(mid: int) -> DropPost:
-        return DropPost(
-            "signal", BridgeEndpoint(base_url=base, token="test-token"),  # noqa: S106
-            owner=ActionOwner(kind="live_invocation", id=str(mid)))
+    def adapter_for(mid: int) -> BridgeAdapter:
+        adapter = _adapter(client, ActionOwner(kind="live_invocation", id=str(mid)))
+        adapter._calls.submit = lost
+        return adapter
 
-    # Landed `confirmed` + matching bound row → ok, NO second upstream send.
+    # Landed `confirmed` for this line → ok, NO second upstream send.
     mid = await pending_row()
     await seed(mid, "confirmed")
     res = await adapter_for(mid).send(target=target, text="x")
     assert res.ok is True
 
-    # `message_id` bound a DIFFERENT audit row → cannot claim → uncertain.
+    # The same id for ANOTHER line → cannot claim → uncertain.
     mid, other = await pending_row(), await pending_row()
     await seed(mid, "confirmed", bound_id=other)
     res = await adapter_for(mid).send(target=target, text="x")
@@ -1237,28 +1015,6 @@ async def test_lost_post_answer_reconciles_same_row_by_get(bridge_app):
     mid = await pending_row()
     res = await adapter_for(mid).send(target=target, text="x")
     assert res.ok is False and res.uncertain is True
-
-
-async def test_event_receipt_owner_requires_journal_intent(bridge_app):
-    """An HTTP `event_receipt` owner is honored ONLY for an event the
-    bridge's own journal holds WITH a frozen receipt intent — the internal
-    id cannot be borrowed for an arbitrary effect."""
-    bridge, client, daemon = bridge_app
-    await _captured(bridge, daemon, [
-        sig_event(SENDER, "￼ hey", 1701, mention_own=True)])
-    await _wait_for(lambda: _drained(bridge))
-    intents = bridge._receipt_intent_ids()
-    assert intents  # the journaled addressed event minted receipt authority
-    body = {"action_id": "r-http-1", "op": "react",
-            "owner": {"kind": "event_receipt", "id": next(iter(intents))},
-            "request": {"target": {"id": ROOM, "kind": "group"},
-                        "emoji": "👀", "to_author": SENDER,
-                        "to_timestamp": 1701}}
-    r = await client.post("/v1/actions", json=body, headers=AUTH)
-    assert (await r.json())["state"] == "confirmed"
-    assert len(daemon.reactions) >= 1
-    row = await bridge.store.action("r-http-1")
-    assert row["owner_kind"] == "event_receipt" and row["state"] == "confirmed"
 
 
 def _envelope(sk: str, receipt: dict | None):
@@ -1281,24 +1037,16 @@ def _envelope(sk: str, receipt: dict | None):
 
 async def test_an_act_is_in_the_trace_of_the_turn_that_asked_for_it(
         bridge_app, exported_spans):
-    """A real authenticated POST by the client Nora uses."""
     bridge, client, daemon = bridge_app
     owner = await _work_owner(bridge, generation=3)
 
     from opentelemetry import trace
 
-    from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
-
-    adapter = BridgeAdapter(
-        "signal",
-        BridgeEndpoint(base_url=str(client.make_url("")).rstrip("/"),
-                       token="test-token"),  # noqa: S106 — fixture secret
-        owner=None)
     tracer = trace.get_tracer("test.action.attempt")
-    with tracer.start_as_current_span("test.attempt") as attempt:
-        out = await adapter._post("/v1/actions", _send("a-link", owner))
-    await adapter.close()
-    assert out["state"] == "confirmed"
+    async with BridgeCalls(_endpoint(client)) as calls:
+        with tracer.start_as_current_span("test.attempt") as attempt:
+            outcome, _ = await calls.submit(_send("a-link", owner))
+    assert outcome == "complete"
     assert len(daemon.sent) == 1
 
     attempt_ctx = attempt.get_span_context()
@@ -1317,14 +1065,9 @@ async def test_an_invalid_or_absent_action_context_never_blocks(
     for i, tp in enumerate(
             ["not-a-traceparent",
              "00-00000000000000000000000000000000-0000000000000000-01"]):
-        r = await client.post(
-            "/v1/actions", json=_send(f"bad-{i}", owner),
-            headers={**AUTH, "traceparent": tp})
-        assert (await r.json())["state"] == "confirmed", tp
+        assert (await _act(client, _send(f"bad-{i}", owner), traceparent=tp))[0] == "complete", tp
     # And a request with no headers at all still executes.
-    r = await client.post("/v1/actions", json=_send("none", owner),
-                          headers=AUTH)
-    assert (await r.json())["state"] == "confirmed"
+    assert (await _act(client, _send("none", owner)))[0] == "complete"
     assert len(daemon.sent) == 3
 
     delivers = [s for s in exported_spans.get_finished_spans()

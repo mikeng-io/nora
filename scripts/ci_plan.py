@@ -17,6 +17,9 @@ from urllib.parse import unquote
 
 from scripts import affected_tests, ci_ledger, ci_ory, ci_turn, testmon_record
 
+# What holds the Instagram bridge to the platform contract; the `go` job runs it.
+_BRIDGE_SUITE = ("tests/fixtures/instagram_bridge/", "tests/web/api_conformance.py",
+                 "tests/instagram_world.py", "tests/integration/test_instagram_bridge_conforms.py")
 _PORTAL_SHARES = (
     "app/src/lib/documents/",
     "app/src/components/documents/",
@@ -42,7 +45,6 @@ JOBS = (
     "codeql-go",
     "codeql-actions",
 )
-
 
 _PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
 # What each real-service job runs, beyond its own tests. A pull request starts the job
@@ -109,7 +111,7 @@ def classify(
         # These component contracts read shared generated schemas/fixtures.
         if path.startswith("nora/documents/"):
             plan["portal"] = plan["codeql-javascript"] = True
-        if path.startswith("tests/fixtures/instagram_bridge/"):
+        if path.startswith(_BRIDGE_SUITE):
             plan["go"] = plan["codeql-go"] = True
         # The new portal is built from these until the old one goes.
         if path.startswith(_PORTAL_SHARES):
@@ -145,13 +147,11 @@ def classify(
                 plan[web_job] = True
                 if dependency or name.endswith("config.json"):
                     plan["codeql-javascript"] = True
-        elif (
-            path.startswith(("deploy/instagram-bridge/", "deploy/http-egress/")) and suffix != ".md"
-        ):
+        elif source and path.startswith(("deploy/instagram-bridge/", "deploy/http-egress/")):
             plan["go"] = plan["codeql-go"] = True
         elif path.startswith("deploy/aws/") and suffix != ".md":
             plan["aws"] = True
-        elif path.startswith("deploy/whatsapp-bridge/") and suffix != ".md":
+        elif source and path.startswith(("deploy/whatsapp-bridge/", "deploy/voice-sidecar/")):
             plan["whatsapp-bridge"] = plan["codeql-javascript"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue

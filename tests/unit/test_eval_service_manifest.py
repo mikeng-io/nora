@@ -99,7 +99,7 @@ def test_a_journey_world_plan_carries_its_declared_external_recording(tmp_path):
                  "services": {
                      "discord": [{"method": "GET", "path": "/v1/groups",
                                   "response": {"status": 200, "json": []}}],
-                     "bridge": [{"method": "GET", "path": "/v1/self",
+                     "bridge": [{"method": "GET", "path": "/v1/contract",
                                  "response": {"status": 200,
                                               "json": {"primary": "+8521"}}}]}}
     data = {"version": 1, "corpora": {"autonomous_journey": {"the_outing": {
@@ -187,7 +187,7 @@ def _world_entry(endpoints=None, bindings=None):
         "kind": "world",
         "bindings": bindings or {"platforms.signal.base_url": "bridge"},
         "endpoints": endpoints or {"bridge": [
-            {"method": "GET", "path": "/v1/self",
+            {"method": "GET", "path": "/v1/contract",
              "response": {"status": 200, "json": {"primary": "+85290000001"}}},
         ]},
     }
@@ -202,22 +202,22 @@ def test_a_world_plan_validates(tmp_path):
         {**valid, "bindings": {"providers.judge.base_url": "bridge"}},
         {**valid, "bindings": {"platforms.signal.base_url": "missing"}},
         _world_entry(endpoints={"bridge": [], "extra": []}),
-        _world_entry(endpoints={"bridge": [{"method": "get", "path": "/v1/self",
+        _world_entry(endpoints={"bridge": [{"method": "get", "path": "/v1/contract",
                                             "response": {"status": 200}}]}),
         _world_entry(endpoints={"bridge": [{"method": "GET", "path": "v1/self",
                                             "response": {"status": 200}}]}),
-        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/contract",
                                             "response": {"status": 199}}]}),
-        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/contract",
                                             "response": {"status": 200, "json": {},
                                                          "chunks": []}}]}),
-        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/contract",
                                             "response": {"status": 200},
                                             "unavailable": "both"}]}),
-        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self"}]}),
-        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/contract"}]}),
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/contract",
                                             "unavailable": ""}]}),
-        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/contract",
                                             "match": "op", "response": {"status": 200}}]}),
     ]
     for number, plan in enumerate([valid, *malformed]):

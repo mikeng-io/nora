@@ -279,5 +279,6 @@ def test_nora_auth_service_prints_a_credential_once_and_logs_neither(
     found = Services([(BRIDGE, recogniser[1])]).identify(f"Bearer {credential[1]}")
     assert found == Caller(CallerKind.SERVICE, service=BRIDGE)
     assert (out.out + out.err).count(credential[1]) == 1
+    assert "<PLATFORM>_BRIDGE_RECOGNISER" in out.err, "where a bridge's own goes"
     logged = " ".join(record.getMessage() for record in caplog.records)
     assert credential[1] not in logged and recogniser[1] not in logged

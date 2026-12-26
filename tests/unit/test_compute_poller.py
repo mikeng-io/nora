@@ -26,6 +26,7 @@ from nora.domain.ports import JobResult, JobStatus
 from nora.engagement.slots import ConversationSlots
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
+from nora.platform.bridge.contract import MAX_ATTACHMENTS
 from nora.policy import Policy, load_policy, permissive_policy
 from nora.testing import FakeComputeBackend, FakeComputeJobStore
 
@@ -353,6 +354,25 @@ async def test_each_row_is_polled_by_the_backend_of_its_own_kind(fake_slots, fak
     assert len(spoken) == 1
     assert "from subagent" in spoken[0].body and "from video" in spoken[0].body
     assert await store.pending(limit=10) == []
+
+
+async def test_no_more_jobs_are_told_of_together_than_their_files_fit_in_one_message(
+    fake_slots, fake_metrics,
+):
+    store, video, spoken = FakeComputeJobStore(), FakeComputeBackend(), []
+    for n in range(MAX_ATTACHMENTS + 1):
+        await store.create(_pending_job(kind="video", backend_job_id=f"v-{n}"))
+        video.set_result(job_id=f"v-{n}", result=JobResult(
+            JobStatus.SUCCEEDED, media=b"clip %d" % n, media_type="video/mp4"))
+    poller = _poller(store, {"video": video}, fake_slots, fake_metrics, spoken)
+
+    await poller.tick()
+    waiting = len(await store.pending(limit=50))
+    await poller.tick()
+
+    # One place is left for a file the turn itself sends.
+    assert [len(occasion.attachments) for occasion in spoken] == [MAX_ATTACHMENTS - 1, 2]
+    assert (waiting, await store.pending(limit=50)) == (2, [])
 
 
 async def test_a_row_whose_kind_has_no_backend_is_left_pending_not_failed(

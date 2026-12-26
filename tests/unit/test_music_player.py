@@ -484,7 +484,7 @@ async def test_resumed_persisted_track_occupies_a_dedup_slot() -> None:
     )
 
     resumed = await player.resume_from_persisted(
-        source="youtube", locator="locator-a", title="Track A", paused=False, volume=1.0,
+        source="youtube", locator="locator-a", title="Track A", volume=1.0,
     )
     assert resumed is True
     # A -> autoplay: Mix offers A (already resumed) and B (fresh) -> B.
@@ -725,7 +725,7 @@ async def test_resume_from_persisted_restarts_the_track_from_the_top() -> None:
     player, voice, session = _player({"track a": _TRACK_A})
 
     resumed = await player.resume_from_persisted(
-        source="youtube", locator="locator-a", title="Track A", paused=False, volume=0.7,
+        source="youtube", locator="locator-a", title="Track A", volume=0.7,
     )
 
     assert resumed is True
@@ -740,18 +740,6 @@ async def test_resume_from_persisted_restarts_the_track_from_the_top() -> None:
     assert row.paused is False
 
 
-async def test_resume_from_persisted_reapplies_a_paused_state() -> None:
-    player, voice, _session = _player({"track a": _TRACK_A})
-
-    resumed = await player.resume_from_persisted(
-        source="youtube", locator="locator-a", title="Track A", paused=True, volume=1.0,
-    )
-
-    assert resumed is True
-    assert voice.paused == 1
-    assert (await player.status()).paused is True
-
-
 async def test_resume_from_persisted_returns_false_when_the_track_no_longer_resolves() -> None:
     """The persisted track vanished (deleted, region-locked) since it was
     last playing -- the manager falls back to whatever the ACTUAL queue
@@ -759,7 +747,7 @@ async def test_resume_from_persisted_returns_false_when_the_track_no_longer_reso
     player, voice, _session = _player({})
 
     resumed = await player.resume_from_persisted(
-        source="youtube", locator="locator-gone", title="Gone", paused=False, volume=1.0,
+        source="youtube", locator="locator-gone", title="Gone", volume=1.0,
     )
 
     assert resumed is False
@@ -947,7 +935,7 @@ async def test_resume_from_persisted_into_a_dead_voice_marks_the_session_dead() 
     )
 
     resumed = await player.resume_from_persisted(
-        source="youtube", locator="locator-a", title="Track A", paused=False, volume=1.0,
+        source="youtube", locator="locator-a", title="Track A", volume=1.0,
     )
 
     assert resumed is False

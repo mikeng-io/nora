@@ -41,8 +41,11 @@ export const PCM_FRAME_BYTES = 3840; // 20 ms @ 48 kHz stereo s16le
  * from the failed attempt (2026-09-16 audit CN-2).
  */
 export async function join(guildId, channelId, token, {
+  // Discord's REST address with its version, as the library wants the two apart.
+  api = 'https://discord.com/api/v10',
   createClient = () =>
     new Client({
+      rest: { api: api.replace(/\/v\d+$/, ''), version: api.match(/\/v(\d+)$/)?.[1] ?? '10' },
       intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
     }),
   joinVoiceChannelImpl = joinVoiceChannel,

@@ -1,7 +1,8 @@
 """Put the one description of Nora's API together from every server's committed contract document
 (docs/design/api/README.md «One standard, many servers»).
 
-usage: python -m scripts.api_contract   # print it, or say which two servers disagree
+usage: python -m scripts.api_contract            # print it, or say which two servers disagree
+       python -m scripts.api_contract --copies   # write each copy an image is built with
 """
 
 from __future__ import annotations
@@ -9,17 +10,30 @@ from __future__ import annotations
 import copy
 import json
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
+_CONTRACTS = ROOT / "nora" / "web" / "contract"
+#: What each bridge's document says of it alone: what it is, what it does not offer, and the
+#: document of what it serves of another contract `beside`.
+BRIDGES: dict[str, dict[str, Any]] = json.loads(
+    (_CONTRACTS / "platform-bridges.json").read_text())
+
 #: Each server's own document, committed beside what is built from it. A new server is one more
-#: entry; servers that serve the same part each have their own.
+#: entry; the bridges serve one document, but for `BRIDGES`.
 PARTS: dict[str, Path] = {
     "public-door": ROOT / "portal" / "contract" / "v1.json",
-    "private-door": ROOT / "nora" / "web" / "contract" / "private.json",
+    "private-door": _CONTRACTS / "private.json",
+    "voice-controller": ROOT / "deploy" / "voice-sidecar" / "contract.json",
+    **dict.fromkeys(BRIDGES, _CONTRACTS / "platform.json"),
+}
+
+#: The document of a server whose image is built from its own directory alone, beside its code.
+COPIES: dict[str, Path] = {
+    "instagram-bridge": ROOT / "deploy/instagram-bridge/internal/transport/http/contract.json",
 }
 
 #: A path that says one thing to people and another to Nora's own network, with the word its second
@@ -164,8 +178,27 @@ def _route(where: str, path: str, schemas: Json, held: Json, new: Json) -> Json:
     return both
 
 
+def _own_answers(whole: Json, server: str, part: Json) -> None:
+    """Name `server`'s answers its own where they are named by a path several owners share."""
+    schemas, known = part["components"]["schemas"], whole["components"]["schemas"]
+    for methods in part["paths"].values():
+        for entry in methods.values():
+            if entry.get("x-nora-kind") != "operation" or "description" not in entry:
+                continue
+            for word in ("result", "record"):
+                old = f"{entry['x-nora-name']}.{word}"
+                if known.get(old, schemas[old]) == schemas[old]:
+                    continue
+                new = f"{server.replace('-', '_')}_{old}"
+                schemas[new] = schemas.pop(old)
+                for ref in _refs(part):
+                    if ref["$ref"] == _REF + old:
+                        ref["$ref"] = _REF + new
+
+
 def _add(whole: Json, server: str, document: Mapping[str, Any]) -> None:
     part = _renamed(document)
+    _own_answers(whole, server, part)
     for group, named in part["components"].items():
         known = whole["components"].setdefault(group, {})
         for name, shape in named.items():
@@ -224,9 +257,26 @@ def put_together(parts: Mapping[str, Mapping[str, Any]]) -> Json:
     return whole
 
 
+def read_part(server: str) -> Json:
+    """The document `server` is committed to serve."""
+    document: Json = json.loads(PARTS[server].read_text())
+    if server in BRIDGES:
+        own = BRIDGES[server]
+        document["info"]["description"] = own["about"]
+        document["paths"]["/v1/platform/operations"]["post"]["x-nora-unsupported"] = sorted(
+            own["unsupported"])
+        if "beside" in own:
+            beside = json.loads((_CONTRACTS / own["beside"]).read_text())
+            document["paths"] |= beside["paths"]
+            document["components"]["schemas"] |= beside["components"]["schemas"]
+            *tags, door = document["tags"]
+            document["tags"] = [*tags, *beside["tags"], door]
+    return document
+
+
 def read_parts() -> dict[str, Json]:
     """Every server's committed document."""
-    return {server: json.loads(path.read_text()) for server, path in PARTS.items()}
+    return {server: read_part(server) for server in PARTS}
 
 
 def rendered(document: Mapping[str, Any]) -> str:
@@ -234,7 +284,11 @@ def rendered(document: Mapping[str, Any]) -> str:
     return json.dumps(document, indent=1, sort_keys=True) + "\n"
 
 
-def main() -> int:
+def main(arguments: Sequence[str] = ()) -> int:
+    if list(arguments) == ["--copies"]:
+        for server, copy_of in COPIES.items():
+            copy_of.write_text(rendered(read_part(server)))
+        return 0
     try:
         print(rendered(put_together(read_parts())), end="")
     except DisagreementError as exc:
@@ -244,4 +298,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

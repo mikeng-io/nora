@@ -17,7 +17,6 @@ from nora.config_reload import ReloadFiles
 from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import scope
 from nora.obs.metrics import Metrics
-from nora.platform.discord.bridge_control import BridgeControlClient
 from nora.platform.discord.channels import StaticChannelDirectory
 from tests.integration.test_discord_bridge_control import CONV, MEMBER
 from tests.integration.test_discord_bridge_control import bridge as bridge
@@ -127,7 +126,7 @@ async def test_guild_nickname_reaches_the_members_block(bridge):
     from nora.domain.models import PersonRef
     from nora.language.context_render import render_members
     from nora.persons import Persons
-    from nora.platform.discord.bridge_control import BridgeDiscordRoster
+    from nora.platform.bridge.client import BridgeRoster
 
     member = bridge["member"]
     member.nick, member.global_name, member.name = "Guild Alice", "Alice", "alice"
@@ -135,13 +134,9 @@ async def test_guild_nickname_reaches_the_members_block(bridge):
     people = Persons(
         {"alice": PersonRef("alice", "Alice Example")}, {("discord", MEMBER): "alice"},
     )
-    control = BridgeControlClient(bridge["endpoint"])
-    try:
-        room = Room(platform="discord", conversation_id=CONV, persons=people,
-                    roster_source=BridgeDiscordRoster(control=control))
-        view = await room.members()
-    finally:
-        await control.close()
+    room = Room(platform="discord", conversation_id=CONV, persons=people,
+                roster_source=BridgeRoster("discord", bridge["endpoint"]))
+    view = await room.members()
     assert view.people[0].aliases == ("Guild Alice", "Alice", "alice")
     assert 'a="Alice, Guild Alice, alice"' in render_members(
         MembersView("this room", view.people),

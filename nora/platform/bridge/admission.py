@@ -13,10 +13,12 @@ log = logging.getLogger("nora.bridge.admission")
 
 #: The field that only a withheld list carries; the other two bridges read the same name.
 ACCESS_UNKNOWN = "access_unknown"
-#: The publisher could not load its settings or read the managed grants, or serves another account
-#: than its settings name; or the bridge has never read a list.
+#: The publisher could not load its settings, read the managed grants or list a server that is
+#: admitted whole, or serves another account than its settings name; or the bridge has never read
+#: a list.
 UnknownReason = Literal[
-    "settings_unloaded", "grants_unreadable", "account_mismatch", "list_unreadable"]
+    "settings_unloaded", "grants_unreadable", "account_mismatch", "list_unreadable",
+    "server_unread"]
 UNKNOWN_REASONS: tuple[UnknownReason, ...] = get_args(UnknownReason)
 
 

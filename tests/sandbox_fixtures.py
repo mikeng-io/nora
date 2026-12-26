@@ -34,14 +34,14 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.standing import SqlStandingStore
-from nora.platform.bridge.service import ActionReply, action_response
-from nora.platform.bridge.wire import ActionRequest
+from nora.platform.bridge.service import ActionReply
 from nora.subject import Knowledge, Message, SubjectSpec, know, obtain
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events
 from nora.subject.obtain import _DEFAULT_IDENTITY, default_policy
+from nora.subject.platform_bridge import signal_bridge
 from nora.subject.sandbox import eval_live_slot
-from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
+from nora.testing.signal_daemon import FakeSignalDaemon
 from tests.fixtures.receipt import received_when_sent
 
 #: One room, the shape `SubjectSpec`'s defaults give a test.
@@ -87,21 +87,11 @@ class OfflineSubjectServices:
 
         model.router.add_post("/v1/chat/completions", unavailable)
         daemon = FakeSignalDaemon()
-        bridge = signal_bridge_reads(lambda: daemon.groups)
 
-        async def action(request: web.Request) -> web.Response:
-            body = await request.json()
-            try:
-                action = ActionRequest.from_dict(body)
-                target = action.request["target"]
-                payload = action.request[{"send": "text", "react": "emoji"}[action.op]]
-                if not action.action_id or not target["id"] or not isinstance(payload, str):
-                    raise ValueError("invalid bridge action")
-            except (KeyError, TypeError, ValueError):
-                return web.json_response({"error": "unexpected bridge action"}, status=400)
-            return web.json_response(action_response(
-                action.action_id, ActionReply("confirmed", platform_ms=daemon.sent_at_ms),
-            ))
+        async def reply(_action: object) -> ActionReply:
+            return ActionReply("confirmed", platform_ms=daemon.sent_at_ms)
+
+        bridge = signal_bridge(lambda: daemon.groups, reply=reply).app()
 
         async def signal_rpc(request: web.Request) -> web.Response:
             body = await request.json()
@@ -114,7 +104,6 @@ class OfflineSubjectServices:
             ])
 
         bridge.router.add_post("/api/v1/rpc", signal_rpc)
-        bridge.router.add_post("/v1/actions", action)
         async with IsolatedServices(database_url=database_url, redis=redis, applications={
             "llm.base_url": model,
             "platforms.signal.base_url": bridge,

@@ -9,6 +9,7 @@ from typing import Any
 
 from openai import AsyncOpenAI
 
+from nora.app.bridge_endpoints import bridge_endpoint
 from nora.app.file_store import check_bucket, files_client, media_cipher
 from nora.app.oauth_keepalive import KeepaliveTiming, KeptLane, OAuthKeepalive
 from nora.app.startup import StartupError
@@ -17,9 +18,8 @@ from nora.domain.ports import BlobStore, ImageGenerator
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.blobs.cipher import BlobCipher
 from nora.obs.metrics import Metrics
-from nora.platform.bridge.client import BridgeEndpoint, BridgeMediaSource
+from nora.platform.bridge.client import BridgeMediaSource
 from nora.platform.discord.media import DiscordMediaSource
-from nora.platform.instagram.media import InstagramMediaSource
 from nora.platform.registry import MediaSourceRegistry
 from nora.platform.signal.media import SignalMediaSource
 
@@ -313,13 +313,10 @@ async def _build_media_custody(
         log.warning(
             "media custody is OFF: %s. Attachments are recorded without custody until it is.", exc)
         return None, None
-    bridge_token = cfg.credentials.get(cfg.bridges.token_env, "")
     sources = MediaSourceRegistry(
         [
             (
-                BridgeMediaSource(
-                    "signal", BridgeEndpoint(cfg.platforms.signal.base_url, bridge_token)
-                )
+                BridgeMediaSource("signal", bridge_endpoint(cfg, "signal"))
                 if cfg.platforms.signal.mode == "bridge"
                 else SignalMediaSource(
                     base_url=cfg.platforms.signal.base_url,
@@ -328,32 +325,14 @@ async def _build_media_custody(
                 )
             ),
             (
-                BridgeMediaSource(
-                    "discord", BridgeEndpoint(cfg.platforms.discord.base_url, bridge_token)
-                )
+                BridgeMediaSource("discord", bridge_endpoint(cfg, "discord"))
                 if cfg.platforms.discord.mode == "bridge"
                 else DiscordMediaSource(
                     timeout_seconds=media.timeout_seconds, max_bytes=media.max_bytes
                 )
             ),
-            *(
-                [
-                    BridgeMediaSource(
-                        "whatsapp", BridgeEndpoint(cfg.platforms.whatsapp.base_url, bridge_token)
-                    )
-                ]
-                if cfg.platforms.whatsapp.mode == "bridge"
-                else []
-            ),
-            (
-                BridgeMediaSource(
-                    "instagram", BridgeEndpoint(cfg.platforms.instagram.base_url, bridge_token)
-                )
-                if cfg.platforms.instagram.mode == "bridge"
-                else InstagramMediaSource(
-                    timeout_seconds=media.timeout_seconds, max_bytes=media.max_bytes
-                )
-            ),
+            BridgeMediaSource("whatsapp", bridge_endpoint(cfg, "whatsapp")),
+            BridgeMediaSource("instagram", bridge_endpoint(cfg, "instagram")),
         ]
     )
     blobs = await _build_blob_store(cfg, cipher=cipher)

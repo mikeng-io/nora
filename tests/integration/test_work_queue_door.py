@@ -70,7 +70,7 @@ async def test_a_message_as_aws_delivers_it_is_worked_on_unchanged(make, aws, tm
         assert [sent["QueueUrl"] for sent in rooms] == [URL]
         assert json.loads(rooms[0]["MessageBody"]) == {"kind": "room", "key": KEY}
         assert await door.ask(_delivered(rooms[0])) == (200, {"state": "done"})
-        assert world.bridge.said == ["reply-to-nora hello"]
+        assert world.bridge.spoken == ["reply-to-nora hello"]
 
 
 @pytest.mark.parametrize("table", [{}, TABLE], ids=["no table", "table"])

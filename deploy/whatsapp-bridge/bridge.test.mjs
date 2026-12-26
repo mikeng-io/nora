@@ -1,6 +1,6 @@
 /**
- * Bridge helper and boundary tests. The socket and HTTP handlers run with
- * local collaborators so the daemon's network boot path stays out of tests.
+ * Bridge helper and boundary tests. The socket's handlers run with local
+ * collaborators; the process as a whole is started by its own entry point.
  *
  * Run: npm test   (node --test)
  */
@@ -8,9 +8,8 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { createCipheriv } from 'node:crypto';
+import { createCipheriv, createHash } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import http from 'node:http';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import net from 'node:net';
@@ -19,12 +18,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  authorizedBridgeRequest,
   buildLidMap,
   buildMediaPayload,
-  createEventBuffer,
   createRecentMessageCache,
   createReconnectScheduler,
+  createSendQueue,
   extractMessageEvent,
   getMessageContent,
   invertLidMap,
@@ -47,43 +45,6 @@ import {
   DEFAULT_CONNECTION_CONFIG, buildPairingQRData, fetchLatestWaWebVersion, proto,
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
-import { sendJson } from './http_util.js';
-
-test('legacy HTTP errors never expose SDK or request exception details', async () => {
-  const source = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
-  const effects = source.slice(source.indexOf('async function handleSend('), source.indexOf('function healthV1()'));
-  const httpHandler = source.slice(source.indexOf('const server = http.createServer('), source.indexOf('// -- Boot'));
-  const detail = 'generated-private-detail\n at sdk (/private/generated/file.js:10)';
-  let calls = 0;
-  const handler = runInNewContext(`${effects}\n${httpHandler}\nserver`, {
-    http: { createServer: (callback) => callback }, URL, Buffer, SyntaxError,
-    DURABLE: false, BRIDGE_TOKEN: 'test-bearer', authorizedBridgeRequest, sendJson,
-    requireSocket: () => true, validJidOr400: (_res, jid) => isValidTargetJid(jid),
-    readJsonBody: async (req) => {
-      if (req.failRead) throw new Error(detail);
-      return req.body;
-    },
-    buildMediaPayload, recentMessages: { get: () => ({ key: { id: 'cached' } }) },
-    sendWithTimeout: async () => { calls++; throw new Error(detail); }, log: () => {},
-  });
-  for (const route of ['/send', '/send-media', '/edit', '/react', '/send']) {
-    const failRead = calls === 4;
-    const req = { method: 'POST', url: route, headers: { authorization: 'Bearer test-bearer' },
-      failRead, body: { jid: '85290000100@s.whatsapp.net', text: 'hello', id: 'm1',
-        media_type: 'image', data_base64: 'eA==', message_id: 'cached', emoji: '👀' } };
-    const res = {
-      status: null, headersSent: false, body: '',
-      writeHead(status) { this.status = status; this.headersSent = true; },
-      end(body) { this.body = body; },
-    };
-    await handler(req, res);
-    assert.equal(res.status, 500);
-    assert.ok(JSON.parse(res.body).error);
-    assert.equal(res.body.includes('generated-private-detail'), false);
-    assert.equal(res.body.includes('/private/generated'), false);
-  }
-  assert.equal(calls, 4);
-});
 
 // -- JID parsing --------------------------------------------------------------
 
@@ -186,7 +147,7 @@ test('recent-message cache remembers key material and resolves quoted timestamps
     messageTimestamp: 1756963100,
   });
 
-  const hit = cache.get('A');
+  const hit = cache.getBound('A', () => true);
   assert.equal(hit.chat_jid, '152099@g.us');
   assert.equal(hit.sender_jid, '60000000000001@lid');
   assert.equal(hit.from_me, false);
@@ -194,7 +155,7 @@ test('recent-message cache remembers key material and resolves quoted timestamps
   assert.deepEqual(hit.key, {
     id: 'A', remoteJid: '152099@g.us', fromMe: false, participant: '60000000000001@lid',
   });
-  assert.equal(cache.get('nope'), null);
+  assert.equal(cache.getBound('nope', () => true), null);
 });
 
 test('recent-message cache is bounded, evicting oldest first', () => {
@@ -203,33 +164,25 @@ test('recent-message cache is bounded, evicting oldest first', () => {
     cache.remember({ key: { id, remoteJid: '1@s.whatsapp.net', fromMe: true }, messageTimestamp: 1 });
   }
   assert.equal(cache.size, 2);
-  assert.equal(cache.get('A'), null);
-  assert.ok(cache.get('B'));
-  assert.ok(cache.get('C'));
+  assert.equal(cache.getBound('A', () => true), null);
+  assert.ok(cache.getBound('B', () => true));
+  assert.ok(cache.getBound('C', () => true));
 });
 
 // -- Drop-and-count buffer ----------------------------------------------------------
 
-test('event buffer drops the OLDEST on overflow and counts — never silently', () => {
-  const drops = [];
-  const buf = createEventBuffer(3, { onDrop: (n) => drops.push(n) });
-  buf.push({ id: 1 });
-  buf.push({ id: 2 });
-  buf.push({ id: 3 });
-  assert.equal(buf.size, 3);
-  assert.equal(buf.dropped, 0);
+// -- Send queue ----------------------------------------------------------------------
 
-  buf.push({ id: 4 });
-  buf.push({ id: 5 });
-  assert.equal(buf.size, 3, 'cap holds');
-  assert.equal(buf.dropped, 2, 'every overflow counted');
-  assert.deepEqual(drops, [1, 2], 'drop callback fired per drop');
-  assert.deepEqual(buf.snapshot().map((e) => e.id), [3, 4, 5], 'oldest dropped first');
-
-  // The counter is permanent: clearing the replayed events does not reset it.
-  buf.clear();
-  assert.equal(buf.size, 0);
-  assert.equal(buf.dropped, 2);
+test('sends go one at a time, and one that is held takes no time from those behind it', async () => {
+  const inTurn = createSendQueue(60);
+  const order = [];
+  const taking = (name, ms) => () => new Promise((resolve) => {
+    order.push(name);
+    setTimeout(() => { order.push(`${name} ended`); resolve(name); }, ms);
+  });
+  const all = await Promise.allSettled([inTurn(taking('held', 200)), inTurn(taking('second', 40)), inTurn(taking('third', 40))]);
+  assert.deepEqual(all.map(({ status }) => status), ['rejected', 'fulfilled', 'fulfilled']);
+  assert.deepEqual(order.filter((one) => !one.startsWith('held')), ['second', 'second ended', 'third', 'third ended']);
 });
 
 // -- Reconnect scheduler ----------------------------------------------------------------
@@ -243,7 +196,7 @@ function socketHarness({
 } = {}) {
   const source = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
   const socketCode = source.slice(
-    source.indexOf('const baileysLogger'), source.indexOf('async function handleSend('),
+    source.indexOf('const baileysLogger'), source.indexOf('// -- HTTP surface'),
   );
   const timers = new Map();
   const deadlines = new Map();
@@ -257,7 +210,7 @@ function socketHarness({
     return id;
   };
   const bridge = runInNewContext(`
-    let sock, lidToPhone, phoneToLid, connected = false, paired = true, loggedOut = false, openedOnce = false;
+    let sock, lidToPhone, phoneToLid, connected = false, paired = true, loggedOut = false, openedOnce = false, journalBroken = false, stopping = false;
     ${socketCode}
     ({ startSocket, scheduleReconnect, status: () => ({ connected, paired, loggedOut }) })
   `, {
@@ -282,7 +235,8 @@ function socketHarness({
     withoutMessageSecrets,
     isBesideConversation, getMessageContent, extractMessageEvent, stanzaObservations,
     recentMessages: createRecentMessageCache(10), obsCtx: {}, selfForms: () => ({}),
-    pipeline: null, sseClients: new Set(), emitEvent: (event) => events.push(event),
+    pipeline: { capture: (event) => events.push(event), noteAmbiguous: () => {} },
+    onChain: async (fn) => fn(),
     setTimeout: setTimer(deadlines),
     clearTimeout: (id) => deadlines.delete(id),
     makeWASocket: (options) => {
@@ -657,6 +611,7 @@ test('quoted messages carry participant resolution and cache-resolved timestamp'
     messageTimestamp: 1756963100,
   });
 
+  cache.remember({ key: { id: '3EB0AA', remoteJid: '1@s.whatsapp.net', fromMe: false }, messageTimestamp: 1 });
   const event = extractMessageEvent({
     key: { id: 'Q1', remoteJid: '152099@g.us', participant: '60000000000001@lid', fromMe: false },
     messageTimestamp: 1756963200,
@@ -959,7 +914,7 @@ test('an edit of a message the bridge holds no secret for says so', () => {
 
 test('a wrong secret never yields a message', () => {
   const { cache, edit } = secretEditFixture();
-  cache.get('3EB0ORIGID').message_secret = Buffer.alloc(32, 7);
+  cache.getBound('3EB0ORIGID', () => true).message_secret = Buffer.alloc(32, 7);
   const opened = decryptSecretEdit(edit, { recentCache: cache, decode: (b) => proto.Message.decode(b) });
   assert.equal(opened.reason, 'undecryptable');
 });
@@ -1082,71 +1037,80 @@ test('a reaction or revoke naming no target is dropped', () => {
   assert.equal(extractMessageEvent({ ...base, message: { protocolMessage: { type: 0 } } }), null);
 });
 
-// -- Bridge authentication ---------------------------------------------------
+// -- The process as a whole ---------------------------------------------------
 
-test('health is open; every other route needs the exact bearer', () => {
-  assert.equal(authorizedBridgeRequest('GET', '/health', undefined, 't0k'), true);
-  assert.equal(authorizedBridgeRequest('GET', '/events', undefined, 't0k'), false);
-  assert.equal(authorizedBridgeRequest('GET', '/events', 'Bearer wrong', 't0k'), false);
-  assert.equal(authorizedBridgeRequest('GET', '/events', 'Bearer t0k', 't0k'), true);
-  assert.equal(authorizedBridgeRequest('GET', '/health', undefined, ''), true);
-  assert.equal(authorizedBridgeRequest('GET', '/events', 'Bearer ', ''), false);
-});
+/** What a bridge needs to start. Nothing listens at Redis, and the session was never paired. */
+function settings(more = {}) {
+  const kept = mkdtempSync(path.join(tmpdir(), 'bridge-start-'));
+  return { PATH: process.env.PATH, NORA_BRIDGE_JOURNAL: path.join(kept, 'journal.jsonl'),
+    NORA_REDIS_URL: 'redis://127.0.0.1:1', NORA_BRIDGE_CORRELATION_KEY: '00'.repeat(32),
+    NORA_BRIDGE_ACCOUNT_KEY: 'acct-1', NORA_BRIDGE_PROJECTION_DIR: kept,
+    NORA_BRIDGE_SESSION_DIR: path.join(kept, 'session'), ...more };
+}
 
-test('a non-ASCII bearer is a 401, not a crash, and the bridge keeps serving', async () => {
-  // `Bearer t0é` has the expected STRING length (10) but one more UTF-8 byte.
-  // Comparing string lengths and then timingSafeEqual threw
-  // ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH from the HTTP handler.
-  assert.equal(authorizedBridgeRequest('GET', '/events', 'Bearer t0é', 't0k'), false);
-
-  // Start the REAL bridge unpaired (no creds.json): it serves HTTP without
-  // opening a WhatsApp socket, so this exercises the actual request handler
-  // rather than a copy of it.
+/** Start the real bridge and wait until it listens or gives up. */
+async function started(t, env) {
   const port = await freePort();
-  const child = spawn(process.execPath, [
-    'bridge.js', '--port', String(port), '--session', mkdtempSync(path.join(tmpdir(), 'bridge-http-')),
-  ], {
-    cwd: path.dirname(fileURLToPath(import.meta.url)),
-    env: { ...process.env, NORA_BRIDGE_TOKEN: 't0k' },
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const child = spawn(process.execPath, ['bridge.js', '--port', String(port)], {
+    cwd: path.dirname(fileURLToPath(import.meta.url)), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const bridge = { child, output: '', address: `http://127.0.0.1:${port}` };
+  t.after(async () => {
+    if (child.exitCode === null && child.kill()) await once(child, 'exit');
   });
-  let output = '';
-  child.stdout.on('data', (chunk) => { output += chunk; });
-  child.stderr.on('data', (chunk) => { output += chunk; });
-  try {
-    await Promise.race([
-      (async () => {
-        while (!output.includes('listening on')) {
-          if (child.exitCode !== null) throw new Error(`bridge exited: ${output}`);
-          await new Promise((resolve) => setTimeout(resolve, 25));
-        }
-      })(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error(`bridge did not start: ${output}`)), 10_000)),
-    ]);
-    const call = (authorization) => new Promise((resolve, reject) => {
-      const req = http.request({
-        host: '127.0.0.1', port, path: '/events', headers: { authorization },
-      }, (res) => {
-        res.resume();
-        res.on('end', () => resolve(res.statusCode));
-      });
-      req.on('error', reject);
-      req.end();
-    });
-    assert.equal(await call('Bearer t0é'), 401);
-    // `/health` is open, so a 200 proves the process survived the bad header.
-    const health = await new Promise((resolve, reject) => {
-      http.get({ host: '127.0.0.1', port, path: '/health' }, (res) => {
-        res.resume();
-        res.on('end', () => resolve(res.statusCode));
-      }).on('error', reject);
-    });
-    assert.equal(health, 200);
-  } finally {
-    child.kill();
-    await once(child, 'exit');
+  await new Promise((resolve) => {
+    const hear = (chunk) => {
+      bridge.output += chunk;
+      if (bridge.output.includes('listening on')) resolve();
+    };
+    child.stdout.on('data', hear);
+    child.stderr.on('data', hear);
+    child.on('exit', resolve);
+  });
+  return bridge;
+}
+
+test('a bridge that knows no caller is live, not ready, and answers nobody', async (t) => {
+  const { address, output } = await started(t, settings());
+  const ask = async (route, headers = {}) => {
+    const answer = await fetch(address + route, { headers });
+    return [answer.status, await answer.json()];
+  };
+  assert.deepEqual(await ask('/live'), [200, { live: true }]);
+  const [status, said] = await ask('/ready');
+  assert.deepEqual([status, said.ready], [503, false]);
+  assert.match(said.reason, /NORA_BRIDGE_RECOGNISER/);
+  assert.match(output, /NORA_BRIDGE_RECOGNISER is not set/);
+  for (const authorization of ['Bearer ', 'Bearer t0k', `Bearer nora_service_${'a'.repeat(43)}`]) {
+    assert.deepEqual(await ask('/v1/platform/own-accounts', { authorization }), [401, { error: 'unauthorized' }]);
   }
 });
+
+test('the addresses this bridge had before are gone', async (t) => {
+  const recogniser = `sha256:${createHash('sha256').update(`nora_service_${'a'.repeat(43)}`).digest('hex')}`;
+  const { address } = await started(t, settings({ NORA_BRIDGE_RECOGNISER: recogniser }));
+  const headers = { authorization: `Bearer nora_service_${'a'.repeat(43)}` };
+  assert.equal((await fetch(`${address}/v1/system/health`, { headers })).status, 200);
+  for (const [method, route] of [['GET', '/health'], ['GET', '/events'], ['GET', '/self'], ['POST', '/send'],
+    ['POST', '/send-media'], ['POST', '/edit'], ['POST', '/react'], ['POST', '/v1/actions'], ['GET', '/v1/actions/a'],
+    ['GET', '/v1/self'], ['GET', '/v1/health'], ['POST', '/v1/reads'], ['POST', '/v1/links'], ['GET', '/v1/attachments/a']]) {
+    const answer = await fetch(address + route, { method, headers });
+    assert.deepEqual([answer.status, await answer.json()], [404, { error: 'not_found' }], route);
+  }
+});
+
+for (const [what, more, said] of [
+  ['a recogniser that is none', { NORA_BRIDGE_RECOGNISER: 'a-credential' }, /nora: its recogniser is not/],
+  ['one credential for two callers', { NORA_BRIDGE_RECOGNISER: `sha256:${'0'.repeat(64)}`,
+    NORA_BRIDGE_PROJECTION_RECOGNISER: `sha256:${'0'.repeat(64)}` }, /two callers share one credential/],
+  ['no journal', { NORA_BRIDGE_JOURNAL: '' }, /NORA_BRIDGE_JOURNAL is not set/],
+]) {
+  test(`${what} stops the start before anything is received`, async (t) => {
+    const { child, output } = await started(t, settings(more));
+    assert.equal(child.exitCode, 2);
+    assert.match(output, said);
+    assert.doesNotMatch(output, /a-credential|listening on/);
+  });
+}
 
 for (const [address, refused] of [
   ['postgresql+asyncpg://u:p@127.0.0.1:1/db?sslmode=verify-full', true],
@@ -1154,31 +1118,10 @@ for (const [address, refused] of [
   ['postgresql+asyncpg://u:p@/db?host=127.0.0.1&sslmode=verify-full', true],
   ['postgresql+asyncpg://u:p@127.0.0.1:1/db', false],
 ]) {
-  test(`switching TLS checks off ${refused ? 'refuses' : 'does not stop'} a start on ${address.split('/').pop()}`, async () => {
-    const child = spawn(process.execPath, [
-      'bridge.js', '--port', String(await freePort()), '--session', mkdtempSync(path.join(tmpdir(), 'bridge-tls-')),
-    ], {
-      cwd: path.dirname(fileURLToPath(import.meta.url)),
-      env: { ...process.env, NORA_BRIDGE_TOKEN: 't0k', DATABASE_URL: address, NODE_TLS_REJECT_UNAUTHORIZED: '0' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let output = '';
-    const said = new Promise((resolve) => {
-      const hear = (chunk) => {
-        output += chunk;
-        if (/refusing to start|listening on/.test(output)) resolve();
-      };
-      child.stdout.on('data', hear);
-      child.stderr.on('data', hear);
-      child.on('exit', resolve);
-    });
-    try {
-      await said;
-      assert.equal(output.includes('NODE_TLS_REJECT_UNAUTHORIZED=0 turns off'), refused, output);
-      assert.equal(output.includes('listening on'), !refused, output);
-    } finally {
-      if (child.exitCode === null && child.kill()) await once(child, 'exit');
-    }
+  test(`switching TLS checks off ${refused ? 'refuses' : 'does not stop'} a start on ${address.split('/').pop()}`, async (t) => {
+    const { output } = await started(t, settings({ DATABASE_URL: address, NODE_TLS_REJECT_UNAUTHORIZED: '0' }));
+    assert.equal(output.includes('NODE_TLS_REJECT_UNAUTHORIZED=0 turns off'), refused, output);
+    assert.equal(output.includes('listening on'), !refused, output);
   });
 }
 

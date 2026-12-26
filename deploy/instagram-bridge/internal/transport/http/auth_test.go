@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"instagram-bridge/internal/bridge"
 )
 
 func TestRequireTokenProtectsHealthToo(t *testing.T) {
@@ -23,7 +25,7 @@ func TestRequireTokenRejectsMissingAndWrong(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	for _, header := range []string{"", "Bearer wrong", "s3cret"} {
-		req := httptest.NewRequest(http.MethodGet, "/events", nil)
+		req := httptest.NewRequest(http.MethodGet, "/accounts", nil)
 		if header != "" {
 			req.Header.Set("Authorization", header)
 		}
@@ -39,7 +41,7 @@ func TestRequireTokenAcceptsTheBearer(t *testing.T) {
 	h := RequireToken("s3cret")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	for _, path := range []string{"/events", "/health"} {
+	for _, path := range []string{"/accounts", "/health"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Header.Set("Authorization", "Bearer s3cret")
 		rec := httptest.NewRecorder()
@@ -92,7 +94,7 @@ func TestEachBearerOpensOnlyItsOwnRoutes(t *testing.T) {
 }
 
 func TestTheTwoSurfacesShareNoRoute(t *testing.T) {
-	srv := New(nil, noEvents{}, time.Now())
+	srv := New(nil, bridge.NewMetrics(), time.Now())
 	for _, route := range [][2]string{
 		{http.MethodPost, "/social/actions"}, {http.MethodGet, "/social/state"}, {http.MethodGet, "/social/requests"},
 	} {
@@ -103,8 +105,8 @@ func TestTheTwoSurfacesShareNoRoute(t *testing.T) {
 		}
 	}
 	for _, route := range [][2]string{
-		{http.MethodGet, "/health"}, {http.MethodGet, "/events"}, {http.MethodGet, "/mentions"},
-		{http.MethodPost, "/threads/1/messages"}, {http.MethodGet, "/posts/ABC/comments"},
+		{http.MethodGet, "/health"}, {http.MethodGet, "/accounts"}, {http.MethodGet, "/mentions"},
+		{http.MethodPost, "/posts/ABC/comments"}, {http.MethodGet, "/posts/ABC/comments"},
 		{http.MethodPost, "/v1/reads"}, {http.MethodGet, "/social/requests"},
 	} {
 		rec := httptest.NewRecorder()

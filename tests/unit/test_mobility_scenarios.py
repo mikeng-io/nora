@@ -5,6 +5,9 @@ from home from a cell with long dwell in both windows, so the first is a strict 
 second must stay unlabeled. The fixture module derives the numbers."""
 from __future__ import annotations
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import pytest
 
 from nora.domain.mobility import RawFix, Segmenter, Stay, cluster_places, label_place
@@ -112,6 +115,47 @@ def test_synthetic_home_only_c_yields_no_work_place_at_all():
     # _MIN_WORK_DWELL_MS (8h), so it is correctly rejected.
     labels = _derive("synthetic_home_only_c", now_ms=NOW_MS)
     assert not any(r.kind == "work" for _, r in labels)
+
+
+def _weekday_visits(hours: list[float], *, start: float = 9.0) -> list[Stay]:
+    """One visit on each weekday from Monday 3 August 2026, each this many hours long."""
+    monday = int(datetime(2026, 8, 3, tzinfo=ZoneInfo("Asia/Hong_Kong")).timestamp() * 1000)
+    begins = [monday + (day // 5 * 7 + day % 5) * 86_400_000 + int(start * 3_600_000)
+              for day in range(len(hours))]
+    return [Stay(subject_id="s", person_id="s", circle_id="c1", started_ts=begin,
+                 ended_ts=begin + int(long * 3_600_000), lat=22.3, lng=114.1, radius_m=30.0,
+                 fix_count=4) for begin, long in zip(begins, hours, strict=True)]
+
+
+@pytest.mark.parametrize(("hours", "start", "kind"), [
+    pytest.param([0.8] * 12, 13.5, "unlabeled", id="lunch-every-weekday"),
+    pytest.param([1.5] * 9 + [9.0], 9.0, "unlabeled", id="one-long-day-among-short-ones"),
+    pytest.param([4.0] * 6, 9.0, "work", id="half-day-job"),
+    pytest.param([8.0] * 6, 7.0, "work", id="early-shift"),
+    pytest.param([9.0] * 7 + [0.5] * 5, 9.0, "work", id="office-with-some-short-days"),
+])
+def test_a_place_is_work_only_when_a_usual_weekday_there_is_long(hours, start, kind):
+    result = label_place(
+        _weekday_visits(hours, start=start), now_ms=NOW_MS, tz_name="Asia/Hong_Kong",
+        min_nights=3, min_weekdays=3, label_freshness_days=45)
+    assert result.kind == kind
+
+
+def test_a_short_stop_with_brief_nights_is_no_home_either():
+    lunches = _weekday_visits([1.0] * 12, start=13.0)
+    nights = _weekday_visits([0.15] * 8, start=1.0)
+    result = label_place(
+        [*lunches, *nights], now_ms=NOW_MS, tz_name="Asia/Hong_Kong",
+        min_nights=3, min_weekdays=3, label_freshness_days=45)
+    assert result.kind == "unlabeled"
+
+
+def test_a_workday_in_pieces_counts_as_one_day():
+    mornings, afternoons = (_weekday_visits([2.0] * 5, start=at) for at in (10.0, 14.0))
+    result = label_place(
+        [*mornings, *afternoons], now_ms=NOW_MS, tz_name="Asia/Hong_Kong",
+        min_nights=3, min_weekdays=3, label_freshness_days=45)
+    assert result.kind == "work"
 
 
 def test_synthetic_renamed_subject_merged_across_her_rename_yields_one_work_place():

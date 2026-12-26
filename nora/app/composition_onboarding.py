@@ -8,14 +8,14 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
+from uuid import UUID
 
-import aiohttp
-
+from nora.app.bridge_endpoints import bridge_endpoint
 from nora.domain.managed import ObservedRows
 from nora.domain.managed_ports import CollectionDiscovery
 from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
 from nora.people import OnboardingRule, PlatformOnboarding, RosterProvisioning
-from nora.platform.bridge.client import BridgeEndpoint
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, Listed
 from nora.platform.discord.discovery import DiscordDiscovery
 from nora.platform.discord.roster import DiscordRoster
 from nora.platform.signal import directory
@@ -90,17 +90,9 @@ def _discovery_for(
             async def bridge_fetch(
                 guild_id: str
             ) -> ObservedRows | None:
-                data = await discord_control.read(
-                    "members", {"guild_id": guild_id})
-                if data is None or not data.get("available"):
-                    return None
-                rows = (data.get("value") or {}).get("members")
-                if not isinstance(rows, list):
-                    return None
-                # The bridge read live when asked; its own stamp is the
-                # observation time — an envelope without one stays undated.
-                return ObservedRows(
-                    rows=tuple(rows), observed_ms=_observed_ms(data))
+                told = await discord_control.calls.all_of("members", within=guild_id)
+                return _rows(told, lambda member: {"user": {
+                    "id": member.get("id"), "bot": member.get("bot")}})
 
             return DiscordDiscovery(fetch=bridge_fetch)
         if not discord_token:
@@ -120,11 +112,8 @@ def _discovery_for(
     if platform == "signal":
         account = cfg.platforms.signal.account
         if cfg.platforms.signal.mode == "bridge":
-            endpoint = BridgeEndpoint(
-                cfg.platforms.signal.base_url,
-                cfg.credentials.get(cfg.bridges.token_env, ""))
             return SignalDiscovery(
-                fetch=_signal_bridge_fetch(endpoint), own_account=account)
+                fetch=_signal_bridge_fetch(bridge_endpoint(cfg, "signal")), own_account=account)
         base_url = cfg.platforms.signal.base_url
         if not base_url:
             return None
@@ -145,39 +134,37 @@ def _discovery_for(
     return None
 
 
-def _observed_ms(data: dict[str, Any]) -> int | None:
-    """The producer timestamp, or zero when no timestamp is present."""
-    stamp = data.get("observed_ms")
-    return stamp if isinstance(stamp, int) and stamp > 0 else None
+def _rows(
+    told: Listed | None, row: Callable[[dict[str, Any]], dict[str, Any]],
+) -> ObservedRows | None:
+    """What a bridge listed, dated by the bridge's own reading: one without a date stays undated."""
+    if told is None or not told.found:
+        return None
+    return ObservedRows(rows=tuple(row(item) for item in told.items), observed_ms=told.observed_ms)
+
+
+def _signal_row(member: dict[str, Any]) -> dict[str, Any]:
+    """A member as signal-cli records one, told apart by the form of each id."""
+    out: dict[str, Any] = {}
+    for form in member.get("accounts") or ():
+        out["number" if form.startswith("+") else "uuid" if _is_uuid(form) else "username"] = form
+    return out
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _signal_bridge_fetch(
     endpoint: BridgeEndpoint,
 ) -> Callable[[str], Awaitable[ObservedRows | None]]:
-    """The Signal bridge roster and its producer timestamp."""
-    timeout = aiohttp.ClientTimeout(total=30.0)
-
+    """The Signal bridge's members of a group and when it read them."""
     async def fetch(collection: str) -> ObservedRows | None:
-        try:
-            async with aiohttp.ClientSession(timeout=timeout) as session, session.post(
-                f"{endpoint.base_url}/v1/reads",
-                json={"op": "roster",
-                      "params": {"conversation_id": collection}},
-                headers={
-                    "Authorization": f"Bearer {endpoint.token}"},
-            ) as resp:
-                if resp.status != 200:
-                    return None
-                data = await resp.json()
-        except (TimeoutError, aiohttp.ClientError, ValueError):
-            return None
-        if not isinstance(data, dict) or not data.get("available"):
-            return None
-        members = data.get("members")
-        if not isinstance(members, list):
-            return None
-        return ObservedRows(
-            rows=tuple(m for m in members if isinstance(m, dict)),
-            observed_ms=_observed_ms(data))
+        async with BridgeCalls(endpoint) as calls:
+            return _rows(await calls.all_of("members", room=collection), _signal_row)
 
     return fetch

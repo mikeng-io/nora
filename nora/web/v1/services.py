@@ -39,6 +39,14 @@ def issue_service_credential() -> tuple[str, str]:
     return credential, "sha256:" + _digest(credential).hex()
 
 
+def recogniser_of(credential: str) -> str:
+    """What recognises `credential`, for a process that holds both ends of one; raises when it is
+    no service credential."""
+    if not _CREDENTIAL_RE.fullmatch(credential):
+        raise ValueError("not a credential `nora auth service` issued")
+    return "sha256:" + _digest(credential).hex()
+
+
 class Services:
     """The registered services, each with what recognises its credential, as
     `recognise_services` accepts them, and the recogniser of the operator's credential at this
@@ -58,6 +66,11 @@ class Services:
 
     def __bool__(self) -> bool:
         return bool(self._entries) or self._operator is not None
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Which services are registered."""
+        return tuple(registration.name for _, registration in self._entries)
 
     def identify(self, authorization: str | None) -> Caller | None:
         """The service or the operator whose credential this bearer is, else `None`. Every

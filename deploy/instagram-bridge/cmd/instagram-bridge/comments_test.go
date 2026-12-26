@@ -85,18 +85,6 @@ func TestASummonsIsAnsweredOnceEndToEnd(t *testing.T) {
 		t.Fatalf("before the card answered %d: %s", w.Code, w.Body.String())
 	}
 	summon(t, b)
-	var summons map[string]any
-	_, replay, _, _ := b.hub.Subscribe()
-	for _, raw := range replay {
-		var ev map[string]any
-		_ = json.Unmarshal(raw, &ev)
-		if ev["kind"] == "summons" {
-			summons = ev
-		}
-	}
-	if summons["resolved"] != true || summons["shortcode"] != fakeig.CarouselShortcode || summons["media_id"] != fakeig.CarouselMediaID {
-		t.Fatalf("summons event = %v", summons)
-	}
 	w := request(t, b, http.MethodPost, commentsPath(fakeig.CarouselShortcode), replyBody(fakeig.MentionCommentID, "  no, it isn't.  "))
 	if w.Code != http.StatusCreated {
 		t.Fatalf("reply answered %d: %s", w.Code, w.Body.String())

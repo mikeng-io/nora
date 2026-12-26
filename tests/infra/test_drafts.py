@@ -498,7 +498,7 @@ async def test_a_send_whose_outcome_cannot_be_written_is_not_a_refusal(world):
     await world.say()
     assert len(world.heard()) == 1
     shown = await world.shown(draft)
-    assert (shown["state"], shown["reason"]) == ("uncertain", None)
+    assert (shown["state"], shown["reason"]) == ("sent", None)  # the platform had said so
 
 
 async def test_a_send_that_could_not_be_recorded_first_never_left(world, monkeypatch):
