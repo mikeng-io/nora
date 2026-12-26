@@ -166,27 +166,35 @@ def test_a_run_that_never_started_is_still_told():
     assert embed["title"] == "Building the release failed"
 
 
-@pytest.mark.parametrize(("event", "sent"), [
-    ({"workflow_run": _run()}, True),
-    ({"workflow_run": _run(path=ci_ledger.COMPLETE_WORKFLOW + "@master")}, True),
-    ({"workflow_run": _run(conclusion="cancelled")}, False),
-])
-def test_when_github_answers_nothing_the_plain_message_still_goes_out(
-    event, sent, monkeypatch, tmp_path,
-):
+@pytest.fixture
+def posted(monkeypatch, tmp_path):
+    """`main` for one run, while GitHub answers no question; what it posted."""
     def refuse(*_args, **_kwargs):
         raise RuntimeError("gh api failed: HTTP 502")
 
-    (tmp_path / "event.json").write_text(json.dumps(event))
+    def main_for(run):
+        (tmp_path / "event.json").write_text(json.dumps({"workflow_run": run}))
+        release_alert.main()
+        return [(embed["title"], embed["description"]) for embed in sent]
+
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(tmp_path / "event.json"))
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
     monkeypatch.setenv("WEBHOOK", "https://example.test/hook")
     monkeypatch.setattr(testmon_record, "_gh", refuse)
-    posted = []
-    monkeypatch.setattr(release_alert, "send", lambda hook, embed: posted.append(embed))
-    release_alert.main()
-    assert [(embed["title"], embed["description"]) for embed in posted] == (
-        [("The full test run failed", f"`{SHA[:9]}` fix: keep the place")] if sent else [])
+    sent = []
+    monkeypatch.setattr(release_alert, "send", lambda hook, embed: sent.append(embed))
+    return main_for
+
+
+@pytest.mark.parametrize("suffix", ["", "@master"])
+def test_when_github_answers_nothing_the_plain_message_still_goes_out(posted, suffix):
+    assert posted(_run(path=ci_ledger.COMPLETE_WORKFLOW + suffix)) == [
+        ("The full test run failed", f"`{SHA[:9]}` fix: keep the place")]
+
+
+def test_a_cancelled_run_that_cannot_be_told_apart_is_a_failure_and_no_quiet_success(posted):
+    with pytest.raises(SystemExit, match="ran out of time or was stopped"):
+        posted(_run(conclusion="cancelled"))
 
 
 def test_a_message_without_its_webhook_is_a_failure(monkeypatch):

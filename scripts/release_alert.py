@@ -164,7 +164,9 @@ def main() -> None:
         embed = alert(repo, reports, run)
     except ci_ledger.EVIDENCE_ERRORS as exc:
         print(f"details unknown: {exc}")  # What fails the release may fail these questions too.
-        embed = _embed(reports.name, run, []) if run["conclusion"] in _RED else None
+        if run["conclusion"] not in _RED:
+            raise SystemExit("unknown whether it ran out of time or was stopped") from exc
+        embed = _embed(reports.name, run, [])
     if embed is None:
         print("nothing to say")
     else:
