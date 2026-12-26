@@ -261,9 +261,10 @@ async def _expire_readings(conn: AsyncConnection, now: datetime, days: int) -> i
     # What was told of them goes too: a stretch over the horizon begins at its first reading left.
     s, horizon = SOURCE_HEALTH_STRETCH.c, epoch_millis(now - timedelta(days=days))
     await conn.execute(sa.delete(SOURCE_HEALTH_STRETCH).where(s.until_ms < horizon))
+    first = sa.select(sa.func.min(h.at_ms)).where(
+        h.source == s.source, h.scope == s.scope, h.at_ms >= horizon).scalar_subquery()
     await conn.execute(sa.update(SOURCE_HEALTH_STRETCH).where(
-        s.from_ms < horizon).values(from_ms=sa.select(sa.func.min(h.at_ms)).where(
-            h.source == s.source, h.scope == s.scope, h.at_ms >= horizon).scalar_subquery()))
+        s.from_ms < horizon).values(from_ms=sa.func.coalesce(first, horizon)))
     unit = sa.func.unnest(gone.c.units).table_valued("unit").render_derived()
     at = sa.func.to_timestamp(sa.cast(gone.c.at_ms, sa.Numeric) / 1000)
     removed = sa.select(sa.func.count()).select_from(gone).scalar_subquery()

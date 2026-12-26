@@ -507,6 +507,19 @@ async def test_readings_that_come_late_tell_the_same(
     assert short == await _all_told(record)
 
 
+@pytest.mark.parametrize("seed", range(6))
+async def test_several_readings_of_one_moment_that_come_late_tell_the_same(
+    record: Record, monkeypatch: pytest.MonkeyPatch, seed: int,
+) -> None:
+    chance = random.Random(seed)
+    for _ in range(80):
+        await record.write([("signal", "", chance.choice(["up", "down", "degraded"]),
+                             chance.randint(0, 12))])
+    short = await record.past(BRIDGE), await record.now(BRIDGE)
+    monkeypatch.setattr(health_history, "_readings", _every_reading)
+    assert short == (await record.past(BRIDGE), await record.now(BRIDGE))
+
+
 async def _stretches(record: Record) -> list[tuple[str, str, str, int, int]]:
     s = SOURCE_HEALTH_STRETCH.c
     async with record.engine.connect() as conn:
@@ -520,6 +533,20 @@ async def test_a_day_of_the_same_answer_is_one_row_and_a_silence_parts_it(record
     assert [(outcome, (NOW - begin) // MINUTE, (NOW - end) // MINUTE)
             for *_, outcome, begin, end in await _stretches(record)] == [
         ("up", 1440, 100), ("up", 94, 50), ("down", 49, 49), ("up", 48, 0)]
+
+
+async def test_a_late_reading_that_says_the_same_leaves_its_stretch_alone(record: Record) -> None:
+    """Folding a stretch of ninety days again takes half a second."""
+    await record.bridge(("up", 60, 0))
+
+    async def ids() -> list[int]:
+        async with record.engine.connect() as conn:
+            return list(await conn.scalars(sa.select(SOURCE_HEALTH_STRETCH.c.id)))
+
+    before = await ids()
+    await record.bridge(("down", -1, -1))
+    await record.write([("signal", "", "up", 30)])
+    assert before[0] in await ids()
 
 
 async def test_the_sweep_cuts_a_stretch_at_the_age_of_the_readings(record: Record) -> None:
