@@ -108,7 +108,7 @@ async def test_a_read_reaches_opencli_and_comes_back_out_of_its_envelope(world) 
     assert await _health(url) == {"ok": True, "sandbox": "ok"}
 
 
-@pytest.mark.parametrize("credential", ["", BRIDGE])
+@pytest.mark.parametrize("credential", ["", BRIDGE], ids=["none", "of-another"])
 async def test_a_caller_the_bridge_does_not_know_reads_nothing(world, credential: str) -> None:
     it, url = world
     assert (await _read(url, credential))["status"] == "unavailable"
