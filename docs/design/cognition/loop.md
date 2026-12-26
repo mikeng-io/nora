@@ -281,7 +281,7 @@ pass that takes it up leaves the next deed, linked to it.
   child whose trigger is the parent's own outcome, such as a job's report, goes
   ahead instead, whatever that outcome was.
 
-A reflection loop woken by its own output was rejected: it re-reads its own conclusions. [Organising](reflection.md#organising-what-she-holds) wakes nothing.
+A reflection loop woken by its own output was rejected: it re-reads its own conclusions. [Rearranging](reflection.md#organising-what-she-holds) what she holds wakes nothing.
 
 ## Open loops
 

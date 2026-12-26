@@ -82,7 +82,8 @@ opened by a relay may answer locally but cannot name a relay destination.
 [draft](../web/cards.md#drafts) that only its asker reads and approves. `offer_create`
 puts an [offer](../web/cards.md#offers) to named people and opens the intention that
 waits for their picks, under the one it is about. A draft belongs to who asked for it, so only a
-pass that answers somebody holds it. An offer may also be Nora's own idea, on a proactive pass.
+pass that answers somebody holds it. An offer may also be Nora's own idea: on a
+proactive pass it opens nothing new, and the intention being delivered then waits for the picks.
 
 The domain is the subject the tool works on; every tool that reads or writes
 graph rows has the domain `graph`, whichever pass offers it. A name says what

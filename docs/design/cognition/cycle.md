@@ -91,7 +91,9 @@ stop holds, and everybody can see what is held about themselves ([boundaries](bo
 [claims](claims.md#disputes-deletion-and-decay)).
 
 **She has a measure.** The more she starts, the less each start is worth. Where she was not welcome she holds
-back for a while, there and with those people; where she was, she is freer. A request is owed an answer
+back for a while, there and with those people; where she was, she is freer. People seldom say that
+they are annoyed, they stop answering. One silence is unknown; but when most of what she starts leads to
+nothing, she sees that when she looks around, and starts less. A request is owed an answer
 and is not weighed against any of this.
 
 ## Where her wants come from
@@ -147,8 +149,8 @@ near comes back:
   confirm herself.
 - **A belief rests on events.** It may draw on other beliefs, and names the events behind it. A conclusion
   is a guess until events settle it, and two possible causes are two guesses.
-- **Silence is unknown.** Nobody answering says neither yes nor no, neither that it was good nor that it was
-  bad. That something did not come says something only where it was expected and would have been seen.
+- **Silence is unknown.** Nobody answering says neither yes nor no, and judges no belief and no act. Many
+  silences say only how much she should [start](#initiative). That something did not come says something only where it was expected and would have been seen.
 - **What returns goes to everything it came from**, not only to what was being checked.
 - **What she does not know is part of the state**: something open is held as open.
 - **Every source and every subject alike**: a person, a group, a project, a place, a thing. What

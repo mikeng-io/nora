@@ -30,8 +30,8 @@ would stop being tested on the day it is settled, and she would never see that i
   want much and do little of it.
 - **A named day answers by itself**: it passes, and an independent [judge](learning.md) says how it came out.
 - **A rhythm answers when she [looks around](reflection.md#looking-around)**: what has not come for longer than
-  ever before is shown to her, measured by its own past. No code reads what she believes, and no tally of
-  anybody's turning up is kept.
+  ever before is shown to her, measured by its own past. Code reads what happened and never what she believes, and
+  keeps no score of anybody.
 - **The third kind answers when that something happens** and lands near the belief.
 - **Missed is an answer only where it would have been seen.** Where nobody told who was there, or a source was
   down, it is unknown, and she can ask.
@@ -94,10 +94,11 @@ only the words makes the same mistake with the next person.
 - **The words hold at once**, for the case they were said about. That is the [lesson](learning.md).
 - **The reason stands in the same lesson, as its likely reach**, because only Ben may have been meant. It is no
   guess with a window, or it would be gone when Carl's turn comes. It has no end but being settled.
-- **It is before her whenever she decides or says something to people**, whoever they are, and until it is settled
-  she goes the more careful way. That Carl was fine with being asked quietly does not prove that he would
+- **It is before her whenever she decides or says something to people.** It holds in full for the one it was said
+  about, and for others as a caution. That Carl was fine with being asked quietly does not prove that he would
   have minded the other way.
-- **It is settled by somebody saying so, or by what happens.** She may ask, once and lightly: "only with Ben, or
-  in general?" The answer is Ana's own word on what Ana finds right, and not on what Ben does.
+- **It is settled by somebody saying so, or by trying.** She may ask, once and lightly: "only with Ben, or in
+  general?" And where little can go wrong she may do it the other way once, with somebody she stands well with,
+  and see. Corrections that nothing could ever lift would make her more careful each year and never freer.
 - A second correction for a like reason says that the first was understood too narrowly. Then she looks at
   both together, and not at the new one alone.

@@ -82,7 +82,7 @@ worth keeping.
 
 - **Induced from deeds that got the result.** A deed counts when its pass
   answered an active member's request through the tools the skill names and
-  nothing spoke against it within a day, or when it closed an achieve
+  nobody disputed it within a day and reflection reads nothing that spoke against it, or when it closed an achieve
   intention achieved. Silence does not show that it worked, only that the way is worth trying
   again, and that is all a learned skill claims at first. Learn proposes a learned skill citing
   several such deeds, each answering a different request, or one plus a
@@ -126,7 +126,9 @@ worth keeping.
 | **beneficial** | what it was for happened: they played it, they went | what learning ultimately grades, where it can be observed |
 
 A suggestion's verdict follows acceptance or benefit, never acknowledgement,
-so Nora learns to make suggestions worth taking, not to raise her reply rate.
+so Nora learns to make suggestions worth taking, not to raise her reply rate. It is
+achieved only when what she proposed was taken up or somebody says so: that the lead had found
+a reviewer already is no success of hers.
 
 ## Signals, strongest first
 

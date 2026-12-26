@@ -137,7 +137,7 @@ the next wake. A stimulus's room never decides which wake takes it, except a
 [direct room](../identity/direct-messages.md), whose stimuli and source-rule
 accounting are claimed and tracked apart. Only a closed outcome consumes its
 claims, except a deed still owed an [answer](loop.md#what-a-pass-leaves), and charges the primary triggering rule's source cooldown and daily cap;
-a failed, cancelled, expired or bounded pass leaves its claims pending. Durable
+a failed, cancelled, expired or bounded pass leaves pending what it did not finish. Durable
 rows bounded by the replay clock — never process memory — reconstruct pending
 work, in-flight state and per-source trigger history after a restart or in
 replay.

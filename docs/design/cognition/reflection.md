@@ -53,16 +53,20 @@ different, since she last looked and against how it used to be:
 | who was there, and who used to be and was not | dinner: Ana, Carl, Mia; until May also Ben | the weekly call without Tom |
 | who has gone quiet, or come alive | Ana writes half as much | the design channel is busy again |
 | what comes back at its times, and what has not come for longer than ever before | badminton, not for three weeks | the Friday report |
-| what keeps coming and has no note | climbing, four times | the same question from the client |
+| what keeps coming and has no note | climbing, four times | the client's old system, in every call |
 | what is open, and nobody moves | who books the cabin | the review without a name |
 | what was shared, and nobody made anything of | forty pictures of the trip | notes from five interviews |
+| what became of what she started herself | six suggestions, two taken up, four unanswered | the same |
 
 - **Code makes this view, by form, and nothing in it is a conclusion.** It reads events, what is counted from
-  them, and which notes are open and whom they are about. It holds no opinion on what it means.
+  them, and which notes are open and whom they are about. It is made afresh for each look and kept about nobody.
+- **She picks from it, and then the area comes.** The quick look reads the view; for what it takes up code brings back
+  the area before she thinks. So "Ben" brings the late work on Fridays.
 - **Each is measured against its own past**, never against others: somebody who seldom writes has not gone quiet.
 - **It says what it cannot know.** Where nobody told who was at dinner, she cannot miss anybody. She can ask.
 - **It is as large after a year as after a week**: what changed most comes first, up to a bound, and it says
-  what it left out. What she has looked at and left is not shown again until something about it changes.
+  what it left out. What she has looked at and left is not shown again until something about it changes, or something in
+  her does: a new want, or how she stands with somebody. Forty pictures may wait for the day she likes making things.
 - **She reads it with a want**: "nobody left out" finds Ben, "I want to understand them" finds the
   climbing, "something of my own" finds the pictures. What she finds is a gathering like any other.
 - **Finding nothing is a good end**, and the next look comes later. When she finds something it comes sooner again.
@@ -78,7 +82,7 @@ different, since she last looked and against how it used to be:
 
 - **What everything leads to depends on the day.** What nearly all that came in shares joins none of it. In a
   week about one release the release says nothing; then they are gathered by its parts, and where it has
-  none, by what somebody wants with it.
+  none, the quick look puts together what people are trying to say with it.
 - **What code cannot see, the quick look joins**, such as the same thing in other words: "I can't keep my
   eyes open" and "slept 3 hours".
 - **Rather too much than too little.** The thinking can leave out what does not belong; it cannot add what it
@@ -113,7 +117,7 @@ answers six questions, and writes only what an answer changes:
 3. **Where was I wrong**, and what rested on it? Where she did something and can now see how it came out: was
    it right, and why or why not?
 4. **If this is so, what will I see next, and by when?**
-5. **What do I want here, and what could I do for it?** She may commit, change or end an
+5. **What do I want here, and what could I do for it?** Do they perhaps know, or have it in hand? She may commit, change or end an
    [intention](graph.md#intentions), or leave it. This needs no news: an idea about what she has long known
    is reason enough.
 6. **How should what I hold here stand now?** ([below](#organising-what-she-holds))
@@ -126,8 +130,8 @@ answers six questions, and writes only what an answer changes:
   decided, and does not do the same twice.
 - To decide she may first look something up or prepare it: who is free, what it costs. What people see is done by
   the [engagement loop](loop.md#two-loops-over-one-graph).
-- Her intention rests on the beliefs that make it sensible and on the want it is for. Its conditions are what she
-  expects of it, so that she can be wrong about it too.
+- Her intention says in its own words which want it is for, and rests on the beliefs that make it sensible and on a
+  want that grew. Its conditions are what she expects of it, so that she can be wrong about it too.
 - No step asks for a note per change, and no count of notes is a measure of a reflection.
 
 ## Organising what she holds
@@ -147,7 +151,8 @@ where it belongs.
 - **She does it where she is thinking**, as the last question. What nobody touches gets out of order too, and comes
   up when she looks around.
 - **It arranges and never adds support.** Nothing gets truer by being put in order, no event is changed or
-  removed, and it wakes nothing.
+  removed. Joining, naming and splitting wake nothing. Ending or settling something changes what others rest on,
+  and they are looked at again as after any change.
 
 ### Joining, and never melting together
 

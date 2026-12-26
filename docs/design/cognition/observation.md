@@ -216,7 +216,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | a person's reply to Nora or mention of her, or their statement about themselves | record, by form; whether it corrects her is for the reflection to read |
 | an engagement pass that left [leftovers](loop.md#what-a-pass-leaves) | stimulate, once per pass, carrying its deed |
 | delegated work that ended, done, failed or cancelled, after its pass did | record, once per job: it names the job's outcome and the refolded deed |
-| a row revised, retired or contradicted that others draw on or rest on, but not one that was only [put in order](reflection.md#organising-what-she-holds) | admission; names the row, its new revision and the dependents |
+| a row revised, retired or contradicted that others draw on or rest on, but not one that was only [joined, named or split](reflection.md#organising-what-she-holds) | admission; names the row, its new revision and the dependents |
 
 **Rules**
 
