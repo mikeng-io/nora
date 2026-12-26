@@ -770,9 +770,10 @@ schedule_role = ""         # the role a schedule sends with, e.g. "arn:aws:iam::
 [otp]
 enabled = false
 # secret_env = "NORA_OTP_SECRET"        # HMAC key codes are hashed under; required when enabled
-# api_token_env = "NORA_OTP_API_TOKEN"  # bearer the portal sends; required when enabled
+
 # ttl_seconds = 300                     # how long a code lives
 # max_attempts = 5                      # wrong codes before it dies
+
 # max_per_hour = 5                      # codes one person can be sent in an hour
 # max_per_day = 10                      # and in a day: bounds messages and guesses
 
@@ -874,14 +875,6 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 
 # scope = { kind = "unit", id = "generated-unit" }
 # audience = "collection"             # a collection roster can never name a room
-
-# [identity.authentication.portal]
-# key_env = "NORA_AUTHENTICATION_KEY"  # distinct private key, at least 32 bytes
-# methods = { discord_oauth = "your-discord-client-id", telegram_oidc = "your-telegram-client-id" }
-
-# Add signal_code = "nora-otp" / whatsapp_code = "nora-otp" for enabled managed code login.
-# Only enable methods whose provider authentication the gateway verifies.
-# This key authenticates account-exact requests; it grants no scoped permissions.
 
 # [api.public] — `nora public-door`, the public API door: one, beside a Nora with these same
 # settings, who sends its sign-in codes ([otp]) and answers its messages. Off by default. It needs

@@ -25,7 +25,6 @@ EXCEPTIONS = {
     "nora/analytics/composition.py": "the file branch; managed reads ManagedAnalyticsInputs",
     "nora/app/composition_readers.py": "the file branch of whose posts a unit pays for",
     "nora/app/documents_service.py": "rooms_named, wired only for the file backend",
-    "nora/app/memory_routing.py": "the old portal's lookups, wired only for the file backend",
     "nora/app/report.py": "`nora groups` prints the file, and under managed says who holds it",
     "nora/domain/identity.py": "listed_units, called by the file branch of the access layer",
     "nora/infra/social/subjects.py": "PersonsSubjectIndex, built only for the file backend",

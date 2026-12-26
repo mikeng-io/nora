@@ -1,5 +1,5 @@
-"""Document change use cases shared by the v1 API and the legacy portal: state transitions and
-revision restoration under the one change gate."""
+"""Document change use cases of the v1 API: state transitions and revision restoration under
+the one change gate."""
 
 from __future__ import annotations
 

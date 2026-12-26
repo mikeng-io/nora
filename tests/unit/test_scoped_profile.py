@@ -19,12 +19,14 @@ slice owns:
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
-from nora.domain.authentication import AccountAuthentication, SessionBinding
+from nora.domain.authentication import AccountAuthentication, RoomAuthentication, SessionBinding
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -214,6 +216,35 @@ async def test_the_gate_refuses_honestly_before_any_effect(failure):
     assert store.operations.get("generated-op-1") is None or (
         store.operations["generated-op-1"].state
         is OperationJournalState.COMPLETE)
+
+
+@pytest.mark.parametrize("change", ["session-revised", "account-moved", "person-suspended"])
+async def test_a_sender_who_changes_while_waiting_for_the_write_gate_writes_nothing(change):
+    services = _services()
+    store = services.bindings
+    await _person(services)
+    await _operator(services)
+    session = await _authentication(store)
+    proof = session if change == "session-revised" else RoomAuthentication(
+        issuer="discord", message_key="generated-message", account=session.account,
+        authenticated_at=session.authenticated_at)
+    human = HumanManagement(
+        services.bindings, services.registry, services.registration,
+        services.authority, services.scoped_profile)
+    async with store.mutation():
+        waiting = asyncio.create_task(human.apply(_operation(), proof))
+        await asyncio.sleep(0)
+        assert not waiting.done()
+        account = store.accounts[session.binding.account_id]
+        if change == "session-revised":
+            store.accounts[account.account_id] = replace(account, revision=account.revision + 1)
+        elif change == "account-moved":
+            store.accounts[account.account_id] = replace(account, person_id=PERSON)
+        else:
+            await store.set_lifecycle(person_id=OPERATOR, lifecycle=PersonLifecycle.SUSPENDED)
+    outcome = await asyncio.wait_for(waiting, timeout=2)
+    assert (outcome.status, outcome.detail) == (OutcomeStatus.DENIED, "authentication-changed")
+    assert store.scoped_names == {}
 
 
 async def test_the_service_alone_refuses_an_undeclared_scope():

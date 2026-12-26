@@ -96,12 +96,6 @@ async def test_build_dependencies_returns_the_wired_graph(cfg, tmp_path):
     assert deps.access.tells_faces.__module__ == "nora.agent.face_names", "else no chat is told"
 
 
-async def test_profile_portal_is_wired_with_its_scope_reader(cfg):
-    deps = await build_dependencies(cfg)
-    assert callable(deps.profile_portal)
-    assert callable(deps.profile_scopes_of)
-
-
 async def test_the_trigger_phrase_engages_by_default(cfg):
     """`[engagement.trigger].enabled` defaults to True: the trigger phrase engages her on
     every deployment, so the wired `CompositePolicy` must include `TriggerTextPolicy` when

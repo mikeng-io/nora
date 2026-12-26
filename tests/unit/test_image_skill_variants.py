@@ -9,7 +9,6 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.domain.learned_skills import NullLearnedSkills
 from nora.skills.catalogue import SkillCatalogueSource
 from nora.skills.loader import SkillStore, skill_variants_for
-from nora.web.skills import build_skills_payload
 
 SKILLS_DIR = Path(__file__).resolve().parents[2] / "nora" / "skills"
 _TOKEN_CEILING = 1500
@@ -69,13 +68,3 @@ def test_the_live_catalogue_loads_the_selected_variant_and_leaves_other_skills_p
     assert "gemini-3.1-flash-image" in image["instructions"]
     assert "gpt-image" not in image["instructions"]
     assert navigation["instructions"] == SkillStore(SKILLS_DIR).resolve("navigation").instructions
-
-
-async def test_portal_skills_payload_includes_selected_provider_variant():
-    payload = await build_skills_payload(
-        skills_dir=SKILLS_DIR,
-        variants=skill_variants_for(image_gen_provider="vertex"),
-    )
-    by_name = {item["name"]: item for item in payload}
-    assert "gemini-3.1-flash-image" in by_name["image-generation"]["instructions"]
-    assert "gpt-image" not in by_name["image-generation"]["instructions"]

@@ -9,7 +9,6 @@ from uuid import UUID
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.domain.documents import DocumentStore, StoredDocument
-from nora.domain.ports import BlobStore
 
 _FULL_SHA = re.compile(r"[0-9a-f]{64}")
 
@@ -19,15 +18,6 @@ RASTER_MEDIA_TYPES: tuple[str, ...] = (
     "image/gif",
     "image/webp",
 )
-
-
-@dataclass(frozen=True, slots=True)
-class DocumentPicture:
-    """Verified raster picture bytes with their sniffed media type and content hash."""
-
-    media_type: str
-    data: bytes
-    sha256: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,27 +96,3 @@ async def open_document_picture(
     if blob is None or media_type is None:
         return None
     return OpenedPicture(media_type=media_type, blob=blob)
-
-
-async def load_document_picture(
-    *,
-    store: DocumentStore,
-    blobs: BlobStore | None,
-    stored: StoredDocument,
-    sha256: str,
-) -> DocumentPicture | None:
-    """Load one verified raster picture named by a revision of `stored`, or None if absent.
-
-    Raises when a store fails or the blob store is not wired.
-    """
-    if not await _names(store, stored, sha256):
-        return None
-    if blobs is None:
-        raise RuntimeError("blob store is not configured")
-    data = await blobs.get(key=sha256)
-    if not data:
-        return None
-    media_type = sniff_raster(data)
-    if media_type is None:
-        return None
-    return DocumentPicture(media_type=media_type, data=data, sha256=sha256)

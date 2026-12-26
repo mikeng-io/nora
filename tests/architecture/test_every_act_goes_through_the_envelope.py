@@ -552,7 +552,6 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'testing/fakes.py': {'FakeSandboxRuntime.edit self.put': 1,
                       'FakeSandboxRuntime.write_text self.put': 1},
  'testing/signal_daemon.py': {'FakeSignalDaemon.emit self._events.put event': 1},
- 'web/otp.py': {'register_otp_routes.request_code otp.request': 1},
  'infra/sql/managed_handoff.py': {'complete_import sa.delete MANAGED_IDENTITY_HOLD': 1},
  'infra/sql/managed_identity.py': {'SqlBindingStore.release_identity_hold publish': 1,
                                    'SqlBindingStore.release_identity_hold sa.delete MANAGED_IDENTITY_HOLD': 1,

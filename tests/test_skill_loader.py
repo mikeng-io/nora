@@ -171,13 +171,9 @@ def test_lenient_mode_skips_a_broken_skill_rather_than_raising(skills_dir):
 
 
 def test_lenient_mode_silently_drops_a_skill_carrying_an_authority_key(skills_dir):
-    """The refusal is a GATE check, not a runtime one. `nora/web/skills.py` —
-    the portal's only reader of this module — builds its `SkillStore`
-    `strict=False`, so a skill carrying `authority_above`/`authority_below`/
-    `change_policy` is dropped from its listing the same way any other
-    malformed skill already is: silently, no exception reaching the caller. It
-    is `strict=True` (the default, what the tests and `nora-land`'s gate build)
-    where a carried key actually stops something."""
+    """The web app's list of her skills reads leniently (`nora/app/herself_api.py`), so a skill
+    with an authority key is missing there without a word; only the strict read of the tests
+    and the gate stops on it."""
     keyed = skills_dir / "keyed"
     keyed.mkdir()
     (keyed / "SKILL.md").write_text(

@@ -19,7 +19,7 @@ NATIVE_CREDENTIALS = {
     "NORA_REDIS_INSPECTOR_PASSWORD",
     "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "AUTH_SECRET", "DISCORD_BOT_TOKEN",
     "AUTH_TELEGRAM_ID", "AUTH_TELEGRAM_SECRET",
-    "NORA_OTP_SECRET", "NORA_OTP_API_TOKEN", "NORA_COMPUTER_TOKEN", "MEDIA_ENCRYPTION_KEY",
+    "NORA_OTP_SECRET", "NORA_COMPUTER_TOKEN", "MEDIA_ENCRYPTION_KEY",
     "NORA_COMPUTER_REDIS_URL",
     "XAI_OAUTH_REFRESH_TOKEN", "OPENAI_CODEX_REFRESH_TOKEN", "GIPHY_API_KEY",
     "ORY_KRATOS_DB_PASSWORD", "ORY_KETO_DB_PASSWORD", "NORA_ACCESS_READER_DB_PASSWORD",
@@ -230,10 +230,6 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     if not (runtime / "secret.toml").exists() and not resolved and not dropins and not managed:
         return []
     values = source(runtime, environ)
-    if managed and any(not values.get(issuer["key_env"]) for issuer in
-                       config["identity"].get("authentication", {}).values()):
-        # Nora does not start without one, and by then her earlier container is gone.
-        raise ValueError("configured authentication key unavailable")
     file_keys = set(dotenv(runtime / ".env"))
     secret_path = runtime / "secret.toml"
     if secret_path.exists():

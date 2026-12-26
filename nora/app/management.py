@@ -6,27 +6,14 @@ from typing import Any
 
 from aiohttp import web
 
-from nora.app.management_auth import mount_authentication
 from nora.app.startup import StartupError
 from nora.config import Config
 from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
-from nora.people import PortalScopes
-from nora.web.managed_viewer import register_managed_viewer
 from nora.web.management_api import ProvisioningCredential, register_management_routes
 
 
-async def mount_management(
-    app: web.Application, *, cfg: Config, services: Any, link_delivery: Any = None,
-) -> None:
-    if cfg.identity.backend != "managed":
-        return
-    authentication = mount_authentication(
-        app, cfg=cfg, services=services, link_delivery=link_delivery,
-    )
-    register_managed_viewer(app, bindings=services.bindings, registry=services.registry,
-        scopes=PortalScopes(services.bindings, services.topology, services.authority),
-        verifier=authentication)
-    if not cfg.identity.provisioning and authentication is None:
+async def mount_management(app: web.Application, *, cfg: Config, services: Any) -> None:
+    if cfg.identity.backend != "managed" or not cfg.identity.provisioning:
         return
     credentials = []
     private_values = cfg.credentials
@@ -43,7 +30,6 @@ async def mount_management(
             token=token, scopes=scopes,
         ))
     try:
-        register_management_routes(app, services=services, credentials=tuple(credentials),
-                                   authentication=authentication)
+        register_management_routes(app, services=services, credentials=tuple(credentials))
     except ValueError:
         raise StartupError("managed provisioning credentials are invalid or ambiguous") from None

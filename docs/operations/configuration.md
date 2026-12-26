@@ -113,20 +113,6 @@ with the current wrapper to remove the Ory containers and network, and then
 remove the key. The [installed Ory procedure](ory.md#installed-release-services)
 covers network membership, Postgres backup and moving the databases.
 
-An authentication issuer signs who somebody is for the management routes under
-`/app/v1/`. The private config declares one like this:
-
-```toml
-[identity.authentication.portal]
-key_env = "NORA_AUTHENTICATION_KEY"
-methods = { discord_oauth = "configured-discord-client-id", telegram_oidc = "configured-telegram-client-id" }
-```
-
-Store the referenced key in private `[credentials]`, at least 32 bytes and used
-for nothing else. Method values must match the actual client IDs; only configure
-verified login methods. Signal and WhatsApp code methods use their configured OTP
-proof issuer and are login proof, never linking consent.
-
 Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
 [managed activation and recovery prerequisites](runbook.md#managed-identity-activation-and-recovery).
@@ -865,8 +851,7 @@ Each process compares only the credentials it holds itself, so one that is used 
 different processes is noticed by nobody: print a new pair for each row.
 
 Existing Compose owns native image mappings; `scripts/secret_delivery.py` adds
-configured aliases to Nora, presence and analytics, plus the app backend, selected
-authentication issuer/signing key and OTP bearer. The public API door is given the
+configured aliases to Nora, presence and analytics. The public API door is given the
 names the file gives for what it reads: the database, `[obs]`, `[media.rustfs]` and the
 media key, `[otp] secret_env`, `[presence] directory_key_env` and `[identity.managed]`. The installed Komodo
 wrapper writes private `compose.env` and `compose.json` into `.secret-delivery/`

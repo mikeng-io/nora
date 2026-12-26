@@ -14,7 +14,7 @@ from nora.domain.access_contract import (
     Statement,
     authored,
 )
-from nora.domain.managed import CheckResult, OutcomeStatus, Verdict
+from nora.domain.managed import OutcomeStatus, Verdict
 from nora.domain.management import (
     AccessChange,
     ActorKind,
@@ -25,7 +25,7 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
-from nora.people import PortalScopes
+from nora.people import ViewerScopes, viewer_scopes
 from nora.people.app.managed import ManagedServices
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
@@ -201,7 +201,7 @@ async def test_an_open_room_admits_an_unmapped_sender_without_widening():
     assert await store.members_of(Scope(ScopeKind.ROOM, "signal/conv-open")) == ()
 
 
-async def test_open_room_admission_grants_no_portal_principal_and_no_sibling_read():
+async def test_open_room_admission_grants_no_unit_and_no_sibling_read():
     open_room = Scope(ScopeKind.ROOM, "signal/conv-open")
     open_addr = ResourceAddress(ResourceKind.GROUP_ROOM, open_room.id)
     store = FakeBindingStore()
@@ -226,19 +226,13 @@ async def test_open_room_admission_grants_no_portal_principal_and_no_sibling_rea
     )
     assert admitted.verdict is Verdict.ALLOWED
 
-    scopes = PortalScopes(store, topology, services.authority)
-    ghost = await scopes.snapshot("person_ghost")
-    assert isinstance(ghost, CheckResult)
-    assert ghost.verdict is Verdict.UNAVAILABLE
-
     await _person(store, PERSON)
     await store.set_membership(
         person_id=PERSON, scope=open_room, member=True, source="generated"
     )
-    access = await scopes.snapshot(PERSON)
-    assert not isinstance(access, CheckResult)
-    assert access.rooms == frozenset({("signal", "conv-open")})
-    assert dict(access.units) == {UNIT.id: WS.id}
+    scopes = await viewer_scopes(PERSON, topology=topology, authority=services.authority)
+    assert isinstance(scopes, ViewerScopes)
+    assert scopes.rooms == {("signal", "conv-open")}
     assert (
         await services.authority.check(scope=ROOM, person_id=PERSON, permit="view")
     ).verdict is Verdict.DENIED

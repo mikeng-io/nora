@@ -1109,8 +1109,8 @@ class OtpConfig(BaseModel):
     enabled: bool = False
     # HMAC key the codes are hashed under, so the table cannot be turned back into codes.
     secret_env: str = "NORA_OTP_SECRET"  # noqa: S105 — names an env var, not a secret
-    # The portal's bearer token, because /app/v1 otherwise trusts whoever reaches the port.
-    api_token_env: str = "NORA_OTP_API_TOKEN"  # noqa: S105 — names an env var, not a secret
+    # Read no more; accepted because an installation's config.toml may still name it.
+    api_token_env: str = ""
     ttl_seconds: int = Field(default=300, gt=0, le=3600)
     max_attempts: int = Field(default=5, gt=0, le=20)
     max_per_hour: int = Field(default=5, gt=0, le=60)
@@ -1996,7 +1996,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
     # Optional and defaulted, see `ComputerConfig`. Ships INERT (`enabled = false`): no runtime is
     # built and every computer tool answers `unavailable`.
     computer: ComputerConfig = ComputerConfig()
-    # Ships INERT (`enabled = false`): no service is built, no `/app/v1/otp/*` route is mounted.
+    # Ships INERT (`enabled = false`): no service is built.
     otp: OtpConfig = OtpConfig()
     # Optional and defaulted — see `ImageGenConfig`. Ships INERT (`enabled = false`); a
     # misconfigured lane degrades the tool to `unavailable` rather than crashing the daemon.

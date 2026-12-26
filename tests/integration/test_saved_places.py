@@ -15,7 +15,6 @@ import pytest
 import sqlalchemy as sa
 from aiohttp import web
 
-from nora.agent.whereis import Circle
 from nora.domain.api import Caller, CallerKind
 from nora.domain.asked_about import AboutReference, AskedAbout
 from nora.domain.changes import decode_change
@@ -41,7 +40,6 @@ from nora.location.wire import DoorPlaces, asked_about, door_places
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.testing.managed import FakeBindingStore
-from nora.web.presence import build_presence_places_payload
 from nora.web.v1 import build_door
 from tests.infra.test_item_registration import _FixedRevisions
 
@@ -644,15 +642,12 @@ async def test_a_place_says_whether_any_unit_that_holds_it_is_the_primary_one(
 
 
 async def test_a_place_a_person_saves_is_none_of_the_provider_s(world: World) -> None:
-    """It takes no stay, no snapshot removes it and the old portal's read never has it."""
+    """It takes no stay and no snapshot removes it."""
     await world.provider_lists(provided("Library", "p-1"))
     await world.saved()
     await world.provider_lists()
     assert await world.names("ada") == ["Climbing hall"]
     assert await SqlMobilityStore(world.engine).tagged_places() == []
-    circle = Circle(CIRCLE, frozenset({"ada", "ben"}))
-    assert await build_presence_places_payload(
-        presence=world.store, circles=(circle,), units=(UNIT,)) == []
 
 
 async def test_a_snapshot_that_cannot_be_compared_is_written_and_told_all_the_same(

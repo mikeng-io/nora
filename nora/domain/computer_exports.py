@@ -29,7 +29,6 @@ __all__ = [
     "ComputerExport",
     "ComputerExportStore",
     "SharedPage",
-    "download_name",
     "export_ref",
     "file_names",
     "is_artifact_id",
@@ -53,7 +52,7 @@ ARTIFACT_ID_CHARS = 12
 _ARTIFACT_ID = re.compile(r"[0-9a-f]{12}")
 
 #: What a file nothing else recognises leaves as: the portal serves it with
-#: `nosniff` as a download (`nora.web.artifacts`), so it is inert there.
+#: `nosniff` as a download, so it is inert there.
 OPAQUE = "application/octet-stream"
 
 #: The one media type that never leaves: a page is the document path's.
@@ -273,11 +272,6 @@ def export_ref(export: ComputerExport) -> str:
     if export.destination == "link" and export.artifact_id:
         return export.artifact_id
     return str(export.id)
-
-
-def download_name(export: ComputerExport) -> str:
-    """The plain one of `file_names` for `export`: its title, with the workspace file's suffix."""
-    return file_names(export.title, export.path)[0]
 
 
 def file_names(title: str, path: str) -> tuple[str, str]:

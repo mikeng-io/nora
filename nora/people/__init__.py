@@ -103,7 +103,6 @@ from nora.people.app.onboarding import PlatformOnboarding as PlatformOnboarding
 from nora.people.app.one_question import one_question as one_question
 from nora.people.app.own_look import LookOperations as LookOperations
 from nora.people.app.people_in_reach import PeopleInReach as PeopleInReach
-from nora.people.app.portal_access import PortalScopes as PortalScopes
 from nora.people.app.portal_access import ViewerScopes as ViewerScopes
 from nora.people.app.portal_access import named_viewable_rooms as named_viewable_rooms
 from nora.people.app.portal_access import viewer_scopes as viewer_scopes
