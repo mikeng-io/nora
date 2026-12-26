@@ -24,6 +24,7 @@ from .preprocess import (
     VideoWindow,
     cut_video,
     preprocess_media,
+    preprocessed_media_type,
 )
 
 log = logging.getLogger("nora.vision.comprehend")
@@ -203,8 +204,9 @@ class MediaComprehender:
     ) -> MediaDescription:
         question = _framed(context, COMPREHEND_QUESTIONS.get(label) or COMPREHEND_QUESTIONS[top])
         view = await preprocess_media(data, media_type)
+        sent_type = preprocessed_media_type(media_type, original=data, output=view)
         result = await self._client.describe(
-            data=view, media_type=media_type,
+            data=view, media_type=sent_type,
             prompt=f"{question}\n\n{_SHAPE}",
             model=model,
             provider=self._providers.get(top, ""),
@@ -233,9 +235,9 @@ class MediaComprehender:
         if not cut.windows:
             return MediaDescription(available=False, reason=cut.reason or "ffmpeg")
         segments, read = await read_video_windows(
-            cut=cut, media_type=media_type,
+            cut=cut, media_type="video/mp4",
             ask=lambda chunk, windows: self._client.describe(
-                data=chunk, media_type=media_type,
+                data=chunk, media_type="video/mp4",
                 # The SERIAL factor for this read, threaded from the only place
                 # that knows it: `cut_video` has just run, the client was built
                 # a process ago. See `client.derive_vision_timeout`.

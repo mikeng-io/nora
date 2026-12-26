@@ -39,6 +39,7 @@ from nora.infra.vision.comprehend import describe_coverage, read_video_windows
 from nora.infra.vision.preprocess import (
     cut_video,
     preprocess_media,
+    preprocessed_media_type,
     video_encode_signature,
 )
 
@@ -642,13 +643,13 @@ async def _media_fetch__gather_data(c):
         c.data_for_vision = c.data
     c.prompt = f"{_QUERY_FRAME}\n\n{c.question}" if c.question else ""
 
-    async def _ask(payload: bytes, windows: int):
+    async def _ask(payload: bytes, windows: int, media_type: str = ""):
         """Call the describer configured for this modality."""
         try:
             with story_look(c.is_instagram_story):
                 return await c.vision_source.describe(
                     data=payload,
-                    media_type=c.media_type,
+                    media_type=media_type or c.media_type,
                     model=c.describe_model,
                     provider=c.describe_provider,
                     max_bytes=c.describe_ceiling,
@@ -672,7 +673,10 @@ async def _media_fetch__cut_video(c):
         )
         if not c.cut.windows:
             c.view = await preprocess_media(c.data_for_vision, c.media_type)
-            c.one = await c._ask(c.view, 1)
+            c.sent_type = preprocessed_media_type(
+                c.media_type, original=c.data_for_vision, output=c.view,
+            )
+            c.one = await c._ask(c.view, 1, c.sent_type)
             if c.one is None or not getattr(c.one, "available", False):
                 _record_media(
                     c.metrics,
@@ -701,7 +705,8 @@ async def _media_fetch__cut_video(c):
             # Turn and look deadlines shorten the whole-read budget.
             # Recovery spends that same budget rather than another per-call allowance.
             c.segments, c.read_windows = await read_video_windows(
-                cut=c.cut, media_type=c.media_type, ask=c._ask,
+                cut=c.cut, media_type="video/mp4",
+                ask=lambda chunk, windows: c._ask(chunk, windows, "video/mp4"),
             )
             if not c.read_windows:
                 _record_media(c.metrics, "unavailable", reason="vision")
@@ -723,7 +728,11 @@ async def _media_fetch__cut_video(c):
             c.result = None
             c.video_read_whole = not c.cut.degraded and len(c.read_windows) == len(c.cut.windows)
     else:
-        c.result = await c._ask(await preprocess_media(c.data_for_vision, c.media_type), 1)
+        c.view = await preprocess_media(c.data_for_vision, c.media_type)
+        c.sent_type = preprocessed_media_type(
+            c.media_type, original=c.data_for_vision, output=c.view,
+        )
+        c.result = await c._ask(c.view, 1, c.sent_type)
         if c.result is None or not getattr(c.result, "available", False):
             _record_media(
                 c.metrics, "unavailable", reason=getattr(c.result, "reason", "") or ("vision")
