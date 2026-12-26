@@ -7,7 +7,9 @@ links:
   - {to: docs/design/platform/README.md, rel: derives}
 ---
 
-# Persistence, telemetry and cutover — proposed
+# Persistence, telemetry and cutover
+
+For connecting one chat platform or Discord voice, see [platforms.md](platforms.md).
 
 ## Redis lifecycle
 
