@@ -1,7 +1,8 @@
 """What `source_health` says of each of Nora's own parts, now and over the last days.
 
-One fold, in the database: readings become pieces of one state, a part's tracks are counted
-together, and equal neighbours are one stretch. It takes no lock and never reads `detail`."""
+One fold, in the database, of the stretches kept beside the readings: they become pieces of one
+state, a part's tracks are counted together, and equal neighbours are one stretch of the part. It
+takes no lock, and reads neither a reading nor its `detail`."""
 
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from nora.domain.source_health import (
     RecordedPart,
     Stretch,
 )
-from nora.infra.sql.schema import SOURCE_HEALTH
+from nora.infra.sql.schema import SOURCE_HEALTH_STRETCH
 
 _DAY_MS = 86_400_000
 #: The furthest back the interruptions of a part go.
@@ -38,21 +39,21 @@ _OK, _DEGRADED, _UNAVAILABLE, _UNKNOWN = (_RANK[state] for state in _STATES)
 _REASONS: tuple[FaultReason, ...] = tuple(sorted(set(OUTCOME_REASONS.values())))
 
 
-def _of(h: Any, track: HealthTrack, now_ms: int) -> sa.ColumnElement[bool]:
-    """A track's readings; `cleared` is an operator's act and none."""
-    return sa.and_(h.source == track.source, h.scope == track.scope, h.at_ms <= now_ms,
-                   h.outcome != "cleared")
+def _of(s: Any, track: HealthTrack, now_ms: int) -> sa.ColumnElement[bool]:
+    """A track's stretches; `cleared` is an operator's act and none."""
+    return sa.and_(s.source == track.source, s.scope == track.scope, s.from_ms <= now_ms,
+                   s.outcome != "cleared")
 
 
 def _begun(
     parts: Sequence[RecordedPart], *, now_ms: int, state_only: Collection[str] = (),
 ) -> Any:
     """When each part was first recorded; nobody looks for one of `state_only`."""
-    h = SOURCE_HEALTH.c
+    s = SOURCE_HEALTH_STRETCH.c
     firsts = sa.union_all(*(sa.select(
         sa.literal(part.id).label("part"),
         sa.cast(sa.null(), sa.BigInteger).label("at_ms") if part.id in state_only
-        else sa.select(h.at_ms).where(_of(h, track, now_ms)).order_by(h.at_ms).limit(1)
+        else sa.select(s.from_ms).where(_of(s, track, now_ms)).order_by(s.from_ms).limit(1)
         .scalar_subquery().label("at_ms"),
     ) for part in parts for track in part.tracks)).subquery().c
     return sa.select(firsts.part, sa.func.min(firsts.at_ms).label("first_ms")).group_by(
@@ -63,47 +64,31 @@ def _readings(
     parts: Sequence[RecordedPart], *, start_ms: int, now_ms: int,
     state_only: Collection[str] = (),
 ) -> Any:
-    """Every track's readings after `start_ms`, and the one that says how it was entered."""
+    """The first and the last reading of each stretch from the one that holds at `start_ms`."""
     # Each track is named by value, so the planner knows how many rows of the index it asks for.
-    h = SOURCE_HEALTH.c
+    s = SOURCE_HEALTH_STRETCH.c
     selects = []
     for number, (part, track) in enumerate((p, t) for p in parts for t in p.tracks):
         mine = sa.select(
             sa.literal(number).label("track"), sa.literal(part.id).label("part"),
             sa.literal(part.silence_ms, sa.BigInteger).label("silence_ms"),
             sa.literal(part.stands_ms, sa.BigInteger).label("stands_ms"),
-            h.at_ms, h.id, h.outcome,
-        ).where(_of(h, track, now_ms))
-        newest = mine.order_by(h.at_ms.desc(), h.id.desc()).limit(1)
+            s.from_ms, sa.func.least(s.until_ms, now_ms).label("until_ms"), s.id, s.outcome,
+        ).where(_of(s, track, now_ms))
+        newest = mine.order_by(s.from_ms.desc(), s.id.desc()).limit(1)
         if part.id in state_only:
             selects.append(sa.select(newest.subquery()))
         else:
-            entering = newest.where(h.at_ms <= start_ms)
-            selects += [sa.select(entering.subquery()), *_told_apart(
-                mine.where(h.at_ms > start_ms), part.silence_ms)]
-    return sa.union_all(*selects).subquery()
-
-
-def _told_apart(readings: Any, silence_ms: int) -> tuple[Any, Any]:
-    """Of each span too short to hold a silence, in which all say the same, its two ends."""
-    r = readings.subquery().c
-    spans = sa.select(
-        r.track, r.part, r.silence_ms, r.stands_ms,
-        sa.func.min(r.at_ms).label("first_ms"), sa.func.max(r.at_ms).label("last_ms"),
-        sa.func.min(r.id).label("first_id"), sa.func.max(r.id).label("last_id"),
-        sa.func.min(r.outcome).label("outcome"),
-        (sa.func.min(r.outcome) == sa.func.max(r.outcome)).label("alike"),
-    ).group_by(r.track, r.part, r.silence_ms, r.stands_ms, r.at_ms // silence_ms).cte().c
-    ends = sa.values(sa.column("last", sa.Boolean), name="ends").data([(False,), (True,)])
-    alike = sa.select(
-        spans.track, spans.part, spans.silence_ms, spans.stands_ms,
-        sa.case((ends.c.last, spans.last_ms), else_=spans.first_ms).label("at_ms"),
-        sa.case((ends.c.last, spans.last_id), else_=spans.first_id).label("id"), spans.outcome,
-    ).select_from(spans.track.table.join(ends, sa.or_(
-        ~ends.c.last, spans.last_ms > spans.first_ms))).where(spans.alike)
-    mixed = readings.join(spans.track.table, sa.and_(
-        ~spans.alike, SOURCE_HEALTH.c.at_ms.between(spans.first_ms, spans.last_ms)))
-    return alike, mixed
+            selects += [sa.select(newest.where(s.from_ms <= start_ms).subquery()),
+                        mine.where(s.from_ms > start_ms)]
+    told = sa.union_all(*selects).cte("told").c
+    whose = (told.track, told.part, told.silence_ms, told.stands_ms)
+    return sa.union_all(
+        sa.select(*whose, told.from_ms.label("at_ms"), told.id, told.outcome,
+                  (told.until_ms > told.from_ms).label("goes_on")),
+        sa.select(*whose, told.until_ms, told.id, told.outcome, sa.false()).where(
+            told.until_ms > told.from_ms),
+    ).subquery()
 
 
 def _pieces(readings: Any, *, start_ms: int, now_ms: int) -> Any:
@@ -115,7 +100,7 @@ def _pieces(readings: Any, *, start_ms: int, now_ms: int) -> Any:
         return function(value).over(partition_by=of.track, order_by=(of.at_ms, of.id))
 
     read = sa.select(
-        r.track, r.part, r.silence_ms, r.stands_ms, r.at_ms, r.id,
+        r.track, r.part, r.silence_ms, r.stands_ms, r.at_ms, r.id, r.goes_on,
         sa.case({outcome: _RANK[state] for outcome, state in OUTCOME_STATES.items()},
                 value=r.outcome, else_=_UNKNOWN).label("rank"),
         sa.case(dict(OUTCOME_REASONS), value=r.outcome).label("reason"),
@@ -123,7 +108,8 @@ def _pieces(readings: Any, *, start_ms: int, now_ms: int) -> Any:
     ).subquery().c
     # A good reading followed by silence is unknown from there. A fault carries on to the next
     # reading, but the last one says nothing of now once it is too old.
-    lasted = sa.func.coalesce(read.following, now_ms) - read.at_ms
+    # Between the two ends of one stretch there was none.
+    lasted = sa.case((read.goes_on, 0), else_=sa.func.coalesce(read.following, now_ms) - read.at_ms)
     held = sa.select(
         read.track, read.part, read.at_ms, read.id, read.reason, sa.case(
             (sa.and_(read.rank == _OK, lasted > read.silence_ms), _UNKNOWN),
@@ -196,7 +182,7 @@ class SqlHealthHistory:
         self, parts: Sequence[RecordedPart], *, now_ms: int, state_only: Collection[str] = (),
     ) -> dict[str, PartNow]:
         """Each part's present state; one without a record is unknown since nobody knows when. Of
-        those in `state_only` nothing else is told, and one reading of each track is read however
+        those in `state_only` nothing else is told, and one stretch of each track is read however
         many there are: the time an answer takes would tell how often positions are read."""
         if not parts:
             return {}

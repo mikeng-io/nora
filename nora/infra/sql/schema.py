@@ -2936,6 +2936,20 @@ SOURCE_HEALTH = sa.Table(
     sa.Index("idx_source_health_scope_at", "source", "scope", "at_ms", "id"),
 )
 
+#: One row for each stretch of readings that say the same with no silence over five minutes, for
+#: the status read. A trigger on `source_health` writes it (0222); nothing else but retention may.
+SOURCE_HEALTH_STRETCH = sa.Table(
+    "source_health_stretch",
+    METADATA,
+    sa.Column("id", sa.BigInteger, sa.Identity(always=False), primary_key=True),
+    sa.Column("source", sa.Text, nullable=False),
+    sa.Column("scope", sa.Text, nullable=False),
+    sa.Column("outcome", sa.Text, nullable=False),
+    sa.Column("from_ms", sa.BigInteger, nullable=False),
+    sa.Column("until_ms", sa.BigInteger, nullable=False),
+    sa.Index("idx_source_health_stretch", "source", "scope", "from_ms", "id"),
+)
+
 # --- system time -----------------------------------------------------------
 # System time records when Nora held each version, independently of when the event
 # occurred.
