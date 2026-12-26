@@ -1,7 +1,7 @@
-import { Spinner } from "glisse";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Skeleton from "react-loading-skeleton";
 import "react-loading-skeleton/dist/skeleton.css";
+import { Spinner } from "@portal/ui/spinner";
 import { t } from "../i18n";
 import { opening } from "./opening";
 
@@ -22,7 +22,7 @@ const SHAPES: Record<Like, (n: number) => ReactNode> = {
   leaves: () => <Skeleton height={264} borderRadius={12} />,
   talk: (n) => <Skeleton width={WIDE[n % 3]} height={44} borderRadius={20} />,
   wall: () => <Skeleton height={220} borderRadius={12} />,
-  map: () => <Spinner size="lg" />,
+  map: () => <Spinner className="wheel" role={undefined} aria-label={undefined} />,
 };
 
 /** The shape of what Nora is still asked for, where it will be. It shows itself only after a moment, so an answer that is quick is not announced.

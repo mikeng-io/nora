@@ -1,13 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Archive, Ellipsis, Trash2 } from "lucide-react";
+import { Menu } from "glisse";
+import { Archive, Trash2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@portal/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@portal/ui/dropdown-menu";
 import { acted, api, type Schemas } from "../api/client";
 import { t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
+import { onlyOnce } from "../shell/Places";
 
 type Document = Pick<Schemas["DocumentDetail"], "id" | "revision" | "state">;
 type What = { kind: "archive" | "delete" } | { kind: "restore"; revision: number | null };
@@ -44,7 +45,7 @@ function useChange({ id, revision, state }: Document) {
 export function Actions({ of }: { of: Document }) {
   const { change, again, busy, words } = useChange(of);
   const navigate = useNavigate();
-  const [asked, setAsked] = useState(false), more = useRef<HTMLButtonElement>(null);
+  const [asked, setAsked] = useState(false), box = useRef<HTMLDivElement>(null);
   const archive = async () => { await change({ kind: "archive" }); await again(); };
   const remove = async () => {
     // The page is left before anything is read again, or it would say that nothing is here.
@@ -52,17 +53,14 @@ export function Actions({ of }: { of: Document }) {
     await again();
   };
   return (
-    <div className="doings">
-      <DropdownMenu>
-        <DropdownMenuTrigger ref={more} render={<Button variant="outline" size="icon" />} aria-label={t("document.more")}><Ellipsis aria-hidden="true" /></DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {of.state === "active" && <DropdownMenuItem disabled={busy} onClick={() => void archive()}><Archive aria-hidden="true" />{t("document.archive")}</DropdownMenuItem>}
-          <DropdownMenuItem variant="destructive" disabled={busy} onClick={() => setAsked(true)}><Trash2 aria-hidden="true" />{t("document.delete")}</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+    <div className="doings" ref={box} onTouchEnd={onlyOnce}>
+      <Menu aria-label={t("document.more")} align="end" items={[
+        ...(of.state === "active" ? [{ label: t("document.archive"), icon: <Archive aria-hidden="true" />, disabled: busy, onSelect: () => void archive() }] : []),
+        { label: t("document.delete"), icon: <Trash2 aria-hidden="true" />, destructive: true, disabled: busy, onSelect: () => setAsked(true) },
+      ]} />
       {!asked && words}
       <Dialog open={asked} onOpenChange={setAsked}>
-        <DialogContent showCloseButton={false} finalFocus={more} onKeyDown={(e) => e.stopPropagation()}>
+        <DialogContent showCloseButton={false} finalFocus={() => box.current?.querySelector("button")} onKeyDown={(e) => e.stopPropagation()}>
           <DialogHeader>
             <DialogTitle>{t("document.deleteAsk")}</DialogTitle>
             <DialogDescription>{t("document.deleteNote")}</DialogDescription>

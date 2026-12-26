@@ -88,11 +88,8 @@ p.danger { color: var(--bad); }
   --lg-glass: color-mix(in oklab, var(--raised) 62%, transparent); --lg-field-glass: color-mix(in oklab, var(--raised) 58%, transparent);
   /* What a window lies on, where glisse has a grey of its own. */
   --lg-surface: color-mix(in oklab, var(--raised) 88%, transparent);
-  --lg-segment-label: var(--ink); --lg-segment-thumb: light-dark(var(--p1), var(--p6)); --lg-segment-track: light-dark(var(--p4), var(--p2));
 }
 .lg-button.lg-button[data-variant=filled] { color: var(--on-copper); }
-/* Within another glass glisse would lighten the groove instead, and the chosen part would not stand out in the dark. */
-.lg-segmented > .lg-tab-bar-glass.lg-glass[data-within] { --lg-glass: var(--lg-segment-track); }
 /* Solid on a device that cannot keep up with it (src/thread/pace.ts); glisse does the same for reduced transparency. */
 [data-solid] { --lg-glass: var(--surface); --lg-field-glass: var(--raised); }
 [data-solid] .lg-glass { backdrop-filter: none; }
@@ -1546,7 +1543,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 :is(.gate, .proof) [data-slot=toggle-group] { width: 100%; }
 :is(.gate, .proof) [data-slot=toggle-group-item] { flex: 1; }
 .addf [data-slot=toggle-group-item] { min-width: 139px; }
-.mtop .lg-segmented { --lg-tab-width: 48px; --lg-control-size: 40px; font-weight: 600; }
+.mtop .grounds { display: inline-flex; min-width: 102px; min-height: 40px; } .mtop [data-slot=toggle-group-item] { min-width: 48px; height: 36px; font-weight: 600; }
 @container (max-width: 759px) { .addf [data-slot=toggle-group] { width: 100%; } .addf [data-slot=toggle-group-item] { flex: 1; min-width: 0; } .mtop .word { display: none; } }
 .row1 a:not(.b, [data-slot]) { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
 .row1 b { font-weight: 550; }
@@ -2212,7 +2209,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
   .range { height: 44px; margin: -6px 0; }
   .input, .sel select, .phone, .countries .jumpin input { font-size: 16px; }
   .gate a { display: inline-block; padding: 12px 4px; }
-  .lg-button.lg-button, .lg-segmented.lg-segmented { --lg-control-size: 44px; }
+  .lg-button.lg-button { --lg-control-size: 44px; }
 }
 
 ::view-transition-group(*) { animation-duration: .32s; animation-timing-function: var(--in); }
@@ -2251,7 +2248,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .tacked[data-like=line] { flex: 1; } .tacked[data-like=line] > div { height: 1lh; }
 .tacked[data-like=leaves] { grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 28px 24px; margin-top: 20px; } .tacked[data-like=leaves] > div { height: 264px; }
 .tacked[data-like=talk] { gap: 12px; padding: 12px 0; } .tacked[data-like=talk] > div { height: 44px; } .tacked[data-like=talk] > div:nth-of-type(even) .react-loading-skeleton { margin-left: auto; }
-.tacked[data-like=map] { position: absolute; inset: 0; place-items: center; } .tacked[data-like=map] > div { height: auto; }
+.tacked[data-like=map] { position: absolute; inset: 0; place-items: center; } .tacked[data-like=map] > div { height: auto; } .wheel { width: 32px; height: 32px; color: var(--soft); }
 /* Beside a wide page there is less room for each. */
 .rail .tacked { padding: 0 8px; } .rail .tacked > div { height: 46px; } .nstat .tacked { width: 120px; padding: 0; } .hail .tacked { width: min(260px, 100%); } .nstat .tacked > div { height: 18px; }
 /* A small sheet is drawn at half its size. */

@@ -1,6 +1,6 @@
 import { Bookmark, Maximize, PartyPopper, Plus } from "lucide-react";
-import { Button, Glass, SegmentedControl } from "glisse";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button, Glass } from "glisse";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { isDark } from "../shell/dark";
 import { useOffline } from "../shell/online";
@@ -11,7 +11,7 @@ import { dayLabel, hourMinute, weekdayOf } from "../time";
 import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
-import { ground, GROUNDS, setGround, type Ground } from "./ground";
+import { ground } from "./ground";
 import { aimed, instant, pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, undrawn, useInstant, view } from "./moment";
 import { eventTime, titleOf } from "./Events";
 import { here, lengthAt } from "./here";
@@ -21,6 +21,9 @@ import type { City } from "../map/city";
 import type { Track } from "./movement";
 import { signal, usePeople } from "./signal";
 import { dayWords, staysFor } from "./words";
+
+/** The choice of how the ground is drawn comes by itself, for what draws it is large. */
+const Grounds = lazy(() => import("./Grounds"));
 
 const canDraw = () => !!document.createElement("canvas").getContext("webgl2");
 
@@ -103,7 +106,7 @@ export function CityMap() {
       <div className="mtop">
         <When down={down} />
         <div className="tools">
-          <Grounds />
+          <span className="grounds"><Suspense><Grounds /></Suspense></span>
           {!adding && (
             <Button icon={<Plus aria-hidden="true" />} aria-label={t("add.open")} onClick={() => startAdding("event")}><span className="word">{t("add.open")}</span></Button>
           )}
@@ -111,13 +114,6 @@ export function CityMap() {
         </div>
       </div>
     </div>
-  );
-}
-
-function Grounds() {
-  const on = ground.use();
-  return (
-    <SegmentedControl aria-label={t("ground.label")} value={on} onValueChange={(g) => setGround(g as Ground)} items={GROUNDS.map((g) => ({ value: g, label: <span title={t(`ground.${g}`)}>{t(`ground.${g}Short`)}</span> }))} />
   );
 }
 
