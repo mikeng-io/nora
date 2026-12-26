@@ -1,5 +1,23 @@
 # Changelog
 
+## [8.0.37](https://github.com/mikeng-io/nora/compare/v8.0.36...v8.0.37) (2026-12-26)
+
+
+### Features
+
+* **social:** notice when one of Nora's own accounts is signed out ([4b44749](https://github.com/mikeng-io/nora/commit/4b447495bc87a3246b722e88317d773ac7e204d7))
+
+
+### Bug Fixes
+
+* **portal:** keep a choice in the phone's menu when a page rewrites its address ([570592b](https://github.com/mikeng-io/nora/commit/570592b1e9c2bdfbdcde7067d06b6dc0f7a6033b))
+* **portal:** keep the frost of the phone's menu, and let Back win over a choice ([1885fc0](https://github.com/mikeng-io/nora/commit/1885fc0b532ae495649c2b3b2f8c646e078e89a3))
+* **portal:** keep the phone's menu and its button steady as pages change ([571d099](https://github.com/mikeng-io/nora/commit/571d0997701acc8764e73a323a38e5cf4d6221f0))
+* **release:** plan no release when nothing differs at all ([eded508](https://github.com/mikeng-io/nora/commit/eded508f9d2a946ea887b6668be2e8e5b2ddd9ed))
+* **release:** plan no release when only documents changed ([01f8849](https://github.com/mikeng-io/nora/commit/01f8849515359fb0356ae03c38778a79e1a697ac))
+* **social:** look again at a returned cookie, once an hour at most ([6535b48](https://github.com/mikeng-io/nora/commit/6535b483671468a07161338740cd85ca08b72dbc))
+* **social:** see a new sign-in at once and forget an old doubt ([a15bef2](https://github.com/mikeng-io/nora/commit/a15bef295874f55bed3bea1b29993ae2697d37c2))
+
 ## [8.0.36](https://github.com/mikeng-io/nora/compare/v8.0.35...v8.0.36) (2026-12-26)
 
 
