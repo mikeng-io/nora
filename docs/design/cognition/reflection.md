@@ -63,6 +63,9 @@ Two changes are gathered by what their areas share:
 - **Rather too much than too little.** On a busy evening Ana and that night bring in all she did. The
   thinking can leave out what does not belong; it cannot add what it never saw. A gathering too large
   to think about at once is split at its particular things.
+- **A want is a question, not a place to land.** "Nobody left out" is near nobody. So when its day has
+  come she reads the graph with it first, asking what it means here and now
+  ([initiative](cycle.md#initiative)), and what she finds is the gathering.
 - An area brings back events as well as notes, those that were passed over before among them. A
   third late night is seen as a third only then.
 

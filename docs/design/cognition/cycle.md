@@ -105,6 +105,15 @@ cycle when nothing happens. Without it she would be a good observer who waits.
 | **she does it** | suggests that Thursday | brings the lead a name, and not only a warning |
 | **she learns** | Ben came: worth doing again | the lead had planned it already: ask earlier |
 
+**The graph is what she looks into, not a file she keeps for people.** She does not record their lives and
+then ask whether anybody needs help. She goes in with what she wants and looks for what she could do:
+
+| she wants | she looks for | and finds |
+|---|---|---|
+| nobody left out | who has been missing, and since when | Ben, three dinners |
+| to understand them | what is new and has no reason yet | Ana started climbing |
+| to add something of her own | what is there and nobody has made anything of | forty pictures of the trip |
+
 - **Each want of her own has a next step**, or the reason why not now, and a day to look again. Both are
   an [intention](graph.md#intentions), and its day starts the cycle on a quiet day too. When one step
   is done, or came to nothing, the want is asked again what comes next.
