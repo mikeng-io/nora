@@ -3224,7 +3224,7 @@
   {
     "module": "nora.infra.sql.revisions",
     "symbol": "SqlRevisionStore.history_sizes",
-    "fingerprint": "60ef0716c3b7416b7be6",
+    "fingerprint": "065ecadc00e5de228902",
     "count": 1,
     "tables": "H (includes G)",
     "purpose": "Counts historical images by table; catalog-wide report",
@@ -3239,14 +3239,16 @@
       "consumer": {
         "module": "nora.app.revisions",
         "symbol": "RevisionRecorder.measure_history",
-        "fingerprint": "e21acb7f5660cb69b613",
+        "fingerprint": "cc1cb87cf50991a174a2",
         "gauges": [
           "nora_row_history_rows",
           "nora_row_history_bytes"
         ]
       }
     },
-    "excuse": "operational-metadata"
+    "excuse": "operational-metadata",
+    "replaces": "60ef0716c3b7416b7be6",
+    "replacement_reason": "The same per-table totals are estimated from a page sample instead of a full scan."
   },
   {
     "module": "nora.infra.sql.rollup_writes",
