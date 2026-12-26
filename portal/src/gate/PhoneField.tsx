@@ -90,8 +90,9 @@ function Countries({ beside, chosen, choose, close }: { beside: RefObject<HTMLEl
   }, [beside]);
   useModal(box);
   useEffect(() => { list.current?.children[at]?.scrollIntoView?.({ block: "nearest" }); }, [at, text]);
+  // Escape closes the list by itself, and not the window that the field may stand in too.
   return (
-    <dialog ref={box} className="countries" aria-label={t("phone.list")} onClose={close} onClick={(e) => e.target === box.current && close()}>
+    <dialog ref={box} className="countries" aria-label={t("phone.list")} onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }} onClose={close} onClick={(e) => e.target === box.current && close()}>
       <div className="jumpin">
         <Search className="i" aria-hidden="true" />
         <input

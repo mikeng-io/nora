@@ -1693,6 +1693,7 @@ export const hant: Catalogue = {
   "proof.provider": "用 {platform} 登入",
   "proof.again": "登入後會返回這一頁，但剛才想做的事不會自動完成，請再按一次。",
   "proof.undone": "你剛才想做的事還未做。如果仍然想做，請再按一次。",
+  "proof.close": "關閉",
   "proof.leave": "不作更改",
   "proof.atHost": "你在這裏有管理權限，所以只能用通行密鑰或驗證應用程式確認，但你還未有。第一個要由管理這個 Nora 的人和你一起設定。沒有作出任何更改。",
   "hostcode.label": "管理這個 Nora 的人給你的代碼",

@@ -1721,6 +1721,7 @@ export const en = {
   "proof.provider": "Sign in with {platform}",
   "proof.again": "You come back to this page. What you wanted to do is not done then, so press it again.",
   "proof.undone": "What you wanted to do was not done. Press it again if you still want it.",
+  "proof.close": "Close",
   "proof.leave": "Leave it as it is",
   "proof.atHost": "You look after something here, so only a passkey or an authenticator app will do, and you have none yet. Whoever runs this Nora has to set up the first one with you. Nothing changed.",
   "hostcode.label": "Code from whoever runs this Nora",
