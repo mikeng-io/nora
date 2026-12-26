@@ -148,7 +148,9 @@ def test_both_image_channels_share_pinned_tooling_source_and_publication_lane():
     assert 'docker login' not in mirror_action and 'github.token' not in mirror_action
     for name in ('build', 'promote'):
         steps = jobs[name]['steps']
-        checkouts = [step for step in steps if step.get('uses', '').startswith('actions/checkout@')]
+        # Each comes with its second try, in the order publisher, then source.
+        checkouts = [step for step in steps
+                     if step.get('uses', '').startswith('actions/checkout@') and 'id' in step]
         assert checkouts[0]['with']['ref'] == '${{ github.workflow_sha }}'
         assert checkouts[1]['with']['ref'] == (
             '${{ fromJSON(needs.prepare.outputs.selection).commit }}')
@@ -162,3 +164,21 @@ def test_both_image_channels_share_pinned_tooling_source_and_publication_lane():
         publication = next(step for step in steps if 'PREVIOUS' in step.get('env', {}))
         assert publication['env']['PREVIOUS'] == (
             '${{ fromJSON(needs.prepare.outputs.selection).previous }}')
+
+
+def test_every_download_of_the_image_build_that_hangs_is_stopped_and_tried_once_more():
+    source = (ROOT / '.github/workflows/release-images.yml').read_text()
+    for name, count in (('prepare', 1), ('build', 2), ('promote', 2)):
+        job = yaml.safe_load(source)['jobs'][name]
+        assert job['timeout-minutes'] <= 45, 'without a limit a hang goes on for hours'
+        steps = job['steps']
+        downloads = [i for i, step in enumerate(steps)
+                     if step.get('uses', '').startswith('actions/checkout@')]
+        assert len(downloads) == 2 * count, name
+        for at in downloads[::2]:
+            first, end, second = steps[at:at + 3]
+            assert (first['timeout-minutes'], first['continue-on-error']) == (1, True)
+            assert end['run'] == "pkill -9 '^git' || true"
+            assert end['if'] == second['if'] == f"steps.{first['id']}.outcome != 'success'"
+            assert (first['uses'], first['with']) == (second['uses'], second['with'])
+            assert second['timeout-minutes'] == 2 and 'continue-on-error' not in second

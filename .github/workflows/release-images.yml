@@ -34,17 +34,30 @@ jobs:
        (vars.MASTER_DEPLOY_ENABLED == 'true' && github.event_name == 'workflow_dispatch' &&
         github.ref == 'refs/heads/master' && inputs.target == 'master'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
     outputs:
       selection: ${{ steps.select.outputs.selection }}
     steps:
+      # A download sometimes hangs for minutes, and the release waits for it: it gets a minute
+      # and one more try. A healthy one takes at most 40 seconds.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: whole
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &whole
           ref: ${{ github.workflow_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: End the fetch that a stopped checkout leaves running
+        if: steps.whole.outcome != 'success'
+        run: pkill -9 '^git' || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.whole.outcome != 'success'
+        timeout-minutes: 2
+        with: *whole
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.4'
@@ -78,10 +91,23 @@ jobs:
       matrix:
         image: ${{ fromJSON(needs.prepare.outputs.selection).matrix }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+      - &checkout_publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: publisher
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &publisher
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+      - &end_publisher
+        name: End the fetch that a stopped checkout leaves running
+        if: steps.publisher.outcome != 'success'
+        run: pkill -9 '^git' || true
+      - &again_publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.publisher.outcome != 'success'
+        timeout-minutes: 2
+        with: *publisher
       - id: ci-images
         uses: ./.github/actions/setup-ci-images
       - name: Pin the BuildKit registry sources
@@ -91,11 +117,24 @@ jobs:
       # Keep the reviewed publisher when rebuilding an older tag. It must not
       # regain an old version-only promotion guard from the source being built.
       - run: cp scripts/release_bundle.py "$RUNNER_TEMP/release_bundle.py"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+      - &checkout_source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: source
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &source
           ref: ${{ fromJSON(needs.prepare.outputs.selection).commit }}
           fetch-depth: 0
           persist-credentials: false
+      - &end_source
+        name: End the fetch that a stopped checkout leaves running
+        if: steps.source.outcome != 'success'
+        run: pkill -9 '^git' || true
+      - &again_source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 2
+        with: *source
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.4'
@@ -135,20 +174,18 @@ jobs:
   promote:
     needs: [prepare, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
+      - *checkout_publisher
+      - *end_publisher
+      - *again_publisher
       - run: cp scripts/release_bundle.py "$RUNNER_TEMP/release_bundle.py"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ fromJSON(needs.prepare.outputs.selection).commit }}
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout_source
+      - *end_source
+      - *again_source
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.4'
