@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.38](https://github.com/mikeng-io/nora/compare/v8.0.37...v8.0.38) (2026-12-26)
+
+
+### Bug Fixes
+
+* **portal:** open and close the phone's menu without losing frames ([5acfe00](https://github.com/mikeng-io/nora/commit/5acfe009477ce0e62a14aa73a5ee696c50890929))
+
 ## [8.0.37](https://github.com/mikeng-io/nora/compare/v8.0.36...v8.0.37) (2026-12-26)
 
 
