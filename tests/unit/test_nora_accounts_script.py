@@ -152,9 +152,16 @@ def test_the_profile_is_left_alone_while_the_browser_runs(
 @NEEDS_BASH
 def test_recreate_carries_the_sessions_over_and_leaves_no_copy(host: Host) -> None:
     host.exists()
+    profile = host.cookies.parent
+    for folder in ("Service Worker/ScriptCache", "Cache", "Code Cache"):
+        (profile / folder).mkdir(parents=True)
+        (profile / folder / "data").touch()
     assert host.run("recreate").returncode == 0
     assert "rm --force" in host.calls() and host.cookies.read_text() == "session"
     assert (host.fake / "box/.vnc-password").read_text() == "password"
+    # Without its stored script OpenCLI's extension stays silent until a second start.
+    assert (profile / "Service Worker/ScriptCache/data").exists()
+    assert not (profile / "Cache").exists() and not (profile / "Code Cache").exists()
     assert not list(host.state.glob("profile-*"))
 
 

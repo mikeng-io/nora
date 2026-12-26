@@ -126,6 +126,13 @@ async def test_the_sandbox_answers_the_social_bridge_alone(world, path: str) -> 
     assert it.restarts == 0 and not (it.directory / "asked").exists()
 
 
+def test_what_the_machine_starts_gets_its_proxy_and_neither_wayland_nor_the_recogniser() -> None:
+    env = {"ACCOUNTS_RECOGNISER": BRIDGE_KNOWN, "WAYLAND_DISPLAY": "wayland-0",
+           "HTTPS_PROXY": "http://proxy"}
+    assert accountsd.settle(env) == accountsd.recogniser_digest(BRIDGE_KNOWN)
+    assert env == {"HTTPS_PROXY": "http://proxy", "DISPLAY": accountsd.DISPLAY}
+
+
 async def test_a_frozen_browser_is_started_again_and_reads_go_on(world) -> None:
     it, url = world
     (it.directory / "read.slow").touch()

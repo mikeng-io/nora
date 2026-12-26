@@ -15,6 +15,7 @@ import subprocess  # argv only, never a shell
 import sys
 import threading
 import time
+from collections.abc import MutableMapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -182,9 +183,17 @@ def handler(recogniser: bytes, opencli: OpenCli, restart) -> type[BaseHTTPReques
     return Handler
 
 
+def settle(env: MutableMapping[str, str]) -> bytes:
+    """Take the recogniser out and leave what every program started from here is given."""
+    recogniser = recogniser_digest(env.pop("ACCOUNTS_RECOGNISER", ""))
+    env["DISPLAY"] = DISPLAY
+    # sbx names a Wayland screen that is not there, and x11vnc ends when it reads of one.
+    env.pop("WAYLAND_DISPLAY", None)
+    return recogniser
+
+
 def main() -> None:
-    recogniser = recogniser_digest(os.environ.pop("ACCOUNTS_RECOGNISER", ""))
-    os.environ["DISPLAY"] = DISPLAY
+    recogniser = settle(os.environ)
     browser, over = Browser(), threading.Event()
     for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(number, lambda *_: over.set())

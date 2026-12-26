@@ -177,9 +177,11 @@ cmd_save() {
     local file=${1:?nora-accounts save FILE} entries
     [ ! -e "$file" ] || die "$file exists"
     stopped
-    # Caches are most of a profile and hold nothing worth a move.
+    # Without the pages' own caches, and not one more: Chrome keeps the script of OpenCLI's extension
+    # in another folder named so, and without it the extension stays silent until a second start.
     (umask 077 && timeout 600 sbx exec "$NAME" sh -c "cd $HOME_IN_VM && tar -czf - \
-        --exclude='*Cache*' --exclude='Singleton*' profile \$(ls .vnc-password 2>/dev/null)" \
+        --exclude='profile/Default/Cache' --exclude='profile/Default/Code Cache' \
+        --exclude='Singleton*' profile \$(ls .vnc-password 2>/dev/null)" \
         </dev/null >"$file") || { rm -f "$file"; die "the profile was not saved"; }
     entries=$(tar -tzf "$file" 2>/dev/null) || { rm -f "$file"; die "the profile was not saved whole"; }
     [[ $entries == *Cookies* ]] || { rm -f "$file"; die "the profile holds no cookies"; }
