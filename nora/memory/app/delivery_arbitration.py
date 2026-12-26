@@ -20,6 +20,10 @@ class DeliveryArbitration:
         self._history = history
         self._policy = policy
 
+    async def owes_words(self, unit: str, intention_id: str, now: datetime) -> bool:
+        """Whether an act alone leaves the intention unmet, because somebody is owed words."""
+        return await self._history.owes_words(unit, intention_id, now)
+
     async def recheck(
         self, intention_id: str, destination: str, now: datetime, *, occurrence: str | None = None,
     ) -> DeliveryRecheck:

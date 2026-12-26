@@ -60,6 +60,7 @@ from nora.domain.managed_ports import BindingStore, StatementReads, TopologySour
 from nora.domain.presence import PresencePositionsStore
 from nora.domain.resource_registry import readable_key
 from nora.domain.room_hold import RoomHolds
+from nora.domain.sent import SentPictures
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import listen_dsn
 from nora.infra.sql.features import SqlFeatures
@@ -430,7 +431,7 @@ def public_routes(
             graph=graph, access=access, bindings=bindings, screen=screen,
             room_label=room_label, primary_room=primary_room,
             place_ids=None if places is None else told_place_ids(places.reads),
-            herself=herself, offers=offers)
+            herself=herself, offers=offers, gallery=gallery)
     routes += _message_routes(
         direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
         screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
@@ -510,11 +511,13 @@ def _member_graph_routes(
     *, graph: Any, access: Any, bindings: BindingStore, screen: Callable[[str], str | None],
     room_label: Callable[[str, str], str] | None,
     primary_room: Callable[[str, str], str] | None, place_ids: PlaceIds | None,
-    herself: Herself | None, offers: OfferReads | None,
+    herself: Herself | None, offers: OfferReads | None, gallery: Any,
 ) -> list[CollectionRoute[Any]]:
     """What is read of the graph under the member authority, the skills Nora learned included."""
+    # Who may see a message's picture is the gallery's to say, also while its page is switched off.
+    pictures: SentPictures | None = None if gallery is None else gallery.reads.sent_with
     routes = [route(graph=graph, bindings=bindings, viewer_access=access, screen=screen,
-                    room_label=room_label) for route in (
+                    room_label=room_label, pictures=pictures) for route in (
                         functools.partial(threads_route, primary_room=primary_room,
                                           place_ids=place_ids, offers=offers),
                         holdings_route)]

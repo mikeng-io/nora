@@ -630,6 +630,11 @@ def test_an_abandoned_drives_env_cannot_hold_the_guard_past_the_budget(
 
     from nora.subject.environment import IsolatedServices
 
+    # A test before may leave an ended guard, which the next drive removes: it is no original.
+    leftover = getattr(socket.socket.connect, "_nora_eval_environment", None)
+    if leftover is not None:
+        assert leftover._released(), "a guard still at work was left behind"
+        leftover._unwind_guard()
     connect, popen_init = socket.socket.connect, subprocess.Popen.__init__
     monkeypatch.setattr(backbone, "_DRIVE_BUDGET", 0.2)
     held: list[IsolatedServices] = []

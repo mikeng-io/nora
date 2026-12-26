@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 from nora.app.claim_reviser import ClaimReviser
+from nora.app.plan_places import PlanPlaces
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.memory import ClaimToRevise, WakeGroup
@@ -106,14 +108,17 @@ class _Wakes:
 
 async def test_the_reflection_loop_revises_only_while_no_pass_waits():
     reviser, wakes = _Reviser(1), _Wakes()
+    short = Mock(yields=False, drain=AsyncMock())
     now = datetime(2026, 12, 24, 9, tzinfo=UTC)
     loop = WakePoller(wakes, None, Metrics(), lambda: now, config=CognitionConfig(),
-                      upkeep=(reviser.job,))
+                      upkeep=(reviser.job, short))
     wakes.waiting = (WakeGroup("u", None),)
     await loop.poll()
     await loop.poll("u")
     await loop.drain()
     assert reviser.model.calls == 0
+    short.poll.assert_called_once_with()  # what needs no model does not wait
+    assert not PlanPlaces.yields
     wakes.waiting = ()
     await loop.poll("u")
     await settle(5)

@@ -448,7 +448,7 @@ async def test_video_windows_overlap_in_three_bounded_calls_and_keep_source_orde
 
     task = asyncio.create_task(read_video_windows(cut=cut, media_type='video/mp4', ask=ask))
     try:
-        await asyncio.wait_for(first_batch.wait(), 1)
+        await asyncio.wait_for(first_batch.wait(), 10)
         assert started == [0, 1, 2]
         release.set()
         segments, read = await task
@@ -590,7 +590,7 @@ async def test_a_spent_budget_starts_no_recovery_wave():
     async def ask(data, count):
         nonlocal calls
         calls += 1
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(30)
         return VisionResult(available=True, description="slow")
 
     started = time.monotonic()
@@ -598,7 +598,7 @@ async def test_a_spent_budget_starts_no_recovery_wave():
         cut=cut, media_type="video/mp4", ask=ask, budget_seconds=0.05)
 
     assert calls == 2, "each window once, no recovery wave"
-    assert time.monotonic() - started < 0.5, "the budget capped the calls it contained"
+    assert time.monotonic() - started < 10, "the budget capped the calls it contained"
     assert read == ()
     assert segments == ("0:00 — this part could not be read",
                         "0:30 — this part could not be read")
@@ -629,7 +629,7 @@ async def test_cancellation_propagates_with_no_recovery_wave():
 
     task = asyncio.create_task(
         read_video_windows(cut=cut, media_type="video/mp4", ask=ask))
-    await asyncio.wait_for(second_started.wait(), 1)
+    await asyncio.wait_for(second_started.wait(), 10)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

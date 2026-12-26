@@ -1,15 +1,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { SegmentedControl } from "glisse";
+import { cn } from "cn";
 import { KeyRound, Search, Slash, X } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
 import { useNames } from "../shell/people";
-import { Select } from "../shell/Select";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
+import { Button, buttonVariants } from "@portal/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-group";
+import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 import { above, allows, denied, given, inTree, looksAfter, type Who } from "./access";
 import { Board, held, nameOf } from "./Board";
 import { Opened } from "./Opened";
@@ -24,6 +26,7 @@ const MANY = 12, PAGE = 50;
 /** Names of two units that are longer than this together do not fit beside each other. */
 const BESIDE = 24;
 const NONE: never[] = [];
+const UnitList = lazy(() => import("./UnitList").then((m) => ({ default: m.UnitList })));
 
 /** For those who look after a unit: what was given to whom in it, and its rooms. */
 export function ManagePage({ view }: { view: View }) {
@@ -58,15 +61,17 @@ export function ManagePage({ view }: { view: View }) {
       </nav>}
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
       <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : shown === "nora" ? <ThisNora /> : shown === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
-      {!top && managed.isSuccess && <p><Link to="/you" className="b">{t("manage.toYou")}</Link></p>}
+      {!top && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
     </div>
   );
 }
 
 function Tops({ tops, value, onChoose }: { tops: Place[]; value: string; onChoose: (id: string) => void }) {
   const items = tops.map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })), says = t("manage.unit");
-  if (items.length === 2 && items.map((i) => i.label).join("").length <= BESIDE) return <SegmentedControl aria-label={says} value={value} onValueChange={onChoose} items={items} />;
-  return <Select aria-label={says} value={value} onChange={(e) => onChoose(e.target.value)}>{items.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}</Select>;
+  // Pressing the chosen one again chooses nothing, for one of them is always looked at.
+  if (items.length === 2 && items.map((i) => i.label).join("").length <= BESIDE) return <ToggleGroup aria-label={says} value={[value]} onValueChange={([to]) => { if (to) onChoose(to); }}>{items.map((i) => <ToggleGroupItem key={i.value} value={i.value} tabIndex={i.value === value ? 0 : -1}>{i.label}</ToggleGroupItem>)}</ToggleGroup>;
+  // Until its code is there the name stands where the list will.
+  return <Suspense fallback={<Button variant="outline" disabled>{items.find((i) => i.value === value)?.label}</Button>}><UnitList says={says} items={items} value={value} onChoose={onChoose} /></Suspense>;
 }
 
 function KeptBy({ unit, places }: { unit: Place; places: Place[] }) {
@@ -124,10 +129,10 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         <ReadNotice error={error} what={t("read.managed")} shownAt={shownAt} />
         <ReadNotice error={unlisted} what={t("read.people")} />
         {(people.length > MANY || !whole || find || named) && (
-          <div className="search">
-            <Search className="i" aria-hidden="true" />
-            <input className="input" type="search" aria-label={t("manage.find")} placeholder={t("manage.find")} maxLength={64} value={find} onChange={(e) => setFind(e.target.value)} />
-          </div>
+          <InputGroup className="manage-find">
+            <InputGroupAddon><Search className="i" aria-hidden="true" /></InputGroupAddon>
+            <InputGroupInput type="search" aria-label={t("manage.find")} placeholder={t("manage.find")} maxLength={64} value={find} onChange={(e) => setFind(e.target.value)} />
+          </InputGroup>
         )}
         {places.filter((p) => p.listing === "unavailable").map((p) => <p className="note bad" role="status" key={p.id}>{t("manage.notListedOf", { place: nameOf(p) })}</p>)}
         {closed.length > 0 && <p className="note" role="status">{t("manage.closed", { places: listed(rooms.length ? closed.map(nameOf) : [nameOf(unit)]) })}</p>}
@@ -141,7 +146,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         {lacks && !searching && <p className="note" role="status">{t("manage.lacks")}</p>}
         {(nobody || searching) && <p className="soft" role="status">{t(nobody ? "manage.noneFound" : "manage.searching")}</p>}
         <ReadNotice error={stuck} what={t("read.managed")} />
-        {ready && !searching && (people.length > many || !whole) && <button type="button" className="b q" disabled={reading} onClick={more}>{whole ? tn("manage.more", people.length - many) : t("manage.others")}</button>}
+        {ready && !searching && (people.length > many || !whole) && <Button variant="ghost" disabled={reading} onClick={more}>{whole ? tn("manage.more", people.length - many) : t("manage.others")}</Button>}
       </section>
       {/* Under what is still read it would be moved by it. */}
       {(registers || says) && (ready || !!error) && (

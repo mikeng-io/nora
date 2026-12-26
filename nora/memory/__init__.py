@@ -11,9 +11,12 @@ from nora.memory.app.act_scope import corpus_kept_from_outside as corpus_kept_fr
 from nora.memory.app.act_scope import declare_act as declare_act
 from nora.memory.app.act_scope import graph_handles as graph_handles
 from nora.memory.app.act_scope import internal_corpus as internal_corpus
+from nora.memory.app.act_scope import internal_rows as internal_rows
 from nora.memory.app.act_scope import mark_pass_do_not_share as mark_pass_do_not_share
+from nora.memory.app.act_scope import mark_social_act as mark_social_act
 from nora.memory.app.act_scope import pass_deed_revision as pass_deed_revision
 from nora.memory.app.act_scope import pass_shown as pass_shown
+from nora.memory.app.act_scope import pass_social_act as pass_social_act
 from nora.memory.app.act_scope import portal_corpus as portal_corpus
 from nora.memory.app.act_scope import record_interrupted_pass_tools as record_interrupted_pass_tools
 from nora.memory.app.act_scope import record_pass_expression as record_pass_expression
@@ -28,6 +31,7 @@ from nora.memory.app.act_scope import remember_deed_revision as remember_deed_re
 from nora.memory.app.act_scope import remember_in_portal as remember_in_portal
 from nora.memory.app.act_scope import remember_internal as remember_internal
 from nora.memory.app.act_scope import remember_kept_here as remember_kept_here
+from nora.memory.app.act_scope import remember_own_note as remember_own_note
 from nora.memory.app.act_scope import remember_tool_words as remember_tool_words
 from nora.memory.app.act_scope import resolve_graph_handle as resolve_graph_handle
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown
@@ -71,6 +75,7 @@ from nora.memory.domain.authored_output import without_reasoning as without_reas
 from nora.memory.domain.clock_projection import (
     recording_clock_projection as recording_clock_projection,
 )
+from nora.memory.domain.delivery_arbitration import ACTED_INSTEAD as ACTED_INSTEAD
 from nora.memory.domain.delivery_arbitration import STOPPED as STOPPED
 from nora.memory.domain.events import places_from_json as places_from_json
 from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES as MAX_EXCHANGE_MESSAGES

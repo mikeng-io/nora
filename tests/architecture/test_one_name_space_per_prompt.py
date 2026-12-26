@@ -10,6 +10,9 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
+from nora.domain.blocks import speaker_name
 from tests.architecture.source_scan import trees
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,14 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _FALLBACK = "unknown"
 
 def _speaker_chains() -> dict[tuple[str, str], str]:
-    """Every `row.person_name or …` chain under `nora/`, by (module, function).
-
-    The discovery key is `person_name` appearing in a `BoolOp` of `or`s, which is
-    what a speaker label IS in this codebase. A renderer that spells it some
-    other way is invisible here, and
-    `test_no_renderer_names_a_speaker_outside_the_discovered_set` below is the
-    backstop.
-    """
+    """Every `speaker_name(row.person_name, …)` and `row.person_name or …`, by (file, function)."""
     found: dict[tuple[str, str], str] = {}
     for rel, tree in trees("person_name"):
         found.update(_chains_in(tree, rel))
@@ -41,10 +37,14 @@ def _chains_in(tree: ast.Module, rel: str) -> dict[tuple[str, str], str]:
     for fn in (n for n in ast.walk(tree)
                if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)):
         for node in ast.walk(fn):
-            if not (isinstance(node, ast.BoolOp)
-                    and isinstance(node.op, ast.Or)):
+            if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+                parts = [ast.unparse(v) for v in node.values]
+            elif isinstance(node, ast.Call) and ast.unparse(node.func).endswith("speaker_name"):
+                fallback = next((k.value for k in node.keywords if k.arg == "unknown"),
+                                ast.Constant(_FALLBACK))
+                parts = [ast.unparse(v) for v in (*node.args, fallback)]
+            else:
                 continue
-            parts = [ast.unparse(v) for v in node.values]
             if not any(p.endswith(".person_name") for p in parts):
                 continue
             found[(rel, fn.name)] = " or ".join(parts)
@@ -77,6 +77,7 @@ def test_every_speaker_label_ends_in_the_same_fallback():
     """The DEC-80 half, which is the one a leak test alone would not catch: two
     renderers could both avoid `sender_id` and still disagree, which is exactly
     the two-name-spaces prompt the decision was made about."""
+    assert speaker_name() == _FALLBACK, "a call without `unknown=` is read as ending in it"
     wrong = _wrong_fallback(_speaker_chains())
     assert not wrong, (
         f'every speaker label ends `or "{_FALLBACK}"`. These do not; change '
@@ -96,21 +97,34 @@ def test_a_speaker_label_with_another_fallback_is_caught():
     assert _wrong_fallback(_chains_in(good, "nora/scratch.py")) == {}
 
 
+@pytest.mark.parametrize(("call", "chain", "right"), [
+    ("row.person_name, row.sender_name", "row.person_name or row.sender_name or 'unknown'", True),
+    ("row.person_name, unknown='?'", "row.person_name or '?'", False),
+    ("row.person_name, unknown=row.sender_id", "row.person_name or row.sender_id", False),
+])
+def test_a_call_of_the_shared_helper_is_read_as_the_chain_it_is(call, chain, right):
+    tree = ast.parse(f"def f(row):\n    return blocks.speaker_name({call})\n")
+    assert (found := _chains_in(tree, "nora/scratch.py")) == {("nora/scratch.py", "f"): chain}
+    assert (_wrong_fallback(found) == {}) is right
+
+
+def _prefers_another(chains: dict[tuple[str, str], str]) -> dict[tuple[str, str], str]:
+    return {site: chain for site, chain in chains.items()
+            if not chain.split(" or ")[0].strip().endswith(".person_name")}
+
+
 def test_the_projection_is_preferred_over_the_profile_name():
     """`person_name` FIRST, always: reversing it resolves, carries no id, and is still the
     spoofable self-set platform name that the roster and `member_list` do not use."""
-    for site, chain in _speaker_chains().items():
-        parts = [p.strip() for p in chain.split(" or ")]
-        assert parts[0].endswith(".person_name"), (
-            f"{site[0]} in {site[1]}() prefers something over the identity "
-            f"name: {chain}"
-        )
+    turned = ast.parse("def f(row):\n    return speaker_name(row.sender_name, row.person_name)\n")
+    assert _prefers_another(_chains_in(turned, "nora/scratch.py"))
+    assert not (wrong := _prefers_another(_speaker_chains())), (
+        f"these prefer something over the identity name: {wrong}")
 
 
-#: Modules that name a speaker WITHOUT an `or`-chain through `person_name`, each
-#: with the reason. Every entry is invisible to the three assertions above, so
-#: this list is the exact size of this gate's blind spot — stated, rather than
-#: left for a review to find.
+#: Modules allowed to render `sender_name` itself, each with the reason. Not the whole blind
+#: spot: discovery reads `speaker_name(…)` calls and `or` chains with a `.person_name` part, the
+#: backstop below reads `.sender_name` inside an f-string, and any other spelling passes unseen.
 _NAMES_A_SPEAKER_ANOTHER_WAY = {
     "nora/obs/determination.py": (
         "reads the projection through `getattr(row, 'person_name', None)` "
@@ -124,14 +138,8 @@ _NAMES_A_SPEAKER_ANOTHER_WAY = {
 
 
 def test_no_renderer_names_a_speaker_outside_the_discovered_set():
-    """The backstop the discovery docstring above names.
-
-    Any module that reads `sender_name` in a rendering position but has no
-    discovered `person_name` chain is naming a speaker in a way the three
-    assertions above cannot check. That is allowed, and it is declared here with
-    the reason — which is the difference between a known blind spot and an
-    unknown one.
-    """
+    """The backstop for what `_speaker_chains` cannot see: a line that renders `sender_name`
+    itself. A module may do so only when `_NAMES_A_SPEAKER_ANOTHER_WAY` gives the reason."""
     import ast
 
     # NO skip list keyed on "this function has a chain somewhere": that binds
@@ -196,6 +204,7 @@ def test_the_discovered_set_covers_the_renderers_we_know_about():
     A refactor that renames `person_name` or hides the chains behind a helper would do that
     silently, so pin the surviving transcript and room views by name.
     """
+    assert ("nora/domain/blocks.py", "row_speaker") in _speaker_chains()
     chains = set(_speaker_chains()) | _helper_call_sites()
     known = {
         ("nora/agent/prefill.py", "_tag_block"),

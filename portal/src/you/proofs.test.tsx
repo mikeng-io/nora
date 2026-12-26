@@ -47,7 +47,7 @@ afterEach(async () => { await act(async () => root.unmount()); box.remove(); vi.
 const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 4_000 });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const press = (name: string) => act(async () => button(name)!.click());
-const submitted = () => act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+const submitted = () => act(async () => box.querySelector<HTMLButtonElement>("form button")!.click());
 const write = (value: string) => act(async () => {
   const field = box.querySelector("form input")!;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);

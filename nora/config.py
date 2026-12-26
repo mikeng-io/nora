@@ -1039,6 +1039,26 @@ class ComputerScopedConfig(BaseModel):
     browser_sweep_seconds: float = Field(default=30.0, gt=0)
 
 
+class ComputerCodeInterpreterConfig(BaseModel):
+    """Rent the computer from AWS for each piece of work, in place of `computerd`'s. On AWS its
+    stack fills in `arn`. `session_seconds` ends a machine that nothing else ended."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    arn: str = Field(default="", pattern=(
+        r"^$|^arn:[a-z-]+:bedrock-agentcore:[a-z0-9-]+:\d{12}:"
+        r"code-interpreter-custom/[A-Za-z][A-Za-z0-9_]*-[A-Za-z0-9]{10}$"))
+    session_seconds: int = Field(default=900, ge=120, le=28_800)
+
+    @property
+    def region(self) -> str:
+        return self.arn.split(":")[3]
+
+    @property
+    def identifier(self) -> str:
+        return self.arn.rpartition("/")[2]
+
+
 class ComputerConfig(BaseModel):
     """Configure access to computer tools and the service that runs them."""
 
@@ -1065,6 +1085,7 @@ class ComputerConfig(BaseModel):
     context: ComputerContextConfig = ComputerContextConfig()
     browse: ComputerBrowseConfig = ComputerBrowseConfig()
     scoped: ComputerScopedConfig = ComputerScopedConfig()
+    code_interpreter: ComputerCodeInterpreterConfig = ComputerCodeInterpreterConfig()
 
     @model_validator(mode="after")
     def _default_run_within_max(self) -> ComputerConfig:
@@ -1072,6 +1093,10 @@ class ComputerConfig(BaseModel):
             raise ValueError(
                 "[computer] run_timeout_seconds must not exceed max_run_timeout_seconds"
             )
+        if self.code_interpreter.arn and (self.scoped.enabled or self.browse.enabled):
+            raise ValueError(
+                "[computer.code_interpreter] has no browser and no machine that lasts: leave "
+                "[computer.scoped] and [computer.browse] off")
         return self
 
 

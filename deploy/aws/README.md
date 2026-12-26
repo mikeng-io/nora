@@ -33,6 +33,8 @@ template they use. Its stack makes:
 - **her work** ([`nora work-door`](../../docs/operations/work-door.md)) as a third function. A queue
   (Amazon SQS) starts it when she has recorded work: a message to answer, a reminder, a
   reflection. Once an hour a schedule has it look for work whose message was lost.
+- **[her computer](#her-computer)**, on which she runs commands and works with files, for minutes at a time. It is made
+  only when you switch it on.
 - **an address for Telegram** as a fourth function, which
   [Telegram calls](../../docs/operations/work-door.md#let-telegram-call-her) with each message. It
   records the message and starts her work, and loads nothing else of Nora.
@@ -104,8 +106,10 @@ look wakes one that sleeps.
 You need:
 
 - **a PostgreSQL** that answers over TLS with a certificate from a public authority,
-  in or near the Region your machine is in, and its address with a role that may make roles and
-  databases, and that owns the database in the address. On
+  in the Region you install in, and its address with a role that may make roles and
+  databases, and that owns the database in the address. Nearby is not enough: with Nora in Tokyo and
+  her database in Singapore one question about who may do what took 6.1 seconds, she waits 5 for it, and
+  so she let nobody in. On
   [Neon](https://neon.com/docs/connect/connect-from-any-app) that is the project's own role and
   database, not the one named `postgres`; copy the address with *Connection pooling* off:
   `postgresql://ROLE:PASSWORD@HOST/DATABASE`. One PostgreSQL server holds one installation: a second one
@@ -122,7 +126,7 @@ comments, because it holds at most 64 KB. `secret.toml` needs
 `MEDIA_ENCRYPTION_KEY`, from `openssl rand -base64 32`: without it no function starts. Keep that key: her files are encrypted with it, and nobody
 reads them without it. Leave out `endpoint` in `[media.rustfs]` and the two keys `kratos_admin_key_env`
 and `keto_key_env`. The database, the bucket, the queue, the sign-in service, `[obs.tracing]` and
-`portal_origin`, the web app's address, are filled in for you, and `[subagent]` and `[computer]` are off. For her to answer on Telegram with Amazon's
+`portal_origin`, the web app's address, are filled in for you, and `[subagent]` is off. For her to answer on Telegram with Amazon's
 model, `config.toml` also needs these values, in the tables that are there:
 
 ```toml
@@ -176,6 +180,9 @@ comprehension = false
 
 [heartbeat]
 enabled = true                     # for reminders
+
+[computer]
+enabled = true                     # leave it out, and she has none
 ```
 
 She goes by the clock of `timezone` in `[cognition]`. `secret.toml` needs the four values of [Let
@@ -217,7 +224,7 @@ or when the first try failed.
 
 | you may add | |
 |---|---|
-| `MODE=test` | for a trial: the sign-in service runs on [Fargate Spot](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html), and `make aws-down` leaves nothing |
+| `MODE=test` | for a trial: the sign-in service runs on [Fargate Spot](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html), and `make aws-down` [leaves nothing of hers](#take-it-away) |
 | `STACK=NoraTest` | another name of at most 18 letters, digits and hyphens, for a second installation beside the first, with a PostgreSQL server of its own |
 | `NORA_IMAGE=…` `PORTAL_IMAGE=…` | ready images for ARM of Nora and of her web app, in place of building them here, which is slow |
 
@@ -344,6 +351,60 @@ When a run ends without knowing what is left, the work stays recorded: the room'
 hourly look takes it up. When a run is cut off, by its limit or a crash, AWS tries its message once more
 after 30 minutes, and work under the same key waits until then.
 
+## Her computer
+
+With `enabled = true` in `[computer]` she can run commands and Python and work with files, on a machine of
+[AgentCore Code Interpreter](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-interpreter-tool.html).
+`make aws-up` makes it then, and takes it away when you switch it off again. Which one it is is filled in for
+you; leave `[computer.scoped]` and `[computer.browse]` out. It has 2 processors and 8 GB, and Python 3.12
+with pandas, numpy, matplotlib and openpyxl. Opening one and its first command took 3.7 seconds together, and a
+later command from 0.2 seconds. AWS does not have it in
+[every Region](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html): in one without
+it `make aws-up` says so before it changes anything, and all else of her works there.
+
+**It is lent for one piece of work.** The first command opens a machine for the group, or for the person she
+talks to in private. When she has answered it is ended, with all its files and whatever still runs. If her run
+breaks off, the next one for the same people ends it, and AWS does after 15 minutes. While one room of a
+unit uses it, another is told that it is busy. What must last she sends into the chat or keeps in her bucket.
+A file goes in or out up to 16 MB.
+
+**It reaches nothing.** It has no role in AWS and none of her credentials, and its network, which holds nothing
+else, has no way out. So a program that came in with somebody's text can read what lies on
+that one machine, and can send it nowhere but into the answer she reads. Two things of AWS's own answer inside
+it, as measured on 2026-12-26: a clock, and a name service that gives every name, real or made up, no address.
+It passes no question on: of six new names asked in there, none reached the name server of their zone, which
+logged the same kind of question from outside within seconds. So a name cannot carry anything out. She installs nothing there and
+downloads nothing: for the web she has her other tools. Only the function that does her work may use it.
+
+**What it costs:** [$0.0895 for an hour of a processor and $0.00945 for an hour of a GB](https://aws.amazon.com/bedrock/agentcore/pricing/),
+by the second and for what is used. A machine that is up for a minute costs at most half a cent, and nothing
+costs anything while none is up.
+
+**Try it, and measure it.** `computer_sums.json` holds ten made-up sums and tables with their right answers.
+Ask her some in the group, and the same with the computer off. Then this prints for each piece of work how long
+the machine took to open, how long each command took, and the cents of machine and model apart:
+
+```bash
+cd deploy/aws && uv run python computer_times.py --region ap-southeast-1 --stack Nora --hours 1
+```
+
+AWS's own meter, which it prints last, can be an hour late. On 2026-12-26 in Singapore, seven pieces of work
+with Nova 2 Lite took 9 to 16 seconds each. A machine opened in 0.7 to 1.4 of them and cost less than 0.05 cents;
+the model cost 4 to 7 cents at most. Of the ten sums Nova had 3 right with her computer and none without it. The
+wrong ones were not the machine's: she often did not get to it, although she was asked to use it, and Nova is
+the only model on Bedrock that can hold her conversations. So try yours on the ten sums before you show it.
+
+This runs on yours the tests that every computer of
+hers has to pass, for a few cents, and one that tries to reach something from it:
+
+```bash
+ID="$(aws cloudformation describe-stack-resource --stack-name Nora --logical-resource-id Computer \
+    --query StackResourceDetail.PhysicalResourceId --output text)"
+NORA_TEST_CODE_INTERPRETER="$(aws bedrock-agentcore-control get-code-interpreter \
+    --code-interpreter-id "$ID" --query codeInterpreterArn --output text)" \
+  uv run pytest tests/contract/test_sandbox_runtime_contract.py -k "on_aws or on-aws"   # in the root
+```
+
 ## See how she runs
 
 In CloudWatch, the dashboard whose name starts with `Numbers` shows the calls, errors and duration of
@@ -392,7 +453,7 @@ When the database's address or its password changes, type `make aws-up` with the
   The function also holds the database's address, as her other functions do, so it can read and write
   what her database holds.
 - **Her work** is started by the queue alone. It may read, write and delete the files, call every door of
-  the sign-in service, put work on the queue, and call the one model.
+  the sign-in service, put work on the queue, call the two models, and open, use and end her computer.
 
 - The pasted address goes into AWS Secrets Manager, and the task's first step and Nora's functions read
   it. AWS makes every other credential, and each service gets its own alone.
@@ -433,7 +494,8 @@ make aws-down REGION=ap-southeast-1      # and STACK=… if you gave it a name
 It goes by the mode the stack was made in, whatever you type now.
 
 - **In `test`** it deletes the stack and all that AWS keeps without it: her files and their bucket, the images,
-  the secret with the four files, at once and for good, and the logs. `make aws-status` then finds nothing.
+  the secret with the four files, at once and for good, and the logs. `make aws-status` then finds
+  nothing, or only the network that is told of below.
   What a `live` stack of the same name has used stays, and is named.
 - **In `live`** it deletes the stack alone, and prints the name of each thing that stays and still costs what it
   did: her files, the secret with the key that opens them, the images, and the logs, which empty themselves
@@ -441,6 +503,12 @@ It goes by the mode the stack was made in, whatever you type now.
   `make aws-status` first: a registry or a secret that you made yourself under one of these names is on that list.
 - **In both** it deletes a bucket named `nora-template-` and 16 digits or letters from a to f after it, which `up`
   leaves only when it was cut off.
+- **In both** the network of [her computer](#her-computer) may stay for some hours, if she had one: AWS holds an
+  address in it for that long after the computer is gone. It is empty and costs nothing. `make aws-down` names it,
+  and deletes it when you type the same command again later. The same goes for one that is left when you switch
+  the computer off or an update fails: `make aws-up` deletes it, and `make aws-status` says which one is in use.
+  Until then each takes one of the 5 networks (VPCs)
+  that an account has in a Region, unless AWS allows it more; a stack takes one, and one more for her computer.
 
 The bucket's name starts with `nora-files`. A stack made again makes a new, empty bucket, and the web app has
 another address. Reminders that wait on AWS go with the stack in both modes: the work itself is in your database.

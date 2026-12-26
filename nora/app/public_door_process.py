@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import gc
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -61,6 +62,9 @@ READY_PATH = "/ready"
 READINESS_SECONDS = 5.0
 #: How long a stop waits for its loops to close what they hold before it interrupts them.
 LOOP_CLOSE_SECONDS = 2.0
+#: How many new objects Python lets come before it looks for those nobody holds any more. A page of
+#: rows makes hundreds of thousands: at its own 700 the door spent a fifth of its time on looking.
+FREES_AFTER = 50_000
 _MANAGED_URLS = ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url")
 
 Probe = Callable[[], Awaitable[bool]]
@@ -412,6 +416,7 @@ async def serve_door(config_path: Path, listen: dict[str, Any] | None = None) ->
         setup_logging(service="public-door", level=logging_cfg.level, format=logging_cfg.format,
                       secrets=process.cfg.redaction_values())
         start_tracing(process.cfg)
+        gc.set_threshold(FREES_AFTER, *gc.get_threshold()[1:])
         await run_until_stopped(process)
     except PublicDoorStartupError as exc:
         log.error("public door not started: %s", exc)

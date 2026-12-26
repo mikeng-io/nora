@@ -116,7 +116,7 @@ async def test_a_card_is_judged_on_its_own_whatever_is_wrong_with_the_words(word
     turn = Turn()
     answer = await turn(card(block("Text", text="CANARY")), text=words)
     assert answer["status"] == "refused" and "a guard blocked" in answer["card"][0]
-    assert turn.deliverer.card_fault("CANARY", card(block("Note", title="fine"))) == ""
+    assert await turn.deliverer.card_fault("CANARY", card(block("Note", title="fine"))) == ""
 
 
 def test_a_text_is_screened_once_for_as_long_as_the_doctrine_stands(

@@ -111,6 +111,8 @@ _NOT_A_BUILDER = {
     "nora/engagement/portal_records.py": (
         "hands rows to `transcript_read`, which joins them through the injected MediaJoin"
     ),
+    # The guard compares a draft with what she has said in the room; no line leaves it.
+    "nora/agent/guards.py": "compares Nora's own sent lines with a draft, hands none to a model",
     "nora/subject/effect_capture.py": (
         "custody of the raw canonical effects bound for the judge; its one "
         "model-bound projection renders through grading.bind_evidence"
@@ -192,6 +194,10 @@ _NOT_A_RAW_READER = {
     ),
     "nora/infra/sql/sent_media.py": (
         "compares the body with a sticker's line inside the query and never selects it"
+    ),
+    "nora/memory/adapters/query_engine_holdings.py": (
+        "reads the body to tell what kind of thing was sent and to leave out stickers, "
+        "passes no text on"
     ),
     # `idx_messages_body_trgm` names `MESSAGES.c.body` in an index; it reads
     # nothing.

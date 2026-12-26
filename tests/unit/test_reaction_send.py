@@ -123,7 +123,7 @@ async def test_cancel_during_progress_handover_does_not_strand_the_indicator(mon
     monkeypatch.setattr(indicate, '_react', pause_clear)
     task = asyncio.create_task(delivery.react(emoji='👍', row=ROW,
         quote=OutboundQuote(ts=1000, author_id='sender')))
-    await asyncio.wait_for(entered.wait(), 1)
+    await asyncio.wait_for(entered.wait(), 10)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

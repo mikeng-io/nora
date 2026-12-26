@@ -46,8 +46,16 @@ from nora.memory.app.member_reads import (
 )
 from nora.memory.app.sent_things import Sent, said_in, screened, sent_with
 from nora.memory.app.thread_events import each_once, event_of, held_event, lies_in, span
-from nora.memory.app.thread_evidence import NORA, author_of, evidence_of, form_of, shows
-from nora.memory.app.thread_shape import chains_of, linked, shape_of, with_matters
+from nora.memory.app.thread_evidence import (
+    NORA,
+    author_of,
+    closers_of,
+    evidence_of,
+    form_of,
+    newest_pictures,
+    shows,
+)
+from nora.memory.app.thread_shape import HOPS, chains_of, linked, shape_of, with_matters
 from nora.memory.domain.events import Event, EventKey, EventPlace, PartOfDay
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.matters import stated_sort
@@ -84,7 +92,7 @@ _ORDER = "owed_at,waits_on_viewer desc,changed_at desc,id"
 _EVENT_ORDER = "event_begins_at,id"
 #: One read's work: the candidates it examines, revision hops, edges and rows it admits.
 THREAD_BUDGET = GraphReadBudget(
-    anchors=200, candidates=200, revision_hops=8, edges=400, rows=400, seconds=5.0,
+    anchors=200, candidates=200, revision_hops=HOPS, edges=400, rows=400, seconds=5.0,
 )
 _HELD: tuple[EdgeType, ...] = ("serves", "rests_on", "draws_on")
 _CLAIM_STATES = {"live": "current", "awaiting_weighing": "disputed", "retired": "retired",
@@ -232,6 +240,8 @@ class ShownThread:
     #: Of what sort a situation is, as its writer said.
     sort: str | None = None
     parts: tuple[ShownPart, ...] = ()
+    #: In a list, a few of the newest pictures that came with what it rests on.
+    pictures: tuple[SentThing, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -259,6 +269,9 @@ class _Draft:
     stoppable: bool
     stopped: bool = False
     complete: bool = True
+    #: The rows it rests on, and for a list the newest pictures they came with.
+    cited: tuple[GraphRow, ...] = ()
+    pictures: tuple[SentThing, ...] = ()
 
     @property
     def saved_places(self) -> tuple[PlaceKey, ...]:
@@ -348,7 +361,10 @@ class ThreadReads:
             drafts.sort(key=lambda draft: place(draft).sort())
             if after is not None:
                 drafts = [d for d in drafts if place(d).sort() > after]
-            return drafts[:limit], len(drafts) > limit, walk.complete
+            page = drafts[:limit]
+            seen = await newest_pictures(read, {d.key.address: d.cited for d in page})
+            return ([replace(d, pictures=(seen or {}).get(d.key.address, ())) for d in page],
+                    len(drafts) > limit, walk.complete and seen is not None)
 
         async def _answer() -> Page[ShownThread]:
             (drafts, more, complete), page = await self._read(
@@ -507,6 +523,7 @@ class ThreadReads:
             since=since, until=until,
             whose="people" if anchor.kind == "claim" or held_event(anchor, Walk()) else "nora",
             sort=stated_sort((anchor.image or {}).get("sort")) if text else None,
+            pictures=draft.pictures,
             parts=tuple(self._part(row, draft.unit, people, row.graph_id in earlier)
                         for row in draft.parts),
         )
@@ -594,7 +611,7 @@ async def _assemble(
     kids = {a: [reached[k] for k in dict.fromkeys(keys) if k in reached
                 and reached[k].kind == "intention" and reached[k].state in ("open", "ended")]
             for a, keys in children.items()}
-    closers = {key: row for key, row in (await _closers(
+    closers = {key: row for key, row in (await closers_of(
         read, walk, [k for ks in kids.values() for k in ks if k.state == "ended"], projection,
     )).items() if shows(read, row)}
     served = tuple(dict.fromkeys((*every, *(k.graph_id for ks in kids.values() for k in ks))))
@@ -644,6 +661,7 @@ async def _assemble(
                    *((askers[key],) if key in askers else ()),
                    *(who for row in evidence.get(key, ()) if (who := author_of(row)))),
             event=event, asker=askers.get(key),
+            cited=tuple(reached[k] for k in dict.fromkeys(rests[key]) if k in reached),
             rooms=() if read.from_direct_room(anchor) else read.snapshot.rooms,
             stoppable=stop_refusal(anchor, read.scope.viewer_ids) is None,
         ))
@@ -738,19 +756,6 @@ async def _threads_among(
     return frozenset(row.graph_id for row in rows if found.anchors(row, now))
 
 
-async def _closers(
-    read: MemberRead, walk: Walk, ended: list[GraphRow], projection: ReadProjection,
-) -> dict[str, GraphRow]:
-    if not ended:
-        return {}
-    edges, _ = await read.edge_batch(tuple(row.graph_id for row in ended), ("closed_by",))
-    by = {edge.source: edge.target for edge in (row.edge for row in walk.take(edges))
-          if edge is not None and edge.type == "closed_by"}
-    rows = {row.graph_id: row for row in walk.take(
-        await read.open_rows(tuple(by.values()), projection=projection))}
-    return {source: rows[target] for source, target in by.items() if target in rows}
-
-
 async def _counts(
     read: MemberRead, walk: Walk, rows: Iterable[GraphRow],
 ) -> dict[str, int | None]:
@@ -765,8 +770,7 @@ async def _counts(
             at for claim in claims if (at := _told(claim)) is not None))
         if result.status == "unavailable" and result.cause != "reading_room_unavailable":
             raise Unsettled
-        if result.status == "partial":
-            walk.complete = False
+        # One past what is counted is None and says so itself: no thread is missing for it.
         for claim, total in zip(claims, result.values, strict=False):
             counts[claim.graph_id] = total
     return counts

@@ -766,10 +766,10 @@ def main() -> int:
         # Manual dispatch runs complete acceptance and records dependencies.
         targets = affected_tests.select(paths, repo, testmon=False) if is_pr else "ALL"
         eligible = is_pr and release_eligible(repo, event)
-        # By the rule that starts a release: CI and Complete passed on the code under this version.
+        # CI and Complete passed on the code under this version, or the merge waits for them.
         if version_only := eligible and ci_turn.holds(functools.partial(
             _release_verdict, repo, event["pull_request"]["base"]["sha"],
-        )):
+        ), event["pull_request"].get("body")):
             plan = {**dict.fromkeys(JOBS, False), "contracts": True}
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI

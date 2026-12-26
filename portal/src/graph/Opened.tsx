@@ -9,7 +9,7 @@ import { beyond, threadName } from "../threads/called";
 import { useAsks } from "../threads/data";
 import { Evidence, type Seen } from "../threads/Evidence";
 import { Note } from "../threads/Note";
-import { Sent } from "../threads/sent";
+import { Sent, Shots, shotsOf, useLarge } from "../threads/sent";
 import { useRoomName } from "../shell/rooms";
 import { clock } from "../time";
 import { labelOf } from "../you/profile";
@@ -17,7 +17,7 @@ import { tiesOf } from "./Card";
 import { cutOf, type Held } from "./holdings";
 import { NORA, type Knot, type Link as Edge } from "./model";
 import { storyOf } from "./story";
-import { noted, quoted, saidOf, useRowWords, Words, wordsOf } from "./words";
+import { long, noted, quoted, saidOf, useRowWords, Words, wordsOf } from "./words";
 
 const FEW = 6;
 /** How many messages of a conversation are shown before all are asked for. */
@@ -47,6 +47,7 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
     held.say(beside);
     held.say(beside.flatMap((k) => [...k.before.map((l) => l.from), ...k.after.map((l) => l.to)]).slice(0, BEYOND), false);
   }, [held, knot, came]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { by } = seenOf(knot), shots = shotsOf(r.id, r.attached, { by: by ?? null, room: r.room, at: r.at }), [large, shown] = useLarge(r.id);
   const label = labelOf(r);
   const facts = [label && t("graph.states", { label, value: r.value! }), words.how(r), words.ended(r)].filter(Boolean);
   return (
@@ -56,8 +57,10 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
         <div className="gself swap" key={r.id}>
           <i className="gpin" data-pin={r.id} />
           <p className="gkind">{words.what(r)}</p>
-          <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined}><Words k={knot} links /></h2>
-          {r.form === "message" && r.text && <Sent things={r.attached} />}
+          <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined} data-long={long(wordsOf(knot))}><Words k={knot} links /></h2>
+          {r.form === "message" && r.text && <Sent things={r.attached.filter((thing) => !thing.picture)} />}
+          <Shots shots={shots} open={(key, from) => large(shots, key, from)} />
+          {shown}
           {noted(r) && <Note note={r} name={wordsOf(knot)} />}
           <p className="small soft">{talk ? words.talked(knot) : words.when(r)}</p>
           {facts.map((f) => <p key={f} className="small">{f}</p>)}

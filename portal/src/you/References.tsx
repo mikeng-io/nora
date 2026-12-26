@@ -9,6 +9,7 @@ import { useUnits } from "../threads/data";
 import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { Ask, Rows, useEachHere } from "./parts";
+import { Button } from "@portal/ui/button";
 
 export const referencesQuery = (unit: string) => queryOptions({ queryKey: ["references", unit], queryFn: () => read(api.GET("/v1/files/references", { params: { query: { unit } } })) });
 const DOOR = "/v1/intake/operations";
@@ -58,7 +59,7 @@ function Learned({ items, off }: { items: Schemas["FaceReferenceItem"][]; off: (
             <div className="row1">
               {src ? <img className="tile" src={src} alt="" loading="lazy" /> : <span className="tile"><ScanFace className="i" aria-hidden="true" /></span>}
               <div><b id={`r-${r.id}`}>{t("faces.postedAt", { time: clock(r.learned_from_at) })}</b>{r.confirmed && <div className="small soft">{t("faces.yourWord")}</div>}</div>
-              {asked !== r.id && <button className="b sm" aria-describedby={`r-${r.id}`} disabled={under.has(r.id)} onClick={() => setAsked(r.id)}>{t("you.remove")}</button>}
+              {asked !== r.id && <Button variant="outline" size="sm" aria-describedby={`r-${r.id}`} disabled={under.has(r.id)} onClick={() => setAsked(r.id)}>{t("you.remove")}</Button>}
             </div>
             {asked === r.id && <Ask note={t("faces.removeNote")} yes={t("faces.removeYes")} no={t("you.keep")} busy={under.has(r.id)} onYes={() => void remove(r.id, leaving)} onNo={() => setAsked(null)} />}
           </>

@@ -78,13 +78,18 @@ test("what a page does not take from its address never reaches it", async () => 
 
 test("the side of You that is open is in its address, and one that does not exist is what she believes", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  const at = () => [router.state.location.searchStr, box.querySelector(".sides [role=radio][aria-checked=true]")?.textContent];
+  const at = () => [router.state.location.searchStr, box.querySelector(".sides [role=tab][aria-selected=true]")?.textContent];
+  /** Tab comes to the open side alone, also where it was the address that opened it. */
+  const stops = () => [...box.querySelectorAll<HTMLElement>(".sides [role=tab]")].filter((r) => r.tabIndex === 0).map((r) => r.textContent);
   for (const [view, side, kept] of [["control", "Yours to control", "?view=control"], ["else", "What she believes", ""]]) {
     await act(async () => void (await router.navigate({ to: "/you", search: { view } as never })));
-    await vi.waitFor(() => onceDone(() => expect(at()).toEqual([kept, side])));
+    await vi.waitFor(() => onceDone(() => expect([at(), stops()]).toEqual([[kept, side], [side]])));
   }
-  await act(async () => [...box.querySelectorAll<HTMLElement>(".sides [role=radio]")].find((r) => r.textContent === "Yours to control")!.click());
+  await act(async () => [...box.querySelectorAll<HTMLElement>(".sides [role=tab]")].find((r) => r.textContent === "Yours to control")!.click());
   await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["?view=control", "Yours to control"])));
+  // An arrow opens the other side by itself.
+  await act(async () => { const open = box.querySelector<HTMLElement>(".sides [aria-selected=true]")!; open.focus(); open.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+  await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["", "What she believes"])));
 });
 
 test("the row about signing out leads to where one can", async () => {

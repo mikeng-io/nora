@@ -4,7 +4,8 @@ import { t } from "../i18n";
 /** A line of a list holds about so much; a Chinese character is as wide as two others. */
 const LONGEST = 72, SHORTEST = 12;
 const wide = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
-const width = (text: string) => [...text].reduce((sum, c) => sum + (wide.test(c) ? 2 : 1), 0);
+/** How wide some words are, in letters. */
+export const width = (text: string) => [...text].reduce((sum, c) => sum + (wide.test(c) ? 2 : 1), 0);
 /** Where a clause ends. A colon in a time and a point in a number are none, for no gap follows them. */
 const ENDS = /[.!?;:,](?=\s)|[。！？；：，]|\s(?=[–—(-](?:\s|\S))|(?=（)/g;
 

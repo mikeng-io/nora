@@ -11,7 +11,7 @@ from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.memo import MemoRevision
 from nora.domain.ports import OutboundQuote
 from nora.domain.time_text import read_time
-from nora.memory import STOPPED
+from nora.memory import ACTED_INSTEAD, STOPPED
 
 log = logging.getLogger("nora.tools")
 
@@ -49,6 +49,12 @@ ACCESS_NOT_TOLD = (
     "End the turn."
 )
 
+#: The end of a pass that acted for nobody else: whatever was to be sent, no other way is tried.
+NOBODY_WAITS = (
+    "Nothing was sent. Nobody asked for the action you took here, so nobody is waiting to hear "
+    "of it. End now, without a message."
+)
+
 
 class _Holds(Protocol):
     """The one thing `_send_status` needs of a `Deliverer`. A Protocol and not"""
@@ -73,6 +79,12 @@ def _send_status(
     if getattr(deliverer, "last_outcome", None) == "send_uncertain":
         return HELD  # It may have arrived, so a second one could stand beside it.
     return HELD if deliverer.held_count > held_before else REFUSED
+
+
+def unsent_note(deliverer: Any, note: str) -> str:
+    """`note` for a delivery that did not go, or that nobody waits for it."""
+    acted = getattr(deliverer, "last_outcome", None) == ACTED_INSTEAD
+    return NOBODY_WAITS if acted else note
 
 
 def held_note(deliverer: Any, note: str) -> str:

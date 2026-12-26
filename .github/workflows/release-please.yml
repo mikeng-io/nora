@@ -1,5 +1,5 @@
-# A patch is prepared when CI and Complete have both passed on the newest tested source commit:
-# each of them starts this workflow as it ends, so no machine stands waiting for them.
+# A patch's PR opens with the push and merges when CI and Complete have both passed on the newest
+# tested source commit: each of them starts this workflow as it ends, so no machine waits for them.
 # release-please alone publishes, independently of preparation.
 # Publication feeds the existing release-images -> deployments -> Komodo lane.
 name: release-please
@@ -131,6 +131,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_HEAD: release-please--branches--master--components--nora
+          EARLY: Opened while CI and Complete were still running. Only the release workflow merges it, once both have passed.
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
           APP_BOT_ID: ${{ vars.RELEASE_APP_BOT_USER_ID }}
           EVENT: ${{ github.event_name }}
@@ -151,22 +152,32 @@ jobs:
           python3 -m scripts.release_plan "${args[@]}" --out "$RUNNER_TEMP/release" > "$RUNNER_TEMP/plan.txt"
           cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
           grep -qx 'eligible=true' "$RUNNER_TEMP/plan.txt" || exit 0
-          # Only the owner goes past the verdict. The job token reads Actions for this command.
-          if [ "$EVENT" != workflow_dispatch ]; then
-            GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source" || {
-              verdict=$?
-              # 3: its runs are not over, or a newer push has them. One that ends starts this again.
-              [ "$verdict" -eq 3 ] && exit 0
-              exit "$verdict"
-            }
-          fi
           lease=$(git ls-remote origin "refs/heads/$PR_HEAD" | cut -f1)
-          # Only the owner selects a minor or major: another version at this master is that choice.
-          if [ "$EVENT" != workflow_dispatch ] && [ -n "$lease" ] &&
-             [ "$(git rev-parse --verify --quiet "$lease^")" = "$source" ] &&
-             ! git diff --quiet "$lease" -- .release-please-manifest.json; then
-            echo '::notice::The owner prepared another version from this commit; it stays.'
-            exit 0
+          number=$(gh pr list --head "$PR_HEAD" --base master --state open --json number --jq '.[0].number // empty')
+          if [ "$EVENT" != workflow_dispatch ] && [ -n "$number" ]; then
+            open=$(git show "$lease:.release-please-manifest.json" | sed -n 's/.*"\.": "\(.*\)".*/\1/p')
+            # Only the owner selects a minor or major, and only those end in .0.
+            if [[ "$open" == *.0 ]]; then
+              echo "::notice::The owner prepared $open; it stays."
+              exit 0
+            fi
+          fi
+          switch_off() {
+            case "$(gh pr view "$number" --json state,autoMergeRequest --jq '"\(.state) \(.autoMergeRequest != null)"')" in
+              'OPEN false') ;;
+              'OPEN true') gh pr merge "$number" --disable-auto ;;
+              *) echo "::error::Release PR $number is no longer open. Its own push goes on from here."; exit 1 ;;
+            esac
+          }
+          # Master moved: the merge was switched on for the commit before.
+          if [ -n "$number" ] && [ "$(git rev-parse "$lease^")" != "$source" ]; then switch_off; fi
+          # Only the owner goes past the verdict. The job token reads Actions for this command.
+          verdict=0
+          if [ "$EVENT" != workflow_dispatch ]; then
+            GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source" || verdict=$?
+            # 3: its runs are not over, or a newer push has them. The PR opens, so its own checks
+            # run meanwhile, and nothing merges it. The run that ends starts this again.
+            [ "$verdict" -eq 0 ] || [ "$verdict" -eq 3 ] || exit "$verdict"
           fi
           version=$(sed -n 's/^version=//p' "$RUNNER_TEMP/plan.txt")
           test -n "$APP_SLUG" && test -n "$APP_BOT_ID"
@@ -176,21 +187,32 @@ jobs:
           git add -- .release-please-manifest.json CHANGELOG.md nora/__init__.py pyproject.toml uv.lock
           git commit -m "chore(master): release $version"
           head=$(git rev-parse HEAD)
-          # One generated branch, protected from other writers. A moving master
-          # is re-prepared by its push run.
-          # A second look at the same master keeps the prepared commit, and the checks it has begun.
-          if [ -n "$lease" ] && prepared=$(git rev-parse --verify --quiet "$lease^{tree}") &&
+          title=$(cat "$RUNNER_TEMP/release/title.txt")
+          body="$RUNNER_TEMP/release/body.md"
+          [ "$verdict" -eq 0 ] || printf '\n\n%s\n' "$EARLY" >> "$body"
+          # One generated branch, protected from other writers. A moving master is re-prepared by
+          # its push run. A second look at the same master keeps the prepared commit, its text and
+          # the checks it has begun.
+          if [ "$EVENT" != workflow_dispatch ] && [ -n "$number" ] &&
+             prepared=$(git rev-parse --verify --quiet "$lease^{tree}") &&
              [ "$prepared $(git rev-parse "$lease^")" = "$(git rev-parse "HEAD^{tree}") $source" ]; then
             head=$lease
           else
+            if [ -n "$number" ]; then
+              # The published version is read from the title, so nothing may merge the old commit
+              # under the new one. The text goes first: the push starts the checks, which read it.
+              switch_off
+              gh pr edit "$number" --title "$title" --body-file "$body"
+            fi
             git push --force-with-lease="refs/heads/$PR_HEAD:$lease" origin "HEAD:$PR_HEAD"
+            if [ -z "$number" ]; then
+              number=$(gh pr create --base master --head "$PR_HEAD" --label 'autorelease: pending' \
+                --title "$title" --body-file "$body" | grep -oE '[0-9]+$')
+            fi
           fi
-          number=$(gh pr list --head "$PR_HEAD" --base master --state open --json number --jq '.[0].number // empty')
-          if [ -n "$number" ]; then
-            gh pr edit "$number" --title "$(cat "$RUNNER_TEMP/release/title.txt")" --body-file "$RUNNER_TEMP/release/body.md"
-          else
-            number=$(gh pr create --base master --head "$PR_HEAD" --label 'autorelease: pending' \
-              --title "$(cat "$RUNNER_TEMP/release/title.txt")" --body-file "$RUNNER_TEMP/release/body.md" | grep -oE '[0-9]+$')
+          if [ "$verdict" -ne 0 ]; then
+            echo "::notice::Release PR $number waits for CI and Complete on $source."
+            exit 0
           fi
           git fetch origin master
           test "$source" = "$(git rev-parse origin/master)" || {
@@ -200,7 +222,12 @@ jobs:
           test "$(gh pr view "$number" --json headRefOid --jq .headRefOid)" = "$head"
           # GitHub waits for required checks. No bypass,
           # admin mode or fallback token; this authority is metadata-only.
-          gh pr merge "$number" --auto --merge --match-head-commit "$head" \
-            --subject "merge: prepare release v$version (#$number)" \
-            --body "Generated release metadata from $source; required checks govern this merge."
+          switch_on() {
+            gh pr merge "$number" --auto --merge --match-head-commit "$head" \
+              --subject "merge: prepare release v$version (#$number)" \
+              --body "Generated release metadata from $source; required checks govern this merge."
+          }
+          # With its checks over it merges at once. While GitHub still works out the PR's state, it
+          # refuses the first try.
+          switch_on || { sleep 5; switch_on; }
           echo "pr=$number" >> "$GITHUB_OUTPUT"

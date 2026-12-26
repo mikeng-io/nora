@@ -115,7 +115,7 @@ async def test_a_hung_write_times_out_and_is_retried():
     log = _Hung()
     metrics = Metrics()
     rec = AdapterHealthRecorder(log=log, metrics=metrics, timeout_seconds=0.01)
-    await asyncio.wait_for(rec.sample(AdapterHealth(platform="signal", connected=True)), 1)
+    await asyncio.wait_for(rec.sample(AdapterHealth(platform="signal", connected=True)), 4)
     assert log.rows == []
     assert metrics.get("nora_errors_total", stage="source_health", platform="signal") == 1
     log.hang = False

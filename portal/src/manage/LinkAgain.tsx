@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { Button } from "@portal/ui/button";
 import { acted, api, read, SignedOut, type Schemas } from "../api/client";
 import type { Done } from "../api/proposed";
 import { q } from "../api/queries";
@@ -67,8 +68,8 @@ export function LinkAgain({ out }: { out: boolean }) {
         </div>
       )}
       {failure}
-      {going ? <button type="button" className="b q" onClick={() => setAsked(null)}>{t("manage.link.stop")}</button>
-        : state !== "linked" && state !== "no_number" && <button type="button" className="b" disabled={busy} onClick={() => void begin()}>{t(asked ? "manage.link.anew" : "manage.link.go")}</button>}
+      {going ? <Button variant="ghost" onClick={() => setAsked(null)}>{t("manage.link.stop")}</Button>
+        : state !== "linked" && state !== "no_number" && <Button variant="outline" disabled={busy} onClick={() => void begin()}>{t(asked ? "manage.link.anew" : "manage.link.go")}</Button>}
     </div>
   );
 }

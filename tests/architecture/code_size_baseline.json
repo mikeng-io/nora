@@ -420,8 +420,7 @@
   "internal_docstrings": 4
  },
  "tests/architecture/test_one_name_space_per_prompt.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
+  "comment_blocks": 2
  },
  "tests/architecture/test_one_quote_resolver.py": {
   "internal_docstrings": 1

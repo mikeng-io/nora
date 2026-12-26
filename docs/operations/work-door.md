@@ -21,7 +21,8 @@ names the queue she sends her own nudges to.
 ## Try it
 
 Use a database that no other Nora works on, with Telegram enabled and
-`[subagent]` and `[computer]` off. It needs no Redis address.
+`[subagent]` off. `[computer]` is off too, or
+[rented on AWS](../../deploy/aws/README.md#her-computer). It needs no Redis address.
 
 ```bash
 uv run nora --config config.toml work-door

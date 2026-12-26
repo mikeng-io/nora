@@ -42,7 +42,7 @@ jobs:
   classify:
     if: inputs.level != 'named'
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 4
     permissions:
       contents: read
       actions: read
@@ -54,7 +54,21 @@ jobs:
       testmon: ${{ steps.plan.outputs.testmon }}
       release_eligible: ${{ steps.plan.outputs.release_eligible }}
     steps:
+      # A checkout sometimes hangs for minutes, and everything waits for this job: it gets a
+      # minute and one more try.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: End the fetch that a stopped checkout leaves running
+        if: steps.checkout.outcome != 'success'
+        run: pkill -9 '^git' || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -253,6 +267,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         run: bash scripts/ci-apt-baseline.sh
@@ -484,6 +499,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         if: github.event_name == 'workflow_dispatch'
@@ -633,6 +649,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - uses: ./.github/actions/setup-ci-images
       - uses: ./.github/actions/setup-python-env
       - name: Match the audited Periphery Compose CLI
@@ -740,9 +757,7 @@ jobs:
           if-no-files-found: error
 
   checks:
-    timeout-minutes: >-
-      ${{ github.event_name == 'workflow_dispatch' && 5 ||
-          github.event_name == 'push' && 3 || 1 }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 8 || 4 }}
     # Also after a cancel: a skipped required check would count as passed. The jobs above stop,
     # or a run that a newer push replaced keeps its machines and holds that push's run back.
     if: ${{ always() && inputs.level != 'named' }}
@@ -752,9 +767,24 @@ jobs:
       contents: read
       actions: read
     steps:
+      # As in `classify`: this check is required, and nothing starts a cancelled one again.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
         with:
           fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: End the fetch that a stopped checkout leaves running
+        if: steps.checkout.outcome != 'success'
+        run: pkill -9 '^git' || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
         if: github.event_name == 'workflow_dispatch'

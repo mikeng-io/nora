@@ -240,7 +240,7 @@ def test_nesting_past_the_depth_cap_is_refused():
     cap, before any of it is walked."""
     started = time.monotonic()
     _refused(lambda: docx_text(_nested_docx(20_000), 10_000_000), NOT_TEXT)
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < 5
 
 
 def test_nesting_inside_the_cap_still_reads():

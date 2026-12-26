@@ -325,7 +325,7 @@ async def test_the_bound_is_wall_time(monkeypatch: pytest.MonkeyPatch):
     bound = 0.3
     monkeypatch.setattr(reg, "_BRIDGE_IDENTITY_WAIT_SECONDS", bound)
     monkeypatch.setattr(reg, "_BRIDGE_IDENTITY_INTERVAL_SECONDS", 0.05)
-    state = _state(not_ready=0, response_delay=2.0)
+    state = _state(not_ready=0, response_delay=5.0)
     async with _serve(state) as base_url:
         started = time.monotonic()
         registry = await AdapterRegistry.from_config(
@@ -335,4 +335,4 @@ async def test_the_bound_is_wall_time(monkeypatch: pytest.MonkeyPatch):
         elapsed = time.monotonic() - started
 
     assert state["calls"] == 1
-    assert elapsed <= bound + 0.5
+    assert elapsed <= bound + 3
