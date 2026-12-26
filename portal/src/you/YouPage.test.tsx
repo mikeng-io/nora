@@ -417,17 +417,19 @@ test("a try that was carried out unheard leaves the belief and what was said of 
 test("the keyboard waits for the window that asked for proof, and goes on to the next group where a group is gone", async () => {
   const GUESS = belief("guess", "You prefer mornings", 12, { part: "guess", reasoning: "abduced" });
   const { held } = await open(off, [done], [TEA, GUESS]);
-  const asked = document.createElement("dialog");
-  asked.open = true;
+  // It keeps the keyboard until it has faded.
+  const asked = Object.assign(document.createElement("div"), { className: "proof", tabIndex: -1 });
   document.body.append(asked);
   held.beliefs = [GUESS];
   await press(inSlip(TEA.text!, "Forget"));
-  await press(inSlip(TEA.text!, "Forget it"));
+  const forgets = press(inSlip(TEA.text!, "Forget it"));
+  asked.focus();
+  await forgets;
   await sees(() => expect(slips()).toEqual([GUESS.text]));
-  expect(document.activeElement).toBe(document.body);
-  asked.dispatchEvent(new Event("close"));
-  await sees(() => expect(document.activeElement).toBe(opener(GUESS.text!)));
+  await new Promise((go) => setTimeout(go, 120));
+  expect(document.activeElement).toBe(asked);
   asked.remove();
+  await sees(() => expect(document.activeElement).toBe(opener(GUESS.text!)));
 });
 
 test("what the conversation was asked about goes with the belief that is forgotten", async () => {
