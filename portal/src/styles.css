@@ -2167,8 +2167,15 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
   /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
   .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
   .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--p2) 94%, transparent); }
-  /* To frost the page anew for each size of a sheet that is almost solid costs frames, and nobody sees it while it moves. */
-  .rail .lg-menu-card[data-morphing] .lg-menu-surface.lg-glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  /* The library works out the sheet's size, blur and outline anew for each frame, and a phone loses frames in that. Here it has its full size at once
+     and only grows and fades, which the browser moves by itself. Frost is left out as it moves: on a sheet almost solid nobody sees it. */
+  .rail .lg-menu-card[data-morphing] .lg-menu-surface.lg-glass { --lg-landed: 1 !important; width: 100% !important; height: 100% !important; transform: none !important; border-radius: inherit !important; opacity: 1 !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .rail .lg-menu-card[data-morphing] .lg-menu-content { transform: none !important; opacity: 1 !important; filter: none !important; clip-path: none !important; }
+  .rail .lg-menu-glyph { display: none; }
+  .rail .lg-menu-card { transform-origin: calc(100% - 20px) calc(100% - 20px); }
+  .rail .lg-menu-card[data-phase=open] { animation: menu-in .2s var(--in); }
+  .rail .lg-menu-card[data-phase=leaving] { animation: menu-out .12s var(--out) both; }
+  .rail .lg-menu:has(> [data-phase=leaving]) > .lg-button { opacity: 1 !important; }
   /* The same rows as beside a wide page: a plate under the place that is open, and Nora on her own. Both weigh less than the
      library's rules for a row under a pointer or a sliding finger, whose highlight they would cover. */
   .rail .lg-menu-item { min-height: 34px; font-weight: 500; }
@@ -2220,9 +2227,14 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 ::view-transition-group(*) { animation-duration: .32s; animation-timing-function: var(--in); }
 ::view-transition-old(main) { animation: .12s var(--out) both vt-out; }
 ::view-transition-new(main) { animation: .24s var(--in) .06s both vt-in; }
+/* Until a change of page has ended, the browser takes every tap itself, so one from the phone's menu is short. */
+:root:active-view-transition-type(menu)::view-transition-group(*) { animation-duration: .18s; }
+:root:active-view-transition-type(menu)::view-transition-new(main) { animation-duration: .16s; animation-delay: .02s; }
 @keyframes up { from { transform: translateY(105%); } }
 @keyframes told { from { color: transparent; } }
 @keyframes knot { from { transform: scale(0); } }
+@keyframes menu-in { from { opacity: 0; transform: scale(.5); } }
+@keyframes menu-out { to { opacity: 0; transform: scale(.8); } }
 @keyframes vt-out { to { opacity: 0; } }
 @keyframes vt-in { from { opacity: 0; transform: translateY(6px); } }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; }

@@ -44,9 +44,13 @@ export const isAt = (p: Place, path: string) => path === p.to || p.under.some((u
 /** The menu acts as the finger lifts and is gone; the browser's own click would then press whatever lay under it. */
 export const onlyOnce = (e: TouchEvent) => { if ((e.target as Element).closest(".lg-menu-item")) e.preventDefault(); };
 
-/** Once the menu has closed, or is opened anew, or is gone with a phone that was turned. A page that is drawn while the menu still moves holds it still halfway. */
+/** Once the menu is out of sight, or is opened anew, or is gone with a phone that was turned. A page that is drawn while the menu still moves holds it still halfway. */
 function closed(menu: HTMLElement, then: () => void) {
-  requestAnimationFrame(() => (menu.isConnected && menu.querySelector(".lg-menu-card[data-phase=leaving]") ? closed(menu, then) : then()));
+  requestAnimationFrame(() => {
+    const leaving = menu.isConnected && menu.querySelector(".lg-menu-card[data-phase=leaving]");
+    // The library keeps it for a while after it has faded.
+    if (leaving && getComputedStyle(leaving).opacity !== "0") closed(menu, then); else then();
+  });
 }
 
 /** On a phone the places are behind one round button at the thumb. Nora is nearest to it, and opens over whatever is there. */
