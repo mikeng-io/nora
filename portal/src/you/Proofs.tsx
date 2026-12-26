@@ -18,6 +18,8 @@ import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { settle, useActHere } from "./keyboard";
 import { Ask, Part, Rows, useEachHere } from "./parts";
+import { Button } from "@portal/ui/button";
+import { Input } from "@portal/ui/input";
 
 type Proof = Schemas["ProofItem"];
 type Opened = Schemas["sign_in.new-proof.response"];
@@ -82,7 +84,7 @@ export function Proofs() {
           <>
             <Row mark={p.kind === "passkey" ? <KeyRound className="i" aria-hidden="true" /> : <Smartphone className="i" aria-hidden="true" />} id={`k-${p.id}`} name={nameOf(p)}
               line={<>{parts([p.label && p.kind === "second_factor" && t("you.app"), t("you.added", { time: clock(p.added_at) })])}{!p.removable && <><br />{t(p.reason === "last_proof" ? "you.lastProof" : "you.removableUnknown")}</>}</>}>
-              {p.removable && !(asked?.id === p.id && asked.now) && <button className="b sm" aria-describedby={`k-${p.id} k-${p.id}-line`} autoFocus={asked?.id === p.id} disabled={under.has(p.id)} onClick={() => setAsked({ id: p.id, now: true })}>{t("you.remove")}</button>}
+              {p.removable && !(asked?.id === p.id && asked.now) && <Button variant="outline" size="sm" aria-describedby={`k-${p.id} k-${p.id}-line`} autoFocus={asked?.id === p.id} disabled={under.has(p.id)} onClick={() => setAsked({ id: p.id, now: true })}>{t("you.remove")}</Button>}
             </Row>
             {asked?.id === p.id && asked.now && <Ask note={t(p.kind === "passkey" ? "you.passkeyOffNote" : "you.appOffNote")} yes={t("you.passkeyOffConfirm")} no={t("you.keep")} busy={under.has(p.id)} onYes={() => void remove(p.id, leaving)} onNo={() => setAsked({ id: p.id, now: false })} />}
           </>
@@ -94,8 +96,8 @@ export function Proofs() {
       {adding?.kind === "second_factor" && <NewApp opened={adding.opened} ended={ended} />}
       {!adding && list && (
         <div className="ways">
-          {byPasskey && canPasskey() && <button id="add-passkey" className="b" disabled={begin.busy} onClick={() => void add("passkey")}><KeyRound className="i" aria-hidden="true" />{t("you.addPasskey")}</button>}
-          {!list.some((p) => p.kind === "second_factor") && <button id="add-second_factor" className="b" disabled={begin.busy} onClick={() => void add("second_factor")}><Smartphone className="i" aria-hidden="true" />{t("you.addApp")}</button>}
+          {byPasskey && canPasskey() && <Button variant="outline" id="add-passkey" disabled={begin.busy} onClick={() => void add("passkey")}><KeyRound className="i" aria-hidden="true" />{t("you.addPasskey")}</Button>}
+          {!list.some((p) => p.kind === "second_factor") && <Button variant="outline" id="add-second_factor" disabled={begin.busy} onClick={() => void add("second_factor")}><Smartphone className="i" aria-hidden="true" />{t("you.addApp")}</Button>}
         </div>
       )}
       {!adding && byPasskey && !canPasskey() && <p className="small soft">{t("you.oldBrowser")}</p>}
@@ -144,13 +146,13 @@ function NewPasskey({ opened, options, ended, anew }: Adding & { options: object
       <p className="small">{t("you.passkeyHow")}</p>
       <div className="field">
         <label htmlFor="k-word">{t("you.passkeyWord")}</label>
-        <input id="k-word" className="input" autoFocus maxLength={64} autoComplete="off" placeholder={t("you.passkeyWordSuch")} value={label} disabled={!!made} onChange={(e) => setLabel(e.target.value)} />
+        <Input id="k-word" autoFocus maxLength={64} autoComplete="off" placeholder={t("you.passkeyWordSuch")} value={label} disabled={!!made} onChange={(e) => setLabel(e.target.value)} />
       </div>
       <Came to={came} />
       {failure}
       <div className="ways">
-        <button className="b pri" disabled={waits || busy}>{t(waits ? "proof.waits" : over ? "you.addAnew" : made ? "lost.again" : "you.passkeyMake")}</button>
-        <button type="button" className="b q" onClick={() => void ended(opened, false)}>{t("you.addLeave")}</button>
+        <Button type="submit" disabled={waits || busy}>{t(waits ? "proof.waits" : over ? "you.addAnew" : made ? "lost.again" : "you.passkeyMake")}</Button>
+        <Button variant="ghost" onClick={() => void ended(opened, false)}>{t("you.addLeave")}</Button>
       </div>
     </form>
   );
@@ -178,7 +180,7 @@ function NewApp({ opened, ended }: Adding) {
       {opened.qr?.startsWith("data:image/") && <img className="qr" src={opened.qr} alt={t("you.appPicture")} />}
       {opened.secret && <p className="small">{t("you.appSecret")}<br /><span className="mono secret">{inFours(opened.secret)}</span></p>}
       <AppCode go={t("you.appAdd")} check={check} done={() => ended(opened, true)} />
-      <button type="button" className="b q" onClick={() => void ended(opened, false)}>{t("you.addLeave")}</button>
+      <Button variant="ghost" onClick={() => void ended(opened, false)}>{t("you.addLeave")}</Button>
     </div>
   );
 }

@@ -21,6 +21,8 @@ import { clock } from "../time";
 import { settle, useActHere } from "./keyboard";
 import { forgetCode, forgetUsed, showCode, useCode } from "./linkcode";
 import { Ask, leave } from "./parts";
+import { Button } from "@portal/ui/button";
+import { Input } from "@portal/ui/input";
 
 type Account = Schemas["AccountItem"];
 type Link = Schemas["LinkItem"];
@@ -97,7 +99,7 @@ export function Accounts() {
       {closed && <p ref={note} tabIndex={-1} className="note" role="status">{t(`link.closed.${closed.how}`, { other: closed.other })}</p>}
       <Held read={accounts} what={t("read.accounts")}>{(all) => <ul className="rows">{all.items.map((a) => <li key={a.id}><OneAccount account={a} opened={(link) => { forget(); setOpened(link); }} others={all.items.filter((b) => b !== a)} /></li>)}</ul>}</Held>
       {forAll && <p className="small soft">{t(`link.why.${forAll}`)}</p>}
-      {forAll === "second_factor_needed" && proofs.data?.payload && <button className="b sm" onClick={() => void prove()}>{t("link.prove")}</button>}
+      {forAll === "second_factor_needed" && proofs.data?.payload && <Button variant="outline" size="sm" onClick={() => void prove()}>{t("link.prove")}</Button>}
     </Pane>
   );
 }
@@ -121,10 +123,10 @@ function OneAccount({ account, others, opened }: { account: Account; others: Acc
   return (
     <>
       <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{label && why && <br />}{why}{reason === "account_not_proved" && door && <><br />{t("provider.whose", { platform: name })}</>}</>}>
-        {reason === "account_not_proved" && door && <Provider of={door} go="link.signIn" next="/you?view=control" inside small about={`c-${id} c-${id}-line`} />}
+        {reason === "account_not_proved" && door && <Provider of={door} go="link.signIn" next="/you?view=control" inside small={Button} about={`c-${id} c-${id}-line`} />}
         {!!can?.length && <span className="ways">
-          {can.includes("link") && <button className="b sm" aria-describedby={`c-${id} c-${id}-line`} aria-expanded={bringing} onClick={() => setBringing(!bringing)}>{t("link.begin")}</button>}
-          {can.includes("unlink") && !asked && <button className="b sm" aria-describedby={`c-${id} c-${id}-line`} autoFocus={asked === false} disabled={busy} onClick={() => setAsked(true)}>{t("link.unlink")}</button>}
+          {can.includes("link") && <Button variant="outline" size="sm" aria-describedby={`c-${id} c-${id}-line`} aria-expanded={bringing} onClick={() => setBringing(!bringing)}>{t("link.begin")}</Button>}
+          {can.includes("unlink") && !asked && <Button variant="outline" size="sm" aria-describedby={`c-${id} c-${id}-line`} autoFocus={asked === false} disabled={busy} onClick={() => setAsked(true)}>{t("link.unlink")}</Button>}
         </span>}
       </Row>
       {asked && <Ask note={[t("link.unlinkNote", { platform: name }), !backIn(others, ways.data, proofs.error ? undefined : proofs.data?.payload?.items) && t("link.unlinkOut"), written && t("you.unsent")].filter(Boolean).join(t("join.sentences"))} yes={t("link.unlinkYes")} no={t("you.keep")} busy={busy} onYes={() => void unlink()} onNo={() => setAsked(false)} />}
@@ -183,22 +185,22 @@ function Bring({ account, opened }: { account: Account; opened: (link: string) =
         <div role="status">
           <p ref={there} tabIndex={-1} className="mono linkcode">{shown.code}</p>
           <p className="small soft">{t("link.codeNote", { time: clock(shown.until) })}</p>
-          <button className="b q sm" onClick={() => { flushSync(() => { forgetCode(); setHad(false); }); entry.current?.focus(); }}>{t("link.codeInstead")}</button>
+          <Button variant="ghost" size="sm" onClick={() => { flushSync(() => { forgetCode(); setHad(false); }); entry.current?.focus(); }}>{t("link.codeInstead")}</Button>
         </div>
       ) : (
         <>
           {had && <p className="small soft" role="status">{t("link.codeOver")}</p>}
-          <button className="b" disabled={making.busy} onClick={() => void make()}>{t(had ? "link.codeNew" : "link.codeShow")}</button>
+          <Button variant="outline" disabled={making.busy} onClick={() => void make()}>{t(had ? "link.codeNew" : "link.codeShow")}</Button>
         </>
       )}
       {making.failure}
       {!shown && <form onSubmit={(e) => (e.preventDefault(), void give())}>
         <div className="field">
           <label htmlFor={field}>{t("link.codeField")}</label>
-          <input ref={entry} id={field} className="input mono" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={64} value={code} onChange={(e) => setCode(e.target.value)} required />
+          <Input ref={entry} id={field} className="mono" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={64} value={code} onChange={(e) => setCode(e.target.value)} required />
         </div>
         {giving.failure}
-        <button className="b" disabled={giving.busy}>{t("link.codeGive")}</button>
+        <Button type="submit" variant="outline" disabled={giving.busy}>{t("link.codeGive")}</Button>
       </form>}
     </div>
   );
@@ -248,8 +250,8 @@ function Request({ link, next, linked }: { link: Link; next: boolean; linked: (o
       {failure}
       {!finishing && (
         <div className="ways">
-          {!mine.approved && <button className="b pri" disabled={busy} onClick={() => void decide("approve_link")}>{t("link.approve")}</button>}
-          <button className="b" disabled={busy} onClick={() => void decide("refuse_link")}>{t(mine.approved ? "link.takeBack" : "link.refuse")}</button>
+          {!mine.approved && <Button disabled={busy} onClick={() => void decide("approve_link")}>{t("link.approve")}</Button>}
+          <Button variant="outline" disabled={busy} onClick={() => void decide("refuse_link")}>{t(mine.approved ? "link.takeBack" : "link.refuse")}</Button>
         </div>
       )}
     </section>

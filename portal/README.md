@@ -74,8 +74,8 @@ one still picture when it says so.
 A control or a common pattern is the official shadcn/ui one on Base UI
 ([ADR 0051](../docs/adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md)). `npx shadcn@4.24.1 add <name>`
 puts it into `src/ui`, where it stays as it came; `src/ui/ui.css` gives all of them Nora's look and names the folders whose
-class names Tailwind reads, so a page that writes such names is added there when it moves. Manage, Settings, the menu's choice
-of light or dark and the large view of a message's picture have moved: the others have the plain elements of `styles.css`
+class names Tailwind reads, so a page that writes such names is added there when it moves. Manage, Settings, You, the menu's
+choice of light or dark and the large view of a message's picture have moved: the others have the plain elements of `styles.css`
 until they are changed.
 
 ## Glass
