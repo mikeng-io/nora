@@ -488,7 +488,7 @@ test("a row that may rest on more than one answer can name says so, and any othe
 test("that there is nothing is said only once all was looked through", async () => {
   await open([row("spring", "item", "message", 24 * 200, { by: "ann" })], {}, { takes: 3_500 });
   // The last months are read four parts at a time, and then it is asked whether there is anything before them.
-  expect(find(".ghead [role=status]").textContent).toContain("Reading the last three months");
+  expect(find(".ghead [role=status]").textContent).toContain("Reading the last two months");
   await pass(7_500);
   expect(find(".ghead [role=status]").textContent).toContain("Reading further back");
   // With nothing to look at, nothing is there to press.
@@ -536,7 +536,7 @@ test("of what was said in a direct room, by Nora too, it is said only that it wa
 test("until the first rows are there the page says that they are being read, and when they cannot be read only that", async () => {
   const many = Array.from({ length: 300 }, (_, i) => row(`said-${i}`, "item", "message", 1 + i / 10, { by: "ann" }));
   await open(many, {}, { takes: 5_000 });
-  expect(find(".ghead [role=status]").textContent).toContain("Reading the last three months");
+  expect(find(".ghead [role=status]").textContent).toContain("Reading the last two months");
   await pass(2_000);
   expect(find(".ghead").textContent).toContain("Stitches are what happened");
   await act(async () => root!.unmount());
@@ -567,6 +567,58 @@ test("a name finds a row whose words are not there yet", async () => {
   await click(find(".glistb"));
   await type("Ravi");
   expect(lines()).toHaveLength(1);
+});
+
+/** Something said lately, by somebody long ago, and something at the very start. */
+const longAgo = () => [row("today", "item", "message", 2, { by: "ann" }), row("hers", "item", "message", 24 * 130, { by: "cleo", people: [{ id: "cleo", name: "Cleo" }] }), row("first", "item", "message", 24 * 350, { by: "ann" })];
+
+test("a person of whom nothing lately is there has it looked for further back, and that there is nothing is said only once all was read", async () => {
+  const says = () => find(".gonly > span:not(.av)").textContent;
+  await open(longAgo());
+  nora.takes = 2_000;
+  await act(async () => go({ who: "cleo" }));
+  await pass(500);
+  expect(says()).toMatch(/: nothing so far, reading further back…$/);
+  await pass(20_000);
+  expect(says()).toBe("Only Cleo");
+  await act(async () => go({ room: "no such room" }));
+  await pass(500);
+  expect(says()).toMatch(/: nothing so far, reading further back…$/);
+  await pass(60_000);
+  expect(says()).toMatch(/: nothing here$/);
+});
+
+test("a search that finds nothing goes further back by itself, and the list says how far back it goes", async () => {
+  await open(longAgo());
+  await click(find(".glistb"));
+  expect(find("#glistpart").textContent).toMatch(/The list goes back to \d+ \w+/);
+  nora.takes = 2_000;
+  await type("Cleo");
+  await pass(500);
+  expect(find(".glist").textContent).toContain("Nothing so far. Reading further back…");
+  await pass(20_000);
+  expect([lines().length, find(".glist").textContent]).toEqual([1, expect.not.stringContaining("Nothing")]);
+  await type("zebra");
+  await pass(500);
+  expect(find(".glist").textContent).not.toContain("Nothing here has those words");
+  await pass(60_000);
+  expect(find(".glist").textContent).toContain("Nothing here has those words");
+  expect(find("#glistpart").textContent).not.toContain("goes back to");
+});
+
+test("where it cannot go further back, a search says how far it looked and leaves the way back open", async () => {
+  await open(longAgo(), {}, { shut: 24 * 61 });
+  await click(find(".glistb"));
+  await type("zebra");
+  await pass(5_000);
+  expect(find(".glist").textContent).toMatch(/Nothing since \d+ \w+/);
+  expect(find(".glist > .b").textContent).toBe("Read further back");
+});
+
+test("a row from before what was read opens by its address", async () => {
+  await open(longAgo(), { row: "hers" });
+  expect(find(".gself").textContent).toContain("Cleo");
+  expect(find(".gmiss")).toBeNull();
 });
 
 test("a list whose chosen kind has gone does not say that nothing matches words nobody typed", async () => {
@@ -703,7 +755,7 @@ test("the wheel moves the picture from under the pointer, and nothing is said of
 });
 
 test("coming nearer by keyboard keeps the row that was walked to where it is", async () => {
-  await open([...matter(), row("first", "item", "message", 24 * 80, { by: "ann" }), row("far", "intention", "achieve", 1, { state: "open", due_at: hours(24 * 80) })]);
+  await open([...matter(), row("first", "item", "message", 24 * 55, { by: "ann" }), row("far", "intention", "achieve", 1, { state: "open", due_at: hours(24 * 80) })]);
   find(".gstage").focus();
   await press("ArrowRight");
   const across = () => Number(/translate\(([-\d.]+)px/.exec(card().transform)![1]), was = across();
