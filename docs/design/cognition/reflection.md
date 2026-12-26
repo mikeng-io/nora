@@ -50,12 +50,19 @@ One day, run through:
 Code finds where each change lands, by link, by meaning and by time, with the searches of
 [retrieval](retrieval.md).
 
-- **Two changes are gathered when their areas share something particular**: a game, an exam, a
-  release, a night, a note that is held.
-- **A person, a room, the unit and Nora herself never gather by themselves.** Everything leads to
-  them, so meeting there says nothing. They are part of each area and join none.
-- What code cannot see, such as the same thing in other words, is left to the quick look, which sees
-  the gatherings side by side.
+Two changes are gathered by what their areas share:
+
+| they share | gathered | among friends | at work |
+|---|---|---|---|
+| **something particular**: a thing, a matter, a note that is held | yes | the exam, the game | the contract, the release |
+| **one thing everything leads to**: a person, a room, an evening, the unit, Nora | no | only Ana | only the project lead |
+| **two such things of different kinds** | yes | Ana, and that night | the project lead, and that morning |
+
+- **What code cannot see, the quick look joins**, such as the same thing in other words: "I can't keep
+  my eyes open" and "slept 3 hours". It sees the gatherings side by side.
+- **Rather too much than too little.** On a busy evening Ana and that night bring in all she did. The
+  thinking can leave out what does not belong; it cannot add what it never saw. A gathering too large
+  to think about at once is split at its particular things.
 - An area brings back events as well as notes, those that were passed over before among them. A
   third late night is seen as a third only then.
 
