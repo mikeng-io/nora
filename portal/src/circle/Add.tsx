@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { SegmentedControl } from "glisse";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@portal/ui/button";
+import { Input } from "@portal/ui/input";
 import type { MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { talk } from "../conversation/state";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
+import { OneOf } from "../shell/OneOf";
 import { Select } from "../shell/Select";
 import { Waiting } from "../shell/states";
 import { Avatar, platformName, useNames } from "../shell/people";
@@ -72,6 +74,9 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   // The map draws the pin for as long as it is asked for here.
   const aims = pinned && !told;
   useEffect(() => { aimed.set(aims); return () => aimed.set(false); }, [aims]);
+  // It may come only after the panel gave the keyboard to what was there before it.
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { const on = document.activeElement; if (!on || on === document.body || on.closest(".marks")) title.current?.focus({ preventScroll: true }); }, []);
   const kinds = (["event", "place"] as const).filter((k) => k === "event" || week.places !== "unserved");
 
   const save = async () => {
@@ -105,16 +110,16 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
         <h2>{t("add.told")}</h2>
         <p className="soft">{t("add.toldNote")}</p>
         <div className="quickopts">
-          <button className="b pri" onClick={() => (showEveryone(), talk.open.set(true))}>{t("add.toTalk")}</button>
-          <button className="b q" onClick={showEveryone}>{t("add.toMap")}</button>
+          <Button onClick={() => (showEveryone(), talk.open.set(true))}>{t("add.toTalk")}</Button>
+          <Button variant="ghost" onClick={showEveryone}>{t("add.toMap")}</Button>
         </div>
       </div>
     );
   }
   return (
     <form className="addf" onSubmit={(e) => (e.preventDefault(), void save())}>
-      <h2 tabIndex={-1}>{t("add.title")}</h2>
-      {kinds.length > 1 && <SegmentedControl aria-label={t("add.title")} value={kind} onValueChange={(k) => change({ adding: k as typeof kind })} items={kinds.map((k) => ({ value: k, label: t(`add.${k}`) }))} />}
+      <h2 ref={title} tabIndex={-1}>{t("add.title")}</h2>
+      {kinds.length > 1 && <OneOf label={t("add.title")} value={kind} onChoose={(k) => change({ adding: k })} items={kinds.map((k) => ({ value: k, label: t(`add.${k}`) }))} />}
       {pinned && <>
         {noMap ? <p className="small" role="status">{t("add.needsMap")}</p> : <p className="small soft">{t("add.how")}</p>}
         <p className="small swap" key={known?.id ?? near?.place.id ?? "none"}>
@@ -123,12 +128,12 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
       </>}
       <div className="field">
         <label htmlFor="add-name">{t(kind === "event" ? "add.what" : "add.name")}</label>
-        <input id="add-name" className="input" value={name} maxLength={NAME} onChange={(e) => setName(e.target.value)} autoComplete="off" required />
+        <Input id="add-name" value={name} maxLength={NAME} onChange={(e) => setName(e.target.value)} autoComplete="off" required />
       </div>
       {kind === "event" && !known && (
         <div className="field">
           <label htmlFor="add-where">{t("add.where")}</label>
-          <input id="add-where" className="input" value={spoken} maxLength={NAME} onChange={(e) => setSpoken(e.target.value)} autoComplete="off" required />
+          <Input id="add-where" value={spoken} maxLength={NAME} onChange={(e) => setSpoken(e.target.value)} autoComplete="off" required />
         </div>
       )}
       {kind === "event" && roomGone && <p className="small danger" role="alert">{t("add.roomGone")}</p>}
@@ -145,7 +150,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
         <>
           <div className="field">
             <label htmlFor="add-note">{t("add.note")}</label>
-            <input id="add-note" className="input" value={note} maxLength={NOTE} onChange={(e) => setNote(e.target.value)} autoComplete="off" />
+            <Input id="add-note" value={note} maxLength={NOTE} onChange={(e) => setNote(e.target.value)} autoComplete="off" />
           </div>
           {gone && <p className="small danger" role="alert">{t("add.groupGone")}</p>}
           {groups && (gone || groups.length > 1) && (
@@ -191,8 +196,8 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
       {kind === "event" ? <p className="small soft">{t("add.eventNote")}</p> : unit ? <p className="small">{t("add.placeNote", { group: groupOf(groups!, unit.id) })}</p> : !groups ? !inThem.error && <Waiting what={t("read.rooms")} many={1} /> : !groups.length && <p className="small soft">{t("add.noGroup")}</p>}
       {failure}
       <div className="quickopts">
-        {(kind === "event" || !groups || groups.length > 0) && <button className="b pri" disabled={busy || (pinned && !at) || !(kind === "place" ? unit : room)}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</button>}
-        <button type="button" className="b q" onClick={showEveryone}>{t("add.cancel")}</button>
+        {(kind === "event" || !groups || groups.length > 0) && <Button type="submit" disabled={busy || (pinned && !at) || !(kind === "place" ? unit : room)}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</Button>}
+        <Button variant="ghost" onClick={showEveryone}>{t("add.cancel")}</Button>
       </div>
     </form>
   );

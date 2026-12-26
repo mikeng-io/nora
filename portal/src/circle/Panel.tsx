@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarDays, MapPin, MessageCircle, UsersRound, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, useEffect, useRef, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import type { MapPlace, Person } from "../api/proposed";
 import { q } from "../api/queries";
@@ -11,18 +11,18 @@ import { parts, t } from "../i18n";
 import { nowMs } from "../now";
 import { useAct } from "../shell/act";
 import { Glaze } from "../shell/Glaze";
+import { StatisticsComing } from "../people/StatisticsComing";
+import { Late } from "../shell/Late";
 import { Avatar, Avatars, hue, list, useNames } from "../shell/people";
 import { RoomLine, useRoomName } from "../shell/rooms";
 import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { useGallery } from "../pictures/data";
 import { Strip } from "../pictures/Strip";
-import { Add } from "./Add";
 import { Pin } from "../shell/drawings";
 import { whichPlace } from "./here";
 import { NotThere, Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { Statistics } from "../people/Statistics";
 import { known, knownTogether, metAt, useReach, useWeek, type Part, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
 import { placesOf } from "../threads/event";
@@ -31,6 +31,9 @@ import { legAt, type Leg, type Track } from "./movement";
 import { Block, Head, NAME, plain, PlaceMark, REFUSED, useGroupName, WhereToCome } from "./parts";
 import { allPlaced, knownUntil, placed, signal, usePeople } from "./signal";
 import { dayWords, guessesOf, legName, spanOf, useWhereNow, whereabouts } from "./words";
+
+/** These two come by themselves: few open them, or they come after the rest, and what draws them is large. */
+const Add = lazy(() => import("./Add").then((m) => ({ default: m.Add }))), Statistics = lazy(() => import("../people/Statistics").then((m) => ({ default: m.Statistics })));
 
 const KINDS: [Kind, LucideIcon][] = [["people", UsersRound], ["events", CalendarDays], ["places", MapPin]];
 const FAILED = { places: "read.places", events: "read.events", day: "read.theDay", dayPart: "read.partOfDay" } as const;
@@ -61,7 +64,7 @@ export function Panel() {
   const track = person && (week.tracks(day).find((tr) => tr.person.id === person.id) ?? { person, legs: [] });
   // What was asked for is waited for, and nothing else is put in its place meanwhile.
   const waits = (!people && !error && (!!who || week.places === "waits")) || (!!place && !at && week.places === "waits") || (!!event && !coming && week.coming === "waits");
-  const body = adding ? <Add week={week} kind={adding} />
+  const body = adding ? <Late meanwhile={<Waiting many={4} />}><Add week={week} kind={adding} /></Late>
     : waits ? <Waiting what={t("read.map")} many={4} />
     : track ? <PersonDay week={week} track={track} />
     : at ? <PlaceView place={at} />
@@ -342,7 +345,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
           );
         })}
       </ol>}
-      {day === 0 && <Statistics person={id} />}
+      {day === 0 && <Late meanwhile={<StatisticsComing person={id} />}><Statistics person={id} /></Late>}
       <div className="acts">
         <Link className="b" to="/people/$id" params={{ id: track.person.id }}>{t("circle.aboutPerson", { name })}</Link>
       </div>
