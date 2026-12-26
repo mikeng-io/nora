@@ -2,68 +2,61 @@
 class: operations
 subject: how to connect, verify and disconnect each chat platform and Discord voice
 owns:
-  - "platform connection: the prerequisites, per-service credentials, config, startup, checks and disconnect steps for each chat platform and Discord voice"
+  - "platform connection: the prerequisites, per-service credentials, config, apply, checks and disconnect steps for each chat platform and Discord voice"
 links:
   - {to: docs/design/platform/README.md, rel: uses}
   - {to: docs/operations/configuration.md, rel: uses}
   - {to: docs/operations/bridge-operations.md, rel: uses}
+  - {to: docs/operations/runbook.md, rel: uses}
   - {to: docs/operations/work-door.md, rel: uses}
 ---
 
 # Connect a platform
 
-Each chat platform runs in a bridge container on the private `nora` Docker network. The bridge holds the platform session and speaks Nora's `platform` contract. Nora holds no chat account sessions in bridge mode.
+This guide is for an operator whose Nora already runs from a release through the installed wrapper ([Komodo procedure](../../deploy/komodo/README.md), [configuration](configuration.md)) and who wants to add one chat platform or Discord voice. A first install from scratch is not covered here ([mikeng-io/nora#368](https://github.com/mikeng-io/nora/issues/368)).
 
-How bridges queue events, emit telemetry and are replaced together with Nora lives in [bridge operations](bridge-operations.md). Which file holds each setting lives in [configuration](configuration.md). How the design treats each platform lives in [platform design](../design/platform/README.md).
+Each chat platform runs in its own bridge container on the private `nora` Docker network. The bridge holds the platform session and speaks Nora's `platform` contract. How bridges queue events, emit telemetry and are replaced together with Nora lives in [bridge operations](bridge-operations.md).
 
 ## Shared steps
 
-Do these once per platform you connect.
+Do these for every platform you connect.
 
-### 1. Generate per-service credentials
+### 1. Keep Signal enabled
 
-Run `nora auth service` inside Nora's environment. Each run prints one `credential` and one `recogniser` pair, shown once and not stored. Never reuse a pair across two services.
+Nora refuses to start without `[platforms.signal]` enabled (`StartupError: no platform adapter is enabled`), even when another platform is enabled (`nora/app/composition_platforms.py`). Signal must stay on, and every other platform runs beside it.
 
-For each platform in use (`<PLATFORM>` is `SIGNAL`, `TELEGRAM`, `DISCORD`, `WHATSAPP` or `INSTAGRAM`):
+### 2. Create per-service credentials
 
-| pair | goes into | purpose |
-|---|---|---|
-| `<PLATFORM>_BRIDGE_CREDENTIAL` | Nora (`secret.toml` or `.env`) | Nora sends it to the bridge |
-| `<PLATFORM>_BRIDGE_RECOGNISER` | the bridge (`NORA_BRIDGE_RECOGNISER`) | the bridge checks Nora with it |
-| `<PLATFORM>_BRIDGE_PROJECTION_CREDENTIAL` | `bridge-projection` | the publisher sends it to the bridge |
-| `<PLATFORM>_BRIDGE_PROJECTION_RECOGNISER` | the bridge (`NORA_BRIDGE_PROJECTION_RECOGNISER`) | the bridge checks the publisher with it |
-| `<PLATFORM>_BRIDGE_OPERATOR_RECOGNISER` *(optional)* | the bridge (`NORA_BRIDGE_OPERATOR_RECOGNISER`) | lets an operator read `/v1/system/health` by hand |
+Run `uv run nora auth service` (or the same command inside Nora's container) once for each pair the platform needs. Each run prints one `credential` and one `recogniser`, shown once and not stored. Never reuse a pair across two services.
+
+Put credentials and recognisers in `secret.toml` under `[credentials]`. The full map of variable names, consumers and `NORA_BRIDGE_TOKEN` requirements lives in [configuration](configuration.md#consumer-and-delivery-map); do not maintain a second copy here. For non-secret variables required by the bridges (`NORA_BRIDGE_CORRELATION_KEY` as hex, URL-safe Redis ACL passwords), see the same table and `.env.example`.
 
 A bridge without `NORA_BRIDGE_RECOGNISER` keeps capturing messages, answers `503` on `/ready`, and rejects Nora's calls. A malformed recogniser stops the bridge from starting.
 
-`NORA_BRIDGE_TOKEN` is still required (`:?`) in `docker-compose.yml` for four services:
+### 3. Choose an `account_key`
 
-- `instagram-bridge`: authenticates `/health`, `/accounts…`, `/posts…` and `/mentions` (`NORA_BRIDGE_API_TOKEN` falls back to `NORA_BRIDGE_TOKEN`).
-- `nora`: authenticates `/app/v1/bridge/` and calls to Instagram's social routes.
-- `voice-sidecar`: authenticates audio frames sent to `voice-wake`.
-- `voice-wake`: checks audio frames received from `voice-sidecar`.
-
-### 2. Choose an `account_key`
-
-`account_key` is an opaque stream identifier, never derived from a phone number or account id. Use the same value in three places:
+`account_key` is an opaque stream identifier, never derived from a phone number or account id. Set the same value in two places:
 
 - `config.toml`: `[platforms.<name>] account_key`
-- `.env`: `<PLATFORM>_BRIDGE_ACCOUNT_KEY` (passed to the bridge as `NORA_BRIDGE_ACCOUNT_KEY`)
-- `bridge-projection`: `<PLATFORM>_BRIDGE_ACCOUNT_KEY`
+- `.env`: `<PLATFORM>_BRIDGE_ACCOUNT_KEY` (passed to both the bridge as `NORA_BRIDGE_ACCOUNT_KEY` and `bridge-projection`)
 
 `signal-bridge`, `discord-bridge` and `telegram-bridge` refuse an empty value, refuse `"default"`, and require `[a-z0-9_-]`. `whatsapp-bridge` and `instagram-bridge` refuse an empty value.
 
-### 3. Admit people and rooms
+### 4. Admit people and rooms
 
-With `[identity] backend = "file"`, add people to `identity.toml` (under `[[persons.<id>.<platform>]]`) and rooms to `policy.toml` (under `[[conversations]]`). Valid edits hot-reload within three seconds. See [policy.example.toml](../../policy.example.toml) and [identity.example.toml](../../identity.example.toml) for the exact shapes.
+With `[identity] backend = "file"`, add people to `identity.toml` (under `[[persons.<id>.<platform>]]`) and rooms to `policy.toml` (under `[[conversations]]`). Valid edits hot-reload within three seconds; see [identity.example.toml](../../identity.example.toml) and [policy.example.toml](../../policy.example.toml) for the exact shapes.
 
 With `[identity] backend = "managed"`, manage people, accounts and room grants through the managed services ([configuration](configuration.md#managed-identity-and-access)).
 
-### 4. Check what `docker-compose.yml` currently requires
+### 5. Apply a change through the release wrapper
 
-`docker-compose.yml` currently requires all 19 `${VAR:?}` variables to parse, including Signal, Discord, WhatsApp, Instagram, portal auth and `NORA_BRIDGE_TOKEN`, and gives `nora` an unconditional `depends_on` on healthy `signal-bridge`. You cannot currently start a Compose stack without `signal-bridge` and those variables set.
+Use the procedure in [nora-deploy step 3](../../.agents/skills/nora-deploy/SKILL.md#3-config-change):
 
-### 5. Check readiness and silence
+1. Under the deploy lock, back up and validate the edited `config.toml` copy against the running image, then copy it into place in situ (preserving the mount inode).
+2. Write `/etc/komodo/nora-deploy/config-reload.json` (mode `0600`) naming only the files you changed, for example `{"files":["config.toml","secret.toml",".env"]}`.
+3. Release the lock and run manual native `DeployStack`.
+
+### 6. Check readiness and silence
 
 Every bridge serves unauthenticated `/live`, `/ready` and `/metrics` on its container port inside the `nora` network:
 
@@ -85,16 +78,21 @@ Confirm both:
 
 ### What you need
 
-- A dedicated Signal account registered or linked into `./state/signal-cli`, owned by UID/GID `1000` (mode `700`). Keep this directory backed up; never re-register or unlink a live account without an explicit decision.
+- A dedicated Signal account stored in `./state/signal-cli` (owned by UID/GID `1000`, mode `700`). Never re-register or unlink a live account without an explicit decision.
+- A verified procedure to register or link a new Signal account is **missing** from the runbook; do not invent or improvise one against a live store.
+- Building `signal-bridge` from source requires the signed `signal-cli` tarball, which is not in git; fetch it with `bash deploy/signal-cli/fetch.sh` before building (`deploy/signal-bridge/Dockerfile`).
 - Writable `./state/bridge/signal` for the capture journal and attachments.
-- Redis (`nq-producer`), PostgreSQL (`db`) and `bridge-projection`.
 
 ### Credentials
 
-- `SIGNAL_ACCOUNT` in `.env` (the registered phone number).
-- Two `nora auth service` pairs: `SIGNAL_BRIDGE_CREDENTIAL` / `SIGNAL_BRIDGE_RECOGNISER` and `SIGNAL_BRIDGE_PROJECTION_CREDENTIAL` / `SIGNAL_BRIDGE_PROJECTION_RECOGNISER` (plus optional `SIGNAL_BRIDGE_OPERATOR_RECOGNISER`).
-- `SIGNAL_BRIDGE_ACCOUNT_KEY` in `.env` (opaque `[a-z0-9_-]`, not `"default"`).
-- Shared bridge settings required by Compose: `NORA_BRIDGE_CORRELATION_KEY`, `NORA_REDIS_PRODUCER_PASSWORD`, `POSTGRES_PASSWORD`.
+In `secret.toml` (`[credentials]`):
+
+- Two `uv run nora auth service` pairs: `SIGNAL_BRIDGE_CREDENTIAL` / `SIGNAL_BRIDGE_RECOGNISER` and `SIGNAL_BRIDGE_PROJECTION_CREDENTIAL` / `SIGNAL_BRIDGE_PROJECTION_RECOGNISER` (plus optional `SIGNAL_BRIDGE_OPERATOR_RECOGNISER`).
+
+In `.env`:
+
+- `SIGNAL_ACCOUNT` (the registered phone number)
+- `SIGNAL_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
 
 ### Configuration
 
@@ -107,18 +105,14 @@ mode = "bridge"
 base_url = "http://signal-bridge:18090"
 account_key = "signal-acct-1"
 account = ""
-# credential_env = "SIGNAL_BRIDGE_CREDENTIAL"
+credential_env = "SIGNAL_BRIDGE_CREDENTIAL"
 ```
 
-`mode` defaults to `"direct"` in code; set `"bridge"` for `signal-bridge`. List allowed rooms in `policy.toml` using the Signal `groupId` (base64). Run `nora groups` to list group ids.
+`mode` defaults to `"direct"` in code; set `"bridge"` for `signal-bridge`. List allowed rooms in `policy.toml` using the Signal `groupId` (base64). A verified command for reading Signal group ids in bridge mode is **missing**: `nora groups` posts to `{base_url}/api/v1/rpc`, which `signal-bridge` does not serve, and the Signal failure exits before listing Discord.
 
 ### Start
 
-```bash
-docker compose up -d --no-deps --wait signal-bridge bridge-projection nora
-```
-
-`signal-bridge` listens on private port `18090` and publishes no host port.
+Apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) with `{"files":["config.toml","secret.toml",".env"]}`. `signal-bridge` listens on private port `18090` and publishes no host port.
 
 ### How to see it works
 
@@ -128,27 +122,32 @@ docker compose up -d --no-deps --wait signal-bridge bridge-projection nora
 
 ### How to disconnect
 
-Set `[platforms.signal] enabled = false` in `config.toml` (only valid if another platform is enabled; Nora refuses to start with no platform enabled). Stop `signal-bridge` with `docker compose stop signal-bridge` and recreate `nora` if needed. Because `docker-compose.yml` has an unconditional `depends_on` on healthy `signal-bridge`, a later `docker compose up` for `nora` without `--no-deps` starts `signal-bridge` again. Keep `./state/signal-cli` unless you explicitly intend to retire the account.
+Signal cannot be turned off while Nora runs: setting `[platforms.signal] enabled = false` stops Nora at startup (`no platform adapter is enabled`), even if another platform is enabled. Keep `./state/signal-cli` backed up; retire the account only as an explicit decision.
 
 ---
 
 ## Telegram
 
-`telegram-bridge` long-polls the Telegram Bot API over outbound HTTPS and publishes no port. It is **not** in `docker-compose.yml`; its service lives in the overlay [deploy/telegram-bridge/compose.yaml](../../deploy/telegram-bridge/compose.yaml). For webhook mode without a bridge container, see [work-door.md](work-door.md#let-telegram-call-her).
+`telegram-bridge` long-polls the Telegram Bot API over outbound HTTPS and publishes no port. It is not part of `docker-compose.yml`; its service is the overlay [deploy/telegram-bridge/compose.yaml](../../deploy/telegram-bridge/compose.yaml). For webhook mode without a bridge container, see [work-door.md](work-door.md#let-telegram-call-her).
+
+For full Telegram group/DM onboarding steps, follow [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge).
 
 ### What you need
 
-- A Telegram bot token from `@BotFather` (`/newbot`).
-- Group Privacy turned off in `@BotFather` (`/mybots` → bot → Bot Settings → Group Privacy → Turn off), or the bot only sees messages addressed to it.
+- A Telegram bot token from `@BotFather` (`/newbot`), with Group Privacy turned off so the bot receives all messages in admitted groups.
 - Writable `./state/bridge/telegram` for the capture journal.
-- Redis (`nq-producer`), PostgreSQL (`db`) and `bridge-projection`.
+- The `telegram-bridge` image built or pulled locally: the release pipeline does not build `telegram-bridge`.
 
 ### Credentials
 
-- `TELEGRAM_BOT_TOKEN` in `.env`.
-- Two `nora auth service` pairs: `TELEGRAM_BRIDGE_CREDENTIAL` / `TELEGRAM_BRIDGE_RECOGNISER` and `TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL` / `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER` (plus optional `TELEGRAM_BRIDGE_OPERATOR_RECOGNISER`).
-- `TELEGRAM_BRIDGE_ACCOUNT_KEY` in `.env` (opaque `[a-z0-9_-]`, not `"default"`).
-- Shared bridge settings required by the overlay: `NORA_BRIDGE_CORRELATION_KEY`, `NORA_REDIS_PRODUCER_PASSWORD`, `POSTGRES_PASSWORD`.
+In `secret.toml` (`[credentials]`):
+
+- `TELEGRAM_BOT_TOKEN`
+- Two `uv run nora auth service` pairs: `TELEGRAM_BRIDGE_CREDENTIAL` / `TELEGRAM_BRIDGE_RECOGNISER` and `TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL` / `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER` (plus optional `TELEGRAM_BRIDGE_OPERATOR_RECOGNISER`).
+
+In `.env`:
+
+- `TELEGRAM_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
 
 ### Configuration
 
@@ -159,21 +158,16 @@ In `config.toml`:
 enabled = true
 base_url = "http://telegram-bridge:18094"
 account_key = "telegram-acct-1"
-# credential_env = "TELEGRAM_BRIDGE_CREDENTIAL"
+credential_env = "TELEGRAM_BRIDGE_CREDENTIAL"
 ```
 
-`mode` only accepts `"bridge"`. Add the bot to your group, copy the negative chat id (including the minus sign) from the URL after `#` at `web.telegram.org/a/`, and add a `[[conversations]]` entry with `platform = "telegram"`. If a group becomes a supergroup, list the old id in `also_ids`. For direct messages, put the person's numeric `user_id` under `[[persons.<id>.telegram]]` in `identity.toml`.
+`mode` only accepts `"bridge"`. Add rooms (`platform = "telegram"`) to `policy.toml`, including `also_ids` if a group became a supergroup. For direct messages, add the person's numeric `user_id` under `[[persons.<id>.telegram]]` in `identity.toml` **and** grant them access in `policy.toml` (or managed identity).
 
 ### Start
 
-```bash
-docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml \
-  up -d --build telegram-bridge bridge-projection nora
-```
+Place the release's `deploy/telegram-bridge/compose.yaml` at `compose.d/telegram-bridge.yaml` under the runtime root (the wrapper layers every `compose.d/*.yaml` drop-in onto Compose via `scripts/secret_delivery.py`), start `telegram-bridge` per [bridge operations](bridge-operations.md#on-a-host-with-the-release-wrapper), then apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper). Note that `runbook.md` 4b-2 and `bridge-operations.md` disagree on Komodo hosts because the release pipeline does not build this image.
 
 `telegram-bridge` listens on private port `18094` and publishes no host port.
-
-The release pipeline does not build `telegram-bridge`. On a host managed by Komodo, placing `deploy/telegram-bridge/compose.yaml` in `compose.d/` layers it onto `scripts/secret_delivery.py`, but ordinary releases do not ship a new `telegram-bridge` image.
 
 ### How to see it works
 
@@ -183,7 +177,7 @@ The release pipeline does not build `telegram-bridge`. On a host managed by Komo
 
 ### How to disconnect
 
-Set `[platforms.telegram] enabled = false` in `config.toml`, remove the Telegram entries from `policy.toml` if desired, and stop the container with `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml stop telegram-bridge`. Remove the overlay from `compose.d/` if you installed one.
+Set `[platforms.telegram] enabled = false` in `config.toml`, remove `compose.d/telegram-bridge.yaml` if installed, apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) so Nora restarts without Telegram, and stop the `telegram-bridge` container. Revoke the bot token in `@BotFather` (`/revoke`) if retiring the bot.
 
 ---
 
@@ -193,17 +187,22 @@ Set `[platforms.telegram] enabled = false` in `config.toml`, remove the Telegram
 
 ### What you need
 
-- A Discord bot application and bot token, invited to your server.
+- A Discord bot application and token.
+- Enable all three **Privileged Gateway Intents** in the Discord Developer Portal (`Message Content`, `Server Members`, `Presence`), or login is refused (`deploy/discord-bridge/entry.py`).
+- Invite the bot to your server with the `bot` and `applications.commands` scopes.
 - Writable `./state/bridge/discord` for the capture journal and attachments.
-- Redis (`nq-producer`), PostgreSQL (`db`) and `bridge-projection`.
 
 ### Credentials
 
-- `DISCORD_BOT_TOKEN` in `.env`.
-- Two `nora auth service` pairs: `DISCORD_BRIDGE_CREDENTIAL` / `DISCORD_BRIDGE_RECOGNISER` and `DISCORD_BRIDGE_PROJECTION_CREDENTIAL` / `DISCORD_BRIDGE_PROJECTION_RECOGNISER` (plus optional `DISCORD_BRIDGE_OPERATOR_RECOGNISER`).
-- `DISCORD_BRIDGE_ACCOUNT_KEY` in `.env` (opaque `[a-z0-9_-]`, not `"default"`).
-- Shared bridge settings required by Compose: `NORA_BRIDGE_CORRELATION_KEY`, `NORA_REDIS_PRODUCER_PASSWORD`, `POSTGRES_PASSWORD`.
-- If using voice, also set `VOICE_CONTROLLER_CREDENTIAL` and `VOICE_OWNER_RECOGNISER` (see [Discord voice](#discord-voice)).
+In `secret.toml` (`[credentials]`):
+
+- `DISCORD_BOT_TOKEN`
+- Two `uv run nora auth service` pairs: `DISCORD_BRIDGE_CREDENTIAL` / `DISCORD_BRIDGE_RECOGNISER` and `DISCORD_BRIDGE_PROJECTION_CREDENTIAL` / `DISCORD_BRIDGE_PROJECTION_RECOGNISER` (plus optional `DISCORD_BRIDGE_OPERATOR_RECOGNISER`).
+- For voice, also set `VOICE_CONTROLLER_CREDENTIAL` and `VOICE_OWNER_RECOGNISER` (see [Discord voice](#discord-voice)).
+
+In `.env`:
+
+- `DISCORD_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
 
 ### Configuration
 
@@ -216,20 +215,16 @@ mode = "bridge"
 token_env = "DISCORD_BOT_TOKEN"
 base_url = "http://discord-bridge:18093"
 account_key = "discord-acct-1"
-# credential_env = "DISCORD_BRIDGE_CREDENTIAL"
+credential_env = "DISCORD_BRIDGE_CREDENTIAL"
 ```
 
 `mode` defaults to `"direct"` in code; set `"bridge"` so `discord-bridge` is the sole Gateway owner. Never run direct mode and `discord-bridge` with the same bot token.
 
-Add rooms to `policy.toml` with `platform = "discord"` and `id = "<guild_id>/<channel_id>"`. Run `nora groups` to list servers and channels, or turn on Developer Mode in Discord to copy the ids. In file identity mode, run `nora persons pending` to see unresolved Discord user snowflakes.
+Add rooms to `policy.toml` with `platform = "discord"` and `id = "<guild_id>/<channel_id>"`. Turn on Developer Mode in Discord to copy the server and channel ids. Do not rely on `nora groups` in bridge mode (it fails on Signal before listing Discord). In file identity mode, run `uv run nora persons pending` to see unresolved Discord user snowflakes.
 
 ### Start
 
-```bash
-docker compose up -d --no-deps --wait discord-bridge bridge-projection nora
-```
-
-`discord-bridge` listens on private port `18093` and publishes no host port.
+Apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) with `{"files":["config.toml","secret.toml",".env"]}`. `discord-bridge` listens on private port `18093` and publishes no host port.
 
 ### How to see it works
 
@@ -239,7 +234,7 @@ docker compose up -d --no-deps --wait discord-bridge bridge-projection nora
 
 ### How to disconnect
 
-Set `[platforms.discord] enabled = false` in `config.toml` and run `docker compose stop discord-bridge`. If voice is connected, disconnect [Discord voice](#discord-voice) first.
+If voice is configured, disconnect [Discord voice](#discord-voice) first. Set `[platforms.discord] enabled = false` in `config.toml` and apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) so Nora restarts. Reset the bot token in the Discord Developer Portal (or remove the bot from the server) if retiring it.
 
 ---
 
@@ -249,16 +244,20 @@ Set `[platforms.discord] enabled = false` in `config.toml` and run `docker compo
 
 ### What you need
 
-- A WhatsApp account on a phone that can scan a QR code.
+- A **dedicated** WhatsApp account (never a personal one; see [WhatsApp design](../design/platform/whatsapp.md)).
 - `./state/whatsapp` (mode `700`) for the linked session and `./state/bridge/whatsapp` for the capture journal.
-- Redis (`nq-producer`), PostgreSQL (`db`) and `bridge-projection`.
+- Do the first pairing or a manual re-pair by following [runbook 4b](runbook.md#4b-whatsapp-whatsapp-bridge) exactly (it disables container logging for the QR secret, backs up an existing session, and removes stale `link.json`). For re-linking an existing account from the web app, see [WhatsApp design](../design/platform/whatsapp.md#linking-again).
 
 ### Credentials
 
+In `secret.toml` (`[credentials]`):
+
 - No API token; authentication is the linked session in `./state/whatsapp`.
-- Two `nora auth service` pairs: `WHATSAPP_BRIDGE_CREDENTIAL` / `WHATSAPP_BRIDGE_RECOGNISER` and `WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL` / `WHATSAPP_BRIDGE_PROJECTION_RECOGNISER` (plus optional `WHATSAPP_BRIDGE_OPERATOR_RECOGNISER`).
-- `WHATSAPP_BRIDGE_ACCOUNT_KEY` in `.env` (non-empty opaque key).
-- Shared bridge settings required by Compose: `NORA_BRIDGE_CORRELATION_KEY`, `NORA_REDIS_PRODUCER_PASSWORD`, `POSTGRES_PASSWORD`.
+- Two `uv run nora auth service` pairs: `WHATSAPP_BRIDGE_CREDENTIAL` / `WHATSAPP_BRIDGE_RECOGNISER` and `WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL` / `WHATSAPP_BRIDGE_PROJECTION_RECOGNISER` (plus optional `WHATSAPP_BRIDGE_OPERATOR_RECOGNISER`).
+
+In `.env`:
+
+- `WHATSAPP_BRIDGE_ACCOUNT_KEY` (non-empty opaque key)
 
 ### Configuration
 
@@ -270,34 +269,14 @@ enabled = true
 mode = "bridge"
 base_url = "http://whatsapp-bridge:18081"
 account_key = "whatsapp-acct-1"
-# credential_env = "WHATSAPP_BRIDGE_CREDENTIAL"
+credential_env = "WHATSAPP_BRIDGE_CREDENTIAL"
 ```
 
 `mode` only accepts `"bridge"`. Add group rooms to `policy.toml` with `platform = "whatsapp"` and the group JID ending in `@g.us`. Private chats cannot be listed in `[[conversations]]`.
 
 ### Start
 
-First, pair the device into a fresh directory with the container log driver disabled (the QR code carries a session secret):
-
-```bash
-umask 077
-IMG=$(docker inspect --format '{{.Config.Image}}' whatsapp-bridge)
-mkdir state/whatsapp-new
-docker run --rm -it --log-driver none --user "$(id -u):$(id -g)" \
-  -v "$PWD/state/whatsapp-new:/app/session" "$IMG" node bridge.js --pair
-```
-
-On the phone: Settings → Linked Devices → Link a device, then scan the QR. When pairing completes, install the session with the bridge stopped:
-
-```bash
-docker stop whatsapp-bridge
-cp -a state/whatsapp-new/. state/whatsapp/
-rm -rf state/whatsapp-new
-chmod 700 state/whatsapp
-docker compose up -d --no-deps --wait whatsapp-bridge bridge-projection nora
-```
-
-Ensure the files in `state/whatsapp` are owned by `docker exec whatsapp-bridge id -u`. For re-linking an existing account from the web app, see [whatsapp design](../design/platform/whatsapp.md#linking-again).
+After pairing per [runbook 4b](runbook.md#4b-whatsapp-whatsapp-bridge), apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) with `{"files":["config.toml","secret.toml",".env"]}`. `whatsapp-bridge` listens on private port `18081` and publishes no host port.
 
 ### How to see it works
 
@@ -307,7 +286,7 @@ Ensure the files in `state/whatsapp` are owned by `docker exec whatsapp-bridge i
 
 ### How to disconnect
 
-Set `[platforms.whatsapp] enabled = false` in `config.toml` and run `docker compose stop whatsapp-bridge`. Losing `./state/whatsapp` drops the pairing, not message history in PostgreSQL.
+Set `[platforms.whatsapp] enabled = false` in `config.toml` and apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) so Nora restarts. To unlink the device at WhatsApp, remove it on the phone under Settings → Linked Devices. Deleting `./state/whatsapp` drops the local pairing, not message history in PostgreSQL.
 
 ---
 
@@ -317,17 +296,20 @@ Set `[platforms.whatsapp] enabled = false` in `config.toml` and run `docker comp
 
 ### What you need
 
-- A browser login session on a home connection. Export cookies as a raw `Copy as cURL` paste (a password sign-in from a server is avoided because the client cannot answer a captcha).
+- A browser login session on a home connection in a private window: take any GraphQL XHR request and copy it with **Copy as cURL** (`deploy/instagram-bridge/internal/session/store.go`). A password sign-in from a server is avoided because the client cannot answer a captcha.
 - `./state/instagram` (mode `700`) for `cookies.json` and `./state/bridge/instagram` for the capture journal.
-- Redis (`nq-producer`), PostgreSQL (`db`) and `bridge-projection`.
 
 ### Credentials
 
-- `NORA_BRIDGE_TOKEN` in `.env` (used for `/health`, `/accounts…`, `/posts…` and `/mentions`; `NORA_BRIDGE_API_TOKEN` falls back to it).
-- `NORA_INSTAGRAM_WRITE_TOKEN` *(optional)*: separate bearer for `/social/actions` and `/social/state`. Must differ from `NORA_BRIDGE_TOKEN`.
-- Two `nora auth service` pairs: `INSTAGRAM_BRIDGE_CREDENTIAL` / `INSTAGRAM_BRIDGE_RECOGNISER` and `INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL` / `INSTAGRAM_BRIDGE_PROJECTION_RECOGNISER` (plus optional `INSTAGRAM_BRIDGE_OPERATOR_RECOGNISER`).
-- `INSTAGRAM_BRIDGE_ACCOUNT_KEY` in `.env` (non-empty opaque key).
-- Shared bridge settings required by Compose: `NORA_BRIDGE_CORRELATION_KEY`, `NORA_REDIS_PRODUCER_PASSWORD`, `POSTGRES_PASSWORD`.
+In `secret.toml` (`[credentials]`):
+
+- `NORA_BRIDGE_TOKEN` (used for `/health`, `/accounts…`, `/posts…` and `/mentions`; `NORA_BRIDGE_API_TOKEN` falls back to it).
+- Two `uv run nora auth service` pairs: `INSTAGRAM_BRIDGE_CREDENTIAL` / `INSTAGRAM_BRIDGE_RECOGNISER` and `INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL` / `INSTAGRAM_BRIDGE_PROJECTION_RECOGNISER` (plus optional `INSTAGRAM_BRIDGE_OPERATOR_RECOGNISER`).
+- `NORA_INSTAGRAM_WRITE_TOKEN` *(optional)*: separate bearer for `/social/actions` and `/social/state`, distinct from `NORA_BRIDGE_TOKEN`. It is only passed to `instagram-bridge` when the wrapper enables the `x-nora-social-write` extension (`[social.actions]`).
+
+In `.env`:
+
+- `INSTAGRAM_BRIDGE_ACCOUNT_KEY` (non-empty opaque key)
 - Optional comment-write controls: `INSTAGRAM_COMMENT_WRITES` (default `off`), `INSTAGRAM_COMMENT_DAILY_CAP` (default `10`), `INSTAGRAM_COMMENT_MIN_INTERVAL` (default `90s`), and `INSTAGRAM_*_DOC_ID`.
 
 ### Configuration
@@ -340,18 +322,16 @@ enabled = true
 mode = "bridge"
 base_url = "http://instagram-bridge:18082"
 account_key = "instagram-acct-1"
-# credential_env = "INSTAGRAM_BRIDGE_CREDENTIAL"
+credential_env = "INSTAGRAM_BRIDGE_CREDENTIAL"
 ```
 
-`mode` only accepts `"bridge"`. On first boot, drop the raw `Copy as cURL` output at `state/instagram/cookies.curl`. When `cookies.json` is absent, the bridge reads `cookies.curl` once and normalizes it into `cookies.json`.
+`mode` only accepts `"bridge"`. On first boot (or when re-authenticating), place the raw `Copy as cURL` paste at `state/instagram/cookies.curl`. When `cookies.json` is missing or unusable, the bridge reads `cookies.curl` and normalizes it into `cookies.json`.
+
+In `identity.toml`, admit people by `fbid` (the messaging identity, distinct from `igid`) under `[[persons.<id>.instagram]]`. In file identity mode, `uv run nora persons pending` prints the `fbid` of unmapped senders.
 
 ### Start
 
-```bash
-docker compose up -d --no-deps --wait instagram-bridge bridge-projection nora
-```
-
-`instagram-bridge` listens on private port `18082` and publishes no host port. An Instagram challenge is a normal state reported in health; restarting does not clear it.
+Apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) with `{"files":["config.toml","secret.toml",".env"]}`. `instagram-bridge` listens on private port `18082` and publishes no host port. An Instagram challenge is a normal state reported in health; restarting does not clear it.
 
 ### How to see it works
 
@@ -361,13 +341,13 @@ docker compose up -d --no-deps --wait instagram-bridge bridge-projection nora
 
 ### How to disconnect
 
-Set `[platforms.instagram] enabled = false` in `config.toml` and run `docker compose stop instagram-bridge`. Keep `./state/instagram/cookies.json` private; deleting it removes the session and requires a new browser export.
+Set `[platforms.instagram] enabled = false` in `config.toml` and apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) so Nora restarts. Log out of the session in Instagram (or remove `state/instagram/cookies.json`) if retiring the session.
 
 ---
 
 ## Discord voice
 
-Voice adds three containers on the private `nora` network: `voice-sidecar` (audio controller, port `4600`), `voice-wake` (wake gate, port `4601`, TCP seam `4599`) and `stt` (speech-to-text, port `8000`).
+Voice adds three containers on the private `nora` network: `voice-sidecar` (audio controller, port `4600`), `voice-wake` (wake gate, port `4601`, TCP seam `4599`) and `stt` (speech-to-text, port `8000`). Voice wake requires the release wrapper (`scripts/secret_delivery.py` projects `NORA_SERVICE_VOICE_WAKE` from `secret.toml` into `nora`).
 
 ### What you need
 
@@ -377,13 +357,16 @@ Voice adds three containers on the private `nora` network: `voice-sidecar` (audi
 
 ### Credentials
 
-- `DISCORD_BOT_TOKEN` in `.env` (shared with `voice-sidecar`).
-- `NORA_BRIDGE_TOKEN` in `.env` (authenticates audio frames from `voice-sidecar` to `voice-wake`).
-- Three `nora auth service` pairs:
+In `secret.toml` (`[credentials]`):
+
+- `DISCORD_BOT_TOKEN` (shared with `voice-sidecar`).
+- `NORA_BRIDGE_TOKEN` (authenticates audio frames from `voice-sidecar` to `voice-wake`).
+- Three `uv run nora auth service` pairs:
   - `VOICE_CONTROLLER_CREDENTIAL` (`discord-bridge`) and `VOICE_CONTROLLER_RECOGNISER` (`voice-sidecar`)
   - `VOICE_OWNER_CREDENTIAL` (`voice-sidecar`) and `VOICE_OWNER_RECOGNISER` (`discord-bridge`, as `NORA_BRIDGE_CONTROLLER_RECOGNISER`)
-  - `VOICE_WAKE_CREDENTIAL` (`voice-wake`) and `NORA_SERVICE_VOICE_WAKE` (Nora's `secret.toml`)
+  - `VOICE_WAKE_CREDENTIAL` (`voice-wake`) and `NORA_SERVICE_VOICE_WAKE` (`nora`)
 - Optional: `VOICE_CONTROLLER_OPERATOR_RECOGNISER` for reading `voice-sidecar`'s `/v1/system/health` by hand.
+- TTS provider credential: `GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON` (for `provider = "vertex"`, via `[google_cloud]`) or `MINIMAX_CN_API_KEY` (for `provider = "minimax_cn"`).
 
 ### Configuration
 
@@ -402,34 +385,26 @@ recogniser_env = "NORA_SERVICE_VOICE_WAKE"
 [speech.tts]
 enabled = true
 provider = "vertex"          # or "minimax_cn"
-sidecars = ["<guild_id>"]
-# controller_credential_env = "VOICE_CONTROLLER_CREDENTIAL"
+sidecars = [{ guild = "<guild_id>", endpoint = "http://voice-sidecar:4600" }]
+controller_credential_env = "VOICE_CONTROLLER_CREDENTIAL"
 
 [speech.wake]
 enabled = true
 ```
 
-Mark the target voice channel's room with `voice = true` in `policy.toml`. `[speech.tts] sidecars` decides whether the deploy wrapper requires voice credentials.
+In `policy.toml`, set `voice = true` on **one text room** for that Discord server (not a voice channel). Every voice channel in that server speaks into that text room under its `persons` gate; at most one room per server may set `voice = true`. `[speech.tts] sidecars` decides whether the release wrapper requires voice credentials.
 
 ### Start
 
-```bash
-docker compose up -d --no-deps --wait stt voice-sidecar discord-bridge nora voice-wake
-```
+Apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) with `{"files":["config.toml","secret.toml"]}`.
 
 ### How to see it works
 
 - `docker exec stt curl -fsS http://127.0.0.1:8000/health` returns `200`.
 - `docker exec voice-sidecar curl -fsS http://127.0.0.1:4600/ready` returns `200`.
 - `docker exec voice-wake curl -fsS http://127.0.0.1:4601/ready` returns `200`.
-- Check `curl -fsS http://127.0.0.1:4600/metrics` inside `voice-sidecar`: `nora_voice_connections{state="connected"}` is `1` once joined to a voice channel.
+- Join a voice channel with `/discord join`, then check `docker exec voice-sidecar curl -fsS http://127.0.0.1:4600/metrics`: `nora_voice_connections{state="connected"}` is `1`.
 
 ### How to disconnect
 
-Stop any active music in Discord first (`/stop`), then stop the voice containers:
-
-```bash
-docker compose stop voice-wake voice-sidecar
-```
-
-Set `[speech.tts] sidecars = []` and `[speech.wake] enabled = false` in `config.toml`, and remove `[api.services.voice-wake]` if retiring voice.
+Stop active music in Discord with `/music stop`, remove `[speech.tts] sidecars` (set `sidecars = []`), set `[speech.wake] enabled = false`, remove `[api.services.voice-wake]`, and apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper).
