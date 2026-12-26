@@ -114,8 +114,10 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
     # An overlay that names a service no release describes makes Compose refuse the whole of it.
     overlay = json.loads(Path(next(a for a in arguments if a.endswith("compose.json"))).read_text())
     assert "app" not in overlay["services"]
-    # Settings Nora accepts and reads no more bring her no credential.
-    assert not {"CUSTOM_PORTAL", "CUSTOM_OTP"} & set(services["nora"]["environment"])
+    # Retired sign-in settings still bring their keys: an earlier release needs them on a way back.
+    assert services["nora"]["environment"]["CUSTOM_OTP"] == synthetic["CUSTOM_OTP"]
+    if managed:
+        assert services["nora"]["environment"]["CUSTOM_PORTAL"] == synthetic["CUSTOM_PORTAL"]
     assert (services["voice-sidecar"]["environment"]["DISCORD_BOT_TOKEN"]
             == synthetic["CUSTOM_DISCORD"])
     assert "alert-bridge" not in services
@@ -132,7 +134,7 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
                    for volume in service.get("volumes", []))
 
 
-def test_a_host_that_kept_the_retired_sign_in_settings_deploys_without_their_keys(tmp_path):
+def test_a_host_that_kept_the_retired_sign_in_settings_deploys_without_the_key(tmp_path):
     (tmp_path / "config.toml").write_text(
         '[identity]\nbackend="managed"\n'
         '[identity.authentication.portal]\nkey_env="PORTAL_KEY"\n')

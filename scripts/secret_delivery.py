@@ -100,16 +100,8 @@ def _asks_controllers(config: dict) -> bool:
             and discord.get("enabled") is True and discord.get("mode", "direct") == "direct")
 
 
-def _without_retired(config: dict) -> dict:
-    """`config` without the sign-in settings Nora still accepts and reads no more."""
-    retired = {"otp": "api_token_env", "identity": "authentication"}
-    return {**config, **{table: {k: v for k, v in config[table].items() if k != name}
-                         for table, name in retired.items() if table in config}}
-
-
 def service_references(config: dict) -> dict[str, set[str]]:
     """Resolve credential references, including scoped defaults, per reader."""
-    config = _without_retired(config)
     presence = config.get("presence", {})
     login_fields = {"client_credential_env", "username_env", "password_env", "auth_token_env"}
     # `computer.scoped.redis_url_env` ships a deployment-owned default
