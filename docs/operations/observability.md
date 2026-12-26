@@ -55,8 +55,7 @@ its tests read this repository's metric names and overlay from a checkout.
 records why. [Issue #440](https://github.com/mikeng-io/nora/issues/440) tracks
 implementation and its evidence. This section owns the backend selection and
 acceptance; the running endpoint, installed overlay and backend evidence decide
-which store to query. The Langfuse/Jaeger sections below are readback references
-for data still held in those stores, not the current route. Moving the endpoint does not prove readable AI contents.
+which store to query. Moving the endpoint does not prove readable AI contents.
 
 **Properties a backend change keeps.** Verified on a synthetic local stack; the
 run evidence is in its PR. The collector image is built from
@@ -110,7 +109,7 @@ GitOps/deployment ownership. Version the non-secret declaration, rendered pipeli
 and version pins with their deployment inputs; keep actual host settings and
 credentials private. The generated backend is not a second owner of Nora's
 application releases. Its local data volumes need persistent storage and backup.
-Do not share Langfuse's existing ClickHouse data directory or schemas with SigNoz.
+Do not share another observability backend's ClickHouse data directory or schemas with SigNoz.
 
 No additional Loki, Grafana or Quickwit stack is part of this decision. No prompt
 management/evaluation platform or replacement for the eval runner is introduced.
@@ -266,14 +265,10 @@ are verified together, operator-visible acceptance remains unavailable.
 
 ### Recording, content and retention are separate
 
-Replace the Langfuse-oriented assumption that non-LLM roots can be discarded
-before the backend sees their eventual failure. This amends the target of R-76
-and DEC-143; their current sampler/tests remain active until the implementation
-changes them together. Preserve their no-noise intent, one-root context model,
-and counters for routine outcomes.
+Keep non-LLM roots until the backend sees their eventual failure, preserving the
+no-noise intent, one-root context model and counters for routine outcomes.
 
-The SigNoz path branches from incoming OTLP **before** the old Jaeger `chat`
-filter and Langfuse has-model selector. Retain complete selected traces, including
+The SigNoz path retains complete selected traces from incoming OTLP, including
 user-visible failures before any model call. Dropping a span at SDK head sampling
 cannot be undone by a collector after an error occurs.
 
@@ -357,12 +352,10 @@ round of a poll is the trace's, and each of those has one (R-76). A question of 
 many or how often is a counter's: what a loop did not find, and what arrived again after a
 restart, is counted and has no span.
 
-Metric names are append-only for live subsystems. Retired pre-Cognitive-Graph
-counters (`nora_dream_*`, `nora_standing_*`, `nora_message_reading_*`,
-`nora_heartbeat_*`) were removed before the Cognitive Graph cutover; Cognitive
-Graph passes and stages emit their own trace spans (`wake`, `review`,
-`proactive`, `cognition.agent`, `cognition.assemble`, `cognition.query`,
-`cognition.admit`) and Prometheus counters/histograms/gauges.
+Metric names are append-only for live subsystems. Cognitive Graph passes and
+stages emit their own trace spans (`wake`, `review`, `proactive`,
+`cognition.agent`, `cognition.assemble`, `cognition.query`, `cognition.admit`)
+and Prometheus counters/histograms/gauges.
 
 **Three states on every instrument, never two** — `ok` / `nothing_found` /
 `unavailable`. A wiring gap is `unavailable` ("I could not check"), never
@@ -458,7 +451,7 @@ Enforced by `tests/unit/test_trace_identity.py` and
 
 ## Instrumenting a model call
 
-**As of 2026-09-19, Nora no longer hand-spells the GenAI/Langfuse dialect.**
+Nora does not hand-spell the GenAI dialect at call sites.
 There are two paths, and which one a call site uses depends on whether it goes
 through the Strands Agent SDK at all:
 
@@ -667,7 +660,7 @@ Logs go to stdout; there is no `data/nora.log`.
 
 | field | on | what it is |
 |---|---|---|
-| `timestamp` | every line | RFC 3339, UTC, milliseconds, `…Z`. Never naive — a store windows and sorts on it. It was `ts` until December 2026 |
+| `timestamp` | every line | RFC 3339, UTC, milliseconds, `…Z`. Never naive — a store windows and sorts on it |
 | `service.name` | every line | the process, by the name its spans carry |
 | `level` | every line | `INFO`/`WARNING`/… — what a HUMAN greps, and what `docs/operations/runbook.md`'s saved queries were written against |
 | `severity_number` | every mapped level | OTel SeverityNumber — what a MACHINE compares |
@@ -756,11 +749,9 @@ outcome", it is a counter, and a log line that restates it every interval is a
 third copy of a number two other systems already hold.** Log an EVENT — a
 decision, a refusal, a failure, a state change — not a reading.
 
-**The known cost, stated rather than discovered later:** an idle-but-alive
-deployment now emits nothing at the default level, so the log alone no longer
-distinguishes idle from dead. That was always better served by `/health` and by
-the `nora_*` gauges, and it comes back the moment anything scrapes them — see
-the gap below.
+**The known cost:** an idle-but-alive deployment emits nothing at the default
+level, so logs alone do not distinguish idle from dead. Use `/health` and the
+`nora_*` gauges instead.
 
 ### Not settled
 
