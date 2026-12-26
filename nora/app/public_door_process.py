@@ -2,7 +2,8 @@
 
 It loads configuration, policy and doctrine, opens one engine with a small pool and a statement
 limit, builds the door's parts and serves them. It runs no migration. It answers liveness and
-readiness at its root without a caller; while it is not ready every other request is unavailable.
+readiness at its root without a caller; while it is not ready, every other request asks again first
+and is unavailable when it still is not.
 """
 
 from __future__ import annotations
@@ -125,7 +126,7 @@ class Readiness:
         self._booted = False
         self.ready = False
         self._failing: tuple[str, ...] = ()
-        self._asking, self._begun = asyncio.Lock(), 0
+        self._asking, self._begun, self._ending = asyncio.Lock(), 0, False
 
     async def check(self) -> bool:
         """Ask in a round of its own, once the one that runs has ended."""
@@ -136,7 +137,9 @@ class Readiness:
         """The answer of a round begun after this call, which all who wait for one share."""
         before = self._begun
         async with self._asking:
-            return self.ready if self._begun > before else await self._round()
+            if self._begun > before or self._ending:
+                return self.ready
+            return await self._round()
 
     async def _round(self) -> bool:
         """Ask every probe at once, then the boot reads once they pass; publish the answer."""
@@ -174,9 +177,12 @@ class Readiness:
             return False
 
     async def run(self, interval: float = READINESS_SECONDS) -> None:
-        while True:
-            await asyncio.sleep(interval)
-            await self.check()
+        try:
+            while True:
+                await asyncio.sleep(interval)
+                await self.check()
+        finally:
+            self._ending = True  # a request that waits must not hold up the stop with a new round
 
 
 def with_health(app: web.Application, readiness: Readiness) -> web.Application:
