@@ -13,7 +13,6 @@ import { t } from "./i18n";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
-import { SettingsPage } from "./settings/SettingsPage";
 import { toCircle, toDocument, toDocuments, toFile, toManage, toMusic, toNora, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
@@ -31,6 +30,7 @@ import { YouPage } from "./you/YouPage";
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
+const SettingsPage = lazyRouteComponent(() => import("./settings/SettingsPage"), "SettingsPage");
 const PicturesPage = lazyRouteComponent(() => import("./pictures/PicturesPage"));
 const StatusPage = lazyRouteComponent(() => import("./status/StatusPage"));
 const FilePage = lazyRouteComponent(() => import("./documents/FilePage"));
@@ -217,7 +217,7 @@ const you = createRoute({
     return <YouPage view={you.useSearch().view ?? "beliefs"} show={(view) => void go({ search: view === "control" ? { view } : {}, replace: true, viewTransition: false })} />;
   },
 });
-const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, component: SettingsPage });
+const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, loader: () => SettingsPage.preload?.(), component: () => <SettingsPage /> });
 const reference = createRoute({ getParentRoute: () => frame, path: "/api", staticData: { called: "api.title" }, component: () => <ApiPage /> });
 const manage = createRoute({
   getParentRoute: () => frame,
