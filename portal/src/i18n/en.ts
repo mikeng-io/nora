@@ -1271,6 +1271,7 @@ export const en = {
   "link.unknown": "Nora can't tell right now what can be done with it",
   "link.why.account_not_proved": "To do more with it here, sign in with it",
   "link.signIn": "Sign in with it",
+  "link.signInWhy": "Sign in to do more with it here. First check that {platform} is open with your own account in this browser.",
   "link.why.noSignIn": "Nothing more can be done with it here, as nobody can sign in with it at the moment",
   "link.why.account_not_linkable": "Accounts of this kind can't be linked",
   "link.why.linking_not_set_up": "Linking accounts is not set up on this Nora.",

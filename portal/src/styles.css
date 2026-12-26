@@ -1531,6 +1531,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 :is(.pane, .kindof) > :is(.note, .unserved) { margin: 12px 0 0; }
 .row1 { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
 .row1:first-child { margin-top: 0; }
+/* What a row needs to say at length stands under it, over its whole width. */
+.row1 + .below { margin-top: 8px; }
 .panes.one .pane > div:has(> .row1) { margin-top: 16px; }
 .panes.one :is(.row1, div:has(> .row1)) + :is(.row1, div:has(> .row1)) { padding-top: 16px; border-top: 1px solid var(--p6); }
 .row1 > .tile + div { flex: 1 1 140px; min-width: 0; }
