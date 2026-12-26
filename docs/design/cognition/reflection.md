@@ -25,6 +25,25 @@ she wants, and puts her own mind in order. The examples are invented.
 and record what changed, a mind writes a note for each line, and each note is a small tree of its own. So
 the list never reaches the step that thinks.
 
+```mermaid
+flowchart TB
+    accTitle: How a reflection runs
+    accDescr: What came in and Nora's own looking around go to gather, done by code. A quick look notices what matters, and if nothing does the reflection ends. She then thinks and decides about one gathering at a time. Code settles each one. An intention goes to the engagement loop when its moment comes, and what comes of it is something that came in. Every step reads her mind, the graph, and thinking changes it.
+
+    Came["What came in"] --> Gather
+    Around["She looks around<br>with what she wants"] --> Gather
+    Gather["1. Gather<br>code"] --> Notice["2. Notice<br>one quick look"]
+    Notice -->|"nothing matters"| End(["ends"])
+    Notice --> Think["3. Think<br>understand and decide"]
+    Think --> Settle["4. Settle<br>code"]
+    Settle -->|"next one"| Think
+    Settle -->|"an intention,<br>when its moment comes"| Engage["Engagement loop<br>acts, or stays silent"]
+    Engage -->|"what came of it"| Came
+    Mind[("Her mind,<br>the graph")] <--> Think
+    Mind --> Gather
+    Mind --> Notice
+```
+
 | step | who | is given | leaves |
 |---|---|---|---|
 | **gather** | code | what came in, and the look around when it is due | gatherings, each with its [area](cycle.md#the-area) |

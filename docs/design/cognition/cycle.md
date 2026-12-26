@@ -37,6 +37,27 @@ from nothing each time. With both and no growth she is as good on the last day a
 
 ## The cycle
 
+```mermaid
+flowchart TB
+    accTitle: The Cognitive Cycle
+    accDescr: Something happens, or Nora looks around. She remembers, notices, understands, expects, decides and acts, and what comes of it returns as something that happened. Her mind, the graph, stands in the middle. What she wants says what matters when she notices and what she could do when she decides, and it makes her look around when nothing happens.
+
+    World["Something happens"] --> Remembers
+    Around["Nora looks around"] --> Remembers
+    Remembers["Remembers<br>Ben used to come"] --> Notices["Notices<br>Ben is missing"]
+    Notices --> Understands["Understands<br>late work on Fridays"]
+    Understands --> Expects["Expects<br>another day would suit"]
+    Expects --> Decides["Decides<br>ask Ben about Thursday"]
+    Decides --> Acts["Acts<br>asks, lightly"]
+    Acts --> Returns["What comes of it<br>Ben comes, or says why"]
+    Returns --> World
+
+    Mind(("Her mind, the graph<br>wants, believes,<br>expects, intends"))
+    Mind -. "it is time" .-> Around
+    Mind -. "does it matter?" .-> Notices
+    Mind -. "what could I do?" .-> Decides
+```
+
 | | what it is | among friends | at work |
 |---|---|---|---|
 | **happens** | an event enters, or it is time to look around | Ana plays until 04:00 and writes "tired again" | "review not started" |
