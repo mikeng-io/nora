@@ -17,15 +17,13 @@ import { tiesOf } from "./Card";
 import { cutOf, type Held } from "./holdings";
 import { NORA, type Knot, type Link as Edge } from "./model";
 import { storyOf } from "./story";
-import { noted, quoted, saidOf, useRowWords, Words, wordsOf } from "./words";
+import { long, noted, quoted, saidOf, useRowWords, Words, wordsOf } from "./words";
 
 const FEW = 6;
 /** How many messages of a conversation are shown before all are asked for. */
 const TALK = 6;
 /** How many of the rows one further on have their words read before somebody goes there. */
 const BEYOND = 50;
-/** Words of more letters than this are read and not glanced at: as a heading they would fill the screen and hide what came with them. */
-const LONG = 160;
 
 /** A row that is read: its words in the middle, what it rests on before it and what came of it after. The threads of the picture run between them. */
 export function Opened({ held, knot, known, stands, open, tell, close }: { held: Held; knot: Knot; /** Whether it was read by itself just now. */ known: boolean; /** Whether there is a picture yet: before that nobody can say what came of it. */ stands: boolean; open: (k: Knot) => void; /** Missing when there is no picture to tell it on. */ tell?: (k: Knot) => void; close: () => void }) {
@@ -59,7 +57,7 @@ export function Opened({ held, knot, known, stands, open, tell, close }: { held:
         <div className="gself swap" key={r.id}>
           <i className="gpin" data-pin={r.id} />
           <p className="gkind">{words.what(r)}</p>
-          <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined} data-long={wordsOf(knot).length > LONG || undefined}><Words k={knot} links /></h2>
+          <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined} data-long={long(wordsOf(knot))}><Words k={knot} links /></h2>
           {r.form === "message" && r.text && <Sent things={r.attached.filter((thing) => !thing.picture)} />}
           <Shots shots={shots} open={(key, from) => large(shots, key, from)} />
           {shown}

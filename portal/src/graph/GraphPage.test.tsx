@@ -208,8 +208,8 @@ test("a message that is opened has the picture that came with it, beside its wor
   expect(find<HTMLImageElement>(".gself .came-pic img").alt).toBe(photo.description);
 });
 
-test("words that take long to read do not stand as a heading, and a few do", async () => {
-  await open([row("long", "item", "message", 1, { by: "ann", text: "we could go there ".repeat(20) }), row("short", "item", "message", 2, { by: "ann", text: "look" })], { row: "long" });
+test.each([["English", "we could go there ".repeat(20)], ["Chinese", "不如我們去那裏".repeat(14)]])("%s words that take long to read do not stand as a heading, and a few do", async (_, text) => {
+  await open([row("long", "item", "message", 1, { by: "ann", text }), row("short", "item", "message", 2, { by: "ann", text: "look" })], { row: "long" });
   expect(find<HTMLElement>(".gself h2").dataset.long).toBe("true");
   await act(async () => go({ row: "short" }));
   expect(find<HTMLElement>(".gself h2").dataset.long).toBeUndefined();

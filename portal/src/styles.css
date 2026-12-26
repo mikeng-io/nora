@@ -2014,7 +2014,9 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .gself > .gpin { left: 8px; top: 46px; }
 .gkind { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); }
 .gself h2 { margin: 6px 0 12px; font-size: clamp(28px, calc(var(--free) * .045), 52px); font-weight: 650; line-height: 1.04; letter-spacing: calc(-.03em * var(--tight)); overflow-wrap: break-word; outline: 0; }
-.gself h2[data-long] { font: 500 18px/1.5 var(--body); letter-spacing: 0; }
+.gself h2[data-long] { font: 500 18px/1.5 var(--body); letter-spacing: 0; text-wrap: pretty; }
+.gself h2[data-long] .site { padding: 1px 9px 1px 7px; font-size: 15px; vertical-align: -1px; }
+.gself h2[data-long] .site .i { width: 13px; height: 13px; }
 .gself > .small + .small { margin-top: 4px; }
 .gabout { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 16px; }
 .gabout .chip { min-height: 32px; padding: 2px 12px; font-size: 13px; }

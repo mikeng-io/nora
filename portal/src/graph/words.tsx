@@ -4,13 +4,15 @@ import { parts, t, tn, type MessageKey } from "../i18n";
 import { list, useNames } from "../shell/people";
 import { clock, stretch } from "../time";
 import { onlyLink, onlyShared, shortly } from "../conversation/lines";
-import { called, threadName } from "../threads/called";
+import { called, threadName, width } from "../threads/called";
 import { Linked } from "../threads/Linked";
 import { sentName } from "../threads/sent";
 import { zone } from "../zone";
 import { NORA, type Knot } from "./model";
 
 type Keys = Record<string, MessageKey | undefined>;
+/** Whether words are read and not glanced at: set large they would fill the screen and hide what came with them. */
+export const long = (words: string) => width(words) > 160 || undefined;
 const WHAT: Keys = {
   message: "graph.what.said", edit: "graph.what.edited", removal: "graph.what.removed", reaction: "graph.what.reacted", media: "graph.what.shared", page: "graph.what.looked", post: "graph.what.posted",
   exchange: "graph.what.talk", count: "graph.what.count", guess: "graph.what.guesses",
