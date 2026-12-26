@@ -32,7 +32,7 @@
       }
     },
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:9163b4d790df760daa5e3f6e3bdeda58bfe797ddb78dbedf219c00e67a907d3f",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:337cf25ec8fbdf39d4a6a55cf01bbbf0082eebb62d3663f93e3e6b0380a6ea51",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -50,7 +50,9 @@
         "XDG_DATA_HOME=/data",
         "SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:?set SIGNAL_ACCOUNT in .env}",
         "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
-        "NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}",
+        "NORA_BRIDGE_RECOGNISER=${SIGNAL_BRIDGE_RECOGNISER:-}",
+        "NORA_BRIDGE_PROJECTION_RECOGNISER=${SIGNAL_BRIDGE_PROJECTION_RECOGNISER:-}",
+        "NORA_BRIDGE_OPERATOR_RECOGNISER=${SIGNAL_BRIDGE_OPERATOR_RECOGNISER:-}",
         "NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}",
         "NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}",
         "NORA_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:?set SIGNAL_BRIDGE_ACCOUNT_KEY in .env}",
@@ -66,8 +68,12 @@
       ],
       "healthcheck": {
         "test": [
-          "CMD-SHELL",
-          "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18090/v1/health || exit 1"
+          "CMD",
+          "curl",
+          "-fsS",
+          "-m",
+          "5",
+          "http://127.0.0.1:18090/ready"
         ],
         "interval": "15s",
         "timeout": "10s",
@@ -86,7 +92,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:dc86cb0f7d9ae99dbd45869d224fe163af3871cda92958e111616e259ce9a5f7",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:823a5c018a03425709862ae28a87e3cba89aae3fd4d0b0b72dd965023418f214",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -103,7 +109,11 @@
       "environment": [
         "DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:?set in .env}",
         "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
-        "NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}",
+        "NORA_BRIDGE_RECOGNISER=${DISCORD_BRIDGE_RECOGNISER:-}",
+        "NORA_BRIDGE_PROJECTION_RECOGNISER=${DISCORD_BRIDGE_PROJECTION_RECOGNISER:-}",
+        "NORA_BRIDGE_OPERATOR_RECOGNISER=${DISCORD_BRIDGE_OPERATOR_RECOGNISER:-}",
+        "NORA_BRIDGE_CONTROLLER_RECOGNISER=${VOICE_OWNER_RECOGNISER:-}",
+        "VOICE_CONTROLLER_CREDENTIAL=${VOICE_CONTROLLER_CREDENTIAL:-}",
         "NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}",
         "NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}",
         "NORA_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:?set DISCORD_BRIDGE_ACCOUNT_KEY in .env}",
@@ -118,8 +128,12 @@
       ],
       "healthcheck": {
         "test": [
-          "CMD-SHELL",
-          "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18093/v1/health || exit 1"
+          "CMD",
+          "curl",
+          "-fsS",
+          "-m",
+          "5",
+          "http://127.0.0.1:18093/ready"
         ],
         "interval": "15s",
         "timeout": "10s",
@@ -143,7 +157,7 @@
       }
     },
     "whatsapp-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:f5d03e68ae7e2637f22800c537925fced77b79c5ccf987cf4065ab3d8be2a5f6",
+      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:6f6533ca7645eea4e9807ceba5eb2f52f8dc60d0e703058cf8f5bcf4ea1df824",
       "container_name": "whatsapp-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -158,9 +172,10 @@
         "bridge-projection:/bridge-projection:ro"
       ],
       "environment": [
-        "NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}",
+        "NORA_BRIDGE_RECOGNISER=${WHATSAPP_BRIDGE_RECOGNISER:-}",
+        "NORA_BRIDGE_PROJECTION_RECOGNISER=${WHATSAPP_BRIDGE_PROJECTION_RECOGNISER:-}",
+        "NORA_BRIDGE_OPERATOR_RECOGNISER=${WHATSAPP_BRIDGE_OPERATOR_RECOGNISER:-}",
         "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
-        "NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN}}",
         "NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}",
         "NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}",
         "NORA_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:?set WHATSAPP_BRIDGE_ACCOUNT_KEY in .env}",
@@ -183,8 +198,12 @@
       ],
       "healthcheck": {
         "test": [
-          "CMD-SHELL",
-          "curl -fsS -m 5 http://127.0.0.1:18081/health || exit 1"
+          "CMD",
+          "curl",
+          "-fsS",
+          "-m",
+          "5",
+          "http://127.0.0.1:18081/ready"
         ],
         "interval": "60s",
         "timeout": "10s",
@@ -200,7 +219,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:a0cf92c9dc30ac9b31d0fdac02781426de1d32ea1cc3309f7a8479b18ff0f84c",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:5dc7ae7735afca0a8cec71a373b1ba3f093eca35b3644f2738a78f4424b86f17",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -216,6 +235,9 @@
       ],
       "environment": [
         "IG_SESSION_DIR=/session",
+        "NORA_BRIDGE_RECOGNISER=${INSTAGRAM_BRIDGE_RECOGNISER:-}",
+        "NORA_BRIDGE_PROJECTION_RECOGNISER=${INSTAGRAM_BRIDGE_PROJECTION_RECOGNISER:-}",
+        "NORA_BRIDGE_OPERATOR_RECOGNISER=${INSTAGRAM_BRIDGE_OPERATOR_RECOGNISER:-}",
         "NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}",
         "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
         "NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN}}",
@@ -246,8 +268,12 @@
       ],
       "healthcheck": {
         "test": [
-          "CMD-SHELL",
-          "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18082/health || exit 1"
+          "CMD",
+          "curl",
+          "-fsS",
+          "-m",
+          "5",
+          "http://127.0.0.1:18082/ready"
         ],
         "interval": "60s",
         "timeout": "10s",
@@ -263,7 +289,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:4ef5284c4cda9770bdb93bae3f31a8bba3def9afbb7960a9542e535bb3a3ee39",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:d3782e63a09a46d52a18dd221166e2df09a9de48b0c64ab108fc064bf33d6b39",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -279,7 +305,10 @@
         "8091"
       ],
       "environment": [
-        "NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}",
+        "SIGNAL_BRIDGE_PROJECTION_CREDENTIAL=${SIGNAL_BRIDGE_PROJECTION_CREDENTIAL:-}",
+        "DISCORD_BRIDGE_PROJECTION_CREDENTIAL=${DISCORD_BRIDGE_PROJECTION_CREDENTIAL:-}",
+        "WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL=${WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL:-}",
+        "INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL=${INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}",
         "SIGNAL_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:?set SIGNAL_BRIDGE_ACCOUNT_KEY in .env}",
         "DISCORD_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:-default}",
         "WHATSAPP_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:-default}",
@@ -315,7 +344,7 @@
     "nora": {
       "mem_limit": "3g",
       "memswap_limit": "3g",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:4aed8fa2616e80056f86bd73a88eb7a419797bc52a041436c8ef4b963a726502",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:4dbfcb4191fa717da5d40891221e92e2bcf5ced8266b5cce44cbb1076d3f7f64",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -342,6 +371,18 @@
         "signal-bridge": {
           "condition": "service_healthy"
         },
+        "discord-bridge": {
+          "condition": "service_healthy",
+          "required": false
+        },
+        "whatsapp-bridge": {
+          "condition": "service_healthy",
+          "required": false
+        },
+        "instagram-bridge": {
+          "condition": "service_healthy",
+          "required": false
+        },
         "db": {
           "condition": "service_healthy"
         }
@@ -349,6 +390,10 @@
       "environment": [
         "OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY:-}",
         "NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}",
+        "SIGNAL_BRIDGE_CREDENTIAL=${SIGNAL_BRIDGE_CREDENTIAL:-}",
+        "DISCORD_BRIDGE_CREDENTIAL=${DISCORD_BRIDGE_CREDENTIAL:-}",
+        "WHATSAPP_BRIDGE_CREDENTIAL=${WHATSAPP_BRIDGE_CREDENTIAL:-}",
+        "INSTAGRAM_BRIDGE_CREDENTIAL=${INSTAGRAM_BRIDGE_CREDENTIAL:-}",
         "NORA_OPERATOR_TOKEN=${NORA_OPERATOR_TOKEN:-}",
         "NORA_REDIS_URL=redis://nq-consumer:${NORA_REDIS_CONSUMER_PASSWORD:?}@redis:6379/0",
         "DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora",
@@ -402,7 +447,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:f78150fd345800263e17a7e212718fa6b8638433361dc44ec663ac1e282bf866",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:0c8845ffc69c4abe8467296916275f524b4923828631af1ae51f3c3e41585b8d",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -420,7 +465,7 @@
       "mem_limit": "256m"
     },
     "app": {
-      "image": "ghcr.io/mikeng-io/nora-app@sha256:87d8a599d95d5492aa2f7b03720fc6dc351a684b103f2cb8bcb3db8226e96bce",
+      "image": "ghcr.io/mikeng-io/nora-app@sha256:130f1e9c7a5f724410d67918d4ea81d0e1dc6608fba9e2969c52953186be7ea1",
       "container_name": "nora-app",
       "restart": "unless-stopped",
       "networks": [
@@ -455,7 +500,7 @@
       ]
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:4aed8fa2616e80056f86bd73a88eb7a419797bc52a041436c8ef4b963a726502",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:4dbfcb4191fa717da5d40891221e92e2bcf5ced8266b5cce44cbb1076d3f7f64",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "512m",
@@ -511,7 +556,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:4aed8fa2616e80056f86bd73a88eb7a419797bc52a041436c8ef4b963a726502",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:4dbfcb4191fa717da5d40891221e92e2bcf5ced8266b5cce44cbb1076d3f7f64",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -663,7 +708,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-face-recogniser@sha256:8354ed8a338548d0f44e59191565a819728719cfe3fd2022d5ad2616aa341da8",
+      "image": "ghcr.io/mikeng-io/nora-face-recogniser@sha256:71c49a36d31dc3e268e0de75a38e4513e7a6c4f1f30ed176f41df76f13828aa1",
       "container_name": "face-recogniser",
       "restart": "unless-stopped",
       "profiles": [
@@ -878,7 +923,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-stt@sha256:f1626556f43e33c440218a07c9e6d3746093cf6a4e116f2df51a1ff0e5af81d6",
+      "image": "ghcr.io/mikeng-io/nora-stt@sha256:54b6b76f247b47934c1ad3df96b16582ab27ec8515437baf96e2d698c5e70e84",
       "container_name": "stt",
       "restart": "unless-stopped",
       "networks": [
@@ -912,7 +957,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:f61b6dd2f27084d9aad77285582651705df38266627098be4d519adfe3e1de4a",
+      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:399743e7a8682011050742886ed54ad5d27609e78b43b9314c3fe1c4a48a062a",
       "container_name": "voice-sidecar",
       "restart": "unless-stopped",
       "networks": [
@@ -921,11 +966,14 @@
       "environment": [
         "DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}",
         "NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}",
+        "VOICE_CONTROLLER_RECOGNISER=${VOICE_CONTROLLER_RECOGNISER:-}",
+        "VOICE_CONTROLLER_OPERATOR_RECOGNISER=${VOICE_CONTROLLER_OPERATOR_RECOGNISER:-}",
         "PUMP_HOST=${VOICE_PUMP_HOST:-voice-wake}",
         "PUMP_PORT=${VOICE_PUMP_PORT:-4599}",
         "HOST=0.0.0.0",
         "STATE_DIR=/var/lib/audio-controller",
-        "NORA_EVENT_URL=http://discord-bridge:18093/v1/voice/event"
+        "VOICE_OWNER_URL=${VOICE_OWNER_URL:-http://discord-bridge:18093}",
+        "VOICE_OWNER_CREDENTIAL=${VOICE_OWNER_CREDENTIAL:-}"
       ],
       "volumes": [
         "audio-controller-state:/var/lib/audio-controller",
@@ -934,7 +982,7 @@
       "healthcheck": {
         "test": [
           "CMD-SHELL",
-          "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:$${PORT:-4600}/health || exit 1"
+          "curl -fsS -m 5 http://127.0.0.1:$${PORT:-4600}/ready || exit 1"
         ],
         "interval": "30s",
         "timeout": "5s",
@@ -950,7 +998,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-voice-wake@sha256:72f475c3577b42264e59a4557c0264e6ead6d4545bd63f3eae15e225aaf1efb5",
+      "image": "ghcr.io/mikeng-io/nora-voice-wake@sha256:d71458e08f064d83af8275bdbd338a24606bf539b99dd42ac214754037931618",
       "container_name": "voice-wake",
       "restart": "unless-stopped",
       "networks": [
@@ -960,7 +1008,8 @@
       "memswap_limit": "2g",
       "environment": [
         "NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}",
-        "NORA_INGEST_URL=http://nora:9100"
+        "NORA_INTAKE_URL=http://nora:9110",
+        "VOICE_WAKE_CREDENTIAL=${VOICE_WAKE_CREDENTIAL:-}"
       ],
       "volumes": [
         "${NORA_RUNTIME_ROOT:?}/config.toml:/app/config.toml:ro"
@@ -970,7 +1019,9 @@
           "CMD",
           "curl",
           "-fsS",
-          "http://127.0.0.1:4601/health"
+          "-m",
+          "5",
+          "http://127.0.0.1:4601/ready"
         ],
         "interval": "30s",
         "timeout": "5s",
@@ -1015,7 +1066,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:4aed8fa2616e80056f86bd73a88eb7a419797bc52a041436c8ef4b963a726502",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:4dbfcb4191fa717da5d40891221e92e2bcf5ced8266b5cce44cbb1076d3f7f64",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1097,7 +1148,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:3a2c157ad906a0400083aaac353eb33b7470e5d197a61f8f8021e20680b0bebe",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:08c0e3939c0581f2f218aa53ccc90ab10475ba3a97327e62d2fd0aeacc9a4ed2",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1490,7 +1541,7 @@
         "content": "# No shell tracing: psql's password prompts consume the cleartext locally.\nset -eu\npsql -X -w -v ON_ERROR_STOP=1 <<'SQL'\nSELECT format('CREATE ROLE %I', role)\n  FROM (VALUES ('kratos'), ('keto')) AS desired(role)\n WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role)\n\\gexec\nALTER ROLE kratos LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\nALTER ROLE keto LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\n\nSELECT format('CREATE DATABASE %I OWNER %I', db, db)\n  FROM (VALUES ('kratos'), ('keto')) AS desired(db)\n WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = db)\n\\gexec\nBEGIN;\nALTER DATABASE kratos OWNER TO kratos;\nALTER DATABASE keto OWNER TO keto;\nREVOKE CONNECT ON DATABASE nora, kratos, keto FROM PUBLIC;\nREVOKE CONNECT ON DATABASE nora FROM kratos, keto;\nREVOKE CONNECT ON DATABASE kratos FROM keto;\nREVOKE CONNECT ON DATABASE keto FROM kratos;\nSELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)\n  FROM pg_roles\n WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto', 'hydra')\n\\gexec\nCOMMIT;\nSQL\n\n# The bridges' access list reads who holds which account, and nothing else, as this role.\nif [ -n \"$$NORA_ACCESS_READER_DB_PASSWORD\" ]; then\n  psql -X -w -v ON_ERROR_STOP=1 <<'SQL'\nSELECT 'CREATE ROLE nora_access_reader'\n WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nora_access_reader')\n\\gexec\nALTER ROLE nora_access_reader LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;\nGRANT CONNECT ON DATABASE nora TO nora_access_reader;\nSELECT format('GRANT SELECT ON public.%I TO nora_access_reader', name)\n  FROM unnest(ARRAY['managed_person', 'managed_alias', 'managed_identity_hold',\n                    'managed_account', 'managed_identifier',\n                    'managed_authority_block']) AS readable(name)\n WHERE to_regclass('public.' || name) IS NOT NULL\n\\gexec\nSQL\nfi\n\nset_password() {\n  # A successful SCRAM login proves the existing verifier already matches.\n  # \\password encrypts on the client before issuing ALTER ROLE.\n  if PGPASSWORD=\"$$2\" psql -X -w -q \\\n    \"user=$$1 dbname=$${3:-$$1} require_auth=scram-sha-256\" -c 'SELECT 1' >/dev/null 2>&1; then\n    return\n  fi\n  printf '%s\\n%s\\n' \"$$2\" \"$$2\" | psql -X -w -v ON_ERROR_STOP=1 \\\n    -c \"SET password_encryption = 'scram-sha-256'\" -c \"\\password $$1\"\n}\nset_password kratos \"$$ORY_KRATOS_DB_PASSWORD\"\nset_password keto \"$$ORY_KETO_DB_PASSWORD\"\nif [ -n \"$$NORA_ACCESS_READER_DB_PASSWORD\" ]; then\n  set_password nora_access_reader \"$$NORA_ACCESS_READER_DB_PASSWORD\" nora\nfi\n"
       },
       "ory-kratos": {
-        "content": "serve:\n  public:\n    host: 0.0.0.0\n    port: 4433\n    base_url: http://kratos:4433\n  admin:\n    host: 0.0.0.0\n    port: 4434\n    base_url: http://kratos:4434\nlog:\n  # At info the address of every request is written, one line or more for each check.\n  level: warning\n  format: json\n  leak_sensitive_values: false\nidentity:\n  default_schema_id: nora_identity\n  schemas:\n    - id: nora_identity\n      url: file:///etc/kratos/identity.schema.json\n# How Nora signs people in, as deploy/ory/kratos/kratos.dev.yaml explains. Passkeys belong\n# to one site, so the wrapper turns them on with `[api.public] portal_origin`.\nsession:\n  lifespan: 720h\n  whoami:\n    required_aal: aal1\nfeature_flags:\n  use_continue_with_transitions: true\nselfservice:\n  default_browser_return_url: http://kratos:4433/\n  allowed_return_urls:\n    - http://kratos:4433/\n  methods:\n    password:\n      enabled: false\n    link:\n      enabled: false\n    totp:\n      enabled: true\n      config:\n        issuer: Nora\n    code:\n      enabled: true\n      passwordless_enabled: true\n      config:\n        lifespan: 5m\n  flows:\n    settings:\n      required_aal: aal1\n    registration:\n      enabled: false\n    verification:\n      enabled: false\n    recovery:\n      enabled: true\n      use: code\n      ui_url: http://kratos:4433/recovery\n"
+        "content": "serve:\n  public:\n    host: 0.0.0.0\n    port: 4433\n    base_url: http://kratos:4433\n  admin:\n    host: 0.0.0.0\n    port: 4434\n    base_url: http://kratos:4434\nlog:\n  # At info the address of every request is written, one line or more for each check.\n  level: warning\n  format: json\n  leak_sensitive_values: false\nidentity:\n  default_schema_id: nora_identity\n  schemas:\n    - id: nora_identity\n      url: file:///etc/kratos/identity.schema.json\n# How Nora signs people in, as deploy/ory/kratos/kratos.dev.yaml explains. Passkeys belong\n# to one site, so the wrapper turns them on with `[api.public] portal_origin`.\nsession:\n  lifespan: 720h\n  whoami:\n    required_aal: aal1\nfeature_flags:\n  use_continue_with_transitions: true\nselfservice:\n  default_browser_return_url: http://kratos:4433/\n  allowed_return_urls:\n    - http://kratos:4433/\n  methods:\n    password: {enabled: false}\n    link:\n      enabled: false\n    totp:\n      enabled: true\n      config:\n        issuer: Nora\n    code:\n      enabled: true\n      passwordless_enabled: true\n      config:\n        lifespan: 5m\n  flows:\n    settings:\n      required_aal: aal1\n    registration:\n      enabled: false\n    verification:\n      enabled: false\n    recovery:\n      enabled: true\n      use: code\n      ui_url: http://kratos:4433/recovery\n"
       },
       "ory-keto": {
         "content": "serve:\n  read:\n    host: 0.0.0.0\n    port: 4466\n  write:\n    host: keto-write\n    port: 4467\nlog:\n  # At info the address of every request is written, one line or more for each check.\n  level: warn\n  format: json\n  leak_sensitive_values: false\nlimit:\n  max_read_depth: 16\n  max_batch_check_size: 256\nnamespaces:\n  location: file:///etc/keto/namespaces.ts\n  experimental_strict_mode: true\n"
