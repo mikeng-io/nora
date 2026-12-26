@@ -44,6 +44,8 @@ async function open(...held: string[]) {
   });
   // Whoever is signed in has a cache of their own, which begins after the first.
   const begun = vi.spyOn(QueryClient.prototype, "mount");
+  // The sign-in page comes by itself, which here takes longer than the test may wait.
+  await import("../gate/SignIn");
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   return { cache: () => begun.mock.contexts.at(-1) as InstanceType<typeof QueryClient>, all: asked, asked: (what: string) => asked.filter((a) => a === what || a.split("?")[0] === what).length, letGo: (path: string) => act(async () => gates.get(path)!.go()) };
 }
@@ -103,6 +105,8 @@ test.each([
   // Over the shape of a page only what is laid over it can be seen.
   expect([lines()[0]!.className, "opening" in document.documentElement.dataset]).toEqual(shape ? ["waking small", true] : ["small soft", false]);
   await letGo(ME.split("?")[0]!);
+  // A page whose code comes by itself is not drawn while the test keeps the drawing to itself.
+  await vi.waitFor(() => expect(box.querySelector(drawn)).not.toBeNull(), { timeout: 4_000 });
   await sees(() => expect([lines().length, location.pathname, box.querySelector(drawn) !== null]).toEqual([0, leads, true]));
 });
 

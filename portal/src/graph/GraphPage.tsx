@@ -238,7 +238,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
           <span><svg className="gm open" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16C3 2 17 2 17 16" strokeWidth="2.4" strokeLinecap="round" /></svg>{t("graph.kind.open")}</span>
         </div>}
         <div className="gnote">
-          {graph && (who || room) && !told && !reading && <Only who={who} room={room} graph={graph} clear={() => go({ who: undefined, room: undefined })} />}
+          {graph && (who || room) && !told && !reading && <Only who={who} room={room} graph={graph} back={back} clear={() => go({ who: undefined, room: undefined })} />}
           <ReadNotice error={read.error} what={t("read.graph")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
           {trouble > 0 && <p role="status">{t("graph.trouble")}</p>}
           {lacks && <p role="status">{t("graph.partly")}</p>}

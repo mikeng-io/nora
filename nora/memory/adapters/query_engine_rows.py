@@ -479,8 +479,8 @@ def _changed_after(table: Any, at: Any) -> sa.ColumnElement[bool]:
 
 def _live_rows(
     source: str,
-    unit: str,
-    ids: tuple[str, ...] | sa.Select[Any] | sa.CompoundSelect[Any],
+    unit: str | sa.BindParameter[str],
+    ids: tuple[str, ...] | sa.Select[Any] | sa.CompoundSelect[Any] | sa.ColumnElement[Any],
     *,
     content: bool,
     event_ceiling: datetime | None = None,
@@ -526,7 +526,7 @@ def _live_rows(
         key.label("graph_id"), image.label("image"), revoked.label("revoked"),
     ).select_from(source_table).where(
         c.unit == unit,
-        key.in_(ids),
+        key == ids if isinstance(ids, sa.ColumnElement) else key.in_(ids),
         *((c.build_id == current_build_id(),) if "build_id" in c else ()),
     )
 
@@ -627,13 +627,13 @@ async def read_live_structure(
             {ROUTE_UNIT.key: unit, "graph_route_ids": left})).tuples().all())
     if not sources:
         return {}, {}
-    selected = live_route_statement(frozenset(sources.values())).where(r.id == _ROUTE_IDS)
+    selected = live_route_statement(frozenset(sources.values()), named=True)
     return live_route_values(await conn.execute(
         selected, {**route_params(unit, time), "graph_route_ids": list(sources)}))
 
 
 @lru_cache(maxsize=64)
-def live_route_statement(sources: frozenset[str]) -> sa.Select[Any]:
+def live_route_statement(sources: frozenset[str], *, named: bool = False) -> sa.Select[Any]:
     """One immutable SQL template for the live routes into `sources`, bound on execution. Every
     table has a projection of its own, so a template of them all is slow to send and to plan."""
     r = REGISTRY.c
@@ -648,7 +648,7 @@ def live_route_statement(sources: frozenset[str]) -> sa.Select[Any]:
     ) if paths else route_only
     return sa.select(
         r.id, r.table_name, r.kind, r.state, r.occurred_at, r.content_hash, version,
-    ).where(r.unit == ROUTE_UNIT)
+    ).where(r.unit == ROUTE_UNIT, *((r.id == _ROUTE_IDS,) if named else ()))
 
 
 def live_route_values(rows) -> tuple[

@@ -8,13 +8,15 @@ import { FacePick } from "../shell/FacePick";
 import { Avatars } from "../shell/people";
 import { useMe } from "../shell/session";
 import { beyond } from "../threads/called";
-import { calendarDay, dayHeading, hourMinute } from "../time";
+import { calendarDay, dayHeading, dayLabel, hourMinute } from "../time";
 import { FARTHEST, type Held } from "./holdings";
 import { Mark } from "./Mark";
 import { DAY, NORA, type Knot } from "./model";
 import { mute, noted, quoted, useRowWords, Words, wordsOf } from "./words";
 
 const PAGE = 60;
+/** How long a search rests before it looks further back, in ms. */
+const RESTS = 400;
 export const KINDS = ["intention", "claim", "aggregate", "item"] as const satisfies readonly HoldingKind[];
 
 /** Everything in the picture as a list, newest first and day by day, for whoever would rather read, search or listen. */
@@ -41,6 +43,17 @@ export function Listed({ held, kinds, open, who, pick, close }: { held: Held; ki
   useEffect(() => held.hers(), [held]);
   // The next ones, too, so they are there when one gets to them.
   useEffect(() => held.say(found.slice(0, most + PAGE)), [held, found, most]);
+  const none = found.length === 0, end = graph.since <= -FARTHEST, reaches = dayLabel(graph.zero + graph.since * DAY);
+  /** Whether some of her own sentences are still on their way, which a search may yet find. */
+  const unread = useMemo(() => !!text.trim() && rows.some((k) => !k.read && (k.row.kind === "claim" || k.row.kind === "intention")), [rows, text, text && came]), waits = none && unread; // eslint-disable-line react-hooks/exhaustive-deps
+  // Where nothing is found in what was read, it looks further back by itself, a part at a time, as far as there is anything: once whoever writes rests.
+  const looked = useRef<string>(undefined);
+  useEffect(() => {
+    if (!none || waits || end || back) return;
+    if (looked.current === text) return held.earlier(graph.since);
+    const soon = setTimeout(() => { looked.current = text; held.earlier(graph.since); }, RESTS);
+    return () => clearTimeout(soon);
+  }, [held, none, waits, end, back, graph.since, text]);
   // Where the search box does not take the keyboard by itself, the list does: what had it is hidden behind the list.
   const [writes] = useState(() => !!close && matchMedia("(hover: hover)").matches);
   useEffect(() => { if (close && !writes) heading.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -60,7 +73,7 @@ export function Listed({ held, kinds, open, who, pick, close }: { held: Held; ki
         {kinds.map((k) => <button key={k} className="chip" aria-pressed={kind === k} onClick={() => (setKind(kind === k ? null : k), setMost(PAGE))}><Mark kind={k} />{t(`graph.kind.${k}`)}</button>)}
       </div>
       <FacePick faces={faces} who={who} pick={pick} label={t("graph.people")} />
-      <p className="small soft" id="glistpart">{t("graph.listPart")}</p>
+      <p className="small soft" id="glistpart">{[t("graph.listPart"), ...(end ? [] : [t("graph.listSince", { day: reaches })])].join(t("join.sentences"))}</p>
       {days.map(([day, those]) => (
         <section key={day}>
           <h3>{dayHeading(graph.zero + those[0]!.t * DAY)}</h3>
@@ -84,9 +97,9 @@ export function Listed({ held, kinds, open, who, pick, close }: { held: Held; ki
           </ul>
         </section>
       ))}
-      {found.length === 0 && text.trim() && <p className="small soft">{t("graph.nothingFound")}</p>}
+      <p className="small soft" role="status">{none && (!end || text.trim()) && (end && !waits ? t(graph.whole ? "graph.nothingFound" : "graph.partly") : back ? t("graph.nothingYet") : waits ? t("graph.stillReading") : t("graph.nothingSince", { day: reaches }))}</p>
       {found.length > most ? <button className="b sm" onClick={() => setMost(most + PAGE)}>{tn("graph.more", found.length - most)}</button>
-        : graph.since > -FARTHEST && <button className="b sm" aria-disabled={back} onClick={() => held.earlier(graph.since)}>{t(back ? "graph.readingOlder" : "graph.older")}</button>}
+        : !end && <button className="b sm" aria-disabled={back} onClick={() => held.earlier(graph.since)}>{t(back && !none ? "graph.readingOlder" : "graph.older")}</button>}
     </Glaze>
   );
 }
