@@ -205,7 +205,8 @@ def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
     }
     assert not any(s.get('run') == 'uv run python -m scripts.ci_plan release' for s in steps)
     assert workflow['jobs']['contracts']['timeout-minutes'] == 5
-    assert not any(s.get('continue-on-error', False) for s in steps)
+    # A failed first download is made good by the second, which has no such leave.
+    assert [s.get('id') for s in steps if s.get('continue-on-error', False)] == ['checkout']
 
 
 def test_graph_reader_comparison_has_its_own_pull_request_budget():
@@ -318,14 +319,14 @@ def test_complete_workflow_triggers_permissions_and_bound():
     assert upload["name"] == "${{ steps.merge.outputs.fixtures }}"
     assert upload["include-hidden-files"] is True
     assert upload["if-no-files-found"] == "error"
-    assert jobs["complete-record"]["timeout-minutes"] == 2
+    assert jobs["complete-record"]["timeout-minutes"] == 4
     verdict = jobs["complete-verdict"]
     assert verdict["if"] == "${{ always() }}"
     assert set(verdict["needs"]) == {
         "classify", "complete-plan", "complete-shard", "complete-record",
     }
     assert verdict["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify complete"
-    assert verdict["timeout-minutes"] == 3
+    assert verdict["timeout-minutes"] == 5
     assert jobs["complete-shard"]["strategy"]["fail-fast"] is False
 
 
@@ -357,9 +358,10 @@ def test_complete_durations_reach_the_report_without_gating_the_verdict():
 ])
 def test_complete_admits_only_the_exact_branch_before_checkout(monkeypatch, ref, admitted):
     classify = _workflow_jobs("complete.yml")["classify"]
-    admission, checkout, plan = classify["steps"]
+    admission, checkout, _stopped, again, plan = classify["steps"]
     assert admission["shell"] == "bash" and "if" not in admission
     assert checkout["with"]["persist-credentials"] is False and "if" not in checkout
+    assert again["with"] == checkout["with"]
     assert "if" not in plan
     monkeypatch.setenv("GITHUB_REF", ref)
     result = subprocess.run(  # noqa: S603 - trusted repo workflow

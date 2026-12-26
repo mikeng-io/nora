@@ -49,20 +49,21 @@ export async function withProof<D extends Done>(work: () => Promise<D>): Promise
     if (given === null) return { outcome: "unavailable" } as D;
     return given ? await work() : { outcome: "denied", reason: "left" } as D;
   } finally {
-    giveBack(pressed);
+    giveBack(pressed, whose);
   }
 }
 
 /** How often it is tried to give the keyboard back, and how long apart, in ms. */
 const TRIES = 100, APART = 50;
-/** Gives the keyboard back to what was pressed, once that can take it, unless it went elsewhere by then. */
-export function giveBack(to: Element | null | undefined, tries = TRIES) {
+/** Gives the keyboard back to what was pressed, once that can take it, unless it went elsewhere by then or the page of this person is gone. */
+export function giveBack(to: Element | null | undefined, whose = turn, tries = TRIES) {
   setTimeout(() => {
+    if (whose !== turn) return;
     const has = document.activeElement, goes = !!has?.closest(".proof");
     if (!(to instanceof HTMLElement) || !to.isConnected || (has !== document.body && !goes)) return;
     // The window keeps it until it has faded.
     if (!goes) to.focus({ preventScroll: true });
-    if (document.activeElement !== to && tries > 1) giveBack(to, tries - 1);
+    if (document.activeElement !== to && tries > 1) giveBack(to, whose, tries - 1);
   }, APART);
 }
 

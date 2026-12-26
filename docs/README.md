@@ -80,6 +80,7 @@
 | design | [design/presence/digital-activity.md](design/presence/digital-activity.md) | adaptive digital activity sources, operational head and coverage, bounded sessions, timeline queries and reflection admission |
 | design | [design/security/README.md](design/security/README.md) | the threat model, who attacks Nora, what they want and which risks the operator accepts |
 | design | [design/social/README.md](design/social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules |
+| design | [design/social/accounts.md](design/social/accounts.md) | how the site accounts that are Nora's own are kept, signed in, read through and repaired |
 | design | [design/social/actions.md](design/social/actions.md) | capability-declared mutative social adapters, risk-tiered tools, action authority, target provenance, write isolation and act recording |
 | design | [design/social/instagram.md](design/social/instagram.md) | how Nora reads Instagram profiles, stories and posts, records opted-in members and answers comment mentions |
 | design | [design/social/linkedin.md](design/social/linkedin.md) | how Nora reads and searches LinkedIn through a dedicated account |
@@ -157,6 +158,7 @@
 | adr | [adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md](adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md) | People administer Nora by a marked message in ordinary language, and each platform's own operations are forwarded from a closed table |
 | adr | [adr/0050-work-issues-live-in-a-private-github-repository.md](adr/0050-work-issues-live-in-a-private-github-repository.md) | work issues live in a private GitHub repository, not in Linear or a self-hosted tracker |
 | adr | [adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md](adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md) | the web app's controls and common patterns come from the official shadcn/ui set on Base UI, in Nora's look |
+| adr | [adr/0052-noras-own-site-accounts-live-in-one-sandbox-read-by-opencli-first.md](adr/0052-noras-own-site-accounts-live-in-one-sandbox-read-by-opencli-first.md) | Nora's own site accounts live in one sandbox of their own, read by OpenCLI first and by a free public reader second |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | guide | [guide/README.md](guide/README.md) | why Nora exists, what she is and is not, and the ideas she is built on |
 | guide | [guide/capabilities.md](guide/capabilities.md) | what Nora can do, in plain terms |
@@ -173,6 +175,7 @@
 | operations | [operations/github.md](operations/github.md) | how the GitHub repository, its Actions, security features and review bots are run |
 | operations | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) | how the cutover catch-up puts the backfill's graph onto production's current data and proves it |
 | operations | [operations/graph-cutover.md](operations/graph-cutover.md) | the offline cutover that replaces a pre-graph production database with a copy of itself that carries the backfill's graph |
+| operations | [operations/install.md](operations/install.md) | what works for installing Nora today and what blocks a clean-host first install |
 | operations | [operations/observability.md](operations/observability.md) | how observability is deployed, instrumented, queried and recovered |
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos, Keto and Hydra surfaces that managed identity and the issuer run against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |

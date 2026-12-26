@@ -8,7 +8,7 @@ from scripts import ci_ledger
 from tests.architecture.test_ci_plan_ledger import NAME, _xml
 
 
-def test_a_twelve_shard_complete_run_still_reads_every_shard(tmp_path):
+def test_a_complete_run_reads_every_shard(tmp_path):
     from scripts.ci_shards import SHARDS
 
     reports = tmp_path / "backend-reports"
