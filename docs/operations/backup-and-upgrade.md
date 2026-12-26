@@ -124,7 +124,7 @@ docker run -d --name nora-rehearsal --network none --shm-size 1g -e POSTGRES_USE
   "$(docker inspect -f '{{.Config.Image}}' nora-db-1)" > /dev/null
 until docker exec nora-rehearsal pg_isready -q -h 127.0.0.1 -U nora; do sleep 1; done
 docker exec -i nora-rehearsal psql -U nora -d postgres -q < "$BACKUP/globals.sql"
-"$RUNTIME/scripts/restore_database.sh" rehearsal --container nora-rehearsal --dump "$BACKUP/nora.dump"
+"$RUNTIME/scripts/restore_database.sh" rehearsal --container nora-rehearsal --dump "$BACKUP/nora.dump" < /dev/null
 for d in $databases; do
   if [ "$d" = nora ]; then continue; fi
   docker exec nora-rehearsal createdb -U nora -O "$d" "$d"
@@ -272,7 +272,8 @@ done
 BACKUP="$ASIDE"
 ```
 
-Run `DeployStack` once afterwards: it gives Ory's restored databases their connection limits again.
+Run `DeployStack` once afterwards when Ory is installed: a new database lets every role in, and this closes it again.
+A role of your own, such as a monitor, then needs `GRANT CONNECT` on Ory's databases once more.
 
 Then check `/health`, account linkage, one old picture and one permitted message. Keep the set put aside and the
 `…_before_restore_…` databases until all of that holds, then drop them.
