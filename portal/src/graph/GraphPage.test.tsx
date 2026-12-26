@@ -591,7 +591,7 @@ test("a person of whom nothing lately is there has it looked for further back, a
 test("a search that finds nothing goes further back by itself, and the list says how far back it goes", async () => {
   await open(longAgo());
   await click(find(".glistb"));
-  expect(find("#glistpart").textContent).toMatch(/The list goes back to \d+ \w+/);
+  expect(find("#glistpart").textContent).toMatch(/the list goes back to \d+ \w+/);
   nora.takes = 2_000;
   await type("Cleo");
   await pass(500);
@@ -613,6 +613,25 @@ test("where it cannot go further back, a search says how far it looked and leave
   await pass(5_000);
   expect(find(".glist").textContent).toMatch(/Nothing since \d+ \w+/);
   expect(find(".glist > .b").textContent).toBe("Read further back");
+  await click(find(".glist > .b"));
+  expect(document.activeElement).toBe(find(".glist > .b"));
+});
+
+test("a search that finds its words once they come reads nothing further back", async () => {
+  await open([...longAgo(), row("plan", "claim", "fact", 24 * 50, { state: "current", text: "The blue tent" })], {}, { takes: 300 });
+  await click(find(".glistb"));
+  nora.shapes = [];
+  await type("tent");
+  await pass(5_000);
+  expect([lines().length, nora.shapes.length]).toEqual([1, 0]);
+});
+
+test("where a part could not be read a search does not say that there is nothing", async () => {
+  await open(longAgo(), {}, { whole: false });
+  await click(find(".glistb"));
+  await type("zebra");
+  await pass(60_000);
+  expect(find(".glist > [role=status]").textContent).toBe("Part of this could not be read, so some of it is missing here.");
 });
 
 test("a row from before what was read opens by its address", async () => {

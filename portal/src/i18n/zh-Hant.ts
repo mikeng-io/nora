@@ -384,7 +384,7 @@ export const hant: Catalogue = {
   "graph.closeList": "關閉列表",
   "graph.search": "搜尋字詞或名字",
   "graph.listPart": "這裏找得到 Nora 相信的和打算做的，其他說話要在這裏讀取過才找得到，並非全部。",
-  "graph.listSince": "清單目前到{day}為止。",
+  "graph.listSince": "除了未完結的事，清單往回看到{day}。",
   "graph.older": "再看早一些的",
   "graph.readingOlder": "正在讀更早的部分⋯⋯",
   "graph.nothingFound": "沒有相符的內容。",

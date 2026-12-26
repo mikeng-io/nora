@@ -344,7 +344,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       quietly();
     } catch (error) {
       // What is refused now is refused in a moment too, however many notices come.
-      if (error instanceof Refused) rests = performance.now() + APART;
+      if (error instanceof Refused || error instanceof SignedOut) rests = performance.now() + APART;
       throw error;
     } finally {
       reading.set(false);

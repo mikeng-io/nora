@@ -384,7 +384,7 @@ export const hans: Catalogue = {
   "graph.closeList": "关闭列表",
   "graph.search": "搜索字词或名字",
   "graph.listPart": "这里能找到 Nora 相信的和打算做的，其他的话要在这里读取过才能找到，并不是全部。",
-  "graph.listSince": "列表目前到{day}为止。",
+  "graph.listSince": "除了还没结束的事，列表往回看到{day}。",
   "graph.older": "再看早一些的",
   "graph.readingOlder": "正在读取更早的部分……",
   "graph.nothingFound": "没有匹配的内容。",

@@ -392,7 +392,7 @@ export const en = {
   "graph.closeList": "Close the list",
   "graph.search": "Find words or a name",
   "graph.listPart": "This finds what Nora believes and means to do, and other words only once they were read here. It is not all of it.",
-  "graph.listSince": "The list goes back to {day}.",
+  "graph.listSince": "Apart from what still goes on, the list goes back to {day}.",
   "graph.older": "Read further back",
   "graph.readingOlder": "Reading further back…",
   "graph.nothingFound": "Nothing here has those words.",
