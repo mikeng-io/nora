@@ -117,18 +117,20 @@ function OneAccount({ account, others, opened }: { account: Account; others: Acc
     setAsked(false);
     await client.invalidateQueries({ queryKey: q.accounts.queryKey });
   };
-  const door = providersOf(ways.data?.providers).find((p) => p === platform);
+  /** The platform's own sign-in, where that is what is missing. */
+  const signs = reason === "account_not_proved" && providersOf(ways.data?.providers).find((p) => p === platform);
   // Without the field this Nora has no linking, and nothing is said of it.
   const why = can === null || (reason === "account_not_proved" && !ways.data && ways.error) ? t("link.unknown") : reason === "account_not_proved" ? ways.data && t(opens(platform, ways.data) ? "link.why.account_not_proved" : "link.why.noSignIn") : reason && !FOR_ALL.some((r) => r === reason) ? t(`link.why.${reason}`) : null;
   return (
     <>
-      <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{label && why && <br />}{why}{reason === "account_not_proved" && door && <><br />{t("provider.whose", { platform: name })}</>}</>}>
-        {reason === "account_not_proved" && door && <Provider of={door} go="link.signIn" next="/you?view=control" inside small={Button} about={`c-${id} c-${id}-line`} />}
+      <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{!signs && <>{label && why && <br />}{why}</>}</>}>
+        {signs && <Provider of={signs} go="link.signIn" next="/you?view=control" inside small={Button} about={`c-${id} c-${id}-line c-${id}-why`} />}
         {!!can?.length && <span className="ways">
           {can.includes("link") && <Button variant="outline" size="sm" aria-describedby={`c-${id} c-${id}-line`} aria-expanded={bringing} onClick={() => setBringing(!bringing)}>{t("link.begin")}</Button>}
           {can.includes("unlink") && !asked && <Button variant="outline" size="sm" aria-describedby={`c-${id} c-${id}-line`} autoFocus={asked === false} disabled={busy} onClick={() => setAsked(true)}>{t("link.unlink")}</Button>}
         </span>}
       </Row>
+      {signs && <p id={`c-${id}-why`} className="small soft below">{t("link.signInWhy", { platform: name })}</p>}
       {asked && <Ask note={[t("link.unlinkNote", { platform: name }), !backIn(others, ways.data, proofs.error ? undefined : proofs.data?.payload?.items) && t("link.unlinkOut"), written && t("you.unsent")].filter(Boolean).join(t("join.sentences"))} yes={t("link.unlinkYes")} no={t("you.keep")} busy={busy} onYes={() => void unlink()} onNo={() => setAsked(false)} />}
       {failure}
       {bringing && can?.includes("link") && <Bring account={account} opened={(link) => { setBringing(false); opened(link); }} />}

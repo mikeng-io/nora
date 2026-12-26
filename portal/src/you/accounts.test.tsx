@@ -315,14 +315,14 @@ test("an account that wants a sign-in of its own leads there only where Nora off
   held.accounts = [{ id: "a-5", platform: "discord", label: "ines.k", can: [], reason: "account_not_proved" }, { ...signal, can: [], reason: "account_not_proved" }];
   await draw();
   await sees(() => expect(client.isFetching()).toBe(0));
-  expect([button("Sign in with it"), box.textContent!.includes("whoever it knows")]).toEqual([undefined, false]);
+  expect([button("Sign in with it"), box.textContent!.includes("in this browser")]).toEqual([undefined, false]);
   await act(async () => root.unmount());
   box.remove();
   ways = { code_platforms: [], passkey: false, providers: ["discord"] };
   await draw();
   await sees(() => expect([...box.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Sign in with it"]));
-  const line = document.getElementById(button("Sign in with it")!.getAttribute("aria-describedby")!.split(" ")[1]!)!.textContent;
-  expect(line).toBe("ines.kTo do more with it here, sign in with itDiscord signs in whoever it knows in this browser, so check there that the account is yours.");
+  const about = button("Sign in with it")!.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
+  expect(about).toEqual(["Discord", "ines.k", "Sign in to do more with it here. First check that Discord is open with your own account in this browser."]);
   const { leaving } = await import("../gate/Provider"), to = vi.spyOn(leaving, "to").mockImplementation(() => {});
   replies = [{ body: { ceremony: "c-1", url: "https://discord.example/go" } }];
   await press("Sign in with it");

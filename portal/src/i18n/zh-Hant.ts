@@ -1248,6 +1248,7 @@ export const hant: Catalogue = {
   "link.unknown": "Nora 暫時未能確定可以怎樣處理它",
   "link.why.account_not_proved": "要在這裏處理它，請用它登入",
   "link.signIn": "用它登入",
+  "link.signInWhy": "登入後可以在這裏處理它。請先看清楚，這個瀏覽器開着的 {platform} 是你自己的帳戶。",
   "link.why.noSignIn": "暫時不能用它登入，所以不能在這裏處理它",
   "link.why.account_not_linkable": "這類帳戶不能連結",
   "link.why.linking_not_set_up": "這個 Nora 沒有設定連結帳戶的功能。",
