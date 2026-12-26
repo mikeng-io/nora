@@ -1,20 +1,16 @@
-"""The portal shows a person only claims from rooms known to be shared, or from their own DM."""
+"""A person is shown only claims from rooms known to be shared, or from their own DM."""
 from dataclasses import replace
 from datetime import timedelta
 from uuid import NAMESPACE_DNS, uuid5
 
+import pytest
 import sqlalchemy as sa
-from aiohttp import web
 
 from nora.access import IdentityAccess
-from nora.agent.egress import scan_reply
 from nora.domain.lineage import ROW, Lineage, unresolved
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import DISPUTE, REGISTRY
 from nora.memory import wire
-from nora.web.api import register_web_routes
-from nora.web.memory import build_memory_payload
-from tests.doctrine_helpers import build_test_doctrine_store
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -58,19 +54,14 @@ async def test_portal_shows_own_dm_and_group_claims_but_hides_other_and_unknown_
             asserted_at=AT,
         ))
 
-    [account] = await build_memory_payload(
-        persons=persons, person_id=PERSON, screen=scan_reply,
-        profile=wire.subject_claims(scenario.engine, access=access).read,
-        profile_scopes_of=lambda _: ((UNIT, "generated-workspace"),),
-        rooms_of=lambda _: frozenset({("signal", ROOM)}),
-    )
-    assert set(account) == {"unit", "lines", "disputes"}
-    assert account["disputes"] == []
-    by_id = {line["id"]: line for line in account["lines"]}
+    claims = await wire.subject_claims(scenario.engine, access=access).read(
+        unit=UNIT, viewer=PERSON, viewer_rooms=frozenset({("signal", ROOM)}))
+    assert [claim["disputed_at"] for claim in claims] == [None] * 3
+    by_id = {claim["id"]: claim for claim in claims}
     assert set(by_id) == {"own-dm-claim", "group-claim", "group-guess"}
-    assert by_id["own-dm-claim"]["origin"] == "direct message"
-    assert by_id["group-claim"]["origin"] == f"signal:{ROOM}"
-    assert by_id["group-guess"]["verdict"] is None
+    assert by_id["own-dm-claim"]["origin_room"] == "direct message"
+    assert by_id["group-claim"]["origin_room"] == f"signal:{ROOM}"
+    assert by_id["group-guess"]["grade"] is None
 
 
 async def test_a_part_is_told_with_the_matter_it_hangs_under_where_that_may_be_seen(scenario):
@@ -108,9 +99,7 @@ async def test_a_part_is_told_with_the_matter_it_hangs_under_where_that_may_be_s
     assert newest == ["premise", "dinner", "names"], "a matter is not cut off its newest part"
 
 
-async def test_portal_memory_is_unavailable_when_a_room_holder_cannot_be_read(
-    scenario, aiohttp_client, tmp_path,
-):
+async def test_no_claim_is_shown_when_a_room_holder_cannot_be_read(scenario):
     class Down(IdentityAccess):
         async def direct_holder(self, platform, address):
             raise TimeoutError
@@ -118,16 +107,6 @@ async def test_portal_memory_is_unavailable_when_a_room_holder_cannot_be_read(
     await scenario.claim("group-claim", identities=[PERSON], origin_room=f"signal:{ROOM}",
                          exposure="external")
     access = Down(file_persons=scenario.persons, file_policy=scenario.policy)
-    app = web.Application()
-    register_web_routes(
-        app, store=SqlRecordStore(scenario.engine), persons=scenario.persons, started_at=0.0,
-        presence=None, presence_circles=(), skills_dir=tmp_path,
-        doctrine_store=build_test_doctrine_store(),
-        profile=wire.subject_claims(scenario.engine, access=access).read,
-        profile_scopes_of=lambda _: ((UNIT, "generated-workspace"),),
-        rooms_of=lambda _: frozenset({("signal", ROOM)}),
-    )
-    client = await aiohttp_client(app)
-    response = await client.get("/app/v1/memory", params={"personId": PERSON})
-    assert response.status == 503
-    assert (await response.json())["status"] == "unavailable"
+    with pytest.raises(RetrievalUnavailableError):
+        await wire.subject_claims(scenario.engine, access=access).read(
+            unit=UNIT, viewer=PERSON, viewer_rooms=frozenset({("signal", ROOM)}))

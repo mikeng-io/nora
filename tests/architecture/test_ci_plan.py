@@ -513,7 +513,7 @@ _SERVICE_JOBS = {"ory", "ory-journey", "browser", "graph-reader-pins"}
     ("nora/app/computer_dispatch.py", {"browser", "graph-reader-pins"}),
     ("nora/infra/sql/otp.py", _SERVICE_JOBS - {"browser"}),
     ("nora/policy.py", _SERVICE_JOBS),
-    ("nora/web/otp.py", _SERVICE_JOBS - {"browser"}),
+    ("nora/web/management_api.py", _SERVICE_JOBS - {"browser"}),
     ("nora/people/app/holder_link.py", _SERVICE_JOBS - {"browser"}),
     ("deploy/ory/compose.yaml", {"ory", "ory-journey"}),
     ("uv.lock", _SERVICE_JOBS - {"graph-reader-pins"}),

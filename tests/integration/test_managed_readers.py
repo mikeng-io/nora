@@ -282,10 +282,7 @@ async def test_an_earlier_message_is_given_to_the_person_the_service_holds(
 
 
 async def test_no_answer_from_the_files_is_left_to_ask(managed: Managed) -> None:
-    """The old portal's lookups carry each request's own access under managed identity."""
-    deps = managed.deps
-    assert (deps.rooms_of, deps.workspaces_of, deps.profile_scopes_of) == (None, None, None)
-    assert deps.persons.by_person == {}
+    assert managed.deps.persons.by_person == {}
 
 
 async def test_her_position_tools_ask_todays_access_in_a_persons_own_chat(

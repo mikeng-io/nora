@@ -471,32 +471,19 @@ def test_no_input_of_hers_carries_a_baked_address_or_an_inventory():
                 assert f"{route} {noun}" not in low, f"{where} names {route} {noun}"
 
 
-def test_the_portal_serves_the_self_account_as_doctrine_only(self_account):
-    import asyncio
-
-    from nora.agent.registry import ToolRegistry
+def test_the_self_account_is_in_her_doctrine_and_in_no_skill(self_account):
     from nora.doctrine.loader import DoctrineStore
     from nora.obs.metrics import Metrics
-    from nora.web.doctrine import build_doctrine_payload
-    from nora.web.skills import build_skills_payload
-    from nora.web.tools import build_tools_payload
 
     store = DoctrineStore(ROOT / "nora" / "doctrine", canary="C", metrics=Metrics())
-    served = build_doctrine_payload(doctrine_store=store)
-    in_her_prompt = {s.body.strip() for s in store.get(applies_to="tag").sections}
-    assert served and all(s["body"] for s in served)
-    assert {s["body"] for s in served} == in_her_prompt
-
-    assert {t["name"] for t in build_tools_payload()} == set(ToolRegistry().tool_names())
-
     # Her place among people lives in voice, beside who she is in identity.
     halves = [s.body.strip() for s in store.get(applies_to="tag").sections
               if s.name in ("identity", "voice")]
     assert len(halves) == 2
     assert all(_flat(h) in _flat(self_account) for h in halves)
-    skills = {s["instructions"] for s in asyncio.run(build_skills_payload(skills_dir=SKILLS_DIR))}
+    skills = {s.instructions for s in SkillStore(SKILLS_DIR).available()}
+    assert skills
     for half in halves:
-        assert half in in_her_prompt
         assert not any(_flat(half) in _flat(skill) for skill in skills)
 
 

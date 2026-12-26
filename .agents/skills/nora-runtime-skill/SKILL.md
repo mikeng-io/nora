@@ -123,8 +123,8 @@ What is enforced today: the name matches the directory, and no
 (`nora/skills/loader.py`) — a GATE refusal, live wherever `SkillStore` runs
 strict in tests. The live agent loads skills through Strands' own
 `AgentSkills(strict=False)`
-(`nora/agent/factory.py`), which never calls this loader, and the portal's
-`SkillStore(strict=False)` (`nora/web/skills.py`) drops a keyed skill from
+(`nora/agent/factory.py`), which never calls this loader, and the web app's
+`SkillStore(strict=False)` (`nora/app/herself_api.py`) drops a keyed skill from
 its listing silently rather than raising. The not-for half, the 80-token
 description, no listed scenario, the body ceiling, no dashes
 (`tests/test_skill_content.py`); a message can name a skill but never load

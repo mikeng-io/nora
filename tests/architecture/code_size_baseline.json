@@ -85,11 +85,6 @@
  "evals/subject_config.py": {
   "comment_blocks": 1
  },
- "nora/__main__.py": {
-  "functions": {
-   "App.run": 131
-  }
- },
  "nora/agent/guards.py": {
   "functions": {
    "Deliverer.deliver": 222
@@ -128,9 +123,9 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1060,
+  "file_lines": 1006,
   "functions": {
-   "_compose_dependencies": 735
+   "_compose_dependencies": 719
   }
  },
  "nora/app/computer_queue.py": {
@@ -270,11 +265,6 @@
  },
  "nora/testing/fakes.py": {
   "file_lines": 2128
- },
- "nora/web/api.py": {
-  "functions": {
-   "register_web_routes": 381
-  }
  },
  "plugins/hk/tests/test_transit.py": {
   "comment_blocks": 6,
@@ -679,11 +669,7 @@
   }
  },
  "tests/integration/test_managed_identity_journey.py": {
-  "comment_blocks": 1,
-  "file_lines": 819,
-  "functions": {
-   "_link_first_pair": 151
-  }
+  "comment_blocks": 1
  },
  "tests/integration/test_memory_rebuild.py": {
   "internal_docstrings": 1
@@ -1287,9 +1273,6 @@
  },
  "tests/unit/test_ytdlp_source.py": {
   "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "tests/web/test_managed_ory_credentials.py": {
   "internal_docstrings": 1
  },
  "voice-lab/scripts/gen_negatives_minimax.py": {

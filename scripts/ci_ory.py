@@ -57,15 +57,8 @@ JOURNEY = (
     "tests/integration/test_managed_ingest_authority.py",
     "tests/integration/test_platform_observation_ingest.py",
     "tests/web/test_management_bootstrap.py",
-    "tests/web/test_management_auth_bootstrap.py",
-    "tests/web/test_management_sessions.py",
-    "tests/web/test_management_operator.py",
-    "tests/web/test_managed_viewer.py",
-    "tests/web/test_managed_otp_flow.py",
     "tests/web/test_managed_ory_credentials.py",
     "tests/web/test_roster_provisioning.py",
-    "tests/web/test_holder_links.py",
-    "tests/web/test_otp.py",
     "tests/web/test_management_api.py",
     "tests/unit/test_roster_sources.py",
     "tests/unit/test_managed_authority.py",
@@ -76,7 +69,6 @@ JOURNEY = (
     "tests/unit/test_grouped_account_observation.py",
     "tests/unit/test_link_publication.py",
     "tests/unit/test_management_request.py",
-    "tests/unit/test_management_authentication.py",
     "tests/domain/test_management.py",
 )
 SUPPORT = frozenset({"tests/integration/managed_ory.py"})

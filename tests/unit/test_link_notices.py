@@ -93,7 +93,7 @@ async def test_each_holder_is_told_whose_identity_remains_and_what_ends(world):
 async def test_only_a_request_that_a_code_opened_is_told_and_so_is_its_end(world):
     await _open(world)
     [(request_id, link)] = world.links.requests.items()
-    world.links.requests[request_id] = replace(link, by_code=False)  # as the old web app opens one
+    world.links.requests[request_id] = replace(link, by_code=False)
     sender = world.sender(signal=world.signal)
     await sender.send_owed()
     await world.approve(world.dan)

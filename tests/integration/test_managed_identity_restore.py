@@ -2,7 +2,7 @@
 
 The original writers stop before capture; the original Ory services remain
 stopped while the same composition reads a new database and new Ory volumes.
-Gateway assertions remain generated protocol evidence, not provider callbacks.
+Sign-ins remain generated evidence, not provider callbacks.
 """
 
 from __future__ import annotations
@@ -14,16 +14,13 @@ from pathlib import Path
 
 import aiohttp
 import sqlalchemy as sa
-from aiohttp import web
 from sqlalchemy.engine import make_url
 
 from nora.config_identity import ManagedOryConfig
 from nora.domain.managed import CheckResult, OutcomeStatus, Verdict
 from nora.infra.sql.engine import create_sql_engine
-from nora.people import AccountSessions, PortalScopes, wire
+from nora.people import AccountSessions, ViewerScopes, viewer_scopes, wire
 from nora.policy import load_policy
-from nora.web.management_auth import AuthenticationVerifier
-from nora.web.management_sessions import register_session_routes
 from tests.conftest import _pg_database
 from tests.integration.managed_ory import (
     KETO_IMAGE,
@@ -35,9 +32,7 @@ from tests.integration.managed_ory import (
     ory as ory,
 )
 from tests.integration.test_managed_identity_journey import (
-    CHECK,
     DISC,
-    GATEWAY,
     OP,
     POLICY_TOML,
     ROOM_A,
@@ -49,7 +44,7 @@ from tests.integration.test_managed_identity_journey import (
     _four_account_readback,
     _link_additional_account,
     _link_first_pair,
-    _manage_portal,
+    _manage_access,
     _register_accounts,
     _unlink_one_account,
 )
@@ -61,7 +56,7 @@ from tests.integration.test_managed_identity_journey import (
 async def _seed_completed_journey(world):
     ids = await _register_accounts(world)
     await _link_first_pair(world, *ids)
-    await _manage_portal(world, *ids)
+    await _manage_access(world, *ids)
     survivor, second, discord, telegram, _ = ids
     await _link_additional_account(world, TG, telegram, survivor)
     await _link_additional_account(world, SIG_A2, second, survivor)
@@ -114,7 +109,8 @@ def _manifest(directory):
     return value
 
 
-async def _restored_readback(world, engine, services, ids, client):
+async def _restored_readback(world, services, ids):
+    sessions = AccountSessions(services.bindings, services.registry)
     survivor, second, discord, telegram, operator = ids
     for account in (SIG_A1, DISC, TG):
         assert (await services.bindings.record_for(account=account)).person_id == survivor
@@ -131,10 +127,9 @@ async def _restored_readback(world, engine, services, ids, client):
     assert not (await services.authority.check(
         scope=ROOM_A, person_id=survivor, permit="manage_members")).allowed
     assert await services.bindings.identity_held(operator) is True
-    held = await client.post(CHECK, data=b"", headers=world.session_headers(OP, path=CHECK))
-    assert held.status == 503
-    blocked = await PortalScopes(services.bindings, services.topology, services.authority).snapshot(
-        survivor)
+    assert (await sessions.check(world.session(OP))).verdict is Verdict.UNAVAILABLE
+    blocked = await viewer_scopes(
+        operator, topology=services.topology, authority=services.authority)
     assert isinstance(blocked, CheckResult) and blocked.verdict is Verdict.UNAVAILABLE
     await services.reconcile()
     assert await services.bindings.identity_held(operator) is True
@@ -142,18 +137,16 @@ async def _restored_readback(world, engine, services, ids, client):
         person_id=operator, operation_id="generated-restore-foreign-hold")
     assert released.status is OutcomeStatus.COMPLETE
     assert await services.bindings.identity_held(operator) is False
-    portal = await PortalScopes(services.bindings, services.topology, services.authority).snapshot(
-        survivor)
-    assert portal.rooms == frozenset({("signal", "generated-room-a"),
-                                      ("signal", "generated-room-b")})
-    for account, expected in ((SIG_A1, 200), (SIG_A2, 403)):
-        response = await client.post(CHECK, data=b"", headers=world.session_headers(
-            account, path=CHECK))
-        assert response.status == expected, await response.text()
+    scopes = await viewer_scopes(
+        survivor, topology=services.topology, authority=services.authority)
+    assert isinstance(scopes, ViewerScopes)
+    assert scopes.rooms == {("signal", "generated-room-a"), ("signal", "generated-room-b")}
+    for account, expected in ((SIG_A1, Verdict.ALLOWED), (SIG_A2, Verdict.DENIED)):
+        assert (await sessions.check(world.session(account))).verdict is expected
 
 
 async def test_coordinated_backup_restores_linked_identity_and_revocation(
-        world, ory, pg_admin, _pg_container, aiohttp_client, tmp_path):
+        world, ory, pg_admin, _pg_container, tmp_path):
     ids = await _seed_completed_journey(world)
     held = await world.services.bindings.hold_identity(
         person_id=ids[-1], operation_id="generated-restore-foreign-hold")
@@ -190,13 +183,7 @@ async def test_coordinated_backup_restores_linked_identity_and_revocation(
                         timeout_seconds=15.0),
                     session=session, policy=load_policy(policy_path), engine=engine,
                     credentials={})
-                app = web.Application()
-                register_session_routes(app, sessions=AccountSessions(
-                    services.bindings, services.registry),
-                    verifier=AuthenticationVerifier([GATEWAY]))
-                client = await aiohttp_client(app)
-                await _restored_readback(world, engine, services, ids, client)
-                await client.close()
+                await _restored_readback(world, services, ids)
                 _write_readback(expected, manifest)
         finally:
             await engine.dispose()
@@ -213,8 +200,8 @@ def _write_readback(rows, manifest):
              "archive_manifest": manifest,
              "restored_behavior": ["canonical accounts and retired redirects",
                  "restriction overrides grant", "unlinked session denied",
-                 "foreign hold retained across reconciliation and refuses session/portal",
-                 "exact owner release restores portal access"]}
+                 "foreign hold retained across reconciliation and refuses session and rooms",
+                 "exact owner release restores them"]}
     target = folder / "readback.json"
     target.touch(mode=0o600)
     target.write_text(json.dumps(value, indent=2))

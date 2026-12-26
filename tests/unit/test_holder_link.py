@@ -209,7 +209,7 @@ async def test_request_denied_for_an_unbound_pair_another_survivor_or_an_unsuppo
         surviving_person=PERSON_C)
     assert isinstance(not_owner, Outcome) and not_owner.status is OutcomeStatus.DENIED
 
-    # Nobody chooses: the old web app may name only the one who stays, here who came first.
+    # Nobody chooses: a request may name only the one who stays, here who came first.
     chosen = await w.holder.request_link(
         _discord_auth(), request_id="r4", receiving=ACCT_R, surviving_person=PERSON_B)
     assert isinstance(chosen, Outcome)

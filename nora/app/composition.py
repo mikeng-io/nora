@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import functools
 import importlib
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from nora.access import IdentityAccess
@@ -16,7 +14,6 @@ from nora.agent.dreamer import (
     DreamerRuntime,
 )
 from nora.agent.factory import ModelConnection
-from nora.agent.whereis import Circle
 from nora.app.bridge_queue import BridgeRuntime
 from nora.app.composition_agent import (
     backend,
@@ -56,7 +53,6 @@ from nora.app.composition_platforms import (
 from nora.app.composition_proactive import build_proactive
 from nora.app.composition_recognition import room_picture_names, with_member_lists
 from nora.app.composition_runtime import build_slots, tasks
-from nora.app.composition_skills import skill_dirs
 from nora.app.composition_social import expiry, inbox, poller, summons
 from nora.app.composition_stores import (
     build_audit,
@@ -72,11 +68,10 @@ from nora.app.composition_stores import (
 )
 from nora.app.composition_wake import build_wake
 from nora.app.computer_sweeper import ComputerSessionSweeper
-from nora.app.documents_service import DocumentService, room_label, rooms_named
+from nora.app.documents_service import DocumentService
 from nora.app.draft_send import DraftSender, draft_sender
 from nora.app.graph_observe import GraphObserve, graph_observe
 from nora.app.lifecycle import StartupOwner
-from nora.app.memory_routing import file_lookup, profile_scopes_of_person, workspaces_of_person
 from nora.app.oauth_keepalive import OAuthKeepalive
 from nora.app.otp import OtpService
 from nora.app.plugins import plugin_skill_dirs
@@ -93,9 +88,8 @@ from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
 from nora.config_reload import BootConfig, ReloadFiles
 from nora.doctrine.loader import Doctrine, DoctrineStore
-from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.computer_vms import ScopedEndpoint
-from nora.domain.documents import DocumentStore, RoomKey
+from nora.domain.documents import DocumentStore
 from nora.domain.media_join import MediaJoin
 from nora.domain.model_answers import ModelAnswers
 from nora.domain.ports import (
@@ -112,8 +106,6 @@ from nora.infra.computer.probe import ComputerdProbe
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
-from nora.infra.sql.mobility import SqlMobilityStore
-from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.sql.work_nudges import nudges_of
@@ -132,7 +124,6 @@ from nora.platform.registry import AdapterRegistry
 from nora.platform.signal.adapter import SignalAdapter
 from nora.policy import Policy
 from nora.tag import Debounce
-from nora.web.memory import SubjectClaims
 from nora.web.v1 import OperationRoute
 
 from .dispatch import Dispatcher
@@ -159,27 +150,10 @@ class Dependencies:
     media_join: MediaJoin
     metrics: Metrics
     policy: EngagePolicy
-    # Resolve guild speech to a recording room or None without exposing policy to the web layer.
-    # The old portal's lookups of a person's workspaces, scopes and rooms, by the file's listings.
-    # None under managed identity: each request there carries its own.
-    workspaces_of: Callable[[str], tuple[str, ...]] | None
-    profile_portal: SubjectClaims | None
-    profile_screen: Callable[[str], str | None]
-    profile_scopes_of: Callable[[str], tuple[tuple[str, str], ...]] | None
-    # Share the publishing store and resolve current membership here because the portal cannot see
-    # policy.
     documents: DocumentStore
     document_service: DocumentService
-    rooms_of: Callable[[str], frozenset[RoomKey]] | None
-    # (platform, conversation_id) -> the room's policy label, for the portal's document
-    # rows; "" for a room the policy does not name.
-    room_label: Callable[[str, str], str]
-    # The content-addressed byte store, for the portal's picture route (a document names
-    # its pictures by sha256). `None` when media custody is off: the route then answers
-    # `unavailable`, never a picture.
+    # Every file she holds, by its content; None when media custody is off.
     blobs: BlobStore | None
-    # Limit exported artifact listings to rooms naming the viewer.
-    artifacts: ComputerExportStore
     assembler: ContextAssembler
     ingest: IngestPipeline
     engagement: EngagementPipeline
@@ -210,15 +184,6 @@ class Dependencies:
     model_answers: ModelAnswers
     client: ModelConnection
     model_clients: list[ModelConnection]
-    # Share the tool's presence store and circles. None means presence is off or no circle exists.
-    # The portal does not apply the per-room DisclosureGuard; it scopes reads to viewer circles.
-    presence: PresenceStore | None
-    presence_circles: Sequence[Circle]
-    # Read-only analytics dashboard consumer over the SAME engine as audit and
-    # presence. It has no independent lifecycle; audit closes the shared pool.
-    mobility: SqlMobilityStore
-    # Point the portal at the same skills directory as agent construction.
-    skills_dir: list[Path]
     dreamer_instructions: DreamerInstructions
     dreamer_runtime: DreamerRuntime | None
     # What instructions, config and code were in force when. The store only:
@@ -260,10 +225,8 @@ class Dependencies:
     # Always record adapter health because source availability matters even without an acting
     # subsystem.
     health_recorder: AdapterHealthRecorder | None = None
-    # One-time codes (`nora.app.otp`): `None` unless `[otp] enabled`, and then
-    # `nora/__main__.py` mounts `/app/v1/otp/*` behind `otp_api_token`.
+    # One-time codes (`nora.app.otp`): `None` unless `[otp] enabled`.
     otp: OtpService | None = None
-    otp_api_token: str = ""
     # Keepalive needs generation enabled and at least one opted-in lane with a token.
     oauth_keepalive: OAuthKeepalive | None = None
     # The memory index's embedding worker: `None` under `[memory.index] embed =
@@ -284,7 +247,6 @@ class Dependencies:
     area_loops: tuple[Any, ...] = ()
     lapsed_files: Any = None  # the cleaning of files no portal message took
     discord_control: BridgeControlClient | None = None
-    managed_link_delivery: Any = None
     drafts: DraftSender | None = None
     slots: Any = None  # each room's one speaking slot
     job_results: Any = None  # the look for finished jobs, and the recovery of lost ones
@@ -932,12 +894,10 @@ async def _compose_dependencies(
         lookup_source=_dreamer_wiring.dream_tools, replaying=clock is not wall_clock,
         positions=presence_store,
     )
-    _stores_otp = build_otp(
+    otp = build_otp(
         audit=audit, cfg=cfg, doctrine_store=doctrine_store, engine=engine, metrics=metrics,
         persons=persons_view, registry=registry, identity_services=_stores_managed.services,
     )
-    otp = _stores_otp.otp
-    otp_api_token = _stores_otp.otp_api_token
     _computer_sweeper = _computer_wire.sweeper(
         cfg=cfg,
         computer=computer,
@@ -951,7 +911,6 @@ async def _compose_dependencies(
         config_reload=reload_files, discord_control=discord_control,
         audit=audit, persons=persons_view, access=access,
         managed_services=_stores_managed.services, managed_session=_stores_managed.session,
-        managed_link_delivery=link_delivery,
         metrics=metrics,
         media_join=media_join,
         policy=policy,
@@ -960,16 +919,7 @@ async def _compose_dependencies(
         engagement=engagement,
         woken_utterances=_voice_wire.woken(
             cfg, bridge_runtime.store, dispatcher.on_message, _voice_room_of(allowlist)),
-        workspaces_of=file_lookup(access, workspaces_of_person, allowlist),
-        profile_portal=_memory_wire.subject_claims(engine, access=access).read,
-        profile_screen=cognition_context_screen,
-        profile_scopes_of=file_lookup(access, profile_scopes_of_person, allowlist),
-        documents=documents_store,
-        document_service=document_service,
-        rooms_of=file_lookup(access, rooms_named, allowlist),
-        room_label=functools.partial(room_label, allowlist),
-        blobs=blobs,
-        artifacts=computer_exports,
+        documents=documents_store, document_service=document_service, blobs=blobs,
         dispatcher=dispatcher,
         adapter=adapter,
         registry=registry,
@@ -987,10 +937,6 @@ async def _compose_dependencies(
         llm_state=llm_state, model_answers=_runtime_tasks.model_answers,
         client=client,
         model_clients=extra_model_clients,
-        presence=presence_store,
-        presence_circles=presence_circles,
-        mobility=mobility,
-        skills_dir=skill_dirs(cfg),
         dreamer_instructions=dreamer_instructions,
         dreamer_runtime=dreamer_runtime,
         revisions=SqlRevisionStore(engine),
@@ -1021,7 +967,7 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp, otp_api_token=otp_api_token, slots=slots, job_results=_fire_compute_poller,
+        otp=otp, slots=slots, job_results=_fire_compute_poller,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),

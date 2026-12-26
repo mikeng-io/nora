@@ -146,7 +146,7 @@ class SinkSender:
 
 class RequestThenSend(OtpService):
     """A code request, then one tick of the sender, as the process holding the platform runs it:
-    the legacy portal's caller sees the code arrive after its 202."""
+    the caller sees the code arrive after its answer."""
 
     async def request(self, **kwargs: Any) -> str:
         challenge = await super().request(**kwargs)

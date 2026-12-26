@@ -337,6 +337,14 @@ _KNOWN_DANGLING: dict[tuple[str, str], str] = {
         "the same brief: the address it proposed was built there and is now an operation of the "
         "intake contract, nora/voice/adapters/utterances.py"
     ),
+    ("voice-lab/docs/audit-brief-kimi-integration.md", "nora/web/api.py"): (
+        "the same brief: the file held the old web app's routes and went with it"
+    ),
+    ("docs/adr/0016-skill-policy.md", "nora/web/skills.py"): (
+        "an accepted ADR names the old web app's reader; nora/app/herself_api.py reads now"
+    ),
+    ("docs/adr/0023-artifacts-are-files-the-portal-shares-and-drop-retires.md",
+     "nora/web/documents.py"): "an accepted ADR names the old web app's route, gone with it",
     ("docs/adr/0020-documents-are-json-specs-the-portal-renders.md",
      "nora/compute/smith/page_shell.py"): (
         "an accepted ADR names the file whose choice it reverses; the file was deleted "

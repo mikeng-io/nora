@@ -1,6 +1,6 @@
 """Ory admin credentials stay on the private listener calls alone —
 the real `managed_services` composition's positive control — and never
-reach a result the browser or a model-facing surface could serialize
+reach a result a caller or a model-facing surface could serialize
 (`authorization.md`: every URL names a private listener; credentials
 never appear inside a URL or a reply)."""
 
@@ -23,7 +23,6 @@ from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
 from nora.domain.resource_registry import room_address
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
-from nora.people import AccountSessions
 from nora.people.adapters.tools import _make_member_update
 from nora.people.app.managed import ManagedServices
 from nora.people.wire import managed_services
@@ -31,17 +30,13 @@ from nora.policy import load_policy
 from nora.testing.managed import FakeBindingStore
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.management_api import ProvisioningCredential, register_management_routes
-from nora.web.management_auth import AuthenticationVerifier
-from nora.web.management_sessions import register_session_routes
 from tests.unit.test_managed_admission import POLICY
-from tests.unit.test_management_authentication import ISSUER, claims, signed
 
 KETO_KEY = "generated-keto-admin-4c1d9b"
 KRATOS_KEY = "generated-kratos-admin-77e2af"
 PROVISION = "generated-provisioning-credential"
 SENTINELS = (KETO_KEY, KRATOS_KEY)
 ROOM = Scope(ScopeKind.ROOM, "signal/generated-room-a")
-CHECK = "/app/v1/management/auth/check"
 
 
 class _Response:
@@ -107,9 +102,7 @@ def _managed(session, tmp_path):
 
 
 async def _surface(aiohttp_client, session, tmp_path):
-    """The composed services over a scripted Ory transport, mounted on the
-    real private routes the management API and the portal session check
-    expose."""
+    """The composed services over a scripted Ory transport, on the real management routes."""
     wired = _managed(session, tmp_path)
     # Same real Ory adapters the composition built, re-assembled over the
     # fake store every web test uses.
@@ -138,10 +131,6 @@ async def _surface(aiohttp_client, session, tmp_path):
                             sources={"signal", "discord"}),
                 token=PROVISION, scopes={ROOM}),
         ),
-    )
-    register_session_routes(
-        app, sessions=AccountSessions(store, services.registry),
-        verifier=AuthenticationVerifier([ISSUER]),
     )
     return await aiohttp_client(app), services, store
 
@@ -191,11 +180,8 @@ async def test_ory_admin_keys_never_reach_an_outcome(tmp_path):
 
 
 async def test_ory_admin_keys_never_reach_a_reply_body(tmp_path, aiohttp_client):
-    """Every HTTP reply the boundary emits carries only its declared
-    fields — on the operations route the `detail` line echoes the
-    outcome's own detail, which is a fixed outage label, never request
-    material; on resolve and the portal session check the body is a
-    status alone."""
+    """Every reply carries only its declared fields: the operations route a fixed outage label,
+    resolve a status alone."""
     client, _, _ = await _surface(
         aiohttp_client, _OrySession(error=OSError("generated-outage")), tmp_path)
     sync = {
@@ -215,7 +201,7 @@ async def test_ory_admin_keys_never_reach_a_reply_body(tmp_path, aiohttp_client)
     body = await response.json()
     assert response.status == 409
     assert body["detail"] == "transport:OSError"
-    # Resolve and the session check emit a status shape alone.
+    # Resolve emits a status shape alone.
     resolve = await client.post(
         "/app/v1/management/accounts/resolve",
         headers={"Authorization": f"Bearer {PROVISION}"},
@@ -226,17 +212,7 @@ async def test_ory_admin_keys_never_reach_a_reply_body(tmp_path, aiohttp_client)
         })
     assert resolve.status == 503
     assert await resolve.json() == {"status": "unavailable"}
-    session = await client.post(
-        CHECK, data=b"{}",
-        headers={"Authorization": "Nora-Authentication " + signed(
-            claims(path=CHECK, purpose="session",
-                   binding={"person_id": "generated-person",
-                            "person_revision": "1",
-                            "account_id": "generated-account",
-                            "account_revision": "1"}))})
-    assert session.status == 503
-    assert await session.json() == {"status": "unavailable"}
-    for emitted in (response, resolve, session):
+    for emitted in (response, resolve):
         text = await emitted.text()
         headers = str(emitted.headers)
         for sentinel in (*SENTINELS, PROVISION):

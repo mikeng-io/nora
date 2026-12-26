@@ -269,24 +269,13 @@ def instructions(cfg: Any, metrics: Any)-> InstructionsWiring:
     return InstructionsWiring(dreamer_instructions=dreamer_instructions)
 
 
-def _otp_secrets(cfg: Any)-> tuple[bytes, str]:
-    """The HMAC key and the API bearer token, checked at BOOT when `[otp]"""
-    values = []
-    for name in (cfg.otp.secret_env, cfg.otp.api_token_env):
-        value = cfg.credentials.get(name, "").strip()
-        if not value:
-            raise StartupError(
-                f"[otp] enabled = true but {name} is unset or empty (the value "
-                "lives in .env, DEC-8); refusing to start"
-            )
-        values.append(value)
-    return values[0].encode(), values[1]
-
-
-@dataclass(frozen=True)
-class OtpWiring:
-    otp: Any
-    otp_api_token: Any
+def _otp_secret(cfg: Any) -> bytes:
+    """The key the codes are hashed under, checked at boot."""
+    name = cfg.otp.secret_env
+    value: str = cfg.credentials.get(name, "").strip()
+    if not value:
+        raise StartupError(f"[otp] enabled = true but {name} is unset or empty; refusing to start")
+    return value.encode()
 
 
 def code_service(
@@ -310,21 +299,16 @@ def code_service(
 def build_otp(
     audit: Any, cfg: Any, doctrine_store: Any, engine: Any,
     metrics: Any, persons: Any, registry: Any, identity_services: Any = None,
-) -> OtpWiring:
-
-
-    otp: OtpService | None = None
-    otp_api_token = ""
-    if cfg.otp.enabled:
-        otp_secret, otp_api_token = _otp_secrets(cfg)
-        managed = identity_services if cfg.identity.backend == "managed" else None
-        otp = code_service(
-            cfg, engine, secret=otp_secret, persons=persons, doctrine_store=doctrine_store,
-            metrics=metrics, adapters=dict(registry.adapters), records=audit,
-            bindings=None if managed is None else managed.bindings,
-            registry=None if managed is None else managed.registry,
-        )
-    return OtpWiring(otp=otp, otp_api_token=otp_api_token)
+) -> OtpService | None:
+    if not cfg.otp.enabled:
+        return None
+    managed = identity_services if cfg.identity.backend == "managed" else None
+    return code_service(
+        cfg, engine, secret=_otp_secret(cfg), persons=persons, doctrine_store=doctrine_store,
+        metrics=metrics, adapters=dict(registry.adapters), records=audit,
+        bindings=None if managed is None else managed.bindings,
+        registry=None if managed is None else managed.registry,
+    )
 
 
 @dataclass(frozen=True)

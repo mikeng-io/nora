@@ -38,10 +38,7 @@ from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
 from .people import OPERATOR_TOKEN_ENV
-from .skills.loader import skill_variants_for
-from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
-from .web.otp import register_otp_routes
 from .web.v1.services import Services
 
 PRUNE_INTERVAL_SECONDS = 300.0
@@ -180,30 +177,9 @@ class App:
 
     async def run(self) -> None:
         deps = self.deps
-        # Shared with register_web_routes below so /health's uptime and /app/v1/status's uptime
-        # never disagree about when this process started.
         started_at = time.time()
         health_app = self.health_app(started_at=started_at)
-        register_web_routes(
-            health_app, store=deps.audit,
-            persons=deps.persons, started_at=started_at,
-            presence=deps.presence, presence_circles=tuple(deps.presence_circles),
-            mobility=deps.mobility,
-            skills_dir=deps.skills_dir,
-            skill_variants=skill_variants_for(image_gen_provider=self.cfg.image_gen.provider),
-            doctrine_store=deps.doctrine_store,
-            workspaces_of=deps.workspaces_of,
-            profile=deps.profile_portal, profile_screen=deps.profile_screen,
-            profile_scopes_of=deps.profile_scopes_of,
-            documents=deps.documents, rooms_of=deps.rooms_of,
-            blobs=deps.blobs,
-            room_label=deps.room_label, artifacts=deps.artifacts,
-        )
-        # OTP routes require the configured bearer token.
-        if deps.otp is not None:
-            register_otp_routes(health_app, otp=deps.otp, api_token=deps.otp_api_token)
-        await mount_management(health_app, cfg=self.cfg, services=deps.managed_services,
-                               link_delivery=deps.managed_link_delivery)
+        await mount_management(health_app, cfg=self.cfg, services=deps.managed_services)
         # Register on the authenticated health app before serve freezes the aiohttp router.
         if deps.bridge_runtime is not None:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
