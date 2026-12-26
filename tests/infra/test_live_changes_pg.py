@@ -531,7 +531,9 @@ async def test_closing_leaves_no_listening_connection_and_no_task(live: Live) ->
     assert all(task.done() for _, task, _ in streams)
     assert not [t for t in asyncio.all_tasks() if "ChangeListener" in repr(t.get_coro())
                 or "ChangeStream" in repr(t.get_coro())]
-    async with live.engine.connect() as conn:
-        still = await conn.scalar(sa.text(
-            "SELECT count(*) FROM pg_stat_activity WHERE pid = :pid"), {"pid": before})
-    assert still == 0
+    still = 1
+    async with asyncio.timeout(10):  # the server lists a closed connection for a moment
+        while still:
+            async with live.engine.connect() as conn:
+                still = await conn.scalar(sa.text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE pid = :pid"), {"pid": before})
