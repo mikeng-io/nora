@@ -244,11 +244,15 @@ _HOST_GAPS = ("decoder", "codec", "unsupported", "not supported", "no such file"
 
 
 class FrameExtractionError(RuntimeError):
-    """No frame; `input_fault` only when ffmpeg's diagnostics positively name the input."""
+    """No frame; `input_fault` only when ffmpeg's diagnostics positively name the input, `past_end`
+    when it read the clip without complaint and no picture was left at that moment."""
 
-    def __init__(self, message: str, *, input_fault: bool = False) -> None:
+    def __init__(
+        self, message: str, *, input_fault: bool = False, past_end: bool = False,
+    ) -> None:
         super().__init__(message)
         self.input_fault = input_fault
+        self.past_end = past_end
 
 
 def _input_fault(err: bytes) -> bool:
@@ -274,7 +278,8 @@ async def extract_frame(
         return out
     # An unrecognised refusal is never the input's: a host gap must stay counted.
     raise FrameExtractionError(f"ffmpeg exited {returncode} without a frame",
-                               input_fault=returncode > 0 and _input_fault(err))
+                               input_fault=returncode > 0 and _input_fault(err),
+                               past_end=returncode == 0 and not err.strip())
 
 
 def frame_args(at_seconds: float) -> list[str]:
