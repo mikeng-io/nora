@@ -185,6 +185,7 @@ purpose:
 
 - source readings, their registrations and the history of both (`0169`). A reading someone asked to
   forget keeps its history, so that history stays in the comparison;
+- the stretches of those readings, which `0222` makes from them;
 - the columns those migrations add, listed under `added`;
 - the platform that `0181` puts before a bare room: the seven tables under `placed` compare the full
   room on both sides;
@@ -254,13 +255,15 @@ SELECT format(
   CASE WHEN :'across' = 'head' THEN 'HAVING count(*) > 0' ELSE '' END)
   FROM pg_tables LEFT JOIN added USING (tablename) LEFT JOIN placed USING (tablename)
  WHERE schemaname = 'public'
-   AND (:'across' <> 'head' OR tablename NOT IN ('source_health', 'alembic_version'))
+   AND (:'across' <> 'head' OR tablename NOT IN (
+         'source_health', 'source_health_stretch', 'alembic_version'))
  ORDER BY tablename
 \gexec
 SELECT format('SELECT ''sequence'', %L, last_value, is_called FROM public.%I %s',
               sequencename, sequencename,
               CASE WHEN :'across' = 'head' THEN 'WHERE is_called' ELSE '' END)
-  FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename
+  FROM pg_sequences WHERE schemaname = 'public'
+   AND (:'across' <> 'head' OR sequencename <> 'source_health_stretch_id_seq') ORDER BY sequencename
 \gexec
 ```
 

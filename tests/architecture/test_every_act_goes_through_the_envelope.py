@@ -385,6 +385,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                             'SqlDocumentStore.create sa.insert DOCUMENT_REVISION': 1,
                             'SqlDocumentStore.create publish': 1},
  'infra/sql/item_retention.py': {'_expire_readings sa.delete SOURCE_HEALTH': 1,
+                                 '_expire_readings sa.delete SOURCE_HEALTH_STRETCH': 1,
                                  'tombstone_items sa.delete table': 1},
  # Notices in Nora's own change feed, on the writer's transaction.
  'infra/sql/attachment_notices.py': {'_tell publish': 1},
