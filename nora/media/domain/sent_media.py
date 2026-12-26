@@ -3,7 +3,7 @@ one row for each, under the key of the file it is, and one order over both."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Generic, Protocol, TypeVar
@@ -167,4 +167,10 @@ class SentMediaStore(Protocol):
 
     async def medium(self, scope: FileScope, key: FileKey) -> RoomMedium | None:
         """One of them, with its reading."""
+        ...
+
+    async def of_messages(
+        self, scope: FileScope, messages: Collection[str], limit: int,
+    ) -> SentMediaPage:
+        """Those of these messages, by the digest each is registered under, `limit` at most."""
         ...

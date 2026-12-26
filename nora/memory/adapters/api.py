@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+import asyncio
+import logging
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Annotated, Any, TypeVar, cast
+from typing import Annotated, Any, Literal, TypeVar, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -18,7 +20,7 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.domain.sent import SentKind, SentThing
+from nora.domain.sent import SentKind, SentPicture, SentPictures, SentThing
 from nora.memory.app.api_reads import ActivePerson
 from nora.memory.app.subject_claims import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -42,6 +44,8 @@ ItemT = TypeVar("ItemT")
 
 UNIT_MAX_LENGTH = 128
 
+log = logging.getLogger(__name__)
+
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
@@ -62,16 +66,72 @@ class ClaimListParams(BaseModel):
         return value
 
 
+class AttachedCopy(BaseModel):
+    """The small copy: a WebP still, upright, read under its `key` as any file is."""
+
+    key: str
+    hash: str
+    width: int
+    height: int
+
+
+class AttachedPicture(BaseModel):
+    """A picture or video that came with a message, as `GET /v1/files/media/{id}` gives it."""
+
+    id: str
+    kind: Literal["picture", "video"]
+    width: int | None = Field(None, description="Of the picture upright; null while unknown.")
+    height: int | None = Field(None, description="Of the picture upright; null while unknown.")
+    seconds: float | None = Field(None, description="A video's length; null when unknown.")
+    small: AttachedCopy | None = Field(None, description="Null while there is none.")
+
+
 class SentWith(BaseModel):
     """A picture, a voice message or a file that came with a message."""
 
     kind: SentKind
     description: str | None = Field(None, description=(
         "What it shows, in Nora's words; null while that is not known."))
+    picture: AttachedPicture | None = Field(None, description=(
+        "The picture or video itself; null for anything else, and for one that is not held any "
+        "more or that the caller is not shown. A thread and a `holdings` row with words give it."))
 
 
-def sent_with(things: Iterable[SentThing]) -> list[SentWith]:
-    return [SentWith(kind=thing.kind, description=thing.description) for thing in things]
+Pictures = Mapping[tuple[str, str], SentPicture]
+
+
+def attached_picture(thing: SentThing, found: Pictures | None) -> AttachedPicture | None:
+    one = found.get((thing.carrier, thing.handle)) if found else None
+    if one is None:
+        return None
+    small = None if one.small is None else AttachedCopy(
+        key=one.small[0], hash=one.small[1], width=one.small[2], height=one.small[3])
+    return AttachedPicture(
+        id=one.id, kind="video" if one.is_video else "picture", width=one.width,
+        height=one.height, seconds=one.seconds, small=small)
+
+
+def sent_with(things: Iterable[SentThing], found: Pictures | None = None) -> list[SentWith]:
+    return [SentWith(kind=thing.kind, description=thing.description,
+                     picture=attached_picture(thing, found)) for thing in things]
+
+
+async def with_pictures(
+    pictures: SentPictures | None, viewer: str, read: Read[Any], things: Iterable[SentThing],
+) -> tuple[Read[Any], Pictures]:
+    """What `viewer` is shown of the pictures among `things`; when that cannot be told now, the
+    read keeps its words and says that it is not complete."""
+    asked = {(thing.carrier, thing.handle) for thing in things if thing.carrier and thing.handle}
+    if pictures is None or not asked:
+        return read, {}
+    try:
+        async with asyncio.timeout(DEFAULT_READ_TIMEOUT_SECONDS / 2):  # Words are not kept waiting.
+            return read, await pictures(viewer, asked)
+    except Exception as exc:  # noqa: BLE001 — never log a viewer, a message or a handle
+        log.warning("pictures of messages were not told: error=%s", type(exc).__name__)
+        page = read.payload
+        return replace(read, complete=False, payload=replace(page, complete=False)
+                       if isinstance(page, Page) else page), {}
 
 
 class ClaimSource(BaseModel):

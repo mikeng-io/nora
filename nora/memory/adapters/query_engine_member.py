@@ -27,6 +27,7 @@ from nora.memory.adapters.query_engine_holdings import (
     holding_lines,
     message_facts,
     message_media,
+    newest_media,
     note_ids,
     open_rows_range,
     window_rows,
@@ -464,6 +465,26 @@ class _MemberSession(SqlGraphRead):
             return GraphReadResult("unavailable", cause="statement_failed")
         return GraphReadResult("ok", found)
 
+    async def newest_media(
+        self, graph_ids: tuple[str, ...], each: int,
+    ) -> GraphReadResult[tuple[str, int, MessageMedia]]:
+        """As the statement of that name, in a part of its own: where it fails or is slow, the
+        rest of the read goes on."""
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        # Postgres ends it, for a statement that is cancelled from here takes its connection along.
+        left = self._deadline - asyncio.get_running_loop().time()
+        limit = sa.text("SELECT set_config('statement_timeout', :to, true)")
+        try:
+            async with asyncio.timeout_at(self._deadline), self._conn.begin_nested():
+                was = await self._conn.scalar(sa.text("SHOW statement_timeout"))
+                await self._conn.execute(limit, {"to": str(max(1, int(left * 500)))})
+                found = await newest_media(self._conn, self._unit, graph_ids, each)
+                await self._conn.execute(limit, {"to": was})
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        return GraphReadResult("ok", found)
+
     async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
         """Each visible id with the id of the row it is told as: its own, or the one row it only
         holds. One that says nothing is missing."""
@@ -594,6 +615,11 @@ class SqlMemberRead:
         self, native_ids: tuple[int, ...],
     ) -> GraphReadResult[MessageMedia]:
         return await self._session.message_media(native_ids)
+
+    async def newest_media(
+        self, graph_ids: tuple[str, ...], each: int,
+    ) -> GraphReadResult[tuple[str, int, MessageMedia]]:
+        return await self._session.newest_media(graph_ids, each)
 
     async def told_as(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, str]]:
         return await self._session.told_as(graph_ids)

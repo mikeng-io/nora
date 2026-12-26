@@ -1,6 +1,7 @@
 import type { Schemas, ThreadDetail, ThreadRow } from "../client";
 import { ago, at, HOUR, nextWeekday, people, roomRef, rooms, UNIT } from "./common";
 import { offerOn } from "./offers";
+import { sampleAttached } from "./photos";
 import { sampleState } from "./state";
 import { PLACES } from "../../circle/sampleCity";
 import { now as clockNow } from "../../now";
@@ -22,7 +23,7 @@ const row = (r: Partial<Row> & { text: string | null }): Row => ({
   items_since: r.items_since ?? null,
   form: r.form ?? r.part ?? "message",
   by_nora: r.by_nora ?? false,
-  attached: r.attached ?? (r.form === "media" ? [{ kind: "image", description: r.text }] : []),
+  attached: r.attached ?? (r.form === "media" ? [{ kind: "image", description: r.text, picture: null }] : []),
   room: null,
 });
 
@@ -32,7 +33,7 @@ function whole(thread: Open, now: Date): ThreadDetail {
   const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id]) ?? null;
   const said = thread.rests_on.map((r) => ({ ...r, room: r.part || !room ? null : roomRef(room) }));
   const next = thread.next.map((n) => ({ thread: null, ...n }));
-  return { ending: null, ended_at: null, changed_by: null, stoppable: false, stopped: false, event: null, offer: offerOn(thread.id, now), title: null, summary: null, since: null, until: null, sort: null, parts: [], whose: thread.kind === "situation" || thread.event ? "people" : "nora", ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(said), next: named(next), room: room && roomRef(room) };
+  return { ending: null, ended_at: null, changed_by: null, stoppable: false, stopped: false, event: null, offer: offerOn(thread.id, now), title: null, summary: null, since: null, until: null, sort: null, parts: [], whose: thread.kind === "situation" || thread.event ? "people" : "nora", ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(said), picture: said.filter((r) => r.attached.some((a) => a.picture)).sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))[0]?.attached.find((a) => a.picture)?.picture ?? null, next: named(next), room: room && roomRef(room) };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {
@@ -55,7 +56,7 @@ export function sampleComing(since: string | null, until: string | null): Thread
   }).sort((a, b) => a.from - b.from).map(({ th }) => th);
 }
 
-type Unsaid = "whose" | "sort" | "parts" | "title" | "summary" | "since" | "until" | "ending" | "ended_at" | "changed_by" | "stoppable" | "stopped" | "event" | "offer";
+type Unsaid = "whose" | "sort" | "parts" | "title" | "summary" | "since" | "until" | "ending" | "ended_at" | "changed_by" | "stoppable" | "stopped" | "event" | "offer" | "picture";
 type Open = Omit<ThreadDetail, Unsaid | "anchor" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, Unsaid>> & {
   rests_on: Row[];
   next: (Omit<Schemas["ThreadNext"], "id" | "thread"> & { thread?: string })[];
@@ -115,9 +116,9 @@ function threads(now: Date): Open[] {
       items_since: 0,
       reasoning: "told",
       rests_on: [
-        row({ text: "booked the pitch sunday 8pm, need one more", by: theo, at: ago(50, now) }),
+        row({ text: "booked the pitch sunday 8pm, need one more", by: theo, at: ago(50, now), attached: [sampleAttached("photo-6-0")] }),
         row({ text: "in", by: ravi, at: ago(49, now) }),
-        row({ text: "can’t, sorry!", by: mei, at: ago(27, now) }),
+        row({ text: "can’t, sorry!", by: mei, at: ago(27, now), attached: [sampleAttached("photo-5-0", false)] }),
       ],
       next: [{ text: "Tell Theo who is in", people: [theo], next_delivery_at: at(0, 19, 0, now) }],
       happened: [],
@@ -145,13 +146,13 @@ function threads(now: Date): Open[] {
         part("print-first", "plan", 60, now, { title: "First names for print night", summary: "Only Theo had said yes.", people: [theo], earlier: true }),
       ],
       rests_on: [
-        row({ text: "come make something monday, i have too much ink", by: mei, at: ago(70, now) }),
+        row({ text: "come make something monday, i have too much ink", by: mei, at: ago(70, now), attached: ["photo-0-0", "photo-7-2", "photo-13-1"].map((id) => sampleAttached(id)) }),
         row({ text: "monday or tuesday, both work for me", by: mei, at: ago(69.9, now) }),
         row({ text: "monday! put me down", by: theo, at: ago(60, now) }),
         row({ text: "in too. do we bring anything? i still have the lino from last year, two rollers, and a box of those small brushes nobody ever wanted, so if somebody can carry it up the stairs i am happy to leave all of it at the studio for good. also is there a table we can cut on, or should we do the cutting at home first and only print there", by: you, at: ago(22, now) }),
-        row({ text: "A table with three cut lino blocks and an open tin of blue ink", form: "media", by: mei, at: ago(20.2, now) }),
+        row({ text: "A table with three cut lino blocks and an open tin of blue ink", form: "media", by: mei, at: ago(20.2, now), attached: [{ ...sampleAttached("photo-3-0"), description: "A table with three cut lino blocks and an open tin of blue ink" }] }),
         row({ text: "paper is the problem, i have ten sheets", by: mei, at: ago(20.1, now) }),
-        row({ text: null, attached: [{ kind: "voice", description: null }], by: ravi, at: ago(12, now) }),
+        row({ text: null, attached: [{ kind: "voice", description: null, picture: null }], by: ravi, at: ago(12, now) }),
         row({ text: "https://en.wikipedia.org/wiki/Relief_printing", by: mei, at: ago(8, now) }),
         row({ text: "this one sells it by weight https://www.example.com/paper/washi", by: theo, at: ago(4.2, now) }),
         row({ text: "might pass there monday, will tell you", by: theo, at: ago(4.1, now) }),

@@ -212,6 +212,109 @@
     "title": "Attached",
     "type": "object"
    },
+   "AttachedCopy": {
+    "description": "The small copy: a WebP still, upright, read under its `key` as any file is.",
+    "properties": {
+     "hash": {
+      "title": "Hash",
+      "type": "string"
+     },
+     "height": {
+      "title": "Height",
+      "type": "integer"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "width": {
+      "title": "Width",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "key",
+     "hash",
+     "width",
+     "height"
+    ],
+    "title": "AttachedCopy",
+    "type": "object"
+   },
+   "AttachedPicture": {
+    "description": "A picture or video that came with a message, as `GET /v1/files/media/{id}` gives it.",
+    "properties": {
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while unknown.",
+      "title": "Height"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "picture",
+       "video"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "A video's length; null when unknown.",
+      "title": "Seconds"
+     },
+     "small": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AttachedCopy"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null while there is none."
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of the picture upright; null while unknown.",
+      "title": "Width"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "AttachedPicture",
+    "type": "object"
+   },
    "AttachmentBlob": {
     "description": "The file's bytes. A shared room's is a download, `application/octet-stream` unless its bytes\nprove a type no browser runs, and not sent when it is a picture or a video. A direct room's is\nsent as its message in `graph` `messages` sends it, under the same key.",
     "properties": {
@@ -8430,6 +8533,18 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "picture": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AttachedPicture"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The picture or video itself; null for anything else, and for one that is not held any more or that the caller is not shown. A thread and a `holdings` row with words give it."
      }
     },
     "required": [
@@ -9348,6 +9463,18 @@
       "title": "People",
       "type": "array"
      },
+     "picture": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AttachedPicture"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "In a list, the newest picture or video that came with what it rests on and that the caller is shown; one thread's own answer has each under `rests_on`."
+     },
      "reasoning": {
       "anyOf": [
        {
@@ -9743,6 +9870,18 @@
       },
       "title": "People",
       "type": "array"
+     },
+     "picture": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AttachedPicture"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "In a list, the newest picture or video that came with what it rests on and that the caller is shown; one thread's own answer has each under `rests_on`."
      },
      "reasoning": {
       "anyOf": [

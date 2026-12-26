@@ -142,7 +142,8 @@ two steps, because only one of them decides what the picture looks like:
 - **Every row says what it is about.** What was said, a picture and Nora's sentences have words of their own. A
   conversation goes by the title of what Nora noted from it, else by its first words, and opens to its messages.
   A reaction, an edit or a count is told by the message it belongs to, and a page she read by its address. What
-  has nothing to say is no row, and what only holds one message is that message.
+  has nothing to say is no row, and what only holds one message is that message. A picture or a film shows itself on
+  its row's card, as [in a thread](threads.md#where-it-comes-from).
 - **A row that leads down to more than one answer can name says that there may be more**, where it is read.
   That is no fault of the read, and nothing is asked for again because of it.
 - **Only a few questions are out at once**, words and shape together, since each takes Nora longer the more

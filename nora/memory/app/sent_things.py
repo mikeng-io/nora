@@ -11,9 +11,15 @@ from nora.domain.media import parse_media_type
 from nora.domain.sent import SentKind, SentThing, words_and_sent
 from nora.memory.app.api_reads import Unsettled
 from nora.memory.app.member_reads import raw_text
-from nora.memory.domain.query_engine import GraphReadResult, GraphRow, MemberGraphRead
+from nora.memory.domain.query_engine import (
+    GraphReadResult,
+    GraphRow,
+    MemberGraphRead,
+)
 
 T = TypeVar("T")
+#: What is shown as a picture; a sticker is not.
+PICTURES: frozenset[SentKind] = frozenset({"image", "gif", "video"})
 Sent = Mapping[str, tuple[SentThing, ...]]
 
 
@@ -47,7 +53,8 @@ async def sent_with(read: MemberGraphRead, rows: Iterable[GraphRow]) -> Sent:
     shows = {row.graph_id: row for row in (*opened, *pictures.values())}
     at = {(one.message, one.handle): shows.get(one.graph_id) for one in held}
     sent = {key: tuple(
-        replace(thing, description=_shown(at.get((native, thing.handle))) or thing.description)
+        replace(thing, description=_shown(at.get((native, thing.handle))) or thing.description,
+                carrier=key)
         if native is not None and thing.handle else thing for thing in things)
         for key, (native, things) in messages.items()}
     marked = {one.graph_id: one for one in held}
@@ -55,7 +62,7 @@ async def sent_with(read: MemberGraphRead, rows: Iterable[GraphRow]) -> Sent:
         one = marked.get(key)
         sent[key] = (SentThing(
             one.kind if one and one.kind else _kind_of(row), _shown(row),
-            one.handle if one else ""),)
+            one.handle if one else "", one.carrier if one else ""),)
     return sent
 
 

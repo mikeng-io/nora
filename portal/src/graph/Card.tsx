@@ -3,6 +3,8 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { t, tn } from "../i18n";
 import { Avatars } from "../shell/people";
 import { beyond } from "../threads/called";
+import { Copy, Length } from "../threads/sent";
+import { ratioOf } from "../pictures/data";
 import { LINES } from "../api/holdings";
 import { headOf, type Box } from "./head";
 import { Mark } from "./Mark";
@@ -72,11 +74,13 @@ export function Card({ knot: k, came, aside, scene: s, onScene }: { knot: Knot; 
   const says = noted(r) && k.read && r.text ? beyond(r, wordsOf(k))[0] : null;
   // A conversation is of those who spoke in it, as far as that was read.
   const people = r.people.length ? r.people : [...new Map(k.before.flatMap((l) => l.from.row.people.filter((p) => p.id === l.from.row.by)).map((p) => [p.id, p])).values()];
+  const picture = r.attached.find((thing) => thing.picture)?.picture;
   const how = noted(r) ? words.sure(r) : null, when = [words.when(r), words.ended(r)].filter(Boolean).join(" · ");
   return (
     <div className="ghover" ref={box} aria-hidden="true">
       <p className="ghwhat"><Mark kind={r.kind} row={r} /><span>{words.what(r)}</span>{people.length > 0 && <Avatars people={people} />}</p>
       <p className={quoted(k) ? "ghwords quoted" : "ghwords"}><Words k={k} /></p>
+      {picture && <span className="ghpic" style={{ "--r": ratioOf(picture) } as React.CSSProperties}><Copy key={picture.id} picture={picture} /><Length picture={picture} /></span>}
       {says && <p className="ghsays soft">{says}</p>}
       <p className="small soft">{when}</p>
       {(how || ties.length > 0) && <ul className="ghties">{[how, ...ties].filter(Boolean).map((w) => <li key={w}>{w}</li>)}</ul>}
