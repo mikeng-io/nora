@@ -314,6 +314,8 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     if not old_db.get("command"):
         assert new_db.pop("shm_size")
         new_db["command"] = old_db.get("command")
+    for db in (old_db, new_db):  # a larger cache of its own
+        db["command"] = [arg for arg in db["command"] or () if "shared_buffers" not in arg]
     # What a page waits for is never swapped, and the embedder has room for what it holds.
     for name in ("nora", "db", "presence", "embedder", "face-recogniser", "voice-wake", "redis"):
         before, after = old_model["services"].get(name, {}), new_model["services"].get(name, {})
