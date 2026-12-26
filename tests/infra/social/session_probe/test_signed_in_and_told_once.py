@@ -63,6 +63,18 @@ def test_a_refused_session_is_told_once_until_it_was_seen_signed_in(world, bridg
             world.now = NOW + timedelta(hours=20 * hour, minutes=minutes)
             told += [(hour, a) for a in p.run_once()[1]["alerts_sent"] if a.startswith("x:")]
     assert told == [(0, "x:live_check_logged_out"), (5, "x:live_check_logged_out")]
+    assert world.ended == [("x", "live_check_logged_out")]
+
+
+def test_what_an_older_probe_told_ends_without_being_told_again(world, bridge_dir, tmp_path):
+    p, cfg = make(world, bridge_dir, tmp_path, chrome=jar(li=False))
+    cfg.state_file.parent.mkdir(parents=True)
+    cfg.state_file.write_text(json.dumps({"carry": {"last_alerts": {
+        key: NOW.isoformat() for key in (
+            "x:live_check_logged_out", "linkedin:chrome_session_missing",
+            "probe:live_check_error:x")}}}) + "\n")
+    p.run_once()
+    assert (world.sent, world.ended) == ([], [("x", "live_check_logged_out")])
 
 
 def test_a_blind_run_does_not_end_a_told_finding(world, bridge_dir, tmp_path):

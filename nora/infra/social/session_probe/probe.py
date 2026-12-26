@@ -291,8 +291,9 @@ class Probe:
         seen_well: Callable[[str, str], bool],
     ) -> list[str]:
         """Tell a finding once, when it begins, and again only after it was seen to end."""
-        carry.pop("last_alerts", None)
-        told: dict[str, str] = carry.setdefault("told", {})
+        earlier = carry.pop("last_alerts", None) or {}  # What an older probe had told.
+        told: dict[str, str] = carry.setdefault(
+            "told", {k: at for k, at in earlier.items() if not k.startswith("probe:")})
         found: set[str] = set()
         delivered: list[str] = []
         for a in actions:
@@ -315,7 +316,10 @@ class Probe:
                 if msg.network != "probe":  # The alert rule counts these to see a blind probe.
                     told[key] = now.isoformat()
         for key in told.keys() - found:
-            if seen_well(*key.split(":", 1)):
+            net, reason = key.split(":", 1)
+            if seen_well(net, reason) and self._sink.send(
+                AlertMessage(net, reason, f"ended: {reason}", ended=True)
+            ):
                 del told[key]
         return delivered
 

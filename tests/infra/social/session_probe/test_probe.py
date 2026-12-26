@@ -52,6 +52,7 @@ class FakeWorld:
         self.calls: list[list[str]] = []
         self.sleeps: list[float] = []
         self.sent: list[AlertMessage] = []
+        self.ended: list[tuple[str, str]] = []
         self.now = NOW
         self.deliver = True
 
@@ -88,7 +89,10 @@ class FakeWorld:
     def send(self, message: AlertMessage) -> bool:
         if not self.deliver:
             return False
-        self.sent.append(message)
+        if message.ended:
+            self.ended.append((message.network, message.reason))
+        else:
+            self.sent.append(message)
         return True
 
     def restarts(self) -> int:
@@ -715,6 +719,16 @@ def test_the_alert_line_carries_the_key_the_alert_rule_selects_on():
     line = json.loads(written.getvalue())
     assert (line["alert"], line["network"], line["message"]) == (
         "chrome_session_missing", "x", "log in")
+
+
+def test_the_line_of_an_ended_finding_is_no_alert_for_the_rule():
+    written = io.StringIO()
+    with patch("sys.stdout", written):
+        setup_logging(service="nora-session-probe", level="INFO", format="json", secrets=[])
+    assert LogSink().send(AlertMessage("x", "chrome_session_missing", "ended", ended=True))
+    line = json.loads(written.getvalue())
+    assert "alert" not in line
+    assert (line["alert_ended"], line["network"]) == ("chrome_session_missing", "x")
 
 
 def test_failed_delivery_is_not_marked_sent_so_it_retries(world, bridge_dir, tmp_path):

@@ -143,7 +143,8 @@ journal under `SyslogIdentifier=nora-session-probe`, the ingester's journald
 match list picks it up, and the LOGS_BASED_ALERT notifies the slack-format
 channel — the retired `deploy/alert-bridge` path's replacement. Each
 `network:reason` is written once, when it begins, and again only after a run
-saw it end. A failed measurement (`network` = `probe`) is written every time:
+saw it end: that run writes the reason as `alert_ended`, with the same
+`network`, so the rule can stay on in between. A failed measurement (`network` = `probe`) is written every time:
 the rule pages when six of them fall into 12 hours, which means a blind probe.
 `bridge_stopped_by_probe_start_failed` is one of these.
 
