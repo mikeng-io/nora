@@ -6,6 +6,7 @@ owns:
   - remember: "what Nora holds comes back by itself when something touches it; storing alone is not remembering"
   - understand: "Nora can say what a thing means, why, and what to expect next, and changes her mind when it turns out otherwise"
   - area: "the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see"
+  - noticing: "telling, of all that landed, what deserves thought: what touches a desire, contradicts a prediction or answers something open"
   - consolidation: "the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop"
   - association: "judging which things in an area belong together, and why"
   - conclusion: "what Nora takes to be behind things that belong together, held as a guess until events settle it"
@@ -48,16 +49,34 @@ The examples are invented.
 |---|---|---|---|---|
 | **happens** | an event enters | Ana plays until 04:00 and writes "tired again" | "review not started"; a ticket stays open | observe |
 | **lands** | it meets its area, and what is held there comes back | the game, Ben, the exam, earlier late nights | the project, the client, the last two delays | orient |
+| **notices** | what deserves thought is told from what does not | Ana cannot study, and wants to pass | the client asked about the date | orient |
 | **means** | what belongs together is joined, and what is behind it concluded | late nights with Ben, tired by day | the review holds up the release | orient |
 | **changes** | what rests on it is looked at again, which opens the next area | Ben's "slept 3 hours" now fits | the promised date is in doubt | orient |
 | **expects** | what should be seen next, and by when | calmer after the exam on the 12th | the release moves again | orient |
-| **matters** | it touches a desire, and she takes something on or leaves it | no early plans for Saturday | the client should know before Friday | decide |
+| **intends** | she chooses among the desires it touches and commits, or leaves it | keep Saturday morning free for Ana | tell the client before Friday | decide |
 | **acts** | she says or does something, or stays silent | suggests the afternoon | tells the project lead | act |
 | **returns** | what came of it is an event, and corrects what it came from | the 12th passes and Ana is still tired: it was not the exam | a reviewer is found and the date holds | observe, study |
 
 The [stages](loop.md#oodas) say who may write what; the movements say what happens to the
-state. *Lands* to *changes* repeats until nothing new connects or a bound stops it.
+state. From *lands* to *changes* it repeats until nothing new connects or a bound stops it.
 **Consolidation** is *means* and *changes*, as reflection runs them.
+
+## Noticing
+
+Much lands, and little of it deserves thought. Nora notices what
+
+| | among friends | at work |
+|---|---|---|
+| touches a **desire** | Ana cannot study, and wants to pass | the client asks about the date |
+| contradicts a **prediction** | the exam is over and Ana is still tired | the release did not move |
+| answers something **open** | Ben says it is the new job | somebody names the reviewer |
+
+- **What is not noticed is kept.** It stays in the graph as an event and comes back when something
+  later lands near it, so passing it over once loses nothing.
+- **Noticing is not deciding to act.** It says that something is worth understanding; whether Nora
+  does anything about it is *intends*.
+- Code may bring forward what it can tell by form, such as a predicted day that has passed. What a
+  thing means to somebody is Nora's to judge.
 
 ## The area
 
@@ -121,6 +140,8 @@ finds nothing leaves that too.
   trait an end. It is a place where things go on arriving.
 - **A cycle below the loops, not a third loop.** Written into reflection alone, talking and
   checking would each grow their own way of remembering.
+- **Noticing comes before understanding.** Thinking about everything alike spends the most on
+  routine, and what mattered is lost among it.
 - **Known ground.** Research on minds separates the same parts: a
   [cognitive cycle](https://en.wikipedia.org/wiki/LIDA_(cognitive_architecture)) of understanding,
   attending and acting; [memory as a network](https://en.wikipedia.org/wiki/Spreading_activation)

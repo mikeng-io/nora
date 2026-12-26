@@ -235,6 +235,7 @@
 | Nora's API | the one interface through which every caller, the portal and the command line included, reads Nora or tells her something |  | [design/api/README.md](design/api/README.md) |
 | Nora's own accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | normalized message | the one typed value every platform's inbound message becomes, and the only form the app reads |  | [design/conversation/README.md](design/conversation/README.md) |
+| noticing | telling, of all that landed, what deserves thought: what touches a desire, contradicts a prediction or answers something open |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | notified device | a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it |  | [design/web/chat.md](design/web/chat.md) |
 | nudge | the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | occasion | any place a prompt reaches a model; each one is declared and assembled, never hand-built |  | [design/agent/README.md](design/agent/README.md) |

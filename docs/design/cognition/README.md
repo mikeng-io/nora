@@ -57,8 +57,8 @@ decide. A prediction is where the two meet: she makes it, and the world answers 
 
 They are joined, and the joins make it a mind:
 
-- An event **matters** when it touches a desire. Without one, nothing says why
-  Nora should care.
+- An event **matters** when it touches a desire, and is then
+  [noticed](cycle.md#noticing). Without one, nothing says why Nora should care.
 - An intention is there to **fulfil** a desire and **rests on** beliefs; it is
   looked at again when either changes.
 - An outcome **corrects** the belief, the intention and the prediction it came
