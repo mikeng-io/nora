@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.36](https://github.com/mikeng-io/nora/compare/v8.0.35...v8.0.36) (2026-12-26)
+
+
+### Maintenance
+
+* bring master into the backup guide ([a2f85ef](https://github.com/mikeng-io/nora/commit/a2f85eff6da86fe5399a1b8b85102056bb2cc7c4))
+* bring master into the backup guide ([0f245c2](https://github.com/mikeng-io/nora/commit/0f245c2f21302a2f388a251bb34e96d6d024899e))
+
 ## [8.0.35](https://github.com/mikeng-io/nora/compare/v8.0.34...v8.0.35) (2026-12-26)
 
 
