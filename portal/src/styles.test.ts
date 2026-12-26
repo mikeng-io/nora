@@ -33,6 +33,11 @@ test("the question about faces is not seen beside a window that asks something e
   expect(rules(css).find(({ of }) => of.includes(".faceask[data-under]"))?.sets).toContain("visibility: hidden");
 });
 
+test("the menu's button on a phone is a layer of its own as pages change, or the new page lies over it until it has come", () => {
+  expect(rules(css).find(({ of }) => of.includes(".rail"))?.sets).toContain("view-transition-name: rail");
+  expect([...css.matchAll(/\.rail \{[^}]*view-transition-name: none/g)]).toEqual([]);
+});
+
 test("no rule on the screen looks through all of the page from its top, for then whatever is added anywhere has all of it styled anew", () => {
   const paper = css.indexOf("@media print"), found = [...css.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length)).matchAll(/(?::root|html|body)(?:\[[^\]]*\])*:has\((?!\s*>)/g)].map((m) => m.index);
   // On paper nothing is added any more, and there it is used.

@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn(), useRouter: () => ({ preloadRoute: () => {} }) }));
 vi.mock("./speaker", async (real) => ({ ...(await real<typeof import("./speaker")>()), press: vi.fn() }));
 
 import { Places } from "../shell/Places";
