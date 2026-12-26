@@ -833,7 +833,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .viewer-bar > [aria-disabled=true] { opacity: .35; }
 .viewer-bar > .sp { flex: 1; }
 /* Of one height for all of them, or the buttons would move under a finger that turns them. */
-.viewer [data-slot=carousel-item] { display: grid; align-content: center; justify-items: center; height: min(64dvh, 720px); }
+.viewer [data-slot=carousel-item] { display: grid; align-content: center; justify-items: center; height: calc(min(58dvh, 660px) + 5rem); }
 .viewer-stage { position: relative; width: min(100%, var(--r) * min(58dvh, 660px)); max-width: 100%; aspect-ratio: var(--r); border-radius: 14px; overflow: hidden; }
 .viewer-stage > :is(img, video, .bare) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .viewer-stage > img[data-there] ~ .film, .viewer-stage > img + img { opacity: 0; }

@@ -577,7 +577,7 @@ export const hans: Catalogue = {
   "pictures.next": "较旧的照片",
   "pictures.close": "关闭照片",
   "pictures.gone": "这张照片已经不在了。",
-  "pictures.wholeLost": "未能加载整张照片，这是较小的版本。",
+  "pictures.wholeLost": "未能加载整张照片。",
   "pictures.notThere": "你看不到这张照片。它可能已在原本发布的地方删除。",
   "pictures.named": "Nora 在这里说出的人",
   "pictures.none": "帖子和聊天室里的照片会挂在这里。",

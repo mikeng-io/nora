@@ -13,6 +13,7 @@ import { weaver } from "../graph/weave";
 import { hours, NOW, row } from "../graph/testing";
 import { askAgain, present } from "../shell/session";
 import { Evidence, type Seen } from "./Evidence";
+import { Shots, shotsOf, useLarge } from "./sent";
 import { ThreadsPage } from "./ThreadsPage";
 
 let box: HTMLElement, root: Root;
@@ -145,13 +146,29 @@ test("what is looked at stays while more comes in behind it, and the arrows work
   await sees(() => expect(said()).toBe(three[1]!.description));
   // The same person writes again, with a picture, and it stands before the others.
   more = [{ ...words("b", "one more", [sampleAttached("photo-3-0")]), at: "2026-12-20T09:05:00Z" }];
+  const pressed = box.querySelectorAll(".came-pic")[1];
   await act(async () => again());
+  expect(pressed!.isConnected).toBe(true);
   expect(box.querySelectorAll(".came-pic")).toHaveLength(4);
   expect(said()).toBe(three[1]!.description);
   dialog()!.querySelector<HTMLElement>(".viewer-says")!.tabIndex = -1;
   dialog()!.querySelector<HTMLElement>(".viewer-says")!.focus();
   await press("ArrowRight");
   await sees(() => expect(said()).toBe(three[2]!.description));
+});
+
+test("what is looked at goes when the page turns to something else", async () => {
+  let turn = (_: string) => {};
+  function One() {
+    const [of, set] = useState("a"), [large, shown] = useLarge(of);
+    turn = set;
+    return <><Shots shots={shotsOf(of, three, { by: people.mei, at: null })} open={(key, from) => large(shotsOf(of, three, { by: people.mei, at: null }), key, from)} />{shown}</>;
+  }
+  await show(() => <One />);
+  await act(async () => box.querySelector<HTMLButtonElement>(".came-pic")!.click());
+  await sees(() => expect(dialog()).not.toBeNull());
+  await act(async () => turn("b"));
+  await sees(() => expect(dialog()).toBeNull());
 });
 
 /** The sample has no original to give, so a test that looks at one is given it. */

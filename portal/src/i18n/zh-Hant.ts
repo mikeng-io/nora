@@ -577,7 +577,7 @@ export const hant: Catalogue = {
   "pictures.next": "較舊的相片",
   "pictures.close": "關閉相片",
   "pictures.gone": "這張相片已經不在了。",
-  "pictures.wholeLost": "未能載入整張相片，這是較小的版本。",
+  "pictures.wholeLost": "未能載入整張相片。",
   "pictures.notThere": "你看不到這張相片。它可能已在原本發佈的地方刪除。",
   "pictures.named": "Nora 在這裏說出的人",
   "pictures.none": "帖文和聊天室的相片會掛在這裏。",

@@ -62,11 +62,14 @@ export function Shots({ shots, open }: { shots: Shot[]; open: (key: string, from
 // Its code, the set's window and carousel with it, comes when somebody first opens one.
 const Large = lazy(() => import("./Large").then((m) => ({ default: m.Large })));
 
+/** It stands after all of the list, maybe far from what was pressed. */
+const Failed = () => <div ref={(el) => void el?.scrollIntoView?.({ block: "nearest" })}><Broken /></div>;
+
 type Open = (shots: Shot[], key: string, from: HTMLElement) => void;
 /** The large view: how one of some pictures is opened, and what draws it. It keeps what was pressed as it was then, whatever comes in behind it, until it is closed or the page is about something else (`of`). */
 export function useLarge(of = ""): [open: Open, shown: ReactNode] {
   const [held, setHeld] = useState<{ shots: Shot[]; start: number } | null>(null), back = useRef<HTMLElement | null>(null);
   useEffect(() => () => setHeld(null), [of]);
   const open = useCallback<Open>((shots, key, from) => { back.current = from; setHeld({ shots, start: Math.max(0, shots.findIndex((s) => s.key === key)) }); }, []);
-  return [open, held && <CatchBoundary getResetKey={() => held.shots[held.start]!.key} errorComponent={Broken}><Suspense fallback={null}><Large {...held} back={back} close={() => setHeld(null)} /></Suspense></CatchBoundary>];
+  return [open, held && <CatchBoundary getResetKey={() => held.shots[held.start]!.key} errorComponent={Failed}><Suspense fallback={null}><Large {...held} back={back} close={() => setHeld(null)} /></Suspense></CatchBoundary>];
 }

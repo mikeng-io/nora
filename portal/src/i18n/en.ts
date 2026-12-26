@@ -590,7 +590,7 @@ export const en = {
   "pictures.next": "Older picture",
   "pictures.close": "Close the picture",
   "pictures.gone": "This picture is not there any more.",
-  "pictures.wholeLost": "The whole picture could not be loaded. This is its small copy.",
+  "pictures.wholeLost": "The whole picture could not be loaded.",
   "pictures.notThere": "This picture is not there for you. It may have been taken down where it was posted.",
   "pictures.named": "Named by Nora here",
   "pictures.none": "Pictures from posts and chats hang here.",

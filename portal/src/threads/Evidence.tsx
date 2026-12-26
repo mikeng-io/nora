@@ -47,7 +47,8 @@ export function Evidence({ seen, talked = false, few = FEW, open, children }: { 
   }
   return (
     <>
-      <ol className="seen">{groups.map((g) => <Group key={g[0]!.id} group={g} talked={talked} open={open} large={large} />)}</ol>
+      {/* Called by its oldest, which stays when the same person says more. */}
+      <ol className="seen">{groups.map((g) => <Group key={(talked ? g[0]! : g.at(-1)!).id} group={g} talked={talked} open={open} large={large} />)}</ol>
       {shown}
       {rows.length > few && <button className="b sm seen-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("seen.fewer") : t("seen.all", { count: rows.length })}</button>}
       {(all || rows.length <= few) && children}
