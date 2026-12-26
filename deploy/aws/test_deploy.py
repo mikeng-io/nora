@@ -187,8 +187,9 @@ def test_up_deletes_the_networks_that_its_stack_uses_no_more(desk, make, capsys)
 
 def test_an_account_without_room_for_another_network_is_told_so(desk, make):
     desk.aws.fails = [("Nowhere", "The maximum number of VPCs has been reached.")]
-    with pytest.raises(SystemExit, match="room for 5 networks"):
+    with pytest.raises(SystemExit, match="room for 5 networks") as stopped:
         make("up")
+    assert "DNS record" not in str(stopped.value)
 
 
 DOMAIN, OTHER = "nora.example.org", "ash.example.org"
@@ -270,7 +271,7 @@ def test_down_leaves_the_certificate_and_says_which_record_to_delete(desk, make,
     before = dict(desk.aws.certificates)
     make("down")
     assert desk.aws.certificates == before
-    assert f"The DNS record of {DOMAIN} leads nowhere now. Delete it" in capsys.readouterr().out
+    assert f"If the DNS record of {DOMAIN} led to this stack, delete it" in capsys.readouterr().out
     make("up")
     make("down")
     assert "DNS record" not in capsys.readouterr().out

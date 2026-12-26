@@ -50,7 +50,7 @@ WHY_IN_THE_WAY = (
 
 def record_is_left(domain: str) -> str:
     return (
-        f"\nThe DNS record of {domain} leads nowhere now. Delete it where your DNS is kept: while it "
+        f"\nIf the DNS record of {domain} led to this stack, delete it where your DNS is kept: while it "
         "is there, AWS refuses the domain to a new stack. Leave the certificate and its own record.")
 
 
