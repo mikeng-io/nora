@@ -8,21 +8,28 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
+import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.domain.lineage import ROW, Lineage
 from nora.domain.lineage import message as message_entry
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.schema import MESSAGES
+from nora.memory.adapters.query_engine_classes import _OWN, ClassedRows
+from nora.memory.adapters.query_engine_member import _MemberSession
+from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.app.holdings import HOLDING_BUDGET
 from nora.memory.domain.query_engine import GraphReadTime
+from nora.memory.domain.sightings import SIGHTING_PART
 from tests.infra.managed_member_access import managed_member_access
-from tests.infra.test_graph_holdings import ago, claim, edge, forget, intention
+from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, edge, forget, intention
+from tests.infra.test_graph_holdings import door as door
 from tests.infra.test_graph_holdings import scenario as scenario
-from tests.infra.test_graph_holdings_items import message, row
+from tests.infra.test_graph_holdings_items import every_form, message, row, touch
 from tests.infra.test_graph_threads import DM_A, DM_B, A, B, _Graph
 from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
 
@@ -109,6 +116,87 @@ async def test_each_row_of_a_class_is_answered_as_if_it_were_asked_for_alone(sce
         assert {name: together[key][1].get(name) for name in image} == image, key
     assert set(pairs.values()) <= together.keys() and "msg:gone" in together
     assert not pairs.keys() & together.keys()
+
+
+async def test_a_shape_tells_of_every_kind_of_row_what_the_whole_row_tells(
+    door, scenario, monkeypatch,
+):
+    await every_form(door, scenario)
+    async with scenario.engine.connect() as conn:
+        nora = await conn.scalar(sa.select(MESSAGES.c.id).where(
+            MESSAGES.c.graph_id == "item:nora-message"))
+    await touch(scenario, "message_edit", "item:nora-edit", nora, person=None, body="again")
+    await claim(scenario, "claim:guess", part="guess", identities=[A], confidence="low")
+    await intention(scenario, "intention:due", delivery_mode="choose_moment",
+                    trigger={"kind": "time", "at": _iso(ago(hours=-5)), "zone": "UTC"})
+    await intention(scenario, "intention:over", state="ended")
+    asked = [{"until": _iso(NOW)}, {"open": "true"}]
+    narrow = [await door.payload(**one) for one in asked]
+    opened = _MemberSession.open_rows
+
+    async def whole(session: Any, ids: Any, *, projection: str = "content") -> Any:
+        return await opened(
+            session, ids, projection="content" if projection == "shape" else projection)
+
+    monkeypatch.setattr(_MemberSession, "open_rows", whole)
+    assert narrow == [await door.payload(**one) for one in asked]
+    by_id = {item["id"]: item for page in narrow for item in page["items"]}
+    assert by_id["item:nora-edit"]["by"] == "nora"
+    assert by_id["intention:due"]["due_at"] and by_id["intention:over"]["ending"] == "achieved"
+
+
+class _Watched(dict):
+    """An image that notes which of its fields are asked for."""
+
+    asked: ClassVar[set[str]] = set()
+
+    def get(self, name: Any, default: Any = None) -> Any:
+        self.asked.add(name)
+        return super().get(name, default)
+
+    def __getitem__(self, name: Any) -> Any:
+        self.asked.add(name)
+        return super().__getitem__(name)
+
+
+async def test_no_rule_asks_for_a_field_that_is_not_part_of_the_class(scenario, monkeypatch):
+    await _pairs(scenario)
+    await row(scenario, "nora_pass_output", "output:note", people=(A,), id="note",
+              output_kind="handoff_note", content={"text": "handed over"})
+    admit = SqlGraphRead._admit
+
+    async def watched(session: Any, routes: Any, versions: Any) -> Any:
+        return await admit(session, routes, {
+            key: (_Watched(image), revoked) for key, (image, revoked) in versions.items()})
+
+    monkeypatch.setattr(SqlGraphRead, "_admit", watched)
+    _Watched.asked = set()
+    async with scenario.engine.connect() as conn:
+        ids = tuple(await conn.scalars(sa.select(REGISTRY.c.id).where(
+            REGISTRY.c.unit == UNIT, REGISTRY.c.table_name != "forget_request")))
+    await _admitted(
+        _Graph(scenario, managed_member_access(scenario.persons, _HerPostsOff)[1]), ids)
+    # When a row happened is asked for a replay's clock alone, which no member's read has.
+    decides = _Watched.asked - {"occurred_at", "asserted_at"}
+    assert {"exposure", "lineage", "state", "part", "conversation_type", "output_kind"} <= decides
+    assert not decides & _OWN
+
+
+def test_each_sighting_is_decided_alone():
+    image = {"part": SIGHTING_PART, "state": "live"}
+    keys = ("claim:one", "claim:two")
+    rows = ClassedRows(
+        {key: RowRoute(key, "claim", "claim", False, False, None) for key in keys},
+        dict.fromkeys(keys, (image, False)), dict.fromkeys(keys, "alike"))
+    assert rows.heads(set()) == {key: key for key in keys}
+
+
+async def test_a_row_named_with_the_wrong_table_is_not_taken_to_be_missing(scenario):
+    await claim(scenario, "claim:misnamed")
+    async with _Graph(scenario).engine.open_member(
+            UNIT, A, GraphReadTime(datetime.now(UTC)), HOLDING_BUDGET) as read:
+        with pytest.raises(GraphReadError, match="row_version_unavailable"):
+            await read._session._read_live(("claim:misnamed",), {"claim:misnamed": "intention"})
 
 
 async def test_a_shape_is_read_without_the_words_of_any_row(scenario):

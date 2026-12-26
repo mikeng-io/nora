@@ -32,13 +32,13 @@ from nora.memory.adapters.query_engine_rows import (
 from nora.memory.domain.sightings import SIGHTING_PART
 
 #: What the shape of a row says beside its limits and times; no words of anybody.
-_SHAPE = ("person_id", "reasoning", "confidence", "form", "trigger", "owed_to", "ending",
-          "source_kind", "operation")
+_SHAPE = ("person_id", "message_id", "reasoning", "confidence", "form", "trigger", "owed_to",
+          "ending", "source_kind", "operation")
 #: Read of each row for itself, because no rule on who may see it asks for it. Anything not
 #: named here is part of the class, so a new field parts the classes and never joins two.
 _OWN = frozenset({
     *_SHAPE, "occurred_at", "asserted_at", "valid_from", "valid_to", "ended_at", "replaces",
-    "id", "message_id", "sha256", "filename", "media_type", "src_id", "dst_id", "hidden_at",
+    "id", "sha256", "filename", "media_type", "src_id", "dst_id", "hidden_at",
     "pointer_kind", "pointer_ref", "possible_successor",
 })
 
@@ -95,8 +95,7 @@ def _path(source: str) -> sa.Select[Any]:
         sa.case((key.is_not(None), sa.cast(shared, sa.Text))).label("shared"),
         sa.func.json_build_array(*(fields[name] for name in own), type_=sa.JSON).label("own"),
     ).select_from(REGISTRY.outerjoin(table, here)).where(
-        r.unit == ROUTE_UNIT, r.table_name == source,
-        r.id == sa.any_(sa.bindparam(_ids(source), type_=ARRAY(sa.Text))))
+        r.unit == ROUTE_UNIT, r.id == sa.any_(sa.bindparam(_ids(source), type_=ARRAY(sa.Text))))
 
 
 @lru_cache(maxsize=64)
