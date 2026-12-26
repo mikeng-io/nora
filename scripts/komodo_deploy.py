@@ -536,8 +536,9 @@ def validate_final_compose(resolved: dict, images: dict, runtime: Path, project:
     if len(mounts) != 1 or Path(mounts[0]['source']) != runtime / 'config.toml':
         raise ValueError('candidate config mount differs from validated host config')
     stt = resolved['services']['stt']
-    if (int(stt.get('mem_limit', 0)) != 8 * 1024**3
-            or int(stt.get('memswap_limit', 0)) != 8 * 1024**3):
+    # At most 1 MB of swap: a zero does not survive a `systemctl daemon-reload`.
+    memory, with_swap = (int(stt.get(k, 0)) for k in ('mem_limit', 'memswap_limit'))
+    if memory != 8 * 1024**3 or not 0 <= with_swap - memory <= 1024**2:
         raise ValueError('STT requires 8 GiB without swap')
 
 

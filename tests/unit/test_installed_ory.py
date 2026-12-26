@@ -315,9 +315,9 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         assert new_db.pop("shm_size")
         new_db["command"] = old_db.get("command")
     # What a page waits for is never swapped, and the embedder has room for what it holds.
-    for name in ("nora", "db", "presence", "embedder"):
+    for name in ("nora", "db", "presence", "embedder", "voice-wake", "redis"):
         before, after = old_model["services"].get(name, {}), new_model["services"].get(name, {})
-        for limit in ("mem_limit", "memswap_limit"):
+        for limit in ("mem_limit", "memswap_limit", "mem_reservation"):
             if limit in after:
                 after.pop(limit)
                 before.pop(limit, None)

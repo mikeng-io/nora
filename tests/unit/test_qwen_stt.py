@@ -208,6 +208,11 @@ def test_final_compose_rejects_changed_invariants(tmp_path, fault):
     elif fault == "image":
         resolved["services"]["stt"]["image"] = "untrusted"
     elif fault == "memory":
+        resolved["services"]["stt"]["memswap_limit"] = 8 * 1024**3 + 1024**2  # what Compose has
+        validate_final_compose(resolved, images, tmp_path, "nora")
+        resolved["services"]["stt"]["memswap_limit"] += 1
+        with pytest.raises(ValueError):
+            validate_final_compose(resolved, images, tmp_path, "nora")
         resolved["services"]["stt"]["memswap_limit"] = -1
     else:
         resolved["services"]["nora"]["volumes"] = []

@@ -12,6 +12,7 @@ services:
   redis:
     image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
     container_name: nora-redis
+    mem_reservation: 64m
     restart: unless-stopped
     networks: [nora]
     environment:
@@ -403,8 +404,13 @@ services:
   nora:
     # Never swapped, like the door and the database: the first page after an idle hour took seconds
     # while 85 % of the door was on the disk. Twice what each was seen to use at most.
+    # 1 MB of swap, not none: Docker does not tell systemd about a zero, and its next
+    # `daemon-reload` (any package update) gives the running container all the swap there is.
     mem_limit: 3g
-    memswap_limit: 3g
+    memswap_limit: 3073m
+    # What the server takes from others first. It counts only as far as `system.slice` is
+    # protected too (docs/operations/runbook.md).
+    mem_reservation: 512m
     build:
       context: .
       # network: host is REQUIRED, not a preference — BuildKit's default bridge
@@ -731,7 +737,7 @@ services:
     image: nora:latest
     container_name: presence
     mem_limit: 512m
-    memswap_limit: 512m
+    memswap_limit: 513m
     restart: unless-stopped
     # The image's ENTRYPOINT is `uv run --no-sync python -m nora` (the daemon) —
     # a compose `command:` would be appended to THAT as subcommand args, so the
@@ -1096,7 +1102,8 @@ services:
   # exposing it off the box.
   db:
     mem_limit: 4g
-    memswap_limit: 4g  # a cache that was swapped out is read from the disk twice
+    memswap_limit: 4097m  # a cache that was swapped out is read from the disk twice
+    mem_reservation: 2g  # the files a first page reads; it held 2.5 GB on a quiet evening
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     init: true
     restart: unless-stopped
@@ -1181,7 +1188,7 @@ services:
     # noise-detection whisper adds ~3.5GB, and a cap is not a reservation.
     # Pinned by tests/architecture/test_voice_path_never_swaps.py.
     mem_limit: 8g
-    memswap_limit: 8g
+    memswap_limit: 8g  # 8193m, like the others, once the server's deploy script accepts it
     volumes:
       - stt-modelscope-cache:/home/stt/.cache/modelscope
       - stt-huggingface-cache:/home/stt/.cache/huggingface
@@ -1326,7 +1333,7 @@ services:
     # stretch needs at once (187MB of this container was in swap on
     # 2026-10-01). ~0.4-0.5GB resident; 2g is headroom.
     mem_limit: 2g
-    memswap_limit: 2g
+    memswap_limit: 2049m
     environment:
       # The same shared bearer as the sidecar and nora: the hello that opens the
       # seam carries it, and every utterance forwarded to nora carries it.
@@ -1449,7 +1456,8 @@ x-nora-portal:
       security_opt: [no-new-privileges:true]
       pids_limit: 512
       mem_limit: 2g  # it checks up to four files of 100 MB at once, and takes in four more
-      memswap_limit: 2g  # never swapped, like `nora`
+      memswap_limit: 2049m  # never swapped, like `nora`
+      mem_reservation: 256m
       healthcheck:
         # Ready: its database has the schema, and Kratos and Keto answer.
         test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9111/ready"]
@@ -1623,6 +1631,7 @@ x-nora-ory:
 
     kratos:
       image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+      mem_reservation: 128m
       labels: *ory-label
       networks: [ory]
       restart: unless-stopped
@@ -1655,6 +1664,7 @@ x-nora-ory:
 
     keto:
       image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+      mem_reservation: 128m
       labels: *ory-label
       # The write listener binds to the address that `keto-write` names, on `ory` alone.
       networks:
@@ -2181,6 +2191,7 @@ x-nora-issuer:
 
     hydra:
       image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+      mem_reservation: 64m
       labels: *issuer-label
       networks: [ory-issuer]
       restart: unless-stopped

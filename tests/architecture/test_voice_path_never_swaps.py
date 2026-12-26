@@ -1,12 +1,7 @@
-"""The services on the wake-to-first-speech path are given no swap.
+"""The services on the wake-to-first-speech path, and those a page waits for, stay in memory.
 
-The first wake of a voice session after hours of idle pays seconds inside the
-STT forward pass, against ~0.3s warm (see the comment on `stt` in
-docker-compose.yml). A restart does not reproduce it, an idle 10 minutes does
-not either, and norty swaps its idle containers out. A cgroup with
-`memswap_limit == mem_limit` has no swap, so its loaded weights stay resident.
-This reads the compose file as parsed YAML, like its sibling
-`test_compose_gives_nora_no_container_control.py`.
+`memswap_limit` is 1 MB above `mem_limit`. Equal limits mean no swap only until systemd
+reloads, because Docker does not tell it about a zero (comments on `nora` and `stt`).
 """
 
 from __future__ import annotations
@@ -45,7 +40,10 @@ def test_the_services_are_found_so_the_checks_below_can_fail():
 
 def _limited(name: str) -> dict:
     parsed = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
-    return {**parsed["x-nora-portal"]["services"], **parsed["services"]}[name]
+    parts = [part["services"] for key, part in parsed.items()
+             if key.startswith("x-") and isinstance(part, dict) and "services" in part]
+    found = [part[name] for part in (*parts, parsed["services"]) if name in part]
+    return max(found, key=len)  # an overlay may name a service again for one more setting
 
 
 #: What a page of the web app waits for, and the collector it shows.
@@ -57,9 +55,19 @@ def test_a_service_somebody_waits_for_has_a_memory_limit_and_no_swap_beyond_it(n
     service = _limited(name)
     assert "mem_limit" in service, f"{name} has no mem_limit"
     assert "memswap_limit" in service, f"{name} may swap: no memswap_limit"
-    assert _bytes(service["memswap_limit"]) == _bytes(service["mem_limit"]), (
-        f"{name}: memswap_limit must equal mem_limit (swap = memswap - mem = 0)"
-    )
+    swap = _bytes(service["memswap_limit"]) - _bytes(service["mem_limit"])
+    # The deploy script on the server refuses any swap for `stt` until this release's is there.
+    assert swap == (0 if name == "stt" else 1024**2), (
+        f"{name}: 1 MB of swap; none is lost at a reload, more is used")
+
+
+def test_what_a_first_page_reads_is_taken_last():
+    """memory.low: the database's files and the services a page asks before it shows anything."""
+    kept = {name: _bytes(_limited(name)["mem_reservation"]) // 1024**2 for name in (
+        "nora", "public-door", "db", "redis", "kratos", "keto", "hydra")}
+    assert kept["db"] == 2048
+    # `system.slice` on the server holds the same total; more than that is protected by nobody.
+    assert sum(kept.values()) == 3200, kept
 
 
 def test_the_stt_limit_leaves_room_for_both_engines():
