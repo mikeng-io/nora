@@ -19,7 +19,7 @@ NATIVE_CREDENTIALS = {
     "NORA_REDIS_INSPECTOR_PASSWORD",
     "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "AUTH_SECRET", "DISCORD_BOT_TOKEN",
     "AUTH_TELEGRAM_ID", "AUTH_TELEGRAM_SECRET",
-    "NORA_OTP_SECRET", "NORA_OTP_API_TOKEN", "NORA_COMPUTER_TOKEN", "MEDIA_ENCRYPTION_KEY",
+    "NORA_OTP_SECRET", "NORA_COMPUTER_TOKEN", "MEDIA_ENCRYPTION_KEY",
     "NORA_COMPUTER_REDIS_URL",
     "XAI_OAUTH_REFRESH_TOKEN", "OPENAI_CODEX_REFRESH_TOKEN", "GIPHY_API_KEY",
     "ORY_KRATOS_DB_PASSWORD", "ORY_KETO_DB_PASSWORD", "NORA_ACCESS_READER_DB_PASSWORD",
@@ -100,8 +100,16 @@ def _asks_controllers(config: dict) -> bool:
             and discord.get("enabled") is True and discord.get("mode", "direct") == "direct")
 
 
+def _without_retired(config: dict) -> dict:
+    """`config` without the sign-in settings Nora still accepts and reads no more."""
+    retired = {"otp": "api_token_env", "identity": "authentication"}
+    return {**config, **{table: {k: v for k, v in config[table].items() if k != name}
+                         for table, name in retired.items() if table in config}}
+
+
 def service_references(config: dict) -> dict[str, set[str]]:
     """Resolve credential references, including scoped defaults, per reader."""
+    config = _without_retired(config)
     presence = config.get("presence", {})
     login_fields = {"client_credential_env", "username_env", "password_env", "auth_token_env"}
     # `computer.scoped.redis_url_env` ships a deployment-owned default
@@ -230,10 +238,6 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     if not (runtime / "secret.toml").exists() and not resolved and not dropins and not managed:
         return []
     values = source(runtime, environ)
-    if managed and any(not values.get(issuer["key_env"]) for issuer in
-                       config["identity"].get("authentication", {}).values()):
-        # Nora does not start without one, and by then her earlier container is gone.
-        raise ValueError("configured authentication key unavailable")
     file_keys = set(dotenv(runtime / ".env"))
     secret_path = runtime / "secret.toml"
     if secret_path.exists():

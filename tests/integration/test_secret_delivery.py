@@ -114,8 +114,8 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
     # An overlay that names a service no release describes makes Compose refuse the whole of it.
     overlay = json.loads(Path(next(a for a in arguments if a.endswith("compose.json"))).read_text())
     assert "app" not in overlay["services"]
-    if managed:
-        assert services["nora"]["environment"]["CUSTOM_PORTAL"] == synthetic["CUSTOM_PORTAL"]
+    # Settings Nora accepts and reads no more bring her no credential.
+    assert not {"CUSTOM_PORTAL", "CUSTOM_OTP"} & set(services["nora"]["environment"])
     assert (services["voice-sidecar"]["environment"]["DISCORD_BOT_TOKEN"]
             == synthetic["CUSTOM_DISCORD"])
     assert "alert-bridge" not in services
@@ -132,14 +132,12 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
                    for volume in service.get("volumes", []))
 
 
-def test_a_missing_authentication_key_is_refused_before_anything_is_replaced(tmp_path):
+def test_a_host_that_kept_the_retired_sign_in_settings_deploys_without_their_keys(tmp_path):
     (tmp_path / "config.toml").write_text(
         '[identity]\nbackend="managed"\n'
         '[identity.authentication.portal]\nkey_env="PORTAL_KEY"\n')
-    with pytest.raises(ValueError, match="authentication key unavailable"):
-        prepare(tmp_path, {})
-    assert not (tmp_path / ".secret-delivery/compose.json").exists()
-    assert prepare(tmp_path, {"PORTAL_KEY": "synthetic-portal-signing-key-32-bytes"})
+    assert prepare(tmp_path, {})
+    assert (tmp_path / ".secret-delivery/compose.json").exists()
 
 
 def test_only_files_in_compose_d_are_layered(tmp_path):

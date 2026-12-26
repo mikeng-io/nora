@@ -29,7 +29,6 @@ __all__ = [
     "ComputerExport",
     "ComputerExportStore",
     "SharedPage",
-    "download_name",
     "export_ref",
     "file_names",
     "is_artifact_id",
@@ -273,11 +272,6 @@ def export_ref(export: ComputerExport) -> str:
     if export.destination == "link" and export.artifact_id:
         return export.artifact_id
     return str(export.id)
-
-
-def download_name(export: ComputerExport) -> str:
-    """The plain one of `file_names` for `export`: its title, with the workspace file's suffix."""
-    return file_names(export.title, export.path)[0]
 
 
 def file_names(title: str, path: str) -> tuple[str, str]:

@@ -44,9 +44,6 @@ if TYPE_CHECKING:
         is_full_sha as is_full_sha,
     )
     from nora.documents.app.media import (
-        load_document_picture as load_document_picture,
-    )
-    from nora.documents.app.media import (
         sniff_raster as sniff_raster,
     )
 
@@ -63,7 +60,6 @@ _MEDIA_EXPORTS = frozenset({
     "RASTER_MEDIA_TYPES",
     "encode_blob_key",
     "is_full_sha",
-    "load_document_picture",
     "sniff_raster",
 })
 
