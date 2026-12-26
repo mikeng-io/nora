@@ -369,9 +369,10 @@ for this record (*DNS only*). Until the record is there, the web app does not op
 the web app moves there, and `make aws-up` first says that the passkeys are lost. [Step 3 of the
 deployment](#deploy) says what to do after a move. A stack that has a domain cannot go back to CloudFront's address.
 
-`make aws-down` leaves the certificate and both records as they are. When you make the stack again with the same
-`DOMAIN`, CloudFront's host name is another one: change the record to it. The passkeys should then still work,
-because the address and your database are the same. That was not tried yet.
+**After `make aws-down`** delete the domain's record, which leads nowhere then: while it is there, AWS refuses the
+domain to a new stack. The certificate and its own record stay, for the next time. When you make the stack again
+with the same `DOMAIN`, CloudFront's host name is another one, so add the record that is printed then. The passkeys
+should still work, because the address and your database are the same. That was not tried yet.
 
 ## Hand her a message
 

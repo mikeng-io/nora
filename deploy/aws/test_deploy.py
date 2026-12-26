@@ -264,12 +264,26 @@ def test_another_domain_says_what_is_lost_first_and_reaches_the_functions(desk, 
         before = now
 
 
-def test_down_leaves_the_certificate(desk, make):
+def test_down_leaves_the_certificate_and_says_which_record_to_delete(desk, make, capsys):
     _certificate(desk, DOMAIN)
-    make("up", MODE="test", DOMAIN=DOMAIN)
+    make("up", DOMAIN=DOMAIN)
+    before = dict(desk.aws.certificates)
     make("down")
-    assert len(desk.aws.certificates) == 1
-    assert not [name for name, _ in desk.aws.changes if "certificate" in name]
+    assert desk.aws.certificates == before
+    assert f"The DNS record of {DOMAIN} leads nowhere now. Delete it" in capsys.readouterr().out
+    make("up")
+    make("down")
+    assert "DNS record" not in capsys.readouterr().out
+
+
+def test_a_record_that_leads_to_another_distribution_is_told_of(desk, make):
+    _certificate(desk, DOMAIN)
+    desk.aws.fails = [("WebApp", (  # AWS's words, on 26 December 2026
+        "Invalid request provided: AWS::CloudFront::Distribution: One or more aliases specified for "
+        "the distribution includes an incorrectly configured DNS record that points to another "
+        "CloudFront distribution."))]
+    with pytest.raises(SystemExit, match="Delete that record, but not the one of the certificate"):
+        make("up", DOMAIN=DOMAIN)
 
 
 def test_the_template_passes_through_a_bucket_of_its_own_and_holds_no_secret(desk, make):

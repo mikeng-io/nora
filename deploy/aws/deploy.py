@@ -23,7 +23,16 @@ from botocore.exceptions import BotoCoreError, ClientError, WaiterError
 
 from aws_lists import MODE_TAG, STACK_TAG, listed, made_for, mode_of, outputs_of, plain, values_of
 from computer_place import COMPUTER_ZONES, NETWORK, taken_down
-from own_domain import CERTIFICATES_IN, certificate_for, how_to_ask, passkeys_are_lost, record
+from own_domain import (
+    CERTIFICATES_IN,
+    RECORD_IN_THE_WAY,
+    WHY_IN_THE_WAY,
+    certificate_for,
+    how_to_ask,
+    passkeys_are_lost,
+    record,
+    record_is_left,
+)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -592,6 +601,7 @@ class Installation:
                "`make aws-status` names those of this stack. `make aws-up` deletes each that is not "
                "in use, once AWS lets go of it."]
               if "number of VPCs" in str(failed) else []),
+            *([WHY_IN_THE_WAY] if RECORD_IN_THE_WAY in str(failed) else []),
             *(["What Nora's functions said:"] if said else []), *(f"  {line}" for line in said),
             *(["More is in these log groups in CloudWatch:"] if logs else []),
             *(f"  {name}" for name in logs), "Then run the same command again."])
@@ -681,6 +691,8 @@ Left for you, once; deploy/aws/README.md says how:{record(page, outputs["CloudFr
                 self.claim()
             say(f"Stack: deleting it. It was made as {mode_of(stack)}. This takes many minutes.")
             self.delete(stack)
+            if domain := values_of(stack).get("Domain"):
+                say(record_is_left(domain))
         else:
             say("Stack: there is none.")
         self.delete_schedules()

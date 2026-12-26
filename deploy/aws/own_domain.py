@@ -39,6 +39,21 @@ def passkeys_are_lost(before: str, now: str) -> str:
         "deploy/aws/README.md says how.")
 
 
+#: What CloudFront says while the domain's record still leads to another distribution, one that is
+#: deleted too.
+RECORD_IN_THE_WAY = "incorrectly configured DNS record"
+WHY_IN_THE_WAY = (
+    "The DNS record of your domain still leads to another CloudFront address, perhaps that of a "
+    "stack you took away. Delete that record, but not the one of the certificate, and wait some "
+    "minutes. `make aws-up` prints the new one at the end.")
+
+
+def record_is_left(domain: str) -> str:
+    return (
+        f"\nThe DNS record of {domain} leads nowhere now. Delete it where your DNS is kept: while it "
+        "is there, AWS refuses the domain to a new stack. Leave the certificate and its own record.")
+
+
 def record(page: str, host: str) -> str:
     """What the installer has to write into the DNS, or nothing when the page is at CloudFront's own
     address."""
