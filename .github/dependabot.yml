@@ -55,7 +55,6 @@ updates:
   - /deploy/voice-wake
   - /deploy/whatsapp-bridge
   - /site
-  - /tests/fixtures/download-egress
   schedule:
     interval: monthly
   assignees:

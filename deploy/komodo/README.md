@@ -447,8 +447,8 @@ its tag; roll back by selecting its existing image bundle.
 
 The first release without the service `app` needs this version of both files beside
 each other on the host, `komodo_deploy.py` and `secret_delivery.py`: a wrapper from
-before refuses that release before it stops anything. Install them first; with them a
-release that still lists `app` applies as before.
+before refuses that release before it stops anything. Install them first. With them a
+release that still lists `app` applies too, and the old web app stops at that deployment.
 
 - **Its container goes.** Every deployment removes what is left of a service that has
   left, `nora-app` here. Its volume, `app-downloads`, stays until an operator removes it.

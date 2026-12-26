@@ -101,26 +101,21 @@ the repository has.
 © OpenStreetMap contributors (https://www.openstreetmap.org/copyright)
 ```
 
-## Noto Sans HK and three.js — the portal
+## Noto Sans HK — the portal
 
-**Used in:** the portal's Chinese text, Noto Sans HK from
-`@fontsource-variable/noto-sans-hk` 5.3.0 (<https://github.com/google/fonts>,
-`ofl/notosanshk/`), and Mini Nora's 3D stage (`app/src/components/mini-nora/`),
-`three` 0.185.0 (<https://github.com/mrdoob/three.js>), both bundled into the
-portal's build.
+**Used in:** the portal's Chinese text, from `@fontsource-variable/noto-sans-hk`
+(<https://github.com/google/fonts>, `ofl/notosanshk/`), bundled into its build.
 
-**Licences:** SIL Open Font License, Version 1.1 (<https://openfontlicense.org>)
-for Noto Sans HK; MIT for three.js.
+**Licence:** SIL Open Font License, Version 1.1 (<https://openfontlicense.org>).
 
 ```
 (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
-Copyright © 2010-2026 three.js authors
 ```
 
 ## Inter and JetBrains Mono — portal fonts
 
-**Used in:** `app/src/fonts/inter-latin-opsz.woff2` and
-`app/src/fonts/jetbrains-mono-latin.woff2` (vendored Latin subsets).
+**Used in:** the portal's build, from `@fontsource-variable/inter` and
+`@fontsource-variable/jetbrains-mono`.
 
 **Sources:** [Inter](https://github.com/rsms/inter) and
 [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), distributed through

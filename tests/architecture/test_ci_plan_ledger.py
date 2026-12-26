@@ -205,7 +205,7 @@ def _save_attempt(root, attempt, outcome, *, rc=None):
     ("passed", None, "stale artifact", 1),
     ("passed", None, "missing phase", 1),
     ("passed", None, "incomplete cases", 1),
-    ("passed", None, "refused portal", 1),
+    ("passed", None, "refused browser", 1),
 ])
 def test_verify_command_joins_complete_reports_without_waiving_other_jobs(
     monkeypatch, tmp_path, capsys, outcome, rc, condition, expected,
@@ -228,8 +228,8 @@ def test_verify_command_joins_complete_reports_without_waiving_other_jobs(
             "acceptance_attempt": "2" if condition == "stale artifact" else "1",
         },
     }
-    if condition == "refused portal":
-        needs["portal"]["result"] = "cancelled"
+    if condition == "refused browser":
+        needs["browser"]["result"] = "cancelled"
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "automatic"])
     monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
