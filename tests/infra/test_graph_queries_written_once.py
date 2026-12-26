@@ -7,6 +7,7 @@ import asyncio
 from datetime import timedelta
 
 import pytest
+import sqlalchemy as sa
 
 from nora.memory.adapters import query_engine_holdings as holdings
 from nora.memory.adapters import query_engine_ranges as ranges
@@ -66,7 +67,15 @@ PAGE = {"holding_unit", "viewer_ids", "room_0", "room_1", "since", "until", "aft
      {"graph_route_unit", "ids_claim", "ids_messages"}),
 ])
 def test_a_kept_text_leaves_open_all_that_differs_between_questions(text, left_open):
-    """It holds no value of whoever asked, and Postgres refuses a question that lacks one."""
-    params = text().compile().params
-    assert {name for name, value in params.items() if value is None} == left_open
-    assert text() is text()
+    """It holds no value of whoever asked, each part of it asks for the unit or the room anew, and
+    a question that lacks one of its values is refused."""
+    kept = text()
+    compiled = kept.compile()
+    assert {name for name, value in compiled.params.items() if value is None} == left_open
+    whose = {name for name in left_open if name.endswith("_unit") or name.startswith("ref_")}
+    for part in getattr(kept, "selects", [kept]):
+        assert whose & part.compile().params.keys()
+    for name in left_open:
+        with pytest.raises(sa.exc.InvalidRequestError, match=name):
+            compiled.construct_params(dict.fromkeys(left_open - {name}, "given"), _check=True)
+    assert text() is kept
