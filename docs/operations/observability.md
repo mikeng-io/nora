@@ -777,15 +777,11 @@ read, and what counts as an error.
 
 ### The admission-projection surfaces
 
-The four platform bridges expose bearer-protected `/metrics` on their existing
-private API ports (Signal 18090, Discord 18093, WhatsApp 18081, Instagram
-18082). The ingester scrapes those counters alongside the application's queue
-inspector metrics. Its `NORA_BRIDGE_API_TOKEN` projection uses the same non-empty
-API-token override, then legacy `NORA_BRIDGE_TOKEN` fallback as the bridges;
-`nora-observability:scripts/signoz_compose.py` obtains both through the existing private `source()`.
-No additional credential is introduced. Missing scrape credentials produce a
-failed target, never an authenticated zero. The publisher's existing 8091 metrics
-endpoint is also scraped over `signoz-network`.
+The platform bridges expose `/metrics` on their existing private API ports (Signal
+18090, Discord 18093, WhatsApp 18081, Instagram 18082). As at every process it stands
+at the root and asks for no caller, on a network no port of the host reaches. The shared bearer that
+`nora-observability:scripts/signoz_compose.py` still sends to them is not looked at. The publisher's
+existing 8091 metrics endpoint is also scraped over `signoz-network`.
 
 `bridge-projection` answers four endpoints on `8091` (private `nora`
 network, no published port): `/live` is process liveness. `/ready` is 503

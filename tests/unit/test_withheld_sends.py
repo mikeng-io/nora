@@ -122,9 +122,11 @@ class _OutcomeLost:
         raise RuntimeError("database down")
 
 
-async def test_a_message_the_app_took_is_in_doubt_when_its_act_cannot_be_recorded(doctrine):
+async def test_a_message_the_app_took_is_told_as_sent_when_its_act_cannot_be_recorded(doctrine):
+    """The room has it. Told as in doubt, a person may send the same words again."""
     store = FakeRecordStore()
     store.delivery_acts = _OutcomeLost()  # type: ignore[attr-defined]
     answer = await _call(_tools(_deliverer(doctrine, _Answers(SendResult(ok=True)), store=store)),
                          "message_send", text="Dinner is at seven")
-    assert answer["status"] == "held_for_review" and "may or may not" in answer["note"]
+    assert answer == {"status": "ok"}
+    assert [row["delivery_status"] for row in store.rows] == [DeliveryStatus.SENT]

@@ -22,7 +22,7 @@ async def test_a_degraded_signal_still_composes_with_another_platform_live(cfg, 
     degraded, Instagram live and her Signal account unknown (`None`, never a
     placeholder)."""
     from nora.domain.ports import PlatformIdentity
-    from nora.platform.instagram.adapter import InstagramAdapter
+    from nora.platform.bridge.client import BridgeAdapter
     from nora.platform.signal.adapter import SignalAdapter
 
     async def signal_down(self):
@@ -31,8 +31,10 @@ async def test_a_degraded_signal_still_composes_with_another_platform_live(cfg, 
     async def instagram_up(self):
         return PlatformIdentity(platform="instagram", primary="18247361241432477")
 
+    monkeypatch.setenv("INSTAGRAM_BRIDGE_CREDENTIAL", "generated-credential")
+    monkeypatch.setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
     monkeypatch.setattr(SignalAdapter, "resolve_identity", signal_down)
-    monkeypatch.setattr(InstagramAdapter, "resolve_identity", instagram_up)
+    monkeypatch.setattr(BridgeAdapter, "resolve_identity", instagram_up)
 
     deps = await build_dependencies(override_config(cfg, {
         "platforms.instagram.enabled": True,
@@ -88,23 +90,43 @@ async def _self_counter(aiohttp_server):
     return str(server.make_url("")).rstrip("/"), calls
 
 
-async def test_bridge_mode_without_a_shared_bearer_refuses_to_start(
+async def test_bridge_mode_without_a_credential_for_the_bridge_refuses_to_start(
         cfg, monkeypatch, aiohttp_server):
     """Composition owns this check, BEFORE the registry: no adapter is built
     and no bridge is asked who Nora is."""
     url, calls = await _self_counter(aiohttp_server)
-    monkeypatch.delenv(cfg.bridges.token_env, raising=False)
+    monkeypatch.delenv(cfg.platforms.signal.credential_env, raising=False)
     monkeypatch.setenv(cfg.bridges.redis_url_env, "redis://127.0.0.1:1/0")
-    with pytest.raises(StartupError, match=r"bridges\.token_env"):
+    with pytest.raises(StartupError, match=cfg.platforms.signal.credential_env):
         await build_dependencies(override_config(cfg, {
             "platforms.signal.mode": "bridge", "platforms.signal.base_url": url}))
+    assert calls == []
+
+
+@pytest.mark.parametrize("other", ["telegram", "controller"])
+async def test_one_credential_for_two_bridges_refuses_to_start(
+        cfg, monkeypatch, aiohttp_server, other):
+    """What one bridge was shown would open the other, or the audio controller. The settings are
+    named, never the value."""
+    second = (cfg.platforms.telegram.credential_env if other == "telegram"
+              else cfg.speech.tts.controller_credential_env)
+    url, calls = await _self_counter(aiohttp_server)
+    monkeypatch.setenv(cfg.bridges.redis_url_env, "redis://127.0.0.1:1/0")
+    for name in (cfg.platforms.signal.credential_env, second):
+        monkeypatch.setenv(name, "the-same-made-up-one")
+    with pytest.raises(StartupError) as refused:
+        await build_dependencies(override_config(cfg, {
+            "platforms.signal.mode": "bridge", "platforms.signal.base_url": url}))
+    said = str(refused.value)
+    assert cfg.platforms.signal.credential_env in said
+    assert second in said and "made-up" not in said
     assert calls == []
 
 
 async def test_bridge_mode_without_a_redis_url_refuses_to_start(
         cfg, monkeypatch, aiohttp_server):
     url, calls = await _self_counter(aiohttp_server)
-    monkeypatch.setenv(cfg.bridges.token_env, "t")
+    monkeypatch.setenv(cfg.platforms.signal.credential_env, "t")
     monkeypatch.delenv(cfg.bridges.redis_url_env, raising=False)
     with pytest.raises(StartupError, match=r"bridges\.redis_url_env"):
         await build_dependencies(override_config(cfg, {

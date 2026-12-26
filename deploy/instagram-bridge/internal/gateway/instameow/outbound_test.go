@@ -316,7 +316,7 @@ func TestSendMediaRequestHasNoTextField(t *testing.T) {
 	}
 }
 
-// --- reaction / unsend --------------------------------------------------------
+// --- reaction -----------------------------------------------------------------
 
 // THE REACTION BUG, as a test that fails on the code this replaces.
 //
@@ -393,48 +393,10 @@ func TestAnotherMembersReactionIsNotOurReceipt(t *testing.T) {
 	}
 }
 
-// /unsend is the one verb that is genuinely LONG on both sides: every probe
-// cleanup ran this way and upstream agrees (handlematrix.go:292).
-func TestUnsendCarriesTheLongThreadID(t *testing.T) {
-	f := &fakeIG{}
-	confirmed, err := unsendMessage(t.Context(), f, threadLong, "mid.$y")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !confirmed {
-		t.Error("a successful unsend was not confirmed")
-	}
-	if f.Unsend.SendData.ThreadID != threadLong || f.Unsend.MessageID != "mid.$y" {
-		t.Fatalf("unsend = %+v", f.Unsend)
-	}
-}
-
-// `direct_unsend_message: false` is REPORTED, not raised.
-//
-// Nothing has ever observed that field against an unsend known to have failed,
-// upstream discards it entirely (`_, err = ic.Client.UnsendMessage(...)`), and
-// /unsend is the one verb where a false failure strands probe messages in a
-// REAL group: the cleanup path fails, a human is told the message is still
-// there, and it gets deleted by hand or not at all. So the signal is surfaced
-// and the call still succeeds. If the field is ever measured to mean what its
-// name suggests, delete THIS TEST, not the check.
-func TestAnUnconfirmedUnsendIsReportedNotRaised(t *testing.T) {
-	confirmed, err := unsendMessage(t.Context(), &fakeIG{UnconfirmedUnsend: true}, threadLong, "mid.$y")
-	if err != nil {
-		t.Fatalf("an unconfirmed unsend was raised as an error: %v", err)
-	}
-	if confirmed {
-		t.Fatal("direct_unsend_message=false was reported as confirmed")
-	}
-}
-
 // --- a send Instagram accepted without naming the message ---------------------
 
-// SentMessage is a VALUE field on the response, so a null
-// `…_send_with_slide_messaging_response` unmarshals to a zero struct with
-// err == nil. Reporting that as 200 answers `{"ok":true}` against a contract
-// that promises `{ok,id,timestamp_ms}`, and an adapter that cannot name the
-// message it just sent can neither react to it, unsend it, nor quote it.
+// A null message in the answer unmarshals to a zero struct without an error. Whoever cannot name
+// the message just sent can neither react to it nor quote it.
 func TestSendWithNoMessageIDIsAnErrorNotA200(t *testing.T) {
 	for name, send := range map[string]func(*fakeIG) (domain.Sent, error){
 		"text": func(f *fakeIG) (domain.Sent, error) {
@@ -496,8 +458,8 @@ func TestAnUnconfirmedReactionIsNotAFailure(t *testing.T) {
 	if !errors.Is(err, errReactionUnconfirmed) {
 		t.Fatalf("err = %v, want errReactionUnconfirmed", err)
 	}
-	if errors.Is(err, errReactionNotApplied) {
-		t.Fatal("an unconfirmed reaction must not read as a failed one")
+	if domain.KindOf(err) != nil {
+		t.Fatal("an unconfirmed reaction must not read as a refused one")
 	}
 }
 

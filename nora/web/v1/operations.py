@@ -538,13 +538,24 @@ def _make_submit_view(
     return _handle
 
 
+def _id_type(owners: Sequence[OperationRoute]) -> TypeAdapter[Any]:
+    """The ids a path's operations may have, as the types of its kinds say."""
+    said: list[Any] = []
+    for field in (spec.request_type.model_fields["id"] for o in owners for spec in o.kinds):
+        kind = Annotated[field.annotation, *field.metadata] if field.metadata else field.annotation
+        if kind not in said:
+            said.append(kind)
+    either: Any = Union[tuple(said)]  # noqa: UP007
+    return TypeAdapter(either)
+
+
 def _make_get_view(
     owners: tuple[OperationRoute, ...],
     *,
     record_read: RecordReadFn,
     trace_id: TraceIdFn,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
-    route, path_callers = owners[0], _path_callers(owners)
+    route, path_callers, ids = owners[0], _path_callers(owners), _id_type(owners)
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[CALLER_KEY]
@@ -552,9 +563,10 @@ def _make_get_view(
             return web.json_response({"error": "not_found"}, status=404)
         if request.query:
             return web.json_response({"error": "bad_request"}, status=400)
-        item_id = request.match_info["id"]
-        if not item_id.strip():
-            return web.json_response({"error": "not_found"}, status=404)
+        try:
+            item_id = str(ids.validate_python(request.match_info["id"]))
+        except ValidationError:
+            return web.json_response({"error": "bad_request"}, status=400)
         read_request = ReadRequest(caller=caller, item_id=item_id)
         try:
             read, result_type = await _read_back(tuple(_owners_of(owners, caller)), read_request)
@@ -724,7 +736,7 @@ def add_operation_paths(
                 "x-nora-outcomes": list(READ_OUTCOMES),
                 "parameters": [
                     {"name": "id", "in": "path", "required": True,
-                     "schema": {"type": "string", "format": "uuid"}},
+                     "schema": _id_type(owners).json_schema()},
                 ],
                 "responses": {
                     "200": {

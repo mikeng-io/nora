@@ -1,56 +1,11 @@
 package instameow
 
-// Outbound: the send half, and the trap that makes it non-trivial.
-//
-// THE TRAP. Instagram gives one thread two numeric identities. Inbound deltas
-// carry the SHORT id (`thread_fbid`, measured `1183780976338188`); the LONG
-// one (`thread_igid`, `340282366841710301281152937372201004392`) comes back
-// from a route lookup. They are NOT interchangeable everywhere — but they are
-// interchangeable in more places than the first reading of this file assumed,
-// and the one verb where they are not is the one nothing had read back.
-//
-// EVERY VERB NOW MATCHES UPSTREAM mautrix-meta. Three are measured on this
-// account; two follow upstream on its authority alone, and the table says
-// which is which, because that distinction is exactly what was missing when
-// the reaction bug shipped:
-//
-//	verb         id     standing
-//	/send        SHORT  MEASURED 2026-09-22 — a carrier message sent with the
-//	                    SHORT id ARRIVED (mid.$gAASG4nvQLWim9pFqD2gxUwgMAAAq,
-//	                    read back from thread history). The LONG id also
-//	                    arrives, via the echo delta. BOTH WORK for text, so
-//	                    matching upstream (msgconv/igconv/from-matrix.go:81,
-//	                    `meta.IGID`) is free, and a standing disagreement with
-//	                    the reference consumer is not.
-//	/send-media  SHORT  UPSTREAM (from-matrix.go:95). Not measured with the
-//	                    short id; the same endpoint family as /send, which is,
-//	                    and upstream runs this shape in production. The UPLOAD
-//	                    leg was always short — it builds a referer of
-//	                    /direct/t/<short>/.
-//	/react       SHORT  MEASURED 2026-09-22, and the ONLY verb that
-//	                    discriminates. A reaction addressed with the LONG id is
-//	                    ACCEPTED by the API — 200, no error of any kind — and
-//	                    is ABSENT from the thread on read-back. The SHORT id is
-//	                    present. Upstream: handlematrix.go:210.
-//	/typing      SHORT  UPSTREAM (handlematrix.go:484). Arrival was never
-//	                    verified in either id space; there is no read-back for
-//	                    typing, so this is followed, not proven.
-//	/unsend      LONG   MEASURED — every probe cleanup ran this way, and
-//	                    upstream agrees (handlematrix.go:292,
-//	                    `meta.IGThreadID`). The one verb that is genuinely
-//	                    long, on both sides.
-//
-// A reaction addressed with the wrong id does not arrive and does not error
-// usefully either, so there is no signal to notice it by. That is why the
-// standing column exists: "follows upstream" is a reason to believe and
-// "measured" is a reason to know, and writing one where the other belongs is
-// how a verb goes wrong for a month.
-//
-// The translation lives HERE, behind the HTTP surface, and the contract
-// exposes only the short id. That is the same reasoning that puts JID
-// normalization on the WhatsApp adapter side: put the trap where exactly one
-// piece of code can step in it. If the long id were on the wire, every caller
-// would own the chance to use the wrong one.
+// What Nora does at Instagram. A thread has a short id (`thread_fbid`, which events carry) and a long
+// one (`thread_igid`, from a route lookup), and only this package knows of the long one.
+
+// Every call here takes the short id, as mautrix-meta does. A send arrives with either. A reaction
+// addressed with the long id is accepted without an error and never appears in the thread. Whether a
+// file sent or a typing sign needs the short one was never measured.
 
 import (
 	"context"
@@ -160,17 +115,10 @@ func offlineThreadingID() string {
 	return strconv.FormatInt(methods.GenerateEpochID(), 10)
 }
 
-// errNoMessageID is what a send that Instagram accepted without naming the
-// message becomes. It is an ERROR rather than a degraded success on purpose:
-// slidetypes.SentMessage is a VALUE field on the response, so a null or absent
-// `…_send_with_slide_messaging_response` unmarshals to a zero struct with
-// err == nil. Reporting that as 200 would answer `{"ok":true}` against a
-// contract that promises `{ok,id,timestamp_ms}`, and an adapter that cannot
-// name the message it just sent can neither react to it, unsend it, nor quote
-// it — the same class of "accepted, invisible" failure the two-id trap
-// produces, arriving through the response instead of the request.
-var errNoMessageID = domain.Classify(domain.ErrUpstreamRejected,
-	errors.New("send was accepted but returned no message id"))
+// errNoMessageID is a send that Instagram accepted without naming the message: a null response
+// unmarshals to a zero SentMessage with no error. It has no kind of the closed set, because each of
+// them says that nothing was sent, and this one may have arrived.
+var errNoMessageID = errors.New("send was accepted but returned no message id")
 
 // messageIDOf reads the id out of a send response.
 //
@@ -233,7 +181,7 @@ func sendText(
 		req.ReplyToMessageID = &replyTo
 		req.RepliedToItemID = &replyTo
 	}
-	resp, err := call(ctx, "instagram.SendMessage", nil, func(ctx context.Context) (*slidetypes.SendTextResponse, error) {
+	resp, err := callOnce(ctx, "instagram.SendMessage", func(ctx context.Context) (*slidetypes.SendTextResponse, error) {
 		resp, err := cli.SendMessage(ctx, req)
 		if err != nil {
 			// Sanitized BEFORE it reaches call(): endUpstream records whatever
@@ -341,7 +289,7 @@ func sendMedia(
 	if replyTo != "" {
 		req.ReplyToMessageID = &replyTo
 	}
-	sent, err := call(ctx, "instagram.SendMedia", nil, func(ctx context.Context) (*slidetypes.SendMediaResponse, error) {
+	sent, err := callOnce(ctx, "instagram.SendMedia", func(ctx context.Context) (*slidetypes.SendMediaResponse, error) {
 		sent, err := cli.SendMedia(ctx, req)
 		if err != nil {
 			return nil, newSendError(err, "media message")
@@ -366,15 +314,6 @@ func resultOf(msg slidetypes.SentMessage) (domain.Sent, error) {
 	}
 	return domain.Sent{ID: id, TimestampMS: unixMilliOrZero(msg)}, nil
 }
-
-// errReactionNotApplied is the read-back failing, not the request failing.
-//
-// MEASURED 2026-09-22: a reaction addressed with the long thread id is
-// accepted — HTTP 200, no error value, nothing in the body that reads as a
-// refusal — and is simply not in the thread afterwards. The ONLY signal that
-// separates that from a real reaction is the post-state list the mutation
-// returns, which is why it is read here instead of discarded.
-var errReactionNotApplied = domain.Classify(domain.ErrUpstreamRejected, errors.New("reaction mutation was accepted but the reaction is not on the message"))
 
 // errReactionUnverifiable is the fail-closed half: with no own fbid there is
 // nothing to look for in the post-state list, so the mutation cannot be
@@ -411,14 +350,14 @@ func sendReaction(
 			ThreadID:       shortThreadID,
 		},
 	}
-	resp, err := call(ctx, "instagram.SendReaction", nil, func(ctx context.Context) (*slidetypes.SendReactionResponse, error) {
+	resp, err := callOnce(ctx, "instagram.SendReaction", func(ctx context.Context) (*slidetypes.SendReactionResponse, error) {
 		return cli.SendReaction(ctx, req)
 	})
 	if err != nil {
 		return err
 	}
-	if resp == nil {
-		return errReactionNotApplied
+	if resp == nil { // accepted, and nothing said of what became of it
+		return errReactionUnconfirmed
 	}
 	if ownFBID == 0 {
 		return errReactionUnverifiable
@@ -435,66 +374,21 @@ func sendReaction(
 		}
 	}
 	if mine == remove {
-		// The wire said yes and this response disagrees. Measured in
-		// production 2026-09-22: this fired on EVERY reaction while the
-		// reaction itself landed correctly in the thread — verified by
-		// reading the thread back, which is the only instrument that can
-		// settle it. So the post-state in THIS response is not a reliable
-		// witness, and a 500 here was reporting a working mutation as broken.
-		//
-		// The likeliest cause is the one that has bitten this integration
-		// three times already: `SenderFBID` on a reaction may not be the same
-		// id space as `GetOwnFBID()`. The observed senders are logged rather
-		// than guessed at, so the next person has the number instead of the
-		// theory.
-		//
-		// Degraded, not failed: the caller gets its 200 and an explicit
-		// `confirmed: false`, the same shape unsend uses for the same reason.
-		// A false failure on an acknowledgement reaction is worse than an
-		// unconfirmed success — it turns every tag into an error report.
+		// Reactions that did land were missing from this response, so it is no proof of a failure.
+		// `SenderFBID` may be of another id space than `GetOwnFBID()`: the log has the senders seen.
 		seen := make([]int64, 0, len(resp.Message.Reactions))
 		for _, r := range resp.Message.Reactions {
 			seen = append(seen, r.SenderFBID)
 		}
+		asked := "add"
+		if remove {
+			asked = "remove"
+		}
 		slog.WarnContext(ctx, "reaction post-state did not confirm",
-			"remove", remove, "own_fbid", ownFBID, "seen", seen)
+			"asked", asked, "own_fbid", ownFBID, "seen", seen)
 		return errReactionUnconfirmed
 	}
 	return nil
-}
-
-// unsendMessage retracts a message and REPORTS, rather than decides, what the
-// mutation said about it.
-//
-// `direct_unsend_message` is the whole response body and it is a boolean, so a
-// false there reads like the mutation saying it did nothing. It is reported
-// and NOT turned into a failure, and the asymmetry is deliberate:
-//
-//   - No evidence says the field is a real success signal. Upstream discards
-//     it outright (`_, err = ic.Client.UnsendMessage(...)`,
-//     handlematrix.go:289), and the only sibling bool in that response file
-//     (`xig_direct_mark_read_id_validation`) is unread too. Nothing here has
-//     ever observed its value against an unsend known to have failed.
-//   - The cost of being wrong is asymmetric. A false 500 on /unsend strands
-//     probe messages in a REAL group: the cleanup path fails, a human is told
-//     the message is still there, and it gets deleted by hand or not at all.
-//     A missed signal only loses a warning nobody had before.
-//
-// So: 200, with the observation attached. If the field is ever read back
-// against an unsend known to have failed, this becomes an error and the test
-// that pins the degradation is the one to delete.
-func unsendMessage(ctx context.Context, cli Client, longThreadID, messageID string) (confirmed bool, err error) {
-	req := &slidetypes.UnsendMessageRequest{
-		MessageID: messageID,
-		SendData:  slidetypes.SendData{ThreadID: longThreadID},
-	}
-	resp, err := call(ctx, "instagram.UnsendMessage", nil, func(ctx context.Context) (*slidetypes.UnsendMessageResponse, error) {
-		return cli.UnsendMessage(ctx, req)
-	})
-	if err != nil {
-		return false, err
-	}
-	return resp != nil && resp.DirectUnsendMessage, nil
 }
 
 // setTyping publishes the typing indicator. SHORT id, following upstream

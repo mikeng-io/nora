@@ -1,54 +1,18 @@
-// Connection lifecycle (docs/design/voice/README.md
-// docs/design/voice/README.md «Connection lifecycle»): ONE serialized connection lifecycle, single guild hard-bound to
-// the configured GUILD_ID:
-//
-//   idle --join--> connecting --ready--> connected --exit--> destroying --> idle
-//   connecting/connected --voice-death--> idle (same teardown, event pushed)
-//
-// A generation token (uuid) is minted on successful join and invalidated the
-// MOMENT teardown begins; the controller rejects every state-changing
-// command whose generation is stale, which closes the exit-vs-pending-join,
-// delayed-play-crosses-exit and command-during-teardown races.
-//
-// Serialization: join and teardown are mutually exclusive through
-// joinPromise/destroyPromise, and EVERY wait re-checks the world after it
-// resolves — a join that waited for a destroy (or two joins that waited for
-// the same destroy) re-runs its entry checks instead of blindly proceeding,
-// so exactly one subsequent joinVoice happens.
-//
-// Intentional teardown suppresses the death watcher: the generation is
-// invalidated before the socket is destroyed, so the 'destroyed' stateChange
-// a deliberate destroy provokes reads as stale and no voice-death event is
-// emitted for an explicit exit.
-//
-// Durable desired-state (docs/design/voice/README.md «Connection lifecycle»): exit/death write {desired:idle}, a
-// successful join writes {desired:connected, channel_id}. The exit/death
-// write happens BEFORE the socket is torn down — a crash anywhere in
-// teardown then boots to idle instead of rejoining a channel the user just
-// left. Writes are best-effort for the command itself but LOUD: a failure is
-// an ERROR log and flips stateWriteOk, surfaced as state_write_ok:false in
-// /voice/status.
-//
-// Empty-channel auto-leave (docs/design/voice/README.md «Connection lifecycle»): the last human leaving (or Nora joining
-// an already-empty channel) arms a 1-minute grace timer instead of exiting
-// immediately; any human observed before it fires cancels it. On fire, the
-// controller itself emits channel-emptied and tears the connection down
-// (teardown('exit'), so desired=idle persists same as any other exit) — this
-// is the one case where the controller initiates its OWN teardown rather
-// than waiting on an HTTP command. Every other teardown path (explicit exit,
-// voice-death) cancels the pending timer first so it can never fire twice or
-// touch a connection it was not armed for.
+// One server's connection, joined and torn down one at a time:
+//   idle --join--> connecting --ready--> connected --exit, death or an empty room--> destroying --> idle
+// The run ends the moment teardown begins, so nothing sent for it can act on its successor.
+
+// Every wait looks at the world again after it, so two joins behind one teardown make one connection. A leave
+// is written down before the socket dies, because a crash in between must not rejoin a room that was left.
+
+// The last person leaving starts a grace period of one minute. It is the only end the controller decides itself.
 
 import { randomUUID } from 'node:crypto';
 import { httpError } from './errors.mjs';
 import { realClock } from './outbox.mjs';
 
-// Boot decision (docs/design/voice/README.md «Connection lifecycle»): join ONLY if the file says connected, OR the file
-// is absent AND env CHANNEL_ID is set (first boot). `idle` wins over env.
-// The persisted channel is honored only while it IS the configured one: if
-// the operator changed CHANNEL_ID, boot-joining the OLD channel would park
-// the controller in a channel /voice/join then refuses (2026-09-16 audit
-// C-2) — a mismatch logs an ERROR and the persisted state reads as absent.
+// Joins at the start only what the file says was connected, or `envChannelId` when there is no file: `idle` stays idle.
+// A kept channel that is not the configured one is logged and read as absent, since every join would refuse it.
 export function bootChannel(desired, envChannelId, log = () => {}) {
   if (desired?.desired === 'connected') {
     if (envChannelId && desired.channel_id && desired.channel_id !== envChannelId) {
@@ -66,6 +30,8 @@ export function bootChannel(desired, envChannelId, log = () => {}) {
   return null;
 }
 
+const VOICE_ROOM = 2; // Discord's number for an ordinary voice room; a stage is another
+
 export function createLifecycle({
   guildId,
   joinVoice, // async (channelId) => { connection, client, player, pump, leave, bus }
@@ -74,21 +40,22 @@ export function createLifecycle({
   clock = realClock,
   emitEvent = () => {},
   onJoined = () => {}, // (session, generation) — wire the arbiter's player
+  onMoved = () => {}, // (session, channelId) — somebody moved her: what was said for the room before is cut
   onTeardown = () => {}, // stop music + speech before the socket dies
-  // Fired synchronously, right after `voice` flips to 'error', from the ONE
-  // place that ever sets it (#345) — both the boot-restore path and the HTTP
-  // /voice/join handler call this same `join()`, so a single hook here covers
-  // both without either caller needing its own copy. The registry (the only
-  // thing that knows whether THIS core is still the one it holds for the
-  // guild — a concurrent second join may already have replaced it) is what
-  // actually acts on it; lifecycle only reports the fact.
-  onJoinFailed = () => {},
   log = () => {},
   deathRecoveryMs = 15_000,
   emptyChannelGraceMs = 60_000, // docs/design/voice/README.md «Connection lifecycle»: grace before an empty channel auto-leaves
 }) {
   let voice = 'idle'; // idle | connecting | connected | destroying | error
   let generation = null;
+  // Names the connection, or the time without one: what an operation is made for. `generation` is
+  // the same word while connected and null otherwise, which is what the arbiter checks sound by.
+  let run = randomUUID();
+  let since = clock.now(); // of the connection, or of the time without one: a move does not change it
+  const beginRun = () => {
+    run = randomUUID();
+    since = clock.now();
+  };
   let channelId = null;
   let session = null;
   let joinPromise = null;
@@ -98,14 +65,19 @@ export function createLifecycle({
   let emptyChannelTimer = null; // clock.setTimeout handle for docs/design/voice/README.md «Connection lifecycle»'s grace period, or null when unarmed
   let stateWriteOk = true;
 
-  async function persist(state) {
-    try {
-      await stateStore.write(state);
-      stateWriteOk = true;
-    } catch (err) {
-      stateWriteOk = false;
-      log('error', { event: 'state_store_write_failed', error: String(err?.message ?? err) });
-    }
+  // One after the other, so that what was wanted last is what a restart finds.
+  let written = Promise.resolve();
+  function persist(state) {
+    written = written.then(async () => {
+      try {
+        await stateStore.write(state);
+        stateWriteOk = true;
+      } catch (err) {
+        stateWriteOk = false;
+        log('error', { event: 'state_store_write_failed', error: String(err?.message ?? err) });
+      }
+    });
+    return written;
   }
 
   async function join(targetChannelId) {
@@ -155,7 +127,8 @@ export function createLifecycle({
       try {
         const s = await joinVoice(targetChannelId);
         session = s;
-        generation = randomUUID();
+        beginRun();
+        generation = run;
         channelId = targetChannelId;
         voice = 'connected';
         watchConnection(s, generation, targetChannelId);
@@ -166,9 +139,6 @@ export function createLifecycle({
       } catch (err) {
         voice = 'error';
         log('error', { event: 'join_failed', error: String(err?.message ?? err) });
-        // `session` was never assigned on this path — the registry's own
-        // check confirms that before it acts, but the fact is decided HERE.
-        onJoinFailed();
         throw httpError(503, 'join_failed', String(err?.message ?? err));
       } finally {
         joinPromise = null;
@@ -204,6 +174,7 @@ export function createLifecycle({
     // and the death watcher reads as stale for the destroy we are about to
     // perform (no voice-death for an intentional exit).
     generation = null;
+    beginRun();
     destroyPromise = (async () => {
       try {
         // Persist exit intent BEFORE the socket dies: a crash anywhere below
@@ -247,12 +218,26 @@ export function createLifecycle({
     return destroyPromise;
   }
 
-  async function handleDeath(gen, cid, why) {
-    if (generation !== gen || deathInitiated) return;
+  async function handleDeath(s, why) {
+    if (!isLive(s) || deathInitiated) return;
     deathInitiated = true;
-    log('voice-death', { channel_id: cid, generation: gen, reason: why });
-    emitEvent('voice-death', { generation: gen });
+    log('voice-death', { channel_id: channelId, generation, reason: why });
+    emitEvent('voice-death', { generation });
     await teardown('death');
+  }
+
+  // Somebody moved her to another voice room, and the connection with its music goes on there. A run is one
+  // room's: a new one begins, so nothing asked for in the room before is said here. Only an ordinary voice room will do.
+  async function moved(s, to) {
+    if (s.client.channels.cache.get(to)?.type !== VOICE_ROOM) return handleDeath(s, 'moved');
+    log('moved', { from: channelId, channel_id: to });
+    run = generation = randomUUID();
+    channelId = to;
+    onMoved(s, to);
+    clearEmptyChannelTimer();
+    lastHumanCount = humanCount(s, to);
+    if (lastHumanCount === 0) armEmptyChannelTimer(generation, to);
+    await persist({ desired: 'connected', channel_id: to });
   }
 
   function humanCount(s, cid) {
@@ -297,16 +282,18 @@ export function createLifecycle({
     await teardown('exit');
   }
 
+  const isLive = (s) => session === s && generation !== null;
+
   function watchConnection(s, gen, cid) {
     s.connection?.on?.('stateChange', (_oldState, newState) => {
-      if (generation !== gen) return; // stale watcher from a dead connection
+      if (!isLive(s)) return; // stale watcher from a dead connection
       const status = newState?.status;
-      if (status === 'destroyed') return void handleDeath(gen, cid, 'destroyed');
+      if (status === 'destroyed') return void handleDeath(s, 'destroyed');
       if (status === 'disconnected') {
         // @discordjs/voice attempts its own recovery from Disconnected;
         // give it one window before declaring death.
         Promise.resolve(entersStateFn(s.connection, 'ready', deathRecoveryMs)).catch(() =>
-          handleDeath(gen, cid, 'disconnected'),
+          handleDeath(s, 'disconnected'),
         );
       }
     });
@@ -318,7 +305,11 @@ export function createLifecycle({
     // joining an already-empty channel arms the grace timer right here
     // instead of the old behavior of silently never firing for this case.
     if (lastHumanCount === 0) armEmptyChannelTimer(gen, cid);
-    s.client?.on?.('voiceStateUpdate', () => checkChannelEmptied(s, gen, cid));
+    s.client?.on?.('voiceStateUpdate', (_was, now) => {
+      if (!isLive(s)) return;
+      if (now?.channelId && now.id === s.client.user?.id && now.channelId !== channelId) return void moved(s, now.channelId);
+      checkChannelEmptied(s, generation, channelId);
+    });
   }
 
   function checkChannelEmptied(s, gen, cid) {
@@ -347,6 +338,8 @@ export function createLifecycle({
     shutdown: () => teardown('shutdown'),
     voice: () => voice,
     generation: () => generation,
+    run: () => run,
+    since: () => since,
     channelId: () => channelId,
     session: () => session,
     guildId: () => guildId,

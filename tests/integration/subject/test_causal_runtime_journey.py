@@ -17,11 +17,10 @@ from nora.__main__ import App
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
 from nora.platform.bridge.queue import StreamProducer
-from nora.platform.bridge.service import action_http_status, action_response
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence, read_events, validate_events
 from nora.subject.journey import envelope, settled_event
-from nora.subject.journey_world import action_service
+from nora.subject.journey_world import action_records, signal_actions
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
 from nora.subject.sandbox import eval_live_slot
 from nora.testing.causal_protocol import completion
@@ -102,7 +101,7 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
     spec = SubjectSpec(database_url=clean_pg_url, workdir=tmp_path / "subject",
                        policy=policy, overrides=overrides)
     cfg = build_config(spec)
-    requests, actions, errors, owners = [], [], [], {}
+    requests, errors, owners = [], [], {}
     daemon = FakeSignalDaemon(sent_at_ms=int(time.time() * 1000) + 10000)
     apps = services(cfg, requests, daemon)
     if tagged:
@@ -111,23 +110,14 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
             if key == "llm.base_url" or key.startswith("providers."):
                 apps[key] = model
 
-        async def action(request):
-            body = await request.json()
-            if body.get("op") not in {"send", "react"} or not body.get("owner"):
-                return web.json_response({"error": "invalid action"}, status=422)
-            actions.append(body)
-            reply = await owners["actions"].run(body)
-            return web.json_response(action_response(body["action_id"], reply),
-                                     status=action_http_status(reply))
-
-        apps["platforms.signal.base_url"].router.add_post("/v1/actions", action)
+        apps["platforms.signal.base_url"] = signal_actions(owners).app()
         apps["platforms.signal.base_url"].router.add_post("/api/v1/rpc", daemon.rpc)
     async with IsolatedServices(database_url=clean_pg_url,
                                 applications=apps, redis=True) as env:
         subject = await obtain(replace(spec, environment=env))
         app = App(cfg=subject.cfg, deps=subject.deps)
         runtime = subject.deps.bridge_runtime
-        owners["actions"] = action_service(runtime, env)
+        owners["actions"] = action_records(runtime, env)
         reader = runtime.readers[0]
         engine = create_sql_engine(clean_pg_url)
         task = asyncio.create_task(app.run())

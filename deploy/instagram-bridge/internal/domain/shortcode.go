@@ -41,10 +41,8 @@ import (
 // `instagram.com/p/<shortcode>/`, `/reel/<shortcode>/`.
 type Shortcode struct{ s string }
 
-// shortcodePattern is the base64url alphabet, at most 64 characters: the SAME
-// bound Nora's link parser uses (`_SHORTCODE` in
-// nora/platform/instagram/parser.py), so a link Nora accepts is a shortcode
-// the bridge accepts, and the reverse.
+// shortcodePattern is the base64url alphabet, at most 64 characters: the bound of SHORTCODE_RE in
+// nora/domain/instagram_links.py, so that Nora and the bridge accept the same links.
 var shortcodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // maxDecodableShortcode is the longest shortcode that encodes a media id and

@@ -220,7 +220,7 @@ async def test_a_list_without_its_servers_rooms_is_not_confirmed(example_config_
     root = example_config_path.parent
     _sources(root, policy=_POLICY_GUILD)
     _enable_discord(example_config_path)
-    away = _publisher(root, platform="discord", reads_url="http://127.0.0.1:1/v1/reads")
+    away = _publisher(root, platform="discord", bridge_url="http://127.0.0.1:1")
     await away.tick()
     await away.close()
     assert _read(away)["rooms"] == []

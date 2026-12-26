@@ -745,6 +745,7 @@ user_id = "5000000101"
 """, "secret.toml": f"""[credentials]
 MEDIA_ENCRYPTION_KEY = "{MEDIA_KEY}"
 NORA_BRIDGE_TOKEN = "made-up"
+TELEGRAM_BRIDGE_CREDENTIAL = "nora_service_{'a' * 43}"
 TELEGRAM_BOT_TOKEN = "7000000001:made-up"
 TELEGRAM_WEBHOOK_SECRET = "made-up-secret"
 NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
@@ -763,12 +764,11 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
     before = len(docker("logs", f"{events.name}-gateway"))
     secret = {"x-telegram-bot-api-secret-token": "made-up-secret"}
     assert calls("/telegram") == 401, events.log()
-    assert calls("/work", **secret) == calls("/v1/actions", **secret) == 404
+    assert calls("/work", **secret) == calls("/v1/platform/operations", **secret) == 404
     assert json.loads(events.told("queue")) == []
     assert calls("/telegram", **secret) == 200, events.log()
     # All that it asked of AWS and the sign-in service since its start, which its role allows.
-    asked = docker("logs", f"{events.name}-gateway")[before:]
-    assert "/keto-read/" in asked
+    assert "/keto-read/" in (asked := docker("logs", f"{events.name}-gateway")[before:])
     assert not [call for call in re.findall(r'"([A-Z]+ /\S*) HTTP', asked) if not re.match(
         r"(GET|POST) /keto-read/|POST /$|"
         r"POST /bot|POST /v1/traces", call)], asked

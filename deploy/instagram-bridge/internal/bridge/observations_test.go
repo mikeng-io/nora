@@ -289,8 +289,8 @@ func TestSharedXMAUnlinkedStaysXMA(t *testing.T) {
 func TestObservationDurablePath(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"room-1"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
@@ -351,14 +351,14 @@ func TestObservationDurablePath(t *testing.T) {
 func TestObservationDeniedRoom(t *testing.T) {
 	dir := t.TempDir()
 	writeProjection(t, dir, []string{"room-1"}, nil)
-	q, compat := &fakeQueue{}, &fakeCompat{}
-	s := newTestSink(t, q, compat, dir)
+	q := &fakeQueue{}
+	s := newTestSink(t, q, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
 	s.Emit(pinEvent("room-secret", "mid.$a1", "add", 214))
 	time.Sleep(50 * time.Millisecond)
-	if q.count() != 0 || compat.count() != 0 {
+	if q.count() != 0 {
 		t.Fatal("denied-room observation must not journal or enqueue")
 	}
 	// The journal holds nothing for it — the probe truncated itself.

@@ -8,19 +8,20 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import sys
 from pathlib import Path
 
 import redis.asyncio as aioredis
 from aiohttp import web
 
 import nora.memory as memory
+from nora.app.stopping import until_stopped
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.migrations_runner import database_use_from_env, start_database
-from nora.obs.bootstrap import start_tracing_from_environment
+from nora.obs.bootstrap import end_tracing, start_tracing_from_environment
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.intake import IntakeSettings
+from nora.platform.bridge.serving import end_serving, services_from_env
 from nora.platform.telegram.bot_api import DEFAULT_BASE_URL, BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 
@@ -32,14 +33,11 @@ def config_from_env(env: dict[str, str]) -> TelegramBridgeConfig:
     if (not account_key or account_key == "default"
             or not account_key.replace("-", "").replace("_", "").isalnum()):
         raise SystemExit("NORA_BRIDGE_ACCOUNT_KEY must be a set, opaque [a-z0-9_-] value")
-    api_token = env.get("NORA_BRIDGE_API_TOKEN") or env.get("NORA_BRIDGE_TOKEN") or ""
-    if not api_token:
-        raise SystemExit("NORA_BRIDGE_API_TOKEN is required")
     bot_token = env.get("TELEGRAM_BOT_TOKEN", "")
     if not bot_token:
         raise SystemExit("TELEGRAM_BOT_TOKEN is required")
     return TelegramBridgeConfig(
-        account_key=account_key, api_token=api_token, bot_token=bot_token,
+        account_key=account_key, services=services_from_env(env), bot_token=bot_token,
         api_base=DEFAULT_BASE_URL,  # not a setting: the token goes wherever this points
         port=int(env.get("NORA_BRIDGE_PORT", "18094")),
         redis_url=env.get("NORA_REDIS_URL", ""),
@@ -53,6 +51,7 @@ def config_from_env(env: dict[str, str]) -> TelegramBridgeConfig:
 
 
 async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
+    """Until it is cancelled. An update it was reading then is not confirmed and comes again."""
     engine = start_database(cfg.database_url, **database_use_from_env(env))
     bridge = TelegramBridge(
         cfg, api=BotApi(cfg.bot_token, base_url=cfg.api_base),
@@ -70,22 +69,22 @@ async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
         # webhook, a broken journal). Keep answering health and sends so the operator sees why.
         await asyncio.Event().wait()
     finally:
+        await end_serving(runner, bridge.records)
         publisher.cancel()
         await bridge.close()
-        await runner.cleanup()
+        await engine.dispose()
 
 
 def main() -> None:
     env = dict(os.environ)
-    secrets = [env.get(k, "") for k in ("TELEGRAM_BOT_TOKEN", "NORA_BRIDGE_API_TOKEN",
-                                         "NORA_BRIDGE_TOKEN", "NORA_BRIDGE_CORRELATION_KEY",
+    secrets = [env.get(k, "") for k in ("TELEGRAM_BOT_TOKEN", "NORA_BRIDGE_CORRELATION_KEY",
                                          # The variable that holds the collector's credential.
                                          env.get("NORA_TRACING_HEADERS_ENV", ""))]
     setup_logging(service="telegram-bridge", level=env.get("NORA_LOG_LEVEL", "INFO"),
                   format="json", secrets=[s for s in secrets if s])
     start_tracing_from_environment(env, service_name="telegram-bridge")
-    asyncio.run(run(config_from_env(env), env))
-    sys.exit(1)
+    asyncio.run(until_stopped(run(config_from_env(env), env)))
+    end_tracing()
 
 
 if __name__ == "__main__":

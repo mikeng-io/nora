@@ -56,6 +56,7 @@ from nora.domain.observations import (
 from nora.people.app.managed import ManagedServices
 from nora.people.app.onboarding import OnboardingRule, PlatformOnboarding
 from nora.people.app.roster_provisioning import RosterProvisioning
+from nora.platform.bridge.calls import Listed
 from nora.platform.discord.discovery import DiscordDiscovery
 from nora.platform.signal.discovery import SignalDiscovery
 from nora.testing.discovery import ScriptedDiscovery
@@ -716,16 +717,13 @@ class TestComposition:
 
         services, _ = _graph()
 
-        class Control:
-            def __init__(self):
-                self.calls = []
+        asked = []
 
-            async def read(self, op, params):
-                self.calls.append((op, params))
-                return {"available": True, "value": {"members": [
-                    {"user": {"id": "10001"}}]}}
+        async def all_of(collection, **within):
+            asked.append((collection, within))
+            return Listed(({"id": "10001", "accounts": ["10001"], "bot": False},))
 
-        control = Control()
+        control = SimpleNamespace(calls=SimpleNamespace(all_of=all_of))
         wiring = build(
             self._cfg(collections=(
                 OnboardingCollectionConfig(
@@ -740,7 +738,7 @@ class TestComposition:
             discord_token="")
         rule = next(iter(wiring.onboarding._rules.values()))
         snapshot = await rule.discovery.members(collection=GUILD)
-        assert control.calls == [("members", {"guild_id": GUILD})]
+        assert asked == [("members", {"within": GUILD})]
         assert snapshot.available
 
     def test_platform_with_no_roster_capability_refuses_at_boot(self):

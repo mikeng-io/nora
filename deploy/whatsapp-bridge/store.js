@@ -5,8 +5,6 @@ import { createHash } from 'node:crypto';
 import { canonicalJson } from './canon.js';
 import { eventId } from './envelope.js';
 
-export const OWNER_KINDS = new Set(['work', 'event_receipt', 'otp_challenge', 'live_invocation']);
-export const ACTION_OPS = new Set(['send', 'react', 'edit', 'typing', 'poll']);
 const TERMINAL = new Set(['confirmed', 'rejected', 'uncertain']);
 const OTP_REDACTED = '[redacted]';
 const UUID_SHAPE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -52,24 +50,6 @@ export function parseWorkId(ownerId) {
   return /^\d+$/.test(s) ? s : null;
 }
 
-/** The wire's ActionResponse derived from a stored row (or a verdict). */
-export function actionResponse(row) {
-  const state = row.state;
-  let outcome = null;
-  if (state === 'confirmed' || state === 'uncertain') outcome = state;
-  else if (state === 'rejected') outcome = row.error?.kind === 'unsupported' ? 'unsupported' : 'rejected';
-  return {
-    action_id: row.action_id,
-    state,
-    outcome,
-    platform_ref: row.platform_ref ?? null,
-    platform_refs: row.platform_refs ?? null,
-    platform_ms: row.platform_ms ?? null,
-    message_id: row.message_id ?? null,
-    error: row.error ?? null,
-  };
-}
-
 export class ActionStore {
   /** `pool` is a `pg.Pool` (or a test double with `.connect()`).
    * `receiptIntents` (optional, may be async) returns the journal-derived
@@ -84,66 +64,42 @@ export class ActionStore {
   }
 
   /**
-   * Reserve `action_id` for `request` under `owner`. Returns
-   *   {verdict:'execute'}                — caller runs the op, then finish()
-   *   {verdict:'replay', row}            — return the recorded row verbatim
-   *                                        (includes a row just rejected by
-   *                                        the in-tx owner fence)
-   *   {verdict:'conflict', row}          — id spent on a different request or
-   *                                        immutable context
-   * `execute` leaves the row 'started' so a later replay never double-fires.
+   * Take `actionId` for `request`, in one transaction with the check of whose work it is. The verdict
+   * is `execute` (now started: do it, then finish()), `replay` with its `row` (begun before),
+   * `conflict` (the id is spent on something else), or `denied` or `not_ready`: nothing is written.
    */
-  async reserve({ actionId, owner, op, request }) {
+  async reserve({ actionId, owner, op, request, ready = () => true }) {
     // Over the stored form: a hash of an OTP send's full text gives its code back.
-    const hash = requestHash(storedRequest(owner, request));
+    const stored = storedRequest(owner, request);
+    const hash = requestHash(stored);
     const client = await this.pool.connect();
+    const end = async (how, answer) => { await client.query(how); return answer; };
     try {
       await client.query('BEGIN');
-      await client.query(
-        `INSERT INTO bridge_action
-           (action_id, platform, account_key, owner_kind, owner_id,
-            owner_generation, op, request, request_hash)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-         ON CONFLICT (action_id) DO NOTHING`,
-        [actionId, this.platform, this.accountKey, owner.kind, owner.id,
-          owner.generation ?? null, op, JSON.stringify(storedRequest(owner, request)), hash],
-      );
-      const sel = await client.query(
-        'SELECT * FROM bridge_action WHERE action_id = $1 FOR UPDATE', [actionId]);
-      const row = sel.rows[0];
-      const sameContext = row.platform === this.platform
-        && row.account_key === this.accountKey
-        && row.op === op
-        && row.owner_kind === owner.kind
-        && row.owner_id === owner.id
-        && (row.owner_generation ?? null) === (owner.generation ?? null);
-      if (row.request_hash !== hash || !sameContext) {
-        await client.query('COMMIT');
-        return { verdict: 'conflict', row };
-      }
-      if (row.state !== 'prepared') {
-        await client.query('COMMIT');
-        return { verdict: 'replay', row };
-      }
-      // The closed typed owner gate — EVERY kind, inside the reservation tx.
-      const ownerVerdict = await this.validateOwner(client, owner, request);
-      if (!ownerVerdict.ok) {
+      const authority = await this.validateOwner(client, owner, request);
+      if (authority.ok) {
         await client.query(
-          `UPDATE bridge_action
-             SET state='rejected', error=$2,
-                 started_at=COALESCE(started_at, now()), completed_at=now()
-           WHERE action_id = $1`,
-          [actionId, JSON.stringify({ kind: 'fenced', reason: ownerVerdict.reason })]);
-        const fin = (await client.query(
-          'SELECT * FROM bridge_action WHERE action_id = $1', [actionId])).rows[0];
-        await client.query('COMMIT');
-        return { verdict: 'replay', row: fin };
+          `INSERT INTO bridge_action
+             (action_id, platform, account_key, owner_kind, owner_id,
+              owner_generation, op, request, request_hash, message_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           ON CONFLICT (action_id) DO NOTHING`,
+          [actionId, this.platform, this.accountKey, owner.kind, owner.id,
+            owner.generation ?? null, op, JSON.stringify(stored), hash, authority.messageId ?? null]);
       }
+      const row = (await client.query(
+        'SELECT * FROM bridge_action WHERE action_id = $1 FOR UPDATE', [actionId])).rows[0];
+      const same = row && row.request_hash === hash && row.platform === this.platform
+        && row.account_key === this.accountKey && row.op === op
+        && row.owner_kind === owner.kind && row.owner_id === owner.id;
+      // What was done stands, also after the work that asked for it was claimed anew or ended.
+      if (same && row.state !== 'prepared') return await end('COMMIT', { verdict: 'replay', row });
+      if (!authority.ok) return await end('ROLLBACK', { verdict: 'denied', reason: authority.reason });
+      if (!same) return await end('ROLLBACK', { verdict: 'conflict' });
+      if (!ready()) return await end('ROLLBACK', { verdict: 'not_ready' });
       await client.query(
-        `UPDATE bridge_action SET state='started', started_at=now(), message_id=$2
-         WHERE action_id = $1`, [actionId, ownerVerdict.messageId ?? null]);
-      await client.query('COMMIT');
-      return { verdict: 'execute' };
+        "UPDATE bridge_action SET state='started', started_at=now() WHERE action_id = $1", [actionId]);
+      return await end('COMMIT', { verdict: 'execute' });
     } catch (err) {
       try { await client.query('ROLLBACK'); } catch { /* already closed */ }
       throw err;
@@ -298,7 +254,7 @@ export class ActionStore {
     return res.rowCount;
   }
 
-  /** The recorded row for `GET /v1/actions/{id}` — this bridge's rows only. */
+  /** The recorded row — this bridge's rows only. */
   async get(actionId) {
     const res = await this.pool.query(
       `SELECT * FROM bridge_action

@@ -16,7 +16,8 @@ links:
 ## Account and service boundary
 
 The Instagram bridge holds one authenticated session and its realtime
-connection. Messaging (threads, messages, reactions, members) and social
+connection. Messaging (threads, messages, reactions, members) is served as the
+[`platform` contract](README.md) every bridge serves, and social
 (accounts, stories, posts, comments; see the [social bundle](../social/instagram.md))
 share the session and the upstream gateway, not their interfaces. Every
 Instagram capability crosses the bridge: there is no second client, credential
@@ -35,27 +36,26 @@ an upstream error inside a successful transport response is still a failure.
   references are a third. Typed identifiers keep a decimal string from
   crossing between them; the person index maps them.
 - The bridge resolves a thread to one canonical room key. The roster supplies
-  the messaging identity for mentions and the social identity for the person
-  index; an incomplete roster is unavailable, never smaller, because
+  the messaging identity, which mentions are made with; the social identity comes
+  from the social reads; an incomplete roster is unavailable, never smaller, because
   disclosure checks depend on knowing every account.
 - Rooms and senders are admitted by policy and identity as on every platform.
 
 ## Inbound events and durable capture
 
-Realtime events become messages, reactions, edits, unsends, summons and
-liveness signals. Messages, edits, reactions and unsends keep distinct kinds
+Realtime events become messages, reactions, edits, unsends and summons. Messages, edits, reactions and unsends keep distinct kinds
 ([conversation](../conversation/README.md)); an edit event carries no sender or
 mentions, so the original's are used and an unknown mention set is stated.
-Heartbeats and explicit loss tell a quiet socket from a dead one, and dropped
-history from a complete transcript. A summons card is a durable event kind
+The bridge's health tells a quiet socket from a dead one, and an explicit loss
+tells dropped history from a complete transcript. A summons card is a durable event kind
 routed to the public summons occasion, with no room.
 
 ## Outbound effects and receipts
 
 Outbound text and each attachment are separate messages: this transport has no
 caption. The transport carries no polls, so creating or voting in one is
-unsupported. Replies, reactions, typing and unsend use their own resource
-semantics; delivery times and identifiers stay in the delivery record, not in
+unsupported. Sending, reacting and showing that she types are operations, each done at most
+once; one begun and not finished is uncertain and is never repeated; delivery times and identifiers stay in the delivery record, not in
 model-facing text.
 
 ## Media and native observations

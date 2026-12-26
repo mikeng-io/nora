@@ -17,6 +17,8 @@ from nora.subject.url_world import UrlWorld, decode_base64_body, http_path_key, 
 
 _ROW_RESULTS = {"response", "outage", "unavailable"}
 _RESPONSE_BODIES = {"json", "chunks", "text", "base64"}
+#: Where a request keeps its own row of the log.
+_ENTRY = "nora.world.log_entry"
 
 
 def _object(value: Any, required: set[str], allowed: set[str]) -> dict[str, Any]:
@@ -205,13 +207,7 @@ class WorldPlayback:
                 "body_keys": [],
             }
             self.request_log.append(entry)
-            if request.can_read_body:
-                try:
-                    body = await request.json()
-                except (ValueError, UnicodeDecodeError):
-                    body = None
-                if isinstance(body, dict):
-                    entry["body_keys"] = sorted(body)
+            request[_ENTRY] = entry
             return await handler(request)
 
         return log
@@ -225,6 +221,8 @@ class WorldPlayback:
     def _handler(self, service: str, rows: list[dict[str, Any]]) -> Any:
         async def handle(request: web.Request) -> web.StreamResponse:
             body = await self._body(request)
+            if isinstance(body, dict):  # a caller's own route reads its body itself
+                request[_ENTRY]["body_keys"] = sorted(body)
             row = next(
                 (
                     row for row in rows

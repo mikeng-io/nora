@@ -1,0 +1,54 @@
+{
+ "signal-bridge": {
+  "about": "The bridge that holds Nora's account on Signal, to Nora herself and to whoever publishes which rooms are allowed.",
+  "unsupported": [
+   "edit",
+   "operate",
+   "relink",
+   "show_typing",
+   "withdraw"
+  ]
+ },
+ "discord-bridge": {
+  "about": "The bridge that holds Nora's account on Discord, to Nora herself and to whoever publishes which rooms are allowed.",
+  "beside": "voice-player.json",
+  "unsupported": [
+   "operate",
+   "relink",
+   "vote",
+   "withdraw"
+  ]
+ },
+ "whatsapp-bridge": {
+  "about": "The bridge that holds Nora's account on WhatsApp, to Nora herself and to whoever publishes which rooms are allowed.",
+  "unsupported": [
+   "operate",
+   "vote",
+   "withdraw"
+  ]
+ },
+ "instagram-bridge": {
+  "about": "The bridge that holds Nora's account on Instagram messaging, to Nora herself and to whoever publishes which rooms are allowed.",
+  "unsupported": [
+   "edit",
+   "operate",
+   "poll",
+   "relink",
+   "vote",
+   "withdraw"
+  ]
+ },
+ "telegram-bridge": {
+  "about": "The bridge that holds Nora's account on Telegram, to Nora herself and to whoever publishes which rooms are allowed.",
+  "unsupported": [
+   "edit",
+   "operate",
+   "poll",
+   "react",
+   "relink",
+   "show_typing",
+   "vote",
+   "withdraw"
+  ]
+ }
+}

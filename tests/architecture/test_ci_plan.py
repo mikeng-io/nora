@@ -53,6 +53,7 @@ def test_components(paths, selected, absent):
 @pytest.mark.parametrize(("path", "job"), [
     ("app/src/page.tsx", "portal"),
     ("deploy/whatsapp-bridge/bridge.test.mjs", "whatsapp-bridge"),
+    ("deploy/voice-sidecar/test/door.test.mjs", "whatsapp-bridge"),
     ("nora/app.py", "graph-reader-pins"),
 ])
 @pytest.mark.parametrize(
@@ -131,6 +132,9 @@ def test_workflow_join_and_trust_boundary():
     assert "fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']" in bridge["if"]
     assert [step["run"] for step in bridge["steps"] if "run" in step] == [
         "npm ci --prefix deploy/whatsapp-bridge", "npm test --prefix deploy/whatsapp-bridge",
+        "npm ci --prefix deploy/voice-sidecar", "npm test --prefix deploy/voice-sidecar",
+        "uv run python -m scripts.pytest_gate --listed-skips "
+        "tests/integration/test_whatsapp_bridge_conforms.py",
     ]
     scans = {"codeql-python", "codeql-javascript", "codeql-go", "codeql-actions"}
     assert {name for name, job in jobs.items()

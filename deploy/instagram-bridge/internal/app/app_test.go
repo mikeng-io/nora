@@ -27,12 +27,10 @@ type fakePorts struct {
 	searches        []string
 	typed           int
 	lookupErr       error
-	unsendOK        bool
 	searchErr       error
 	searchHits      []domain.AccountSummary
 	posts           []string
 	reactedID       string
-	unsentID        string
 	mentionsCalls   int
 	mentions        []domain.CommentMention
 	mentionsSkipped map[int]int
@@ -64,11 +62,6 @@ func (f *fakePorts) React(_ context.Context, _ domain.ThreadRef, messageID, _ st
 func (f *fakePorts) Typing(context.Context, domain.ThreadRef, bool) error {
 	f.typed++
 	return nil
-}
-
-func (f *fakePorts) Unsend(_ context.Context, _ domain.ThreadRef, messageID string) (bool, error) {
-	f.unsentID = messageID
-	return f.unsendOK, nil
 }
 
 func (f *fakePorts) Members(context.Context, domain.ThreadRef) (domain.Thread, error) {
@@ -170,7 +163,6 @@ func TestTheSessionGateComesFirstInEveryUseCase(t *testing.T) {
 		_, checks["send"] = svc.SendText(t.Context(), room, "hi", nil, "")
 		_, checks["send_media"] = svc.SendMedia(t.Context(), room, domain.Upload{Data: []byte("x")}, "")
 		_, checks["react"] = svc.React(t.Context(), room, msg, "x", false)
-		_, checks["unsend"] = svc.Unsend(t.Context(), room, msg)
 		_, checks["members"] = svc.Members(t.Context(), room)
 		_, checks["account"] = svc.ReadAccount(t.Context(), mustIGID(t, "10000001"))
 		_, checks["story"] = svc.ReadStory(t.Context(), mustIGID(t, "10000001"))
@@ -262,19 +254,15 @@ func TestMembersResolvesTheParsedRoom(t *testing.T) {
 	}
 }
 
-// React and Unsend hand the port the message id they were given, unchanged.
-func TestReactAndUnsendForwardTheMessageID(t *testing.T) {
+// React hands the port the message id it was given, unchanged.
+func TestReactForwardsTheMessageID(t *testing.T) {
 	p := &fakePorts{}
-	svc := service(ready(), p)
 	msg := mustMessageID(t, "mid.$synthetic")
-	if _, err := svc.React(t.Context(), mustThread(t, synthRoom), msg, "x", false); err != nil {
+	if _, err := service(ready(), p).React(t.Context(), mustThread(t, synthRoom), msg, "x", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Unsend(t.Context(), mustThread(t, synthRoom), msg); err != nil {
-		t.Fatal(err)
-	}
-	if p.reactedID != msg.String() || p.unsentID != msg.String() {
-		t.Errorf("port saw react=%q unsend=%q, want %q for both", p.reactedID, p.unsentID, msg)
+	if p.reactedID != msg.String() {
+		t.Errorf("port saw react=%q, want %q", p.reactedID, msg)
 	}
 }
 

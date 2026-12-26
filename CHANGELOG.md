@@ -1,5 +1,78 @@
 # Changelog
 
+## [8.0.28](https://github.com/mikeng-io/nora/compare/v8.0.27...v8.0.28) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **platform:** Nora reaches Instagram's messaging through the platform contract alone ([56a309f](https://github.com/mikeng-io/nora/commit/56a309f229d416eb3ce8fea932ae56ab031506ce))
+* **platform:** refuse WhatsApp's direct mode and take its client away ([0c90ea0](https://github.com/mikeng-io/nora/commit/0c90ea04552ef80da7e735c3f5129c0e1bcb6f8d))
+
+
+### Features
+
+* **api:** the platform contract has one set of types and one document ([c975c65](https://github.com/mikeng-io/nora/commit/c975c656c2507a5fa22b4738c1f7cc7052ec14bb))
+* **deploy:** the release wrapper names a missing voice credential first ([c10c695](https://github.com/mikeng-io/nora/commit/c10c695ed8948340d6eaaaaaa361d38ac7b7bf40))
+* **platform:** Nora reaches Instagram's messaging through the platform contract alone ([56a309f](https://github.com/mikeng-io/nora/commit/56a309f229d416eb3ce8fea932ae56ab031506ce))
+* **platform:** each bridge has its own credential in every setting, and the tests speak the contract ([9014779](https://github.com/mikeng-io/nora/commit/9014779c1770f6d555fd7de8a8926cbb777a8539))
+* **platform:** every list a caller sends to a bridge has a most ([d58f4c0](https://github.com/mikeng-io/nora/commit/d58f4c0468c36a94c02bc229f1fbd8c9149627a4))
+* **platform:** the Instagram bridge serves the platform contract for its messaging ([0ea24b5](https://github.com/mikeng-io/nora/commit/0ea24b5dc7d47094fe78855b6af8a6ae0f320daf))
+* **platform:** the Signal, Telegram and Discord bridges serve the platform contract ([73e7d9d](https://github.com/mikeng-io/nora/commit/73e7d9d18043460e7c5d0f2b619f19d025722fb9))
+* **platform:** the WhatsApp bridge serves the platform contract ([6515597](https://github.com/mikeng-io/nora/commit/65155977f9b36659b0361a221993cfb5fc62961f))
+* **voice:** moved to another voice room she stays there, and the music goes on ([0277383](https://github.com/mikeng-io/nora/commit/02773834ace2086b38ca8d67ea9af80a2fe41461))
+* **voice:** the last of the old voice addresses go, and the settings are named ([1f62f73](https://github.com/mikeng-io/nora/commit/1f62f73d8f5b0e7e31e6101456d2308494011151))
+* **voice:** the voice contract on the controller and on the player's process ([d4f6860](https://github.com/mikeng-io/nora/commit/d4f686019b5032fadc81aaf9e686703412506ba8))
+* **voice:** the wake gate tells Nora what it heard as a woken utterance ([e4ce212](https://github.com/mikeng-io/nora/commit/e4ce212f0c8f9d99497d76842bde643e6df31c6c))
+
+
+### Bug Fixes
+
+* **agent:** keep a message the platform took as sent when only its record failed ([2f6c9b7](https://github.com/mikeng-io/nora/commit/2f6c9b710ff2d4b9d115a592c83a015fa9b4ba37))
+* **api:** the document says which ids an operation is read back by ([12d351c](https://github.com/mikeng-io/nora/commit/12d351c23d57d5c504e21c56859045dd53df92e4))
+* **bridge:** a captured event with an odd id is answered again and never holds the journal ([6c68fad](https://github.com/mikeng-io/nora/commit/6c68fad0c4d2121f0a1b43879d141cc5d93a1c5d))
+* **bridges:** an admitted utterance still reaches Nora, and no end hangs ([8bbb61a](https://github.com/mikeng-io/nora/commit/8bbb61a095a7447f0b126eff41a326495e7d1a9e))
+* **bridges:** end when asked to stop, after what is on the wire ([7025899](https://github.com/mikeng-io/nora/commit/702589937ebbb8c976ccdab98d6545e6e5f22bed))
+* **deploy:** ask for a bridge's credential where it is used and under the name it has ([f0a2e45](https://github.com/mikeng-io/nora/commit/f0a2e450d63806a2b0bb2978730afc92964a658b))
+* **deploy:** let only a written direct mode pass the check of bridge credentials ([70fa6f9](https://github.com/mikeng-io/nora/commit/70fa6f949c4e3ac760a12c4db797be6d33453bc2))
+* **deploy:** what Nora's Telegram bridge knows her by stands in Telegram's own overlay ([79d42fa](https://github.com/mikeng-io/nora/commit/79d42facf06906a6aa05776a18e36bb343f58795))
+* **discord:** a quote names only a message of the room it goes to ([907a024](https://github.com/mikeng-io/nora/commit/907a024bb7d5015819ff58eaa446fad011337a9d))
+* **discord:** tell a refused bot token as a lost sign-in ([ade0e5c](https://github.com/mikeng-io/nora/commit/ade0e5cb422d68b23646c39470bf9ca3df73fce0))
+* **engagement:** try no progress reaction on a sentence said in a voice room ([4a48ddb](https://github.com/mikeng-io/nora/commit/4a48ddbf0e315f80d8bad8085abef3df3fb75219))
+* **health:** keep Nora healthy while one platform reconnects ([04f7fda](https://github.com/mikeng-io/nora/commit/04f7fda9f1c31793b884bed256d8a25ecdba4771))
+* **instagram:** keep the session until the last act has ended, and wait a second for traces ([c3dfc43](https://github.com/mikeng-io/nora/commit/c3dfc438a85e0d9c15d45153bc58111ebafbc2f5))
+* **platform:** Nora starts after her bridges, and a bridge's refusal is final ([bbec4d6](https://github.com/mikeng-io/nora/commit/bbec4d63ab4d58f631f3609a97ec70373dc9c294))
+* **platform:** a WhatsApp row's one handle is the first message it sent ([5a4c7e2](https://github.com/mikeng-io/nora/commit/5a4c7e271b0a94513a3a2032b80c2354f97f851c))
+* **platform:** a bridge looks at the caller, the files and the names before it begins ([ef26617](https://github.com/mikeng-io/nora/commit/ef266179127e281fc1a372f7b57e8e7e196213b5))
+* **platform:** a credential is good at one bridge only, and it is checked ([2d9086a](https://github.com/mikeng-io/nora/commit/2d9086a9efebacce60ba1c259f6a8b9bc80f48c7))
+* **platform:** a held WhatsApp send takes no time from the one behind it ([e9a2328](https://github.com/mikeng-io/nora/commit/e9a23286d38f91f66f73bbb846fe1cbf53754b07))
+* **platform:** a mention that does not fit costs the name, not the message ([485b699](https://github.com/mikeng-io/nora/commit/485b69983ed52c2850dc8c7eb7a0ca2c4802485c))
+* **platform:** a refused sign-in needs a person, a dropped session does not ([24bf92e](https://github.com/mikeng-io/nora/commit/24bf92e24bb3f9d1b2302a152f2d81bcc9fa0309))
+* **platform:** a repeated Instagram request that is refused is uncertain, and a lost socket is no fault of a person's ([8df6376](https://github.com/mikeng-io/nora/commit/8df6376574a7ee51ebd9f6f0fb9f56f8db53f2f5))
+* **platform:** a route of the WhatsApp bridge is a function or not there ([a668e58](https://github.com/mikeng-io/nora/commit/a668e58360d5813a645f38885a02d06ae3523915))
+* **platform:** a server that was never read is not published as empty ([44fefc7](https://github.com/mikeng-io/nora/commit/44fefc7eebfc20680c00f1b6aef6f408bfade0d9))
+* **platform:** a spent id and a signed-out account are told as they are ([992928a](https://github.com/mikeng-io/nora/commit/992928ac1a7e483fa06b428ac4cab3e875bdb3b1))
+* **platform:** an act that has not ended is never told as one that did not go out ([17fff9e](https://github.com/mikeng-io/nora/commit/17fff9e828316c8921057780b681939c3c15e20d))
+* **platform:** begin a turn while its bridge is up and not signed in yet ([f2cf2bd](https://github.com/mikeng-io/nora/commit/f2cf2bd1412b3f467521d10472714a7f33c24d77))
+* **platform:** give the journal one owner that repairs its end and holds what the disk refuses ([8ecad8c](https://github.com/mikeng-io/nora/commit/8ecad8c5937768516b481ee3096511cd454fbd3a))
+* **platform:** only a refusal says that nothing was sent ([da7fc0a](https://github.com/mikeng-io/nora/commit/da7fc0aef91a79c4af3598f064c733af595338b9))
+* **platform:** send again what a bridge could not attempt before its platform was there ([3872fcd](https://github.com/mikeng-io/nora/commit/3872fcdea421d682198bda88e85cbe8348f6cfce))
+* **platform:** send again what never reached a bridge that is away ([e9fd9d8](https://github.com/mikeng-io/nora/commit/e9fd9d8b435a0d361ab5f769942717fc00e1edf1))
+* **platform:** tell a broken journal from every bridge, also while the platform is away ([12d1712](https://github.com/mikeng-io/nora/commit/12d171270baed5f760aef32b4279415aab96e29c))
+* **platform:** the Instagram bridge holds an act to its room and its limits ([e3e75ad](https://github.com/mikeng-io/nora/commit/e3e75adfc8f79fe7b15c827569138c14fea4a424))
+* **platform:** the Instagram bridge logs no word of a request when a chat is not read ([3fa4a70](https://github.com/mikeng-io/nora/commit/3fa4a704537f75c4986237b5696d88dff7857bfe))
+* **platform:** the Instagram bridge tells a broken capture while its socket is down ([856cc5b](https://github.com/mikeng-io/nora/commit/856cc5bcb575dc5e3e8217b8f03f05d6170396b3))
+* **platform:** the Instagram bridge tells who Nora is only while she is signed in ([574db41](https://github.com/mikeng-io/nora/commit/574db41cb2fe953190291c19e86edac4c46e3854))
+* **platform:** the WhatsApp bridge keeps to what the contract settled since ([af56613](https://github.com/mikeng-io/nora/commit/af5661364d944d0a37cfd02d350155cc59068975))
+* **platform:** the WhatsApp bridge quotes from the room alone and outlives lost connections ([62905b9](https://github.com/mikeng-io/nora/commit/62905b9cd98c8719ec0cb24b49af9d01b3e6786f))
+* **platform:** the WhatsApp bridge takes no name a caller sends for a property ([5b9f56c](https://github.com/mikeng-io/nora/commit/5b9f56cc1107f368a2c037afeef717c4c6e20abc))
+* **platform:** wait out only a bridge or a lookup that is away, not a mistake of ours ([bcecab2](https://github.com/mikeng-io/nora/commit/bcecab2ef4968a2736ae3108ce980440c3866c9d))
+* **platform:** withhold a kept list whose server admits other people now ([eed17ee](https://github.com/mikeng-io/nora/commit/eed17ee6baa46c0d8cfc469bf11f01a65b9545d6))
+* **voice:** a stop after a move holds, and the last wish about a room is what a restart finds ([8a5bea0](https://github.com/mikeng-io/nora/commit/8a5bea07368e33fdc52f09bc52406024ed749220))
+* **voice:** bound the time an utterance may claim, and what a controller reads and whom it answers ([d9cf693](https://github.com/mikeng-io/nora/commit/d9cf69358207784b6a7738f6c26eb063f7f7c2c3))
+* **voice:** one failed step does not mute the start, and music and answers stay in their room ([a60604a](https://github.com/mikeng-io/nora/commit/a60604a92ceda8bc26b9f82cbfdc18a828dfdc1c))
+* **voice:** the wake gate ends while the audio controller stays connected ([ca2d36c](https://github.com/mikeng-io/nora/commit/ca2d36ce177ebe39863d9542f09a42c4a8159cc4))
+* **voice:** what was paused or has ended never starts by itself, and an answer stays in its room ([22a7832](https://github.com/mikeng-io/nora/commit/22a7832197f707cd17a80f26c608f5965fbaf04d))
+
 ## [8.0.27](https://github.com/mikeng-io/nora/compare/v8.0.26...v8.0.27) (2026-12-26)
 
 

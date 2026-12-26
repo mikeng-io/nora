@@ -1,25 +1,19 @@
 /**
- * The durable capture pipeline: admission → media custody → envelope →
- * fsync'd journal → (async) ordered drain → Redis enqueue (deduped) →
- * queued receipt. This is the correctness path the SSE/buffer pair used to
- * fake; the legacy emit stays wired alongside for the app's migration, but
- * nothing here depends on it.
- *
- * Ordering is the contract:
- *   1. admission — denied rooms produce NO journal row, no bytes, nothing
- *   2. custody   — admitted media downloads into the spool BEFORE the
- *      envelope is written, so the journaled record already names the keys
- *   3. journal   — append+fsync is the capture's commit point; capture
- *      returns here and NEVER waits on Redis. A journal failure means
- *      capture is broken and upstream must stop (the caller kills the socket)
- *   4. drain     — a single-flight loop replays the journal head-first:
- *      publish order is journal order, so a later event can never overtake
- *      an older journaled head while Redis is down. Each enqueue attempt is
- *      time-bounded so a hung connection cannot stall the loop.
- *   5. receipt   — {emoji} means "queued", sent only after enqueue success
- *      and only for deterministically addressed events, under the ORIGINAL
- *      event alias the stream entry was queued with (survives key rotation)
+ * The durable capture pipeline: admission → media custody → envelope → fsync'd journal → (async)
+ * ordered drain → Redis enqueue (deduped) → queued receipt. Ordering is the contract.
  */
+
+// A denied room leaves no journal row and no bytes. Admitted media is in custody BEFORE the
+// envelope is written, so the journaled record names keys that exist.
+
+// The journal's append+fsync is the commit point: capture returns there and never waits on Redis.
+// A journal failure means capture is broken, and the caller ends the socket.
+
+// The drain is one loop that replays the journal head-first, so a later event never overtakes an
+// older one while Redis is down. Each attempt is time-bounded, or a hung connection stalls it.
+
+// A receipt means "queued": only after the enqueue, only for deterministically addressed events,
+// under the ORIGINAL alias the stream entry was queued with, which survives key rotation.
 import { buildEnvelope } from './envelope.js';
 import { JournalError } from './journal.js';
 import { parseEvent } from './normalize.js';
@@ -48,10 +42,10 @@ export function createPipeline({
   attachments,
   downloadMedia = null,    // async (rawMsg, descriptor) => Buffer | null
   runReceipt = null,       // async ({ event_id, request }) => {state,...}
-  emitLegacy = null,       // (event) => void — compat SSE fan-out
   tracer = null,           // tracing.initTracing() surface (null = no spans)
   metrics = null,
   jlog = () => {},
+  onBroken = () => {},     // the journal cannot be written or read: told once, with why
 }) {
   const inc = (name, labels) => metrics?.inc(name, { platform, ...labels });
   // Last attempt span context per `{event_id}:{phase}` — this-process only;
@@ -83,12 +77,12 @@ export function createPipeline({
 
   function ensureLedger() {
     if (ledgerReady) return;
-    ledgerReady = true;
     for (const r of journal.recover()) {
       if (r && r.envelope && Array.isArray(r.transitions)) {
         for (const t of r.transitions) commitTransition(t);
       }
     }
+    ledgerReady = true;
   }
 
   function commitTransition(t) {
@@ -168,9 +162,20 @@ export function createPipeline({
   }
 
   function halt(err) {
+    if (broken) return;
     broken = err;
     jlog('capture.halt', { reason: 'journal_broken' });
-    return err;
+    onBroken(err);
+  }
+
+  /** Keep a record on disk, or in memory while the disk refuses: it goes on from there like any
+   * other. Throws only when memory is full too. */
+  function keep(record) {
+    try {
+      journal.append(record, { hold: true });
+    } finally {
+      if (journal.unwritable) halt(new JournalError('what arrives waits in memory'));
+    }
   }
 
   /**
@@ -181,7 +186,6 @@ export function createPipeline({
    * upstream receive.
    */
   async function capture(event, rawMsg) {
-    if (broken) return;
     const parsed = parseEvent(event, { log: (m) => jlog('capture.parse_skip', { detail: m.slice(0, 120) }) });
     if (!parsed) {
       inc('bridge_capture_total', { outcome: 'skipped' });
@@ -235,11 +239,6 @@ export function createPipeline({
         return;
       }
     }
-
-    // Admitted only: the compat SSE emit IS a capture surface — a denied
-    // room's body must reach no consumer at all. Pure observations carry no
-    // utterance, so they never feed the legacy (message-shaped) emit.
-    if (msg) emitLegacy?.(event);
 
     // The capture span is the queue producer: started before custody, its
     // exported context becomes env.trace, and it ends right after the fsync —
@@ -330,14 +329,14 @@ export function createPipeline({
       // The committed transition states ride the SAME record — no crash
       // window between a transition and the event it belongs to exists,
       // and the ledger rebuild on restart re-folds them in journal order.
-      journal.append({
+      keep({
         envelope: env,
         ...(react ? { react } : {}),
         ...(declared.length ? { transitions: declared } : {}),
       });
     } catch (err) {
       captureSpan?.end?.('journal_failed');
-      throw halt(err);
+      throw err;
     }
     for (const t of declared) commitTransition(t);
     captureSpan?.end?.();
@@ -375,15 +374,11 @@ export function createPipeline({
       }
       pspan?.end?.();
       origEventId = res.eventId;
-      try {
-        journal.append({ enqueued: {
-          event_id: eventId,
-          stream_id: res.streamId,
-          orig_event_id: res.eventId,
-        } });
-      } catch (err) {
-        throw halt(err);
-      }
+      keep({ enqueued: {
+        event_id: eventId,
+        stream_id: res.streamId,
+        orig_event_id: res.eventId,
+      } });
       inc('bridge_enqueue_total', { outcome: 'enqueued' });
       if (!item.react || !runReceipt) settled(eventId);
     }
@@ -414,16 +409,12 @@ export function createPipeline({
         // Settled — confirmed/rejected/uncertain/started are durable verdicts
         // the action store already owns; the marker closes the journal phase
         // so replay never re-attempts a receipt that ran.
-        try {
-          journal.append({ receipted: {
-            event_id: eventId,
-            action_id: `${origEventId}:react:0`,
-            state,
-          } });
-          settled(eventId);
-        } catch (err) {
-          throw halt(err);
-        }
+        keep({ receipted: {
+          event_id: eventId,
+          action_id: `${origEventId}:react:0`,
+          state,
+        } });
+        settled(eventId);
       }
     }
     return true;
@@ -462,9 +453,9 @@ export function createPipeline({
       do {
         drainAgain = false;
         await drain();
-      } while (drainAgain && !broken);
+      } while (drainAgain);
     })().catch((err) => {
-      if (err instanceof JournalError) throw err;
+      if (err instanceof JournalError) { halt(err); return; }
       jlog('capture.drain_error', { reason: 'drain_failed' });
       inc('bridge_enqueue_total', { outcome: 'failed' });
     }).finally(() => { drainRunning = false; });
@@ -477,23 +468,18 @@ export function createPipeline({
    * diagnosis in admitted rooms, never queued, never guessed.
    */
   function noteAmbiguous({ conversationId, conversationType, senderId, stanzaId, targetId, identity, reason, kind = 'edit' }) {
-    if (broken) return;
     if (!admits(conversationId, senderId, conversationType)) return;
-    try {
-      journal.append({ ambiguous: {
-        platform, account_key: accountKey, kind,
-        conversation_id: conversationId, sender_id: senderId,
-        stanza_id: stanzaId || null, target_id: targetId || null,
-        // The upstream identity whose transition could not be grounded —
-        // the diagnosis a replayed ambiguous record re-derives from.
-        identity: identity || null,
-        reason: String(reason || 'unknown').slice(0, 80),
-        received_ms: Date.now(),
-      } });
-      inc('bridge_capture_total', { outcome: 'ambiguous' });
-    } catch (err) {
-      throw halt(err);
-    }
+    keep({ ambiguous: {
+      platform, account_key: accountKey, kind,
+      conversation_id: conversationId, sender_id: senderId,
+      stanza_id: stanzaId || null, target_id: targetId || null,
+      // The upstream identity whose transition could not be grounded —
+      // the diagnosis a replayed ambiguous record re-derives from.
+      identity: identity || null,
+      reason: String(reason || 'unknown').slice(0, 80),
+      received_ms: Date.now(),
+    } });
+    inc('bridge_capture_total', { outcome: 'ambiguous' });
   }
 
   /**
@@ -502,6 +488,7 @@ export function createPipeline({
    * raises before upstream ever starts.
    */
   async function replay() {
+    ensureLedger();
     const records = journal.recover();
     const plan = journal.plan(records);
     jlog('capture.replay', {

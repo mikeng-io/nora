@@ -62,10 +62,10 @@ instead, and no bridge runs. She takes text and answers with text.
    base_url = "http://127.0.0.1:18094"    # her own bridge, inside this process
    ```
 
-3. In `secret.toml`: `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_WEBHOOK_SECRET`,
-   `NORA_BRIDGE_CORRELATION_KEY` and `NORA_BRIDGE_TOKEN`, each a value of its own from
-   `openssl rand -hex 32`. The correlation key makes the ids by which a repeated
-   message is known: keep it.
+3. In `secret.toml`: `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_WEBHOOK_SECRET` and
+   `NORA_BRIDGE_CORRELATION_KEY`, each a value of its own from `openssl rand -hex 32`, and
+   `TELEGRAM_BRIDGE_CREDENTIAL`, the credential that `nora auth service` prints. The
+   correlation key makes the ids by which a repeated message is known: keep it.
 4. Put a public HTTPS address in front of `127.0.0.1:9113`, and of
    [nothing else](exposure.md#entry-points-and-who-can-reach-them).
    `GET /live` there says that she is ready.

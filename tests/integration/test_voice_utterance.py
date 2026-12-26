@@ -1,214 +1,206 @@
-"""The voice utterance endpoint through the REAL wired pipeline: a POSTed transcript produces
-what a typed Discord message would (an audit row, the speaker's person) and the route answers 202
-without waiting. The conversation id is DISCORD's `"<guild>/<channel>"`; Signal's proves nothing."""
+"""What the wake gate heard, handed over at Nora's private door over a real Postgres: taken in as
+the speaker's own message in the server's one voice room, once, and nowhere else."""
 
-import asyncio
+from __future__ import annotations
+
 import json
-import os
-from pathlib import Path
+import logging
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
+import aiohttp
 import pytest
-from aiohttp import web
+import sqlalchemy as sa
 
-from nora.access import IdentityAccess
-from nora.app.runtime import BackgroundTasks
-from nora.infra.sql.audit import SqlRecordStore
+from nora.app.api import build_private_door, private_operations
+from nora.domain.api import ContractName, ServiceRegistration
+from nora.domain.models import NormalizedMessage
+from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.ingest.pipeline import IngestPipeline
-from nora.ingest.policy import TriggerTextPolicy
+from nora.infra.sql.schema import BRIDGE_EVENT, BRIDGE_WORK
 from nora.obs.metrics import Metrics
-from nora.persons import load_persons
-from nora.policy import load_policy
-from nora.testing import FakeAgentRunner
-from nora.web.voice import register_voice
-from tests.builders import load_example_config, override_config
-from tests.doctrine_helpers import build_test_doctrine_store
-from tests.fakes import SinkSender
-from tests.offline_pipeline import build_offline_pipeline
+from nora.platform.registry import AdapterRegistry
+from nora.testing import FakeRecordStore
+from nora.voice import wire
+from nora.voice.adapters import utterances
+from nora.web.v1.services import Services, issue_service_credential
+from tests.voice_worlds import served
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-
-GUILD = "411111111111111111"
-CHANNEL = "422222222222222222"
-CONV = f"{GUILD}/{CHANNEL}"
-USER = "433333333333333333"
-TEXT = "喂 Nora 聽日天氣點"
-
-
-async def _drain(background) -> None:
-    """Await every spawned background task: ingest work is SPAWNED, so a 202 can precede it."""
-    while background._tasks:
-        await asyncio.gather(*list(background._tasks), return_exceptions=True)
-        await asyncio.sleep(0)
+GUILD, ROOM = "411111111111111111", "422222222222222222"
+VOICE_ROOM, SPEAKER = "499999999999999999", "433333333333333333"
+WORDS = "喂 Nora 聽日天氣點"
+GATE, _GATE = issue_service_credential()
+ELSEWHERE, _ELSEWHERE = issue_service_credential()
+WAKE = ServiceRegistration(
+    name="voice-wake", contracts=frozenset({ContractName.INTAKE}),
+    kinds=frozenset({"intake.woken_utterance"}), sources=frozenset({"discord"}))
 
 
-# The wake gate's bearer: the utterance route refuses everything without it.
-TOKEN = "test-bridge-token"  # noqa: S105 - a fake
-AUTH = {"Authorization": f"Bearer {TOKEN}"}
+def _ago(**length) -> str:
+    return (datetime.now(UTC) - timedelta(**length)).isoformat()
 
 
-@pytest.fixture(autouse=True)
-def bridge_token(monkeypatch):
-    monkeypatch.setenv("NORA_BRIDGE_TOKEN", TOKEN)
+def _said(heard_at: str, **changed) -> dict:
+    return {"id": "utterance-1", "kind": "woken_utterance", "subject": GUILD,
+            "platform": "discord", "voice_room": VOICE_ROOM, "account": SPEAKER, "words": WORDS,
+            "heard_at": heard_at, **changed}
 
 
-@pytest.fixture
-async def client(tmp_path, monkeypatch, clean_pg_url, aiohttp_client):
-    monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    persons_path = tmp_path / "identity.toml"
-    persons_path.write_text(
-        '[persons.miles]\nname = "Miles"\n'
-        "[[persons.miles.discord]]\n"
-        f'user_id = "{USER}"\n'
-    )
-    policy_path = tmp_path / "policy.toml"
-    policy_path.write_text(
-        'default = "deny"\n'
-        "[[conversations]]\n"
-        'platform = "discord"\n'
-        f'id = "{CONV}"\n'
-        f'label = "{CONV}"\n'
-        'persons = "*"\n'
-        # The guild's speech is recorded HERE: this room is a TEXT channel, and
-        # voice is a surface of it, not a room of its own.
-        "voice = true\n"
-    )
-    cfg = override_config(
-        load_example_config(tmp_path),
-        {
-            "store.data_dir": tmp_path,
-            "dreamer.dir": REPO_ROOT / "nora" / "prompts" / "reflection",
-            "identity_file": persons_path,
-            "policy_file": policy_path,
-        },
-    )
-    database_url = os.environ[cfg.store.database_url_env]
-    engine = create_sql_engine(database_url)
-    store = SqlRecordStore(engine)
-    dispatcher, _engagement, background = build_offline_pipeline(
-        cfg,
-        adapter=SinkSender(),
-        audit=store,
-        access=IdentityAccess.for_files(
-            persons=load_persons(persons_path), policy=load_policy(policy_path)),
-        doctrine_store=build_test_doctrine_store(),
-        runner=FakeAgentRunner([]),
-        metrics=Metrics(),
-    )
-    app = web.Application()
-    allowlist = load_policy(policy_path)
-    register_voice(
-        app, ingest=dispatcher.on_message,
-        resolve_voice_room=lambda guild_id: (
-            room.primary_id
-            if (room := allowlist.voice_room("discord", guild_id)) is not None
-            else None
-        ),
-    )
-    client = await aiohttp_client(app)
-    client.store = store
-    client.background = background
-    yield client
-    await background.cancel_all()
-    await store.aclose()
+class _Door:
+    """The private door of a Nora that hears Discord over a bridge, or herself."""
+
+    def __init__(self, engine, mode: str) -> None:
+        self.engine, self.handed_on, self.breaks = engine, [], False
+        self.heard_at = datetime.now(UTC).replace(microsecond=0)
+        self.store = SqlBridgeStore(engine)
+
+        async def _hand_on(message: NormalizedMessage) -> None:
+            if self.breaks:
+                raise RuntimeError("the process ends here")
+            self.handed_on.append(message)
+
+        cfg = SimpleNamespace(platforms=SimpleNamespace(discord=SimpleNamespace(
+            enabled=True, mode=mode, account_key="account")))
+        room_of = {GUILD: f"{GUILD}/{ROOM}"}.get
+        deps = SimpleNamespace(
+            registry=AdapterRegistry(adapters={}, identities={}), audit=FakeRecordStore(),
+            doctrine_store=None, bridge_runtime=SimpleNamespace(store=self.store),
+            woken_utterances=wire.woken(cfg, self.store, _hand_on, room_of), voice_events=None)
+        self.app = build_private_door(
+            routes=(), operations=private_operations(deps), metrics=Metrics(), token="",
+            services=Services([(WAKE, _GATE), (
+                ServiceRegistration(name="other", contracts=WAKE.contracts, kinds=WAKE.kinds),
+                _ELSEWHERE)]))
+        self.address = ""
+
+    async def send(self, credential: str = GATE, **changed) -> tuple[int, str | None, dict]:
+        async with aiohttp.ClientSession() as session, session.post(
+                self.address + "/v1/intake/operations", json=_said(**{
+                    "heard_at": self.heard_at.isoformat(), **changed}),
+                headers={"Authorization": f"Bearer {credential}"}) as answer:
+            told = await answer.json()
+            return answer.status, told.get("outcome"), told.get("payload") or {}
+
+    async def rows(self, table) -> list:
+        async with self.engine.connect() as conn:
+            return list((await conn.execute(sa.select(table))).mappings())
 
 
-async def test_a_posted_utterance_lands_as_an_ingest_row(client):
-    resp = await client.post(
-        "/app/v1/voice/utterance",
-        headers=AUTH,
-        json={"user_id": USER, "text": TEXT, "guild_id": GUILD,
-              "voice_channel_id": "499999999999999999"},
-    )
-    assert resp.status == 202
-    await _drain(client.background)
-
-    rows = await client.store.recent(conversation_id=CONV, limit=10)
-    assert len(rows) == 1
-    row = rows[0]
-    assert row.body == TEXT
-    assert row.sender_id == USER
-    assert not row.is_nora
-    # The sender resolved through identity.toml — the voice path carries the
-    # same attribution a typed message gets, not an anonymous speaker.
-    assert row.person_id == "miles"
-    assert json.loads(row.raw_json)["voice"] is True
+@pytest.fixture(params=["bridge", "direct"])
+async def door(request, clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    one = _Door(engine, request.param)
+    async with served(one.app) as one.address:
+        yield one
+    await engine.dispose()
 
 
-async def test_an_utterance_from_an_unmarked_guild_records_nothing(
-    tmp_path, monkeypatch, clean_pg_url, aiohttp_client
-):
-    """The refusal path, through the endpoint, against the REAL policy file —
-    `build_offline_pipeline` hardcodes a PERMISSIVE allowlist, so this test
-    wires a bare `IngestPipeline` the way the composition root does.
+def _message(door: _Door, work: list) -> dict:
+    """The message as whoever takes it on receives it, in either mode."""
+    if door.handed_on:
+        one = door.handed_on[0]
+        return {"conversation_id": one.conversation_id, "sender_id": one.sender_id,
+                "sender_name": one.sender_name, "body": one.body, "voice": one.voice,
+                "voice_room": one.voice_room,
+                "timestamp": one.timestamp, "raw": one.raw}
+    message = json.loads(work[0]["payload"]["envelope"]["message"]) if isinstance(
+        work[0]["payload"]["envelope"]["message"], str) else (
+            work[0]["payload"]["envelope"]["message"])
+    return {name: message[name] for name in (
+        "conversation_id", "sender_id", "sender_name", "body", "voice", "voice_room",
+        "timestamp", "raw")}
 
-    The guild has to resolve to a room before a message exists at all, so an
-    unlisted guild is a 400 and ingest is never entered. 400 rather than 202 on
-    purpose: the only caller is our own wake container, and answering
-    "accepted" for something that was definitely not accepted is the silent
-    failure R-5 exists to forbid — a misconfigured guild would look exactly like
-    a quiet room."""
-    monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    persons_path = tmp_path / "identity.toml"
-    persons_path.write_text(
-        '[persons.miles]\nname = "Miles"\n'
-        "[[persons.miles.discord]]\n"
-        f'user_id = "{USER}"\n'
-    )
-    policy_path = tmp_path / "policy.toml"
-    policy_path.write_text(
-        'default = "deny"\n'
-        "[[conversations]]\n"
-        'platform = "discord"\n'
-        f'id = "{CONV}"\n'
-        f'label = "{CONV}"\n'
-        'persons = "*"\n'
-        # The guild's speech is recorded HERE: this room is a TEXT channel, and
-        # voice is a surface of it, not a room of its own.
-        "voice = true\n"
-    )
-    cfg = override_config(
-        load_example_config(tmp_path),
-        {"store.data_dir": tmp_path, "identity_file": persons_path,
-         "policy_file": policy_path},
-    )
-    database_url = os.environ[cfg.store.database_url_env]
-    engine = create_sql_engine(database_url)
-    store = SqlRecordStore(engine)
-    background = BackgroundTasks()
-    ingest = IngestPipeline(
-        audit=store,
-        access=IdentityAccess.for_files(
-            load_persons(persons_path), load_policy(policy_path)),
-        policy=TriggerTextPolicy(cfg.engagement.trigger.text),
-        allowlist=load_policy(policy_path),
-        metrics=Metrics(), spawn=background.spawn,
-    )
 
-    async def sink(message):
-        await ingest.run(message=message)
+async def test_an_utterance_sent_twice_is_the_speakers_one_message_in_the_voice_room(door):
+    first, again = await door.send(), await door.send()
 
-    app = web.Application()
-    allowlist = load_policy(policy_path)
-    register_voice(
-        app, ingest=sink,
-        resolve_voice_room=lambda guild_id: (
-            room.primary_id
-            if (room := allowlist.voice_room("discord", guild_id)) is not None
-            else None
-        ),
-    )
-    client = await aiohttp_client(app)
-    try:
-        resp = await client.post(
-            "/app/v1/voice/utterance",
-            headers=AUTH,
-            json={"user_id": USER, "text": TEXT,
-                  "guild_id": "499999999999999999"},
-        )
-        assert resp.status == 400
-        await _drain(background)
-        assert await store.recent(conversation_id=CONV, limit=10) == []
-    finally:
-        await background.cancel_all()
-        await store.aclose()
+    assert (first[:2], again[:2]) == ((200, "complete"), (200, "complete"))
+    assert first[2] == again[2]
+    work = await door.rows(BRIDGE_WORK)
+    assert len(work) + len(door.handed_on) == 1
+    assert _message(door, work) == {
+        "conversation_id": f"{GUILD}/{ROOM}", "sender_id": SPEAKER, "sender_name": None,
+        "body": WORDS, "voice": True, "voice_room": VOICE_ROOM,
+        "timestamp": int(door.heard_at.timestamp() * 1000),
+        "raw": {"voice": True, "user_id": SPEAKER, "guild_id": GUILD,
+                "voice_channel_id": VOICE_ROOM}}
+
+
+async def test_a_server_without_a_voice_room_is_refused_and_nothing_is_kept(door, caplog):
+    with caplog.at_level(logging.DEBUG):
+        status, outcome, item = await door.send(subject="444444444444444444")
+
+    assert (status, outcome, item["reason"]) == (200, "rejected", "no_voice_room")
+    assert (await door.rows(BRIDGE_EVENT), await door.rows(BRIDGE_WORK), door.handed_on) == (
+        [], [], [])
+    assert "no conversation in policy.toml" in caplog.text
+
+
+async def test_other_words_under_the_same_identity_are_refused_and_not_taken_in(door):
+    await door.send()
+
+    status, outcome, item = await door.send(words="something else")
+
+    assert (status, outcome, item["reason"]) == (200, "rejected", "operation_conflict")
+    assert len(await door.rows(BRIDGE_EVENT)) == 1
+
+
+@pytest.mark.parametrize("changed", [
+    {"words": "   "}, {"account": ""}, {"voice_room": None}, {"platform": "signal"},
+    {"id": "a b"}, {"heard_at": "yesterday"}, {"text": "an old field"}])
+async def test_a_body_the_contract_does_not_know_is_refused(door, changed):
+    assert (await door.send(**changed))[0] == 400
+    assert await door.rows(BRIDGE_EVENT) == []
+
+
+@pytest.mark.parametrize("heard_at", [
+    "2099-01-01T00:00:00Z", "9999-12-31T23:59:59-12:00", "0001-01-01T00:00:00+14:00",
+    pytest.param({"minutes": 6}, id="six minutes ago"),
+    pytest.param({"seconds": -30}, id="in half a minute")])
+async def test_a_time_it_cannot_have_been_heard_at_is_refused_and_nothing_is_kept(door, heard_at):
+    at = heard_at if isinstance(heard_at, str) else _ago(**heard_at)
+
+    status, outcome, item = await door.send(heard_at=at)
+
+    assert (status, outcome, item["reason"]) == (200, "rejected", "not_heard_now")
+    assert (await door.rows(BRIDGE_EVENT), await door.rows(BRIDGE_WORK), door.handed_on) == (
+        [], [], [])
+
+
+async def test_one_the_gate_kept_as_long_as_it_can_is_taken_in(door):
+    """Two transcriptions of 30 seconds, then six attempts of 5 with 15.5 seconds between."""
+    assert (await door.send(heard_at=_ago(seconds=2 * 30 + 6 * 5 + 15.5)))[1] == "complete"
+
+
+async def test_a_repeat_is_told_its_end_however_late_it_comes(door, monkeypatch):
+    first = await door.send()
+    monkeypatch.setattr(utterances, "_KEPT_AT_MOST", timedelta(0))
+
+    assert await door.send() == first
+
+
+async def test_only_a_service_registered_for_the_platform_tells_it(door):
+    stranger = issue_service_credential()[0]
+
+    assert (await door.send(stranger))[0] == 401
+    assert (await door.send(ELSEWHERE))[:2] == (200, "denied")
+    assert await door.rows(BRIDGE_EVENT) == []
+
+
+async def test_no_line_of_the_log_holds_the_words(door, caplog):
+    with caplog.at_level(logging.DEBUG):
+        await door.send()
+        await door.send(words=WORDS + " 呀")
+        await door.send(id="utterance-2", subject="444444444444444444")
+
+    assert not [line for line in caplog.messages if "聽日" in line and "INSERT" not in line]
+
+
+@pytest.mark.parametrize("door", ["direct"], indirect=True)
+async def test_one_whose_handing_on_broke_off_is_uncertain_and_never_handed_on_again(door):
+    door.breaks = True
+    assert (await door.send())[:2] == (503, "unavailable")
+    door.breaks = False
+
+    assert (await door.send())[:2] == (503, "uncertain")
+    assert door.handed_on == []

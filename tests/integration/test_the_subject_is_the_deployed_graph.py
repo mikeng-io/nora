@@ -13,6 +13,7 @@ import sys
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 
 import aiohttp
 import httpx
@@ -26,33 +27,32 @@ from nora.app.wake_poller import WakePoller
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeUnavailableError
+from nora.platform.bridge.contract import OwnAccountItem
+from nora.platform.bridge.service import ActionReply
 from nora.subject import SubjectSpec, obtain
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import build_config, default_policy
+from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 from nora.testing.signal_daemon import FakeSignalDaemon
 from scripts.cognition_loop.egress import assert_no_egress
 
+WHO = "/v1/platform/own-accounts"
+
 
 def _bridge_app(received: list[dict]) -> web.Application:
-    app = web.Application()
+    async def reply(action: Any) -> ActionReply:
+        if action["request"].get("text") == "reject":
+            return ActionReply("rejected", kind="send_failed")
+        return ActionReply("confirmed", platform_ref=f"generated-{len(received)}")
 
-    async def identity(request: web.Request) -> web.Response:
-        return web.json_response({"primary": "generated-self", "aliases": ["generated-alias"]})
-
-    async def action(request: web.Request) -> web.Response:
-        body = await request.json()
-        if body.get("op") != "send" or not body.get("request", {}).get("text"):
-            return web.json_response({"cause": "wrong_action"}, status=422)
-        received.append(body)
-        state = "rejected" if body["request"]["text"] == "reject" else "confirmed"
-        return web.json_response({"state": state, "platform_ref": f"generated-{len(received)}"})
+    app = StandInBridge("signal", SaidByPlatform(OwnAccountItem(
+        id="generated-self", name=None, accounts=["generated-self", "generated-alias"])),
+        reply=reply, actions=received).app()
 
     async def absent(request: web.Request) -> web.Response:
         return web.json_response({"error": "known_missing"}, status=404)
 
-    app.router.add_get("/v1/self", identity)
-    app.router.add_post("/v1/actions", action)
     app.router.add_get("/known-absent", absent)
     return app
 
@@ -143,7 +143,8 @@ async def test_real_bridge_identity_bound_sends_and_refusals_stay_in_owned_servi
             assert accepted.ok and accepted.platform_message_id == "generated-1"
             assert not refused.ok
             assert [row["request"]["text"] for row in received] == ["accept", "reject"]
-            assert received[0]["owner"] == {"kind": "work", "id": "generated-work", "generation": 1}
+            assert received[0]["owner"] == {
+                "kind": "work", "id": "generated-work", "generation": 1}
             assert received[0]["action_id"] != received[1]["action_id"]
             subject = SimpleNamespace(
                 environment=environment, database_url=environment.database_url,
@@ -151,10 +152,10 @@ async def test_real_bridge_identity_bound_sends_and_refusals_stay_in_owned_servi
             assert assert_no_egress(subject)["workers"]["fire_path"]
             assert not environment.denied
             with pytest.raises(BridgeUnavailableError, match="404"):
-                await adapter._get("/known-absent")
+                await adapter._calls._collection("GET", "/known-absent")
             environment.check()
             with pytest.raises(BridgeUnavailableError, match="404"):
-                await adapter._get("/unrecorded-read")
+                await adapter._calls._collection("GET", "/unrecorded-read")
             with pytest.raises(EvidenceError, match="external_response_not_recorded"):
                 environment.check()
         finally:
@@ -284,21 +285,21 @@ async def test_http_dispatch_and_redirects_cannot_bypass_owned_services(http):
     await web.SockSite(unowned, listener).start()
     try:
         # Show the unowned listener is available before testing its exclusion.
-        async with aiohttp.ClientSession() as client, client.get(f"{url}/v1/self") as response:
+        async with aiohttp.ClientSession() as client, client.get(f"{url}{WHO}") as response:
             assert response.status == 200
         app = _bridge_app([])
 
         async def redirect(request):
-            raise web.HTTPFound(f"{url}/v1/self")
+            raise web.HTTPFound(f"{url}/v1/platform/own-accounts")
 
         app.router.add_get("/redirect", redirect)
         async with IsolatedServices(database_url="sqlite:///generated",
                 applications={"platforms.signal.base_url": app}) as environment:
             owned = environment.urls["platforms.signal.base_url"]
             async with http.AsyncClient(follow_redirects=True) as client:
-                response = await client.get(f"{owned}/v1/self")
-                assert response.json()["primary"] == "generated-self"
-                for target in (f"{url}/v1/actions", f"{owned}/redirect"):
+                response = await client.get(f"{owned}/v1/platform/own-accounts")
+                assert response.json()["payload"]["items"][0]["id"] == "generated-self"
+                for target in (f"{url}/v1/platform/operations", f"{owned}/redirect"):
                     refusal = None
                     try:
                         await client.get(target)
@@ -308,7 +309,7 @@ async def test_http_dispatch_and_redirects_cannot_bypass_owned_services(http):
                         "the HTTP dispatch reached transport instead of its isolation refusal: "
                         f"{type(refusal).__name__}")
             with http.Client() as client, pytest.raises(PermissionError, match="not isolated"):
-                client.post(f"{url}/v1/actions", json={"op": "send", "request": {"text": "leak"}})
+                client.post(f"{url}/v1/platform/operations", json={"kind": "send", "text": "leak"})
             assert [row["operation"] for row in environment.denied] == ["http"] * 3
             assert received == []
             with pytest.raises(EvidenceError, match="external_dependency_not_isolated"):
@@ -336,14 +337,14 @@ async def test_failed_case_cleans_listeners_and_cancels_its_spawned_work():
             task = asyncio.create_task(worker())
             await started.wait()
             url = environment.urls["platforms.signal.base_url"]
-            async with aiohttp.ClientSession() as client, client.get(f"{url}/v1/self") as response:
+            async with aiohttp.ClientSession() as client, client.get(f"{url}{WHO}") as response:
                 assert response.status == 200
             raise ValueError("generated failure")
     assert task.cancelled() and stopped.is_set()
     assert socket.socket.connect is original
     async with aiohttp.ClientSession() as client:
         with pytest.raises(aiohttp.ClientConnectorError):
-            await client.get(f"{url}/v1/self")
+            await client.get(f"{url}/v1/platform/own-accounts")
 
 
 @pytest.mark.asyncio

@@ -19,13 +19,13 @@ from nora.platform.bridge.intake import (
     IntakeUnavailableError,
     inbound_route,
 )
-from nora.platform.bridge.journal import Journal
+from nora.platform.bridge.journal import Journal, JournalError
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.bridge.service import (
     JournalCaptureSink,
     JournalPublisher,
-    hand_over_health,
 )
+from nora.platform.bridge.serving import health_parts
 
 KEY = b"test-correlation-key"
 ROOM = "100/200"
@@ -170,8 +170,9 @@ async def test_a_refused_installation_never_moves_the_position_and_capture_goes_
     assert set(bridge.nora.posted) == {1}
     assert not bridge.spool.position_path.exists() and bridge.publisher.offset == 0
     assert len([r for r in bridge.journal.recover() if "envelope" in r]) == 2
-    health = hand_over_health({"ok": True, "detail": None}, bridge.publisher)
-    assert health["degraded"] is True and health["detail"].startswith("intake_")
+    *others, hand_over = health_parts(session=None, hand_over=bridge.publisher.report())
+    assert hand_over.state == "degraded" and hand_over.reason
+    assert {part.state for part in others} == {"ok"}, "it still captures"
     assert bridge.receipts == []
 
 
@@ -187,9 +188,9 @@ async def test_a_refused_event_is_set_aside_and_the_next_one_goes_on(tmp_path, r
     assert [(e["reason"], e["envelope"]["sent_ms"]) for e in held] == [(reason, 1)]
     assert bridge.position() == 2
     assert [n for n, _ in bridge.receipts] == [2]
-    health = hand_over_health({"ok": True, "detail": None}, bridge.publisher)
-    assert health["set_aside"] == 1 and health["set_aside_oldest_seconds"] is not None
-    assert "degraded" not in health and "line 1" not in json.dumps(health)
+    hand_over = health_parts(session=None, hand_over=bridge.publisher.report())[-1]
+    assert hand_over.set_aside == 1 and hand_over.set_aside_oldest_seconds is not None
+    assert hand_over.state == "ok" and "line 1" not in hand_over.model_dump_json()
 
 
 async def test_the_queued_receipt_is_sent_after_complete_never_before(tmp_path) -> None:
@@ -270,3 +271,21 @@ def test_a_set_aside_entry_after_a_torn_line_starts_a_line_of_its_own(tmp_path) 
     held = IntakeSpool(tmp_path / "spool").set_aside_entries()
     assert [e.get("reason") for e in held] == [None, "broken", "too_large"]
     assert "unreadable" in held[0]
+
+
+async def test_a_journal_that_was_mended_is_told_so_though_nobody_writes(tmp_path) -> None:
+    bridge = Bridge(tmp_path, complete)
+    path = bridge.journal._path
+    bridge.journal.probe()
+    path.chmod(0o444)
+    with pytest.raises(JournalError):
+        bridge.journal.probe()
+    path.chmod(0o644)
+    task = asyncio.create_task(bridge.publisher.run())
+    try:
+        async with asyncio.timeout(5):
+            while bridge.journal.broken:  # noqa: ASYNC110 — the journal tells nobody
+                await asyncio.sleep(0.01)
+    finally:
+        bridge.publisher.stop()
+        task.cancel()

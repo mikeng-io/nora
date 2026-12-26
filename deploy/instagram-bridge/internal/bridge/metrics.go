@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"instagram-bridge/internal/domain"
@@ -17,6 +18,7 @@ import (
 
 // Metrics is a tiny counter registry exposed at GET /metrics.
 type Metrics struct {
+	mu       sync.RWMutex // a series is made the first time it is counted
 	counters map[string]*atomic.Int64
 }
 
@@ -55,24 +57,47 @@ func accessUnknownDrops(reason string) string {
 // Count adds one to a counter (unknown names are created so a new metric
 // can never panic on first use).
 func (m *Metrics) Count(name string) {
+	m.mu.RLock()
 	c, ok := m.counters[name]
+	m.mu.RUnlock()
 	if !ok {
-		c = &atomic.Int64{}
-		m.counters[name] = c
+		m.mu.Lock()
+		if c, ok = m.counters[name]; !ok {
+			c = &atomic.Int64{}
+			m.counters[name] = c
+		}
+		m.mu.Unlock()
 	}
 	c.Add(1)
 }
 
-// Value is the counter's current value (for /v1/health and tests).
+// APIRead and APIOperation count what the door of Nora's API answered, in the
+// series every server of hers has. Each word is one of a closed set.
+func (m *Metrics) APIRead(contract, collection, outcome string) {
+	m.Count(fmt.Sprintf("nora_api_reads_total{contract=%q,collection=%q,outcome=%q}",
+		contract, collection, outcome))
+}
+
+func (m *Metrics) APIOperation(contract, kind, outcome string) {
+	m.Count(fmt.Sprintf("nora_api_operations_total{contract=%q,kind=%q,outcome=%q}",
+		contract, kind, outcome))
+}
+
+// Value is the counter's current value (for tests).
 func (m *Metrics) Value(name string) int64 {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	if c, ok := m.counters[name]; ok {
 		return c.Load()
 	}
 	return 0
 }
 
-// Render is the Prometheus text exposition (prefixed nora_bridge_).
+// Render is the Prometheus text exposition: each counter of the bridge's own
+// under nora_bridge_, and the shared ones under their own name.
 func (m *Metrics) Render() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	names := make([]string, 0, len(m.counters))
 	for n := range m.counters {
 		names = append(names, n)
@@ -80,7 +105,11 @@ func (m *Metrics) Render() string {
 	sort.Strings(names)
 	var b strings.Builder
 	for _, n := range names {
-		fmt.Fprintf(&b, "nora_bridge_%s %d\n", n, m.counters[n].Load())
+		full := n
+		if !strings.HasPrefix(n, "nora_") {
+			full = "nora_bridge_" + n
+		}
+		fmt.Fprintf(&b, "%s %d\n", full, m.counters[n].Load())
 	}
 	return b.String()
 }

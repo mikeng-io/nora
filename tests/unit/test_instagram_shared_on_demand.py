@@ -1,27 +1,15 @@
-"""A shared reel's, post's or story's thumbnail is HELD at ingest and READ only
-when asked, and only when the share has no link: a share whose link validated
-carries no thumbnail at all, so it is neither held nor read.
-
-The rule is that Nora reads shared content only when tagged, never on every
-share or forward.
-
-These drive the real chain — `parse_event` → the custody stage → the real
-`MediaComprehension` job → `FakeMediaInterpreter` — because the property is
-about what reaches a MODEL, and only the interpreter's own record of what it
-was asked can say that. A stage-level test that inspected subjects alone would
-pass while some other path still read the bytes.
-"""
+"""A shared story's cover is held when it arrives and read only when somebody asks. What reaches a
+model is what the interpreter was asked, through the real custody stage and the real job."""
 
 from __future__ import annotations
 
 from nora.agent.egress import scan_identifiers
-from nora.domain.media import MediaObject, media_json
+from nora.domain.media import MediaObject, MediaRef, media_json
 from nora.domain.media_join import MediaJoin
-from nora.domain.models import DeliveryStatus, TranscriptRow
+from nora.domain.models import DeliveryStatus, NormalizedMessage, TranscriptRow
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stages import media as media_stage
 from nora.obs.metrics import Metrics
-from nora.platform.instagram.parser import parse_event
 from nora.platform.registry import MediaSourceRegistry
 from nora.testing import (
     FakeBlobStore,
@@ -53,43 +41,25 @@ class _CollectingSpawn:
         self.coros.clear()
 
 
-def _event(**over) -> dict:
-    base = {
-        "kind": "message",
-        "room_id": "1000000000000001",
-        "message_id": "mid.$synthetic",
-        "sender": {"fbid": "2000000000000002", "username": "a_member"},
-        "from_me": False,
-        "timestamp_ms": 1_790_000_000_000,
-        "text": "",
-        "mentions": [],
-        "reply_to": None,
-        "media": None,
-    }
-    base.update(over)
-    return base
+def _message(body: str, *media: MediaRef) -> NormalizedMessage:
+    """A message as the bridge hands it over."""
+    return NormalizedMessage(
+        platform="instagram", conversation_id="1000000000000001", conversation_type="group",
+        sender_id="2000000000000002", sender_name="a_member", timestamp=1_790_000_000_000,
+        body=body, message_id="mid.$synthetic", raw={}, media=media)
 
 
-# The share with NO link: a story url whose user segment is not the author,
-# so the kind renders and the link does not. It keeps its thumbnail, as a
-# linked story does; a linked post or reel carries none.
-UNLINKED_URL = "https://www.instagram.com/stories/other.account/3000000000000000001"
-LINKED_URL = "https://www.instagram.com/reel/SynthReel01/?is_clips_ad=0"
+def _shared_story(media_type: str = "image/*", label: str = "cover image",
+                  *, sticker: bool = False) -> NormalizedMessage:
+    """A share with no link keeps its cover, to be read only when somebody asks."""
+    return _message(f"[shared story by @someaccount] [{label}]", MediaRef(
+        platform_id="", media_type=media_type, sticker=sticker,
+        fetch_token=f"attachment:{THUMB_URL}", on_demand=True))
 
 
-def _shared_reel_event(target_url: str = UNLINKED_URL) -> dict:
-    return _event(
-        shared={
-            "author": "someaccount",
-            "target_url": target_url,
-            "typename": "SlideMessagePortraitXMA",
-        },
-        media={"kind": "image", "url": THUMB_URL},
-    )
-
-
-def _direct_photo_event() -> dict:
-    return _event(media={"kind": "image", "url": PHOTO_URL})
+def _direct_photo() -> NormalizedMessage:
+    return _message("[image]", MediaRef(
+        platform_id="", media_type="image/*", fetch_token=f"attachment:{PHOTO_URL}"))
 
 
 def _row(message) -> TranscriptRow:
@@ -121,9 +91,7 @@ class _Wiring:
         self.source = source
         self.sources = MediaSourceRegistry([source])
 
-    async def ingest(self, event: dict):
-        message = parse_event(event)
-        assert message is not None
+    async def ingest(self, message: NormalizedMessage) -> NormalizedMessage:
         staged = await media_stage.run(
             message=message, sources=self.sources, blobs=self.blobs,
             media_store=self.store, metrics=Metrics(), comprehension=self.job,
@@ -135,7 +103,7 @@ class _Wiring:
 async def test_a_shared_thumbnail_is_held_but_never_sent_to_the_interpreter():
     wiring = _Wiring()
 
-    staged = await wiring.ingest(_shared_reel_event())
+    staged = await wiring.ingest(_shared_story())
 
     # Custody happened: the bytes are held, the handle is in the body, and the
     # index has its row. That is what makes `media_fetch` possible later.
@@ -161,16 +129,13 @@ async def test_a_shared_items_video_or_sticker_is_never_recorded_as_a_cover():
     not carry a role the transcript never claimed, or `media_fetch` would
     call it a cover. (Only images have been observed as previews; these are
     the shapes the predicate has to refuse, not ones seen live.)"""
-    for kind, label in (("video", "video"), ("animated", "sticker")):
+    for kind, label in (("video/*", "video"), ("", "sticker")):
         wiring = _Wiring()
-        event = _shared_reel_event()
-        event["media"] = {"kind": kind, "url": THUMB_URL}
-
-        staged = await wiring.ingest(event)
+        staged = await wiring.ingest(_shared_story(kind, label, sticker=label == "sticker"))
 
         (blob,) = staged.media_blobs
         assert staged.body.endswith(f"[{label} {blob.handle}]"), staged.body
-        assert blob.role == "", f"a {kind} preview was recorded as a cover"
+        assert blob.role == "", f"a {label} preview was recorded as a cover"
         assert '"role"' not in (_row(staged).media_json or "")
 
 
@@ -184,7 +149,7 @@ async def test_an_unread_thumbnail_renders_a_bare_handle_that_claims_nothing():
     reading, so the bare handle above is the row being unread and not the join
     never running."""
     wiring = _Wiring()
-    shared = await wiring.ingest(_shared_reel_event())
+    shared = await wiring.ingest(_shared_story())
     join = MediaJoin(
         store=wiring.store, screen=scan_identifiers, metrics=Metrics(),
         render_chars=240,
@@ -195,7 +160,7 @@ async def test_an_unread_thumbnail_renders_a_bare_handle_that_claims_nothing():
     handle = shared.media_blobs[0].handle
     assert rendered.body == f"[shared story by @someaccount] [cover image {handle}]"
 
-    direct = await wiring.ingest(_direct_photo_event())
+    direct = await wiring.ingest(_direct_photo())
     (read,) = await join.enrich([_row(direct)])
     assert read.body.startswith(f"[image {handle}: ")
 
@@ -205,7 +170,7 @@ async def test_a_photo_sent_directly_is_still_read_at_ingest():
     anybody would pass the test above."""
     wiring = _Wiring()
 
-    staged = await wiring.ingest(_direct_photo_event())
+    staged = await wiring.ingest(_direct_photo())
 
     assert len(wiring.interpreter.calls) == 1
     row = await wiring.store.get(sha256=staged.media_blobs[0].sha256)
@@ -221,10 +186,10 @@ async def test_the_same_bytes_sent_directly_after_a_share_are_read_then():
     photo of the same bytes count as already read."""
     wiring = _Wiring()
 
-    shared = await wiring.ingest(_shared_reel_event())
+    shared = await wiring.ingest(_shared_story())
     assert wiring.interpreter.calls == []
 
-    direct = await wiring.ingest(_direct_photo_event())
+    direct = await wiring.ingest(_direct_photo())
 
     assert direct.media_blobs[0].sha256 == shared.media_blobs[0].sha256
     assert len(wiring.interpreter.calls) == 1
@@ -237,46 +202,11 @@ async def test_a_share_of_bytes_already_read_renders_the_existing_reading():
     again, and the row keeps the reading it already had — the share neither
     costs a call nor erases one."""
     wiring = _Wiring()
-    await wiring.ingest(_direct_photo_event())
+    await wiring.ingest(_direct_photo())
     assert len(wiring.interpreter.calls) == 1
 
-    shared = await wiring.ingest(_shared_reel_event())
+    shared = await wiring.ingest(_shared_story())
 
     assert len(wiring.interpreter.calls) == 1
     row = await wiring.store.get(sha256=shared.media_blobs[0].sha256)
     assert isinstance(row, MediaObject) and row.comprehended
-
-
-async def test_a_share_with_a_link_takes_nothing_into_custody():
-    """The linked share, through the same real chain: no blob fetched or
-    stored, no index row, no read, and a transcript line with no handle in it
-    before or after the render join. Nothing downstream can reference a
-    handle the body does not carry.
-
-    Positive control: the unlinked share in the same wiring IS held, so the
-    empty custody here is the link and not the wiring."""
-    wiring = _Wiring()
-
-    staged = await wiring.ingest(_shared_reel_event(LINKED_URL))
-
-    line = "[shared reel by @someaccount https://www.instagram.com/reel/SynthReel01/]"
-    assert staged.body == line
-    assert staged.media == ()
-    assert staged.media_blobs == ()
-    assert wiring.source.fetched == [], "the thumbnail was downloaded"
-    assert wiring.blobs.blobs == {}
-    assert wiring.store.objs == {} and wiring.store.saved == []
-    assert wiring.store.comprehended == []
-    assert wiring.interpreter.calls == []
-    assert _row(staged).media_json is None
-    join = MediaJoin(
-        store=wiring.store, screen=scan_identifiers, metrics=Metrics(),
-        render_chars=240,
-    )
-    (rendered,) = await join.enrich([_row(staged)])
-    assert rendered.body == line
-
-    unlinked = await wiring.ingest(_shared_reel_event())
-    assert len(unlinked.media_blobs) == 1
-    assert wiring.source.fetched != []
-    assert wiring.blobs.blobs != {}

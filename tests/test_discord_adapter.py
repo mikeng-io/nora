@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
+import pytest
 from aiohttp import web
 
 from nora.domain.identity import Identifier
@@ -8,8 +9,10 @@ from nora.domain.models import ConversationTarget
 from nora.domain.ports import PlatformIdentity, SpeakResult
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
+from nora.platform.discord import adapter as adapter_module
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.listener import DiscordListener
+from tests.voice_worlds import OWNER_CREDENTIAL, FakeVoiceController
 
 
 @dataclass
@@ -305,73 +308,106 @@ async def test_own_handle_drops_the_tag_for_a_migrated_discriminator(aiohttp_ser
     assert await adapter.own_handle() == "@nora"
 
 
+#: Heard in the voice room 222, whose words belong to the text room 999.
+_SPOKEN = ConversationTarget("discord", "111/999", "group", voice=True, voice_room="222")
+
+
 class _FakeSpeaker:
     """The minimal shape `DiscordAdapter._send_voice` reads — same seam the
     production wiring uses (`nora.infra.tts.MiniMaxTtsSpeaker`)."""
 
-    def __init__(self, result: SpeakResult) -> None:
-        self.result = result
+    def __init__(self, result: SpeakResult, *, meanwhile=None) -> None:
+        self.result, self.meanwhile = result, meanwhile
         self.calls: list[str] = []
 
     async def speak(self, *, text: str, voice: str = "") -> SpeakResult:
         self.calls.append(text)
+        if self.meanwhile is not None:
+            await self.meanwhile()
         return self.result
 
 
 async def test_voice_channel_send_goes_through_speaker_not_rest(aiohttp_server):
-    """A SPOKEN turn must never hit the REST text path — it is answered aloud
-    through the audio-controller's `/stream` endpoint. Routed on
-    `ConversationTarget.voice`: the conversation is the guild's ordinary text
-    room, so the room cannot say which way to answer."""
+    """A spoken turn is said by the audio controller and never written. `ConversationTarget.voice`
+    says which: the room is the server's ordinary text room either way."""
 
-    seen: list[str] = []
-
-    async def join_handler(request: web.Request) -> web.Response:
-        seen.append(request.method + request.path)
-        return web.json_response(
-            {"ok": True, "request_id": "r",
-             "state": {"voice": "connected", "generation": "gen-1", "channel_id": "222",
-                       "playback_id": None, "speech_queue": 0}},
-        )
-
-    async def stream_handler(request: web.Request) -> web.Response:
-        seen.append(request.method + request.path)
-        body = await request.json()
-        seen.append(body.get("media_type", ""))
-        return web.json_response(
-            {"ok": True, "request_id": "r",
-             "state": {"voice": "connected", "generation": "gen-1", "channel_id": "222",
-                       "playback_id": None, "speech_queue": 1}},
-            status=202,
-        )
-
-    app = web.Application()
-    app.router.add_post("/voice/join", join_handler)
-    app.router.add_post("/stream", stream_handler)
-    server = await aiohttp_server(app)
-
-    hub = VoiceControllerHub(
-        {"111": VoiceControllerClient(str(server.make_url("")).rstrip("/"))}
-    )
+    controller = FakeVoiceController("111")
+    server = await aiohttp_server(controller.app())
+    url = str(server.make_url("")).rstrip("/")
+    hub = VoiceControllerHub({"111": VoiceControllerClient(url, OWNER_CREDENTIAL)})
     await hub.join("111", "222")
     speaker = _FakeSpeaker(
         SpeakResult(available=True, audio=b"\x00\x01fake-mp3", media_type="audio/mpeg")
     )
     adapter = DiscordAdapter(
-        "tok", base_url=str(server.make_url("")).rstrip("/"),
-        speaker=speaker, voice_hub=hub,
+        "tok", base_url=url, speaker=speaker, voice_hub=hub,
         voice_guild_ids=frozenset({"111"}),
     )
     result = await adapter.send(
-        target=ConversationTarget("discord", "111/999", "group", voice=True),
+        target=_SPOKEN,
         text="喂 Nora，收到。",
     )
 
     assert result.ok is True
     assert speaker.calls == ["喂 Nora，收到。"]
-    assert seen == ["POST/voice/join", "POST/stream", "audio/mpeg"], (
-        "must route to the controller /stream, never REST"
-    )
+    (said,) = controller.did("say")
+    assert (said.media_type, said.run) == ("audio/mpeg", controller.run)
+
+
+async def test_a_reply_that_may_have_been_said_is_not_posted_too(aiohttp_server):
+    controller = FakeVoiceController("111")
+    url = str((await aiohttp_server(controller.app())).make_url("")).rstrip("/")
+    hub = VoiceControllerHub({"111": VoiceControllerClient(
+        url, OWNER_CREDENTIAL, attempt_seconds=0.2, request_seconds=0.4)})
+    await hub.join("111", "222")
+    controller.loses = 1000
+    adapter = DiscordAdapter(
+        "tok", base_url=url, voice_hub=hub, voice_guild_ids=frozenset({"111"}),
+        speaker=_FakeSpeaker(SpeakResult(available=True, audio=b"mp3", media_type="audio/mpeg")))
+
+    result = await adapter.send(
+        target=_SPOKEN, text="收到。")
+
+    assert (result.ok, result.uncertain) == (False, True)
+    assert len(controller.did("say")) == 1
+
+
+@pytest.mark.parametrize("moved", ["before", "meanwhile", "other_connection"])
+async def test_a_reply_is_said_in_the_room_it_was_heard_in_or_written(aiohttp_server, moved):
+    """She was asked in one voice room and is in another, before the sound is made or by then; or
+    her connection has ended and another began in the same room."""
+    posted: list[str] = []
+
+    async def _posted(request: web.Request) -> web.Response:
+        posted.append(request.path)
+        return web.json_response({"id": "1"})
+
+    controller = FakeVoiceController("111")
+    voice = str((await aiohttp_server(controller.app())).make_url("")).rstrip("/")
+    app = web.Application()
+    app.router.add_post("/channels/{cid}/messages", _posted)
+    hub = VoiceControllerHub({"111": VoiceControllerClient(voice, OWNER_CREDENTIAL)})
+    await hub.join("111", "222")
+
+    async def _move() -> None:
+        controller.room = "222" if moved == "other_connection" else "333"
+        controller.restart()
+        await hub.checked("111")
+
+    speaker = _FakeSpeaker(
+        SpeakResult(available=True, audio=b"mp3", media_type="audio/mpeg"),
+        meanwhile=None if moved == "before" else _move)
+    if moved == "before":
+        await _move()
+
+    result = await DiscordAdapter(
+        "tok", base_url=str((await aiohttp_server(app)).make_url("")).rstrip("/"),
+        speaker=speaker, voice_hub=hub, voice_guild_ids=frozenset({"111"}),
+    ).send(target=_SPOKEN, text="hello")
+
+    assert (result.ok, posted) == (True, ["/channels/999/messages"])
+    assert controller.did("say") == []
+    assert len(speaker.calls) == (0 if moved == "before" else 1)
 
 
 async def test_voice_channel_send_without_a_voice_session_falls_back_to_text(aiohttp_server):
@@ -402,7 +438,7 @@ async def test_voice_channel_send_without_a_voice_session_falls_back_to_text(aio
         voice_guild_ids=frozenset({"111"}),
     )
     result = await adapter.send(
-        target=ConversationTarget("discord", "111/999", "group", voice=True),
+        target=_SPOKEN,
         text="喂 Nora，收到。",
     )
 
@@ -426,7 +462,7 @@ async def test_a_voice_target_with_no_speaker_wired_falls_back_to_text(aiohttp_s
 
     adapter = DiscordAdapter("tok", base_url=str(server.make_url("")).rstrip("/"))
     result = await adapter.send(
-        target=ConversationTarget("discord", "111/999", "group", voice=True),
+        target=_SPOKEN,
         text="喂 Nora。",
     )
 
@@ -459,7 +495,7 @@ async def test_non_speakable_text_is_not_spoken_but_is_posted(aiohttp_server):
         voice_guild_ids=frozenset({"111"}),
     )
     result = await adapter.send(
-        target=ConversationTarget("discord", "111/999", "group", voice=True),
+        target=_SPOKEN,
         text="個 hash 係 a3f2c1d4e5b60718293a4b5c",
     )
 
@@ -581,3 +617,32 @@ async def test_a_channels_message_and_its_edit_are_ingested_in_order(monkeypatch
     monkeypatch.setattr(DiscordListener, "listen", _fake_listen)
     await adapter.listen(on_message=_slow_ingest)
     assert order == ["start v1", "end v1", "start v2", "end v2"]
+
+
+async def test_a_step_that_fails_when_discord_is_ready_does_not_stop_the_adoption(monkeypatch):
+    """The same of a Nora that holds the Discord connection herself."""
+    ready = []
+
+    class _Listener:
+        def __init__(self, _client, _token, *, on_ready_extra, **_said) -> None:
+            ready.append(on_ready_extra)
+
+        async def listen(self, *_args, **_said) -> None:
+            await ready[0]()
+
+    async def _fails(*_args, **_said):
+        raise RuntimeError("a fault of its own")
+
+    monkeypatch.setattr(adapter_module, "DiscordListener", _Listener)
+    monkeypatch.setattr(adapter_module, "register_music_commands", _fails)
+    monkeypatch.setattr(adapter_module, "resume_persisted_music_sessions", _fails)
+    watched = []
+    hub = VoiceControllerHub({"111": VoiceControllerClient("http://127.0.0.1:1")})
+    adapter = DiscordAdapter(
+        "tok", voice_hub=hub, voice_guild_ids=frozenset({"111"}),
+        music_manager=SimpleNamespace(start_liveness_watch=watched.append))
+    adapter._identity = PlatformIdentity(platform="discord", primary="1")
+
+    await adapter.listen(on_message=None)
+
+    assert (hub.adopted, len(watched)) == (True, 1)
