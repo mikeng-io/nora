@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.architecture import graph_reader_backfill as backfill
+from tests.architecture import test_graph_reader_physical_metrics as physical
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
 from tests.architecture.graph_reader_composed_guards import (
     CHECKPOINT_COMMENT,
@@ -61,7 +62,6 @@ from tests.architecture.test_graph_blob_custody import (
     BLOB_CUSTODY_SITES,
     require_blob_custody_boundary,
 )
-from tests.architecture.test_graph_reader_physical_metrics import require_physical_aggregate
 from tests.architecture.test_graph_reader_structural_proofs import (
     DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
@@ -480,6 +480,8 @@ def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) 
     if old == HELD_BUILD_IMAGE:
         require_held_build_key(new, _current_module)
         return True
+    if physical.history_sizes_stay_totals(old, new, _current_module):
+        return True
     return _metadata_structural(columns, _NARROWED_PROJECTIONS.get(old, _STRUCTURAL_COLUMNS))
 
 
@@ -588,8 +590,6 @@ def _require_same_classifications(
             Site("nora.infra.sql.observations", "_rx_union_stmt", "66b876c46e42aa7f3a1b"),
             Site("nora.infra.sql.snapshot_at", "seed", "db89bb79a4db1da9f0bc"),
             Site("nora.infra.sql.snapshot_at", "seed", "df74ea054ba4b3ebdd16"),
-            Site("nora.infra.sql.revisions", "SqlRevisionStore.history_sizes",
-                 "60ef0716c3b7416b7be6"),
             # The head write names its full room; the re-read it owns is unchanged.
             Site("nora.infra.sql.observation_heads", "SqlObservationHeadWriter._head_values",
                  "f262f835a7679dcf000c"),
@@ -662,7 +662,7 @@ def _require_reclassification(
     if kind == "physical-size-aggregate":
         assert proof["to"] == "excused" and entry["excuse"] == "operational-metadata", site
         assert not guarded[site], site
-        require_physical_aggregate(site, _current_module, proof["consumer"])
+        physical.require_physical_aggregate(site, _current_module, proof["consumer"])
         return
     if kind in {"structural-columns", "structural-statement", "write-lock", "write-base"}:
         assert proof["to"] == "excused" and not guarded[site], site

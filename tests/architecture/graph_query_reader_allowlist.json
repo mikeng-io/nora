@@ -3246,7 +3246,9 @@
         ]
       }
     },
-    "excuse": "operational-metadata"
+    "excuse": "operational-metadata",
+    "replaces": "60ef0716c3b7416b7be6",
+    "replacement_reason": "The same per-table totals are estimated from a page sample instead of a full scan."
   },
   {
     "module": "nora.infra.sql.rollup_writes",

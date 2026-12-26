@@ -24,6 +24,10 @@ _PHYSICAL_METRICS = re.compile(
     rf"group by (?P<group>{_GROUPS})",
 )
 
+HISTORY_SIZES = Site(
+    "nora.infra.sql.revisions", "SqlRevisionStore.history_sizes", "60ef0716c3b7416b7be6",
+)
+
 
 def _only_physical_aggregates(sql: str) -> bool:
     match = _PHYSICAL_METRICS.fullmatch(" ".join(sql.lower().split()))
@@ -34,15 +38,29 @@ def _only_physical_aggregates(sql: str) -> bool:
     return keys == grouping
 
 
-def require_physical_aggregate(
-    site: Site, load: Callable[[str], str | None], consumer: dict,
-) -> None:
+def _require_physical_statement(site: Site, load: Callable[[str], str | None]) -> None:
     tree = ast.parse(load(site.module) or "")
     owner, = (node for node, symbol in _symbols(tree) if symbol == site.symbol)
     call, = (node for node in _scoped_nodes(owner) if isinstance(node, ast.Call)
              and _fingerprint(node) == site.fingerprint)
     assert isinstance(call.func, ast.Attribute) and call.func.attr == "text", site
     assert _only_physical_aggregates(ast.literal_eval(call.args[0])), site
+
+
+def history_sizes_stay_totals(
+    old: Site, new: Site, load: Callable[[str], str | None],
+) -> bool:
+    """The history report may change how it counts while it still returns only totals."""
+    if old != HISTORY_SIZES:
+        return False
+    _require_physical_statement(new, load)
+    return True
+
+
+def require_physical_aggregate(
+    site: Site, load: Callable[[str], str | None], consumer: dict,
+) -> None:
+    _require_physical_statement(site, load)
     module, symbol, digest = (consumer[name] for name in ("module", "symbol", "fingerprint"))
     assert node_fingerprint(module, symbol, load) == digest, site
     name = site.symbol.rsplit(".", 1)[-1]
@@ -78,3 +96,22 @@ def test_physical_metrics_require_aggregated_bytes(projection):
     assert not _only_physical_aggregates(sampled.replace("count(*)", projection))
     filtered = sql.replace(" GROUP BY", " WHERE h.op = 'update' GROUP BY")
     assert not _only_physical_aggregates(filtered)
+
+
+def test_history_sizes_replacement_must_still_return_only_totals():
+    totals = (
+        "class SqlRevisionStore:\n"
+        "    def history_sizes(self):\n"
+        "        return sa.text('SELECT h.table_name, count(*) FROM row_history h '\n"
+        "                       'TABLESAMPLE SYSTEM (:percent) GROUP BY h.table_name')\n"
+    )
+
+    def check(source, old=HISTORY_SIZES):
+        call, = (node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call))
+        return history_sizes_stay_totals(
+            old, HISTORY_SIZES._replace(fingerprint=_fingerprint(call)), lambda _: source)
+
+    assert check(totals)
+    assert not check(totals, HISTORY_SIZES._replace(fingerprint="another"))
+    with pytest.raises(AssertionError):
+        check(totals.replace("count(*)", "h.image"))
