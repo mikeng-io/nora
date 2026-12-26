@@ -16,8 +16,7 @@ const map = !process.env.VITEST && existsSync(area) ? JSON.parse(readFileSync(ar
 export default defineConfig({
   plugins: [react(), tailwindcss(), installable(map?.at)],
   define: { __RELEASE__: JSON.stringify(version), __MAP__: JSON.stringify(map) },
-  // The document catalogue is still read from ../app, which finds its packages here.
-  resolve: { alias: { "@portal": fileURLToPath(new URL("./src", import.meta.url)), "@": fileURLToPath(new URL("../app/src", import.meta.url)) }, dedupe: ["zod", "@json-render/core", "@json-render/react", "react"] },
+  resolve: { alias: { "@portal": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
     host: "127.0.0.1",
     proxy: api ? { "/v1": { target: api, changeOrigin: false } } : undefined,

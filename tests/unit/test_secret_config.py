@@ -127,7 +127,7 @@ def test_bounded_delivery_aliases_legacy_and_empty(tmp_path):
         '[providers.custom]\napi_key_env="CUSTOM"\n[store]\ndatabase_url_env="DB_ALIAS"\n'
     )
     (tmp_path / "secret.toml").write_text(
-        '[credentials]\nCUSTOM="synthetic-file"\nDB_ALIAS="synthetic-db"\nAUTH_SECRET="portal"\n'
+        '[credentials]\nCUSTOM="synthetic-file"\nDB_ALIAS="synthetic-db"\nVOICE_WAKE_CREDENTIAL="wake"\n'
     )
     (tmp_path / ".env").write_text("CUSTOM=\nDISCORD_CLIENT_SECRET=legacy\n")
     values = source(tmp_path, {})
@@ -137,7 +137,7 @@ def test_bounded_delivery_aliases_legacy_and_empty(tmp_path):
     assert overlay["services"]["presence"]["environment"] == {}
     args = prepare(tmp_path, {})
     generated = json.loads(Path(args[-1]).read_text())
-    assert "AUTH_SECRET" not in generated["services"]["nora"]["environment"]
+    assert "VOICE_WAKE_CREDENTIAL" not in generated["services"]["nora"]["environment"]
     assert Path(args[1]).stat().st_mode & 0o777 == 0o600
     (tmp_path / "secret.toml").unlink()
     assert source(tmp_path, {})["DISCORD_CLIENT_SECRET"] == "legacy"  # noqa: S105 -- synthetic fixture
@@ -229,11 +229,11 @@ def test_computer_lifecycle_resolves_only_configured_token(tmp_path):
 def test_migration_keeps_noncredential_deployment_values_in_env(tmp_path):
     (tmp_path / "config.toml").write_text('[providers.primary]\napi_key_env="CUSTOM_KEY"\n')
     (tmp_path / ".env").write_text(
-        'CUSTOM_KEY=synthetic-key\nAUTH_URL=https://portal.invalid\nEMBEDDER_MODELS_DIR=/models\n'
+        'CUSTOM_KEY=synthetic-key\nNORA_OWN_ADDRESS=https://portal.invalid\nEMBEDDER_MODELS_DIR=/models\n'
     )
     migrate(tmp_path, apply=True)
     assert read(tmp_path / "secret.toml") == {"CUSTOM_KEY": "synthetic-key"}
-    assert "AUTH_URL=" in (tmp_path / ".env").read_text()
+    assert "NORA_OWN_ADDRESS=" in (tmp_path / ".env").read_text()
 
 
 @pytest.mark.parametrize(('legacy', 'process', 'expected'), [

@@ -1,13 +1,7 @@
-"""The JSON Schema a document is validated against, read the way the checker
-will read it: by Python's `jsonschema`, with nothing else in front of it.
+"""The schema a document is checked against, read as Nora's checker reads it, by `jsonschema`.
 
-`nora/documents/document.schema.json` and `corpus.json` are generated from the
-TypeScript catalog (`app/src/lib/documents/catalog.ts`, `npm run documents:emit`).
-This file is the half of the comparison the app's own tests cannot run: they
-check the schema under ajv, a JavaScript engine, where `$` and `\\d` mean what
-they mean in the Zod regexes. Python's `$` also matches before a trailing
-newline and its `\\d` matches other scripts' digits, which is how a link with a
-trailing newline passes here and fails in Zod.
+portal/src/documents/catalog.ts defines it. The web app's own tests check it under ajv, where `$`
+and `\\d` mean what they mean in Zod; Python's `$` also matches before a trailing newline.
 """
 
 from __future__ import annotations

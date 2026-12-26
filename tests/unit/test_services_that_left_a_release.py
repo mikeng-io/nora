@@ -1,21 +1,30 @@
-"""A service that has left the release: the wrapper takes a release with it or without it, never
-starts it, and takes its container away.
+"""A service that has left the release: an older release that has it still applies,
+without starting it, and its container is taken away.
 
 A host's wrapper is replaced by hand, so the change to it lands before the release that needs it.
 """
 
 from __future__ import annotations
 
+import pytest
+
 from tests.unit.test_release_deployment import images, load, source
 
 
-def test_the_wrapper_takes_a_release_with_the_old_web_app_or_without_it():
-    bundle, wrapper = load('release_bundle'), load('komodo_deploy')
-    _, manifest = bundle.render(source(), images(bundle), 'v8.0.1', 'b' * 40)
-    manifest['services']['app'] = 'ghcr.io/mikeng-io/nora-app@sha256:' + 'c' * 64
-    kept = {name: image for name, image in manifest['services'].items() if name != 'app'}
-    assert wrapper.expected_images(manifest) == kept
-    assert wrapper.expected_images(manifest | {'services': kept}) == kept
+@pytest.mark.parametrize('gone', ['site', 'app'])
+def test_a_release_with_a_service_that_has_left_is_accepted_for_rollback_only(gone):
+    bundle = load('release_bundle')
+    wrapper = load('komodo_deploy')
+    _, previous = bundle.render(source(), images(bundle), 'v7.20.7', 'b' * 40)
+    previous['services'][gone] = f'ghcr.io/mikeng-io/nora-{gone}@sha256:' + 'c' * 64
+    bundle.validate_manifest(previous, previous=True)
+    with pytest.raises(ValueError, match='service set'):
+        bundle.validate_manifest(previous)
+    assert gone not in bundle.BUILDS
+    assert gone not in wrapper.expected_images(previous)
+    previous['services'][gone] = previous['services']['nora']
+    with pytest.raises(ValueError, match=gone):
+        wrapper.expected_images(previous)
 
 
 def test_a_release_takes_away_the_container_of_a_service_that_has_left(monkeypatch):

@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import corpus from "../../../nora/documents/corpus.json";
-import { DEMOS } from "../../../app/src/lib/documents/demos/index";
+import { DEMOS } from "./demos/index";
 import type { Root } from "../blocks/blocks";
 import { number } from "../blocks/parts";
 import { writtenDay } from "../time";

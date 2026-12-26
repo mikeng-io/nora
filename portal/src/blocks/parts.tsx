@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { Children, use, useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
-import { remaining } from "../../../app/src/components/documents/countdown-time";
+import { remaining } from "./countdown-time";
 import { inLanguage, parts as together, t, tn } from "../i18n";
 import { nowMs } from "../now";
 import { Digits } from "../shell/Digits";

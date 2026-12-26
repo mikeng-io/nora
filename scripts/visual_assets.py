@@ -2,10 +2,9 @@
 """Inventory and synchronize the images this repository ships; no model calls.
 
 uv run python scripts/visual_assets.py check|report|sync
-Her art's masters live in the private nora-assets repository. A
-copy here names its source as `nora-assets:<path>@<commit>`; refreshing it is a
-PR that copies the new file in. sync rebuilds only what is made here: the
-portal's icons from the emblem (app/scripts/make-icons.py, needs rsvg-convert).
+Her art's masters live in the private nora-assets repository; a copy here names its
+source as `nora-assets:<path>@<commit>`. sync rebuilds only what is made here: the web
+app's icons from the emblem (portal/scripts/make-icons.py, needs rsvg-convert).
 """
 
 from __future__ import annotations
@@ -119,7 +118,7 @@ def report(data: dict) -> str:
         "",
         (
             "Run `check` to verify coverage, source existence, byte fingerprints and the "
-            "runtime handle; `sync` to rebuild the portal's icons. These commands do not "
+            "runtime handle; `sync` to rebuild the web app's icons. These commands do not "
             "generate new artwork, ingest media, publish profiles or deploy."
         ),
         "",
@@ -224,7 +223,7 @@ def sync(data: dict) -> None:
         local = [p for p in a["parents"] if not p.startswith(EXTERNAL)]
         if a["recipe"] == "copy" and local:
             shutil.copyfile(ROOT / local[0], ROOT / a["path"])
-    load_module("nora_app_icons", "app/scripts/make-icons.py").main()
+    load_module("nora_portal_icons", "portal/scripts/make-icons.py").main()
     by_path = {a["path"]: a for a in data["assets"]}
 
     # Masters precede outputs in the dependency graph, regardless of list order.

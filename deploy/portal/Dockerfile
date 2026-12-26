@@ -1,5 +1,5 @@
 # The portal's files and the Caddy that sends them. The context is the repository's root, because
-# the app takes its document catalogue and icons from app/ and its emblem from assets/.
+# the app takes its emblem from assets/ and its version from the release manifest.
 FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS map
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git \
@@ -16,8 +16,6 @@ COPY portal/package.json portal/package-lock.json ./
 RUN npm ci
 COPY .release-please-manifest.json /nora/
 COPY assets/nora-emblem.svg assets/nora-emblem-small.svg /nora/assets/
-COPY app/src/ /nora/app/src/
-COPY app/public/icons/ /nora/app/public/icons/
 COPY portal/ ./
 COPY deploy/portal/Caddyfile /nora/deploy/portal/
 # The build is told which map is beside it.

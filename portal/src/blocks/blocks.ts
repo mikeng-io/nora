@@ -4,7 +4,7 @@
 import { defineCatalog } from "@json-render/core";
 import { schema } from "@json-render/react/schema";
 import { z } from "zod";
-import { MERMAID_PLAIN } from "../../../app/src/lib/documents/catalog";
+import { MERMAID_PLAIN } from "../documents/catalog";
 import { placed } from "./ticks";
 
 const text = (max: number) => z.string().min(1).max(max);

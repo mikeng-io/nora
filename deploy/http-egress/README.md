@@ -1,14 +1,8 @@
 # Shared HTTP egress
 
-ADR 0035 implementation candidate; rollout remains held. The acceptance client
-uses HTTP CONNECT on both port80 (WS) and port443 (WSS), following
-[RFC6455 section4.1 step3](https://www.rfc-editor.org/rfc/rfc6455.html#section-4.1).
-The earlier forward absolute-GET Upgrade timeout is a real goproxy limitation,
-but did not establish failure of CONNECT-based plain WS clients. Its old
-handshake omitted WebSocket key/accept/version and exchanged unframed bytes.
-The corrected fixture validates the handshake, masked text frames, replies and
-close exchange for both schemes. This explicit proxy route does not establish
-sbx transparent or Chrome compatibility. No fork/custom production proxy was added.
+The way out to public addresses for containers that have none of their own
+([ADR 0035](../../docs/adr/0035-shared-smokescreen-http-egress.md)). A WebSocket client goes through
+by HTTP CONNECT, on port 80 as on 443; a forward absolute-GET Upgrade is not supported.
 
 The maintained Smokescreen module is pinned to source
 `5b4b7aabca9bc70a8435358d648edd03294c299e` in go.mod/go.sum. No fork or
@@ -29,10 +23,9 @@ failed job and container process state; no per-request operational metric exists
 
 Compose has no published port, host network, Docker socket or added capability.
 The service is read-only, UID 65532, all capabilities dropped, no-new-privileges,
-128 PIDs and 256 MiB. It shares the existing private Nora network for the app;
+128 PIDs and 256 MiB. Its clients are the page scraper's containers;
 ordinary internal HTTP is unchanged. Five-minute inactivity bounds relay/tunnel
-connections; active streams have no total gateway timeout. The downloader's
-existing job timeout/concurrency/byte limits remain. Other authenticated internal
+connections; active streams have no total gateway timeout. Other authenticated internal
 clients can use this shared service; it does not replace per-scope authorization.
 
 ## Installed ownership prerequisite
@@ -44,18 +37,10 @@ Back up the installed script, preserve sibling helpers/control state, compare
 its hash with the candidate and validate both old/new manifests before enabling
 adoption. Application releases do not install it. This PR makes no host edits.
 
-## Downloader prerequisite and rollback
-
-Keep the [namespace/seccomp prerequisite](../../docs/operations/outbound-fetches.md).
-No app capability is added. Until an operator installs and validates the narrowly
-extended default seccomp profile and user-namespace/LSM permissions, downloads
-refuse rather than run unconfined. Test as the deployed UID against the actual
-profile before rollout. An internet-disconnected fixture using unconfined
-seccomp proves mechanism only. Do not use that setting in production.
+## Rollback
 
 Rollback selects the previous complete release cohort through the existing
-release procedure, restores previous operator Compose inputs/profile if changed,
-and verifies failed jobs remain explicit. Never bypass the launcher or turn off
+release procedure, and restores previous operator Compose inputs if changed. Never turn off
 public destination validation to restore availability. Rollback is an operator
 operation, not performed by this PR.
 
@@ -82,33 +67,14 @@ service. Cross-scope VM/browser ownership remains sbx/Nora's responsibility.
 
 ## Acceptance boundary
 
-The integrated Linux fixture is a focused minimum, not full ADR acceptance.
 Before adoption bind DNS-change/mixed DNS, HLS/DASH/thumbnail/secondary fetches,
 WS/WSS, long transfers, ignored environment/NO_PROXY/direct IPv4/IPv6/proxy-dead,
 restart/cancellation and sbx/browser checks to the exact candidate. Use synthetic
 owned origins with positive destination hit controls. Record unmet or unavailable
 rows explicitly; host activation and release ownership do not waive them.
 
-## Local acceptance coverage
+## Checks here
 
-The disposable fixture runs the exact production recipe and a separate copy with
-only `c.IdleTimeout` shortened from five minutes to one second. That second
-image checks inactivity semantics without claiming five-minute runtime evidence.
-Active HTTPS data arrives every half-second for six seconds; the short-timeout
-variant also checks that an idle CONNECT closes. Image identities/options and
-raw results are in the implementation handoff receipt; credit only rc0 runs.
-
-Owned direct-origin controls cover private IPv4, IPv4-mapped private IPv6,
-CGNAT, link-local IPv4 and native IPv6 ULA before checking gateway refusal. Generated HLS/DASH
-manifests point secondary resources at an owned private origin. Thumbnail checks
-include a successful public thumbnail and a refused private thumbnail; yt-dlp
-can finish the media successfully after a nonfatal thumbnail error. The fixture
-checks refusal diagnostics, absent thumbnail file and destination hits rather
-than assuming all refusals yield nonzero process status. Gateway stop/restart
-uses only the fixture's owned container and verifies no origin hit during outage,
-then successful origin delivery after restart. Docker's existing 256MiB/128-PID
-limits are applied and read back; this is not a saturation/load ceiling test.
-
-Full-duration transfers, adversarial resource saturation and complete sbx/Chrome/credential/QUIC/control-path coverage
-remain unverified. A forward-Upgrade client remains unsupported. These limits
-must be reconciled before adoption; a CONNECT success cannot waive them.
+`main_test.go` asks the handler for private, link-local, CGNAT and mapped addresses, plainly and by
+CONNECT, and for other ports and onward proxies, and each is refused. Full-duration transfers,
+resource saturation and sbx/browser coverage remain unverified.

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n";
 import { isDark, onPaper, useDark } from "../shell/dark";
 import { night } from "../shell/theme";
-import { MERMAID_PLAIN } from "../../../app/src/lib/documents/catalog";
+import { MERMAID_PLAIN } from "../documents/catalog";
 import type { Props } from "./blocks";
 import { Near } from "./shared";
 

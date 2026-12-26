@@ -2,7 +2,7 @@
 
 The signed-in web app: a static app that calls Nora's API on its own origin
 ([design](../docs/design/web/README.md), [ADR 0044](../docs/adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md)).
-The old portal in `../app/` stays until this one replaces it. [`../deploy/portal/`](../deploy/portal/README.md)
+[`../deploy/portal/`](../deploy/portal/README.md)
 serves the built files.
 
 ```bash
@@ -93,9 +93,9 @@ A document and the card on a message are drawn from one set of blocks
 which a card alone may hold; `parseBlocks` refuses whatever is not in it, and `registry.tsx` gives each block what
 draws it, in the portal's look and with json-render.
 
-Nora writes documents in an older form, which `../app/src/lib/documents/catalog.ts` checks. `src/documents/translate.ts`
-turns it into blocks, and nothing else knows it. Its checker moves here when the old portal goes; `tsconfig.json`
-and `vite.config.ts` point its imports at this folder's packages until then. The tests of the translator write
+Nora writes documents in an older form, which `src/documents/catalog.ts` defines and checks. `src/documents/translate.ts`
+turns it into blocks, and nothing else knows it. `npm run documents:emit` writes what Nora reads of the definition,
+the files under `nora/documents/`; a test fails while they are behind it. The tests of the translator write
 documents from the definition itself (`testing.ts`), so a component added there without a translation fails them.
 
 `DocumentPage.tsx` is a document's page, in any of its versions; `Deck.tsx` its slides, `paper.ts` its print and

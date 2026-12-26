@@ -143,9 +143,8 @@ The repository is ahead of what an installation runs:
   [deployment guide](deploy/README.md) describes running an existing
   installation. Today Signal must be set up even if you want another platform,
   and Compose asks for settings of platforms you do not use.
-- **Two web apps.** The one that is served is in `app/`. Its replacement in
-  `portal/`, and the public door it calls, are built and not yet deployed by
-  anything here.
+- **The web app** in `portal/` runs only where `[api.public]` is switched on, with
+  Ory beside it; [its guide](deploy/portal/README.md) says how.
 - **Telegram** runs from a Compose overlay and is not part of a release.
 - **Managed sign-in and access** (Ory) is optional; the default keeps people
   and rooms in files.

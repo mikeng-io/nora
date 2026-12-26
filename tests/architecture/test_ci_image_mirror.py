@@ -75,7 +75,6 @@ def test_build_inputs_from_docker_hub_have_mirror_pins():
     fixture_recipes = {
         "deploy/http-egress/Dockerfile",
         "deploy/otel-queue-fixture/langfuse-sink/Dockerfile",
-        "tests/fixtures/download-egress/Dockerfile",
     }
     for path in sorted(fixture_recipes | {recipe for _, recipe in BUILDS.values()}):
         images = list(dockerfile_images(path))

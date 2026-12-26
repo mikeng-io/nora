@@ -127,7 +127,7 @@ def test_a_reload_of_the_settings_leaves_the_speech_container_running(tmp_path):
     request = tmp_path / "config-reload.json"
     request.write_text(json.dumps({"files": ["config.toml"]}))
     reads = {"volumes": [{"target": "/app/config.toml"}]}
-    services = {"nora": reads, "stt": reads, "app": {}}
+    services = {"nora": reads, "stt": reads, "http-egress": {}}
     images = dict.fromkeys(services, "synthetic-image")
     assert reload_services({"services": services}, images, request) == ["nora"]
 

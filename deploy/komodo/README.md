@@ -17,8 +17,8 @@ the first-install bootstrap below is not the normal production deploy procedure.
    dispatch can rebuild an already-published stable tag. The separate default-off
    **Deploy master** entry selects current master without a formal release. Both
    entries share the existing complete-bundle publisher and installed route.
-2. Hosted AMD64 runners account for all thirteen artifacts named by the root Compose file:
-   Nora, app, the web app with its file server, HTTP egress, STT, voice sidecar/wake, the face recogniser,
+2. Hosted AMD64 runners account for all twelve artifacts named by the root Compose file:
+   Nora, the web app with its file server, HTTP egress, STT, voice sidecar/wake, the face recogniser,
    Signal/Discord/WhatsApp/Instagram bridges and the bridge projection publisher,
    with Signal's signed tarball preparation retained. The
    Nora manifest must name the exact selected source and truthful version. CI gets registry
@@ -191,7 +191,7 @@ can rebuild them. There is no Dockerfile/ignore parser or list of selected COPY 
 This conservative ceiling holds unless measured unnecessary builds justify a narrower
 native context.
 Nora always rebuilds, because its global version/source/build-time stamp is baked in;
-formal app-only releases therefore also update Nora, presence and analytics.
+formal releases that change only Nora therefore also update Nora, presence and analytics.
 
 Normal `up` has no `--force-recreate`: native Compose compares the image and effective
 service configuration, retaining unchanged container IDs. All candidate images are
@@ -457,8 +457,8 @@ release that still lists `app` applies as before.
   `AUTH_SECRET`, `AUTH_URL` and `LEGAL_CONTACT`, so keep them on the host while such a
   release is one to go back to. A later release ignores them.
 - **Any Compose input of the host that names `app`** must lose that part first, or
-  Compose refuses the whole of it: a file in `compose.d/`, or the downloader's
-  `deploy/download-egress/compose.override.yml` where the Stack lists it.
+  Compose refuses the whole of it: a file in `compose.d/`, or the old downloader's
+  seccomp override where the Stack lists one.
 - **Komodo's own view.** While the selected release still lists `app`, its container is
   missing to Komodo. Add `app` to the Stack's `ignore_services` for that time.
 
@@ -468,5 +468,5 @@ The new `http-egress` image joins the ordinary publisher/rendered cohort. The
 trusted installed `komodo_deploy.py` needs the reviewed ownership update before
 this cohort can apply; the old wrapper refuses it. The updated wrapper also
 accepts the previous cohort for rollback. No host update is performed here.
-See [gateway prerequisites and rollback](../http-egress/README.md), including
-the downloader seccomp/user-namespace prerequisite and held sbx activation.
+See [the gateway and its rollback](../http-egress/README.md), including the held
+sbx activation.

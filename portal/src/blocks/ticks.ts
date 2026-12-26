@@ -1,6 +1,6 @@
 // A reader's ticks, kept in this browser by where the list stands and what each line says. So a
 // list that gains a line, or has one reworded, keeps every other tick.
-import { hashText, readTicks } from "../../../app/src/components/documents/checklist-state";
+import { hashText, readTicks } from "./checklist-state";
 import type { Node, Props, Root } from "./blocks";
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;

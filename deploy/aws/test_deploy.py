@@ -694,7 +694,7 @@ def test_the_name_of_the_image_covers_all_that_the_three_builds_copy():
         (deploy.HERE / "Dockerfile", deploy.HERE), (deploy.ROOT / "Dockerfile", deploy.ROOT),
         (deploy.ROOT / "deploy/portal/Dockerfile", deploy.ROOT))
         for path in deploy.copied(dockerfile, context)}
-    assert {"Dockerfile", "deploy/aws/start.py", "nora", "uv.lock", "portal", "app/src",
+    assert {"Dockerfile", "deploy/aws/start.py", "nora", "uv.lock", "portal",
             "deploy/portal/Dockerfile.dockerignore"} <= copied
     assert all((deploy.ROOT / name).exists() for name in copied)
     # git does not name these, so they must not reach the image either.

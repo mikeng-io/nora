@@ -274,7 +274,6 @@ def test_no_dash_in_any_skill(skills):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PORTAL_ROUTES_DIR = ROOT / "app" / "src" / "app" / "[locale]" / "(portal)"
 _IMAGE_SKILL = "image-generation"
 
 
@@ -342,7 +341,8 @@ def self_account() -> str:
 
 
 def _portal_routes() -> tuple[str, ...]:
-    return tuple(sorted(p.name for p in PORTAL_ROUTES_DIR.iterdir() if p.is_dir()))
+    pages = re.findall(r'path: "/([a-z-]+)', (ROOT / "portal/src/router.tsx").read_text())
+    return tuple(sorted(set(pages)))
 
 
 SENTINEL_ORIGIN = "https://portal.invalid"
@@ -428,7 +428,7 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
 
 def test_the_self_account_names_no_portal_route_as_a_page(self_account):
     routes = _portal_routes()
-    assert len(routes) >= 2, "the portal's route directory must be readable here"
+    assert len(routes) >= 2, "the portal's routes must be readable here"
     body = self_account.lower()
     for route in routes:
         for noun in ("page", "tab", "section", "view", "endpoint"):
@@ -498,23 +498,6 @@ def test_the_portal_serves_the_self_account_as_doctrine_only(self_account):
     for half in halves:
         assert half in in_her_prompt
         assert not any(_flat(half) in _flat(skill) for skill in skills)
-
-
-def test_portal_access_resolves_the_callers_own_roster_entry():
-    gate = (ROOT / "app" / "src" / "server" / "session.ts").read_text()
-    allowlist = (ROOT / "app" / "src" / "server" / "allowlist.ts").read_text()
-    assert "resolveDiscordPerson" in gate
-    assert "IDENTITY_TOML_PATH" in gate
-    assert "Object.entries(persons)" in allowlist
-    assert "discord" in allowlist
-    assert "block.user_id === discordUserId" in allowlist
-    assert "user?.discordId" in gate and "user?.personId" in gate
-    assert "personById" in gate
-    assert re.findall(r"person\.(\w+) \?\? \[\]", allowlist) == ["discord"]
-    persons = (ROOT / "nora" / "persons.py").read_text()
-    assert 'DIRECT_PLATFORMS = ("signal", "whatsapp")' in persons
-    auth = (ROOT / "app" / "src" / "auth.ts").read_text()
-    assert sorted(re.findall(r'account\?\.provider === "(\w+)"', auth)) == ["dev", "discord", "otp"]
 
 
 def test_the_document_skill_names_only_tools_that_exist() -> None:

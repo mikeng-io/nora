@@ -450,8 +450,8 @@ def test_the_presence_service_is_given_the_key_it_asks_for_under_any_name():
     assert secret_delivery.service_references(config)["presence"] == {"RENAMED", "LOGIN"}
 
 
-# The first and the last wrapper that know the web app and no issuer. A host keeps the one it has
-# until somebody replaces it by hand, while each new release's Compose file reaches it by itself.
+# Wrappers from before the old web app left: the first and the last that know the web app and no
+# issuer. A host keeps the one it has until somebody replaces it by hand.
 OLDER_WRAPPERS = {"older-wrapper": "1a2bfaaf9c5886f987061ed964cfaaf80b9c2580",
                   "last-wrapper": "84df90cc72f3fc86ca86398719847a257d58b601"}
 ISSUER_SECTIONS = ("x-nora-issuer", "x-nora-portal-issuer")
@@ -473,18 +473,23 @@ def _older_wrapper(
     return loaded["komodo_deploy"]
 
 
+@pytest.mark.parametrize("older", OLDER_WRAPPERS.values(), ids=OLDER_WRAPPERS)
+def test_a_wrapper_that_still_wants_the_old_web_app_refuses_before_it_does_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, older: str,
+):
+    host = Host(tmp_path, monkeypatch, _older_wrapper(older, tmp_path, monkeypatch))
+    host.configure(ON)
+    with pytest.raises(ValueError, match="service set"):
+        host.deploy()
+    assert host.calls == []
+    assert not (host.control / "release-attempt.json").exists()  # so it can be tried again
+
+
 @DOCKER_CLI
 @pytest.mark.parametrize("web", [False, True], ids=["no-web", "web"])
 @pytest.mark.parametrize("ory", [False, True], ids=["no-ory", "ory"])
 @pytest.mark.parametrize("issuer", [False, True], ids=["no-issuer", "issuer"])
-@pytest.mark.parametrize("older", [None, *OLDER_WRAPPERS.values()],
-                         ids=["this-wrapper", *OLDER_WRAPPERS])
-def test_a_release_deploys_with_the_wrapper_a_host_has_and_adds_no_issuer_unasked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, older: str | None, issuer: bool,
-    ory: bool, web: bool,
-):
-    host = Host(tmp_path, monkeypatch,
-                _older_wrapper(older, tmp_path, monkeypatch) if older else komodo_deploy)
+def test_a_release_adds_no_issuer_unasked(host: Host, issuer: bool, ory: bool, web: bool):
     host.answers = INSTALLED if ory else {}
     if not issuer:  # then nobody has given it any credentials either
         host.credentials = {k: v for k, v in host.credentials.items() if k not in ISSUER_SECRETS}
@@ -503,7 +508,7 @@ deploy_ory = {str(ory).lower()}
     released = installed()
     for section in ISSUER_SECTIONS:
         host.tree.pop(section, None)
-    if issuer and ory and not older:  # the one case in which an issuer is asked for and known
+    if issuer and ory:  # the one case in which an issuer is asked for and known
         host.configure((host.runtime / "config.toml").read_text().replace(admin, ""))
         added = set(released[0]["services"]) - set(installed()[0]["services"])
         assert added == {*komodo_deploy.ISSUER_SERVICES, *(["portal-issuer"] if web else [])}

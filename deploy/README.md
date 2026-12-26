@@ -20,7 +20,7 @@ A service appearing in that manifest does not make Komodo its lifecycle owner.
 | Memory graph experiment | [`memory-graph-spike/compose.yaml`](memory-graph-spike/compose.yaml), isolated experiment project | Its [experiment procedure](memory-graph-spike/README.md); never production memory storage |
 | OTel queue fixture | [`otel-queue-fixture/docker-compose.yml`](otel-queue-fixture/docker-compose.yml) | Disposable test fixture; not a production deployment entry point |
 
-The application cohort is `nora`, `presence`, `analytics`, `app`, `http-egress`,
+The application cohort is `nora`, `presence`, `analytics`, `http-egress`,
 `stt`, `voice-sidecar`, `voice-wake`, the Signal, Discord, WhatsApp and Instagram
 bridges and `bridge-projection`. The Telegram bridge is a Compose overlay a release
 does not carry yet ([runbook](../docs/operations/runbook.md)). `face-recogniser` is released with them but opt-in: its

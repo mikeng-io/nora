@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Plugin, Rolldown } from "vite";
 
-const ICONS = "../app/public/icons";
+const ICONS = "icons";
 const manifest = {
   // By this a browser knows the app somebody installed before this portal stood here, and brings it up to date instead of keeping two.
   id: "/today",

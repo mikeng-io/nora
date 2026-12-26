@@ -36,7 +36,6 @@ updates:
 - package-ecosystem: docker
   directories:
   - /
-  - /app
   - /deploy/accounts-sandbox
   - /deploy/aws
   - /deploy/bridge-projection
@@ -131,7 +130,6 @@ updates:
       - '*'
 - package-ecosystem: npm
   directories:
-  - /app
   - /deploy/computer/render
   - /deploy/voice-sidecar
   - /portal

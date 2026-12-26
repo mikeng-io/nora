@@ -3,32 +3,8 @@
   "current_mini_design": "bauhinia-2d-production-approved-2026-10-26",
   "assets": [
     {
-      "id": "app.public.favicon",
-      "path": "app/public/favicon.ico",
-      "form": "ui",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "no-eyes",
-      "parents": [
-        "assets/nora-emblem-small.svg"
-      ],
-      "recipe": "app-icons",
-      "consumers": [
-        "app/public/offline.html (URL /favicon.ico)",
-        "app/public/sw.js (URL /favicon.ico)"
-      ],
-      "provenance": "The clasp emblem drawn for small sizes (assets/nora-emblem-small.svg; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
-      "unchanged_reason": null,
-      "sha256": "9a7a7dae61b895eddb550939ef1d2766df36b8019704257cca8a8c31fd6a44db",
-      "size": [
-        48,
-        48
-      ],
-      "mode": "RGBA"
-    },
-    {
-      "id": "app.public.icons.apple-touch-icon",
-      "path": "app/public/icons/apple-touch-icon.png",
+      "id": "portal.icons.apple-touch-icon",
+      "path": "portal/icons/apple-touch-icon.png",
       "form": "ui",
       "role": "derivative",
       "status": "active",
@@ -38,10 +14,9 @@
       ],
       "recipe": "app-icons",
       "consumers": [
-        "app/public/sw.js (URL /icons/apple-touch-icon.png)",
-        "app/src/app/[locale]/layout.tsx (URL /icons/apple-touch-icon.png)"
+        "portal/installable.ts (URL /icons/apple-touch-icon.png)"
       ],
-      "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
+      "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by portal/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
       "unchanged_reason": null,
       "sha256": "e34fb69c19f226baa8aac398adc5ad1a589ba9f99c239368d0e6c699b0e9fb73",
       "size": [
@@ -51,8 +26,8 @@
       "mode": "RGB"
     },
     {
-      "id": "app.public.icons.icon-192",
-      "path": "app/public/icons/icon-192.png",
+      "id": "portal.icons.icon-192",
+      "path": "portal/icons/icon-192.png",
       "form": "ui",
       "role": "derivative",
       "status": "active",
@@ -62,12 +37,9 @@
       ],
       "recipe": "app-icons",
       "consumers": [
-        "app/public/manifest.webmanifest (URL /icons/icon-192.png)",
-        "app/public/offline.html (URL /icons/icon-192.png)",
-        "app/public/sw.js (URL /icons/icon-192.png)",
-        "app/src/app/[locale]/layout.tsx (URL /icons/icon-192.png)"
+        "portal/installable.ts (URL /icons/icon-192.png)"
       ],
-      "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
+      "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by portal/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
       "unchanged_reason": null,
       "sha256": "4905354f4ba36bee7d7523b74743706a0d77dd856c1127ad5844608f05be46ba",
       "size": [
@@ -77,8 +49,8 @@
       "mode": "RGBA"
     },
     {
-      "id": "app.public.icons.icon-512",
-      "path": "app/public/icons/icon-512.png",
+      "id": "portal.icons.icon-512",
+      "path": "portal/icons/icon-512.png",
       "form": "ui",
       "role": "derivative",
       "status": "active",
@@ -88,12 +60,9 @@
       ],
       "recipe": "app-icons",
       "consumers": [
-        "app/public/manifest.webmanifest (URL /icons/icon-512.png)",
-        "app/public/offline.html (URL /icons/icon-512.png)",
-        "app/public/sw.js (URL /icons/icon-512.png)",
-        "app/src/app/[locale]/layout.tsx (URL /icons/icon-512.png)"
+        "portal/installable.ts (URL /icons/icon-512.png)"
       ],
-      "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
+      "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by portal/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
       "unchanged_reason": null,
       "sha256": "76a7366d73a8acd1a2acb6885be53a58f7a219caf38f00b293eb5198d63791c3",
       "size": [
@@ -103,8 +72,8 @@
       "mode": "RGBA"
     },
     {
-      "id": "app.public.icons.icon-maskable-512",
-      "path": "app/public/icons/icon-maskable-512.png",
+      "id": "portal.icons.icon-maskable-512",
+      "path": "portal/icons/icon-maskable-512.png",
       "form": "ui",
       "role": "derivative",
       "status": "active",
@@ -114,261 +83,14 @@
       ],
       "recipe": "app-icons",
       "consumers": [
-        "app/public/manifest.webmanifest (URL /icons/icon-maskable-512.png)",
-        "app/public/sw.js (URL /icons/icon-maskable-512.png)"
+        "portal/installable.ts (URL /icons/icon-maskable-512.png)"
       ],
-      "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
+      "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by portal/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
       "unchanged_reason": null,
       "sha256": "5d9e7b01606c84a68f75c80ebe28a57f4e6b160aa160707e0671591c699175ba",
       "size": [
         512,
         512
-      ],
-      "mode": "RGBA"
-    },
-    {
-      "id": "app.public.screenshots.today-narrow",
-      "path": "app/public/screenshots/today-narrow.webp",
-      "form": "ui",
-      "role": "screenshot",
-      "status": "active",
-      "eyes": "mini08-ui",
-      "parents": [
-        "app/src/assets/art/nora-mini-icon.webp"
-      ],
-      "recipe": "source",
-      "consumers": [
-        "app/public/manifest.webmanifest (URL /screenshots/today-narrow.webp)"
-      ],
-      "provenance": "2026-10-26 mock-only PWA recapture after 2D Bauhinia icon integration: app/README.md workflow, invented Miles account, local mock API, Chromium en-HK/light/reduced-motion. Narrow 390x844 at 2x; wide 1440x900 at 1x. Font/image decoding completed; no page errors or broken images. No real personal data.",
-      "unchanged_reason": null,
-      "sha256": "556544b3829b2ab332d9c4b079e951c4b96e640a95d97dea3a7205764525d125",
-      "visual_review": "Captured viewports inspected locally; synthetic data only, not live deployment proof.",
-      "size": [
-        780,
-        1688
-      ],
-      "mode": "RGB"
-    },
-    {
-      "id": "app.public.screenshots.today-wide",
-      "path": "app/public/screenshots/today-wide.webp",
-      "form": "ui",
-      "role": "screenshot",
-      "status": "active",
-      "eyes": "mini08-ui",
-      "parents": [
-        "app/src/assets/art/nora-mini-icon.webp"
-      ],
-      "recipe": "source",
-      "consumers": [
-        "app/public/manifest.webmanifest (URL /screenshots/today-wide.webp)"
-      ],
-      "provenance": "2026-10-26 mock-only PWA recapture after 2D Bauhinia icon integration: app/README.md workflow, invented Miles account, local mock API, Chromium en-HK/light/reduced-motion. Narrow 390x844 at 2x; wide 1440x900 at 1x. Font/image decoding completed; no page errors or broken images. No real personal data.",
-      "unchanged_reason": null,
-      "sha256": "385e8a511fd0402ae036987d735cffe623edf0ffb0e7ef7075f05ed14f93aa2d",
-      "visual_review": "Captured viewports inspected locally; synthetic data only, not live deployment proof.",
-      "size": [
-        1440,
-        900
-      ],
-      "mode": "RGB"
-    },
-    {
-      "id": "app.src.assets.art.group-chat",
-      "path": "app/src/assets/art/group-chat.webp",
-      "form": "mini",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "mini08",
-      "parents": [
-        "nora-assets:assets/poses/group-chat.webp@b97e1939e"
-      ],
-      "recipe": "copy",
-      "consumers": [
-        "app/src/components/nora/art.ts (direct import)",
-        "app/src/components/ui/states.tsx (art[artName], registry key groupChat)"
-      ],
-      "provenance": "Deterministic app export from declared master.",
-      "unchanged_reason": null,
-      "sha256": "859c3b7ad37a86236cbb253bf1a6dcf6f5f2288e58c5b7a7121931a8df0c0a53",
-      "size": [
-        996,
-        1578
-      ],
-      "mode": "RGBA"
-    },
-    {
-      "id": "app.src.assets.art.lost",
-      "path": "app/src/assets/art/lost.webp",
-      "form": "mini",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "mini08",
-      "parents": [
-        "nora-assets:assets/poses/lost.webp@b97e1939e"
-      ],
-      "recipe": "copy",
-      "consumers": [
-        "app/src/components/nora/art.ts (direct import)",
-        "app/src/components/ui/states.tsx (art[artName], registry key lost)"
-      ],
-      "provenance": "Deterministic app export from declared master.",
-      "unchanged_reason": null,
-      "sha256": "90e00d7bea0b236eb24a3526a1bca43594815a867d46ed92a5a722770a29e835",
-      "size": [
-        963,
-        1633
-      ],
-      "mode": "RGBA"
-    },
-    {
-      "id": "app.src.assets.art.night-portrait",
-      "path": "app/src/assets/art/night-portrait.webp",
-      "form": "mini",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "mini08",
-      "parents": [
-        "nora-assets:assets/poses/night-portrait.webp@b97e1939e"
-      ],
-      "recipe": "copy",
-      "consumers": [
-        "app/src/app/[locale]/(portal)/nora/nora-view.tsx (art.nightPortrait via registry)",
-        "app/src/app/[locale]/login/page.tsx (art.nightPortrait via registry)",
-        "app/src/components/nora/art.ts (direct import)",
-        "app/src/components/ui/states.tsx (art[artName], registry key nightPortrait)"
-      ],
-      "provenance": "Deterministic app export from declared master.",
-      "unchanged_reason": null,
-      "sha256": "e2f6f27f5b8e952dd4f6f4eef960844c7aa096fc2d855119606083f8b7caa7ee",
-      "size": [
-        1024,
-        1536
-      ],
-      "mode": "RGB"
-    },
-    {
-      "id": "app.src.assets.art.nora-canonical-self",
-      "path": "app/src/assets/art/nora-canonical-self.webp",
-      "form": "mini",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "mini08",
-      "parents": [
-        "assets/nora-canonical-self.png"
-      ],
-      "recipe": "webp",
-      "consumers": [
-        "app/src/app/[locale]/(portal)/nora/nora-view.tsx (art.canonical via registry)",
-        "app/src/app/[locale]/login/page.tsx (art.canonical via registry)",
-        "app/src/components/nora/art.ts (direct import)",
-        "app/src/components/ui/states.tsx (art[artName], registry key canonical)"
-      ],
-      "provenance": "Deterministic app export from declared master.",
-      "unchanged_reason": null,
-      "sha256": "055535539f2007131ce7924797060f238d7cb5004517b77baba10d3fa2bfa5d0",
-      "size": [
-        1024,
-        1536
-      ],
-      "mode": "RGB"
-    },
-    {
-      "id": "app.src.assets.art.nora-mini-icon",
-      "path": "app/src/assets/art/nora-mini-icon.webp",
-      "form": "mini",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "mini08",
-      "parents": [
-        "nora-assets:assets/nora-mini-icon.png@b97e1939e"
-      ],
-      "recipe": "app-icon-webp",
-      "consumers": [
-        "app/src/components/nora/art.ts (direct import)",
-        "app/src/components/ui/avatar.tsx (art.icon via registry)",
-        "app/src/components/ui/states.tsx (art[artName], registry key icon)"
-      ],
-      "provenance": "Deterministic app export from declared master.",
-      "unchanged_reason": null,
-      "sha256": "c76e3f49533ba6ba2df2c926c69f61f75278811c7eff3a3eccc2e9fb26b06348",
-      "size": [
-        512,
-        512
-      ],
-      "mode": "RGBA"
-    },
-    {
-      "id": "app.src.assets.art.notebook",
-      "path": "app/src/assets/art/notebook.webp",
-      "form": "mini",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "mini08",
-      "parents": [
-        "nora-assets:assets/nora-notebook.webp@b97e1939e"
-      ],
-      "recipe": "copy",
-      "consumers": [
-        "app/src/components/nora/art.ts (direct import)",
-        "app/src/components/ui/states.tsx (art[artName], registry key notebook)"
-      ],
-      "provenance": "Deterministic app export from declared master.",
-      "unchanged_reason": null,
-      "sha256": "03aa851177395ba2aab88e1490618331221518a1e2e5747a3ca3ced7a312ff08",
-      "size": [
-        984,
-        1599
-      ],
-      "mode": "RGBA"
-    },
-    {
-      "id": "app.src.assets.art.quiet",
-      "path": "app/src/assets/art/quiet.webp",
-      "form": "mini",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "closed",
-      "parents": [
-        "nora-assets:assets/poses/quiet.webp@b97e1939e"
-      ],
-      "recipe": "copy",
-      "consumers": [
-        "app/src/components/nora/art.ts (direct import)",
-        "app/src/components/ui/states.tsx (art[artName], registry key quiet)"
-      ],
-      "provenance": "Deterministic app export from declared master.",
-      "unchanged_reason": null,
-      "sha256": "a6ea106d99c5f563516902a8b5989e97961652ee7a70ecc6d0aa82c8b5568dec",
-      "size": [
-        934,
-        1685
-      ],
-      "mode": "RGBA"
-    },
-    {
-      "id": "app.src.assets.art.wave",
-      "path": "app/src/assets/art/wave.webp",
-      "form": "mini",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "mini08",
-      "parents": [
-        "nora-assets:assets/poses/wave.webp@b97e1939e"
-      ],
-      "recipe": "copy",
-      "consumers": [
-        "app/src/app/[locale]/login/page.tsx (art.wave via registry)",
-        "app/src/components/nora/art.ts (direct import)",
-        "app/src/components/ui/states.tsx (art[artName], registry key wave)"
-      ],
-      "provenance": "Deterministic app export from declared master.",
-      "unchanged_reason": null,
-      "sha256": "da07aabf3c5c73f8ae022780974219201933b87be754272a69d3685f4ffc653d",
-      "size": [
-        979,
-        1607
       ],
       "mode": "RGBA"
     },
@@ -433,7 +155,6 @@
       "recipe": "copy",
       "consumers": [
         "portal/index.html (favicon)",
-        "app/scripts/make-icons.py (favicon)",
         "docs/design/appearance/identity.md (explicit path reference)"
       ],
       "provenance": "The clasp emblem drawn for 48px and under: the same flower with fuller petals and heavier stamens, so the cut stays open.",
@@ -457,36 +178,12 @@
       ],
       "recipe": "copy",
       "consumers": [
-        "app/src/assets/nora-emblem.svg (copy for the portal)",
         "docs/design/appearance/identity.md (explicit path reference)",
         "README.md (project mark)",
-        "app/scripts/make-icons.py (app icons)",
+        "portal/scripts/make-icons.py (app icons)",
         "portal/src (the mark, her avatar and her rosette)"
       ],
       "provenance": "The project's canonical mark, the clasp emblem: her Bauhinia clasp as a crest, one shape in petal with three stamens in one cut, drawn as vector (docs/design/appearance/identity.md). Chosen by the operator from two rendered candidates.",
-      "unchanged_reason": null,
-      "sha256": "4b26e213e62cdaf633e76488bb3b61e7b7634c19d68ab085e876c6c15c4d6b3b",
-      "size": [
-        100,
-        100
-      ],
-      "mode": "vector"
-    },
-    {
-      "id": "app.src.assets.nora-emblem",
-      "path": "app/src/assets/nora-emblem.svg",
-      "form": "ui",
-      "role": "derivative",
-      "status": "active",
-      "eyes": "no-eyes",
-      "parents": [
-        "assets/nora-emblem.svg"
-      ],
-      "recipe": "copy",
-      "consumers": [
-        "app/src/components/ui/avatar.tsx (NoraMark, beside the wordmark)"
-      ],
-      "provenance": "Byte copy of the canonical clasp emblem for the portal's bundle.",
       "unchanged_reason": null,
       "sha256": "4b26e213e62cdaf633e76488bb3b61e7b7634c19d68ab085e876c6c15c4d6b3b",
       "size": [

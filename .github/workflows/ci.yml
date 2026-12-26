@@ -197,22 +197,6 @@ jobs:
           NORA_GRAPH_QUERY_BASE_REF="$base" uv run python -m scripts.pytest_gate \
             tests/architecture/test_graph_query_reader_allowlist.py
 
-  portal:
-    needs: classify
-    if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal']) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24.22.1'
-      - run: npm ci --prefix app
-      - run: npm run check --prefix app
-      - run: npm run build --prefix app
-
   portal-static:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-static']) }}
@@ -253,9 +237,9 @@ jobs:
           NORA_TEST_WHATSAPP: '1'
         run: uv run python -m scripts.pytest_gate --listed-skips tests/integration/test_whatsapp_bridge_conforms.py
 
-  portal-browser:
+  browser:
     needs: classify
-    if: ${{ !cancelled() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-browser']) }}
+    if: ${{ !cancelled() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['browser']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 15 }}
     permissions:
@@ -276,29 +260,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.1'
-      - run: npm ci --prefix app
-      - name: Install the pinned Chromium the portal driver launches
-        run: npm exec --prefix app -- playwright install --with-deps chromium
-      - name: Pull the pinned journey images
-        run: |
-          python3 -m scripts.ci_images pull "$(cat deploy/postgres/image)"
-          docker compose -f deploy/ory/compose.yaml pull
+      - name: Install the pinned Chromium
+        run: bash scripts/ci-chromium.sh --with-deps
       - name: Scoped web retrieval browser journey
         env:
           NORA_TEST_CHROME_REQUIRED: '1'
         run: |
-          NORA_TEST_CHROME="$(node -e 'process.stdout.write(require("./app/node_modules/playwright").chromium.executablePath())')"
-          export NORA_TEST_CHROME
           uv run python -m scripts.pytest_gate tests/integration/test_web_browse_journey.py
-      - name: Managed portal browser journey
-        run: uv run python -m scripts.pytest_gate tests/integration/test_managed_portal_browser.py
-      - name: Upload browser journey evidence
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: portal-browser-evidence
-          path: /tmp/nora-managed-intake/nor6-portal-browser
-          if-no-files-found: ignore
 
   go:
     needs: classify
@@ -534,11 +502,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         with:
           node-version: '24.22.1'
-      - name: Install portal browser test dependencies
+      - name: Install browser test dependencies
         if: github.event_name == 'workflow_dispatch'
         run: |
-          npm ci --prefix app
-          npm exec --prefix app -- playwright install --with-deps chromium
+          bash scripts/ci-chromium.sh --with-deps
       - id: backend
         name: Selected backend acceptance
         if: github.event_name == 'workflow_dispatch'
@@ -739,16 +706,13 @@ jobs:
       - name: Install backend test dependencies
         run: |
           bash scripts/install-redis.sh
-          npm ci --prefix app
-          npm exec --prefix app -- playwright install --with-deps chromium
+          bash scripts/ci-chromium.sh --with-deps
       - name: Start disposable pinned Ory services
         run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90
       - name: Run named tests
         env:
           NORA_TEST_CHROME_REQUIRED: '1'
         run: |
-          NORA_TEST_CHROME="$(node -e 'process.stdout.write(require("./app/node_modules/playwright").chromium.executablePath())')"
-          export NORA_TEST_CHROME
           uv run python -m scripts.ci_plan named run named-plan.json named-results
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && hashFiles('named-results/report.json') != '' }}
@@ -762,7 +726,7 @@ jobs:
     # Also after a cancel: a skipped required check would count as passed. The jobs above stop,
     # or a run that a newer push replaced keeps its machines and holds that push's run back.
     if: ${{ always() && inputs.level != 'named' }}
-    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, portal-static, whatsapp-bridge, go, aws, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
+    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, browser, portal-static, whatsapp-bridge, go, aws, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
     runs-on: ubuntu-latest
     permissions:
       contents: read

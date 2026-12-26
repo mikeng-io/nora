@@ -129,7 +129,6 @@ def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path
     assert not {"DATABASE_URL", "POSTGRES_PASSWORD"} & set(publisher)
     assert {name for name, service in model["services"].items()
             if "ory" in service.get("networks", {})} == ORY_MEMBERS
-    assert "ory" not in model["services"]["app"]["networks"]
     for identifier, source in (
         ("ory-identity-schema", "kratos/identity.schema.json"),
         ("ory-namespaces", "keto/namespaces.ts"),

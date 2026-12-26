@@ -38,7 +38,7 @@ version of Nora, and removes them when the setting is off again:
 it failed, then clear the record under the deploy lock ([how](../komodo/README.md#failure-and-recovery)) and deploy once more.
 
 [Signing clients in](../../docs/design/api/callers.md#client-sign-in) needs more of Hydra's addresses than
-[are passed on](#the-way-to-the-issuer). The old portal is another service and stays as it is.
+[are passed on](#the-way-to-the-issuer).
 
 To look at the pages alone on this machine, without the separation below:
 

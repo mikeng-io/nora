@@ -68,7 +68,7 @@ def test_the_type_label_is_the_title_type_and_a_bang_adds_breaking():
         ("nora/prompts/reflection/10_evidence.md", {"doctrine"}),
         ("nora/skills/a/SKILL.md", {"doctrine"}),
         ("nora/web/portal.py", {"portal"}),
-        ("app/src/a.ts", {"portal"}),
+        ("portal/src/a.ts", {"portal"}),
         ("deploy/komodo/README.md", {"deploy"}),
         ("Dockerfile", {"deploy"}),
         (".github/workflows/ci.yml", {"ci"}),
@@ -77,7 +77,7 @@ def test_the_type_label_is_the_title_type_and_a_bang_adds_breaking():
         ("README.md", {"docs"}),
         ("tests/test_a.py", {"tests"}),
         ("uv.lock", {"deps"}),
-        ("app/package-lock.json", {"portal", "deps"}),
+        ("portal/package-lock.json", {"portal", "deps"}),
         ("random.txt", set()),
     ],
 )
@@ -141,7 +141,7 @@ def test_bots_share_classification_without_assignment_or_registration(login, ass
             kind="Bot",
             login=login,
         ),
-        files=["app/src/a.ts", "nora/app/x.py", "tests/unit/test_x.py"],
+        files=["portal/src/a.ts", "nora/app/x.py", "tests/unit/test_x.py"],
     )
     result = triage.triage(github, "o/r", 7)
     expected = ["area: portal", "area: runtime", "area: tests", "type: security"]

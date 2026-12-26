@@ -26,21 +26,6 @@
     "paths": {
       "@portal/*": [
         "./src/*"
-      ],
-      "@/*": [
-        "../app/src/*"
-      ],
-      "zod": [
-        "./node_modules/zod"
-      ],
-      "@json-render/core": [
-        "./node_modules/@json-render/core"
-      ],
-      "@json-render/react/schema": [
-        "./node_modules/@json-render/react/dist/schema.d.ts"
-      ],
-      "react": [
-        "./node_modules/@types/react"
       ]
     }
   },

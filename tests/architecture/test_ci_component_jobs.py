@@ -20,8 +20,8 @@ from scripts import ci_plan
     ("deploy/portal/Caddyfile", {"portal-static", "aws"}),
     ("deploy/portal/Dockerfile", {"portal-static", "aws"}),
     (".release-please-manifest.json", {"portal-static"}),
-    ("deploy/ory/compose.yaml", {"ory", "ory-journey", "portal-browser", "aws"}),
-    ("deploy/postgres/image", {"aws", "ory", "ory-journey", "portal-browser"}),
+    ("deploy/ory/compose.yaml", {"ory", "ory-journey", "aws"}),
+    ("deploy/postgres/image", {"aws", "ory", "ory-journey"}),
     ("config.example.toml", {"aws"}),
     ("Makefile", {"python"}),
     ("plugins/hk/nora_hk/weather/records.py", {"python", "codeql-python"}),
@@ -45,9 +45,9 @@ def test_a_scanner_reads_its_kind_of_file_in_every_folder(path, scanner):
     assert {job for job, selected in plan.items() if selected} == {"contracts", scanner}
 
 
-def test_the_document_corpus_starts_both_web_apps():
+def test_the_document_corpus_starts_the_web_app():
     plan = ci_plan.classify(["nora/documents/corpus.json"])
-    assert plan["portal"] and plan["portal-static"]
+    assert plan["portal-static"]
 
 
 @pytest.mark.parametrize("path", [

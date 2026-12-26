@@ -22,21 +22,22 @@ def _explicit_event_environment(monkeypatch):
 @pytest.mark.parametrize(
     ("paths", "selected", "absent"),
     [
-        (["docs/operations/runbook.md"], {"contracts"}, {"python", "codeql-python", "portal"}),
-        (["nora/doctrine/core.md"], {"python", "contracts"}, {"portal", "codeql-python"}),
-        (["nora/app.py"], {"python", "codeql-python"}, {"portal", "go"}),
-        (["app/src/page.tsx"], {"portal", "codeql-javascript"}, {"python"}),
+        (["docs/operations/runbook.md"], {"contracts"},
+         {"python", "codeql-python", "portal-static"}),
+        (["nora/doctrine/core.md"], {"python", "contracts"}, {"portal-static", "codeql-python"}),
+        (["nora/app.py"], {"python", "codeql-python"}, {"portal-static", "go"}),
+        (["portal/src/main.tsx"], {"portal-static", "codeql-javascript"}, {"python"}),
         (["deploy/instagram-bridge/main.go"], {"go", "codeql-go"}, {"python"}),
         (["deploy/http-egress/main.go"], {"go", "codeql-go"}, {"python"}),
         (["deploy/aws/app.py"], {"aws", "contracts", "codeql-python"},
          set(ci_plan.JOBS) - {"aws", "contracts", "codeql-python"}),
         (["deploy/aws/uv.lock"], {"aws", "dependency-review"}, {"python", "ory"}),
         (["deploy/aws/README.md"], {"contracts"}, set(ci_plan.JOBS) - {"contracts"}),
-        (["uv.lock"], {"python", "dependency-review", "codeql-python"}, {"portal"}),
-        (["app/package-lock.json"], {"portal", "dependency-review"}, {"go"}),
+        (["uv.lock"], {"python", "dependency-review", "codeql-python"}, {"portal-static"}),
+        (["portal/package-lock.json"], {"portal-static", "dependency-review"}, {"go"}),
         (
-            ["docs/a.md", "nora/a.py", "app/src/a.mdx"],
-            {"python", "portal", "codeql-javascript"},
+            ["docs/a.md", "nora/a.py", "portal/src/a.mdx"],
+            {"python", "portal-static", "codeql-javascript"},
             {"go"},
         ),
         *(([path], set(ci_plan.JOBS), set())
@@ -51,7 +52,7 @@ def test_components(paths, selected, absent):
 
 
 @pytest.mark.parametrize(("path", "job"), [
-    ("app/src/page.tsx", "portal"),
+    ("portal/src/main.tsx", "portal-static"),
     ("deploy/whatsapp-bridge/bridge.test.mjs", "whatsapp-bridge"),
     ("deploy/voice-sidecar/test/door.test.mjs", "whatsapp-bridge"),
     ("nora/app.py", "graph-reader-pins"),
@@ -248,7 +249,7 @@ def test_agent_skill_link_ci_uses_the_same_document_classification(
 
 
 def test_shared_component_contracts_select_their_readers():
-    assert ci_plan.classify(["nora/documents/node.schema.json"])["portal"]
+    assert ci_plan.classify(["nora/documents/node.schema.json"])["portal-static"]
     assert ci_plan.classify(["tests/fixtures/instagram_bridge/account.json"])["go"]
 
 
@@ -495,7 +496,7 @@ def test_python_codeql_is_on_demand_but_other_scans_stay_automatic(
         assert not ci_plan.verify(plan, needs)
 
 
-_SERVICE_JOBS = {"ory", "ory-journey", "portal-browser", "graph-reader-pins"}
+_SERVICE_JOBS = {"ory", "ory-journey", "browser", "graph-reader-pins"}
 
 
 @pytest.mark.parametrize(("path", "selected"), [
@@ -506,17 +507,15 @@ _SERVICE_JOBS = {"ory", "ory-journey", "portal-browser", "graph-reader-pins"}
     ("nora/agent/guards.py", {"graph-reader-pins"}),
     ("evals/run.py", {"graph-reader-pins"}),
     ("tests/architecture/graph_reader_scan.py", {"graph-reader-pins"}),
-    ("app/src/page.tsx", {"portal-browser"}),
-    ("tests/integration/test_managed_portal_browser.py", _SERVICE_JOBS - {"graph-reader-pins"}),
-    ("tests/integration/test_web_browse_journey.py", {"portal-browser"}),
-    ("nora/infra/computer/browser.py", {"portal-browser", "graph-reader-pins"}),
-    ("nora/domain/management.py", _SERVICE_JOBS - {"portal-browser"}),
-    ("nora/app/computer_dispatch.py", {"portal-browser", "graph-reader-pins"}),
-    ("nora/infra/sql/otp.py", _SERVICE_JOBS),
+    ("tests/integration/test_web_browse_journey.py", {"browser"}),
+    ("nora/infra/computer/browser.py", {"browser", "graph-reader-pins"}),
+    ("nora/domain/management.py", _SERVICE_JOBS - {"browser"}),
+    ("nora/app/computer_dispatch.py", {"browser", "graph-reader-pins"}),
+    ("nora/infra/sql/otp.py", _SERVICE_JOBS - {"browser"}),
     ("nora/policy.py", _SERVICE_JOBS),
-    ("nora/web/otp.py", _SERVICE_JOBS),
-    ("nora/people/app/holder_link.py", _SERVICE_JOBS),
-    ("deploy/ory/compose.yaml", _SERVICE_JOBS - {"graph-reader-pins"}),
+    ("nora/web/otp.py", _SERVICE_JOBS - {"browser"}),
+    ("nora/people/app/holder_link.py", _SERVICE_JOBS - {"browser"}),
+    ("deploy/ory/compose.yaml", {"ory", "ory-journey"}),
     ("uv.lock", _SERVICE_JOBS - {"graph-reader-pins"}),
 ])
 def test_a_service_job_runs_when_the_diff_hits_its_paths(path, selected):

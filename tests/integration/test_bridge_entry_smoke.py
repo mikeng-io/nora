@@ -40,14 +40,9 @@ CONTROLLER_CREDENTIAL, CONTROLLER_RECOGNISER = issue_service_credential()
 # shapes: the redis entrypoint refuses passwords outside [A-Za-z0-9_-],
 # the correlation key is 64 hex chars.
 _DOTENV = {
-    "AUTH_SECRET": "test-auth-secret",
-    "AUTH_URL": "http://127.0.0.1:8000",
     "DISCORD_BOT_TOKEN": "fake-token",
     "DISCORD_BRIDGE_ACCOUNT_KEY": "dc-1",
-    "DISCORD_CLIENT_ID": "1234",
-    "DISCORD_CLIENT_SECRET": "test-client-secret",
     "INSTAGRAM_BRIDGE_ACCOUNT_KEY": "ig-1",
-    "LEGAL_CONTACT": "operator@example.invalid",
     "NORA_BRIDGE_CORRELATION_KEY": CORRELATION_KEY,
     "NORA_BRIDGE_TOKEN": "test-bridge-token",
     "NORA_REDIS_CONSUMER_PASSWORD": "consumer-pw",

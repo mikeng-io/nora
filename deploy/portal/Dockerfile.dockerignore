@@ -2,8 +2,6 @@
 *
 !.release-please-manifest.json
 !assets/nora-emblem*.svg
-!app/src/
-!app/public/icons/
 !portal/
 !deploy/portal/Caddyfile
 !deploy/portal/issuer.caddy
