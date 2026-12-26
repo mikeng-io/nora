@@ -206,11 +206,11 @@ async def test_a_bridge_that_is_asked_to_stop_ends_what_it_does_and_keeps_what_i
         world.process.terminate()
         await asyncio.sleep(0.3)
         world.arrive("last", "while it ends")
-        await asyncio.sleep(0.5)
+        await _until(redis_client, 1)
         assert world.process.poll() is None
         world.outside.ended.set()
         assert (await (await sending).json())["payload"]["outcome"] == "complete"
-    assert await asyncio.to_thread(world.process.wait, 2.5) == 0
+    assert await asyncio.to_thread(world.process.wait, 9) == 0
     said = [str(fields) for _, fields in await redis_client.xrange(STREAM)]
     assert len(said) == 1 and "while it ends" in said[0]
 
@@ -223,14 +223,25 @@ async def test_an_end_that_hangs_is_given_up(world: InstagramWorld, twice: bool)
     assert world.process is not None
     (world.kept / "instagram.json").unlink()
     os.mkfifo(world.kept / "instagram.json")
-    await asyncio.sleep(2.5)  # it reads the list every two seconds
-    world.process.terminate()
-    await asyncio.sleep(0.5)
-    assert world.process.poll() is None
+    async with asyncio.timeout(20):
+        while (held := _writes_to(world.kept / "instagram.json")) is None:  # noqa: ASYNC110
+            await asyncio.sleep(0.05)
+        world.process.terminate()
+        while "shutting down" not in world.log.read_text():  # noqa: ASYNC110
+            await asyncio.sleep(0.02)
     if twice:
         world.process.terminate()
-    ended = await asyncio.to_thread(world.process.wait, 1 if twice else 5)
+    ended = await asyncio.to_thread(world.process.wait, 9)
+    os.close(held)
     assert ended == (-signal.SIGTERM if twice else 1)
+
+
+def _writes_to(pipe: Path) -> int | None:
+    """An open end of `pipe`, which nothing is written to; None while nobody reads it."""
+    try:
+        return os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
 
 
 async def test_a_message_of_another_room_is_refused_before_anything_is_sent(

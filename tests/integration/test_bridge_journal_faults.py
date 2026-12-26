@@ -110,7 +110,12 @@ class SignalLife(Life):
             while True:
                 with pytest.MonkeyPatch.context() as patch:
                     patch.setattr(wrapper.asyncio, "create_subprocess_exec", _daemon)
-                    await wrapper.run(cfg)
+                    try:
+                        await wrapper.run(cfg)
+                    except OSError as taken:  # by another test, since the port was looked up
+                        if taken.errno != errno.EADDRINUSE:
+                            raise
+                        await asyncio.sleep(0.05)
 
         async with _going(_compose()):
             yield

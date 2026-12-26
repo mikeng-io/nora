@@ -762,7 +762,7 @@ func TestSinkEmitEnqueuesThenReceipts(t *testing.T) {
 		defer mu.Unlock()
 		return len(receiptCalls)
 	}
-	for i := 0; i < 50 && receipts() == 0; i++ {
+	for i := 0; i < 2000 && receipts() == 0; i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
 	mu.Lock()

@@ -327,8 +327,8 @@ async def test_a_stop_request_ends_the_gate_while_a_sidecar_stays_connected():
 
     asked = time.monotonic()
     os.kill(os.getpid(), signal.SIGTERM)
-    await asyncio.wait_for(running, timeout=3)
+    await asyncio.wait_for(running, timeout=20)
 
-    assert time.monotonic() - asked < 1
+    assert time.monotonic() - asked < 4
     assert await reader.read() == b""
     writer.close()

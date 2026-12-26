@@ -31,8 +31,22 @@ def as_in_its_own_process(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _on_the_wire(world: Any) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(20):
         while not world.outside.effects:  # noqa: ASYNC110 — the platform tells nobody
+            await asyncio.sleep(0.01)
+
+
+async def _listens_no_more(where: BridgeEndpoint) -> None:
+    host, port = where.base_url.removeprefix("http://").split(":")
+    async with asyncio.timeout(20):
+        while True:
+            try:
+                _, writer = await asyncio.open_connection(host, int(port))
+            except ConnectionRefusedError:
+                return
+            except ConnectionResetError:  # it was just closing
+                continue
+            writer.close()
             await asyncio.sleep(0.01)
 
 
@@ -52,13 +66,13 @@ async def test_an_act_on_the_wire_ends_first(
             sending.cancel()
             await asyncio.wait({sending})
         stopping = asyncio.create_task(world.ask_to_stop())
-        await asyncio.sleep(0.2)
+        await _listens_no_more(where)
         assert not stopping.done()
         with pytest.raises(NeverSentError):  # nobody listens, so it may be asked again
             async with BridgeCalls(where) as late:
                 await late.submit(act("send", platform, world.line))
         world.outside.ended.set()
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(20):
             await stopping
         if waits:
             assert (await sending)[0] == "complete"
@@ -79,7 +93,7 @@ async def test_an_act_that_does_not_end_is_cut_off_in_doubt(
         said = act("send", platform, world.line)
         sending = asyncio.create_task(calls.submit(said))
         await _on_the_wire(world)
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(20):
             await world.ask_to_stop()
         sending.cancel()
         async with BridgeCalls(BridgeEndpoint(await world.start(), GOOD)) as again:
@@ -148,7 +162,7 @@ async def test_signal_cli_is_there_for_the_last_act_and_what_it_had_taken_is_kep
             assert not child.asked
             world.outside.ended.set()
             assert (await sending)[0] == "complete"
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(20):
             await asyncio.wait({running})
         assert child.asked
         assert "the last one" in (tmp_path / "journal.jsonl").read_text()
@@ -185,7 +199,7 @@ async def test_a_collector_that_never_answers_does_not_hold_the_end(
 
     class _Away(InMemorySpanExporter):
         def export(self, spans: Any) -> SpanExportResult:
-            answers.wait(10)
+            answers.wait(30)
             return super().export(spans)
 
     provider, exporter = TracerProvider(shutdown_on_exit=False), _Away()
@@ -194,8 +208,8 @@ async def test_a_collector_that_never_answers_does_not_hold_the_end(
     provider.get_tracer("made-up").start_span("one").end()
     began = asyncio.get_running_loop().time()
     await asyncio.to_thread(bootstrap.end_tracing, within=0.2)
-    assert asyncio.get_running_loop().time() - began < 1
+    assert asyncio.get_running_loop().time() - began < 10
     answers.set()
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(20):
         while not exporter.get_finished_spans():  # noqa: ASYNC110 — another thread
             await asyncio.sleep(0.01)

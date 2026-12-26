@@ -92,7 +92,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 220
+   "Deliverer.deliver": 222
   }
  },
  "nora/agent/registry.py": {
@@ -128,7 +128,7 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1059,
+  "file_lines": 1060,
   "functions": {
    "_compose_dependencies": 735
   }
@@ -152,7 +152,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2196
+  "file_lines": 2221
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -708,7 +708,7 @@
  },
  "tests/integration/test_public_download.py": {
   "functions": {
-   "test_real_downloader_boundary": 146
+   "test_real_downloader_boundary": 129
   }
  },
  "tests/integration/test_redis_acl_roles.py": {

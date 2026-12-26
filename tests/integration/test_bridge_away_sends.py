@@ -181,7 +181,7 @@ async def test_a_bridge_that_stays_away_is_a_message_known_not_to_have_gone_out(
     monkeypatch.setattr(client, "_ASK_AGAIN_SECONDS", 0.05)
     if left is None:
         monkeypatch.setattr(client, "_AWAY_SECONDS", 0.2)
-    async with _meets(_Away()) as adapter, asyncio.timeout(2):
+    async with _meets(_Away()) as adapter, asyncio.timeout(8):
         with turn_deadline(left or 1000.0):
             told = await adapter.send(target=ROOM, text="hello")
     assert (told.ok, told.uncertain) == (False, False)

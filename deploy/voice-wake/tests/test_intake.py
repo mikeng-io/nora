@@ -147,7 +147,7 @@ async def test_a_stop_request_lets_nora_be_told_what_is_in_recognition(nora, mon
         health_port=0))
     nora.answers.append(_said("complete"))
     running = asyncio.create_task(svc.run())
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(20):
         while svc._server is None:
             await asyncio.sleep(0.01)
         state = SimpleNamespace(model=SimpleNamespace(reset=lambda: None), vad=None, wakes=0,
@@ -172,4 +172,4 @@ async def test_a_stop_request_that_comes_while_the_gate_starts_is_kept():
         health_host="127.0.0.1", health_port=0))
     asyncio.get_running_loop().call_soon(os.kill, os.getpid(), signal.SIGTERM)
 
-    await asyncio.wait_for(svc.run(), timeout=2)
+    await asyncio.wait_for(svc.run(), timeout=20)

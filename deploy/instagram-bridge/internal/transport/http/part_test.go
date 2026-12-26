@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,10 +51,12 @@ type fakeMessaging struct {
 	thread  domain.Thread
 	reads   int
 	slow    chan struct{} // held until closed
+	waiting atomic.Int32  // how many were ever held by it
 }
 
 func (f *fakeMessaging) call(what string) error {
 	if f.slow != nil {
+		f.waiting.Add(1)
 		<-f.slow
 	}
 	f.mu.Lock()
@@ -98,6 +101,7 @@ func (f *fakeMessaging) Typing(_ context.Context, _ domain.ThreadRef, typing boo
 
 func (f *fakeMessaging) Members(context.Context, domain.ThreadRef) (domain.Thread, error) {
 	if f.slow != nil {
+		f.waiting.Add(1)
 		<-f.slow
 	}
 	f.mu.Lock()
@@ -551,7 +555,7 @@ func TestOneReadAnswersWhoIsInAChatAndItsName(t *testing.T) {
 			w.ask(t, "nora", http.MethodPost, "/v1/platform/queries", `{"collection":"`+collection+`","room":"`+room+`"}`)
 		}()
 	}
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(time.Second) // both have asked by then, also on a slow machine
 	close(w.chat.slow)
 	asking.Wait()
 	if w.chat.reads != 1 {
@@ -893,7 +897,7 @@ func TestAnActGoesOnWithoutWhoeverAskedForIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			slow := make(chan struct{})
 			w := newWorld(t, func(w *world, _ *domain.Session) { holdUp(w, slow) })
-			ctx, leave := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			ctx, leave := context.WithTimeout(t.Context(), time.Second)
 			defer leave()
 			request, _ := http.NewRequestWithContext(ctx, http.MethodPost, w.url+"/v1/platform/operations", strings.NewReader(sending("a")))
 			request.Header.Set("Authorization", "Bearer "+credentialOf("nora"))
@@ -910,7 +914,7 @@ func TestAnActGoesOnWithoutWhoeverAskedForIt(t *testing.T) {
 				t.Errorf("before its end it is %v", is)
 			}
 			close(slow)
-			for deadline := time.Now().Add(3 * time.Second); became() != "complete"; time.Sleep(5 * time.Millisecond) {
+			for deadline := time.Now().Add(20 * time.Second); became() != "complete"; time.Sleep(5 * time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatalf("read back: %v", became())
 				}
@@ -1142,7 +1146,9 @@ func TestAFileIsLoadedWhenItsTurnComes(t *testing.T) {
 			with("attachments", []any{attachment(fileKey, "1.png", "image/png"), attachment(second, "2.png", "image/png")})))
 		done <- said
 	}()
-	time.Sleep(150 * time.Millisecond) // the first is on its way
+	for w.chat.waiting.Load() == 0 { // until the first is on its way
+		time.Sleep(5 * time.Millisecond)
+	}
 	w.lose(t, second)
 	close(w.chat.slow)
 	if said := <-done; said["outcome"] != "uncertain" {
