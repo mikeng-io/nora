@@ -92,8 +92,8 @@ export function ThreadPage({ id }: { id: string }) {
             <Avatars people={head.people} />
             <span title={names(head.people)}>{fewNames(head.people)}</span>
             {head.room && <Link className="tag" to="/rooms/$id" params={{ id: head.room.id }} viewTransition><Where room={head.room} /></Link>}
-            {(due ?? span) && <span>{due ?? span}</span>}
-            {owes && <span>{owes}</span>}
+            {((!over && due) || span) && <span>{(!over && due) || span}</span>}
+            {owes && !over && <span>{owes}</span>}
             {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             {head.kind === "situation" && !over && <span>{aged(head)}</span>}
             {head.changed_by && !over && <span>{t("thread.changedBy", { name: names([head.changed_by], true) })}</span>}
