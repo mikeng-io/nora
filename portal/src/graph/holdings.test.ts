@@ -673,6 +673,14 @@ test("a large page without room for all lines of its rows is asked for again as 
   expect([Array.from({ length: 400 }, (_, i) => of(`c-${i}`)!.before.length).every((n) => n === 30), whole]).toEqual([true, true]);
 });
 
+test("a large page that lacks something no smaller one has either is not read again as small ones", async () => {
+  nora.begin(Array.from({ length: 600 }, (_, i) => said(`said-${i}`, 20 + i / 100)));
+  nora.lacks = ["said-300"];
+  const { held } = await look();
+  const large = nora.shapes.filter((a) => "since" in a && a.until && a.limit > 1);
+  expect([held.graph.get().whole, large.length, large.every((a) => a.limit === 1_000 && !a.cursor)]).toEqual([false, SLICES - 1, true]);
+});
+
 test("a row with more lines than one may have keeps those it had, and nothing else is taken to be missing", async () => {
   const many = Array.from({ length: 80 }, (_, i) => said(`m-${i}`, 2 + i / 100));
   nora.begin([...many, row("long", "aggregate", "exchange", day(1), { lines: line("cites", ...many.map((r) => r.id)) }), ...matter()]);

@@ -477,6 +477,19 @@ def _changed_after(table: Any, at: Any) -> sa.ColumnElement[bool]:
     return sa.case((sa.cast(at, sa.DateTime(timezone=True)).is_not(None), changed))
 
 
+def table_row_revoked(source: str, table: sa.Table, unit: Any, *, replay: Any) -> Any:
+    """Whether the row of `table` a statement stands on is revoked, by every key it has."""
+    c = table.c
+    return _row_revoked(
+        unit, source, c["graph_id"] if "graph_id" in c else c["id"],
+        sa.cast(c.id, sa.Text) if "id" in c else sa.null(), c.get("claim_id"),
+        c.get("message_id"), c.get("sha256"), replay=replay,
+        output_kind=c.get("output_kind"), content=c.get("content"),
+        authority_intention=c.get("authority_intention"), deed=_deed_inputs(source, c),
+        post=(c.network, c.item_id) if source == "social_item" else None, part=c.get("part"),
+    )
+
+
 def _live_rows(
     source: str,
     unit: str | sa.BindParameter[str],
@@ -495,16 +508,9 @@ def _live_rows(
         source_table, held = table.outerjoin(lateral, sa.true()), lateral.c.image
     image = (
         content_image(source, table, unit, event_ceiling, Held(row=held)) if content
-        else _live_image(source, table, content=False, clock=event_ceiling, held=held)
+        else _live_image(source, table, clock=event_ceiling, held=held)
     )
-    native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
-    revoked = _row_revoked(
-        unit, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
-        replay=event_ceiling is not None,
-        output_kind=c.get("output_kind"), content=c.get("content"),
-        authority_intention=c.get("authority_intention"), deed=_deed_inputs(source, c),
-        post=(c.network, c.item_id) if source == "social_item" else None, part=c.get("part"),
-    )
+    revoked = table_row_revoked(source, table, unit, replay=event_ceiling is not None)
     if source == "messages" and content:
         from nora.infra.sql.audit import _latest_edit
 
@@ -531,32 +537,31 @@ def _live_rows(
     )
 
 
-def _live_image(
-    source: str, table: sa.Table, *, content: bool, clock: Any = None, held: Any = None,
-) -> Any:
-    """`clock` (NULL live) marks touched exchanges and open spans; `held` stands for a row then."""
-    if content:
-        return sa.func.to_jsonb(table.table_valued(), type_=JSONB)
-    fields = (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
-    pairs: list[Any] = [
-        value for name in fields if name in table.c for value in (name, table.c[name])
-    ]
+def live_fields(source: str, table: sa.Table, clock: Any = None) -> dict[str, Any]:
+    """What a row's limits, kind, state and times are read from, by name; `clock` (NULL live)
+    marks touched exchanges and open spans."""
+    fields = {name: table.c[name] for name in (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
+              if name in table.c}
     if source == "entity":
-        pairs.extend(("possible_successor", _entity_has_successor(table)))
+        fields["possible_successor"] = _entity_has_successor(table)
     if source == "graph_exchange":
-        pairs.extend(("aggregate_unavailable", sa.func.nora_exchange_revoked(
-            table.c.unit, sa.func.to_jsonb(table.c.members),
-        )))
+        fields["aggregate_unavailable"] = sa.func.nora_exchange_revoked(
+            table.c.unit, sa.func.to_jsonb(table.c.members))
         if clock is not None:
-            pairs.extend(("changed_after_clock", _changed_after(table, clock)))
+            fields["changed_after_clock"] = _changed_after(table, clock)
     if source in SPAN_ROLLUPS and clock is not None:
-        pairs.extend(("open_at_clock", table.c.valid_to > clock))
+        fields["open_at_clock"] = table.c.valid_to > clock
     if source in AGGREGATE_FAMILIES and "build_id" in table.c:
-        pairs.extend((
-            "aggregate_unavailable", aggregate_unavailable(table),
-            "lineage", _built_lineage(table.c.lineage, table.c.build_lineage),
-        ))
-    image = sa.func.jsonb_build_object(*pairs, type_=JSONB)
+        fields["aggregate_unavailable"] = aggregate_unavailable(table)
+        fields["lineage"] = _built_lineage(table.c.lineage, table.c.build_lineage)
+    return fields
+
+
+def _live_image(source: str, table: sa.Table, *, clock: Any = None, held: Any = None) -> Any:
+    """`live_fields` as one object; `held` stands for a row at the clock."""
+    fields = live_fields(source, table, clock)
+    image = sa.func.jsonb_build_object(
+        *(part for pair in fields.items() for part in pair), type_=JSONB)
     if held is None:
         return image
     return sa.case((sa.cast(clock, sa.DateTime(timezone=True)).is_(None), image),
@@ -591,15 +596,8 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     if source in HELD_AT_CLOCK:
         lateral = held_join(source, _id_key(c.id), ROUTE_CLOCK, f"route_held_{source}")
         joined, held = table.outerjoin(lateral, sa.true()), lateral.c.image
-    image = _live_image(source, table, content=False, clock=ROUTE_CLOCK, held=held)
-    native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
-    revoked = _row_revoked(
-        ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
-        replay=ROUTE_REPLAY,
-        output_kind=c.get("output_kind"), content=c.get("content"),
-        authority_intention=c.get("authority_intention"), deed=_deed_inputs(source, c),
-        post=(c.network, c.item_id) if source == "social_item" else None, part=c.get("part"),
-    )
+    image = _live_image(source, table, clock=ROUTE_CLOCK, held=held)
+    revoked = table_row_revoked(source, table, ROUTE_UNIT, replay=ROUTE_REPLAY)
     return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).select_from(
         joined,
     ).where(

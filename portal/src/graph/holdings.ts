@@ -3,7 +3,7 @@
 // rest of the last months, words where one looks, and older months once a hand goes there.
 import { CancelledError, queryOptions, skipToken, type QueryClient } from "@tanstack/react-query";
 import { SignedOut, Refused, Unavailable, type ThreadItem } from "../api/client";
-import { holding, holdings, holdingWords, LINES, type Holding, type Holdings, type HoldingsAsked, type HoldingWhole } from "../api/holdings";
+import { holding, holdings, holdingWords, LINES, LINES_IN_ALL, type Holding, type Holdings, type HoldingsAsked, type HoldingWhole } from "../api/holdings";
 import { q } from "../api/queries";
 import { nowMs } from "../now";
 import { store, type Store } from "../shell/store";
@@ -71,6 +71,8 @@ const all = (got: Holdings | null) => !got || got.complete;
 export const cutOf = (row: Holding) => row.lines.length >= LINES;
 /** What an answer says it lacks is either some lines of such rows, or it cannot be told what. */
 const cuts = (got: Holdings) => got.items.some(cutOf);
+/** Whether an answer ran out of lines, so that fewer rows at a time get them all. What it lacks for any other reason no smaller page has. */
+const ranOut = (got: Holdings | null) => !!got && !got.complete && got.items.reduce((n, row) => n + row.lines.length, 0) >= LINES_IN_ALL;
 /** A row as it was answered, and whether it may lack some of its lines. */
 const foundIn = (got: Holdings, row: Holding, unit: string): Found => ({ row, unit, part: !all(got) && (!cuts(got) || cutOf(row)) });
 /** Waits until the page is not hidden. */
@@ -168,7 +170,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
           for (let cursor: string | null = null; ;) {
             const read = (limit: number) => page({ unit: one.unit, ...one.stretch, cursor, limit }, first), soon = come && !one.n && !cursor;
             let got: Holdings | null = await read(soon ? SOON : PAGE);
-            if (!soon && !all(got)) got = await read(SOON);
+            if (!soon && ranOut(got)) got = await read(SOON);
             answered = true;
             for (const row of got?.items ?? []) one.found.push(foundIn(got!, row, one.unit));
             if (!all(got) && !cuts(got!)) whole = false;
