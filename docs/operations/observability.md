@@ -265,12 +265,9 @@ are verified together, operator-visible acceptance remains unavailable.
 
 ### Recording, content and retention are separate
 
-Keep non-LLM roots until the backend sees their eventual failure, preserving the
-no-noise intent, one-root context model and counters for routine outcomes.
-
-The SigNoz path retains complete selected traces from incoming OTLP, including
-user-visible failures before any model call. Dropping a span at SDK head sampling
-cannot be undone by a collector after an error occurs.
+Every root that work made is exported, and the backend decides what to keep, so a
+failure before any model call is not lost. A call out that no work made is
+dropped. Keep one root for each piece of work, and count routine outcomes.
 
 Select whole traces using actual entry-point outcomes, not one global latency
 threshold for HTTP requests and long agent turns. Tail-sampling decisions need a
@@ -660,7 +657,7 @@ Logs go to stdout; there is no `data/nora.log`.
 
 | field | on | what it is |
 |---|---|---|
-| `timestamp` | every line | RFC 3339, UTC, milliseconds, `…Z`. Never naive — a store windows and sorts on it |
+| `timestamp` | every line | RFC 3339, UTC, milliseconds, `…Z`. Never naive — a store windows and sorts on it. Lines written by an older build name it `ts` |
 | `service.name` | every line | the process, by the name its spans carry |
 | `level` | every line | `INFO`/`WARNING`/… — what a HUMAN greps, and what `docs/operations/runbook.md`'s saved queries were written against |
 | `severity_number` | every mapped level | OTel SeverityNumber — what a MACHINE compares |
