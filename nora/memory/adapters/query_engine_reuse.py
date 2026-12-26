@@ -1,14 +1,53 @@
-"""Reuse work already admitted for this read and its held snapshot."""
+"""Reuse work already admitted for this read and its held snapshot, and the text of a question
+that every read asks."""
 
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from functools import lru_cache
 from typing import Any
 
-from nora.memory.adapters.query_engine_rows import RowRoute
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.memory.adapters.query_engine_rows import (
+    ROUTE_UNIT,
+    GraphReadError,
+    RowRoute,
+    _live_rows,
+    read_versions,
+)
 from nora.memory.domain.graph import EdgeType
-from nora.memory.domain.query_engine import GraphReadResult, GraphRow
+from nora.memory.domain.query_engine import GraphReadResult, GraphReadTime, GraphRow
 
 Admitted = dict[str, tuple[RowRoute, Mapping[str, Any], bool]]
 Versions = dict[str, tuple[Mapping[str, Any], bool]]
+
+
+@lru_cache(maxsize=64)
+def _live_contents(sources: tuple[str, ...]) -> sa.CompoundSelect[Any]:
+    return sa.union_all(*(_live_rows(
+        source, ROUTE_UNIT, sa.any_(sa.bindparam(f"ids_{source}", type_=ARRAY(sa.Text))),
+        content=True) for source in sources))
+
+
+async def read_contents(
+    conn: AsyncConnection, unit: str, routes: Iterable[RowRoute], *, time: GraphReadTime,
+) -> Versions:
+    """The content of each row; one now is asked for by a text that is written once."""
+    if time.system_at is not None or time.event_ceiling is not None:
+        return await read_versions(conn, unit, routes, time, content=True)
+    ids: dict[str, list[str]] = defaultdict(list)
+    for route in routes:
+        ids[route.source].append(route.graph_id)
+    if not ids:
+        return {}
+    found = (await conn.execute(_live_contents(tuple(sorted(ids))), {
+        ROUTE_UNIT.key: unit, **{f"ids_{source}": keys for source, keys in ids.items()}})).all()
+    contents = {row.graph_id: (row.image, bool(row.revoked)) for row in found}
+    if len(contents) != len(found):
+        raise GraphReadError("row_version_ambiguous")
+    return contents
 
 
 class RetrievalReadReuse:
