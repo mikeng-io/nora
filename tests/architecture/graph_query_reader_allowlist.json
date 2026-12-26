@@ -3224,7 +3224,7 @@
   {
     "module": "nora.infra.sql.revisions",
     "symbol": "SqlRevisionStore.history_sizes",
-    "fingerprint": "60ef0716c3b7416b7be6",
+    "fingerprint": "065ecadc00e5de228902",
     "count": 1,
     "tables": "H (includes G)",
     "purpose": "Counts historical images by table; catalog-wide report",

@@ -26,6 +26,9 @@ from nora.infra.sql.schema import (
 
 __all__ = ["SqlRevisionStore", "content_sha256", "tree_sha256"]
 
+#: 32 MB. The whole table (3.7 GB) took 8 to 11 s of disk each hour and after each start.
+HISTORY_SAMPLE_PAGES = 4096
+
 
 def content_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -118,14 +121,21 @@ class SqlRevisionStore:
                 git_sha=git_sha, built_at=built_at, image_id=image_id, hostname=hostname,
             ))
 
-    async def history_sizes(self) -> dict[str, tuple[int, int]]:
-        """Report version counts and bytes per table so history growth remains attributable."""
+    async def history_sizes(
+        self, *, sample_pages: int = HISTORY_SAMPLE_PAGES,
+    ) -> dict[str, tuple[int, int]]:
+        """Report version counts and bytes per table so history growth remains attributable.
+        Exact up to `sample_pages`; beyond, projected from about that many pages."""
         async with self._engine.connect() as conn:
+            pages = (await conn.execute(sa.text(
+                "SELECT pg_relation_size('row_history') / current_setting('block_size')::int"
+            ))).scalar_one()
+            share = min(1.0, sample_pages / max(pages, 1))
             rows = (await conn.execute(sa.text(
                 "SELECT table_name, count(*), coalesce(sum(pg_column_size(h.*)), 0) "
-                "FROM row_history h GROUP BY table_name"
-            ))).all()
-        return {str(r[0]): (int(r[1]), int(r[2])) for r in rows}
+                "FROM row_history h TABLESAMPLE SYSTEM (:percent) GROUP BY table_name"
+            ), {"percent": share * 100})).all()
+        return {str(r[0]): (round(r[1] / share), round(int(r[2]) / share)) for r in rows}
 
     @staticmethod
     async def _blobs(conn: AsyncConnection, blobs: Mapping[str, str]) -> None:

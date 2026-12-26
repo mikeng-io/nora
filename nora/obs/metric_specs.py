@@ -1226,12 +1226,12 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
     # series.
     _GaugeSpec(
         "nora_row_history_rows",
-        "Versions held in row_history, per covered table (hourly).",
+        "Versions held in row_history, per covered table (hourly, from a sample).",
         ("table",),
     ),
     _GaugeSpec(
         "nora_row_history_bytes",
-        "Bytes of row_history rows, per covered table (hourly).",
+        "Bytes of row_history rows, per covered table (hourly, from a sample).",
         ("table",),
     ),
     _GaugeSpec(

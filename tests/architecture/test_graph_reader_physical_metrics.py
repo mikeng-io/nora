@@ -20,6 +20,7 @@ _AGGREGATE = rf"(?:count\(\*\)|{_SIZE}|coalesce\({_SIZE},\s*0\))"
 _PHYSICAL_METRICS = re.compile(
     rf"select (?P<keys>{_GROUPS})(?:,\s*{_AGGREGATE})+ "  # noqa: S608 — AST proof pattern
     rf"from {_QUALIFIER}{_IDENTIFIER}(?: (?:as )?{_IDENTIFIER})? "
+    r"(?:tablesample system \(:percent\) )?"
     rf"group by (?P<group>{_GROUPS})",
 )
 
@@ -72,5 +73,8 @@ def test_physical_metrics_require_aggregated_bytes(projection):
     )
     assert _only_physical_aggregates(sql)
     assert not _only_physical_aggregates(sql.replace("count(*)", projection))
+    sampled = sql.replace(" GROUP BY", " TABLESAMPLE SYSTEM (:percent) GROUP BY")
+    assert _only_physical_aggregates(sampled)
+    assert not _only_physical_aggregates(sampled.replace("count(*)", projection))
     filtered = sql.replace(" GROUP BY", " WHERE h.op = 'update' GROUP BY")
     assert not _only_physical_aggregates(filtered)

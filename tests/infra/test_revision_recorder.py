@@ -275,3 +275,27 @@ async def test_a_reload_that_fails_validation_records_nothing(engine: Any, tmp_p
     await files.apoll()
     assert metrics.get("nora_config_reloads_total", file="policy.toml", outcome="refused") == 1
     assert await _policy_rows(engine) == [_policy(location=False)]
+
+
+async def test_history_growth_is_exact_when_small_and_projected_from_a_few_pages_when_large(
+    engine: Any,
+) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "INSERT INTO row_history (table_name, row_key, op, image, recorded_at) "
+            "SELECT CASE WHEN i % 4 = 0 THEN 'edge' ELSE 'messages' END, jsonb_build_object('id', i), 'insert', "
+            "jsonb_build_object('text', repeat('x', 900)), now() FROM generate_series(1, 8000) i"
+        ))
+    store = SqlRevisionStore(engine)
+    exact = await store.history_sizes()
+    assert (exact["edge"][0], exact["messages"][0]) == (2000, 6000)
+
+    async with engine.connect() as conn:
+        pages = (await conn.execute(sa.text(
+            "SELECT pg_relation_size('row_history') / 8192"))).scalar_one()
+    sampled = await store.history_sizes(sample_pages=pages // 4)
+
+    assert sampled != exact  # it read a part, not the whole table
+    for table, (rows, size) in exact.items():
+        assert sampled[table][0] == pytest.approx(rows, rel=0.4)
+        assert sampled[table][1] == pytest.approx(size, rel=0.4)

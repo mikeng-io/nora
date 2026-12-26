@@ -32,7 +32,7 @@ __all__ = ["RevisionRecorder", "read_manifest"]
 WATCH_INTERVAL_SECONDS = 30.0
 
 #: `measure_history` runs on the first tick and then every this many: hourly
-#: at the 30-second tick. It scans all of `row_history`, so not every tick.
+#: at the 30-second tick. It reads a sample of `row_history`, so not every tick.
 MEASURE_EVERY_TICKS = 120
 
 #: The `kind` label of `nora_revision_record_failures_total`, derived here
