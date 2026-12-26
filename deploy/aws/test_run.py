@@ -425,10 +425,9 @@ def run(template, image, emulator, database):
     """Start one of the template's functions, on a disk it cannot write to, as nobody it knows."""
     made = []
 
-    def _run(which: str, files: dict | None = None, address: str | None = None, router: str = "",
-             friend: str = ""):
-        network, there = database["network"], database["authority"].parent
-        name = f"nora-aws-fn-{uuid.uuid4().hex[:8]}"
+    def _run(which: str, files: dict | None = None, address: str = "", router="", friend=""):
+        network, there, name = (
+            database["network"], database["authority"].parent, f"nora-aws-fn-{uuid.uuid4().hex[:8]}")
         made.extend((name, f"{name}-aws", f"{name}-gateway"))
         held = {"NoraFiles": json.dumps(files or _files()),
                 "DatabaseAddressSecret": address or OWNER.format(host="db.test")}
@@ -454,7 +453,8 @@ def run(template, image, emulator, database):
                value["Fn::Sub"] if "Fn::Sub" in value else PORTAL if "Fn::Join" in value else
                MADE[re.sub(r"[0-9A-F]{8}$", "", value["Fn::GetAtt"][0])]
                if "Fn::GetAtt" in value else re.sub(r"[0-9A-F]{8}$", "", value["Ref"])
-               for key, value in function["Environment"]["Variables"].items()}
+               for key, value in function["Environment"]["Variables"].items()
+               if "Fn::If" not in value}  # her computer, which nobody switched on here
         env |= {"FILES_VERSION": "0" * 32,
                 "AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
                 "AWS_ACCESS_KEY_ID": "made-up", "AWS_SECRET_ACCESS_KEY": "made-up-role-key",
