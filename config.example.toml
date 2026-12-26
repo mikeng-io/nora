@@ -527,6 +527,11 @@ enabled = false
 [social.linkedin]
 enabled = false
 
+[social.accounts]
+enabled = false                                   # true: X and LinkedIn through the accounts sandbox (deploy/accounts-sandbox)
+# bridge_url = "http://social-bridge:19826"       # a release runs it while enabled, in place of [social] bridge_url
+# credential_env = "SOCIAL_BRIDGE_CREDENTIAL"
+
 [social.actions]
 enabled = false                                   # one Instagram login: a checkpoint a like earns also stops her messages
 # write_bridge_url = "http://social-write:19827"  # a release runs it while enabled (never the read bridge)

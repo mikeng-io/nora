@@ -512,6 +512,8 @@ services:
       - DISCORD_BRIDGE_CREDENTIAL=${DISCORD_BRIDGE_CREDENTIAL:-}
       - WHATSAPP_BRIDGE_CREDENTIAL=${WHATSAPP_BRIDGE_CREDENTIAL:-}
       - INSTAGRAM_BRIDGE_CREDENTIAL=${INSTAGRAM_BRIDGE_CREDENTIAL:-}
+      # What the social bridge knows Nora by, with [social.accounts] enabled.
+      - SOCIAL_BRIDGE_CREDENTIAL=${SOCIAL_BRIDGE_CREDENTIAL:-}
       # With [platforms.discord] mode = "direct" Nora asks the audio controllers herself and needs
       # VOICE_CONTROLLER_CREDENTIAL here too. scripts/secret_delivery.py adds it then, and only then.
       # Operator bearer for Nora's private API door on 127.0.0.1:9110 (nora service only).
@@ -1600,6 +1602,43 @@ x-nora-social-write:
 
   volumes:
     social-write-state: {}
+
+# The social bridge on the accounts sandbox (docs/design/social/accounts.md). The release wrapper
+# adds it only with `[social.accounts] enabled`, from Nora's own image. The sandbox itself is the host's (deploy/accounts-sandbox).
+x-nora-accounts:
+  services:
+    social-bridge:
+      image: nora:latest
+      container_name: nora-social-bridge
+      labels:
+        io.nora.release.accounts: "true"
+      restart: unless-stopped
+      networks: [nora]
+      entrypoint: ["/app/.venv/bin/python", "-m", "nora.infra.social"]
+      command: []
+      environment:
+        NORA_SOCIAL_BRIDGE_RECOGNISER: ${SOCIAL_BRIDGE_RECOGNISER:-}
+        NORA_ACCOUNTS_SANDBOX_CREDENTIAL: ${ACCOUNTS_SANDBOX_CREDENTIAL:-}
+        NORA_ACCOUNTS_SANDBOX_URL: http://172.17.0.1:18766
+        NORA_SOCIAL_BRIDGE_HOST: 0.0.0.0
+        TZ: Asia/Hong_Kong
+      read_only: true
+      tmpfs: ["/tmp:size=16m"]
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 128
+      mem_limit: 512m
+      healthcheck:
+        # Whether it serves. A silent sandbox is told in the answer: restarting this mends nothing.
+        test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:19826/health"]
+        interval: 30s
+        timeout: 5s
+        start_period: 30s
+        start_interval: 2s
+        retries: 3
+      logging:
+        driver: json-file
+        options: {max-size: "10m", max-file: "3"}
 
 # The release wrapper materialises this extension only with deploy_ory enabled.
 # Compose interpolates extensions too. Escape literal dollars for both readers.

@@ -73,12 +73,12 @@ class Host:
             if stage == "final-compose-config":
                 self.models.append(json.loads(text))
             return text
-        if stage == "social-write-validation":
+        if stage in ("social-write-validation", "accounts-validation"):
             env = dict(line.split("=", 1) for line in
                        Path(command[command.index("--env-file") + 1]).read_text().splitlines())
             subprocess.run([sys.executable, "-c", command[-1]], cwd=ROOT, check=True,  # noqa: S603
                            capture_output=True, env={**env, "PYTHONPATH": str(ROOT)})
-        if stage == "social-write-find-containers":
+        if stage in ("social-write-find-containers", "accounts-find-containers"):
             return "\n".join(self.running)
         if stage == "stamp-readback":
             return json.dumps(self.manifest)
@@ -185,6 +185,6 @@ def test_going_back_to_a_release_without_the_bridge_removes_it(host: Host) -> No
 
 
 def test_a_loose_switch_is_refused() -> None:
-    assert komodo_deploy.social_write_settings({}) == {}
+    assert komodo_deploy.social_settings({}, "actions") == {}
     with pytest.raises(ValueError, match="boolean"):
-        komodo_deploy.social_write_settings({"social": {"actions": {"enabled": "true"}}})
+        komodo_deploy.social_settings({"social": {"actions": {"enabled": "true"}}}, "actions")

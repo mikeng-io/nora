@@ -37,6 +37,7 @@ updates:
   directories:
   - /
   - /app
+  - /deploy/accounts-sandbox
   - /deploy/aws
   - /deploy/bridge-projection
   - /deploy/computer

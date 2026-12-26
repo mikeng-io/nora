@@ -1270,7 +1270,9 @@ make the container again.
 
 ## 10. "The social desktop: VNC, Chrome, OpenCLI"
 
-The browser runtime behind the X and LinkedIn tools is four pieces on the
+With `[social.accounts]` enabled none of this serves X and LinkedIn: see
+[the accounts sandbox](../../deploy/accounts-sandbox/README.md). Without it, the browser runtime
+behind the X and LinkedIn tools is four pieces on the
 host, all systemd **user** services or user installs — none of them is the
 Nora container, and Nora runs fine with all of them down (the tool answers
 `unavailable`). See [Configuration](configuration.md) and [the content-filter decision](../adr/0030-content-filters-are-disabled-by-default-and-reversible.md).

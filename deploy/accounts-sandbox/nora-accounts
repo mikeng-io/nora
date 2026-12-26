@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# nora-accounts: the sandbox service of docs/design/social/accounts.md, and the only thing that
+# starts the accounts sandbox. Runs on the deploy host as the user that ran `sbx login`.
+#
+#   nora-accounts build            build the image and load it into sbx
+#   nora-accounts serve            start the sandbox and stay with it (the systemd unit runs this)
+#   nora-accounts status           one line: the sandbox, whether it answers, its network rules
+#   nora-accounts screen-password  set the password of the operator's view of the screen
+#   nora-accounts save FILE        write the browser's profile, sessions included, to FILE (0600)
+#   nora-accounts load FILE        put such a file in place of the profile
+#   nora-accounts recreate         a new machine from the built image, with the profile kept
+#
+# save, load and recreate need the unit stopped: a browser that is running writes to its profile.
+set -uo pipefail   # no -e: every step checks its own result and says what failed
+
+# The unit's settings, so that a machine made by hand is the same: NAME=value lines.
+SETTINGS=${NORA_ACCOUNTS_SETTINGS:-$HOME/.config/nora-accounts.env}
+# shellcheck disable=SC1090
+[ ! -f "$SETTINGS" ] || . "$SETTINGS"
+
+NAME=${NORA_ACCOUNTS_NAME:-nora-accounts}
+IMAGE=${NORA_ACCOUNTS_IMAGE:-nora-accounts:latest}
+HOST_IP=${NORA_ACCOUNTS_HOST_IP:-172.17.0.1}   # docker0: containers reach it, the LAN does not
+HOST_PORT=${NORA_ACCOUNTS_PORT:-18766}
+# The host's own address in the private network; empty publishes no screen.
+SCREEN_IP=${NORA_ACCOUNTS_SCREEN_IP:-}
+SCREEN_PORT=${NORA_ACCOUNTS_SCREEN_PORT:-5903}
+MEMORY=${NORA_ACCOUNTS_MEMORY:-2g}
+CPUS=${NORA_ACCOUNTS_CPUS:-2}
+SECRETS=${NORA_SECRET_FILE:-$HOME/workspace/nora/secret.toml}
+UNIT=${NORA_ACCOUNTS_UNIT:-nora-accounts}
+STATE_DIR=${NORA_ACCOUNTS_STATE_DIR:-$HOME/.local/state/nora-accounts}
+HERE=$(cd "$(dirname "$0")" && pwd)
+LOOK_SECONDS=${NORA_ACCOUNTS_LOOK_SECONDS:-20}
+START_LOOKS=${NORA_ACCOUNTS_START_LOOKS:-60}   # one a second
+HOME_IN_VM=/home/box
+
+# sbx refuses every address that is not listed. The sites, what their sign-in asks a person, and
+# Chrome's store for OpenCLI's extension.
+EGRESS_ALLOW=(
+    x.com '*.x.com' twitter.com '*.twitter.com' '*.twimg.com' t.co
+    linkedin.com '*.linkedin.com' '*.licdn.com'
+    '*.arkoselabs.com' www.google.com www.gstatic.com
+    clients2.google.com clients2.googleusercontent.com
+)
+
+# Point sbx away from the desktop's keyring: on a headless host it is locked, and each call would
+# leave descriptors open in it until every sandbox hangs.
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
+
+log() { echo "$(date +%FT%T%z) nora-accounts: $*" >&2; }
+die() { log "$1"; exit "${2:-1}"; }
+
+# The sandbox's state, `absent`, or `unknown` for an answer that cannot be read: never act on that.
+state() {
+    timeout 30 sbx ls --json </dev/null 2>/dev/null | python3 -c '
+import json, sys
+try:
+    found = [s.get("status") or "unknown" for s in json.load(sys.stdin)["sandboxes"]
+             if s.get("name") == sys.argv[1]]
+except (ValueError, KeyError, TypeError):
+    found = ["unknown"]
+print(found[0] if found else "absent")' "$NAME"
+}
+
+live() { curl -fsS -m 5 "http://$HOST_IP:$HOST_PORT/live" 2>/dev/null | grep -q '"accountsd"'; }
+
+# Which of the allowed addresses this sandbox has no rule for, one a line; fails when sbx's list
+# cannot be read.
+egress_missing() {
+    timeout 30 sbx policy ls --json </dev/null 2>/dev/null | python3 -c '
+import json, sys
+name, wanted = sys.argv[1], sys.argv[2:]
+try:
+    held = {res for r in json.load(sys.stdin)["rules"]
+            if r.get("resource_type") == "network" and r.get("decision") == "allow"
+            and r.get("applies_to") == "sandbox:" + name for res in r.get("resources") or []}
+except (ValueError, KeyError, TypeError):
+    sys.exit(2)
+print("\n".join(w for w in wanted if w not in held and w + ":443" not in held))' \
+        "$NAME" "${EGRESS_ALLOW[@]}"
+}
+
+# The rules live in the daemon of sbx and not in the machine, so every start looks.
+egress_apply() {
+    local missing address
+    missing=$(egress_missing) || { log "network rules: sbx's list could not be read"; return 1; }
+    while IFS= read -r address; do
+        [ -n "$address" ] || continue
+        timeout 30 sbx policy allow network --sandbox "$NAME" "$address" </dev/null >/dev/null 2>&1 \
+            || log "network rules: $address was not added"
+    done <<<"$missing"
+    missing=$(egress_missing) && [ -z "$missing" ] || { log "network rules: not complete"; return 1; }
+}
+
+create() {
+    local ports=(-p "$HOST_IP:$HOST_PORT:8080")
+    [ -n "$SCREEN_IP" ] && ports+=(-p "$SCREEN_IP:$SCREEN_PORT:5900")
+    # `sbx run` needs a folder of the host: an empty one that nothing reads. `-d`, because a machine
+    # made without it is stopped 30 s after its last session.
+    { mkdir -p "$STATE_DIR/unused" && chmod 700 "$STATE_DIR" "$STATE_DIR/unused"; } || die "no $STATE_DIR"
+    log "creating $NAME from $IMAGE"
+    timeout 180 sbx run -d --name "$NAME" -m "$MEMORY" --cpus "$CPUS" --pull never --skills off \
+        -t "$IMAGE" "${ports[@]}" shell "$STATE_DIR/unused" </dev/null >/dev/null || die "create failed" 6
+}
+
+ensure() {
+    case "$(state)" in
+        absent) create ;;
+        unknown) die "sbx did not say whether $NAME exists" 7 ;;
+    esac
+    egress_apply || true   # a missing rule closes an address; it is no reason to serve nothing
+}
+
+recogniser() {
+    ACCOUNTS_RECOGNISER=$(python3 -c '
+import pathlib, sys, tomllib
+held = tomllib.loads(pathlib.Path(sys.argv[1]).read_text()).get("credentials", {})
+print(held.get("ACCOUNTS_SANDBOX_RECOGNISER", ""))' "$SECRETS") || die "$SECRETS could not be read" 3
+    [ -n "$ACCOUNTS_RECOGNISER" ] || die "ACCOUNTS_SANDBOX_RECOGNISER is not set in $SECRETS" 3
+    export ACCOUNTS_RECOGNISER
+}
+
+cmd_serve() {
+    local session missed=0 looks=0
+    recogniser
+    ensure
+    # Every start is a clean one: a frozen browser and all that hangs on it end here.
+    timeout 60 sbx stop "$NAME" </dev/null >/dev/null 2>&1 || log "stopping it first failed"
+    # One `sbx exec` for as long as it serves; reads go over the port.
+    sbx exec -e ACCOUNTS_RECOGNISER "$NAME" python3 /opt/accounts/accountsd.py </dev/null &
+    session=$!
+    trap 'kill "$session" 2>/dev/null; timeout 60 sbx stop "$NAME" </dev/null >/dev/null 2>&1; exit 0' TERM INT
+    until live; do
+        kill -0 "$session" 2>/dev/null || die "it ended while starting" 8
+        looks=$((looks + 1))
+        [ "$looks" -lt "$START_LOOKS" ] || { kill "$session"; die "it did not answer in time" 8; }
+        sleep 1
+    done
+    log "serving"
+    # It ends when the social bridge asks for a restart, and when it stops answering here: the unit
+    # starts it again either way.
+    while kill -0 "$session" 2>/dev/null; do
+        if live; then missed=0; else missed=$((missed + 1)); fi
+        [ "$missed" -lt 3 ] || { log "silent"; kill "$session" 2>/dev/null; exit 9; }
+        sleep "$LOOK_SECONDS" & wait $!
+    done
+    die "it ended" 9
+}
+
+cmd_status() {
+    local rules answers=no
+    live && answers=yes
+    rules=$(egress_missing) && rules=$([ -z "$rules" ] && echo complete || echo MISSING) || rules=unknown
+    echo "sandbox=$(state) answers=$answers rules=$rules"
+    [ "$answers" = yes ] && [ "$rules" = complete ]
+}
+
+stopped() {
+    case "$(systemctl --user is-active "$UNIT" 2>/dev/null)" in
+        inactive|failed) ;;
+        *) die "stop the unit first, and see that it is: systemctl --user stop $UNIT" 4 ;;
+    esac
+}
+
+cmd_build() {
+    local tar rc
+    mkdir -p "$STATE_DIR" && tar=$(mktemp "$STATE_DIR/image.XXXXXX") || exit 1
+    docker build --pull --network=host -t "$IMAGE" "$HERE" \
+        && docker save "$IMAGE" -o "$tar" && timeout 600 sbx template load "$tar" </dev/null
+    rc=$?
+    rm -f "$tar"
+    [ "$rc" = 0 ] || die "build failed" 5
+}
+
+cmd_save() {
+    local file=${1:?nora-accounts save FILE} entries
+    [ ! -e "$file" ] || die "$file exists"
+    stopped
+    # Caches are most of a profile and hold nothing worth a move.
+    (umask 077 && timeout 600 sbx exec "$NAME" sh -c "cd $HOME_IN_VM && tar -czf - \
+        --exclude='*Cache*' --exclude='Singleton*' profile \$(ls .vnc-password 2>/dev/null)" \
+        </dev/null >"$file") || { rm -f "$file"; die "the profile was not saved"; }
+    entries=$(tar -tzf "$file" 2>/dev/null) || { rm -f "$file"; die "the profile was not saved whole"; }
+    [[ $entries == *Cookies* ]] || { rm -f "$file"; die "the profile holds no cookies"; }
+    log "saved"
+}
+
+cmd_load() {
+    local file=${1:?nora-accounts load FILE}
+    [ -r "$file" ] || die "$file cannot be read"
+    stopped
+    ensure
+    # Unpacked beside the one in place, which goes only when all of it has arrived.
+    timeout 600 sbx exec -i "$NAME" sh -c "cd $HOME_IN_VM && rm -rf arriving && mkdir -m 700 arriving \
+        && tar -xzf - -C arriving && test -d arriving/profile && rm -rf profile \
+        && mv arriving/profile profile \
+        && { [ ! -f arriving/.vnc-password ] || mv arriving/.vnc-password .; } && rm -rf arriving" \
+        <"$file" || die "the profile was not loaded; the one in place was kept"
+    log "loaded"
+}
+
+cmd_recreate() {
+    local kept
+    stopped
+    case "$(state)" in
+        unknown) die "sbx did not say whether $NAME exists" 7 ;;
+        absent) ensure; return ;;
+    esac
+    mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
+    kept="$STATE_DIR/profile-$(date +%Y%m%dT%H%M%S).tgz"
+    cmd_save "$kept"
+    timeout 60 sbx rm --force "$NAME" </dev/null >/dev/null 2>&1 || die "the old machine stays; its profile is in $kept"
+    log "the only copy of the sessions is now $kept: if this stops, make the machine and load it"
+    ensure
+    cmd_load "$kept" && rm -f "$kept"
+}
+
+case "${1:-}" in
+    build) cmd_build ;;
+    serve) cmd_serve ;;
+    status) cmd_status ;;
+    screen-password) exec sbx exec -it "$NAME" x11vnc -storepasswd "$HOME_IN_VM/.vnc-password" ;;
+    save) cmd_save "${2:-}" ;;
+    load) cmd_load "${2:-}" ;;
+    recreate) cmd_recreate ;;
+    *) sed -n '2,15p' "$0"; exit 64 ;;
+esac
