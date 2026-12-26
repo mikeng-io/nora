@@ -178,10 +178,13 @@ async def test_a_matter_that_was_revised_many_times_leaves_the_list_whole(world)
         prior = await _note(world, f"claim:trip-{n}", "The trip", "plan", state="superseded",
                             replaces=prior)
     trip = await _note(world, "claim:trip", "The trip", "plan", replaces=prior)
-    hotel = await _note(world, "claim:hotel", "Which hotel", "question")
-    await world.edge(hotel, prior, "draws_on")
+    # One part was hung on it at the start and one just now.
+    for key, title, to in (("claim:hotel", "Which hotel", "claim:trip-0"),
+                           ("claim:train", "Which train", prior)):
+        await world.edge(await _note(world, key, title, "question"), to, "draws_on")
     [thread] = await _listed(world)
-    assert (thread.anchor, [p.title for p in thread.parts]) == (trip, ["Which hotel"])
+    assert (thread.anchor, {p.title for p in thread.parts}) == (
+        trip, {"Which hotel", "Which train"})
 
 
 async def test_what_another_says_directly_changes_nothing_in_the_list_of_a_member(world, scenario):

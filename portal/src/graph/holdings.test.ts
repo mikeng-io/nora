@@ -205,6 +205,15 @@ test("a part of the first read that cannot be had leaves the rest drawn and said
   expect(ids(held.graph.get().knots)).toContain("asked");
 });
 
+test("a large page that Nora has no time for is asked for as small ones", async () => {
+  nora.begin([...matter(), said("older", 40)]);
+  nora.broken = (asked) => (asked as { limit?: number }).limit === 1_000;
+  const { page } = await look();
+  await pass(3_000);
+  const { graph } = page.getCurrentResult().data!;
+  expect([ids(graph.get().knots).includes("older"), graph.get().whole]).toEqual([true, true]);
+});
+
 test.each([["soon", 0], ["late", 10_000]])("in two units, where one cannot be read and the other answers %s, the other is drawn", async (_, lag) => {
   nora.begin([...matter(), said("elsewhere", 3)]);
   Object.assign(nora, { units: { elsewhere: "other" }, takes: 100, broken: (asked: { unit: string }) => asked.unit === "unit", lag: (asked: { unit: string }) => (asked.unit === "other" ? lag : 0) });

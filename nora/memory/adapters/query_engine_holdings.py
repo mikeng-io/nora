@@ -103,7 +103,7 @@ def _paths(
     ]
 
 
-@functools.lru_cache(maxsize=64)
+@functools.lru_cache(maxsize=16)  # ponytail: 1 to 4 MB each, so for a few members at a time
 def _candidates(
     unit: str, refs: tuple[str, ...], roomless: bool, viewer_ids: tuple[str, ...], follows: bool,
 ) -> sa.Select[Any] | None:

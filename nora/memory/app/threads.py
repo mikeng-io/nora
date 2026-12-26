@@ -55,7 +55,7 @@ from nora.memory.app.thread_evidence import (
     newest_pictures,
     shows,
 )
-from nora.memory.app.thread_shape import chains_of, linked, shape_of, with_matters
+from nora.memory.app.thread_shape import HOPS, chains_of, linked, shape_of, with_matters
 from nora.memory.domain.events import Event, EventKey, EventPlace, PartOfDay
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.matters import stated_sort
@@ -92,7 +92,7 @@ _ORDER = "owed_at,waits_on_viewer desc,changed_at desc,id"
 _EVENT_ORDER = "event_begins_at,id"
 #: One read's work: the candidates it examines, revision hops, edges and rows it admits.
 THREAD_BUDGET = GraphReadBudget(
-    anchors=200, candidates=200, revision_hops=8, edges=400, rows=400, seconds=5.0,
+    anchors=200, candidates=200, revision_hops=HOPS, edges=400, rows=400, seconds=5.0,
 )
 _HELD: tuple[EdgeType, ...] = ("serves", "rests_on", "draws_on")
 _CLAIM_STATES = {"live": "current", "awaiting_weighing": "disputed", "retired": "retired",
