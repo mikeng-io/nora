@@ -27,10 +27,23 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       shards: ${{ steps.plan.outputs.shards }}
     steps:
+      # A download sometimes hangs for minutes, and everything waits for it: it gets a minute
+      # and one more try. A healthy one takes at most 40 seconds.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &whole
           fetch-depth: 0
           persist-credentials: false
+      - &end_stopped
+        name: End the fetch that a stopped checkout leaves running
+        if: steps.checkout.outcome != 'success'
+        run: pkill -9 '^git' || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        with: *whole
       - uses: ./.github/actions/setup-python-env
       - id: plan
         env:
@@ -56,11 +69,19 @@ jobs:
       NORA_TEST_MAX_WORKERS: '4'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &lean
           fetch-depth: 0
           # Every commit, and an old file's text only when a test asks for it.
           filter: blob:none
           persist-credentials: false
+      - *end_stopped
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        with: *lean
       - uses: ./.github/actions/setup-ci-images
       - uses: ./.github/actions/setup-python-env
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -92,12 +113,20 @@ jobs:
     name: ${{ github.event.pull_request.draft && 'acceptance skipped on a draft' || 'acceptance' }}
     needs: [affected-plan, affected-shard]
     if: ${{ !cancelled() && github.event.pull_request.draft == false }}
-    timeout-minutes: 3
+    timeout-minutes: 4
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with: &tip
           persist-credentials: false
+      - *end_stopped
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        with: *tip
       - uses: ./.github/actions/setup-python-env
         with:
           venv-on-path: 'true'

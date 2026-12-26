@@ -81,7 +81,7 @@ def test_a_newer_run_for_the_same_pull_request_cancels_the_older():
 
 
 def test_jobs_check_out_full_history_and_keep_bounded_timeouts():
-    for name, minutes in (("affected-plan", 5), ("acceptance", 3)):
+    for name, minutes in (("affected-plan", 5), ("acceptance", 4)):
         assert JOBS[name]["timeout-minutes"] == minutes, name
     assert JOBS["affected-plan"]["outputs"]["full"] == "${{ steps.plan.outputs.full }}"
     assert JOBS["affected-shard"]["timeout-minutes"] == (
@@ -104,12 +104,10 @@ def test_python_jobs_set_up_through_the_shared_action():
         assert {"uses": "./.github/actions/setup-python-env"} in steps, name
     judge = JOBS["acceptance"]["steps"]
     setup = {"uses": "./.github/actions/setup-python-env", "with": {"venv-on-path": "true"}}
-    assert judge.index(setup) < next(
-        index for index, step in enumerate(judge) if "run" in step
-    ), "the verdict runs in the pinned environment"
+    runs = [step for step in judge if "run" in step and "checkout.outcome" not in step["if"]]
+    assert [step["run"] for step in runs] == ["python3 -m scripts.ci_plan verify affected"]
+    assert judge.index(setup) < judge.index(runs[0]), "the verdict runs in the pinned environment"
     assert "astral-sh/setup-uv" not in SOURCE and "uv sync" not in SOURCE
-    runs = [step["run"] for step in JOBS["acceptance"]["steps"] if "run" in step]
-    assert runs == ["python3 -m scripts.ci_plan verify affected"]
 
 
 def test_shards_never_fail_fast_and_run_with_the_complete_shards_services():
