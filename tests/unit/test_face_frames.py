@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from nora.infra.vision.preprocess import FrameExtractionError
+from nora.infra.vision.preprocess import FrameExtractionError, extract_frame
 from nora.media.adapters import video_frames
 from nora.media.adapters.video_frames import MAX_FRAMES, FfmpegFrames
 
@@ -44,21 +44,35 @@ async def test_a_photo_with_longer_music_keeps_the_frames_it_has(tmp_path: Path)
     assert len(stills) == MAX_FRAMES - 1
 
 
-async def test_a_cut_that_fails_makes_the_video_unread(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(("failing", "past_end"), [(3, False), (2, True), (2, False)],
+                         ids=["last-failed", "cut-short", "failed"])
+async def test_a_moment_that_fails_makes_the_video_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: int, past_end: bool,
 ) -> None:
     cuts = 0
 
-    async def second_fails(data: bytes, at_seconds: float) -> bytes:
+    async def one_fails(data: bytes, at_seconds: float) -> bytes:
         nonlocal cuts
         cuts += 1
-        if cuts == 2:
-            raise FrameExtractionError("ffmpeg did not finish")
+        if cuts == failing:
+            raise FrameExtractionError("no frame", past_end=past_end)
         return b"a frame"
 
-    monkeypatch.setattr(video_frames, "extract_frame", second_fails)
+    monkeypatch.setattr(video_frames, "extract_frame", one_fails)
     assert await FfmpegFrames().sample(_clip(tmp_path, 3)) is None
 
 
 async def test_bytes_that_are_no_video_give_no_frames() -> None:
     assert await FfmpegFrames().sample(b"generated, not a video") is None
+
+
+@pytest.mark.parametrize(("complaint", "past_end"), [(b"", True), (b"partial file", False)])
+async def test_only_a_clip_read_without_complaint_has_ended(
+    complaint: bytes, past_end: bool,
+) -> None:
+    async def nothing_came(*_: object) -> tuple[int, bytes, bytes]:
+        return 0, b"", complaint
+
+    with pytest.raises(FrameExtractionError) as refused:
+        await extract_frame(b"generated clip", 14.5, runner=nothing_came)
+    assert refused.value.past_end is past_end
