@@ -21,7 +21,7 @@ from nora.memory.adapters.graph_row_render import (
 )
 from nora.memory.adapters.matters import MATTERS_SHOWN, SUMMARY_CHARS, OpenMatter
 from nora.memory.app.act_scope import graph_handles
-from nora.memory.domain.matters import PLAN
+from nora.memory.domain.matters import PLAN, overdue
 from nora.memory.domain.presentations import EntityAnchor, OpenIntention, Profile, profile, standing
 from nora.memory.domain.proactive import ConditionWitness
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
@@ -143,7 +143,9 @@ class GraphPresentationBlocks:
                     ("id", handles[one.id]), *((("sort", one.sort),) if one.sort else ()),
                     *((("begins", when(one.valid_from, self._now)),)
                       if one.valid_from and one.sort == PLAN else ()),
-                    *((("until", when(one.valid_to, self._now)),) if one.valid_to else ())),
+                    *((("until", when(one.valid_to, self._now)),) if one.valid_to else ()),
+                    *((("overdue_since" if overdue(one.due, self._now) else "due",
+                        f"{one.due:%a %Y-%m-%d}"),) if one.due else ())),
                 body=lambda one: ". ".join(said for said in (
                     one.title, one_line(one.summary or one.text)[:SUMMARY_CHARS]) if said),
             )))

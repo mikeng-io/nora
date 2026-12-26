@@ -370,7 +370,8 @@ class _Admission:
         people = (target.pointer_ref for target in targets
                   if target.pointer_kind == "identity" and target.pointer_ref is not None)
         inherited = base.identities if base and not data.replace_about and not targets else ()
-        return tuple(dict.fromkeys((*row.identities, *people, *inherited)))
+        owing = (who for who in (data.owed_by, data.owed_to) if who not in (None, "nora"))
+        return tuple(dict.fromkeys((*row.identities, *people, *inherited, *owing)))
 
     def _get(self, ref: str, field: str, *, reason: FormRefusal) -> RowFacts:
         row = self.rows.get(ref)

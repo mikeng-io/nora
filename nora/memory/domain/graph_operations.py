@@ -82,6 +82,9 @@ class ClaimFields(EvidenceInput):
     valid_to: NotRequired[str]
     part_of_day: NotRequired[PartOfDay]
     places: NotRequired[list[PlaceInput]]
+    due: NotRequired[str]
+    owed_by: NotRequired[str]
+    owed_to: NotRequired[str]
     about: NotRequired[list[AboutInput]]
 
 
@@ -224,7 +227,7 @@ def parse_graph_operation(
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
             title=said.title, summary=said.summary, attribute=said.attribute,
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,
-            places=said.places,
+            places=said.places, due=said.due, owed_by=said.owed_by, owed_to=said.owed_to,
             apart="apart" in raw and bool(_string(raw, "apart")), unnamed=unnamed,
         )
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim

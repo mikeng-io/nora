@@ -81,7 +81,7 @@ from nora.memory.domain.conditions import (
 from nora.memory.domain.delivery_identity import DuplicateDeliveryError
 from nora.memory.domain.graph import StaleBaseError
 from nora.memory.domain.matters import MATTERS, same_company
-from nora.memory.domain.revisions import left_unsaid, with_what_it_keeps
+from nora.memory.domain.revisions import left_unsaid, with_owed, with_what_it_keeps
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
@@ -324,7 +324,7 @@ class AdmissionService:
             not isinstance(proposal, CreateIntention) or data.delivery_mode != "choose_moment"
         ):
             return Refusal("invalid_field", "rooms"), ()
-        principals = _principals(data) if isinstance(data, CreateIntention) else ()
+        principals = _principals(data)
         related: tuple[Stored, ...] = ()
         inputs = (data, *(fields(topic) for topic in topics))
         try:
@@ -343,7 +343,6 @@ class AdmissionService:
             }
             readable = frozenset(ids.union(entities.values()) & shown)
             rows = await self._members(await self._store.read(context.unit, readable), context.unit)
-            proposal = with_what_it_keeps(proposal, rows)
             for ref, key in entities.items():
                 row = rows.get(key)
                 if (key in readable and row is not None and row.unit == context.unit
@@ -351,6 +350,8 @@ class AdmissionService:
                         and row.pointer_kind in ("identity", "nora") and row.pointer_ref):
                     identities[ref] = ("nora" if row.pointer_kind == "nora" else
                                        await self._identity.identity(row.pointer_ref))
+            proposal, unknown_people = with_owed(proposal, identities, rows)
+            proposal = with_what_it_keeps(proposal, rows)
             busy: dict[str, bool] = {}
             place, base = context, None
             if from_elsewhere(rows.get(changed_row(proposal)), context):
@@ -395,6 +396,7 @@ class AdmissionService:
             stored = Stored(
                 choice.row.id, choice.base.id if choice.base is not None else None,
                 tuple(extra.row.id for extra in choice.deliveries), *left_unsaid(proposal),
+                unknown_people=unknown_people,
             )
             related = tuple(Stored(topic.row.id, topic.base.id if topic.base else None)
                             for topic in choice.topics)
@@ -684,7 +686,11 @@ class AdmissionService:
         return None
 
 
-def _principals(data: CreateIntention) -> tuple[str, ...]:
+def _principals(data: ProposalFields) -> tuple[str, ...]:
+    if isinstance(data, CreateClaim):
+        return tuple(name for name in (data.owed_by, data.owed_to) if name is not None)
+    if not isinstance(data, CreateIntention):
+        return ()
     said = data.event.event if data.event is not None else None
     asked_by = said.created_by if said is not None else None
     return (data.owner, data.owed_to, *((asked_by,) if asked_by is not None else ()))

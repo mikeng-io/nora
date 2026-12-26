@@ -92,7 +92,8 @@ The thread is the anchor and what its edges reach, within the read's bounds.
   of time, in the order the events begin. From now on, that is what is coming; a plan is in it by
   its day or the day it is due by, and a thread that says no time is not. One matter is one event: its steps and its parts
   of the same day are told with it, under its name and with the people of all of them. A part on
-  another day is told by itself, and so is one whose matter the reader may not see.
+  another day is told by itself, and so is one whose matter the reader may not see. The
+  [map](map.md) leaves out what is only due by a day, for that takes place nowhere.
 - A list of threads is paged by [cursor](../api/conventions.md#paging) in that order.
   The order is computed again for each page and nothing is held for the caller
   between pages, because [nothing stores a thread](#threads). So a thread whose

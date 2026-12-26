@@ -26,6 +26,7 @@ from nora.memory.app.act_scope import (
 )
 from nora.memory.domain.events import Event, event_in_span
 from nora.memory.domain.exchanges import clip_exchange_text
+from nora.memory.domain.matters import overdue
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
 from nora.memory.domain.retrieval import RetrievedRow, edge_cause
@@ -202,6 +203,12 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
             parts.append(f"Takes place {_where(held)}")
     elif row.valid_to:
         parts.append(f"Valid until {when(row.valid_to, now)}")
+    if row.due is not None:
+        late = row.state == "live" and not row.valid_to and overdue(row.due, now)
+        parts.append(f"To be done by {row.due:%a %Y-%m-%d}{', overdue' if late else ''}")
+    if row.owed_by or row.owed_to:
+        parts.append(" ".join(("Owed", *((f"by {row.owed_by}",) if row.owed_by else ()),
+                               *((f"to {row.owed_to}",) if row.owed_to else ()))))
     return _sentences(parts)
 
 

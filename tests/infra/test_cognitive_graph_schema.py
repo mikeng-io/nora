@@ -35,7 +35,7 @@ EXTRAS = {
                "source_ref_kind", "source_ref_value"},
     "claim": {"part", "content", "prediction", "window_end", "grade",
               "title", "summary", "attribute", "value", "sort", "part_of_day", "places",
-              "parts_checked_at"},
+              "due", "owed_by", "owed_to", "parts_checked_at"},
     "intention": {
         "owner", "owed_to", "form", "content", "done_when_form", "done_when",
         "holds_while_form", "holds_while", "drop_when_form", "drop_when",

@@ -106,6 +106,8 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ),
     ("claim", "lineage"): _LINEAGE,
     ("claim", "places"): "where a plan takes place: names, a town and a point on the map",
+    ("claim", "owed_by"): "who has to do it: a person's id, or nora",
+    ("claim", "owed_to"): "for whom it has to be done: a person's id, or nora",
     ("edge", "lineage"): _LINEAGE,
     ("entity", "lineage"): _LINEAGE,
     ("watch_result", "lineage"): _LINEAGE,

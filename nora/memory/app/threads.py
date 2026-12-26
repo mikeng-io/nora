@@ -58,7 +58,7 @@ from nora.memory.app.thread_evidence import (
 from nora.memory.app.thread_shape import HOPS, chains_of, linked, shape_of, with_matters
 from nora.memory.domain.events import Event, EventKey, EventPlace, PartOfDay
 from nora.memory.domain.graph import EdgeType
-from nora.memory.domain.matters import stated_sort
+from nora.memory.domain.matters import overdue, stated_sort
 from nora.memory.domain.member_scope import shared_room
 from nora.memory.domain.query_engine import (
     DeedAccount,
@@ -199,6 +199,19 @@ class ShownEvent:
     part_of_day: PartOfDay | None
     places: tuple[ShownPlace, ...]
     created_by: ActivePerson | None
+    #: Whether `day` is the one it has to be done by, and whether that has passed.
+    due: bool = False
+    overdue: bool = False
+
+
+@dataclass(frozen=True)
+class ShownOwed:
+    """Who has to do a matter and for whom: a person or Nora, each only where they can be named."""
+
+    by: ActivePerson | None = None
+    by_nora: bool = False
+    to: ActivePerson | None = None
+    to_nora: bool = False
 
 
 @dataclass(frozen=True)
@@ -230,6 +243,7 @@ class ShownThread:
     #: Whom an intention is owed to: a person's id or `nora`.
     owed_to: str | None
     event: ShownEvent | None = None
+    owed: ShownOwed | None = None
     #: What a situation is called, and the span it holds in; an intention says when in its event.
     title: str | None = None
     summary: str | None = None
@@ -474,6 +488,8 @@ class ThreadReads:
                 places.get((place.circle_id or "", place.place_id or "")),
                 self._guard.safe_text(place.name), *self._found(place)) for place in event.places),
             created_by=people.get(event.created_by) if event.created_by else None,
+            due=event.due,
+            overdue=event.due and is_open(draft.anchor) and overdue(event.day, draft.now),
         )
 
     def _render(
@@ -518,7 +534,7 @@ class ThreadReads:
             ) if detail else (),
             stoppable=draft.stoppable, stopped=draft.stopped,
             key=draft.key, owed_to=owed_to(anchor, people),
-            event=self._event(draft, people, places),
+            event=self._event(draft, people, places), owed=_owed(anchor, people),
             title=names.title, summary=names.summary,
             since=since, until=until,
             whose="people" if anchor.kind == "claim" or held_event(anchor, Walk()) else "nora",
@@ -572,6 +588,13 @@ class ThreadReads:
         text = self._guard.safe_text(deed.text) if deed.text else None
         outcome = deed.outcome if deed.outcome in _OUTCOMES else None
         return ShownDeed(text=text, outcome=outcome, incomplete=deed.incomplete, at=deed.at)
+
+
+def _owed(row: GraphRow, people: Mapping[str, ActivePerson]) -> ShownOwed | None:
+    image = row.image or {}
+    by, to = (image.get(name) if row.kind == "claim" else None for name in ("owed_by", "owed_to"))
+    owed = ShownOwed(people.get(by or ""), by == NORA, people.get(to or ""), to == NORA)
+    return None if owed == ShownOwed() else owed
 
 
 async def _assemble(

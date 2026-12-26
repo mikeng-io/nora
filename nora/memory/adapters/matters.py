@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import cast
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -93,13 +93,14 @@ class OpenMatter:
     valid_to: datetime | None
     origin_room: str | None
     valid_from: datetime | None = None
+    due: date | None = None
 
 
 async def open_matters(
     conn: AsyncConnection, unit: str, at: datetime, limit: int,
 ) -> Sequence[OpenMatter]:
     """Those that go on and hang under no other that does: the ones that end first, and then
-    those without an end, the newest first."""
+    those without an end or a day they are due, the newest first."""
     tied, e = ties(unit, at), EDGE.c
     goes_on = _goes_on(unit, at, tied)
     inside = sa.exists().where(e.unit == unit, e.src_id == _C.id, e.type == HANGS_BY,
@@ -109,11 +110,13 @@ async def open_matters(
     rows = await conn.execute(sa.select(
         _C.id, _C.sort, sa.case((known, _C.title)).label("title"),
         sa.case((known, _C.summary)).label("summary"), _C.content, _C.valid_to,
-        _C.origin_room, _C.valid_from,
+        _C.origin_room, _C.valid_from, _C.due,
     ).where(*_open(unit, at, tied), listed(_C, at, tied), ~inside).order_by(
-        _C.valid_to.asc().nulls_last(), _C.asserted_at.desc(), _C.id).limit(limit))
+        sa.func.coalesce(_C.valid_to, _C.due).asc().nulls_last(),
+        _C.asserted_at.desc(), _C.id).limit(limit))
     return tuple(OpenMatter(row.id, row.sort, row.title, row.summary, _content_text(row.content),
-                            row.valid_to, row.origin_room, row.valid_from) for row in rows)
+                            row.valid_to, row.origin_room, row.valid_from, row.due)
+                 for row in rows)
 
 
 async def matters_like(

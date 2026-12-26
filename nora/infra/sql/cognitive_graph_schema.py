@@ -226,6 +226,8 @@ CLAIM = sa.Table(
     # What a situation asks of people, and the part of the day it begins on without an hour.
     sa.Column("sort", sa.Text), sa.Column("part_of_day", sa.Text),
     sa.Column("places", pg.JSONB(none_as_null=True)),  # where a plan takes place
+    # The day a situation has to be done by, and who owes it to whom: a person's id or `nora`.
+    sa.Column("due", sa.Date), sa.Column("owed_by", sa.Text), sa.Column("owed_to", sa.Text),
     # When the reviser last looked at it for a missing part, whether or not it found one.
     sa.Column("parts_checked_at", sa.DateTime(timezone=True)),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_claim"),
@@ -253,6 +255,9 @@ CLAIM = sa.Table(
         "part_of_day IS NULL OR (part = 'situation' AND valid_from IS NOT NULL AND part_of_day "
         "IN ('morning', 'afternoon', 'evening', 'night'))", name="ck_claim_part_of_day"),
     sa.CheckConstraint("places IS NULL OR part = 'situation'", name="ck_claim_places"),
+    sa.CheckConstraint(
+        "part = 'situation' OR (due IS NULL AND owed_by IS NULL AND owed_to IS NULL)",
+        name="ck_claim_owed"),
 )
 
 INTENTION = sa.Table(

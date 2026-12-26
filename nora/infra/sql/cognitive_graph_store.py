@@ -69,7 +69,7 @@ _CONTENT: dict[sa.Table, tuple[str, ...]] = {
     ),
     CLAIM: (
         "content", "prediction", "window_end", "grade", "title", "summary", "sort",
-        "attribute", "value", "part_of_day", "places",
+        "attribute", "value", "part_of_day", "places", "due", "owed_by", "owed_to",
     ),
     INTENTION: (
         "content",

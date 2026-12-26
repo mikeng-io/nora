@@ -9,10 +9,11 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import cast, get_args
 
 from nora.domain.prompt import HKT
+from nora.domain.time_text import read_time
 from nora.memory.domain.attributes import ATTRIBUTES, known_attribute
 from nora.memory.domain.events import MAX_PLACES, PLACE_NAME_MAX, EventPlace, PartOfDay
 from nora.memory.domain.matters import stated_sort
@@ -37,6 +38,9 @@ class ClaimParts:
     sort: str | None = None
     part_of_day: PartOfDay | None = None
     places: tuple[EventPlace, ...] = ()
+    due: date | None = None
+    owed_by: str | None = None
+    owed_to: str | None = None
 
     @property
     def empty(self) -> bool:
@@ -61,7 +65,9 @@ def stated_parts(raw: Mapping[str, object], part: str) -> ClaimParts:
     if part == "situation":
         return ClaimParts(title, summary, sort=stated_sort(raw.get("sort")),
                           part_of_day=_part_of_day(raw.get("part_of_day")),
-                          places=_places(raw.get("places")))
+                          places=_places(raw.get("places")), due=_due(raw.get("due")),
+                          owed_by=_one_of_them(raw.get("owed_by")),
+                          owed_to=_one_of_them(raw.get("owed_to")))
     if part != "fact":
         return ClaimParts(title, summary)
     return ClaimParts(title, summary, known_attribute(raw.get("attribute")),
@@ -83,6 +89,18 @@ def is_a_day(begins: datetime | None) -> bool:
 def _part_of_day(said: object) -> PartOfDay | None:
     word = said.strip().lower() if isinstance(said, str) else ""
     return cast("PartOfDay", word) if word in get_args(PartOfDay) else None
+
+
+def _due(said: object) -> date | None:
+    """The day alone, also of a deadline that was given with its hour."""
+    at = read_time(said)
+    return at and at.astimezone(HKT).date()
+
+
+def _one_of_them(said: object) -> str | None:
+    """Who owes or is owed, as the writer named them: admission says who that is."""
+    name = said.strip() if isinstance(said, str) else ""
+    return "nora" if name == "nora:nora" or name.endswith(":nora:nora") else name or None
 
 
 def _places(said: object) -> tuple[EventPlace, ...]:

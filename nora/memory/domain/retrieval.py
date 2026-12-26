@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Protocol
 
 from nora.domain.lineage import LiveRoom, RenderRoom
@@ -193,6 +193,9 @@ class RetrievedRow:
     part: ClaimPart | None = None
     part_of_day: PartOfDay | None = None
     places: tuple[EventPlace, ...] = ()
+    due: date | None = None
+    owed_by: str | None = None
+    owed_to: str | None = None
     pointer_kind: PointerKind | None = None
     support: RetrievedSupport | None = None
     items_since: int | None = None
