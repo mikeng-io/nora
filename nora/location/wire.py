@@ -16,7 +16,8 @@ from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.location.adapters.tools import build as _build
 from nora.location.adapters.tools import scoped as _scoped
 from nora.location.app.asked_about import AskedAboutPlaces
-from nora.location.app.days import DaySources
+from nora.location.app.days import DaySources, PastDayReads
+from nora.location.app.map_reads import MapReads
 from nora.location.app.place_ids import PlaceNames, place_names
 from nora.location.app.places import (
     MemberUnits,
@@ -24,7 +25,13 @@ from nora.location.app.places import (
     PlaceOperations,
     PlaceReads,
 )
-from nora.location.app.positions import CurrentCircles, LocationUnit, NamedRooms, PositionReads
+from nora.location.app.positions import (
+    CurrentCircles,
+    Grounds,
+    LocationUnit,
+    NamedRooms,
+    PositionReads,
+)
 from nora.location.domain.rides import RailLine, RideGuesser
 from nora.location.domain.saved_places import UnitPlace
 
@@ -140,6 +147,20 @@ def past_days(cfg, episodes, audiences, rail_lines: Sequence[RailLine] = ()) -> 
         together_min_ms=int(analytics.colocation_min_overlap_seconds * 1000),
         rides=RideGuesser(rail_lines) if rail_lines else None,
     )
+
+
+def map_reads(
+    sources: DaySources, *, store: Any, bindings: BindingStore, named_rooms: NamedRooms,
+    current_circles: CurrentCircles, location_unit: LocationUnit, grounds: Grounds | None = None,
+    **clock: Any,
+) -> MapReads:
+    """The map's reads as its routes make them, for what Nora tells a person in their own chat."""
+    shared = {"store": store, "bindings": bindings, "named_rooms": named_rooms,
+              "current_circles": current_circles, "location_unit": location_unit, **clock}
+    days = PastDayReads(sources=sources, store=store, bindings=bindings,
+                        location_unit=location_unit, positions=PositionReads(**shared), **clock)
+    return MapReads(PositionReads(**shared, staying=days.staying, grounds=grounds), days,
+                    sources.timezone)
 
 
 @dataclass(frozen=True)

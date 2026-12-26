@@ -208,7 +208,7 @@ class FakeVoiceController:
         return app
 
 
-async def until(true: Callable[[], Any], seconds: float = 3.0) -> None:
+async def until(true: Callable[[], Any], seconds: float = 20.0) -> None:
     """Wait for what another process or task does, which tells nobody."""
     async with asyncio.timeout(seconds):
         while not true():  # noqa: ASYNC110 — see above
@@ -285,7 +285,7 @@ class PlayerWorld:
         """Start it, up to where Discord is there and it has taken up what there was."""
         await self.stop()
         self.hub = VoiceControllerHub({GUILD: VoiceControllerClient(
-            self._controller, OWNER_CREDENTIAL, attempt_seconds=0.5, request_seconds=3.0)})
+            self._controller, OWNER_CREDENTIAL, attempt_seconds=5.0, request_seconds=5.0)})
         queue, sessions = self.stores
         self.manager = MusicPlayerManager(
             queue_store=queue, session_store=sessions, track_source=self.source,

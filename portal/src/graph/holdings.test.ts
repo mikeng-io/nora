@@ -205,6 +205,15 @@ test("a part of the first read that cannot be had leaves the rest drawn and said
   expect(ids(held.graph.get().knots)).toContain("asked");
 });
 
+test("a large page that Nora has no time for is asked for as small ones", async () => {
+  nora.begin([...matter(), said("older", 40)]);
+  nora.broken = (asked) => (asked as { limit?: number }).limit === 1_000;
+  const { page } = await look();
+  await pass(3_000);
+  const { graph } = page.getCurrentResult().data!;
+  expect([ids(graph.get().knots).includes("older"), graph.get().whole]).toEqual([true, true]);
+});
+
 test.each([["soon", 0], ["late", 10_000]])("in two units, where one cannot be read and the other answers %s, the other is drawn", async (_, lag) => {
   nora.begin([...matter(), said("elsewhere", 3)]);
   Object.assign(nora, { units: { elsewhere: "other" }, takes: 100, broken: (asked: { unit: string }) => asked.unit === "unit", lag: (asked: { unit: string }) => (asked.unit === "other" ? lag : 0) });
@@ -409,6 +418,7 @@ test("a read that fails is said to, and asked again after a while, but only whil
   nora.begin(matter());
   const { held, leave } = await look();
   nora.silent = "words";
+  held.hers();
   await pass(100);
   expect([held.trouble.get(), nora.words.length]).toEqual([1, 1]);
   nora.silent = null;
@@ -427,7 +437,7 @@ test("a read that fails is said to, and asked again after a while, but only whil
 test("it waits longer after each read that failed, up to a minute, and not at all in a tab nobody sees", async () => {
   nora.begin(matter());
   nora.silent = "words";
-  await look();
+  (await look()).held.hers();
   const at: number[] = [];
   for (let s = 0; s <= 200; s++) { while (at.length < nora.words.length) at.push(s); await pass(1_000); }
   expect(at.slice(1).map((s, i) => s - at[i]!)).toEqual([5, 10, 20, 40, 60, 60]);
@@ -650,7 +660,7 @@ test("a busy group is read a few pages at a time, whichever unit they are of: a 
   await pass(2_000);
   expect(page.getCurrentResult().data!.graph.get().knots).toHaveLength(3_000);
   const pages = nora.shapes.filter((a) => "since" in a && a.limit > 1), newest = pages.filter((a) => "since" in a && !a.until && !a.cursor);
-  expect([nora.most, newest.length, newest.every((a) => a.limit === 125), pages.filter((a) => !newest.includes(a)).every((a) => a.limit === 400)]).toEqual([OUT, 2, true, true]);
+  expect([nora.most, newest.length, newest.every((a) => a.limit === 125), pages.filter((a) => !newest.includes(a)).every((a) => a.limit === 1_000)]).toEqual([OUT, 2, true, true]);
 });
 
 test("a large page without room for all lines of its rows is asked for again as small ones, and no line is missing", async () => {

@@ -1,32 +1,35 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Film, List, Maximize, X } from "lucide-react";
+import { Film, List, Maximize, Minus, Plus, X } from "lucide-react";
 import { Button, Spinner } from "glisse";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { HoldingKind } from "../api/holdings";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { Holding, HoldingKind } from "../api/holdings";
 import { inLanguage, t } from "../i18n";
 import { talk } from "../conversation/state";
 import { useDark } from "../shell/dark";
 import { night } from "../shell/theme";
 import { useMe } from "../shell/session";
 import { store } from "../shell/store";
-import { useThreads } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
+import { Card } from "./Card";
+import { Going, useMatters } from "./Going";
 import { hand } from "./hand";
 import { breakOff, coming, FARTHEST, graphQuery, openingQuery, WINDOW } from "./holdings";
 import { Labels } from "./Labels";
 import { KINDS, Listed } from "./Listed";
 import { Mark } from "./Mark";
 import { mattersOf, type Graph, type Knot } from "./model";
+import { Only } from "./Only";
 import { Opened } from "./Opened";
 import { Passage } from "./Passage";
 import { Pattern } from "./Pattern";
 import { scene, type Room, type Scene } from "./scene";
 import { tellable, wayTo } from "./story";
 import { Telling } from "./Telling";
-import { quoted, useRowWords, Words, wordsOf } from "./words";
+import { useRowWords, wordsOf } from "./words";
 
-export type GraphSearch = { row?: string; tell?: string };
+/** One row that is read or told, and whose rows, or of which room, are looked at alone. */
+export type GraphSearch = { row?: string | undefined; tell?: string | undefined; who?: string | undefined; room?: string | undefined };
 type Place = ((s: Scene) => void) | null;
 /** How many of the rows around a pointer have their words read before it gets to them. */
 const AROUND = 30;
@@ -62,10 +65,13 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const navigate = useNavigate();
   /** What had the keyboard when a row or a telling was opened. It is given back when that is closed, as soon as it shows again. */
   const from = useRef<HTMLElement | null>(null);
-  const go = useCallback((to: GraphSearch, instead = false) => {
+  const { who, room } = search;
+  const go = useCallback((next: GraphSearch, instead = false) => {
+    // What alone is looked at stays so through whatever is opened from it.
+    const to = { ...(who && { who }), ...(room && { room }), ...next };
     if ((to.row ?? to.tell) && !latest.current.away) from.current = document.activeElement as HTMLElement | null;
     void navigate({ to: "/graph", search: to, replace: instead, resetScroll: false, viewTransition: false });
-  }, [navigate]);
+  }, [navigate, who, room]);
   const open = useCallback((k: Knot | null) => go(k ? { row: k.row.id } : {}), [go]);
   // Without a picture nothing can be told: then it is read instead. A row beyond the picture is read alone.
   const id = search.row ?? search.tell;
@@ -89,9 +95,10 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   }, [held, id, asked, gone, !graph]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { just.current = undefined; }, [asked]);
   const away = !!asked;
-  // What goes on is named by the list that Threads shows, however much of the picture is there; not by a part of that list.
-  const { items, all, error, partly } = useThreads(), matters = all && !partly ? items : error || partly ? null : undefined;
-  useEffect(() => held?.name(matters), [held, matters]);
+  const matters = useMatters();
+  useEffect(() => held?.name(matters.known), [held, matters.known]);
+  useEffect(() => held?.only(who ? (r: Holding) => r.by === who || r.people.some((p) => p.id === who) : room ? (r: Holding) => r.room?.id === room : null), [held, who, room]);
+  const going = useMemo(() => matters.shown.filter((m) => (!who || m.people.some((p) => p.id === who)) && (!room || m.room?.id === room)), [matters.shown, who, room]);
   const talking = talk.open.use();
   const words = useRowWords();
   const latest = useRef({ away, over, held });
@@ -106,7 +113,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
     sized.observe(root.current!);
     if (!s) return (setGone(true), () => sized.disconnect());
     drawn.current = s;
-    const off = hand(stage.current!, s, (k, around = []) => { if (!latest.current.away) (setOver(k), latest.current.held?.say(around.slice(0, AROUND), false)); }, (k) => { if (!latest.current.away) open(k); });
+    const off = hand(stage.current!, s, (k, around = []) => { if (!latest.current.away) (setNamed(false), setOver(k), latest.current.held?.say(around.slice(0, AROUND), false)); }, (k) => { if (!latest.current.away) open(k); });
     // The threads to a row that is read go along when its page is scrolled.
     root.current!.addEventListener("scroll", s.ask, true);
     return () => { sized.disconnect(); off(); s.close(); drawn.current = null; };
@@ -132,7 +139,7 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
     if (knot) {
       setOver(null);
       const links = [...knot.before, ...knot.after];
-      return ready.light({ knots: new Map([...links.map((l) => [l.from === knot ? l.to : l.from, 1.7] as const), [knot, 3.2]]), links, veil: 0.1, struck: knot, led: () => pinsIn(root.current!, graph) });
+      return ready.light({ knots: new Map([...links.map((l) => [l.from === knot ? l.to : l.from, 1.7] as const), [knot, 3.2]]), links, veil: 0.07, struck: knot, led: () => pinsIn(root.current!, graph) });
     }
     if (!over) return ready.light(null);
     held!.say([over, ...over.before.map((l) => l.from), ...over.after.map((l) => l.to)]);
@@ -140,6 +147,10 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
     ready.light({ knots: new Map([...ways.flatMap((w) => w.knots).map((k) => [k, 1.7] as const), [over, 2.8]]), links: ways.flatMap((w) => w.links), veil: 0.24, struck: over });
   }, [over, ready, graph, held, knot, told, knot?.before.length]);
 
+  // A matter that is pointed at by its name is lit in the picture like one that is pointed at there.
+  const [named, setNamed] = useState(false);
+  const light = useCallback((anchor: string | null) => { setNamed(!!anchor); if (!latest.current.away) setOver((anchor && latest.current.held?.graph.get().knots.find((k) => k.row.id === anchor)) || null); }, []);
+  const openMatter = useCallback((anchor: string) => go({ row: anchor }), [go]);
   const stories = useMemo(() => (graph ? tellable(graph) : []), [graph]);
   const next = stories[(stories.findIndex((k) => k === told) + 1) % (stories.length || 1)];
   const leave = useCallback(() => go({}), [go]);
@@ -172,8 +183,8 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const steps = (e: KeyboardEvent) => {
     if (!graph || !ready || knot || told) return;
     late.current = null;
-    // Only what is there at the moment shown can be walked to.
-    const there = (k: Knot) => k.t <= ready.moment;
+    // Only what is there at the moment shown, and is not stepped back, can be walked to.
+    const there = (k: Knot) => k.t <= ready.moment && !k.faint;
     const here = over ?? mattersOf(graph).find(there) ?? graph.knots.findLast(there);
     const beside = (by: 1 | -1) => { const same = graph.knots.filter((k) => k.row.kind === here?.row.kind && there(k)); return same[same.indexOf(here!) + by]; };
     const first = (k: Knot | undefined, way: "before" | "after") => k?.[way].map((l) => (way === "before" ? l.from : l.to)).find(there);
@@ -213,11 +224,12 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
       <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={!graph || bare || undefined} data-first={(why && end) || undefined}>
         <canvas ref={canvas} aria-hidden="true" />
         <div className="gstage" ref={stage} tabIndex={0} role="group" aria-label={t("graph.stage")} onKeyDown={steps} />
-        {held && graph && !gone && !bare && <Labels held={held} open={open} onScene={labels} />}
-        {why && end && <Pattern />}
+        {held && graph && !gone && !bare && <Labels held={held} open={open} who={who} pick={(by) => go({ who: by ?? undefined, room: undefined })} onScene={labels} />}
+        {(why && end || (!graph && !read.error && !asked)) && <Pattern waits={!graph} />}
         <header className="ghead">
           <h1>{t("graph.title")}</h1>
           {graph ? (bare ? why : <p>{t(hers ? "graph.leadHers" : "graph.lead")}</p>) : !read.error && <Coming />}
+          {!bare && !gone && <Going matters={going} every={!!matters.known && !who && !room && new Set(going.map((m) => m.unit)).size < 2} waits={matters.known === undefined} lit={over?.row.id} light={light} open={openMatter} />}
         </header>
         {graph && !bare && <div className="gkinds legend" role="group" aria-label={t("graph.kinds")} onPointerLeave={() => setHovered(null)}>
           {[...kinds].reverse().map((k) => (
@@ -226,24 +238,29 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
           <span><svg className="gm open" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16C3 2 17 2 17 16" strokeWidth="2.4" strokeLinecap="round" /></svg>{t("graph.kind.open")}</span>
         </div>}
         <div className="gnote">
+          {graph && (who || room) && !told && !reading && <Only who={who} room={room} graph={graph} clear={() => go({ who: undefined, room: undefined })} />}
           <ReadNotice error={read.error} what={t("read.graph")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
           {trouble > 0 && <p role="status">{t("graph.trouble")}</p>}
           {lacks && <p role="status">{t("graph.partly")}</p>}
-          {back && !bare && graph && graph.since > -WINDOW && <p role="status">{t("graph.readingOlder")}</p>}
           {id && !asked && alone?.id === id && !alone.there && (
             <p className="gmiss" role="status"><span>{t("graph.notThere")}</span><button className="ib" onClick={() => go({})} aria-label={t("graph.close")}><X className="i" aria-hidden="true" /></button></p>
           )}
         </div>
         <p className="sr" aria-live="polite">{over?.read && !reading && t("graph.heard", { what: words.what(over.row), words: wordsOf(over), when: words.when(over.row) })}</p>
-        {over && !reading && !told && ready && <Hovered knot={over} scene={ready} onScene={hovering} />}
+        {back && !bare && graph && graph.since > -WINDOW && <p className="sr" role="status">{t("graph.readingOlder")}</p>}
+        {over && !reading && !told && ready && <Card knot={over} aside={named} came={held!.came.get()} scene={ready} onScene={hovering} />}
         {!bare && <div className="gtop">
-          {stories[0] && !gone && <Button variant="filled" icon={<Film aria-hidden="true" />} onClick={() => go({ tell: stories[0]!.row.id })}><span className="long">{t("graph.tell")}</span></Button>}
+          {stories[0] && !gone && <Button variant="filled" icon={<Film aria-hidden="true" />} aria-label={t("graph.tell")} onClick={() => go({ tell: stories[0]!.row.id })}><span className="long">{t("graph.tell")}</span></Button>}
           <span className="sp" />
+          {graph && !gone && <span className="gzoom">
+            <Button icon={<Minus aria-hidden="true" />} aria-label={t("graph.farther")} title={t("graph.farther")} onClick={() => ready?.zoom(0.5, undefined, 420)} />
+            <Button icon={<Plus aria-hidden="true" />} aria-label={t("graph.nearer")} title={t("graph.nearer")} onClick={() => ready?.zoom(2, undefined, 420)} />
+          </span>}
           {graph && !gone && <Button className="glistb" icon={<List aria-hidden="true" />} aria-label={t("graph.list")} aria-pressed={listed} onClick={() => setListed(!listed)}><span className="word">{t("graph.list")}</span></Button>}
           {graph && !gone && <Button icon={<Maximize aria-hidden="true" />} aria-label={t("graph.all")} title={t("graph.all")} onClick={() => ready?.all()} />}
         </div>}
-        {graph && graph.since <= -WINDOW && !bare && !gone && !told && <Passage graph={graph} scene={() => drawn.current} onScene={passage} />}
-        {held && graph && !bare && (listed || gone) && !told && <Listed held={held} kinds={kinds} open={open} {...(!gone && { close: () => setListed(false) })} />}
+        {graph && !bare && !gone && !told && <Passage graph={graph} scene={() => drawn.current} onScene={passage} />}
+        {held && graph && !bare && (listed || gone) && !told && <Listed held={held} kinds={kinds} open={open} who={who} pick={(by) => go({ who: by ?? undefined, room: undefined })} {...(!gone && { close: () => setListed(false) })} />}
         {reading && <Opened held={held!} knot={reading} known={just.current === reading.row.id} stands={!!graph} open={open} {...(!gone && { tell: (k: Knot) => go({ tell: k.row.id }) })} close={() => open(null)} />}
         {told && ready && <Telling key={told.row.id} held={held!} scene={ready} knot={told} {...(next && next !== told && { another: () => go({ tell: next.row.id }) })} close={leave} />}
       </div>
@@ -261,30 +278,6 @@ function Coming() {
 type Places = Map<string, NonNullable<Place>>;
 const keep = (places: Places, name: string, p: Place) => void (p ? places.set(name, p) : places.delete(name));
 
-/** The words of the row under a hand, beside it, wherever the picture takes it. */
-function Hovered({ knot: k, scene: s, onScene }: { knot: Knot; scene: Scene; onScene: (place: Place) => void }) {
-  const words = useRowWords(), box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const place = (s: Scene) => {
-      const el = box.current!, [x, y] = s.see(k.t, k.y, k.z), [width, height] = s.size, { left, right, top, bottom } = s.room;
-      el.style.transform = `translate(${x.toFixed(1)}px, ${Math.max(top + 40, y).toFixed(1)}px)`;
-      el.toggleAttribute("data-flip", x > width - right - 300);
-      // Beside a row that left the free part of the page there is nothing to say.
-      el.style.visibility = x >= left && x <= width - right && y >= 0 && y <= height - bottom + 40 ? "" : "hidden";
-    };
-    place(s);
-    onScene(place);
-    return () => onScene(null);
-  }, [k, s, onScene]);
-  return (
-    <div className="ghover" ref={box} aria-hidden="true">
-      <span className="small soft">{words.what(k.row)}</span>
-      <p className={quoted(k) ? "quoted" : undefined}><Words k={k} /></p>
-      <span className="small soft">{[words.when(k.row), words.ended(k.row)].filter(Boolean).join(" · ")}</span>
-    </div>
-  );
-}
-
 /** Where the words of each row that is read begin or end on the page, for its thread to go to. */
 function pinsIn(root: HTMLElement, graph: Graph): Map<Knot, [number, number]> {
   const box = root.getBoundingClientRect(), pins = new Map<Knot, [number, number]>();
@@ -296,7 +289,7 @@ function pinsIn(root: HTMLElement, graph: Graph): Map<Knot, [number, number]> {
 }
 
 /** How little room a row that is read needs beside one another, and how little the buttons over the picture need beside the list, in px. */
-const TWO_COLUMNS = 560, BUTTONS = 420;
+const TWO_COLUMNS = 560, BUTTONS = 420, ALL_BUTTONS = 600;
 
 /** What lies over the picture, so the eye looks past it. */
 function roomIn(root: HTMLElement): Room & { read: number; free: number } {
@@ -314,5 +307,8 @@ function fitted(root: HTMLElement): Room {
   const { read, free, ...room } = roomIn(root);
   root.toggleAttribute("data-slim", read < TWO_COLUMNS);
   root.toggleAttribute("data-tight", free < BUTTONS);
+  root.toggleAttribute("data-snug", free < ALL_BUTTONS);
+  // The kinds take a second line where there is little room, and the words above them make way.
+  root.style.setProperty("--legend", `${root.querySelector<HTMLElement>(":scope > .legend")?.offsetHeight || 32}px`);
   return room;
 }

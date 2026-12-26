@@ -34,7 +34,7 @@ is not drawn, and neither is what would only act on it; one quiet line names wha
 | **stays** | computed stays | a place, from when to when, and who of those visible was there too |
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
 | **together** | [times together](../location/README.md#the-map-read) among those visible | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
-| **events** | open threads whose [event](../agenda/README.md#an-event) is coming | a flag at the place, which opens who asked for it, when, and what each person answered; a place not settled yet has a flag at each candidate. One with no place the viewer may see on the map is in the list alone |
+| **events** | open threads whose [event](../agenda/README.md#an-event) is coming, or a plan's own day | a flag at the place, which opens who asked for it, when, and what each person answered; a place not settled yet has a flag at each candidate. One with no place the viewer may see on the map is in the list alone |
 | **places** | homes and other [saved places](../location/README.md#place-resolution) | a mark for what it is. While somebody is there it is lit: their pictures stand on it as one group, and under it are its name, theirs and how long each has been there. It opens who saved it, who may see it and what happens there. Of one that a person saved it says who is there now, and nothing of the days gone by, which do not name it |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
@@ -98,10 +98,12 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   [itself a change](../api/conventions.md#live-changes), and it clears before the next read.
 - Being together is shown only among people the viewer may see. That someone else was
   there is not said.
-- A coordinate reaches only a signed-in viewer's own client, through the
+- A coordinate reaches a signed-in viewer's own client, through the
   [map read](../location/README.md#the-map-read): the current position, the point
-  of a stay, the line of a trip and the point of a saved place. The portal keeps it only while the page is open. Nora's words and her context
-  still name places and never carry one.
+  of a stay, the line of a trip and the point of a saved place. The portal keeps it only while
+  the page is open. Beside that, Nora is given the point of a spot without a name when the viewer
+  asks her in [their own web chat](../location/README.md#position-reads), to look its street up.
+  Her words name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
   What was read of it stays on the device, so that it is there at once the next time, and goes when

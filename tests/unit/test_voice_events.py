@@ -122,22 +122,26 @@ async def test_an_event_that_could_not_be_applied_is_applied_later_and_waited_fo
         world, monkeypatch, caplog):
     """The list's store is away for a moment. The controller is told `pending` until it is done,
     never that it is done or was refused."""
-    monkeypatch.setattr(player_module, "_FIRST_PAUSE_SECONDS", 0.4)
+    monkeypatch.setattr(player_module, "_FIRST_PAUSE_SECONDS", 0.05)
     _, player = world
     playback = await _playing(world, "a", "b")
     real, away = player.manager.on_track_finished, [True]
+    asked_on, back = asyncio.Event(), asyncio.Event()
 
     async def _sometimes(*args, **said):
         if away and away.pop():
             raise RuntimeError("the store is away")
+        asked_on.set()
+        await back.wait()
         return await real(*args, **said)
 
     monkeypatch.setattr(player.manager, "on_track_finished", _sometimes)
     with caplog.at_level(logging.ERROR):
         first = asyncio.create_task(
             player.report("track_finished", id="ended", playback=playback))
-        await asyncio.sleep(0.15)
+        await asyncio.wait_for(asked_on.wait(), 20)
         meanwhile = await player.report("track_finished", id="ended", playback=playback)
+        back.set()
 
     assert meanwhile["outcome"] == "pending"
     assert (await first)["outcome"] == "complete"

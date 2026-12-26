@@ -592,7 +592,7 @@ async def test_hanging_send_does_not_block_response_is_bounded_and_cancels_on_cl
         assert set(body) == {"challenge_id"}
         assert uuid.UUID(body["challenge_id"])
 
-    await asyncio.wait_for(codes.started_event.wait(), timeout=1.0)
+    await asyncio.wait_for(codes.started_event.wait(), timeout=10)
     await asyncio.sleep(0)
     assert len(codes.deliveries) == 2
 

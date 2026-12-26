@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 from nora.app.claim_reviser import ClaimReviser
+from nora.app.plan_places import PlanPlaces
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.memory import ClaimToRevise, WakeGroup
@@ -43,13 +45,17 @@ class _Model:
                                output_tokens=None)
 
 
+async def _spoken(_unit: str, _room: str | None) -> str:
+    return "en"
+
+
 class _Reviser:
     """One over so many claims, with a clock the test moves."""
 
     def __init__(self, count: int) -> None:
         self.now, self.claims, self.model, self.metrics = 0.0, _Claims(count), _Model(), Metrics()
         self.job = ClaimReviser(self.claims, self.model, lambda _: None, self.metrics,
-                                language="en", pause_seconds=PAUSE, mono=lambda: self.now)
+                                language=_spoken, pause_seconds=PAUSE, mono=lambda: self.now)
 
     async def after(self, seconds: float) -> int:
         self.now += seconds
@@ -102,14 +108,17 @@ class _Wakes:
 
 async def test_the_reflection_loop_revises_only_while_no_pass_waits():
     reviser, wakes = _Reviser(1), _Wakes()
+    short = Mock(yields=False, drain=AsyncMock())
     now = datetime(2026, 12, 24, 9, tzinfo=UTC)
     loop = WakePoller(wakes, None, Metrics(), lambda: now, config=CognitionConfig(),
-                      reviser=reviser.job)
+                      upkeep=(reviser.job, short))
     wakes.waiting = (WakeGroup("u", None),)
     await loop.poll()
     await loop.poll("u")
     await loop.drain()
     assert reviser.model.calls == 0
+    short.poll.assert_called_once_with()  # what needs no model does not wait
+    assert not PlanPlaces.yields
     wakes.waiting = ()
     await loop.poll("u")
     await settle(5)

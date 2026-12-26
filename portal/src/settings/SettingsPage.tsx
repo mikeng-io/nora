@@ -1,18 +1,23 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Braces, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
-import { Switch } from "glisse";
+import { cn } from "cn";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ANSWERS, demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { LegalLinks } from "../gate/Legal";
 import { language, LANGUAGES, learn, setLanguage, t, type Language } from "../i18n";
-import { NightSwitch, ThemeSwitch } from "../shell/Frame";
+import { NightSwitch, ThemeSwitch } from "../shell/Schemes";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
 import { moving, setMoving } from "../thread/pace";
 import { Notify } from "./Notify";
+import { Button, buttonVariants } from "@portal/ui/button";
+import { Switch } from "@portal/ui/switch";
+
+/** A link that looks like the set's button. By `cn`, or the border of every button, which is none, would win over this one's. */
+const LINK = cn(buttonVariants({ variant: "outline", size: "sm" }));
 
 /** The page is said anew once the words are here, all at once, and the hand stays on the choice. */
 async function speak(next: Language) {
@@ -47,18 +52,18 @@ export function SettingsPage() {
           </Row>
           <Notify />
           <Row mark={<Wind className="i" aria-hidden="true" />} id="moving" name={t("settings.motion")} line={t("settings.motionNote")}>
-            <Switch aria-labelledby="moving" checked={drifts} onCheckedChange={setMoving} />
+            <Switch nativeButton render={<button type="button" />} aria-labelledby="moving" checked={drifts} onCheckedChange={setMoving} />
           </Row>
           <Row
             mark={<MapIcon className="i" aria-hidden="true" />} name={t("settings.map")}
-            line={<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a>}
+            line={<><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a><br />{t("event.placeData")}</>}
           />
           <Row mark={<LogOut className="i" aria-hidden="true" />} name={t("settings.leave")} line={t("settings.leaveNote")}>
-            <Link to="/you" search={{ view: "control" }} className="b sm">{t("settings.toYou")}</Link>
+            <Link to="/you" search={{ view: "control" }} data-slot="button" className={LINK}>{t("settings.toYou")}</Link>
           </Row>
           {/* Its reader is large, so it is not asked for before somebody goes there. */}
           <Row mark={<Braces className="i" aria-hidden="true" />} name={t("api.title")} line={t("settings.apiNote")}>
-            <Link to="/api" preload={false} className="b sm">{t("settings.toApi")}</Link>
+            <Link to="/api" preload={false} data-slot="button" className={LINK}>{t("settings.toApi")}</Link>
           </Row>
         </Pane>
         {sampled && <SampleControls />}
@@ -79,13 +84,13 @@ function SampleControls() {
   const [theo, setTheo] = useState(false);
   const flip = (mark: ReactNode, name: string, line: string, on: boolean, turn: () => void, id: string) => (
     <Row mark={mark} id={id} name={name} line={line}>
-      <Switch aria-labelledby={id} checked={on} onCheckedChange={turn} />
+      <Switch nativeButton render={<button type="button" />} aria-labelledby={id} checked={on} onCheckedChange={turn} />
     </Row>
   );
   return (
     <Pane title={t("sample.title")} note={t("sample.lede")}>
       <Row mark={<Utensils className="i" aria-hidden="true" />} name={t("sample.theo")} line={t("sample.theoNote")}>
-        <button className="b sm" disabled={theo} onClick={() => (proposed.theoPicks(), setTheo(true))}>{theo ? t("sample.done") : t("sample.do")}</button>
+        <Button variant="outline" size="sm" disabled={theo} onClick={() => (proposed.theoPicks(), setTheo(true))}>{theo ? t("sample.done") : t("sample.do")}</Button>
       </Row>
       {flip(<RadioTower className="i" aria-hidden="true" />, t("sample.signal"), t("sample.signalNote"), lost, () => demo.signalLost.set(!lost), "s-sig")}
       {flip(<MapPinOff className="i" aria-hidden="true" />, t("sample.location"), t("sample.locationNote"), down, () => demo.locationDown.set(!down), "s-loc")}

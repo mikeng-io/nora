@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
+import { sampleAttached } from "../api/sample/photos";
 import { talk } from "../conversation/state";
 import { session } from "../shell/session";
 import { setMoving } from "../thread/pace";
@@ -18,7 +19,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 let go: (to: GraphSearch) => void;
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => ({ search }: { search: GraphSearch }) => go(search), Link: ({ children, to, params }: { children: ReactNode; to: string; params: { id: string } }) => <a href={to.replace("$id", params.id)}>{children}</a> }));
-vi.mock("../now", () => ({ nowMs: () => Date.now(), now: () => new Date(), pace: () => 1 }));
+vi.mock("../now", () => ({ nowMs: () => Date.now(), now: () => new Date(), useNow: () => Date.now(), pace: () => 1 }));
 /** What Threads lists, or by default that it cannot be read, and then the picture finds what goes on by itself. */
 let listed: { items: ThreadItem[]; error: unknown; all: boolean; partly: boolean };
 vi.mock("../threads/data", async (original) => ({ ...(await original<object>()), useThreads: () => listed }));
@@ -49,7 +50,7 @@ beforeEach(() => {
   listed = { items: [], error: new Error("not read"), all: false, partly: false };
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "performance"] });
-  vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: () => void) {} observe() { this.call(); } disconnect() {} unobserve() {} });
+  vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: (all: { target: Element }[]) => void) {} observe(target: Element) { this.call([{ target }]); } disconnect() {} unobserve() {} });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(surface);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     return this.classList.contains("convo") ? new DOMRect(1050, 0, 390, 900) : new DOMRect(0, 0, 1440, 900);
@@ -76,7 +77,8 @@ test.each([["no time at all", -0.0001], ["a day", 0.9], ["an hour", 1 / 24], ["t
   await pass(16_000);
   expect(weave.getAttribute("aria-label")).toBe(was);
   expect(find<HTMLInputElement>(".gtime input").value).toBe("0");
-  expect(find(".gtime > div path").getAttribute("d")).not.toContain("NaN");
+  const bars = [...box.querySelectorAll(".gtime rect")].flatMap((r) => [...r.attributes].map((a) => Number(a.value)));
+  expect([bars.length > 0, bars.every(Number.isFinite)]).toEqual([true, true]);
 });
 
 test("a matter is told to its end though nothing says when its next step is due, and the keyboard stays with it", async () => {
@@ -199,6 +201,20 @@ test("a row shows at once with all that is known of it, and its words and the wa
   expect(find(".gnote").textContent).toBe("");
 });
 
+test("a message that is opened has the picture that came with it, beside its words", async () => {
+  const photo = sampleAttached("photo-3-0");
+  await open([row("seen", "item", "message", 1, { by: "ann", text: "look", attached: [photo] })], { row: "seen" });
+  expect(find(".gself h2").textContent).toContain("look");
+  expect(find<HTMLImageElement>(".gself .came-pic img").alt).toBe(photo.description);
+});
+
+test.each([["English", "we could go there ".repeat(20)], ["Chinese", "不如我們去那裏".repeat(14)]])("%s words that take long to read do not stand as a heading, and a few do", async (_, text) => {
+  await open([row("long", "item", "message", 1, { by: "ann", text }), row("short", "item", "message", 2, { by: "ann", text: "look" })], { row: "long" });
+  expect(find<HTMLElement>(".gself h2").dataset.long).toBe("true");
+  await act(async () => go({ row: "short" }));
+  expect(find<HTMLElement>(".gself h2").dataset.long).toBeUndefined();
+});
+
 test("a story waits at its first step until every word of it was read, and then goes on by itself", async () => {
   await open(matter(), { tell: "aim" }, { silent: "words" });
   const at = () => [...box.querySelectorAll(".greel li button")].findIndex((b) => b.hasAttribute("aria-current"));
@@ -271,7 +287,7 @@ test("the list finds the words that were read, and says that they are not all of
   await open([...matter(), ...Array.from({ length: 200 }, (_, i) => row(`far-${i}`, "item", "message", 24 * (i / 4 + 2), { by: "ann" }))]);
   await click(find(".glistb"));
   const search = find<HTMLInputElement>(".glist input"), type = (to: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, to); search.dispatchEvent(new Event("input", { bubbles: true })); });
-  expect(find(".glist .search + p").textContent).toMatch(/not all of it/);
+  expect(find("#glistpart").textContent).toMatch(/not all of it/);
   await type("words of far-199");
   expect(box.querySelectorAll(".glist .li")).toHaveLength(0);
   await type("words of belief");
@@ -362,7 +378,7 @@ test("what a row is and whose stands there at once, and its words when they were
   expect(await seen(row("g", "item", "some new kind", 2))).toEqual(["Heard from outside", "…"]);
 });
 
-const came = (kind: Holding["attached"][number]["kind"], description: string | null = null) => [{ kind, description }];
+const came = (kind: Holding["attached"][number]["kind"], description: string | null = null) => [{ kind, description, picture: null }];
 const sent = (text: string, more: Partial<Holding> = {}) => ({ text, words: "sent" as const, ...more });
 test.each<[string, Holding, string[]]>([
   ["a conversation with a name", row("a", "aggregate", "exchange", 2, sent("who comes?", { title: "The harbour walk", lines: line("cites", "b", "c") })), ["A conversation of 2 messages", "The harbour walk"]],
@@ -697,7 +713,13 @@ test("coming nearer by keyboard keeps the row that was walked to where it is", a
 
 test("where nothing can be drawn a row is still laid out for the room there is", async () => {
   const sized = new Set<() => void>();
-  vi.stubGlobal("ResizeObserver", class { constructor(private readonly call: () => void) {} observe() { sized.add(this.call); this.call(); } disconnect() { sized.delete(this.call); } unobserve() {} });
+  vi.stubGlobal("ResizeObserver", class {
+    private readonly again = new Set<() => void>();
+    constructor(private readonly call: (all: { target: Element }[]) => void) {}
+    observe(target: Element) { const say = () => this.call([{ target }]); sized.add(say); this.again.add(say); say(); }
+    disconnect() { this.again.forEach((say) => sized.delete(say)); }
+    unobserve() {}
+  });
   vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
   await open(matter(), { row: "belief" });
   expect([find(".graph").hasAttribute("data-gone"), find(".graph").hasAttribute("data-slim")]).toEqual([true, false]);
@@ -736,4 +758,18 @@ test("a note of hers is called by its name, tells the rest where it is opened, a
   expect(find(".gself h2").textContent).toBe("Release 8.0.3");
   expect([...box.querySelectorAll(".gself .noted")].map((p) => [p.textContent, !!p.closest("details")])).toEqual([["It waits for the client.", false], [text, true]]);
   expect(find(".gself").textContent).toContain("Status: Waiting for approval");
+});
+
+test("the address keeps whose rows are looked at, the list has only those, and a press leads back to all of them", async () => {
+  await open([row("said", "item", "message", 30, { by: "ann" }), row("wrote", "item", "message", 3, { by: "ben" })], { who: "ann" });
+  expect(find(".gonly").textContent).toBe("Only Ann");
+  expect(find<HTMLAnchorElement>(".gonly a").getAttribute("href")).toBe("/people/ann");
+  await click(find(".glistb"));
+  expect(lines()).toEqual([expect.stringContaining("words of said")]);
+  await click(find(".gonly button"));
+  expect([find(".gonly"), lines().length]).toEqual([null, 2]);
+  // The list stands by days, the newest first, each under its name.
+  expect([...box.querySelectorAll(".glist h3")].map((h) => h.textContent)).toEqual(["Today", "Yesterday"]);
+  await click(find(".glist .facepick button[aria-label='Only Ann']"));
+  expect([find(".gonly")?.textContent, lines().length]).toEqual(["Only Ann", 1]);
 });

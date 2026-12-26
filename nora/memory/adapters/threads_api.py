@@ -21,14 +21,19 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.domain.sent import SentPictures
 from nora.memory.adapters.api import (
+    AttachedPicture,
     ClaimListParams,
+    Pictures,
     SentWith,
     _map_page_read,
     _viewer_id,
+    attached_picture,
     person_ref,
     room_ref,
     sent_with,
+    with_pictures,
 )
 from nora.memory.adapters.offers_api import OfferItem, offer_item
 from nora.memory.app.api_reads import (
@@ -164,6 +169,11 @@ class ThreadDeed(BaseModel):
     at: datetime | None = None
 
 
+class PlacePoint(BaseModel):
+    lat: float
+    lng: float
+
+
 class ThreadPlace(BaseModel):
     """A place of an event, by the name it was given."""
 
@@ -171,6 +181,12 @@ class ThreadPlace(BaseModel):
         "The saved place it is, as `presence` `places` names it; null when it is none, or "
         "none this person may be told of, or when that could not be read just now."))
     name: str | None = Field(None, description="Null when it cannot be told.")
+    point: PlacePoint | None = Field(None, description=(
+        "Where a public place is that nobody saved, as Nora found it by its name and town; null "
+        "when she found none, or more than one."))
+    words: str | None = Field(None, description=(
+        "What to search a map for: the place and its town. Null for a saved place, and for one "
+        "that no map would know."))
 
 
 class ThreadEvent(BaseModel):
@@ -230,6 +246,9 @@ class ThreadItem(BaseModel):
     #: The open offer about it or a step below it: one the caller has still to answer before any
     #: other, then the one that closes first.
     offer: OfferItem | None = None
+    picture: AttachedPicture | None = Field(None, description=(
+        "In a list, the newest picture or video that came with what it rests on and that the "
+        "caller is shown; one thread's own answer has each under `rests_on`."))
 
 
 class ThreadDetail(ThreadItem):
@@ -240,12 +259,12 @@ class ThreadDetail(ThreadItem):
     happened: list[ThreadClosed | ThreadDeed]
 
 
-def _row(row: ShownRow) -> ThreadRow:
+def _row(row: ShownRow, found: Pictures | None = None) -> ThreadRow:
     return ThreadRow(
         id=row.id, text=row.text, title=row.title, summary=row.summary, at=row.at,
         by=person_ref(row.by) if row.by else None, form=row.form, by_nora=row.by_nora,
         room=room_ref(row.room), part=row.part, reasoning=row.reasoning, state=row.state,
-        items_since=row.items_since, attached=sent_with(row.attached),
+        items_since=row.items_since, attached=sent_with(row.attached, found),
     )
 
 
@@ -253,7 +272,10 @@ def _event(event: ShownEvent) -> ThreadEvent:
     by = event.created_by
     return ThreadEvent(
         since=event.since, until=event.until, date=event.day, part_of_day=event.part_of_day,
-        places=[ThreadPlace(id=place.id, name=place.name) for place in event.places],
+        places=[ThreadPlace(
+            id=place.id, name=place.name, words=place.words,
+            point=PlacePoint(lat=place.point[0], lng=place.point[1]) if place.point else None,
+        ) for place in event.places],
         created_by=PersonRef(id=by.id, name=by.name) if by else None,
     )
 
@@ -282,25 +304,28 @@ def _header(shown: ShownThread) -> dict[str, Any]:
     }
 
 
-def _to_item(shown: ShownThread) -> ThreadItem:
-    return ThreadItem(**_header(shown))
+def _to_item(shown: ShownThread, found: Pictures | None = None) -> ThreadItem:
+    return ThreadItem(**_header(shown), picture=next(filter(None, (
+        attached_picture(thing, found) for thing in shown.pictures)), None))
 
 
-def _happened(event: ShownClosed | ShownDeed) -> ThreadClosed | ThreadDeed:
+def _happened(
+    event: ShownClosed | ShownDeed, found: Pictures | None = None,
+) -> ThreadClosed | ThreadDeed:
     if isinstance(event, ShownDeed):
         return ThreadDeed(text=event.text, outcome=event.outcome,
                           incomplete=event.incomplete, at=event.at)
     return ThreadClosed(
         id=event.id, text=event.text, ending=event.ending, ended_at=event.ended_at,
-        closed_by=_row(event.closed_by) if event.closed_by else None,
+        closed_by=_row(event.closed_by, found) if event.closed_by else None,
     )
 
 
-def _to_detail(shown: ShownThread) -> ThreadDetail:
+def _to_detail(shown: ShownThread, found: Pictures | None = None) -> ThreadDetail:
     return ThreadDetail(
         **_header(shown),
-        rests_on=[_row(row) for row in shown.rests_on],
-        happened=[_happened(event) for event in shown.happened],
+        rests_on=[_row(row, found) for row in shown.rests_on],
+        happened=[_happened(event, found) for event in shown.happened],
     )
 
 
@@ -336,9 +361,10 @@ def threads_route(
     clock: Callable[[], datetime] = now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     offers: OfferReads | None = None,
+    pictures: SentPictures | None = None,
 ) -> CollectionRoute[ThreadItem]:
     """Declare the `graph` `threads` collection route for a signed-in person; with `offers`, each
-    thread carries its open one."""
+    thread carries its open one, and with `pictures` those its messages came with."""
     reads = ThreadReads(
         graph=graph, bindings=bindings, viewer_access=viewer_access, screen=screen,
         room_label=room_label, primary_room=primary_room, place_ids=place_ids, clock=clock,
@@ -355,7 +381,10 @@ def threads_route(
         )
         result, held = await _with_offers(
             offers, _viewer_id(request), result, result.payload.items if result.payload else ())
-        return _map_page_read(result, lambda thread: _to_item(thread).model_copy(
+        result, found = await with_pictures(pictures, _viewer_id(request), result, (
+            thing for thread in (result.payload.items if result.payload else ())
+            for thing in thread.pictures))
+        return _map_page_read(result, lambda thread: _to_item(thread, found).model_copy(
             update={"offer": held.get(thread.id)}))
 
     async def _item(request: ReadRequest) -> Read[ThreadDetail]:
@@ -367,8 +396,10 @@ def threads_route(
             offers, _viewer_id(request), result, (thread,) if thread is not None else ())
         if thread is None or result.payload is None:
             return cast("Read[ThreadDetail]", replace(cast("Any", result), payload=None))
+        result, found = await with_pictures(pictures, _viewer_id(request), result, (
+            thing for row in thread.rests_on for thing in row.attached))
         return cast("Read[ThreadDetail]", replace(cast("Any", result), payload=_to_detail(
-            thread).model_copy(update={"offer": held.get(thread.id)})))
+            thread, found).model_copy(update={"offer": held.get(thread.id)})))
 
     return CollectionRoute(
         contract=ContractName.GRAPH,

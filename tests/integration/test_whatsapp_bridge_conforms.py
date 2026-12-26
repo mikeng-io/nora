@@ -35,6 +35,8 @@ TARGET = ConversationTarget("whatsapp", ROOM, "group")
 
 pytestmark = [
     pytest.mark.integration,
+    pytest.mark.skipif(bool(os.environ.get("CI")) and not os.environ.get("NORA_TEST_WHATSAPP"),
+                       reason="the `whatsapp-bridge` job runs it, where its packages are"),
     pytest.mark.skipif(
         shutil.which("node") is None or not (BRIDGE / "node_modules").is_dir(),
         reason="needs node and `npm ci --prefix deploy/whatsapp-bridge`"),
@@ -259,8 +261,23 @@ async def test_a_bridge_killed_during_a_send_never_sends_it_again(
         assert await bridge.sent() == ["text"]
 
 
+async def test_a_message_given_before_the_bridge_is_connected_arrives_once(
+    clean_pg_url: str, redis_url: str, tmp_path: Path,
+) -> None:
+    """The first seconds of each release: it answers, and WhatsApp does not know it yet."""
+    async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
+        await bridge.ask("POST", "/stop")
+        await bridge.ask("POST", "/late", seconds=2)
+        starting = asyncio.create_task(bridge.ask("POST", "/start"))
+        told = await nora.send(target=TARGET, text="hello")
+        await starting
+        assert (told.ok, told.uncertain) == (True, False)
+        assert await bridge.sent() == ["text"]
+
+
+@pytest.mark.parametrize("torn", ["", '99 1 {"envel'], ids=["whole", "half a line"])
 async def test_a_broken_journal_closes_the_connection_and_is_told_until_it_is_mended(
-    clean_pg_url: str, redis_url: str, tmp_path: Path, redis_client: Any,
+    clean_pg_url: str, redis_url: str, tmp_path: Path, redis_client: Any, torn: str,
 ) -> None:
     journal = tmp_path / "journal.jsonl"
     async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
@@ -268,8 +285,10 @@ async def test_a_broken_journal_closes_the_connection_and_is_told_until_it_is_me
             return transport_state(await nora.health()) == state
 
         await _until(lambda: _reads("up"))
+        with journal.open("a") as file:
+            file.write(torn)
         journal.chmod(0o444)
-        await bridge.ask("POST", "/write", id="3EB0E001", text="refused")
+        await bridge.ask("POST", "/write", id="3EB0E001", text="held in memory")
 
         async def _told() -> bool:
             health = await nora.health()
@@ -281,7 +300,32 @@ async def test_a_broken_journal_closes_the_connection_and_is_told_until_it_is_me
         journal.chmod(0o644)
         await _until(lambda: _reads("up"), 30)
         assert await bridge.ask("GET", "/starts") == {"starts": 2}
-        await _came(redis_client, "waits at WhatsApp")
+        await _came(redis_client, "held in memory", "waits at WhatsApp")
+
+
+@pytest.mark.parametrize("torn", ['99 1 {"envel', '99 1 {"envelope":1}\n'],
+                         ids=["half a line", "a whole line that is wrong"])
+async def test_a_line_torn_by_a_crash_costs_no_message_at_the_next_start(
+    clean_pg_url: str, redis_url: str, tmp_path: Path, redis_client: Any, torn: str,
+) -> None:
+    async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
+        async def _up() -> bool:
+            return transport_state(await nora.health()) == "up"
+
+        await _until(_up)
+        await bridge.ask("POST", "/write", id="3EB0E001", text="one")
+        await _came(redis_client, "one")
+        await bridge.ask("POST", "/stop")
+        with (tmp_path / "journal.jsonl").open("a") as file:
+            file.write(torn)
+        await bridge.ask("POST", "/start")
+        await _until(_up)
+        await bridge.ask("POST", "/write", id="3EB0E002", text="two")
+        await _came(redis_client, "one", "two")
+        await bridge.ask("POST", "/restart")
+        await _until(_up)
+        await bridge.ask("POST", "/write", id="3EB0E003", text="three")
+        await _came(redis_client, "one", "two", "three")
 
 
 async def test_what_people_write_reaches_nora_once_whoever_was_away(
@@ -328,6 +372,34 @@ async def test_nothing_said_elsewhere_is_quoted_into_a_room(
     assert reaction["key"]["remoteJid"] == ROOM
 
 
+async def test_a_bridge_that_is_asked_to_stop_ends_what_it_does_and_keeps_what_it_was_given(
+    clean_pg_url: str, redis_url: str, redis_client: Any, tmp_path: Path,
+) -> None:
+    async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
+        await bridge.ask("POST", "/hold", seconds=1)
+        sending = asyncio.create_task(nora.send(target=TARGET, text="hello"))
+        await _until(bridge.sent)
+        await bridge.ask("POST", "/write", id="3EB0D001", text="first")
+        ended = await bridge.ask("POST", "/ask-to-stop")
+        assert (ended["code"], ended["seconds"] < 4.5, (await sending).ok) == (0, True, True)
+        await bridge.ask("POST", "/start")
+        await _came(redis_client, "first")
+        ended = await bridge.ask("POST", "/ask-to-stop")  # with nothing under way
+        assert (ended["code"], ended["seconds"] < 4.5) == (0, True)
+        assert await bridge.sent() == ["text"]
+
+
+async def test_a_second_stop_signal_ends_the_bridge_at_once(
+    clean_pg_url: str, redis_url: str, tmp_path: Path,
+) -> None:
+    async with _running(clean_pg_url, redis_url, tmp_path) as bridge, bridge.nora() as nora:
+        await bridge.ask("POST", "/hold", seconds=20)
+        sending = asyncio.create_task(nora.send(target=TARGET, text="hello"))
+        await _until(bridge.sent)
+        ended = await bridge.ask("POST", "/ask-to-stop", twice=True)
+        assert (ended["code"], ended["seconds"] < 4.5, (await sending).ok) == (1, True, False)
+
+
 async def test_the_bridge_outlives_the_connections_postgres_closes(
     clean_pg_url: str, redis_url: str, redis_client: Any, tmp_path: Path,
 ) -> None:
@@ -349,11 +421,11 @@ async def test_the_bridge_outlives_the_connections_postgres_closes(
             waiting = asyncio.create_task(nora.send(target=TARGET, text="hello"))
             waits = f"{others} '%bridge_action%' AND wait_event_type = 'Lock'"
             await _until(lambda: _closed(waits))
-        assert not (await waiting).ok
+        assert (await waiting).ok  # it was not begun, so it is asked again, and goes out once
         await bridge.ask("POST", "/write", id="3EB0E001", text="first")
         await _came(redis_client, "first")
         assert (await nora.send(target=TARGET, text="hello")).ok
-        assert await bridge.sent() == ["text", "text", "text"]
+        assert await bridge.sent() == ["text"] * 4
         assert await bridge.ask("GET", "/starts") == {"starts": 1}
     await engine.dispose()
 

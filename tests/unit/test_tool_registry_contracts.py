@@ -18,7 +18,7 @@ from nora.agent.registry import ToolRegistry, aggregate_budgeted_tools
 from nora.agent.room import Room
 from nora.domain.ports import MusicBridges
 from nora.obs.metrics import Metrics
-from nora.testing import FakeBrowserRunner, FakeSandboxRuntime
+from nora.testing import FakeBrowserRunner, FakeComputerSessionStore, FakeSandboxRuntime
 from tests.unit.test_tool_registry import (
     _DOCUMENTS,
     _GRAPH_PROFILES,
@@ -43,6 +43,7 @@ def test_the_registry_exposes_every_declared_tool():
         social_items=_SOCIAL_ITEMS,
         computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(), documents=_DOCUMENTS,
         computer_admission=object(), browser_manager=object(),
+        computer_sessions=FakeComputerSessionStore(),
     ), dream_adaptor="")
     assert {t.tool_name for t in tools} == {
         # Verbatim attribution over recorded history.
@@ -241,6 +242,7 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         social_items=_SOCIAL_ITEMS,
         computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(), documents=_DOCUMENTS,
         computer_admission=object(), browser_manager=object(),
+        computer_sessions=FakeComputerSessionStore(),
     ), dream_adaptor="")
     agent = factory.create_agent(
         model=model, system_prompt="p", tools=tools, pre_fill=[],

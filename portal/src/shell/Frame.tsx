@@ -1,7 +1,7 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
-import { Button, SegmentedControl } from "glisse";
+import { Button } from "glisse";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
@@ -27,7 +27,7 @@ import { Again, Broken } from "./Lost";
 import { opening, Opened } from "./opening";
 import { doubt, endedItself, onOthers, present, recall, session, useManageNamed, useMe } from "./session";
 import { useLiveChanges } from "./live";
-import { Waiting } from "./states";
+import { Waiting, Waking } from "./states";
 import { Clocks } from "./Clocks";
 import { useOffline } from "./online";
 import { attempt } from "./store";
@@ -38,7 +38,6 @@ import { appIcon, AppName, APPS_AFTER, isAt, Places, usePlaces } from "./Places"
 import { ProofAsked } from "./proof";
 import { useRings } from "./rings";
 import { FacesAsked } from "../you/Faces";
-import { night, setNight, setTheme, theme, type Night, type Theme } from "./theme";
 import { Lamp } from "../status/Lamp";
 import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
@@ -59,6 +58,9 @@ function useMedia(query: string): boolean {
 
 /** The page comes first; the conversation and what draws its cards follow. */
 const Conversation = lazy(() => import("../conversation/Conversation"));
+
+/** The menu's choice of light or dark comes by itself, for what draws it is large and a phone's menu has none. */
+const ThemeSwitch = lazy(() => import("./Schemes").then((m) => ({ default: m.ThemeSwitch })));
 
 /** Whether somebody was here since this tab was last sent to an address. Going back from the sign-in page opens the frame anew, after a reload
     too, and it has to know. */
@@ -124,13 +126,13 @@ function Own({ said, ended, children }: { said: Parameters<typeof saidAlready>[1
 
 function Asking({ away }: { away: boolean }) {
   // The shape of the page stands already for whoever was last here, and stays until she has said that it is them.
-  if (opening() && !away) return <p className="sr" role="status">{t("who.asking")}</p>;
+  if (opening() && !away) return <><p className="sr" role="status">{t("who.asking")}</p><Waking over /></>;
   return (
     <main className="gate asking">
       <div className="box">
         <div className="mark"><img src={emblem} alt="" /><span>NORA</span></div>
         <p className="soft" role="status">{t(away ? "who.away" : "who.asking")}</p>
-        {away && <Again />}
+        {away ? <Again /> : <Waking />}
         <Opened />
       </div>
     </main>
@@ -275,7 +277,12 @@ function Rail({ inert }: { inert: boolean }) {
       {wide && path !== "/circle" && rest && <NowMap />}
       <NoraStatus />
       <div className="grow" />
-      <ThemeSwitch />
+      {/* It has its height before the choice is there, and keeps it, empty, where its code did not arrive. */}
+      <div className="schemes">
+        <CatchBoundary getResetKey={() => "schemes"} errorComponent={() => null}>
+          <Suspense><ThemeSwitch /></Suspense>
+        </CatchBoundary>
+      </div>
       <Link to="/settings" className="nav settings" aria-current={path === "/settings" ? "page" : undefined} viewTransition>
         <Settings className="i" aria-hidden="true" />
         <span className="l">{t("nav.settings")}</span>
@@ -302,22 +309,3 @@ export function NoraStatus() {
     </Link>
   );
 }
-
-function ThemeSwitch() {
-  const current = theme.use();
-  const options: Theme[] = ["auto", "light", "dark"];
-  return (
-    <SegmentedControl aria-label={t("settings.theme")} value={current} onValueChange={(o) => setTheme(o as Theme)} items={options.map((o) => ({ value: o, label: t(`settings.theme.${o}`) }))} />
-  );
-}
-
-/** Which dark it is, when it is dark. */
-function NightSwitch() {
-  const current = night.use();
-  const options: Night[] = ["black", "navy"];
-  return (
-    <SegmentedControl aria-label={t("settings.night")} value={current} onValueChange={(o) => setNight(o as Night)} items={options.map((o) => ({ value: o, label: t(`settings.night.${o}`) }))} />
-  );
-}
-
-export { NightSwitch, ThemeSwitch };

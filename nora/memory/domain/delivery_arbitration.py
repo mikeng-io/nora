@@ -2,12 +2,15 @@
 
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal, Protocol
 
 PriorDelivery = Literal["already_delivered", "uncertain_prior"]
 
 #: Why a delivery is withheld when a person stopped the matter it is for.
 STOPPED = "stopped_by_person"
+#: Why a message is refused once she acted by herself for an intention that owes nobody words.
+ACTED_INSTEAD = "acted_instead"
 
 @dataclass(frozen=True, slots=True)
 class DeliveryEvidence:
@@ -24,4 +27,8 @@ class DeliveryHistory(Protocol):
         occurrence: str | None = None,
     ) -> DeliveryEvidence | None:
         """`destinations` is every key of the one room the delivery would go to."""
+        ...
+
+    async def owes_words(self, unit: str, intention: str, now: datetime) -> bool:
+        """Whether somebody's message stands behind the intention, or it waits for an answer."""
         ...

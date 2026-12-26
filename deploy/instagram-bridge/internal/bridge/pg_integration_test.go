@@ -302,6 +302,12 @@ func TestPGBeginAnswersWhatBecameOfAnAct(t *testing.T) {
 	if row, err := store.Get(ctx, act.ID); err != nil || row != nil {
 		t.Fatalf("what was denied is written down: %+v %v", row, err)
 	}
+	early := act
+	early.NotYet = true
+	begin("while the session starts", early, BeginNotYet)
+	if row, err := store.Get(ctx, act.ID); err != nil || row != nil {
+		t.Fatalf("what was not attempted is written down: %+v %v", row, err)
+	}
 	begin("the first time", act, BeginExecute)
 	if err := store.Finish(ctx, act.ID, ActionConfirmed, "mid.1", []string{"mid.1"}, nil, "", ""); err != nil {
 		t.Fatal(err)
@@ -316,6 +322,7 @@ func TestPGBeginAnswersWhatBecameOfAnAct(t *testing.T) {
 	if err := store.Finish(ctx, act.ID, ActionUncertain, "", nil, nil, "late", ""); err != nil {
 		t.Fatal(err)
 	}
+	begin("done before, while the session starts", early, BeginReplay)
 	if row := begin("after its work ended", act, BeginReplay); row.State != ActionConfirmed || len(row.PlatformRefs) != 1 {
 		t.Fatalf("row = %+v", row)
 	}

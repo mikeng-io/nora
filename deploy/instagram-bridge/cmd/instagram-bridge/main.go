@@ -26,12 +26,17 @@ import (
 	"time"
 
 	"instagram-bridge/internal/app"
+	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
 	gateway "instagram-bridge/internal/gateway/instameow"
 	"instagram-bridge/internal/observability"
 	"instagram-bridge/internal/session"
 	httptransport "instagram-bridge/internal/transport/http"
 )
+
+// stopWithin is the most the whole end may take, whatever hangs: Docker kills the container 10 s
+// after it asked.
+var stopWithin = 8 * time.Second
 
 func main() { os.Exit(run(os.Args[1:], nil)) }
 
@@ -129,8 +134,11 @@ func run(args []string, instead *standIn) int {
 
 	libLog := observability.LibraryLog(os.Stdout, *verbose)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	asked, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// It receives until the acts under way have ended, for they need its session.
+	ctx, stopReceiving := context.WithCancel(context.Background())
+	defer stopReceiving()
 
 	shutdownTracing, err := observability.SetupTracing(ctx)
 	if err != nil {
@@ -143,10 +151,8 @@ func run(args []string, instead *standIn) int {
 	srv := httptransport.NewServer(fmt.Sprintf(":%d", *port), parts.handler(token, writeToken))
 
 	var wg sync.WaitGroup
-	// DURABLE CAPTURE PREFLIGHT, BEFORE UPSTREAM RECEIVE (frozen contract):
-	// probe the journal, recover its records and replay pending enqueues.
-	// Only when that succeeds may the socket open; the upstream gate keeps
-	// it closed otherwise.
+	// DURABLE CAPTURE PREFLIGHT, BEFORE UPSTREAM RECEIVE: probe the journal, recover its records and
+	// replay pending enqueues. Only when that succeeds, now or later, may the socket open.
 	d.projection.Poll(ctx)
 	wg.Add(1)
 	go func() {
@@ -163,9 +169,22 @@ func run(args []string, instead *standIn) int {
 		}
 	}()
 	if err := parts.sink.Start(ctx); err != nil {
-		// Not fatal to the process — the gate simply never opens, and the health
-		// says that nothing is captured. Reads and operations keep serving.
+		// Not fatal to the process: the gate stays shut until the journal is mended, and the health
+		// says so. Reads and operations keep serving.
 		slog.Error("durable capture preflight failed; upstream receive stays closed", "error", err)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for err != nil {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(bridge.JournalRetry):
+					err = parts.sink.Start(ctx)
+				}
+			}
+			slog.Info("the journal is mended; upstream receive may open")
+		}()
 	}
 	// The supervisor runs even with no credential on disk. It is what READS
 	// the session directory, so starting it unconditionally is what lets an
@@ -190,19 +209,22 @@ func run(args []string, instead *standIn) int {
 		}
 	}()
 
-	<-ctx.Done()
+	<-asked.Done()
+	stop() // a second signal ends it at once
 	slog.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer time.AfterFunc(stopWithin, func() {
+		slog.Error("the end hangs; leaving without it")
+		os.Exit(1)
+	}).Stop()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
-	// Its OWN budget. srv.Shutdown waits for what is still being answered, so it
-	// can spend its whole deadline; sharing it would leave the span flush
-	// nothing, dropping the traces from the moments before a restart.
-	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancelFlush()
-	_ = shutdownTracing(flushCtx)
+	stopReceiving()
 	gw.Shutdown()
 	wg.Wait()
+	flushCtx, cancelFlush := context.WithTimeout(context.Background(), time.Second)
+	defer cancelFlush()
+	_ = shutdownTracing(flushCtx)
 	return 0
 }
 

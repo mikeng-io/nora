@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import gc
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -526,12 +527,18 @@ async def test_a_silent_listener_counts_as_lost_and_recovers_by_itself(clean_pg_
 async def test_closing_leaves_no_listening_connection_and_no_task(live: Live) -> None:
     streams = [await _stream(live, person) for person in ("alice", "bob")]
     before = await _listener_pid(live)
-    await live.hub.shutdown()
-    await live.listener.close()
-    assert all(task.done() for _, task, _ in streams)
-    assert not [t for t in asyncio.all_tasks() if "ChangeListener" in repr(t.get_coro())
-                or "ChangeStream" in repr(t.get_coro())]
-    async with live.engine.connect() as conn:
-        still = await conn.scalar(sa.text(
-            "SELECT count(*) FROM pg_stat_activity WHERE pid = :pid"), {"pid": before})
-    assert still == 0
+    gc.disable()  # collecting a forgotten connection would close it, and hide it
+    try:
+        await live.hub.shutdown()
+        await live.listener.close()
+        assert all(task.done() for _, task, _ in streams)
+        assert not [t for t in asyncio.all_tasks() if "ChangeListener" in repr(t.get_coro())
+                    or "ChangeStream" in repr(t.get_coro())]
+        still = 1
+        async with asyncio.timeout(10):  # the server lists a closed connection for a moment
+            while still:
+                async with live.engine.connect() as conn:
+                    still = await conn.scalar(sa.text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE pid = :pid"), {"pid": before})
+    finally:
+        gc.enable()

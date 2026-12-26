@@ -36,7 +36,7 @@ from nora.platform.bridge.contract import (
 from nora.platform.bridge.custody import Custody
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
 from nora.platform.bridge.intake import IntakeSettings
-from nora.platform.bridge.journal import Journal, JournalError
+from nora.platform.bridge.journal import Journal, JournalError, until_writable
 from nora.platform.bridge.operations import BridgeActionRecords, platform_effect
 from nora.platform.bridge.projection import projected_room_unit
 from nora.platform.bridge.queue import StreamProducer
@@ -154,13 +154,15 @@ class TelegramBridge:
             journal=self.journal, producer=self.producer, metrics=metrics)
         # No receipt: reactions are not offered on Telegram, so no intent is ever frozen.
         self._sink = JournalCaptureSink(
-            journal=self.journal, publisher=self._publisher, metrics=metrics)
+            journal=self.journal, publisher=self._publisher, metrics=metrics,
+            hold=False)  # Telegram itself keeps an update that is not confirmed
         self._executor = TelegramExecutor(api)
         self._actions = DurableActionService(
             store=store, platform=PLATFORM, account_key=cfg.account_key,
             execute=self._executor, receipt_intents=frozenset,
             ops=OFFERS, metrics=metrics, effects=effects,
             room_unit=self._projected_unit)
+        self.records = BridgeActionRecords(self._actions, source=f"{PLATFORM}-bridge")
         self.me: BotSelf | None = None
         self.privacy_mode: bool | None = None
         self.state: ReadingState = "starting"
@@ -197,8 +199,13 @@ class TelegramBridge:
 
     async def _own_journal(self) -> None:
         """Hold the lock until `close`: even recovery may truncate what another copy appends."""
-        while not self.lock.try_acquire():
-            self.state = "standby"
+        while True:
+            try:
+                if self.lock.try_acquire():
+                    return
+                self.state = "standby"
+            except OSError:
+                self.state = "journal_broken"  # the lock lies beside it
             await self._sleep(_LOCK_RETRY_SECONDS)
 
     async def capture(self) -> None:
@@ -206,15 +213,17 @@ class TelegramBridge:
         await self._own_journal()
         with contextlib.suppress(JournalError):
             self.journal.probe()  # a broken one is told while Telegram is still away
-        try:
-            if not await self.identify():
+        if not await self.identify():
+            return
+        while True:
+            try:
+                self.journal.probe()
+                await self._read()
                 return
-            self.journal.probe()
-            await self._read()
-        except JournalError as exc:
-            self.state = "journal_broken"
-            log.error("telegram journal cannot append; reading stopped: %s",
-                      type(exc).__name__)
+            except JournalError as exc:
+                self.state = "journal_broken"
+                log.error("telegram journal cannot append; reading waits for it: %s", exc)
+            await until_writable(self.journal, self._sleep)  # Telegram keeps what is not confirmed
 
     async def identify(self) -> bool:
         """Read who the bot is, for as long as that takes; False for a token Telegram refuses.
@@ -332,7 +341,7 @@ class TelegramBridge:
     def routes(self) -> web.Application:
         return bridge_part(
             PLATFORM, services=self.cfg.services, reads=self,
-            records=BridgeActionRecords(self._actions, source=f"{PLATFORM}-bridge"),
+            records=self.records,
             effect=platform_effect(self._executor), offers=OFFERS,
             files=Custody(None, source=f"{PLATFORM}-bridge").files(), health=self.health,
             metrics=self._metrics)
@@ -341,8 +350,10 @@ class TelegramBridge:
         """The session, the token, the reading and the hand-over, each answered on its own."""
         reading, refused = self.state in ("reading", "called"), self.state == "token_refused"
         away = self.state in ("starting", "unreachable") or refused
+        unmet = self.state == "journal_broken" and self.me is None
         return health_parts(
-            session=self.state if away else None, sign_in="token_refused" if refused else None,
+            session=self.state if away else "starting" if unmet else None,
+            sign_in="token_refused" if refused else None,
             capture=JOURNAL_BROKEN if self.journal.broken else (
                 None if reading else self.conflict or self.state),
             hand_over=self._publisher.report())

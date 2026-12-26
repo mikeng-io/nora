@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from nora import config
+from nora.app.stopping import until_stopped
 from nora.engagement.stages.indicate import ACK
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.obs.logging import setup_logging
@@ -83,7 +84,7 @@ def _read_senders(senders: ManagedSenders | None) -> ReadSenders | None:
     return lambda cfg, policy, platform: senders.read(cfg.identity.managed, policy, platform)
 
 
-async def _until_stopped(running: Awaitable[None], senders: ManagedSenders | None) -> None:
+async def _closing(running: Awaitable[None], senders: ManagedSenders | None) -> None:
     try:
         await running
     finally:
@@ -196,7 +197,8 @@ def _single(args: argparse.Namespace) -> int:
         args.platform, args.projection_dir,
     )
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(_until_stopped(publisher.run(health_port=args.health_port), senders))
+        asyncio.run(until_stopped(
+            _closing(publisher.run(health_port=args.health_port), senders)))
     return 0
 
 
@@ -216,17 +218,17 @@ def _all(args: argparse.Namespace) -> int:
         [p.platform for p in publishers], args.projection_dir,
     )
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(_until_stopped(run_fleet(
-            publishers, health_port=args.health_port, metrics=metrics), senders))
+        asyncio.run(until_stopped(_closing(run_fleet(
+            publishers, health_port=args.health_port, metrics=metrics), senders)))
     return 0
 
 
 def main() -> int:
     args = build_parser().parse_args()
     setup_logging(service="bridge-projection", level="INFO", format="json", secrets=[])
-    if shared := held_twice({
-            f"{p.upper()}_BRIDGE_PROJECTION_CREDENTIAL": _platform_env(p, "PROJECTION_CREDENTIAL")
-            or "" for p in PLATFORMS}):
+    if shared := held_twice(
+            (f"{p.upper()}_BRIDGE_PROJECTION_CREDENTIAL",
+             _platform_env(p, "PROJECTION_CREDENTIAL") or "") for p in PLATFORMS):
         log.error("%s hold one credential: each bridge needs its own", ", ".join(shared))
         return 2
     if args.all:

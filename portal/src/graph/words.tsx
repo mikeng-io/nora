@@ -3,14 +3,16 @@ import type { Holding } from "../api/holdings";
 import { parts, t, tn, type MessageKey } from "../i18n";
 import { list, useNames } from "../shell/people";
 import { clock, stretch } from "../time";
-import { onlyLink, shortly } from "../conversation/lines";
-import { called, threadName } from "../threads/called";
+import { onlyLink, onlyShared, shortly } from "../conversation/lines";
+import { called, threadName, width } from "../threads/called";
 import { Linked } from "../threads/Linked";
 import { sentName } from "../threads/sent";
 import { zone } from "../zone";
 import { NORA, type Knot } from "./model";
 
 type Keys = Record<string, MessageKey | undefined>;
+/** Whether words are read and not glanced at: set large they would fill the screen and hide what came with them. */
+export const long = (words: string) => width(words) > 160 || undefined;
 const WHAT: Keys = {
   message: "graph.what.said", edit: "graph.what.edited", removal: "graph.what.removed", reaction: "graph.what.reacted", media: "graph.what.shared", page: "graph.what.looked", post: "graph.what.posted",
   exchange: "graph.what.talk", count: "graph.what.count", guess: "graph.what.guesses",
@@ -64,8 +66,10 @@ export function wordsOf({ row: r, read, matter }: Knot): string {
   if (r.form === "count" && answers(r)) return thing ? t("graph.countThing", { answers: answers(r), thing }) : r.text ? t("graph.countTo", { answers: answers(r), words }) : t("graph.count", { answers: answers(r) });
   return (noted(r) ? r.text && called(r) : r.title ?? (thing || words)) ?? t(NONE[r.form ?? ""] ?? "threads.untitled");
 }
+/** Whether something that happened turned out to say nothing, such as a card without words: then a list has no line for it. */
+export const mute = ({ row: r, read }: Knot) => read && r.kind === "item" && r.words !== "direct_room" && !r.emoji && !r.attached.length && (!r.text || r.text.trim() === "[embed]");
 /** Whether the words are somebody's own, to be shown as they were said. */
-export const quoted = ({ row: r, read }: Knot) => read && !!r.text && !r.title && !depicted(r) && !onlyLink(r.text) && (QUOTED.has(r.form ?? "") || r.what === "pinned" || r.what === "unpinned");
+export const quoted = ({ row: r, read }: Knot) => read && !!r.text && !r.title && !depicted(r) && !onlyLink(r.text) && !onlyShared(r.text) && (QUOTED.has(r.form ?? "") || r.what === "pinned" || r.what === "unpinned");
 export const saidOf = (k: Knot) => (quoted(k) ? t("graph.quote", { words: textOf(k.row)! }) : wordsOf(k));
 /** The words of a row where they stand alone in the picture, so they say themselves that somebody questions them. */
 export const labelOf = (k: Knot) => (k.read && k.row.state === "disputed" ? t("graph.questioned", { words: wordsOf(k) }) : saidOf(k));
@@ -91,6 +95,7 @@ export function useRowWords() {
       const said = before.flatMap((l) => (l.as === "cites" && l.from.row.at ? [l.from.row.at] : [])).sort(), many = messagesOf(r);
       return parts([many > 0 && tn("graph.messages", many), r.at && stretch(said[0] ?? r.at, said.at(-1) ?? r.at)]);
     },
+    sure: (r: Holding) => { const key = sure(r); return key && t(key); },
     how: (r: Holding) => [HOW[r.reasoning ?? ""], sure(r)].flatMap((key) => (key ? [t(key)] : [])).join(t("join.sentences")),
     ended: (r: Holding) => (r.ending ? parts([t(ENDED[r.ending] ?? "outcome.unknown"), r.ended_at && clock(r.ended_at)]) : r.state === "open" && r.due_at ? t("graph.due", { time: clock(r.due_at) }) : past(r) && r.ended_at ? t("graph.until", { time: clock(r.ended_at) }) : null),
   };

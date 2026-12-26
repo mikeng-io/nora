@@ -18,7 +18,7 @@ export const WINDOW = 90, SLICES = 6, FARTHEST = 4 * WINDOW;
 const AHEAD = 30;
 /** Rows of a small page, few enough that it never runs out of room for their lines: the first of the newest days, since somebody waits for it. Rows of any other, many since each
     question costs Nora the same time again whatever it asks for: one that ran out of room is asked for again as a small one. And rows whose words are asked for together. */
-const SOON = 125, PAGE = 400, BATCH = 50;
+const SOON = 125, PAGE = 1_000, BATCH = 50;
 /** How many questions are out at once, whatever they are for, since each takes Nora longer the more of them there are; and how many of them for words while somebody waits for those. */
 export const OUT = 4;
 const AT_ONCE = 2;
@@ -45,6 +45,10 @@ export type Held = {
   say: (knots: Iterable<Knot>, now?: boolean) => void;
   /** Hears which matters go on, as Threads lists them: `null` when that cannot be read, and nothing while it is still asked for. */
   name: (matters?: readonly ThreadItem[] | null) => void;
+  /** Has everything step back but the rows that are meant, or nothing. */
+  only: (is: ((row: Holding) => boolean) | null) => void;
+  /** Reads all of Nora's own sentences, for whoever is about to search in them. */
+  hers: () => void;
   /** A hand is on its way to a day, and what is around it is read before it gets there. */
   earlier: (day: number) => void;
   /** One row as it is now, with its thread, in the picture or beyond it; null when it is not there. */
@@ -113,15 +117,15 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
     return () => by(-1);
   }
   /** One question. One of the `first` months that fails is asked again a few times; any other after a while, for as long as somebody looks. What is `soon` waited for goes before the rest. */
-  async function ask<T>(what: unknown, call: (signal: AbortSignal) => Promise<{ payload: T | null }>, { first = false, soon = false } = {}): Promise<T | null> {
+  async function ask<T>(what: unknown, call: (signal: AbortSignal, again: boolean) => Promise<{ payload: T | null }>, { first = false, soon = false } = {}): Promise<T | null> {
     let better: (() => void) | undefined;
     try {
-      for (let rest = REST, tried = 0; ; rest = Math.min(LONGEST, rest * 2)) {
+      for (let rest = REST, tried = 0, again = false; ; rest = Math.min(LONGEST, rest * 2), again = true) {
         // Nobody is asked for a place that was left meanwhile.
         if (first && !open(client)) throw new CancelledError();
         try {
           // The tries for the first months are counted here, not by the cache too.
-          return (await client.fetchQuery({ queryKey: ["graph", what], queryFn: ({ signal }) => through(async () => { signal.throwIfAborted(); return call(signal); }, soon), staleTime: 0, gcTime: 0, ...(first && { retry: false }) })).payload;
+          return (await client.fetchQuery({ queryKey: ["graph", what], queryFn: ({ signal }) => through(async () => { signal.throwIfAborted(); return call(signal, again); }, soon), staleTime: 0, gcTime: 0, ...(first && { retry: false }) })).payload;
         } catch (error) {
           if (first && passing(error) && tried < AGAIN.length) {
             await new Promise((go) => setTimeout(go, AGAIN[tried++]));
@@ -139,7 +143,8 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       better?.();
     }
   }
-  const page = (asked: HoldingsAsked, first: boolean) => ask(asked, (signal) => holdings(asked, signal), { first });
+  /** One that failed is asked again as a small page: a large one may have taken Nora too long. */
+  const page = (asked: HoldingsAsked, first: boolean) => ask(asked, (signal, again) => holdings(again ? { ...asked, limit: Math.min(asked.limit, SOON) } : asked, signal), { first });
   /** Every row of some stretches, and whether that is all. A few pages are read side by side, whichever unit they are of. The stretches come in groups: once
       all of those before it are there, what comes of one is handed on page by page, and then that it is `done`. */
   async function rows(groups: Stretch[][], first = false, come?: (found: Found[], n: number, whole: boolean, done: boolean) => Promise<void>): Promise<{ found: Found[]; whole: boolean }> {
@@ -192,7 +197,7 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
     return { since: day(i), ...((i < SLICES - 1 || to < 0) && { until: day(i + 1) }) };
   });
 
-  const { graph, every, stale, enter, weave, name: named, drop: take } = weaver(zero, me);
+  const { graph, every, stale, enter, weave, name: named, only, drop: take } = weaver(zero, me);
   const drop = async (ids?: string[]) => { await take(ids); onward(); };
 
   /** Those that a whole answer did not have, so they are not there, or not any more. */
@@ -253,8 +258,9 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       }).finally(() => { batch.forEach((k) => asked.delete(k)); out--; say(batch.filter((k) => twice.delete(k)), true, true); send(); });
     }
   }
-  /** What she believes and means to do is little and matters most, so all of it is read once the picture stands. */
-  const quietly = () => say(graph.get().knots.filter((k) => k.row.kind === "claim" || k.row.kind === "intention").reverse(), false);
+  /** Whether somebody searches in her own sentences: then those of every month that comes are read too. */
+  let searched = false;
+  const quietly = () => { if (searched) say(graph.get().knots.filter((k) => k.row.kind === "claim" || k.row.kind === "intention").reverse(), false); };
 
   /** Goes on once it is known which matters go on, or that nobody can say. */
   let known = Promise.resolve(), knows = () => {}, asks = false;
@@ -393,6 +399,8 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       knows();
       anchors = anchors.then(anchor).catch(() => {});
     },
+    only(is) { void only(is); },
+    hers() { searched = true; quietly(); },
     earlier(day) { reach = Math.min(reach, day); back().catch(() => {}); },
     async one(id) {
       let began: number, got: HoldingWhole | null;

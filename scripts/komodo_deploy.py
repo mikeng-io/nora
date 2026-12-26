@@ -568,7 +568,8 @@ def validate_social_write(service: dict, config: Path) -> None:
 
 def validate_bridge_credentials(model: dict, settings: dict) -> None:
     """Each bridge in use has its two pairs, or their names are printed: without one it stays
-    unhealthy, and a release that has begun cannot be tried again. An older bridge knows none."""
+    unhealthy, and a release that has begun cannot be tried again. An older bridge knows none, and
+    only a written `mode = "direct"` says that a bridge which is there is not in use."""
     def said(service: str, name: str) -> str:
         return (model['services'].get(service, {}).get('environment') or {}).get(name) or ''
 
@@ -577,11 +578,13 @@ def validate_bridge_credentials(model: dict, settings: dict) -> None:
         bridge = f'{platform}-bridge'
         environment = model['services'].get(bridge, {}).get('environment') or {}
         if ('NORA_BRIDGE_RECOGNISER' not in environment
-                or not config.get('enabled', platform == 'signal')):
+                or not config.get('enabled', platform == 'signal')
+                or config.get('mode') == 'direct'):
             continue
         for kind, caller in (('', 'nora'), ('PROJECTION_', 'bridge-projection')):
             name = f'{platform.upper()}_BRIDGE_{kind}'
-            missing += [] if said(caller, f'{name}CREDENTIAL') else [f'{name}CREDENTIAL']
+            shown = (caller == 'nora' and config.get('credential_env')) or f'{name}CREDENTIAL'
+            missing += [] if said(caller, shown) else [shown]
             missing += [] if said(bridge, f'NORA_BRIDGE_{kind}RECOGNISER') else [
                 f'{name}RECOGNISER']
     if missing:

@@ -115,9 +115,9 @@ class Portal:
     def connect(self) -> http.client.HTTPConnection:
         return http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT)
 
-    def get(self, path: str, **headers: str) -> Answer:
+    def get(self, path: str, method: str = "GET", **headers: str) -> Answer:
         connection = self.connect()
-        connection.request("GET", path, headers={k.replace("_", "-"): v
+        connection.request(method, path, headers={k.replace("_", "-"): v
                                                  for k, v in headers.items()})
         response = connection.getresponse()
         answer = Answer(response.status, response.headers, response.read().decode())
@@ -257,6 +257,28 @@ def test_a_piece_of_the_map_can_be_asked_for_alone(portal):
     answer = portal.get("/basemap/1a2b3c/city.bin", Range="bytes=2-7")
     assert (answer.status, answer.body) == (206, "hashed")
     assert answer.headers["Content-Range"] == "bytes 2-7/12"
+
+
+@pytest.mark.parametrize("path", ["/assets/index-1a2b3c4d.js", "/basemap/1a2b3c/city.bin"])
+@pytest.mark.parametrize(("status", "asked"), [
+    (412, {"If_Match": '"another"'}),
+    (412, {"If_Unmodified_Since": "Mon, 01 Jan 2001 00:00:00 GMT"}),
+    (416, {"Range": "bytes=999999-"}),
+    (416, {"Range": "lines=1"}),
+    (405, {"method": "POST"}),
+])
+def test_a_refusal_of_a_kept_file_is_never_kept(portal, path, status, asked):
+    """Whoever keeps files between the browser and this server would give it to everybody."""
+    answer = portal.get(path, **asked)
+    assert (answer.status, answer.headers.get_all("Cache-Control")) == (status, ["no-store"])
+
+
+@pytest.mark.parametrize(("status", "asked"), [
+    (206, {"Range": "bytes=0-3"}), (304, {"If_None_Match": "*"}), (200, {"method": "HEAD"})])
+def test_a_piece_of_a_kept_file_and_word_that_it_is_the_same_are_kept_too(portal, status, asked):
+    answer = portal.get("/basemap/1a2b3c/city.bin", **asked)
+    assert (answer.status, answer.headers.get_all("Cache-Control")) == (
+        status, ["public, max-age=31536000, immutable"])
 
 
 # Without an issuer its addresses are like any other: the last is one, where none is added.

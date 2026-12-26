@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { SegmentedControl } from "glisse";
 import { ChevronDown, Lock, MessageCircle, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -24,6 +23,9 @@ import { Control } from "./Control";
 import { settle, useActHere } from "./keyboard";
 import { Portrait } from "./Portrait";
 import { profileOf, type Said } from "./profile";
+import { Button, buttonVariants } from "@portal/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@portal/ui/tabs";
+import { cn } from "cn";
 import { VIEWS, type View } from "./views";
 
 type Claim = Schemas["ClaimItem"];
@@ -47,15 +49,17 @@ export function YouPage({ view, show }: { view: View; show: (view: View) => void
   return (
     <div className="in wide">
       <Portrait />
-      <div className="sides" onPointerEnter={() => setBoth(true)} onFocus={() => setBoth(true)}>
-        <SegmentedControl aria-label={t("you.views")} value={view} onValueChange={(v) => show(v as View)} items={VIEWS.map((v) => ({ value: v, label: t(`you.view.${v}`) }))} />
-      </div>
-      {/* The one that is not shown goes on watching what it holds: what nobody watches is let go of at the first notice of a loss, with what was said about it. */}
-      <div className="believed" hidden={view !== "beliefs"}>{is("beliefs") && <Believed />}</div>
-      <div hidden={view !== "control"}>{is("control") && <Control />}</div>
-      <div className="more">
-        <Link className="b" to="/nora"><img src={emblem} alt="" />{t("nora.about")}</Link>
-      </div>
+      <Tabs value={view} onValueChange={(v) => show(v as View)}>
+        <div className="sides" onPointerEnter={() => setBoth(true)} onFocus={() => setBoth(true)}>
+          <TabsList activateOnFocus aria-label={t("you.views")}>{VIEWS.map((v) => <TabsTrigger key={v} value={v}>{t(`you.view.${v}`)}</TabsTrigger>)}</TabsList>
+        </div>
+        {/* The one that is not shown goes on watching what it holds: what nobody watches is let go of at the first notice of a loss, with what was said about it. */}
+        <TabsContent keepMounted tabIndex={-1} value="beliefs" className="believed">{is("beliefs") && <Believed />}</TabsContent>
+        <TabsContent keepMounted tabIndex={-1} value="control">{is("control") && <Control />}</TabsContent>
+        <div className="more">
+          <Link to="/nora" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}><img src={emblem} alt="" />{t("nora.about")}</Link>
+        </div>
+      </Tabs>
     </div>
   );
 }
@@ -201,19 +205,19 @@ function Belief({ said: { claim, glance, when }, wrong, keep, children }: { said
           </div>}
           {forgetting && <p className="forgets small soft">{t("you.forgetNote")}</p>}
           <div className="r">
-            {claim.text && asks(claim) && <button aria-describedby={said} className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: called(claim)! })}>
+            {claim.text && asks(claim) && <Button variant="outline" size="sm" aria-describedby={said} onClick={() => askAbout({ kind: "row", id: claim.id, label: called(claim)! })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("you.askWhy")}
-            </button>}
+            </Button>}
             <span className="sp" />
-            {!wrong && !forgetting && <button aria-describedby={said} className="b q sm" disabled={busy} onClick={() => void tell("dispute")}>{t("you.wrong")}</button>}
+            {!wrong && !forgetting && <Button variant="ghost" size="sm" aria-describedby={said} disabled={busy} onClick={() => void tell("dispute")}>{t("you.wrong")}</Button>}
             {forgetting ? (
               <>
-                <button aria-describedby={said} className="b q sm" autoFocus onClick={() => setForgetting(false)}>{t("you.keep")}</button>
-                <button aria-describedby={said} className="b bad sm" disabled={busy} onClick={() => void tell("forget")}>{t("you.forgetConfirm")}</button>
+                <Button variant="ghost" size="sm" aria-describedby={said} autoFocus onClick={() => setForgetting(false)}>{t("you.keep")}</Button>
+                <Button variant="destructive" size="sm" data-tone="bad" aria-describedby={said} disabled={busy} onClick={() => void tell("forget")}>{t("you.forgetConfirm")}</Button>
               </>
             ) : (
-              <button aria-describedby={said} ref={last} className="b q sm" autoFocus={forgetting === false} onClick={() => setForgetting(true)}>{t("you.forget")}</button>
+              <Button variant="ghost" size="sm" aria-describedby={said} ref={last} autoFocus={forgetting === false} onClick={() => setForgetting(true)}>{t("you.forget")}</Button>
             )}
           </div>
         </div>

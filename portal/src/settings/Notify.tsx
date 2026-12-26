@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Switch } from "glisse";
 import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
 import { q } from "../api/queries";
@@ -9,6 +8,7 @@ import { Row } from "../shell/panes";
 import { able, address, ring } from "../shell/push";
 import { addHere, removeOne } from "../shell/rings";
 import { ReadNotice } from "../threads/ReadNotice";
+import { Switch } from "@portal/ui/switch";
 
 const CANNOT = { no: "settings.notifyCannot", homeFirst: "settings.notifyHome", refused: "settings.notifyRefused" } as const satisfies Record<string, MessageKey>;
 const WHY = { refused: null, left: "settings.notifyLeft", failed: "settings.notifyFailed" } as const satisfies Record<string, MessageKey | null>;
@@ -40,7 +40,7 @@ function Here({ publicKey }: { publicKey: string }) {
   return (
     <div>
       <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t(can === "yes" ? "settings.notifyNote" : CANNOT[can])}>
-        {can === "yes" && devices.data && rings !== null && <Switch aria-labelledby="notify" aria-describedby="notify-line" checked={!!mine && rings} disabled={busy || asking} onCheckedChange={(on) => void turn(on)} />}
+        {can === "yes" && devices.data && rings !== null && <Switch nativeButton render={<button type="button" />} aria-labelledby="notify" aria-describedby="notify-line" checked={!!mine && rings} disabled={busy || asking} onCheckedChange={(on) => void turn(on)} />}
       </Row>
       {can === "yes" && <ReadNotice error={devices.error} what={t("read.rings")} />}
       {why && <p className="small danger" role="alert">{t(why)}</p>}

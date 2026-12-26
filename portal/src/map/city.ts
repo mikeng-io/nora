@@ -34,6 +34,7 @@ export class City {
   private slow = 0;
   private still: boolean;
   private credit = 0;
+  private makers = new AttributionControl({ compact: true });
 
   /** The installation's own city, once it is known how far its streets reach. `named` is what a screen reader calls the map. */
   static async open(el: HTMLElement, dark: boolean, ground: Ground, named: string, onHands: () => void) {
@@ -52,7 +53,7 @@ export class City {
       locale: { "Map.Title": named, "AttributionControl.ToggleAttribution": t("circle.mapCredit") }, attributionControl: false, fadeDuration: this.still ? 0 : 160,
       canvasContextAttributes: { antialias: true },
     });
-    this.map.addControl(new AttributionControl({ compact: true }), "top-right");
+    this.map.addControl(this.makers, "top-right");
     // OpenStreetMap lets its credit fold at the first move of a hand, or once it could be read for five seconds; its mark opens it again.
     const fold = () => el.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
     this.map.once("load", () => (this.credit = window.setTimeout(fold, 5000)));
@@ -100,6 +101,16 @@ export class City {
 
   /** The space the page's own panels cover. */
   setRoom(room: Insets) { this.room = room; }
+
+  /** Names, beside those who made the map, whose data says where some of what lies on it is. */
+  credited(also: string | null) {
+    // One that was folded stays so; one that is still empty was not.
+    const attrib = () => this.map.getContainer().querySelector(".maplibregl-ctrl-attrib"), folded = !!attrib()?.matches(".maplibregl-compact:not(.maplibregl-compact-show)");
+    this.map.removeControl(this.makers);
+    this.makers = new AttributionControl({ compact: true, ...(also && { customAttribution: also }) });
+    this.map.addControl(this.makers, "top-right");
+    if (folded) attrib()?.classList.remove("maplibregl-compact-show");
+  }
 
   /** What a screen reader calls the map from here on. */
   name(named: string) { this.map.getCanvas().setAttribute("aria-label", named); }

@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@portal/ui/button";
 import { readable, type Action, type Change, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, parts, t, type MessageKey } from "../i18n";
@@ -66,7 +67,7 @@ export function Changes({ who, unit, places }: { who: Who; unit: Place; places: 
       </ol>
       {pages.some((p) => p.payload?.complete === false) && <p className="small soft">{t("read.partly")}</p>}
       {(all ? read.hasNextPage : sure.length > FEW || read.hasNextPage) && (
-        <button type="button" className="b q sm" disabled={read.isFetchingNextPage} onClick={() => { if (all || sure.length <= FEW) void read.fetchNextPage(); setAll(true); }}>{t("manage.changes.earlier")}</button>
+        <Button variant="ghost" size="sm" disabled={read.isFetchingNextPage} onClick={() => { if (all || sure.length <= FEW) void read.fetchNextPage(); setAll(true); }}>{t("manage.changes.earlier")}</Button>
       )}
     </section>
   );

@@ -1,5 +1,6 @@
 """What a portal message was asked about, put together from the areas that own each kind: its name
-for the public door, and what it is for the turn that answers it."""
+for the public door, and what it is for the turn that answers it. Beside it, the map as that turn
+reads it."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import unquote
 
+from nora.app.audience import AudienceHistory
 from nora.conversation import about_names, about_reader
 from nora.domain.asked_about import AboutNames, AboutReads
 from nora.domain.documents import DocumentStore
@@ -62,17 +64,42 @@ def turn_reads(
     people = _area("people").asked_about(
         _area("people").door_people(engine, managed, room_label=lambda _platform, _key: "").reach,
         primary_unit=primary_unit, screen=screen)
-    places = location.asked_about(location.door_places(
+    places = location.asked_about(
+        _places(cfg, metrics, engine, access, managed, policy),
+        primary_unit=primary_unit, screen=screen)
+    owners: dict[Any, Any] = {
+        "thread": rows, "row": rows, "document": papers, "person": people, "place": places}
+    return AboutReads(about_reader({kind: owner.read for kind, owner in owners.items()}),
+                      about_names({kind: owner.names for kind, owner in owners.items()}))
+
+
+def _places(cfg: Any, metrics: Any, engine: Any, access: Any, managed: Any, policy: Any) -> Any:
+    """The saved places a person's map shows them."""
+    location = _area("location")
+    return location.door_places(
         engine, positions=location.positions_store(cfg, engine, metrics, access),
         member_units=access.member_units, bindings=managed.bindings,
         current_circles=access.current_circles, named_rooms=functools.partial(
             named_viewable_rooms, topology=managed.topology, authority=managed.authority),
         location_unit=policy.location_unit,
-    ).reads, primary_unit=primary_unit, screen=screen)
-    owners: dict[Any, Any] = {
-        "thread": rows, "row": rows, "document": papers, "person": people, "place": places}
-    return AboutReads(about_reader({kind: owner.read for kind, owner in owners.items()}),
-                      about_names({kind: owner.names for kind, owner in owners.items()}))
+    ).reads
+
+
+def map_reads(
+    *, cfg: Any, metrics: Any, engine: Any, access: Any, managed: Any, policy: Any,
+) -> Any:
+    """What her position tools read in a person's own web chat; None without managed identity."""
+    if managed is None:
+        return None
+    location, memory = _area("location"), _area("memory")
+    return location.map_reads(
+        location.past_days(cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
+        store=location.positions_store(cfg, engine, metrics, access),
+        bindings=managed.bindings, current_circles=access.current_circles,
+        named_rooms=functools.partial(
+            named_viewable_rooms, topology=managed.topology, authority=managed.authority),
+        location_unit=policy.location_unit,
+        grounds=_places(cfg, metrics, engine, access, managed, policy).grounds)
 
 
 def _area(name: str) -> Any:

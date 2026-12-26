@@ -22,7 +22,7 @@ const docker = (...args) => promisify(execFile)('docker', args);
 
 const sent = [];           // every effect, in order
 const waiting = [];        // what people wrote while nobody was connected
-let holds = 0, loses = false, breaks = false, signedOut = false, stopped = true;
+let holds = 0, late = 0, loses = false, breaks = false, signedOut = false, stopped = true;
 let starts = 0;
 let bridge = null, events = null, linking = null, opened = Promise.withResolvers();
 
@@ -52,6 +52,18 @@ async function stop() {
   return gone;
 }
 
+/** As `docker stop` does it, or twice. Answers with its exit code and the seconds it took. */
+async function ask({ twice = false }) {
+  stopped = true;
+  const began = performance.now();
+  const gone = new Promise((resolve) => { bridge.once('exit', resolve); });
+  bridge.kill('SIGTERM');
+  if (twice) setTimeout(() => bridge.kill('SIGTERM'), 300);
+  const code = await gone;
+  events = null;
+  return { code, seconds: (performance.now() - began) / 1000 };
+}
+
 const address = () => ({ address: `http://127.0.0.1:${PORT}` });
 
 const ROUTES = {
@@ -61,8 +73,11 @@ const ROUTES = {
   'POST /break': () => { breaks = true; return {}; },
   /** The next effect happens, and WhatsApp says so only after so many seconds. */
   'POST /hold': ({ seconds }) => { holds = seconds; return {}; },
+  /** The bridge that starts next is connected only after so many seconds. */
+  'POST /late': ({ seconds }) => { late = seconds; return {}; },
   'POST /restart': async () => { await stop(); await start(); await opened.promise; return address(); },
   'POST /stop': async () => { await stop(); return {}; },
+  'POST /ask-to-stop': ask,
   'POST /start': async () => { await start(); await opened.promise; return address(); },
   /** Somebody writes; it waits where the bridge is away. */
   'POST /write': ({ id, text, room = ROOM }) => {
@@ -89,7 +104,8 @@ const server = http.createServer(async (req, res) => {
     } else {
       res.on('close', () => { if (events === res) events = null; });
       events = res;
-      say(res, { type: signedOut ? 'signedOut' : 'open' });
+      setTimeout(() => say(res, { type: signedOut ? 'signedOut' : 'open' }), late * 1000);
+      late = 0;
     }
     return;
   }

@@ -20,7 +20,7 @@ from nora.agent.room import Room
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget
 from nora.obs.metrics import Metrics
-from nora.testing import FakeBrowserRunner, FakeSandboxRuntime
+from nora.testing import FakeBrowserRunner, FakeComputerSessionStore, FakeSandboxRuntime
 from tests.fakes import SinkSender
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -104,7 +104,8 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     # A shared VM (`[computer]` on, `[computer.scoped]` off) has no queue and
     # no browser manager, so `web_browse`, `computer_capture` and
     # `computer_cancel` would only answer `unavailable` and stay withheld.
-    no_browser = _surface(ToolRegistry(computer=FakeSandboxRuntime()), defer=defer)
+    no_browser = _surface(ToolRegistry(
+        computer=FakeSandboxRuntime(), computer_sessions=FakeComputerSessionStore()), defer=defer)
     assert no_browser.admitted >= COMPUTER_TOOLS - {
         "web_browse", "computer_capture", "computer_cancel"}
     assert {"web_browse", "computer_capture", "computer_cancel"}.isdisjoint(
@@ -114,7 +115,8 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     # `web_browse` still waits on a BrowserRunner.
     scoped_registry = ToolRegistry(
         computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(),
-        computer_admission=object(), browser_manager=object())
+        computer_admission=object(), browser_manager=object(),
+        computer_sessions=FakeComputerSessionStore())
     on = _surface(scoped_registry, defer=defer)
     assert on.admitted >= COMPUTER_TOOLS
     assert catalogued(on) >= COMPUTER_TOOLS

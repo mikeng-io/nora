@@ -243,12 +243,13 @@ class GraphReadSession(Protocol):
 @dataclass(frozen=True, slots=True)
 class MessageMedia:
     """A picture or a film one message carried: its row, still to be admitted by itself, the
-    handle its message names it by, and what kind of thing that says it is."""
+    handle its message names it by, what kind of thing that says it is, and the message's row."""
 
     message: int
     graph_id: str
     handle: str
     kind: SentKind | None
+    carrier: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,6 +333,10 @@ class MemberGraphRead(Protocol):
     async def message_media(
         self, native_ids: tuple[int, ...],
     ) -> GraphReadResult[MessageMedia]: ...
+
+    async def newest_media(
+        self, graph_ids: tuple[str, ...], each: int,
+    ) -> GraphReadResult[tuple[str, int, MessageMedia]]: ...
 
     async def told_as(
         self, graph_ids: tuple[str, ...],

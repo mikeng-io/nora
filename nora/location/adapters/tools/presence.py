@@ -127,6 +127,9 @@ def _make__resolve_bound_place(deps):
                    if (room_access := getattr(deps.room, "access", None)) is not None
                    and not room_access.is_file_backend
                    else persons.subject_id_for(place.subject_id))
+        reader = reader_for(deps)
+        if reader.own_chat and subject != (await reader.viewer()).person_id:
+            return None, None  # Their map shows no place that was worked out for another.
         for circle in circles:
             if not any(
                 pid == subject for pid in circle.person_ids

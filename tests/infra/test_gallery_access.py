@@ -3,6 +3,7 @@ may not see answers like what does not exist: in the list, the item and both blo
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
 from typing import Any
@@ -55,7 +56,8 @@ async def _nowhere(world: GalleryWorld, keys: dict[str, Any], viewer: str = "cy"
     for size in ("small", "full"):
         found, none = [await world.bytes(k[size], viewer) for k in (keys, never)]
         assert found[0] == none[0] == 404
-        assert b"nothing_found" in found[1] and len(found[1]) == len(none[1])
+        assert b"nothing_found" in found[1]
+        assert told(json.loads(found[1])) == told(json.loads(none[1]))
 
 
 def _other(key: str) -> str:

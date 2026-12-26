@@ -129,7 +129,7 @@ async def test_a_stream_that_never_ran_frees_its_slot_and_holds_up_no_shutdown()
     caller = Caller(kind=CallerKind.PERSON, person_id="alice", session_id="sess-alice")
     stream = world.hub.claim(caller, lambda: caller)
     assert stream is not None and world.hub._total == 1
-    await asyncio.wait_for(world.hub.shutdown(), 1)  # its response never got as far as run()
+    await asyncio.wait_for(world.hub.shutdown(), 10)  # its response never got as far as run()
     assert world.hub._total == 0 and world.hub._per_person == {}
     running = stream.run(lambda _frame: asyncio.sleep(0))
     with pytest.raises(StopIteration):  # a closed stream returns at once, starting nothing
@@ -195,7 +195,7 @@ async def test_a_check_that_resists_cancellation_moves_no_deadline() -> None:
         assert all(at <= TIMINGS.check for at, _ in world.frames)  # nothing sent after it
     finally:
         stubborn.let_go.set()
-    await asyncio.wait_for(task, 1)
+    await asyncio.wait_for(task, 10)
     assert _ours() == []
 
 

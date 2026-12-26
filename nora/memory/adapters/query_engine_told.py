@@ -41,9 +41,13 @@ def _asked(name: str, ids: tuple[str, ...]) -> sa.ColumnElement[Any]:
 
 def _stands(message_id: sa.ColumnElement[Any]) -> sa.ColumnElement[bool]:
     """Whether the message was not taken back."""
+    # Its own removals are found first, and only of them is it asked whether they stand: Postgres
+    # takes that question for cheap, and would put it of every removal there is for each message.
+    # It is told by the table's name, which a removal is revoked under.
     d = MESSAGE_DELETE.c
-    return ~sa.exists(sa.select(d.id).where(d.message_id == message_id,
-                                            graph_visible(MESSAGE_DELETE)))
+    own = sa.select(d.id, d.unit, d.graph_id).where(d.message_id == message_id).offset(
+        0).correlate_except(MESSAGE_DELETE).subquery(MESSAGE_DELETE.name)
+    return ~sa.exists(sa.select(own.c.id).where(graph_visible(own)))
 
 
 def _body() -> sa.ColumnElement[str]:

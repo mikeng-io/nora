@@ -24,6 +24,7 @@ import redis.asyncio as aioredis
 from aiohttp import web
 
 import nora.memory as memory
+from nora.app.stopping import until_stopped
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import (
@@ -36,7 +37,7 @@ from nora.domain.ports import (
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import database_use_from_env, start_database
-from nora.obs.bootstrap import start_tracing_from_environment
+from nora.obs.bootstrap import end_tracing, start_tracing_from_environment
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
@@ -49,7 +50,7 @@ from nora.platform.bridge.envelope import (
     event_id,
 )
 from nora.platform.bridge.intake import IntakeSettings
-from nora.platform.bridge.journal import Journal, JournalError
+from nora.platform.bridge.journal import Journal, JournalError, until_writable
 from nora.platform.bridge.operations import WAIT, BridgeActionRecords, platform_effect
 from nora.platform.bridge.projection import projected_room_unit
 from nora.platform.bridge.queue import StreamProducer
@@ -70,6 +71,7 @@ from nora.platform.bridge.service import (
 from nora.platform.bridge.serving import (
     JOURNAL_BROKEN,
     bridge_part,
+    end_serving,
     health_parts,
     services_from_env,
 )
@@ -84,8 +86,9 @@ from nora.web.v1.services import Services
 
 log = logging.getLogger("signal-bridge")
 PLATFORM = "signal"
-JOURNAL_RETRY_SECONDS = 10.0
 OFFERS = frozenset({"send", "react", "poll", "vote"})
+#: How long signal-cli may take to end before it is killed.
+_CHILD_SECONDS = 2.5
 
 
 @dataclass(frozen=True)
@@ -301,18 +304,31 @@ class Bridge:
         self._sink = JournalCaptureSink(
             journal=self.journal, publisher=self._publisher,
             intent_for=self._capture_intent, metrics=metrics)
+        self._stopping = False
         self._actions = DurableActionService(
             store=self.store, platform=PLATFORM,
             account_key=self.cfg.account_key, execute=self._executor,
             receipt_intents=self._receipt_intent_ids,
             ops=OFFERS, metrics=metrics,
-            effects=effects, room_unit=self._projected_unit,
+            effects=effects, room_unit=self._projected_unit, ready=self._daemon_answers,
         )
+        self.records = BridgeActionRecords(self._actions, source=f"{PLATFORM}-bridge")
         self._dirty = self._publisher._dirty
 
     @property
     def _replay_offset(self) -> int:
         return self._publisher.offset
+
+    async def _daemon_answers(self) -> bool:
+        """signal-cli takes a while to start. Asked before each act, so not of Signal's servers."""
+        try:
+            async with (aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as session,
+                        session.get(f"{self.cfg.signal_http}/api/v1/check")):
+                return True
+        except aiohttp.ClientConnectorError:
+            return False
+        except (aiohttp.ClientError, TimeoutError):
+            return True  # somebody is there, and the act itself will tell
 
     async def _rpc_http(self, method: str, params: dict[str, Any]) -> Any:
         payload = {"jsonrpc": "2.0", "method": method, "params": params,
@@ -332,16 +348,18 @@ class Bridge:
 
     # ---- capture ----------------------------------------------------------
 
-    async def capture(self) -> None:
+    async def capture(self, stop_receiving: Callable[[], None] = lambda: None) -> None:
+        """Journal what signal-cli receives. When the journal cannot take it any more, receiving
+        stops and Signal keeps the rest; what signal-cli has taken already is read to its end."""
         self.journal.probe()  # preflight before every receive window
         url = f"{self.cfg.signal_http}/api/v1/events"
         timeout = aiohttp.ClientTimeout(total=None, sock_read=None)
         # The journal and action API survive a signal-cli reconnect.
-        # A journal failure propagates to supervise, which stops capture.
-        backoff = 1.0
-        while True:
+        backoff, stopped = 1.0, False
+        while not stopped:
             try:
-                async with (aiohttp.ClientSession(timeout=timeout) as session,
+                async with (asyncio.timeout(None) as rest,
+                            aiohttp.ClientSession(timeout=timeout) as session,
                             session.get(url) as resp):
                     resp.raise_for_status()
                     backoff = 1.0
@@ -350,12 +368,24 @@ class Bridge:
                             continue
                         event = json.loads(raw[5:])
                         await self._handle(event)
-            except aiohttp.ClientError:
+                        if self.journal.holding and not stopped:
+                            stopped = True
+                            stop_receiving()
+                            rest.reschedule(asyncio.get_running_loop().time() + 10)
+            except (aiohttp.ClientError, TimeoutError):
+                if self._stopping:
+                    return
+                if stopped:
+                    break
                 log.warning(
                     "signal-cli event stream down; reconnecting in %.0fs",
                     backoff)
-            await asyncio.sleep(backoff)
-            backoff = min(backoff * 2, 60.0)
+            if self._stopping:
+                return
+            if not stopped:
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, 60.0)
+        raise JournalError("the journal cannot be written; receiving stopped")
 
     async def _handle_own(self, event: dict) -> None:
         await self._handle(event, own=True)
@@ -562,6 +592,10 @@ class Bridge:
         to Redis; `_handle` only appends through the sink and wakes it."""
         await self._publisher.run()
 
+    def read_to_the_end(self) -> None:
+        """signal-cli is asked to stop: `capture` ends once it has read what that had taken."""
+        self._stopping = True
+
     def stop_replay(self) -> None:
         self._publisher.stop()
 
@@ -570,7 +604,7 @@ class Bridge:
     def routes(self) -> web.Application:
         return bridge_part(
             PLATFORM, services=self.cfg.services, reads=self.reads,
-            records=BridgeActionRecords(self._actions, source=f"{PLATFORM}-bridge"),
+            records=self.records,
             effect=platform_effect(self._executor), offers=OFFERS,
             files=self._custody_files.files(), health=self.health, metrics=self._metrics)
 
@@ -616,7 +650,13 @@ def _bootstrap_secrets() -> list[str]:
 
 
 async def supervise() -> None:
-    cfg = BridgeConfig.from_env()
+    await run(BridgeConfig.from_env())
+    sys.exit(1)  # it ended by itself
+
+
+async def run(cfg: BridgeConfig) -> None:
+    """One life of the bridge; Compose begins the next one when it ends. Cancelled, it receives on
+    until the acts under way have ended, for they need signal-cli."""
     cfg.attach_dir.mkdir(parents=True, exist_ok=True)
     engine = start_database(cfg.database_url, **database_use_from_env(os.environ))
     bridge = Bridge(
@@ -627,22 +667,28 @@ async def supervise() -> None:
     runner = web.AppRunner(bridge.routes(), access_log=None)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", cfg.port).start()  # noqa: S104 — private nora network, token-authed
+    receiving = asyncio.ensure_future(_receive_while_kept(cfg, bridge))
+    try:
+        await asyncio.shield(receiving)
+    finally:
+        await end_serving(runner, bridge.records)
+        receiving.cancel()
+        await asyncio.wait({receiving})
+        bridge.stop_replay()
+        replay_task.cancel()
+        await asyncio.wait({replay_task})
+        await engine.dispose()
+
+
+async def _receive_while_kept(cfg: BridgeConfig, bridge: Bridge) -> None:
     try:
         # Preflight BEFORE the child may receive a byte — every restart, not once.
         bridge.journal.probe()
         await _receive(cfg, bridge)
     except JournalError:
         log.error("capture journal broken — signal-cli does not run")
-        # Signal keeps what comes meanwhile. Its health says why until the journal is mended.
-        while bridge.journal.broken:
-            await asyncio.sleep(JOURNAL_RETRY_SECONDS)
-            with contextlib.suppress(JournalError):
-                bridge.journal.recover()
-                bridge.journal.probe()
-    finally:
-        bridge.stop_replay()
-        replay_task.cancel()
-    sys.exit(1)
+        # Its health says why until the journal is mended, and then it starts anew.
+        await until_writable(bridge.journal)
 
 
 async def _receive(cfg: BridgeConfig, bridge: Bridge) -> None:
@@ -653,23 +699,31 @@ async def _receive(cfg: BridgeConfig, bridge: Bridge) -> None:
         "/usr/local/bin/signal-cli", "--scrub-log", "--account", cfg.signal_account,
         "daemon", "--http", "127.0.0.1:18080", "--receive-mode", "on-start",
         "--no-receive-stdout")
+    capturing = asyncio.ensure_future(bridge.capture(child.terminate))
     try:
-        await bridge.capture()
+        await asyncio.shield(capturing)
     except OSError as exc:
         log.error("capture stopped, and signal-cli with it: %s", type(exc).__name__)
     finally:
-        child.terminate()
+        bridge.read_to_the_end()
+        with contextlib.suppress(ProcessLookupError):
+            child.terminate()
         try:
-            await asyncio.wait_for(child.wait(), timeout=10)
+            await asyncio.wait_for(child.wait(), timeout=_CHILD_SECONDS)
         except TimeoutError:
             child.kill()
+            await child.wait()
+        await asyncio.wait({capturing}, timeout=1)
+        capturing.cancel()
+        await asyncio.wait({capturing})
 
 
 def main() -> None:
     setup_logging(service="signal-bridge", level=os.environ.get("NORA_LOG_LEVEL", "INFO"),
                   format="json", secrets=_bootstrap_secrets())
     start_tracing_from_environment(os.environ, service_name="signal-bridge")
-    asyncio.run(supervise())
+    asyncio.run(until_stopped(supervise()))
+    end_tracing()
 
 
 if __name__ == "__main__":

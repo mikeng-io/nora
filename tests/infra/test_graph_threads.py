@@ -631,7 +631,10 @@ async def test_an_old_crowded_situation_never_nulls_a_newer_ones_count(world, sc
     await world.message("msg-after", "One more")
     page = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload
     counts = {t.text: t.items_since for t in page.items}
-    assert counts == {"Old situation": None, "New situation": 1} and not page.complete
+    assert counts == {"Old situation": None, "New situation": 1}
+    # Only that count is not known, and it says so. The list has every matter, so a page that
+    # asks for all of them need not look for what is open by itself.
+    assert page.complete
 
 
 async def test_a_list_loads_content_only_for_what_orders_it(world, scenario):

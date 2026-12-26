@@ -1,6 +1,6 @@
 [project]
 name = "nora"
-version = "8.0.13"
+version = "8.0.27"
 description = "A self-hosted, sessionless social AI agent with memory and background cognition"
 requires-python = ">=3.11"
 dependencies = [

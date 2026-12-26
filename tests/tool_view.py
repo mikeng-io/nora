@@ -532,7 +532,6 @@ def _wake_specs(admission: object = None) -> dict:
         admission, None, lambda platform, id_: Room(
             platform=platform, conversation_id=id_, roster_source=None,
         ), Metrics(), content_checks=False, offered=WAKE_VERB_NAMES, allowed_operations=(),
-        language="",
     )
     offered = {
         tool.tool_name: tool.tool_spec

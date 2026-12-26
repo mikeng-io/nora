@@ -13,7 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"instagram-bridge/internal/app"
 	"instagram-bridge/internal/bridge"
+	"instagram-bridge/internal/domain"
 	"instagram-bridge/internal/observability"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -216,14 +218,18 @@ func (p *Part) record(ctx context.Context, caller Caller, op *operation) (string
 	defer mine.leave()
 	// From here on it goes on to its end, whether or not anybody still waits for the answer.
 	ctx = context.WithoutCancel(ctx)
+	act := op.act(actionID)
+	act.NotYet = p.starting()
 	beginning, cancel := context.WithTimeout(ctx, recordBudget)
-	outcome, row, err := p.Store.Begin(beginning, op.act(actionID))
+	outcome, row, err := p.Store.Begin(beginning, act)
 	cancel()
 	if err != nil {
 		slog.ErrorContext(ctx, "action store unavailable", "step", "begin")
 		return outcomeUnavailable, nil
 	}
 	switch outcome {
+	case bridge.BeginNotYet:
+		return outcomeUnavailable, nil
 	case bridge.BeginDenied:
 		return refused(op, outcomeDenied, "not_authorised")
 	case bridge.BeginConflict:
@@ -236,6 +242,15 @@ func (p *Part) record(ctx context.Context, caller Caller, op *operation) (string
 	}
 	mine.written()
 	return p.carryOut(ctx, actionID, op)
+}
+
+// starting is the time without a session that ends by itself, unlike one that waits for a person.
+func (p *Part) starting() bool {
+	now := p.App.Health()
+	if now.State != domain.StateAuthenticated {
+		return now.Detail == app.DetailStarting
+	}
+	return !now.HasClient
 }
 
 func (p *Part) carryOut(ctx context.Context, actionID string, op *operation) (string, *operationItem) {

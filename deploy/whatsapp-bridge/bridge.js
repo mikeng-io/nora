@@ -135,6 +135,7 @@ let connected = false;
 let paired = existsSync(path.join(SESSION_DIR, 'creds.json'));
 let loggedOut = false;
 let journalBroken = false;
+let stopping = false;
 const JOURNAL_RETRY_MS = 10_000;
 let openedOnce = false;
 
@@ -273,7 +274,7 @@ async function webVersion() {
 async function startSocket() {
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
   const version = await webVersion();
-  if (loggedOut || journalBroken) return;
+  if (loggedOut || journalBroken || stopping) return;
 
   const socket = makeWASocket({
     ...(version ? { version } : {}),
@@ -353,7 +354,7 @@ async function startSocket() {
         }
         log('LOGGED OUT by WhatsApp — session kept on disk; re-pair with: node bridge.js --pair', 'ERROR');
         if (PAIR_MODE) process.exit(1);
-      } else if (!journalBroken) {
+      } else if (!journalBroken && !stopping) {
         log(`connection closed (reason=${statusCode ?? 'unknown'}); reconnecting with backoff`, 'WARNING');
         scheduleReconnect.scheduleReconnect();
       }
@@ -525,6 +526,7 @@ async function untilJournalMended() {
   try { sock?.end(); } catch { try { sock?.ws?.close(); } catch { /* already gone */ } }
   for (;;) {
     await new Promise((resolve) => { setTimeout(resolve, JOURNAL_RETRY_MS); });
+    await onChain(() => {}); // what WhatsApp gave before the end is in the journal or held by it
     try {
       journal.recover();
       journal.probe();
@@ -616,7 +618,7 @@ async function initDurable() {
       owner: { kind: 'event_receipt', id: event_id, generation: null },
       op: 'react', request, metrics, tracer, parent,
     }),
-    metrics, jlog, tracer,
+    metrics, jlog, tracer, onBroken: captureDied,
   });
 
   if (redisUp) {
@@ -662,6 +664,8 @@ const links = PAIR_MODE ? null : new Linking({
   restart: () => process.exit(0),
 });
 
+const operations = PAIR_MODE ? null
+  : new Operations({ store: () => actionStore, ctx: actionCtx, links, metrics, tracer });
 const server = PAIR_MODE ? null : http.createServer(createPart({
   callers,
   reads: whatsappReads({
@@ -669,13 +673,40 @@ const server = PAIR_MODE ? null : http.createServer(createPart({
     maps: () => ({ lidToPhone, phoneToLid }),
     self: () => ({ accounts: [...selfAliases()], name: sock.user?.name || sock.user?.verifiedName }),
   }),
-  operations: new Operations({ store: () => actionStore, ctx: actionCtx, links, metrics, tracer }),
+  operations,
   files: () => attachments,
   health: () => healthParts({ signedIn: paired && !loggedOut, connected: Boolean(sock && connected),
     broken: journalBroken, unknown: projection?.accessUnknown ?? null,
     stale: Boolean(projection?.stale), queue: redisUp }),
   metrics, tracer, log,
 }));
+
+// -- Stop ----------------------------------------------------------------------
+
+const atMost = (ms, work) => Promise.race([work,
+  new Promise((resolve) => { setTimeout(resolve, ms); })]).catch(() => {});
+
+/** Asked to stop: take no call in any more, let the acts under way end, keep what WhatsApp gave, and
+ * leave. An act that takes longer has its record begun, so it is in doubt and never repeated. Docker
+ * kills the container after 10 s. A second signal ends it at once. */
+async function stop() {
+  if (stopping) process.exit(1);
+  stopping = true;
+  log('stopping');
+  scheduleReconnect.cancel();
+  // A connection whose last call ends only now would else stay open for its next one.
+  setInterval(() => server.closeIdleConnections(), 50).unref();
+  await atMost(5000, Promise.all([
+    new Promise((resolve) => { server.close(resolve); }), operations.settled()]));
+  await atMost(1000, Promise.resolve(pipeline?.pump())); // a receipt under way needs the socket
+  try { sock?.end(); } catch { /* already gone */ }
+  await new Promise((resolve) => { setTimeout(resolve, 100); }); // what it was still decrypting
+  await atMost(1500, onChain(() => {}));
+  await atMost(1000, tracer?.shutdown());
+  process.exit(0);
+}
+// As process 1 of its container nothing else ends it.
+if (!PAIR_MODE) for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => void stop());
 
 // -- Boot ----------------------------------------------------------------------
 

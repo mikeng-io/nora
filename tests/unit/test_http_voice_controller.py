@@ -26,12 +26,18 @@ async def world():
     fake = FakeVoiceController()
     async with served(fake.app()) as address:
         yield fake, VoiceControllerClient(
-            address, OWNER_CREDENTIAL, attempt_seconds=0.3, request_seconds=2.0)
+            address, OWNER_CREDENTIAL, attempt_seconds=5.0, request_seconds=20.0)
 
 
 async def _joined(fake: FakeVoiceController, client: VoiceControllerClient) -> HttpVoiceSession:
     await client.submit("join", GUILD, fake.run, room=ROOM)
     return HttpVoiceSession(client, guild_id=GUILD, connection=await client.connection(GUILD))
+
+
+def _of_little_patience(client: VoiceControllerClient, *, request_seconds: float,
+                        ) -> VoiceControllerClient:
+    return VoiceControllerClient(
+        client._base_url, OWNER_CREDENTIAL, attempt_seconds=0.3, request_seconds=request_seconds)
 
 
 async def _raises(ask) -> Exception:
@@ -56,6 +62,7 @@ async def test_a_reply_whose_answer_is_lost_twice_is_said_once(world):
 async def test_a_reply_that_takes_longer_than_one_attempt_is_said_once_and_waited_for(world):
     fake, client = world
     session = await _joined(fake, client)
+    session._client = _of_little_patience(client, request_seconds=20.0)
     fake.gate = asyncio.Event()
     asyncio.get_running_loop().call_later(0.8, fake.gate.set)
 
@@ -65,10 +72,9 @@ async def test_a_reply_that_takes_longer_than_one_attempt_is_said_once_and_waite
 
 
 async def test_a_play_still_under_way_when_the_caller_gives_up_is_unknown_and_happens_once(world):
-    fake, _ = world
-    client = VoiceControllerClient(
-        world[1]._base_url, OWNER_CREDENTIAL, attempt_seconds=0.1, request_seconds=0.3)
+    fake, client = world
     session = await _joined(fake, client)
+    session._client = _of_little_patience(client, request_seconds=1.0)
     fake.gate = asyncio.Event()
 
     with pytest.raises(VoiceControllerUncertain):

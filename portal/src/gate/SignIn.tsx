@@ -8,7 +8,7 @@ import { demo } from "../api/demo";
 import { q } from "../api/queries";
 import { inLanguage, t } from "../i18n";
 import { neverLeft, signedOut } from "../shell/session";
-import { Waiting } from "../shell/states";
+import { Waiting, Waking } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { awaited, codesTo, CodeSteps } from "./CodeSteps";
 import { LegalLinks } from "./Legal";
@@ -44,6 +44,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
   const byPasskey = !!ways.data?.passkey && canPasskey(), providers = providersOf(ways.data?.providers), choice = byPasskey || providers.length > 0;
   /** That she sends codes here, but not now, as no app works. The page asks again by itself. */
   const held = !!ways.data?.codes_unavailable;
+  const unknown = ways.error ? <ReadNotice error={ways.error} what={t("read.ways")} /> : <><Waiting what={t("read.ways")} /><Waking /></>;
   /** How they came back from a platform's own page, and `answer` while Nora checks what it said. */
   const [back, setBack] = useState(() => { const it = cameBack(); return it && { inside: it.inside, again: !!it.again, at: it.provider, why: it.why as keyof typeof CAME }; });
   const came = useRef<HTMLParagraphElement>(null);
@@ -89,7 +90,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
         {back && <p ref={came} tabIndex={-1} className={back.why === "answer" ? "soft" : "note"} role="status">{t(CAME[back.why], back.at && { platform: t(`platform.${back.at}`) })}</p>}
         {back?.why === "answer" ? <Waiting /> : <>
           {back?.inside && <button className="b" onClick={() => { undone.set(back.again); history.replace(next); }}>{t("provider.stay")}</button>}
-          {!byCode && !ways.data && (ways.error ? <ReadNotice error={ways.error} what={t("read.ways")} /> : <Waiting what={t("read.ways")} />)}
+          {!byCode && !ways.data && unknown}
           {!byCode && ways.data && !choice && <p className="soft">{t("signin.noWay")}</p>}
           {!byCode && choice && (
             <>
@@ -100,7 +101,7 @@ export function SignIn({ next = "/" }: { next?: string }) {
               <p className="small soft">{t("signin.stays")}</p>
             </>
           )}
-          {byCode && <CodeSteps stays to={to} without={ways.data ? <p className="note" role="status">{t(held ? "signin.held" : "signin.noWay")}</p> : ways.error ? <ReadNotice error={ways.error} what={t("read.ways")} /> : <Waiting what={t("read.ways")} />} check={(body) => opened(api.POST("/v1/sign-in/session", { body }))} done={enter} leave={choice ? () => setByCode(false) : undefined} go={t("signin.go")} other={t("signin.otherWay")} />}
+          {byCode && <CodeSteps stays to={to} without={ways.data ? <p className="note" role="status">{t(held ? "signin.held" : "signin.noWay")}</p> : unknown} check={(body) => opened(api.POST("/v1/sign-in/session", { body }))} done={enter} leave={choice ? () => setByCode(false) : undefined} go={t("signin.go")} other={t("signin.otherWay")} />}
         </>}
         <LegalLinks />
       </div>

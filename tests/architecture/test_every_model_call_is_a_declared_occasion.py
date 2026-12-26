@@ -55,6 +55,10 @@ MECHANISM = {
         "builds the Strands agent and runs one turn; the prompt it is given is "
         "assembled by the occasion that called it, never here"
     ),
+    "nora/agent/finished_answer.py": (
+        "runs one `message_send` in a turn's own loop, which ends before it asks the model; "
+        "no prompt is sent"
+    ),
     "nora/agent/structured.py": (
         "the structured-output call wrapper, `ask_text` and `ask_structured`; "
         "it forwards a prompt a caller built"

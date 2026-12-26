@@ -6,7 +6,8 @@ owns: []
 
 # 0048 · The portal's glass, and the controls on it, come from Glisse
 
-- **Status:** accepted (operator, 2026-12-22)
+- **Status:** accepted (operator, 2026-12-22); decision 2 is superseded for switches and a choice among a few by
+  [0051](0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md)
 - **Date:** 2026-12-22
 - **Supersedes in part:** [0047](0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md):
   its decision 1, for switches, a choice among a few, the phone's bar, and the buttons on the map and to open the conversation.

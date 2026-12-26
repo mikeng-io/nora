@@ -148,6 +148,13 @@ her judgement, never a rule in code. What she may reach is code:
   may end without a comment, and it never answers under its own. The words are
   written before the act is reserved, so silence is no act and counts toward
   neither the once nor the daily number.
+- **Silence.** Once a proactive pass calls for such an act, nothing goes to a
+  room, unless the intention owes words. It does when it was opened while
+  answering somebody, was imported from before the graph, cites a person's
+  message, or waits for an answer. Where that cannot be read, the pass sends
+  nothing and the intention comes due again. Words of her own about a post,
+  which nobody asked for, are given up when she acts on the post in the same
+  pass.
 
 ### 3. Explicit action authority and target provenance (A4 defence)
 

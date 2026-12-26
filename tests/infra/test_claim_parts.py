@@ -84,12 +84,16 @@ async def test_a_forgotten_claim_takes_its_name_and_value_with_it(scenario):
     await scenario.claim("kept", **SHOWN, **PARTS)
     await scenario.claim("hidden", **SHOWN, **PARTS)
     await scenario.claim("erased", **SHOWN, **PARTS)
-    assert {row["title"] for row in (await _read(scenario)).values()} == {"Bakery job"}
+    await scenario.claim("plan", **SHOWN, part="situation", places=[{"name": "Cedar Hall"}])
+    assert {row["title"] for row in (await _read(scenario)).values()} == {"Bakery job", None}
     intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
     await intake.forget(unit=UNIT, author=PERSON, targets=("hidden",), at=AT)
-    await intake.forget(unit=UNIT, author=PERSON, targets=("erased",), at=AT, delete_now=True)
+    await intake.forget(
+        unit=UNIT, author=PERSON, targets=("erased", "plan"), at=AT, delete_now=True)
     assert set(await _read(scenario)) == {"kept"}
     assert (await _parts(scenario))["erased"] == ("tombstoned", None, None, None, None)
+    async with scenario.engine.connect() as conn:
+        assert await conn.scalar(sa.select(CLAIM.c.places).where(CLAIM.c.id == "plan")) is None
 
 
 async def test_only_what_still_stands_and_lacks_a_part_is_due(scenario):
@@ -113,6 +117,7 @@ async def test_only_what_still_stands_and_lacks_a_part_is_due(scenario):
     assert set(found) == {"fact", "theirs", "direct", "unlabelled", "unsorted"}
     # The first may be read by others than the next two, so it is asked about beside neither.
     assert len({found[key].audience for key in ("fact", "theirs", "direct")}) == 3
+    assert found["direct"].room == f"signal:{DM}"
 
 
 async def test_the_reviser_fills_only_what_is_missing_once_and_changes_nothing_else(scenario):

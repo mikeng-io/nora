@@ -110,9 +110,9 @@ asks for the credentials of a voice.
 
 In `config.toml`, on a copy that is put in place at step 2:
 
-- `[platforms.whatsapp]` says `mode = "bridge"`, and `[platforms.instagram]` no longer says `"direct"`.
-  This release refuses `"direct"` for both. They may be changed long before, and WhatsApp's line has
-  to stay for the way back: the release before takes a missing one for `"direct"`.
+- `[platforms.whatsapp]` and `[platforms.instagram]` each say `mode = "bridge"`. This release refuses
+  `"direct"` for both. The lines may be written long before, and both have to stay for the way back:
+  the release before takes a missing one for `"direct"`.
 - `token_env` goes out of `[bridges]`, if it is there.
 - With a voice, these lines come in. A release from before the `voice` contract refuses them:
 
@@ -151,19 +151,20 @@ Validate the copy **with the new release's image**. From step 2 to the end nothi
    replaces it.
 4. Put the validated copy of `config.toml` in place.
 5. Where Telegram is used, replace its bridge by hand, because the wrapper's releases do not contain
-   it. Take the release's `deploy/telegram-bridge/compose.yaml` first: Nora and the publisher get
+   it. Put the release's `deploy/telegram-bridge/compose.yaml` at `compose.d/telegram-bridge.yaml`
+   under the runtime root first: from there the wrapper layers it on, and Nora and the publisher get
    their credentials for it from that file. Then `up -d --no-deps --wait telegram-bridge`.
 6. Run `DeployStack` with the release. The wrapper checks everything, then replaces it with one
    `up`. Compose starts Nora only when Signal and every other bridge of the release is healthy,
    which is its `/ready`, or when one of the others stays unhealthy.
 7. After the checks of [every deploy](runbook.md#3b-after-every-komodo-deploy), turn the poll on.
 
-Nora is silent from step 3 until she has started, for a little over a minute. About half of it is
+Nora is silent from step 3 until she has started, for about a minute. About half of it is
 the wrapper's checking, which comes before it replaces anything. What people write meanwhile is
 answered afterwards. On Discord, what they write while its bridge is replaced is a gap of 10 to
 16 seconds in the rehearsal, until the new one has logged in. In a voice room, the
-sentence she is saying at step 3 is cut off, and what somebody says while the wake gate starts is
-not heard.
+sentence she is saying at step 3 is cut off, and what somebody says from then until the wake gate
+has started is not heard.
 
 If the wrapper refuses the release before it replaces anything, put the old `config.toml` back and
 `docker start` the three that were stopped, `voice-sidecar` first. Telegram's bridge goes back the
@@ -206,8 +207,9 @@ restore of a backup ([runbook](runbook.md), section 9). A release with only the 
 this one, keeps the way open.
 
 The same order, with the images of the release before. At step 2 the settings go back, for that
-release stops at them: take out `private_host`, all of `[api.services.voice-wake]` and any
-`controller_credential_env` under `[speech.tts]`, put back the `token_env` that was taken out of
+release stops at them: take out `private_host`, all of `[api.services.voice-wake]`, any
+`credential_env` under `[platforms.<name>]` and any `controller_credential_env` under
+`[speech.tts]`, put back the `token_env` that was taken out of
 `[bridges]`, and validate the copy with the old release's image. The new variables in the environment
 may stay.
 

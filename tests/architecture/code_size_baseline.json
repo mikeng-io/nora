@@ -92,7 +92,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 219
+   "Deliverer.deliver": 222
   }
  },
  "nora/agent/registry.py": {
@@ -128,7 +128,7 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1059,
+  "file_lines": 1060,
   "functions": {
    "_compose_dependencies": 735
   }
@@ -152,7 +152,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2196
+  "file_lines": 2221
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -245,7 +245,7 @@
   "file_lines": 1507
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1374,
+  "file_lines": 1380,
   "functions": {
    "DiscordBridge._observation_events": 200
   }
@@ -291,7 +291,6 @@
   "comment_blocks": 1
  },
  "scripts/ci_plan.py": {
-  "file_lines": 803,
   "internal_docstrings": 2
  },
  "scripts/engineering_dispatch.py": {
@@ -421,8 +420,7 @@
   "internal_docstrings": 4
  },
  "tests/architecture/test_one_name_space_per_prompt.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
+  "comment_blocks": 2
  },
  "tests/architecture/test_one_quote_resolver.py": {
   "internal_docstrings": 1
@@ -565,7 +563,7 @@
  },
  "tests/contract/test_stimulus_store_contract.py": {
   "comment_blocks": 2,
-  "file_lines": 854
+  "file_lines": 851
  },
  "tests/contract/test_voice_presence_contract.py": {
   "internal_docstrings": 1
@@ -710,7 +708,7 @@
  },
  "tests/integration/test_public_download.py": {
   "functions": {
-   "test_real_downloader_boundary": 146
+   "test_real_downloader_boundary": 129
   }
  },
  "tests/integration/test_redis_acl_roles.py": {
@@ -1006,7 +1004,7 @@
   "comment_blocks": 1
  },
  "tests/unit/test_bridge_capture_review.py": {
-  "file_lines": 969,
+  "file_lines": 963,
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_identity_startup_wait.py": {
@@ -1233,7 +1231,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 1,
-  "file_lines": 1402
+  "file_lines": 1403
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ScanFace, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { q } from "../api/queries";
 import type { Schemas } from "../api/client";
 import { submit } from "../api/submit";
@@ -29,16 +29,18 @@ export function useRecognition() {
   return { turn, busy, failure };
 }
 
+const Plain = (props: ComponentProps<"button">) => <button className="b" {...props} />;
+
 /** What a yes and a no mean, and both answers, neither of them put first. */
-export function FaceAnswers({ by, busy, chats, onAnswer }: { by: string; busy: boolean; /** Whether she names people in group chats too. */ chats: boolean | undefined; onAnswer: (to: "on" | "off") => void }) {
+export function FaceAnswers({ by, busy, chats, onAnswer, Answer = Plain }: { by: string; busy: boolean; /** Whether she names people in group chats too. */ chats: boolean | undefined; onAnswer: (to: "on" | "off") => void; /** What draws an answer: the card here is drawn by the old stylesheet, the page under You by the ready set. */ Answer?: (props: ComponentProps<"button">) => ReactNode }) {
   return (
     <>
       <p>{t("faces.would")}{chats && <> {t("faces.chats")}</>}</p>
       <p>{t("faces.without")}</p>
       <p className="small soft">{t("faces.measures")} <Link to="/privacy">{t("faces.more")}</Link></p>
       <div className="yesno">
-        <button className="b" aria-describedby={by} disabled={busy} onClick={() => onAnswer("on")}>{t("faces.yes")}</button>
-        <button className="b" aria-describedby={by} disabled={busy} onClick={() => onAnswer("off")}>{t("faces.no")}</button>
+        <Answer aria-describedby={by} disabled={busy} onClick={() => onAnswer("on")}>{t("faces.yes")}</Answer>
+        <Answer aria-describedby={by} disabled={busy} onClick={() => onAnswer("off")}>{t("faces.no")}</Answer>
       </div>
     </>
   );

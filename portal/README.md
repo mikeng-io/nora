@@ -12,7 +12,7 @@ npm run check    # types from the contract, type check, tests
 npm run build    # static files in dist/
 ```
 
-It runs in Chrome 116, Safari 17.4, Firefox 124 and newer, over https or on this machine:
+It runs in Chrome 116, Safari 17.4, Firefox 128 and newer, over https or on this machine:
 one page at a time sends what a person wrote, which needs the browser's locks.
 
 ## Types from the contract
@@ -69,6 +69,15 @@ is on its way. An empty page is `src/shell/First.tsx` with one of the `drawings.
 `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
 one still picture when it says so.
 
+## Controls
+
+A control or a common pattern is the official shadcn/ui one on Base UI
+([ADR 0051](../docs/adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md)). `npx shadcn@4.24.1 add <name>`
+puts it into `src/ui`, where it stays as it came; `src/ui/ui.css` gives all of them Nora's look and names the folders whose
+class names Tailwind reads, so a page that writes such names is added there when it moves. Manage, Settings, You, the menu's
+choice of light or dark and the large view of a message's picture have moved: the others have the plain elements of `styles.css`
+until they are changed.
+
 ## Glass
 
 The menu, the conversation, what lies on the map and the phone's button are Glisse's glass
@@ -121,7 +130,7 @@ something, a window is open, music plays or something is on its way to Nora, and
 link code, a recording or a chosen file, says so in `src/shell/onlyHere.ts` and is waited for. `theme.js` sets light or dark before anything is drawn, `opening.js` shows whoever was last here the shape
 of the page, which stands in `index.html` until `src/shell/opening.tsx` puts the real one in its place, and `asker.js`
 asks who is signed in while the rest of the app still loads, and for whoever was last here it opens the change notices and asks what the opened
-page shows. `src/api/early.ts` hands each answer on once, and only to them; a page whose first questions change has its line in `asker.js` changed too, and
+page shows. `pager.js` asks for the opened page's own code where that is a file by itself; `installable.ts` lists those pages. `src/api/early.ts` hands each answer on once, and only to them; a page whose first questions change has its line in `asker.js` changed too, and
 `src/start.ts` runs before the rest of the app: it throws away what the portal before this one kept. `src/shell/moved.ts` knows
 where that one's addresses lead now. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.

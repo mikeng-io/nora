@@ -504,6 +504,9 @@ def test_candidate_history_skips_older_single_attempt_lookups(tmp_path, unavaila
         )
         for day in range(10, 16)
     }
+    # Stopped for a newer push: it takes no place in the history.
+    stopped = _master_run(id=99, created_at="2026-01-14T12:00:00Z", event="push",
+                          conclusion="cancelled")
     jobs_requested = []
 
     def gh(repo, command, endpoint, *flags, binary=False):
@@ -511,7 +514,7 @@ def test_candidate_history_skips_older_single_attempt_lookups(tmp_path, unavaila
         path, _, query = endpoint.removeprefix(f"repos/{REPO}/actions/").partition("?")
         if path.startswith("workflows/"):
             assert query.startswith("branch=master&created=") and "--slurp" in flags
-            listed = list(runs.values()) if path == "workflows/ci.yml/runs" else []
+            listed = [*runs.values(), stopped] if path == "workflows/ci.yml/runs" else []
             return json.dumps([{"workflow_runs": listed}])
         if path == "runs/15":
             return json.dumps(runs[15])
@@ -761,3 +764,16 @@ def test_complete_verdict_stays_green_when_file_durations_are_unavailable(
 
     assert ci_plan.main() == 0
     assert "### Costliest test files\nUnavailable:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("event", "read"), [("push", False), ("schedule", True)])
+def test_only_a_run_that_no_release_waits_for_reads_the_history_of_flaky_tests(
+    tmp_path, monkeypatch, event, read,
+):
+    stage_complete_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    asked = []
+    monkeypatch.setattr(ci_plan, "_candidate_lines", lambda *_: asked.append(event) or [])
+
+    assert ci_plan.main() == 0
+    assert bool(asked) is read

@@ -35,7 +35,7 @@ from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.operations import BridgeActionRecords
 from nora.platform.bridge.service import DurableActionService
-from nora.platform.bridge.serving import NORA, PROJECTION, Beside
+from nora.platform.bridge.serving import NORA, PROJECTION, Beside, end_serving
 from nora.platform.discord.bridge_app import ACTIONS, DiscordBridge, DiscordRestActionService
 from nora.platform.discord.music_manager import MusicPlayerManager
 from nora.platform.telegram.bot_api import BotApi
@@ -132,21 +132,24 @@ class World:
     """One bridge over its platform. `start` is also what starts it again."""
 
     platform = ""
+    #: How long aiohttp waits for a call when the bridge ends; its own process leaves it at 60.
+    shutdown_seconds = 0.05
 
     def __init__(self, database_url: str, kept: Path) -> None:
         self.engine = create_sql_engine(database_url)
         self.database_url, self.kept, self.outside = database_url, kept, Outside()
         self.bridge: Any = None
+        self.records: Any = None
         self.line = ""
         self._servers: list[web.AppRunner] = []
         self._running: list[asyncio.Task[Any]] = []
 
-    async def serve(self, app: web.Application) -> str:
+    async def serve(self, app: web.Application, port: int = 0, *, seconds: float = 0.05) -> str:
         """As a bridge's own process serves it: a client that hangs up ends nothing there, which
         aiohttp's `TestServer` does."""
-        server = web.AppRunner(app, access_log=None, shutdown_timeout=0.05)
+        server = web.AppRunner(app, access_log=None, shutdown_timeout=seconds)
         await server.setup()
-        await web.TCPSite(server, "127.0.0.1", 0).start()
+        await web.TCPSite(server, "127.0.0.1", port, reuse_address=True).start()
         self._servers.append(server)
         return "http://{}:{}".format(*server.addresses[0])
 
@@ -170,10 +173,21 @@ class World:
         await self.open_platform()
         return self
 
-    async def start(self) -> str:
+    async def start(self, port: int = 0) -> str:
         """End the process there is, in the middle of whatever it does, and start one anew."""
+        await self.end()
+        return await self.serve(await self.open_bridge(), port, seconds=self.shutdown_seconds)
+
+    async def end(self) -> None:
+        """As at a release: nobody listens at the bridge's address any more."""
         await self._end_bridge()
-        return await self.serve(await self.open_bridge())
+
+    async def ask_to_stop(self) -> None:
+        """What each bridge's own process does first when it is asked to end; then it is gone."""
+        serving = self._servers.pop()
+        await end_serving(serving, self.records)
+        if serving.server is not None:
+            await serving.server.shutdown(0.05)
 
     async def _end_bridge(self) -> None:
         for task in self._running:
@@ -195,7 +209,7 @@ class World:
 class SignalWorld(World):
     platform = "signal"
 
-    async def open_platform(self) -> None:
+    async def open_platform(self, port: int = 0) -> None:
         daemon = FakeSignalDaemon()
         daemon.groups = [{"id": GROUP, "name": "Sample", "members": [
             {"number": SENDER, "uuid": str(uuid4())}, {"number": OWN}]}]
@@ -205,7 +219,7 @@ class SignalWorld(World):
             return request.method == "POST" and str(
                 (await request.json()).get("method")).startswith("send")
 
-        self.platform_url = await self.serve(self.outside.over(daemon.app(), _is_effect))
+        self.platform_url = await self.serve(self.outside.over(daemon.app(), _is_effect), port)
 
     async def open_bridge(self) -> web.Application:
         wrapper = signal_wrapper()
@@ -216,6 +230,7 @@ class SignalWorld(World):
             projection_dir=self.kept, correlation_key=b"made-up-key", key_version=1,
             intake=IntakeSettings("http://127.0.0.1:1", "made-up")),
             store=SqlBridgeStore(self.engine), metrics=Metrics())
+        self.records = self.bridge.records
         app: web.Application = self.bridge.routes()
         return app
 
@@ -243,6 +258,7 @@ class TelegramWorld(World):
             api=BotApi(_BOT_TOKEN, base_url=self.platform_url), redis_client=None,
             store=SqlBridgeStore(self.engine), metrics=Metrics())
         assert await self.bridge.identify()
+        self.records = self.bridge.records
         app: web.Application = self.bridge.routes()
         return app
 
@@ -333,12 +349,12 @@ class DiscordWorld(World):
         player = _Counted(tool=bridge.tool, manager=manager, hub=hub, rooms=bridge.admitted_rooms,
                           admits=bridge.admit_requester)
         player.world = self
-        bridge.attach(beside=Beside(*player_part(
-            player, records=self.kept / "voice-operations.sqlite", source="discord-bridge")),
-            records=BridgeActionRecords(DurableActionService(
+        self.records = BridgeActionRecords(DurableActionService(
             store=SqlBridgeStore(self.engine), platform="discord", account_key=ACCOUNT,
             execute=DiscordRestActionService(bridge).run, receipt_intents=frozenset, ops=ACTIONS),
-            source="discord-bridge"))
+            source="discord-bridge")
+        bridge.attach(records=self.records, beside=Beside(*player_part(
+            player, records=self.kept / "voice-operations.sqlite", source="discord-bridge")))
         app = bridge.routes()
         self._running.append(asyncio.create_task(bridge.start()))
         async with asyncio.timeout(10):

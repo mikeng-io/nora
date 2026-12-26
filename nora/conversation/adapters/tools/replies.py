@@ -13,6 +13,7 @@ from nora.agent.toolkit.results import (
     HELD,
     MAY_HAVE_ARRIVED,
     NO_LONGER_ALLOWED,
+    NOBODY_WAITS,
     _record,
     _send_status,
     send_message_text,
@@ -23,7 +24,7 @@ from nora.conversation.adapters.tools.shared import platform_message_id_of
 from nora.domain.ports import (
     OutboundQuote,
 )
-from nora.memory import STOPPED
+from nora.memory import ACTED_INSTEAD, STOPPED
 from nora.obs.tracing import span
 
 log = logging.getLogger("nora.tools")
@@ -350,6 +351,9 @@ def _make_message_send(deps):
             text, room, reply_to, media, reaction, caption, heads_up, record)
         if result.get("status") == HELD and (note := _HELD_NOTES.get(deps.deliverer.last_outcome)):
             result = {"status": HELD, "note": note}
+        if (result.get("status") in ("refused", "unavailable")
+                and getattr(deps.deliverer, "last_outcome", "") == ACTED_INSTEAD):
+            result = {"status": "refused", "note": NOBODY_WAITS}
         if result.get("status") == "ok" and note_text is not None:
             from nora.memory import record_pass_handoff_note
 

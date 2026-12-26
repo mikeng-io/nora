@@ -52,7 +52,7 @@ The thread is the anchor and what its edges reach, within the read's bounds.
 |---|---|
 | **what it is** | a situation's [title and summary](../cognition/claims.md#the-label), with the whole note one tap away. An anchor without a title is called by the first clause of its own sentence |
 | **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
-| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations), or the day it is due by, said as due or overdue, else the one day its open parts agree on, and else the span the situation is valid for. Parts settle a day and never an hour: an errand of that day has its own. A plan that says an hour gone by when it was told of, and no end, says only when it was noted, and takes the day of its step or its parts |
+| **when and where it takes place** | the anchor's [event](../agenda/README.md#an-event) or that of its next step, with who asked for it; without one, a plan's own [day](../cognition/claims.md#situations) and [place](../cognition/claims.md#the-label), or the day it is due by, said as due or overdue, else the one day its open parts agree on, and else the span the situation is valid for. Parts settle a day and never an hour: an errand of that day has its own. A plan that says an hour gone by when it was told of, and no end, says only when it was noted, and takes the day of its step or its parts |
 | **who is in it** | the people the anchor concerns, and who [owes it to whom](../cognition/claims.md#situations) |
 | **its parts** | the open situations that hang under it, each by its name |
 | **where it comes from** | the rows it rests on, draws on or cites, [as something to read](#where-it-comes-from) |
@@ -106,9 +106,26 @@ The thread is the anchor and what its edges reach, within the read's bounds.
 The page opens with what Nora does next, across every thread, on one line: the first step large, with
 its time, its words and whom it concerns, and the others after it. Below it the threads stand in two
 parts under their own headings, **Ours** and **Nora's**, for they are two questions: what is going on
-between us, and what she does for us. Each thread is a row: what it is called, and one line with what
-matters now, which is when and where it takes place, else what is still open. A time that has passed is
-never shown as one to come.
+between us, and what she does for us.
+
+Each thread is a row that says enough to be left unopened: what it is called, what holds now, whom it concerns,
+when and where it takes place or else what is still open, which room it is from where there is more than one, when it
+last changed and how much was said since. A time that has passed is never shown as one to come.
+
+A long list is parted by when its threads last changed, after those that have a time to come, and what has been quiet
+for long is set smaller. It can be read for one person. Parting and choosing are the page's own, over the order
+[the read gives](#what-a-thread-is-made-of), and the address keeps who was chosen.
+
+## Its own page
+
+- **First what holds now**, under its name, with who, where and how old that is, and beside it what can be done: ask
+  Nora, see [how it came about](graph.md#ways-through-it), see its place in the graph, and stop it.
+- **Its course** is one length of thread from the first message to the next step: what people said in their own colours,
+  what Nora noted, what was done, and in copper what is still to come. The knots stand at even steps under their days,
+  for a matter is told in an evening and then rests for weeks. Each says what it is under a hand and leads to its row in the graph,
+  and the same row further down the page answers.
+- **Then its parts, what it comes from and what was done**, each once. A part of the page that would say nothing is not there.
+- **Last what else goes on in the same room**, the newest first, for that is the next thing one looks for.
 
 ## Where it comes from
 
@@ -119,6 +136,10 @@ drawing serves a thread, a belief under You and the graph.
   person said in a row is one group.
 - A picture or a film is its thumbnail with who sent it, a link its title and its site, a place or a trip
   a line with a pin, and what Nora counted or worked out one plain sentence with her mark.
+- What a message was sent with stands beside its words: a picture as itself, a film as a still with its length.
+  Opened, each is what the [gallery](gallery.md#what-it-shows) opens. The list of threads shows the newest one of a thread at most.
+- The gallery alone says who may see a picture, and is asked again as its bytes are read. One that somebody may not see is not
+  hinted at, here or in the graph, and one that is held no more leaves its words. This goes on while the gallery is switched off.
 - The newest first, a few of them, and the rest one step deeper.
 - What cannot be shown is left out: no id, no internal kind and no empty row.
 
@@ -146,6 +167,8 @@ engine owns that rule. A thread adds these:
 - **An event is shown with its thread**, to the same people. A place in it is told by the
   name it was given; which saved place it is, only to a viewer who may see that place
   now ([map](map.md#who-sees-whom)), and never of a place shown to them as a home. The answer does not say that there was more.
+  A place that Nora [looked up](../location/README.md#place-resolution) has a small map there, which says that she found it
+  and whose data that is. One that a map would know has a way to it on a map elsewhere, which is told its name only when pressed.
 - Someone else's facts, traits and guesses, which the member authority refuses,
   are read under You by the people they are about.
 - **An ended intention shows its account.** Its close keeps the stricter exposure

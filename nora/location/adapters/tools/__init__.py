@@ -5,12 +5,15 @@ from types import SimpleNamespace
 from typing import Any
 
 from nora.agent.toolkit.spec import _spec
+from nora.location.adapters.tools.own_chat import in_own_chat
 from nora.location.app.circles import ScopedCircles
 
 
 def _scope(deps):
     """The room's scoped circle reader, and the deps whose reads go through it."""
-    reader = ScopedCircles(deps.room, deps.presence_circles)
+    # A replayed pass reads the record as it was, and the map is only ever as it is now.
+    reader = ScopedCircles(
+        deps.room, deps.presence_circles, None if deps.historical else deps.map_reads)
     scoped = SimpleNamespace(**{**vars(deps), "metrics": reader.metrics(deps.metrics)},
                              circle_reader=reader, read_unit=deps._unit, _now_ms=deps._now_ms)
     return reader, scoped
@@ -45,12 +48,15 @@ def build(deps):
     from nora.location.adapters.tools.routine_read import _make_routine_read
 
     routine_read = _make_routine_read(deps)
+    told = in_own_chat(deps, reader, {
+        "location_read": location_read, "location_query": location_query,
+        "routine_read": routine_read})
     route_search = reader.guarded(route_search, "route_search", metrics)
     place_read = reader.guarded(place_read, "place_read", metrics)
     place_list = reader.guarded(place_list, "place_list", metrics)
-    location_read = reader.guarded(location_read, "location_read", metrics)
-    location_query = reader.guarded(location_query, "location_query", metrics)
-    routine_read = reader.guarded(routine_read, "routine_read", metrics)
+    location_read = reader.guarded(told["location_read"], "location_read", metrics)
+    location_query = reader.guarded(told["location_query"], "location_query", metrics)
+    routine_read = reader.guarded(told["routine_read"], "routine_read", metrics)
     return (
         _spec("route_search", route_search),
         _spec("place_read", place_read),

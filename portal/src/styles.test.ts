@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 
 // Imported, it would be empty here: no style is loaded in a test.
 const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
-const code = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.includes(".test.")).map((f) => readFileSync(join(import.meta.dirname, f), "utf8")).join("\n");
+const code = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.includes(".test.") && !f.startsWith("ui/")).map((f) => readFileSync(join(import.meta.dirname, f), "utf8")).join("\n");
 
 /** Every rule outside of a condition, as its selectors and what it sets. */
 function rules(text: string): { of: string[]; sets: string }[] {
@@ -50,9 +50,10 @@ test("a name that a script gives something for a while is not laid out as if it 
   expect(laid(css).filter((name) => given.includes(name))).toEqual([]);
 });
 
+// The official set in src/ui is left out of these names: src/ui/ui.css makes the rules for its own.
 test("a name that a component gives has a rule, so that one which goes with a page it came with is missed", () => {
   const given = [...new Set([...code.matchAll(/className="([^"]+)"/g)].flatMap((m) => m[1]!.split(" ")))];
   expect(given.length).toBeGreaterThan(300);
   // These two are only names.
-  expect(given.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(css)).sort()).toEqual(["glistb", "settings"]);
+  expect(given.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(css)).sort()).toEqual(["settings"]);
 });

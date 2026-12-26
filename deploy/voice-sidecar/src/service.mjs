@@ -208,10 +208,11 @@ print(json.dumps(guilds))
   }
 }
 
-/** Why this process cannot do its work, or null. `callers` is how many it knows. */
+/** Why this process cannot do its work, or null. An operator only sees how it is, so one among the
+ * `callers` is nobody who could ask it to do any. */
 export function notReady({ guilds, callers, owner, token }) {
   if (!guilds) return null; // voice is off here: there is nothing to do
-  if (!callers) return `${RECOGNISER_ENV} is not set, so nobody can be told from anybody else`;
+  if (!callers.some((one) => one.service)) return `${RECOGNISER_ENV} is not set, so nobody can be told from anybody else`;
   if (!owner.credential) return 'VOICE_OWNER_CREDENTIAL is not set, so what happens can be told to nobody';
   if (!token) return 'DISCORD_BOT_TOKEN is not set, so no server can be joined';
   return null;
@@ -330,7 +331,7 @@ async function main() {
     submit: controller.submit,
     recorded: controller.recorded,
     health: () => healthOf({ cores: controller.cores(), token: TOKEN, pumps: pumps() }),
-    ready: () => notReady({ guilds: configuredGuilds.size, callers: callers.length, owner: OWNER, token: TOKEN }),
+    ready: () => notReady({ guilds: configuredGuilds.size, callers, owner: OWNER, token: TOKEN }),
     metrics: () => metricsOf({ controller, pumps: pumps(), frames: () => joins.reduce((n, seam) => n + seam.framesHeard(), 0) }),
     log,
   });

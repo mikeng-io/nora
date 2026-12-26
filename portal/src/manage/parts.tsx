@@ -1,6 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@portal/ui/button";
+import { Checkbox } from "@portal/ui/checkbox";
 import { SignedOut, type Schemas } from "../api/client";
 import type { Action, Place } from "../api/managed";
 import type { Done } from "../api/proposed";
@@ -115,14 +117,14 @@ export function Sure({ children, plan, places, name, go, busy, onGo, onLeave }: 
       {plan.proofs && (
         <ul className="theirs">{plan.proofs.map((p) => (
           <li key={p.id}><label>
-            <input type="checkbox" checked={theirs.includes(p.id)} onChange={(e) => setTheirs(e.target.checked ? [...theirs, p.id] : theirs.filter((id) => id !== p.id))} />
+            <Checkbox checked={theirs.includes(p.id)} onCheckedChange={(on) => setTheirs(on ? [...theirs, p.id] : theirs.filter((id) => id !== p.id))} />
             <span>{t(p.kind === "passkey" ? "manage.theirs.passkey" : "you.app")} <span className="small soft">{t("you.added", { time: clock(p.added_at) })}</span></span>
           </label></li>
         ))}</ul>
       )}
       <div>
-        {go && <button type="button" className={takes ? "b bad sm" : "b pri sm"} disabled={busy || (!!plan.proofs && !theirs.length)} onClick={() => onGo(plan.proofs && theirs)}>{go}</button>}
-        <button type="button" className="b q sm" autoFocus={!!plan.confirmed} onClick={onLeave}>{t("manage.leaveIt")}</button>
+        {go && <Button variant={takes ? "destructive" : "default"} size="sm" disabled={busy || (!!plan.proofs && !theirs.length)} onClick={() => onGo(plan.proofs && theirs)}>{go}</Button>}
+        <Button variant="ghost" size="sm" autoFocus={!!plan.confirmed} onClick={onLeave}>{t("manage.leaveIt")}</Button>
       </div>
     </div>
   );

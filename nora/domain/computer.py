@@ -258,6 +258,8 @@ class ComputerToolSettings:
     limits send no overrides. Computerd ignores the reserved per-command limits.
     """
 
+    # What a tool's result adds about a computer that is not the one the tools' texts tell of.
+    about: str = ""
     run_timeout_seconds: int = 120
     max_run_timeout_seconds: int = 900
     max_output_chars: int = 8000

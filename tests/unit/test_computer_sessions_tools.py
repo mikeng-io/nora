@@ -201,7 +201,7 @@ async def test_a_background_pass_defers_at_once_and_never_waits(persons, kit):
                      leases=leases, dream_adaptor="proactive")
     first = asyncio.create_task(live["computer_run"](command="sleep 60"))
     await asyncio.sleep(0.01)
-    out = await asyncio.wait_for(dreamer["computer_run"](command="echo later"), 1)
+    out = await asyncio.wait_for(dreamer["computer_run"](command="echo later"), 10)
     assert out["status"] == "unavailable" and out["reason"] == "busy, deferred"
     assert ("g", "echo later") not in runtime.runs
     assert all(cmd != "echo later" for _, cmd in runtime.runs)

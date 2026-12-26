@@ -435,7 +435,7 @@ def _floor(policy: Policy, persons: Persons) -> WakeRoomFloor:
         policy, access,
         lambda p, cid: Room(platform=p, conversation_id=cid, roster_source=None, access=access),
         None, None, None, None, lambda _text: None,  # type: ignore[arg-type]
-        display_name="Nora", language="en", record_chars=4000, prompt_window=20,
+        display_name="Nora", language=None, record_chars=4000, prompt_window=20,
     )
 
 

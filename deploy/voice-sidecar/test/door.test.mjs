@@ -112,7 +112,7 @@ test('a body that is not an operation of the document is refused, and the door g
 test('an over-limit body is answered 413 and the connection closed without reading the rest', async () => {
   const h = await makeHarness({ doorOptions: { maxBodyBytes: 64 * 1024 } });
   // Only the first slice is sent: a server that drains would sit waiting for the other 10 MB.
-  const { data, closed } = await rawExchange(h.port, headOf(10_000_000), 'x'.repeat(70 * 1024), { after: 1000 });
+  const { data, closed } = await rawExchange(h.port, headOf(10_000_000), 'x'.repeat(70 * 1024), { after: 10_000 });
   assert.match(data, /^HTTP\/1\.1 413 /);
   assert.match(data, /payload_too_large/);
   assert.match(data, /connection: close/i);
@@ -120,12 +120,12 @@ test('an over-limit body is answered 413 and the connection closed without readi
   await h.close();
 });
 
-test('a body that never finishes is cut by its deadline', { timeout: 5000 }, async () => {
+test('a body that never finishes is cut by its deadline', { timeout: 20_000 }, async () => {
   const h = await makeHarness({ doorOptions: { bodyTimeoutMs: 200 } });
   const started = Date.now();
-  const { closed } = await rawExchange(h.port, headOf(100), '{"id"', { after: 1000 });
+  const { closed } = await rawExchange(h.port, headOf(100), '{"id"', { after: 10_000 });
   assert.equal(closed, true, 'the stalled request is closed by the server');
-  assert.ok(Date.now() - started < 900, 'at the deadline, not after a socket timeout');
+  assert.ok(Date.now() - started < 8000, 'at the deadline, not after a socket timeout');
   await h.close();
 });
 

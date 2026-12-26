@@ -9,11 +9,11 @@ Check [authority](../../../docs/engineering/orchestration.md#escalation) before 
 
 Every ordinary master push starts `release-please.yml`. The workflow publishes
 merged pending metadata first through release-please, then plans the complete
-remaining git-reachable range. Automatic preparation waits for the release
-verdict: on the newest executed Complete run at or before the release source,
+remaining git-reachable range. The release PR opens at once, says that it is
+early, and merges only after the release verdict: on the newest executed Complete run at or before the release source,
 both the CI and the Complete push runs at that commit succeeded and Complete
-executed its shards. The workflow maintains one generated release PR and enables
-GitHub auto-merge on its exact head, with an authored merge subject. Required
+executed its shards. The workflow maintains one generated release PR and then
+enables GitHub auto-merge on its exact head, with an authored merge subject. Required
 checks govern the merge; the App has no bypass. This standing authority covers
 generated metadata only, never application or implementation PRs. There is no
 daily wait, paid agent or AI release evaluator: never invoke or enable Devin
@@ -27,7 +27,7 @@ build counter with named milestones:
 
 | part | means | moved by |
 |---|---|---|
-| patch | every releasable master push | automatic preparation after a passing release verdict |
+| patch | every releasable master push | automatic: its PR opens at once and merges after a passing release verdict |
 | minor | a milestone Mike names (a cutover, a capability landing) | Mike, by owner dispatch at an exact SHA |
 | major | a product generation | Mike only, by owner dispatch |
 
@@ -68,7 +68,7 @@ changelog line. Actions serializes runs and each run reads latest master,
 so coalesced pushes do not omit changes. Concurrent changes may collect into one
 pending release. The workflow also starts
 whenever a master run of CI or Complete ends, and looks once: `verdict=pending` ends it green with
-nothing prepared. If master advances before both runs end, the newer push
+the PR open and its merge off. Never merge that PR by hand. If master advances before both runs end, the newer push
 is judged on its own runs.
 
 Missing release App setup fails closed. Release writes use its repository-scoped
@@ -89,7 +89,9 @@ gh workflow run release-please.yml --ref master -f action=prepare -f bump=<patch
 The generated metadata follows the same required checks and exact-head
 auto-merge. Its master push lets release-please publish the owner's selection.
 Owner prepare skips the verdict and can recover a patch held by a flaky
-test. A merged but unpublished PR can be resumed without preparing again:
+test. An open minor or major stays until it merges or is closed, and holds
+automatic releases back meanwhile. A patch counts for the commit it was prepared
+on: when master moves first, the verdict decides again, so dispatch again. A merged but unpublished PR can be resumed without preparing again:
 
 ```bash
 gh workflow run release-please.yml --ref master -f action=publish -f candidate=<full-current-master-sha>

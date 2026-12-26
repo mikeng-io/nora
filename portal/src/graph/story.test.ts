@@ -1,5 +1,7 @@
 import { expect, test, vi } from "vitest";
+import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
+import { tiesOf } from "./Card";
 import { dueOf, mattersOf } from "./model";
 import { linesAmong, storyOf, tellable, wayTo } from "./story";
 import { graphOf, hours, line, matter, row } from "./testing";
@@ -93,4 +95,16 @@ test("what has no words is not told, whether or not that was read yet", async ()
   const more = [row("counted", "aggregate", "count", 6.5, { lines: line("cites", "talk") }), row("looked", "item", "page", 6.4, { by: "nora" }), row("sticker", "item", "message", 6.3, { by: "ann", text: null, words: "none" })];
   const rows = [...change("belief", { lines: line("cites", "talk", ...more.map((r) => r.id)) }), ...more];
   expect((await told(rows, "aim")).map(([id]) => id)).toEqual(["asked", "agreed", "belief", "aim", "step"]);
+});
+
+test("what a row hangs together with is counted from what can be seen: messages under it, notes over it and the matter it is part of", async () => {
+  const tied = async (rows: Holding[], id: string) => { const all = await graphOf(rows); all.of("aim")!.matter = {} as ThreadItem; const { said, notes, matters } = tiesOf(all.of(id)!); return [said, notes, ids(matters)]; };
+  expect(await tied(matter(), "belief")).toEqual([2, 2, ["aim"]]);
+  // A message that nobody may see is not named either, and nothing says that there was another. One that is named and not there yet leaves the number out.
+  const talk = change("talk", { lines: line("cites", "agreed") });
+  expect(await tied(talk.filter((r) => r.id !== "asked"), "belief")).toEqual([1, 2, ["aim"]]);
+  expect(await tied(matter().filter((r) => r.id !== "asked"), "belief")).toEqual([0, 2, ["aim"]]);
+  // What she looked up, and what somebody pinned, are no messages.
+  const more = change("belief", { lines: line("cites", "talk", "looked", "pin") });
+  expect(await tied([...more, row("looked", "item", "page", 7), row("pin", "item", "change", 7, { what: "pinned" })], "belief")).toEqual([2, 2, ["aim"]]);
 });

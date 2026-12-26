@@ -256,6 +256,7 @@ class Dependencies:
     # unless `[computer] enabled`. `nora/__main__.py` spawns
     # `runtime.computer_probe_loop` on it.
     computer_probe: ComputerdProbe | None = None
+    computer: Any = None  # for whoever has to end what it holds with a piece of work
     # Always record adapter health because source availability matters even without an acting
     # subsystem.
     health_recorder: AdapterHealthRecorder | None = None
@@ -707,7 +708,7 @@ async def _compose_dependencies(
         room_management=room_commands,
         search_client=search_client,
         social_client=social_client, social_actions=_sc.social_actions,
-        steam_client=steam_client,
+        steam_client=steam_client, managed=_stores_managed.services,
         subagent_desk=subagent_desk,
         version_manifest=version_manifest,
         video_desk=video_desk,
@@ -1015,7 +1016,7 @@ async def _compose_dependencies(
             if computer_queue_runner is not None
             else None
         ),
-        computer_probe=computer_probe,
+        computer_probe=computer_probe, computer=computer,
         health_recorder=AdapterHealthRecorder(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,

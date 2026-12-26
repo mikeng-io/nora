@@ -10,6 +10,7 @@ import { COLOURS, EYES, hue, HUES, looks, MOUTHS, SHAPES, type Look } from "../s
 import { Avatar } from "../shell/people";
 import { useMe } from "../shell/session";
 import { ReadNotice } from "../threads/ReadNotice";
+import { Button } from "@portal/ui/button";
 
 const GIVEN: Look = { hue: null, shape: null, eyes: null, mouth: null };
 const PARTS = [
@@ -54,7 +55,7 @@ export function Portrait() {
           <h1>{person.name}</h1>
           <p className="soft">{t("you.lede")}</p>
         </div>
-        <button className="b" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("look.done") : t("look.change")}</button>
+        <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("look.done") : t("look.change")}</Button>
       </div>
       <div className="why" data-open={open} inert={!open}>
         <div className="faces">
@@ -82,7 +83,7 @@ export function Portrait() {
           {failure}
           <div className="end">
             <p className="small soft">{t("look.note")}</p>
-            <button className="b q sm" disabled={!known} aria-disabled={busy || bare || undefined} onClick={() => bare || wear(GIVEN)}><RotateCcw className="i" aria-hidden="true" />{t("look.reset")}</button>
+            <Button variant="ghost" size="sm" disabled={!known} aria-disabled={busy || bare || undefined} onClick={() => bare || wear(GIVEN)}><RotateCcw className="i" aria-hidden="true" />{t("look.reset")}</Button>
           </div>
         </div>
       </div>

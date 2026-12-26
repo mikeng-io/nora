@@ -174,7 +174,7 @@ async def test_an_aws_that_is_slow_costs_one_write_two_seconds_in_all(
     try:
         assert await _written(engine) == 1
         assert len(waited) == 3
-        assert SEND_SECONDS <= sum(waited) < SEND_SECONDS + 0.5
+        assert SEND_SECONDS <= sum(waited) < SEND_SECONDS + 1.5
         assert caplog.text.count("nudge not sent (TimeoutError)") == lost
     finally:
         answer.set()

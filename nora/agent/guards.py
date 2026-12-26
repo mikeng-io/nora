@@ -11,9 +11,9 @@ from typing import Any, Protocol
 
 from ..doctrine.loader import Doctrine
 from ..documents.drawn import as_drawn
-from ..domain.actions import ActionOwner
+from ..domain.actions import ActionOwner, NeverSentError
 from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
-from ..domain.cards import card_lines, card_texts
+from ..domain.cards import card_lines, card_texts, read_card
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -28,7 +28,14 @@ from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
 from ..domain.room_hold import CURRENT_HOLD
 from ..memory import STOPPED, ActRefused
 from ..obs.metrics import Metrics
-from .egress import LeakGuard, has_position, internal_span, scan_identifiers, scan_reply
+from .egress import (
+    LeakGuard,
+    has_position,
+    internal_span,
+    rows_behind,
+    scan_identifiers,
+    scan_reply,
+)
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
@@ -52,6 +59,18 @@ from .tool_hooks import (
 from .unsent import UnsentWords
 
 log = logging.getLogger("nora.guards")
+
+#: How far back in the room her own lines are read, only once a draft was found to repeat a row.
+_SAID_LINES = 500
+#: Between two of them, so that the end of one and the start of the next are never one sentence.
+_LINE_BREAK = "\n\0\n"
+
+
+def _answers(text: str, metadata: Mapping[str, Any] | None) -> bool:
+    """Words, or the reaction GIF sent in their place; any other bare file answers nothing."""
+    media = (metadata or {}).get("media")
+    return bool(text.strip()) or (isinstance(media, Mapping) and media.get("mode") == "alone")
+
 
 class DeliveredObserver(Protocol):
     """Notify engagement only after delivery. Indicator failures must never interrupt the turn."""
@@ -135,8 +154,7 @@ class Deliverer(PollActs):
         self._votes = 0
         self._polled = False
         self._unsure_votes: set[str] = set()
-        self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
-        self.may_have_answered = False  # an answer left, and nobody knows whether it arrived
+        self.send_unresolved = 0  # wire-admitted sends with no recorded outcome, or in doubt
         self.unsent: UnsentWords | None = None  # set by a `message_send` that takes a card
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
@@ -233,6 +251,31 @@ class Deliverer(PollActs):
             self._last_outcome = "held"
         return not allowed
 
+    async def _said_here(self, *forms: str) -> str:
+        """What Nora has sent to this room, if one of `forms` repeats words not to be shared."""
+        if not any(map(internal_span, forms)):
+            return ""
+        try:
+            lines = await self._store.recent(
+                conversation_id=self._target.conversation_id, limit=_SAID_LINES)
+            sent = [line for line in lines
+                    if line.is_nora and line.delivery_status == DeliveryStatus.SENT]
+            cards = [card_texts(card.spec) for line in sent if (card := read_card(line.raw_json))]
+        except Exception as error:  # noqa: BLE001 - logged by _log_failure
+            self._log_failure("own lines unreadable; the draft is judged without them", error)
+            return ""
+        # What a GIF was searched by is kept behind its caption and never sent.
+        bodies = [(line.body or "").partition("[GIF: ")[0] for line in sent]
+        return _LINE_BREAK.join((*bodies, *cards, *map(as_drawn, cards)))
+
+    def _repeats_internal(self, form: str, *, said: str, drawn: str | None = None) -> str | None:
+        """`internal_span`, naming in the log the rows whose words it finds."""
+        kind = internal_span(form, drawn=drawn, said=said)
+        if kind:
+            log.warning("draft repeats what may not be shared (tag=%s, rows=%s)", self._tag_id,
+                        ", ".join(rows_behind(form, drawn=drawn, said=said)))
+        return kind
+
     async def _admit(self, texts: tuple[str, ...]) -> bool:
         """The cap, content guards and hold a reply passes, for each text and all of them joined."""
         if self.exhausted:
@@ -243,8 +286,9 @@ class Deliverer(PollActs):
         drafted = (*texts, "\n".join(texts)) if len(texts) > 1 else texts
         # Both forms, as `deliver` checks them: Markdown can split an identifier or uncover one.
         scanned = tuple(f for t in drafted for f in (t, render_markdown(t).text))
-        kinds = (internal_span(t) or scan_reply(t, content_checks=self._content_checks)
-                 for t in scanned)
+        said = await self._said_here(*scanned)
+        kinds = (self._repeats_internal(t, said=said)
+                 or scan_reply(t, content_checks=self._content_checks) for t in scanned)
         if not all(t.strip() for t in texts):
             failure = "empty_reply"
         elif any(self._leak.check(t) for t in scanned):
@@ -260,19 +304,21 @@ class Deliverer(PollActs):
             return False
         return await self._hold_confirmed() and not await self._withheld("\n".join(texts))
 
-    def card_fault(self, text: str, spec: Mapping[str, Any]) -> str:
+    async def card_fault(self, text: str, spec: Mapping[str, Any]) -> str:
         """Why a card may not go beside `text`, by the guards `deliver` asks, or "". It is judged on
         its own whatever is wrong with the text, then with the text as it leaves. A text at fault
         itself is `deliver`'s."""
         def fault(written: str, drawn: str) -> str:
             if self._leak.check(written) or self._leak.check(drawn):
                 return "doctrine_leak"
-            return internal_span(written, drawn=drawn) or next(
+            return self._repeats_internal(written, drawn=drawn, said=heard) or next(
                 (k for f in (written, drawn)
                  if (k := scan_identifiers(f, content_checks=self._content_checks))), "")
 
         said, lines = card_texts(spec), card_lines(spec)
         card = said, as_drawn(said)
+        heard = await self._said_here(
+            *card, f"{text}\n{card[0]}", f"{render_markdown(text).text}\n{card[1]}")
         if any(self._links.scrub(form) != form for form in card):
             return "document_link"
         # The portal withholds positions from what it shows, whatever the content checks say.
@@ -355,11 +401,12 @@ class Deliverer(PollActs):
         return True
 
     def _settled(self, result: SendResult, *, answers: bool) -> bool:
-        """The send has its outcome; an answer that may have arrived stands for unsent words."""
-        self.send_unresolved -= 1
+        """Close a send; an answer that may have arrived stays open: recovery never repeats it."""
         uncertain = getattr(result, "uncertain", False)
-        self.may_have_answered = self.may_have_answered or (answers and uncertain)
-        if self.unsent is not None and answers and (result.ok or uncertain):
+        if not (answers and uncertain):
+            self.send_unresolved -= 1
+        arrived = result.ok or uncertain
+        if self.unsent is not None and answers and arrived:
             self.unsent.answered()
         return result.ok
 
@@ -436,8 +483,10 @@ class Deliverer(PollActs):
             return False
 
         # Markdown can uncover a span or destroy an identifier boundary.
+        said = await self._said_here(styled.text, drafted)
         kind = (
-            internal_span(styled.text) or internal_span(drafted)
+            self._repeats_internal(styled.text, said=said)
+            or self._repeats_internal(drafted, said=said)
             or scan_reply(styled.text, content_checks=self._content_checks)
             or scan_reply(drafted, content_checks=self._content_checks)
         )
@@ -498,15 +547,14 @@ class Deliverer(PollActs):
         if bind_owner is not None and getattr(adapter, "action_owner", None) is None:
             adapter = bind_owner(ActionOwner(kind="live_invocation", id=str(row_id)))
         self.send_unresolved += 1
-        act_refusal = None
-        told = SendResult(ok=False)  # all that is known of it, should anything raise
+        act_refusal, told = None, SendResult(ok=False)  # all that is known, should anything raise
         try:
             async def send() -> SendResult:
                 nonlocal told
                 if self._hold_lapsed():
                     # A line's act stays open under its handle: the turn run again writes it.
                     return SendResult(ok=False, uncertain=line is not None)
-                told = SendResult(ok=False, uncertain=line is None)
+                told = SendResult(ok=False, uncertain=True)
                 told = await (line.record() if line else adapter.send(
                     target=self._target, text=outbound.text,
                     mentions=outbound.mentions, styles=outbound.styles,
@@ -530,22 +578,23 @@ class Deliverer(PollActs):
             result = SendResult(ok=False)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("send raised", error)
-            result = told
-        uncertain = getattr(result, "uncertain", False)
+            # What the platform said stands, also where only the record of it failed.
+            never = isinstance(error, NeverSentError) and not told.ok
+            result = SendResult(ok=False) if never else told
 
         try:
             if line is None:
                 await self._store.set_delivery_outcome(
                     row_id=row_id,
-                    status=(DeliveryStatus.SENT if result.ok else
-                            DeliveryStatus.UNCERTAIN if uncertain else
-                            DeliveryStatus.WITHHELD if act_refusal == STOPPED else
-                            DeliveryStatus.FAILED),
+                    status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
+                            if getattr(result, "uncertain", False) else DeliveryStatus.WITHHELD
+                            if act_refusal == STOPPED else DeliveryStatus.FAILED),
                     ts=result.timestamp,          # the platform's stamp, not ours
                     # Save a handle for edits, reactions and quotes only on confirmed sends
                     # because failures and uncertain sends cannot establish an ID.
                     platform_message_id=result.platform_message_id if result.ok else None,
-                    platform_message_ids=tuple(result.platform_message_ids) if result.ok else None,
+                    platform_message_ids=(tuple(result.platform_message_ids)
+                                          if result.ok else None),
                 )
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("delivery_status update failed", error)
@@ -560,11 +609,11 @@ class Deliverer(PollActs):
             # Signal delivery immediately because draining the loop can take another model round.
             # Fallback is settled too: it was delivered, and a lingering indicator would misreport.
             self._on_delivered.settle()
-        elif uncertain:
+        elif getattr(result, "uncertain", False):
             # Not a proven non-send: its own status and reason, never folded into `failed`, and
             # still a possible silent failure, so the counter keeps it under the honest reason.
-            self._metrics.inc(
-                "nora_replies_total", status="uncertain", platform=self._target.platform)
+            self._metrics.inc("nora_replies_total", status="uncertain",
+                              platform=self._target.platform)
             self._metrics.inc("nora_silent_failures_total", reason="send_uncertain",
                               platform=self._target.platform, audience=self._audience)
         elif act_refusal != STOPPED:  # what a person stopped is withheld, not a failed send
@@ -580,5 +629,6 @@ class Deliverer(PollActs):
         # Resolve uncertain sends explicitly: a pending audit row keeps bridge authority alive.
         lapsed = self._hold is not None and self._hold.lost and not result.ok
         self._last_outcome = act_refusal or ("hold_unconfirmed" if lapsed else None) or (
-            "sent" if result.ok else "send_uncertain" if uncertain else "send_failed")
-        return self._settled(result, answers=fulfils and bool(outbound.text.strip()))
+            "sent" if result.ok else "send_uncertain" if getattr(result, "uncertain", False)
+            else "send_failed")
+        return self._settled(result, answers=fulfils and _answers(outbound.text, record_metadata))

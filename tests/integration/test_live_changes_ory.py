@@ -159,12 +159,14 @@ async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) 
                     await runner.cleanup()
                 assert not [t for t in asyncio.all_tasks() if "ChangeStream" in repr(t.get_coro())
                             or "ChangeListener" in repr(t.get_coro())]
-                async with engine.connect() as conn:
-                    listening = await conn.scalar(sa.text(
-                        "SELECT count(*) FROM pg_stat_activity WHERE application_name = :name "
-                        "AND datname = current_database()"),
-                        {"name": LISTENER_NAME})
-                assert listening == 0
+                listening = 1
+                async with asyncio.timeout(10):  # the server lists a closed one for a moment
+                    while listening:
+                        async with engine.connect() as conn:
+                            listening = await conn.scalar(sa.text(
+                                "SELECT count(*) FROM pg_stat_activity WHERE "
+                                "application_name = :name AND datname = current_database()"),
+                                {"name": LISTENER_NAME})
     finally:
         await engine.dispose()
 

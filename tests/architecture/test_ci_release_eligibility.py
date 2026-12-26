@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
+import yaml
 
-from scripts import ci_plan
+from scripts import ci_plan, ci_turn
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _release_repo(
@@ -70,6 +75,63 @@ def test_a_real_release_diff_is_eligible(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
     event = _release_repo(tmp_path, _RELEASE_BUMP)
     assert ci_plan.release_eligible(tmp_path, event)
+
+
+def _unavailable(repo, sha):
+    raise RuntimeError("no answer from GitHub")
+
+
+@pytest.mark.parametrize(("edits", "verdict", "body", "short"), [
+    ({}, lambda repo, sha: 0, None, True),
+    ({}, lambda repo, sha: 1, None, False),
+    ({}, lambda repo, sha: ci_turn.LATER, None, False),
+    ({}, lambda repo, sha: ci_turn.LATER, ci_turn.EARLY, True),
+    ({}, lambda repo, sha: 1, ci_turn.EARLY, False),
+    ({}, _unavailable, ci_turn.EARLY, False),
+    ({"nora/feature.py": "VALUE = 1\n"}, lambda repo, sha: 0, None, False),
+], ids=["passed", "failed", "not over", "opened early", "early and failed", "no answer",
+        "more than a version"])
+def test_a_release_repeats_no_job_that_passed_on_the_same_code(
+    tmp_path, monkeypatch, edits, verdict, body, short,
+):
+    repo = tmp_path / "repo"
+    event = _release_repo(repo, {**_RELEASE_BUMP, **edits})
+    event["pull_request"]["body"] = body
+    asked = []
+
+    def release_verdict(repo, sha):
+        asked.append(sha)
+        return verdict(repo, sha)
+
+    monkeypatch.setattr(ci_plan, "_release_verdict", release_verdict)
+    (tmp_path / "event.json").write_text(json.dumps(event))
+    for name, value in {
+        "GITHUB_REPOSITORY": "mikeng-io/nora", "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_EVENT_PATH": str(tmp_path / "event.json"),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr("sys.argv", ["ci_plan"])
+    monkeypatch.chdir(repo)
+    assert ci_plan.main() == 0
+    values = dict(line.split("=", 1) for line in (tmp_path / "output").read_text().splitlines())
+    planned = {job for job, runs in json.loads(values["plan"]).items() if runs}
+    assert values["text_only"] == str(short).lower()
+    assert (planned == {"contracts"}) is short
+    assert asked == ([] if edits else [event["pull_request"]["base"]["sha"]])
+
+
+def test_a_release_verdict_that_hangs_is_no():
+    started = time.monotonic()
+    assert not ci_turn.holds(lambda: time.sleep(30) or 0, seconds=0.05)
+    assert time.monotonic() - started < 10
+
+
+def test_the_job_that_asks_for_the_verdict_can_read_runs():
+    job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["classify"]
+    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    plan = next(step for step in job["steps"] if step.get("id") == "plan")
+    assert plan["env"]["GH_TOKEN"] == "${{ github.token }}"  # noqa: S105 - the expression, no secret
 
 
 @pytest.mark.parametrize("extra", [

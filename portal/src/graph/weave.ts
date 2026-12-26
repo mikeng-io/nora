@@ -26,7 +26,7 @@ async function each<T>(all: readonly T[], work: (one: T) => void) {
 const saysOf = (r: Holding) => [r.form, r.by, r.state, r.reasoning, r.confidence, r.due_at, r.ended_at, r.ending, r.room?.id, ...r.people.map((p) => p.id), ...r.lines.map((l) => l.type + l.to).sort()].join();
 
 /** What a row is given only together with its words. */
-const wordsIn = ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions }: Holding) => ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions });
+const wordsIn = ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions, attached }: Holding) => ({ words, text, title, summary, attribute, value, of, emoji, replies, reactions, attached });
 
 /** A graph that counts its days from `zero`, with nothing in it yet. The first rows that come settle whose strips there are. */
 export function weaver(zero: number, me: string) {
@@ -38,6 +38,8 @@ export function weaver(zero: number, me: string) {
   const lively = new Set<Knot>();
   /** The matters as Threads lists them, once it did. */
   let listed: readonly ThreadItem[] | null = null;
+  /** What alone is looked at, if anything is. */
+  let only: ((row: Holding) => boolean) | null = null;
   /** Rows that changed since their words were read, and the layers that do not show what their rows say now. */
   const stale = new Set<Knot>(), torn = new Set<number>();
   const graph = store<Graph>({
@@ -83,6 +85,7 @@ export function weaver(zero: number, me: string) {
     } else if ((k = knotOf(row, unit, zero, lanes))) all.set(row.id, k);
     else return null;
     k.read ||= read;
+    k.faint = !!only && !only(row);
     for (const p of row.people) if (!people.has(p.id)) people.set(p.id, { ...p, place: people.size });
     if (goesOn(row)) going.add(k); else going.delete(k);
     tie(k);
@@ -137,6 +140,14 @@ export function weaver(zero: number, me: string) {
     graph, enter, stale,
     /** Every row that was read, in the picture or beyond it. */
     every: () => [...all.values()],
+    /** Has everything step back but what is meant, or nothing: then every stretch is drawn anew. */
+    only: (is: typeof only) => inTurn(async () => {
+      if (is === only) return;
+      only = is;
+      for (const k of all.values()) k.faint = !!is && !is(k.row);
+      graph.get().layers.forEach((_, n) => torn.add(n));
+      if (graph.get().knots.length) await show(graph.get().knots);
+    }),
     /** Hears which matters go on, or null when nobody can say. */
     name(matters: readonly ThreadItem[] | null) {
       listed = matters;

@@ -65,13 +65,20 @@ name leads to that person's or that room's own page.
 - **From afar** the open matters are named, each over its own button: as many as there is room
   for, the soonest due first, while the moment shown is now. They are what
   [anchors a thread](threads.md#what-a-thread-is-made-of), by the same names as on the home page.
+  The first of them stand beside the picture as well, by name and by when, as the way in for whoever
+  does not know yet where to look. A phone has no room for them beside the picture, and leaves them out.
+- **One person or one room** can be looked at alone: its rows stay and the rest is a faint ground,
+  in the picture and in the list. A strip's name, a face, a person's page and a room's page all lead there.
 - **Coming nearer** turns the cloth to face the reader, days become hours, and rows begin to
   say their own words. The row nearest the hand stays where it is, and the eye comes no nearer
   than a day filling the page, so it never stops in front of empty cloth.
-- **Under a hand** a row lights all that led to it and all that came of it; the rest steps back.
+- **Under a hand** a row lights all that led to it and all that came of it; the rest steps back, and the
+  nearest of what is lit is named. A card beside it says what the row is, its words, whose and when it is, how sure
+  Nora is, how many messages it rests on and which matter it is part of. How many
+  messages is said only when all of them have been read; otherwise the card leaves it out.
 - **Opened**, a row is read: its words, when it was, how she came to it and how sure she is. Its
   threads leave the picture and run to the words of what it rests on and what rests on it, and
-  each of those opens in turn. One that is a thread leads to its own page.
+  each of those opens in turn. It names the threads it is part of, and each leads to its own page.
 - **The moment** can be drawn back. What came later is undone, what was open then is open
   again, and the cloth can be watched being woven from its first day. A belief is still shown as
   it stands now, since how it stood then is not in the read, and the place says so.
@@ -81,7 +88,9 @@ name leads to that person's or that room's own page.
   held. It begins once all of its words are there, and can be stopped, stepped and left at any
   point.
 
-Every row and every telling has an address, so a thread's page leads to how it came about.
+Every row, every telling and every person or room looked at alone has an address, so other pages lead
+here and one comes back to what was chosen. No way through it needs a wheel or a gesture: coming nearer and
+going back have buttons and keys as well.
 
 ## Who sees what
 
@@ -128,12 +137,13 @@ two steps, because only one of them decides what the picture looks like:
 - **A row whose words have not come is still a row**: it can be lit and opened, and shows
   everything else about it. Words still to come and words that stay in a direct room are never
   shown as the same thing.
-- **Nora's own sentences are all read** once the picture stands, for they are few and say the most.
-  Other words are read only where somebody looks.
+- **Words are read only where somebody looks.** Nora's own sentences are all read once the list is opened, for
+  they are few, say the most and are what a search looks for.
 - **Every row says what it is about.** What was said, a picture and Nora's sentences have words of their own. A
   conversation goes by the title of what Nora noted from it, else by its first words, and opens to its messages.
   A reaction, an edit or a count is told by the message it belongs to, and a page she read by its address. What
-  has nothing to say is no row, and what only holds one message is that message.
+  has nothing to say is no row, and what only holds one message is that message. A picture or a film shows itself on
+  its row's card, as [in a thread](threads.md#where-it-comes-from).
 - **A row that leads down to more than one answer can name says that there may be more**, where it is read.
   That is no fault of the read, and nothing is asked for again because of it.
 - **Only a few questions are out at once**, words and shape together, since each takes Nora longer the more
@@ -152,8 +162,8 @@ two steps, because only one of them decides what the picture looks like:
 
 ## Without the picture
 
-The same rows are a list, of every kind until one is chosen, and searched; a name also finds what
-is about that person. A row opens there as it does in the picture. The search knows Nora's
+The same rows are a list, day by day from the newest, of every kind and everybody until one is chosen, and
+searched; a name also finds what is about that person. A row that would say nothing in it is left out. A row opens there as it does in the picture. The search knows Nora's
 sentences and the words that were read, and says that this is not all of it. Where nothing can be
 drawn, the list is the place. The keyboard walks the picture along its threads, among what is there
 at the moment shown, and hears each row in words; what is closed gives the keyboard back to where it

@@ -1,6 +1,7 @@
 """The act envelope and the graph renderer hold the pass's egress boundary."""
 
 import ast
+import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,13 +9,15 @@ from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 
+from nora.agent import egress
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.egress import internal_span
 from nora.agent.guards import Deliverer
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
 from nora.doctrine.loader import Doctrine
-from nora.domain.models import ConversationTarget
+from nora.domain.cards import Card, card_record
+from nora.domain.models import ConversationTarget, DeliveryStatus, NormalizedMessage
 from nora.memory import ActAuthority, ActEnvelope, ActRefused, PassContext, act_event, declare_act
 from nora.memory.app.acts import ActStore
 from nora.memory.domain.act_executors import EXECUTORS
@@ -23,6 +26,7 @@ from nora.persons import Persons
 from nora.testing import FakeRecordStore
 from tests.fakes import SinkSender
 from tests.test_relay import _policy, _relay, _send
+from tests.unit.test_card_checker import block, card
 from tests.unit.test_document_tools import _doc, _service, _tools
 from tests.unit.test_graph_row_render import ITEM, RENDER, render_graph_row
 
@@ -158,6 +162,126 @@ async def test_delivery_checks_internal_spans_independent_of_content_checks(expo
         assert await delivery.deliver(draft) is sent
     assert sink.sent == ([(TARGET, draft)] if sent else [])
     assert metrics.get("nora_egress_blocks_total", kind="internal_exposure") == int(not sent)
+
+
+ANSWER = "The *lighthouse committee* meets beside the blue cabinet: 17 people, 4 lamps each."
+
+
+def _own_record(text=ANSWER, more=""):
+    """The record of the `message_send` call that sent `text`, as a later pass is shown it."""
+    call = json.dumps({"tool": "message_send", "arguments": {"text": text, "note": more}})
+    return render_graph_row(replace(
+        ITEM, content=[call], exposure="internal", source="nora_pass_output"), **RENDER)
+
+
+async def test_what_nora_said_in_a_room_may_be_said_there_again(caplog):
+    delivery, sink, metrics = _delivery()
+    with act_event("pass-1", _authority("called")):
+        assert await delivery.deliver(ANSWER)
+    with act_event("pass-2", _authority("called")):
+        assert "Do not share." in _own_record()
+        assert await delivery.deliver(ANSWER)
+    assert len(sink.sent) == 2
+    assert metrics.get("nora_egress_blocks_total", kind="internal_exposure") == 0
+    assert "may not be shared" not in caplog.text
+
+
+@pytest.mark.parametrize("said", ["elsewhere", "never sent", "by a person", "hidden", "unreadable",
+                                  "beside a damaged card", "as a search"])
+async def test_only_a_line_the_room_can_read_counts_as_said(said, caplog):
+    delivery, sink, _ = _delivery()
+    store = delivery._store
+    await store.append(
+        message=NormalizedMessage(
+            platform="signal", conversation_id="other" if said == "elsewhere" else "room",
+            conversation_type="group", sender_id="nora", sender_name=None, timestamp=1,
+            body="Ha [GIF: " * (said == "as a search") + ANSWER.replace("*", ""),
+            raw={"card": {"spec": {}}} if said == "beside a damaged card" else {}),
+        is_nora=said != "by a person",
+        delivery_status=(DeliveryStatus.WITHHELD if said == "never sent" else DeliveryStatus.SENT))
+    if said == "hidden":
+        await store.hide_message(message_id=1, now_ms=2)
+    store.fail_on_recent = said == "unreadable"
+    with act_event("pass-2", _authority("called")):
+        _own_record()
+        assert not await delivery.deliver(ANSWER)
+    assert sink.sent == []
+    assert f"rows={ITEM.graph_id}" in caplog.text and "lighthouse" not in caplog.text
+
+
+async def test_her_own_lines_are_read_only_once_a_draft_repeats_a_row():
+    delivery, _, _ = _delivery()
+    delivery._store.recent = AsyncMock(return_value=[])
+    with act_event("pass-2", _authority("called")):
+        _own_record()
+        assert await delivery.deliver(PUBLIC)
+        delivery._store.recent.assert_not_awaited()
+        assert not await delivery.deliver(ANSWER)
+        delivery._store.recent.assert_awaited_once()
+
+
+async def test_the_end_of_one_line_and_the_start_of_the_next_were_never_said():
+    delivery, sink, _ = _delivery()
+    with act_event("pass-1", _authority("called")):
+        for half in (PRIVATE[:PRIVATE.index("the blue")], PRIVATE[PRIVATE.index("the blue"):]):
+            assert await delivery.deliver(half.strip())
+    again = Deliverer(
+        store=delivery._store, adapter=sink, target=TARGET,
+        doctrine=Doctrine((), "", "", "", "", 0), canary="", tag_id="pass-2",
+        nora_sender_id="nora", message_cap=2, audience="tag", metrics=Metrics(),
+        content_checks=False)
+    with act_event("pass-2", _authority("called")):
+        _show()
+        assert not await again.deliver(PRIVATE)
+    assert len(sink.sent) == 2
+
+
+async def test_a_reply_of_several_texts_may_repeat_what_was_said():
+    delivery, _, _ = _delivery()
+    with act_event("pass-1", _authority("called")):
+        assert await delivery.deliver(ANSWER)
+    with act_event("pass-2", _authority("called")):
+        _own_record(), _show()
+        assert await delivery._admit((ANSWER, "Yes", "No"))
+        assert not await delivery._admit((PRIVATE, "Yes", "No"))
+
+
+async def test_a_card_may_repeat_a_card_the_room_has_read(caplog):
+    delivery, _, _ = _delivery()
+    shown = card(block("Note", title=ANSWER))
+    with act_event("pass-1", _authority("called")):
+        assert await delivery.deliver("Here it is.", record_metadata=card_record(Card(shown)))
+    with act_event("pass-2", _authority("called")):
+        _own_record(), _show()
+        assert await delivery.card_fault("Here it is.", shown) == ""
+        assert await delivery.card_fault(ANSWER, card(block("Note", title="fine"))) == ""
+        assert not caplog.records
+        assert await delivery.card_fault("Hm", card(block("Note", title=PRIVATE)))
+    assert f"rows={ITEM.graph_id}" in caplog.text
+
+
+async def test_her_lines_are_compared_only_with_the_rows_a_draft_repeats(monkeypatch):
+    asked = []
+    exposed = egress._exposed
+    monkeypatch.setattr(egress, "_exposed", lambda *args, own="", **kwargs: (
+        asked.append(own), exposed(*args, own=own, **kwargs))[1])
+    with act_event("pass-2", _authority("called")):
+        for number in range(30):
+            _show(f"{number} pages about nothing that anybody in the room has asked for.")
+        _own_record()
+        assert egress.rows_behind(ANSWER, said="Her earlier line.") == (ITEM.graph_id,)
+    assert 0 < sum(own != "" for own in asked) <= 3
+
+
+async def test_words_beside_what_was_said_are_still_held_back():
+    delivery, sink, _ = _delivery()
+    with act_event("pass-1", _authority("called")):
+        assert await delivery.deliver(ANSWER)
+    with act_event("pass-2", _authority("called")):
+        _own_record(more=PRIVATE.replace("blue cabinet", "green door"))
+        assert not await delivery.deliver(
+            f"{ANSWER} {PRIVATE.replace('blue cabinet', 'green door')}")
+    assert len(sink.sent) == 1
 
 
 async def test_relay_refuses_an_internal_quote_before_speaking():

@@ -267,10 +267,7 @@ def test_checks_downloads_attempt_reports_for_the_default_dispatch():
     jobs = _workflow_jobs()
     checks = jobs["checks"]
     assert checks["permissions"] == {"contents": "read", "actions": "read"}
-    assert " ".join(checks["timeout-minutes"].split()) == (
-        "${{ github.event_name == 'workflow_dispatch' && 5 || "
-        "github.event_name == 'push' && 3 || 1 }}"
-    )
+    assert checks["timeout-minutes"] == "${{ github.event_name == 'workflow_dispatch' && 8 || 4 }}"
     download, verify = checks["steps"][-2:]
     assert " ".join(download["if"].split()) == (
         "${{ !cancelled() && github.event_name == 'workflow_dispatch' }}"
