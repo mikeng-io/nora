@@ -34,7 +34,7 @@ the keys in the settings. Take it together, prove it, and restore it together.
 | social write state (when installed) | `nora-social-write:/app/data` | a halt is lifted, spent tokens and the day's count start again |
 | computer workspaces | their own archives, [below](#computer-workspaces) | files people made there |
 | computer controller | `~/.local/state/nora-computer`, `~/.config/nora/computer-lifecycle.toml` | scope endpoints, unsent audit events, its settings |
-| browser profile of the [social desktop](runbook.md#10-instagram-x-and-linkedin-capability-boundaries) | `~/.local/share/nora-browser` | the Instagram, X and LinkedIn sign-ins |
+| browser profile of the [social desktop](runbook.md#10-the-social-desktop-vnc-chrome-opencli) | `~/.local/share/nora-browser` | the Instagram, X and LinkedIn sign-ins |
 
 The steps below take everything down to the social write state. Copy the last three yourself: they hold private
 files and signed-in sessions. Redis is not in the set; what matters there is also in PostgreSQL and the
