@@ -72,6 +72,9 @@ ENGINE_SQL_OWNERS = (
             "_changed_after",
         )
     }
+    # The limits of a member's rows, what many share once; each class then passes the member rule.
+    | {("nora.memory.adapters.query_engine_classes", name)
+       for name in ("_path", "read_classed_rows")}
     # The content of rows already admitted, by the same projections of their tables.
     | {("nora.memory.adapters.query_engine_reuse", name)
        for name in ("_live_contents", "read_contents")}

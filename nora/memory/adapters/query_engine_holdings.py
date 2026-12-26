@@ -102,7 +102,8 @@ def _paths(
     if follows:
         extra += [at <= _AFTER_AT, sa.or_(at < _AFTER_AT, key > _AFTER_KEY)]
     return [
-        sa.select(key.label("id"), at.label("at"))
+        sa.select(key.label("id"), at.label("at"),
+                  sa.literal_column(f"'{table.name}'", sa.Text).label("source"))
         .where(table.c.unit == _UNIT, room, shown, at > _SINCE, at <= _UNTIL, *extra)
         # The room is one value here; naming it keeps a roomless read in key order too.
         .order_by(table.c.origin_room, at.desc(), key).limit(_CAP)
@@ -124,16 +125,17 @@ def _candidates(rooms: int, roomless: bool, follows: bool) -> sa.Select[Any] | N
     if not paths:
         return None
     union = sa.union_all(*paths).subquery()
-    return sa.select(union.c.id, union.c.at).order_by(union.c.at.desc(), union.c.id).limit(_CAP)
+    return sa.select(union.c.id, union.c.at, union.c.source).order_by(
+        union.c.at.desc(), union.c.id).limit(_CAP)
 
 
 async def holding_candidates(
     conn: AsyncConnection, unit: str, refs: tuple[str, ...], roomless: bool,
     viewer_ids: Collection[str], span: Window, after: Key | None, cap: int,
-) -> tuple[Key, ...]:
+) -> tuple[tuple[Key, str], ...]:
     """Up to `cap` rows a member could be sent, of every kind that says something, by (time
-    desc, id), after `after`: one ordered read per room and table, and one for roomless rows,
-    merged."""
+    desc, id), after `after`, each with its table: one ordered read per room and table, and one
+    for roomless rows, merged."""
     statement = _candidates(len(refs), roomless, after is not None)
     if statement is None:
         return ()
@@ -144,7 +146,7 @@ async def holding_candidates(
     }
     if after is not None:
         asked |= {"after_at": after[0], "after_key": after[1]}
-    return tuple((at, key) for key, at in await conn.execute(statement, asked))
+    return tuple(((at, key), table) for key, at, table in await conn.execute(statement, asked))
 
 
 @functools.cache
@@ -326,7 +328,8 @@ async def range_rows(
             return GraphReadResult("unavailable", cause="statement_failed")
         if not found:
             return _but_withheld(tuple(kept), withheld)
-        opened = await session.open_rows(tuple(last(key) for key in found))
+        opened = await session.open_rows(
+            tuple(last(key) for key in found), projection="shape")
         if opened.status != "ok" and not opened.rows_withheld:
             return GraphReadResult("unavailable", cause=opened.cause or "range_admission")
         rows = {row.graph_id: row for row in opened.values}
@@ -366,9 +369,11 @@ async def window_rows(
     refs, roomless = stored_room_refs(scope), bool(scope.rooms) or scope.direct
 
     async def batch(examined: Key | None, cap: int) -> tuple[Key, ...]:
-        return await holding_candidates(
+        found = await holding_candidates(
             session._conn, scope.unit, refs, roomless, scope.viewer_ids, span,
             examined or after, cap)
+        session.know_tables({key[1]: table for key, table in found})
+        return tuple(key for key, _ in found)
 
     return await range_rows(session, limit, keep, batch, lambda key: key[1])
 
@@ -488,6 +493,7 @@ async def _admitted_lines(
     """Each edge of `ids` with both ends seen, to the row its end is told as, and why one is not."""
     if not ids:
         return {}, None
+    session.know_tables(dict.fromkeys(ids, "edge"))
     admitted, ends = await session._admit_with_endpoints(ids)
     # A deleted source's tombstone says no more where it was said, and an end the read could
     # never send would say it exists: no line is drawn to either.

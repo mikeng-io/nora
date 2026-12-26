@@ -12,6 +12,8 @@ export type HoldingsAsked = { unit: string; cursor: string | null; limit: number
 
 /** The most lines that a row is sent with. One that has as many may have more. */
 export const LINES = 64;
+/** The most lines that all rows of one answer are sent with together. */
+export const LINES_IN_ALL = 8_000;
 
 export const holdings = ({ cursor, ...asked }: HoldingsAsked, signal?: AbortSignal) => read(api.GET("/v1/graph/holdings", { params: { query: { ...asked, ...(cursor && { cursor }) } }, ...(signal && { signal }) }));
 /** At most 50 rows by name, with their words. One that may not be seen is missing, like one that never was. */

@@ -2,7 +2,7 @@
 // them, and something to draw them on.
 import { newCache } from "../api/cache";
 import { Refused, Unavailable } from "../api/client";
-import { LINES, type Holding, type Holdings, type HoldingsAsked, type HoldingWhole } from "../api/holdings";
+import { LINES, LINES_IN_ALL, type Holding, type Holdings, type HoldingsAsked, type HoldingWhole } from "../api/holdings";
 import { weaver } from "./weave";
 
 export const NOW = Date.parse("2026-05-10T12:00:00Z");
@@ -65,7 +65,7 @@ export const nora = {
 };
 const ok = <T>(payload: T) => ({ outcome: "ok" as const, when: hours(0), from: { source: "test", complete: true }, trace: null, scope: null, payload });
 /** How many lines one page has room for. */
-const ROOM = 8_000;
+const ROOM = LINES_IN_ALL;
 /** Some rows, from one on and so many at a time, without those that are left out. */
 function answer(rows: Holding[], from: number, many: number, order = "at desc,id") {
   const items = rows.filter((r) => !nora.lacks.includes(r.id)), to = from + many;

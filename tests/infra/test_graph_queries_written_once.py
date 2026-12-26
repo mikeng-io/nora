@@ -28,7 +28,7 @@ async def _ask(scenario, viewer: str, room: str, *, unit: str = UNIT, span: Wind
     async with scenario.engine.connect() as conn:
         found = await holdings.holding_candidates(
             conn, unit, (f"signal:{room}",), False, {viewer}, span, None, 50)
-    return {key for _, key in found if key.startswith("claim:")}
+    return {key for (_, key), _ in found if key.startswith("claim:")}
 
 
 async def test_one_text_answers_two_members_each_with_their_own(scenario):
