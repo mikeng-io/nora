@@ -107,8 +107,9 @@ MODELS = (
         # Every value but `none` is accepted and none changes how much it reasons.
         efforts=("low", "medium", "high", "xhigh", "max"),  # model-card-amazon-ergo-1-0.html
         sends_effort=False,  # model-card-amazon-ergo-1-0.html
-        # AWS's pages do not say. Asked on 26 December 2026 with words that tempt it not to, it used
-        # a tool in all 20 calls that required one, and in 2 of 9 that left it free.
+        # AWS's API reference names other makers and Nova for a named tool, and not Ergo. Asked on
+        # 26 December 2026 with words that tempt it not to, it used a tool in all 30 calls that
+        # required any, the right one in all 30 that named one, and one in 15 of 30 left free.
         forces_tool=True,
         forces_tool_reasoning=True,
         temperature=None,  # not established; model-card-amazon-ergo-1-0.html

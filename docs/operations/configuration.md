@@ -552,11 +552,9 @@ region = "ap-southeast-1"
 
 [llm]
 provider = "aws"
-model = "global.amazon.nova-2-lite-v1:0"
-reasoning_effort = "none"
-
-[model_routes.dreamer]
 model = "global.amazon.ergo-1.0"
+reasoning_effort = "low"
+max_tokens = 16000
 
 [dreamer]
 reasoning_effort = "low"
@@ -592,10 +590,11 @@ start:
   from 0 to 1. Nora asks AWS to [keep the start of a
   prompt](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html) for five
   minutes, and pays less for what it reads there again.
-- **Ergo 1.0**: not for conversation turns. `max_tokens` from 8192 to 131072,
+- **Ergo 1.0**: `max_tokens` from 8192 to 131072,
   any effort but `none`, and the effort changes nothing. Its temperature is never
   sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
-  the conversation runs on Nova.
+  the conversation runs on Nova. AWS's pages do not say that it can be made to call a
+  tool, which a conversation needs; it was seen to, each time it was asked.
 
 ## Claims without a title
 

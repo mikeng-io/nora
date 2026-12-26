@@ -659,13 +659,14 @@ api = "bedrock-converse"
 region = "ap-southeast-1"
 [llm]
 provider = "aws"
-model = "global.amazon.nova-2-lite-v1:0"
-reasoning_effort = "none"
+model = "global.amazon.ergo-1.0"
+reasoning_effort = "low"
+max_tokens = 16000
 defer_tools = true
 [llm.limits]
-turns = 8
+turns = 9
 total_tokens = 200000
-output_tokens = 6000
+output_tokens = 20000
 [dreamer]
 model = "global.amazon.ergo-1.0"
 reasoning_effort = "medium"
@@ -708,8 +709,7 @@ def _hand_over(files: dict, database: dict, image: str) -> None:
 
 
 def test_telegram_calls_and_is_answered_when_the_queue_says_so(
-    start, run, database, image, capsys,
-):
+        start, run, database, image, capsys):
     """Both functions as the stack starts them. Only the model, Telegram and AWS are stand-ins."""
     task = start()
     task.serve()
