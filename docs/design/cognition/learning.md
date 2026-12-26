@@ -128,7 +128,8 @@ worth keeping.
 A suggestion's verdict follows acceptance or benefit, never acknowledgement,
 so Nora learns to make suggestions worth taking, not to raise her reply rate. It is
 achieved only when what she proposed was taken up or somebody says so: that the lead had found
-a reviewer already is no success of hers.
+a reviewer already is no success of hers. An offer that everybody answered is settled, and
+achieved only if somebody took it: all saying no is an answer and no success.
 
 ## Signals, strongest first
 
