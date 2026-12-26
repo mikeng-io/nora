@@ -285,6 +285,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "self_tension": "operational",
     "social_perception": "operational",
     "source_health": "operational",
+    "source_health_stretch": "operational",
     "standing": "legacy",
     "standing_commitment": "legacy",
     "standing_commitment_revision": "legacy",

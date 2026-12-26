@@ -346,9 +346,8 @@ def test_sharded_ledger_sources_require_complete_master_ci(
     ("push", "true", "", 0, "Verdict: green"),
     ("push", "true", "uncovered", 1, "Verdict: red"),
     ("push", "true", "missing-report", 1, "missing shard report evidence"),
-    ("push", "true", "missing-record", 1, "infrastructure failure"),
-    ("push", "true", "record-output", 1, "Unavailable:"),
-    ("push", "true", "cancelled-shard", 1, "Verdict: green"),
+    ("push", "true", "missing-shards", 1, "infrastructure failure"),
+    ("push", "true", "cancelled-shard", 1, "infrastructure failure"),
     ("push", "true", "classify-failure", 1, "Verdict: green"),
     ("schedule", "false", "skipped", 1, "infrastructure failure"),
     ("workflow_dispatch", "false", "skipped", 1, "infrastructure failure"),
@@ -376,13 +375,11 @@ def test_complete_join_requires_every_job_and_ledger_evidence(
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "complete"])
     needs = {job: {"result": "skipped" if damage == "skipped" else "success"}
-             for job in ("complete-plan", "complete-shard", "complete-record")}
+             for job in ("complete-plan", "complete-shard")}
     needs["classify"] = {"result": "success"}
-    needs["complete-record"]["outputs"] = {"attempt": "1"}
-    if damage == "missing-record":
-        del needs["complete-record"]
-    if damage == "record-output":
-        del needs["complete-record"]["outputs"]
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    if damage == "missing-shards":
+        del needs["complete-shard"]
     if damage == "cancelled-shard":
         needs["complete-shard"]["result"] = "cancelled"
     if damage == "classify-failure":
@@ -731,39 +728,32 @@ def test_verify_affected_writes_its_report_and_fails_the_check(tmp_path, monkeyp
 
 
 
-def test_complete_verdict_reports_the_twenty_costliest_files_and_stays_green(
-    tmp_path, monkeypatch, capsys,
-):
-    stage_complete_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}))
-    record = tmp_path / "complete-durations"
-    record.mkdir()
-    durations = {f"tests/architecture/test_{i:02}.py": float(i * 100) for i in range(25)}
-    (record / "test-durations.json").write_text(json.dumps(durations))
-
+def _summary(tmp_path, monkeypatch, durations: str | None) -> str:
+    """What the record job reports at its end, from the durations it has just joined."""
+    if durations is not None:
+        (tmp_path / "test-durations.json").write_text(durations)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
+    monkeypatch.setattr("sys.argv", ["ci_plan", "complete", "summary", "2026-01-15T00:00:00Z"])
     assert ci_plan.main() == 0
-    summary = (tmp_path / "summary.md").read_text()
-    assert summary == capsys.readouterr().out
-    assert "Verdict: green" in summary
-    sections = summary.split("### ")
-    assert len(sections) == 3
-    assert sections[2].splitlines() == [
+    return (tmp_path / "summary.md").read_text()
+
+
+def test_the_record_reports_the_wall_time_and_the_twenty_costliest_files(tmp_path, monkeypatch):
+    durations = {f"tests/architecture/test_{i:02}.py": float(i * 100) for i in range(25)}
+    wall, costliest = _summary(tmp_path, monkeypatch, json.dumps(durations)).split("### ")
+    assert wall.startswith("Complete backend wall time")
+    assert costliest.splitlines() == [
         "Costliest test files",
         *(f"- tests/architecture/test_{i:02}.py: {i * 100}.00 s" for i in range(24, 4, -1)),
     ]
 
 
 @pytest.mark.parametrize("record_text", [None, "{", '{"tests/test_example.py": "unknown"}'])
-def test_complete_verdict_stays_green_when_file_durations_are_unavailable(
-    tmp_path, monkeypatch, capsys, record_text,
+def test_the_record_stays_green_when_file_durations_are_unavailable(
+    tmp_path, monkeypatch, record_text,
 ):
-    stage_complete_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}))
-    if record_text is not None:
-        record = tmp_path / "complete-durations"
-        record.mkdir()
-        (record / "test-durations.json").write_text(record_text)
-
-    assert ci_plan.main() == 0
-    assert "### Costliest test files\nUnavailable:" in capsys.readouterr().out
+    assert "### Costliest test files\nUnavailable:" in _summary(tmp_path, monkeypatch, record_text)
 
 
 @pytest.mark.parametrize(("event", "read"), [("push", False), ("schedule", True)])

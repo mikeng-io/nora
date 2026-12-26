@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
 
 from nora.app import public_door_process
 from nora.app.public_door import PublicDoorError, close_each
@@ -205,3 +206,101 @@ async def test_a_cancelled_check_ends_though_a_question_never_closes(
         assert probing.ended == "interrupted"
     finally:
         probing.answers.set()
+
+
+class _Dependency:
+    """What one question asks. A round begun while `held` is set ends only when it is released."""
+
+    def __init__(self) -> None:
+        self.answers, self.asked = False, 0
+        self.begun, self.held = asyncio.Event(), asyncio.Event()
+        self.held.set()
+
+    async def __call__(self) -> bool:
+        self.asked += 1
+        answer = self.answers
+        self.begun.set()
+        await self.held.wait()
+        return answer
+
+
+class _Counting(Readiness):
+    """Says when as many requests wait for an answer as are expected."""
+
+    def __init__(self, dependency: _Dependency, boot: Any) -> None:
+        super().__init__({"keto": dependency}, boot=boot, timeout=60.0)
+        self.waiting, self.expected, self.all_wait = 0, 0, asyncio.Event()
+
+    async def recheck(self) -> bool:
+        self.waiting += 1
+        if self.waiting == self.expected:
+            self.all_wait.set()
+        return await super().recheck()
+
+
+def _door_on(dependency: _Dependency) -> tuple[_Counting, TestClient[Any, Any]]:
+    async def _boot() -> None:
+        return None
+
+    async def _handler(_request: web.Request) -> web.Response:
+        return web.Response(text="served")
+
+    app = web.Application()
+    app.router.add_get("/", _handler)
+    readiness = _Counting(dependency, _boot)
+    return readiness, TestClient(TestServer(with_health(app, readiness)))
+
+
+async def test_a_request_asks_again_when_the_round_before_it_was_frozen() -> None:
+    """On Lambda the loop stands still between requests: no interval passes here."""
+    dependency = _Dependency()
+    readiness, client = _door_on(dependency)
+    async with client:
+        dependency.held.clear()
+        frozen = asyncio.ensure_future(readiness.check())
+        await dependency.begun.wait()
+        dependency.answers = True
+        readiness.expected = 1
+        asking = asyncio.ensure_future(client.get("/"))
+        await readiness.all_wait.wait()
+        assert not asking.done()
+        dependency.held.set()  # the frozen round fails, for it asked before the answer changed
+        assert (await asking).status == 200
+        await frozen
+        assert (dependency.asked, readiness.ready) == (2, True)
+        assert (await client.get("/")).status == 200
+        assert dependency.asked == 2
+
+
+async def test_requests_that_wait_while_a_dependency_is_down_share_one_round() -> None:
+    dependency = _Dependency()
+    readiness, client = _door_on(dependency)
+    async with client:
+        dependency.held.clear()
+        frozen = asyncio.ensure_future(readiness.check())
+        await dependency.begun.wait()
+        readiness.expected = 5
+        asking = [asyncio.ensure_future(client.get("/")) for _ in range(5)]
+        await readiness.all_wait.wait()
+        assert (await client.get(READY_PATH)).status == 503  # it waits for nothing
+        dependency.held.set()
+        assert [answer.status for answer in await asyncio.gather(*asking)] == [503] * 5
+        await frozen
+        assert dependency.asked == 2
+
+
+async def test_a_request_that_waits_begins_no_round_once_the_door_stops() -> None:
+    dependency = _Dependency()
+    readiness, client = _door_on(dependency)
+    async with client:
+        dependency.held.clear()
+        interval = asyncio.ensure_future(readiness.run(0))
+        await dependency.begun.wait()
+        readiness.expected = 1
+        asking = asyncio.ensure_future(client.get("/"))
+        await readiness.all_wait.wait()
+        interval.cancel()
+        assert (await asking).status == 503
+        assert dependency.asked == 1
+        with pytest.raises(asyncio.CancelledError):
+            await interval

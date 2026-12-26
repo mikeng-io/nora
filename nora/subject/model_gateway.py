@@ -22,7 +22,7 @@ def subject_model_names(cfg: Any, *extra: tuple[str, str]) -> tuple[str, list[st
 
     for modality in ("image", "audio", "video"):
         describer = cfg.media.describer_for(modality)
-        if describer is not None and describer.enabled and describer.provider != "omniroute":
+        if describer is not None and describer.enabled and describer.provider:
             raise ValueError("live plan cannot use a direct-provider media lane")
 
     tier = cfg.llm.model
