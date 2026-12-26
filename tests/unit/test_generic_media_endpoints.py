@@ -117,6 +117,12 @@ def test_empty_vision_model_requires_route_model_or_image_model(example_config_p
     assert _describe_providers(cfg) == {"image": ""}
     assert _describe_max_bytes(cfg) == {"image": 4_000_000}
 
+    # Minimal config without [media] (custody off, e.g. eval subjects) still loads cleanly.
+    omitted = _base_tree(example_config_path)
+    omitted.pop("media", None)
+    cfg_omitted = Config.model_validate(omitted, context={"base": example_config_path.parent})
+    assert _describe_models(cfg_omitted) == {}
+
 
 def test_provider_accepts_refuses_unsupported_explicit_and_inherited_modality(
     example_config_path,

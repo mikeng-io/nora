@@ -122,8 +122,16 @@ def validate_media_providers(cfg: Any) -> None:
                     f"media provider {describer.provider!r} does not accept {modality}"
                 )
         elif describer.enabled:
+            # Minimal configs (such as eval subjects) omit [media] altogether and leave
+            # encryption_key_env empty (custody off). Refuse a missing image model only when
+            # media custody or image reading is actually configured.
+            media_configured = (
+                bool(cfg.media.encryption_key_env)
+                or "image" in cfg.media.describe.model_fields_set
+                or "vision_model" in cfg.media.model_fields_set
+            )
             if (
-                modality == "image" and cfg.media.enabled
+                modality == "image" and cfg.media.enabled and media_configured
                 and not describer.model and not vision_route.model
             ):
                 raise ValueError(
