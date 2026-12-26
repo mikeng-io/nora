@@ -842,7 +842,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .viewer-from { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .viewer-from b { color: var(--ink); }
 .viewer-says h3 { margin-bottom: 4px; font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
 .viewer-says p { overflow-wrap: anywhere; }
-@media (forced-colors: active) { .viewer[data-slot] { border: 1px solid; } }
+@media (forced-colors: active) { :is(.viewer, .proof)[data-slot] { border: 1px solid; } }
 @media (pointer: coarse) { .viewer-bar > [data-slot] { min-width: 44px; min-height: 44px; } }
 .came .i { flex: none; width: 18px; height: 18px; margin-top: 1px; }
 .seer[data-as=told] .bub { padding: 3px 0 0; border-radius: 0; background: none; font-weight: 500; }

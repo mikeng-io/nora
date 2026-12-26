@@ -13,10 +13,11 @@ export const wanted = ({ steps, step, atHost }: Act): Wanted => ({ ways: steps ?
 /** Goes up whenever the page of one person is gone. What was on its way for them is not asked of the next. */
 let turn = 0;
 
-/** Asks for proof and says whether it was given. */
-export async function askProof(want: Wanted): Promise<boolean> {
+/** Asks for proof and says whether it was given, or null where the window for it cannot be had. */
+export async function askProof(want: Wanted): Promise<boolean | null> {
   const whose = turn;
-  if (!(await loaded()) || whose !== turn) return false;
+  if (!(await loaded())) return null;
+  if (whose !== turn) return false;
   let mine: (given: boolean) => void;
   const given = await new Promise<boolean>((answer) => {
     asking.get()?.answer(false);
@@ -24,6 +25,7 @@ export async function askProof(want: Wanted): Promise<boolean> {
   });
   // Another question may stand there by now, whose window this must not close.
   if (asking.get()?.answer === mine!) asking.set(null);
+  lift();
   return given;
 }
 
@@ -41,26 +43,35 @@ export async function withProof<D extends Done>(work: () => Promise<D>): Promise
   const pressed = document.activeElement, whose = turn;
   const first = await work();
   if (first.reason !== "needs_proof") return first;
-  if (!(await loaded())) return { outcome: "unavailable" } as D;
   if (whose !== turn) return { outcome: "denied", reason: "left" } as D;
   try {
-    return (await askProof(wanted(first))) ? await work() : { outcome: "denied", reason: "left" } as D;
+    const given = await askProof(wanted(first));
+    if (given === null) return { outcome: "unavailable" } as D;
+    return given ? await work() : { outcome: "denied", reason: "left" } as D;
   } finally {
     giveBack(pressed);
   }
 }
 
 /** How often it is tried to give the keyboard back, and how long apart, in ms. */
-const TRIES = 20, APART = 50;
+const TRIES = 100, APART = 50;
 /** Gives the keyboard back to what was pressed, once that can take it, unless it went elsewhere by then. */
-function giveBack(to: Element | null, tries = TRIES) {
+export function giveBack(to: Element | null | undefined, tries = TRIES) {
   setTimeout(() => {
     const has = document.activeElement, goes = !!has?.closest(".proof");
     if (!(to instanceof HTMLElement) || !to.isConnected || (has !== document.body && !goes)) return;
     // The window keeps it until it has faded.
-    if (!goes) to.focus();
+    if (!goes) to.focus({ preventScroll: true });
     if (document.activeElement !== to && tries > 1) giveBack(to, tries - 1);
   }, APART);
+}
+
+/** A key that is still held as the window goes does not press what gets the keyboard back. */
+function lift() {
+  const held = (e: KeyboardEvent) => { if (e.repeat) (e.preventDefault(), e.stopPropagation()); else free(); };
+  const free = () => { removeEventListener("keydown", held, true); removeEventListener("keyup", free, true); };
+  addEventListener("keydown", held, true);
+  addEventListener("keyup", free, true);
 }
 
 /** Whether that is being asked now, so that nothing else asks beside it. */

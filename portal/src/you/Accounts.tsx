@@ -87,10 +87,14 @@ export function Accounts() {
   const items = accounts.data?.payload?.items ?? [], open = links.data?.payload?.items ?? [];
   useEffect(() => forgetUsed(open), [links.data]);
   const forAll = FOR_ALL.find((reason) => items.some((a) => a.reason === reason));
+  /** Whether the window that asks for proof could not be had. */
+  const [away, setAway] = useState(false);
   const prove = async () => {
     const held = proofs.data?.payload?.items ?? [];
     const theirs = (["passkey", "second_factor"] as const).filter((kind) => held.some((p) => p.kind === kind));
-    if (await askProof({ ways: theirs.length ? theirs : ["host_code"], atHost: true })) await client.invalidateQueries({ queryKey: q.accounts.queryKey });
+    const given = await askProof({ ways: theirs.length ? theirs : ["host_code"], atHost: true });
+    setAway(given === null);
+    if (given) await client.invalidateQueries({ queryKey: q.accounts.queryKey });
   };
   return (
     <Pane title={t("you.accounts")}>
@@ -100,6 +104,7 @@ export function Accounts() {
       <Held read={accounts} what={t("read.accounts")}>{(all) => <ul className="rows">{all.items.map((a) => <li key={a.id}><OneAccount account={a} opened={(link) => { forget(); setOpened(link); }} others={all.items.filter((b) => b !== a)} /></li>)}</ul>}</Held>
       {forAll && <p className="small soft">{t(`link.why.${forAll}`)}</p>}
       {forAll === "second_factor_needed" && proofs.data?.payload && <Button variant="outline" size="sm" onClick={() => void prove()}>{t("link.prove")}</Button>}
+      {away && <p className="small danger" role="alert">{t("act.unreached")}</p>}
     </Pane>
   );
 }
