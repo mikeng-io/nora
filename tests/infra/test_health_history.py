@@ -3,6 +3,8 @@ stretches of the last days (docs/design/web/status.md)."""
 
 from __future__ import annotations
 
+import asyncio
+import importlib
 import logging
 import random
 from collections.abc import AsyncIterator, Iterable
@@ -10,17 +12,24 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import psycopg
 import pytest
 import sqlalchemy as sa
+from alembic import command
+from sqlalchemy.engine import make_url
 
+from nora.app import status_api
 from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
 from nora.domain.source_health import STATUS_SCOPE, HealthTrack, PartNow, RecordedPart, Stretch
 from nora.infra.sql import health_history
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import HISTORY_MS, LOOK_BACK_MS, SqlHealthHistory
+from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.item_retention import prune_sources
-from nora.infra.sql.schema import SOURCE_HEALTH
+from nora.infra.sql.migrations_runner import alembic_config
+from nora.infra.sql.schema_source_health import SOURCE_HEALTH, SOURCE_HEALTH_STRETCH
+from nora.infra.sql.snapshot_at import _rebuild_derived
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.obs.metrics import Metrics
 from tests.fakes import FakeClock
@@ -52,6 +61,11 @@ class Record:
                 {"source": source, "scope": scope, "event": "poll", "outcome": outcome,
                  "at_ms": NOW - ago * MINUTE, "detail": "never read"}
                 for source, scope, outcome, ago in rows])
+
+    async def forget(self) -> None:
+        async with self.engine.begin() as conn:
+            await conn.execute(sa.delete(SOURCE_HEALTH))
+            await conn.execute(sa.delete(SOURCE_HEALTH_STRETCH))
 
     async def bridge(self, *spans: tuple[str, int, int]) -> None:
         """A reading a minute of `(outcome, from, to)` in minutes ago, both included."""
@@ -91,12 +105,8 @@ async def test_each_reading_gives_its_state_now_and_in_the_past(
     assert (await record.now(BRIDGE)).state == "ok"
     assert await record.told(BRIDGE) == ([] if state == "ok" else [(state, 30, 10)])
 
-    await record.write([("signal", "", outcome, 0)])
-    async with record.engine.begin() as conn:  # the same part, its last ten minutes gone
-        await conn.execute(sa.delete(SOURCE_HEALTH).where(
-            SOURCE_HEALTH.c.at_ms > NOW - 11 * MINUTE, SOURCE_HEALTH.c.outcome == "up"))
-        await conn.execute(sa.update(SOURCE_HEALTH).values(
-            at_ms=SOURCE_HEALTH.c.at_ms + 11 * MINUTE).where(SOURCE_HEALTH.c.at_ms < NOW))
+    await record.forget()  # the same part, and nothing came after
+    await record.bridge(("up", 49, 20), (outcome, 19, 0))
     now = await record.now(BRIDGE)
     assert (now.state, now.since_ms) == (state, None if state == "ok" else NOW - 19 * MINUTE)
 
@@ -319,12 +329,14 @@ async def _read_rows(
     finally:
         sa.event.remove(record.engine.sync_engine, "before_cursor_execute", note)
     async with record.engine.connect() as conn:
+        # A table of a few rows is read whole; what counts is what the index is asked for.
+        await conn.execute(sa.text("SET LOCAL enable_seqscan = off"))
         plans = [(await conn.exec_driver_sql(f"EXPLAIN (ANALYZE, FORMAT JSON) {text}", values))
                  .scalar_one() for text, values in said]
 
     def scanned(node: dict[str, Any]) -> int:
         own = (node["Actual Rows"] + node.get("Rows Removed by Filter", 0)) * node["Actual Loops"] \
-            if node.get("Relation Name") == "source_health" else 0
+            if node.get("Relation Name") in ("source_health", "source_health_stretch") else 0
         return int(own) + sum(scanned(child) for child in node.get("Plans", ()))
 
     return len(said), sum(scanned(plan[0]["Plan"]) for plan in plans)
@@ -337,13 +349,12 @@ async def test_the_list_costs_the_same_when_every_part_failed_for_ninety_days(
     tracks = [(track.source, track.scope) for part in parts for track in part.tracks]
 
     async def cost(outcome: str, days: int) -> tuple[int, int]:
-        async with record.engine.begin() as conn:
-            await conn.execute(sa.delete(SOURCE_HEALTH))
+        await record.forget()
         await record.write((source, scope, outcome, ago) for source, scope in tracks
-                           for ago in range(0, days * 1440, 20))
+                           for ago in range(days * 1440 - 20, -1, -20))
         async with record.engine.connect() as conn:
             auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            await auto.execute(sa.text("VACUUM ANALYZE source_health"))
+            await auto.execute(sa.text("VACUUM ANALYZE source_health_stretch"))
         return await _read_rows(record, parts)
 
     well = await cost("stale", 2)
@@ -360,22 +371,25 @@ async def test_a_state_alone_reads_as_much_however_often_positions_were_read(
     """They are read more often while somebody drives, and the time an answer takes would say so."""
     tracks = [(track.source, track.scope) for track in POSITIONS.tracks]
 
-    async def cost(a_day: int) -> tuple[tuple[int, int], int]:
+    async def cost(a_day: int, faults: int = 0) -> tuple[tuple[int, int], int]:
+        await record.forget()
         async with record.engine.begin() as conn:
-            await conn.execute(sa.delete(SOURCE_HEALTH))
             await conn.execute(sa.insert(SOURCE_HEALTH), [
-                {"source": source, "scope": scope, "event": "poll", "outcome": "ok",
-                 "at_ms": NOW - number * (DAY // a_day), "detail": ""}
-                for source, scope in tracks for number in range(a_day)])
+                {"source": source, "scope": scope, "event": "poll",
+                 "outcome": "unavailable" if 0 < number <= 20 * faults and number % 20 == 0
+                 else "ok", "at_ms": NOW - number * (DAY // a_day), "detail": ""}
+                for source, scope in tracks for number in range(a_day - 1, -1, -1)])
         async with record.engine.connect() as conn:
             auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            await auto.execute(sa.text("VACUUM ANALYZE source_health"))
+            await auto.execute(sa.text("VACUUM ANALYZE source_health_stretch"))
         alone = await _read_rows(record, (POSITIONS,), state_only=("positions",))
         return alone, (await _read_rows(record, (POSITIONS,)))[1]
 
     (still, whole), (driving, whole_driving) = await cost(1_440), await cost(17_280)
-    assert still == driving == (1, len(tracks)), "one statement, one reading a track"
-    assert whole_driving > whole > len(tracks), "the whole read does take more"
+    assert still == driving == (1, len(tracks)), "one statement, one stretch a track"
+    assert whole == whole_driving, "and so does the whole read, while the answer is the same"
+    changing, whole_changing = await cost(1_440, faults=30)
+    assert changing == still and whole_changing > 10 * whole, "only the whole read tells of faults"
 
 
 async def test_a_state_alone_is_the_state_of_the_whole_read(record: Record) -> None:
@@ -431,20 +445,201 @@ async def test_a_reading_that_cannot_be_written_is_logged_without_its_detail(
     assert "source health row not written" in said and "generated words" not in said
 
 
-async def test_leaving_out_what_says_nothing_new_changes_no_stretch(
-    record: Record, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    chance, rows = random.Random(7), []
+def _every_reading(parts: tuple[RecordedPart, ...], **_: Any) -> Any:
+    """What the fold is given when no stretch is kept: every reading there is."""
+    h = SOURCE_HEALTH.c
+    return sa.union_all(*(sa.select(
+        sa.literal(number).label("track"), sa.literal(part.id).label("part"),
+        sa.literal(part.silence_ms, sa.BigInteger).label("silence_ms"),
+        sa.literal(part.stands_ms, sa.BigInteger).label("stands_ms"), h.at_ms, h.id, h.outcome,
+        sa.false().label("goes_on"),
+    ).where(h.source == track.source, h.scope == track.scope, h.outcome != "cleared")
+        for part in parts for number, track in enumerate(part.tracks))).subquery()
+
+
+def _a_random_record(chance: random.Random, days: int) -> list[Row]:
+    """Faults, silences, readings of one moment and an operator's acts, of two circles."""
+    rows = []
     for scope in ("c1", "c2"):
-        ago, outcome = 6 * 24 * 60, "ok"
+        ago, outcome = days * 24 * 60, "ok"
         while ago > 0:
             if chance.random() < .02:
-                outcome = chance.choice(["ok", "ok", "unavailable", "degraded", "rate_limited"])
+                outcome = chance.choice(
+                    ["ok", "ok", "unavailable", "degraded", "rate_limited", "cleared", "banned"])
             rows.append(("presence", scope, outcome, ago))
-            ago -= chance.choice([0, 1, 2, 5] if chance.random() > .004 else [95, 400])
-    await record.write(rows)
-    short = await record.past(POSITIONS, limit=500), await record.now(POSITIONS)
-    monkeypatch.setattr(health_history, "_told_apart", lambda readings, _: (readings,))
-    whole = await record.past(POSITIONS, limit=500), await record.now(POSITIONS)
-    assert len(whole[0].stretches) > 20
-    assert short == whole
+            ago -= chance.choice([0, 1, 2, 5] if chance.random() > .004 else [6, 95, 400])
+    return rows
+
+
+async def _all_told(record: Record) -> Any:
+    since = NOW - 5 * DAY  # inside the record, so that something was entered before it
+    return (await record.past(POSITIONS, limit=900), await record.now(POSITIONS),
+            await record.past(POSITIONS, since=since, limit=900))
+
+
+@pytest.mark.parametrize("seed", range(4))
+async def test_the_stretches_tell_what_every_reading_tells(
+    record: Record, monkeypatch: pytest.MonkeyPatch, seed: int,
+) -> None:
+    await record.write(_a_random_record(random.Random(seed), 6))
+    short = await _all_told(record)
+    monkeypatch.setattr(health_history, "_readings", _every_reading)
+    assert len(short[0].stretches) > 20
+    assert short == await _all_told(record)
+
+
+@pytest.mark.parametrize("at_once", [True, False])
+async def test_readings_that_come_late_tell_the_same(
+    record: Record, monkeypatch: pytest.MonkeyPatch, at_once: bool,
+) -> None:
+    """A clock set back, or a change dated when it began: the order of writing is any."""
+    chance = random.Random(11)
+    rows = _a_random_record(chance, 1)
+    for begin in range(0, len(rows), 40):
+        late = rows[begin:begin + 40]
+        chance.shuffle(late)
+        rows[begin:begin + 40] = late
+    for batch in [rows] if at_once else [[row] for row in rows]:
+        await record.write(batch)
+    short = await _all_told(record)
+    monkeypatch.setattr(health_history, "_readings", _every_reading)
+    assert len(short[0].stretches) > 5
+    assert short == await _all_told(record)
+
+
+@pytest.mark.parametrize("seed", range(6))
+async def test_several_readings_of_one_moment_that_come_late_tell_the_same(
+    record: Record, monkeypatch: pytest.MonkeyPatch, seed: int,
+) -> None:
+    chance = random.Random(seed)
+    for _ in range(80):
+        await record.write([("signal", "", chance.choice(["up", "down", "degraded"]),
+                             chance.randint(0, 12))])
+    short = await record.past(BRIDGE), await record.now(BRIDGE)
+    monkeypatch.setattr(health_history, "_readings", _every_reading)
+    assert short == (await record.past(BRIDGE), await record.now(BRIDGE))
+
+
+async def _stretches(record: Record) -> list[tuple[str, str, str, int, int]]:
+    s = SOURCE_HEALTH_STRETCH.c
+    async with record.engine.connect() as conn:
+        return [tuple(row) for row in await conn.execute(sa.select(
+            s.source, s.scope, s.outcome, s.from_ms, s.until_ms,
+        ).order_by(s.source, s.scope, s.from_ms, s.id))]
+
+
+async def test_a_day_of_the_same_answer_is_one_row_and_a_silence_parts_it(record: Record) -> None:
+    await record.bridge(("up", 1440, 100), ("up", 94, 50), ("down", 49, 49), ("up", 48, 0))
+    assert [(outcome, (NOW - begin) // MINUTE, (NOW - end) // MINUTE)
+            for *_, outcome, begin, end in await _stretches(record)] == [
+        ("up", 1440, 100), ("up", 94, 50), ("down", 49, 49), ("up", 48, 0)]
+
+
+async def test_a_late_reading_that_says_the_same_leaves_its_stretch_alone(record: Record) -> None:
+    """Folding a stretch of ninety days again takes half a second."""
+    await record.bridge(("up", 60, 0))
+
+    async def ids() -> list[int]:
+        async with record.engine.connect() as conn:
+            return list(await conn.scalars(sa.select(SOURCE_HEALTH_STRETCH.c.id)))
+
+    before = await ids()
+    await record.bridge(("down", -1, -1))
+    await record.write([("signal", "", "up", 30)])
+    assert before[0] in await ids()
+
+
+async def test_the_sweep_cuts_a_stretch_at_the_age_of_the_readings(record: Record) -> None:
+    await record.write([*(("signal", "", "up", ago) for ago in range(3003, -1, -5)),
+                        *(("telegram", "", "up", ago) for ago in range(3000, 2900, -5))])
+    await prune_sources(record.engine, {"source_health": 1}, None,
+                        now=datetime.fromtimestamp(NOW / 1000, UTC))
+    assert await _stretches(record) == [
+        ("signal", "", "up", NOW - 1438 * MINUTE, NOW - 3 * MINUTE)]
+    async with record.engine.connect() as conn:
+        first = await conn.scalar(sa.select(sa.func.min(SOURCE_HEALTH.c.at_ms)))
+    assert first == NOW - 1438 * MINUTE
+
+
+_MIGRATION = importlib.import_module(
+    "nora.infra.sql.migrations.versions.0224_source_health_stretch")
+
+
+async def test_folding_all_readings_tells_what_each_one_told(record: Record) -> None:
+    await record.write(_a_random_record(random.Random(3), 2))
+    kept = await _stretches(record)
+    async with record.engine.begin() as conn:
+        await conn.execute(sa.text("SELECT nora_source_health_fold()"))
+    assert len(kept) > 20
+    assert await _stretches(record) == kept
+
+
+async def test_the_upgrade_stops_no_writer_while_it_folds_and_loses_nothing(
+    empty_pg_url: str,
+) -> None:
+    """Readings that another process writes once the long fold is over: one of now and one dated
+    back. They can be written then, so no lock is held, and the upgrade tells them."""
+    config, engine = alembic_config(empty_pg_url), create_sql_engine(empty_pg_url)
+    seen: list[str] = []
+    insert = ("INSERT INTO source_health (source, scope, event, outcome, at_ms) "
+              "VALUES ('signal', '', 'poll', %s, %s)")
+    with psycopg.connect(make_url(empty_pg_url).set(drivername="postgresql").render_as_string(
+            hide_password=False), autocommit=True) as other:
+
+        def beside(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+            if "nora_source_health_fold()" in statement and "CREATE" not in statement:
+                seen.append(statement)
+                other.execute("SET lock_timeout = '2s'")
+                other.execute(insert, ("up", NOW))
+                other.execute(insert, ("down", NOW - 90_000))
+
+        try:
+            await asyncio.to_thread(command.upgrade, config, _MIGRATION.down_revision)
+            for ago in range(60, 0, -1):
+                other.execute(insert, ("up", NOW - ago * MINUTE))
+            sa.event.listen(sa.Engine, "after_cursor_execute", beside)
+            try:
+                await asyncio.to_thread(command.upgrade, config, _MIGRATION.revision)
+            finally:
+                sa.event.remove(sa.Engine, "after_cursor_execute", beside)
+            told = [(outcome, (NOW - begin) / MINUTE, (NOW - end) / MINUTE)
+                    for *_, outcome, begin, end in await _stretches(Record(engine, None))]
+        finally:
+            await engine.dispose()
+    assert len(seen) == 1
+    assert told == [("up", 60, 2), ("down", 1.5, 1.5), ("up", 1, 0)]
+
+
+async def test_two_writers_of_one_source_make_no_stretch_over_the_others(record: Record) -> None:
+    await record.bridge(("up", 30, 21))
+    s = sa.insert(SOURCE_HEALTH)
+    row = {"source": "signal", "scope": "", "event": "poll", "detail": ""}
+    async with record.engine.connect() as first, record.engine.connect() as second:
+        await first.execute(s, {**row, "outcome": "down", "at_ms": NOW - 20 * MINUTE})
+        later = asyncio.create_task(second.execute(
+            s, {**row, "outcome": "up", "at_ms": NOW - 19 * MINUTE}))
+        await asyncio.sleep(0.3)
+        assert not later.done(), "it waits for the first one"
+        await first.commit()
+        await later
+        await second.commit()
+    assert [(outcome, (NOW - begin) // MINUTE, (NOW - end) // MINUTE)
+            for *_, outcome, begin, end in await _stretches(record)] == [
+        ("up", 30, 21), ("down", 20, 20), ("up", 19, 19)]
+
+
+async def test_a_copy_of_readings_is_told_once_at_its_end(record: Record) -> None:
+    """As a restore does it: told one by one, a million readings would take hours."""
+    async with record.engine.begin() as conn:
+        await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
+        await conn.execute(sa.insert(SOURCE_HEALTH), [
+            {"source": "signal", "scope": "", "event": "poll", "outcome": "up", "detail": "",
+             "at_ms": NOW - ago * MINUTE} for ago in (2, 1, 0)])
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(
+            SOURCE_HEALTH_STRETCH)) == 0
+        await _rebuild_derived(conn)
+    assert await _stretches(record) == [("signal", "", "up", NOW - 2 * MINUTE, NOW)]
+
+
+def test_no_part_tells_of_a_silence_that_a_stretch_hides() -> None:
+    assert status_api._SHORTEST_SILENCE_MS >= _MIGRATION._GAP_MS

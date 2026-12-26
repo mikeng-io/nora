@@ -42,6 +42,8 @@ HEALTH = "/v1/system/health"
 PAST = f"{HEALTH}/platform.signal/interruptions"
 EVERY_PART = ("activity", "messages", "model", "platform.signal", "positions")
 CIRCLE, ACCOUNT, DETAIL = "c1", "generated-account-digest", "generated error text"
+_LOSE = "ALTER TABLE source_health_stretch RENAME COLUMN outcome TO lost"
+_FIND = "ALTER TABLE source_health_stretch RENAME COLUMN lost TO outcome"
 _MOMENT = re.compile(r'"(when|trace|until)": (?:"[^"]*"|null)')
 
 
@@ -288,7 +290,7 @@ async def test_a_failed_read_has_the_shape_that_resources_gives(door: Door) -> N
     own = expected.pop("from")
     assert status == 503 and expected["outcome"] == "unavailable"
     async with door.engine.begin() as conn:
-        await conn.execute(sa.text("ALTER TABLE source_health RENAME COLUMN outcome TO lost"))
+        await conn.execute(sa.text(_LOSE))
     try:
         for path in (HEALTH, f"{HEALTH}/activity", PAST):
             got, body = await door.get(path, "spaceadmin")
@@ -298,7 +300,7 @@ async def test_a_failed_read_has_the_shape_that_resources_gives(door: Door) -> N
             assert source == {**own, "source": "system.health", "failed": ["system.health"]}
     finally:
         async with door.engine.begin() as conn:
-            await conn.execute(sa.text("ALTER TABLE source_health RENAME COLUMN lost TO outcome"))
+            await conn.execute(sa.text(_FIND))
 
 
 async def test_no_account_circle_or_error_text_leaves_the_record(
@@ -310,12 +312,12 @@ async def test_no_account_circle_or_error_text_leaves_the_record(
     paths = (HEALTH, *(f"{HEALTH}/{part}/interruptions" for part in EVERY_PART))
     said = [await door.get(path, person) for path in paths for person in ("wsadmin", "viewer")]
     async with door.engine.begin() as conn:
-        await conn.execute(sa.text("ALTER TABLE source_health RENAME COLUMN outcome TO lost"))
+        await conn.execute(sa.text(_LOSE))
     try:
         said += [await door.get(path, "wsadmin") for path in paths]
     finally:
         async with door.engine.begin() as conn:
-            await conn.execute(sa.text("ALTER TABLE source_health RENAME COLUMN lost TO outcome"))
+            await conn.execute(sa.text(_FIND))
     spans = [(span.name, dict(span.attributes or {}), [e.attributes for e in span.events])
              for span in exported_spans.get_finished_spans()]
     everything = repr((said, spans, door.world.metrics.snapshot(), [

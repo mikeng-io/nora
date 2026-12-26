@@ -127,6 +127,6 @@ async def test_a_record_that_is_empty_or_cannot_be_read_offers_no_code_and_says_
     await door.read("signal", "up", minutes_ago=0)
     assert await door.ways() == (["signal"], False)
     async with door.engine.begin() as conn:
-        await conn.execute(sa.text("ALTER TABLE source_health RENAME TO source_health_away"))
+        await conn.execute(sa.text("ALTER TABLE source_health_stretch RENAME TO away"))
     assert await door.ways() == ([], True)
     assert (await door.ask("signal", KNOWN))[0] == 503
