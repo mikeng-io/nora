@@ -344,7 +344,9 @@ def _speech_formatter(
     if fmt.mode == "normalise":
         return _NormaliseOnly()
     from nora.agent.speech_format import SpeechFormatter
+    from nora.config_models import provider_for
 
+    provider = provider_for(cfg, "speech_format")
     return SpeechFormatter(
         client=_AgentCompletionClient(
             base_url=cfg.endpoint("speech_format")[0],
@@ -360,6 +362,8 @@ def _speech_formatter(
                 source="[speech.tts.format] reasoning_effort",
             ),
             agent_name="speech-format",
+            default_headers=provider.headers if provider else None,
+            session_header=provider.session_header if provider else "",
         ),
         prompts=prompts,
         metrics=metrics,

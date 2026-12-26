@@ -639,6 +639,7 @@ async def _rebuild_derived(dst: AsyncConnection) -> None:
     """Rebuild pending sets from restored claims because the materialization is derived."""
     # Media items too: one whose versions postdate the cut (a backfill) is not copied.
     await derive_media_items(dst)
+    await dst.execute(sa.text("SELECT nora_source_health_fold()"))
     await dst.execute(sa.text(
         "INSERT INTO stimulus_pending (unit, mode, stimulus_id)"
         " SELECT s.unit, m.mode, s.id FROM stimulus s"

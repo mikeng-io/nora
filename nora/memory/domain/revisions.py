@@ -15,7 +15,7 @@ from nora.memory.domain.events import EventPlace, places_from_json
 
 NAMES = ("title", "summary")
 KEPT = ("attribute", "value", "sort", "valid_from", "valid_to", "part_of_day", "places",
-        "due", "owed_by", "owed_to", "prediction", "window_end")
+        "due", "owed_by", "owed_to", "repeats", "prediction", "window_end")
 
 
 def read_revision(raw: Mapping[str, object]) -> tuple[dict[str, object], frozenset[str]]:

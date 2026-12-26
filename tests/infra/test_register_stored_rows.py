@@ -174,6 +174,9 @@ async def test_stored_rows_match_live_planes_leave_unscoped_out_and_validate(eng
 
 async def _probes(engine, number):
     async with engine.begin() as conn:
+        # Stored readings, as a bulk copy brings them: told one by one in a single transaction,
+        # each makes the same stretch longer, and 200,000 of them take minutes.
+        await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
         await conn.execute(sa.text("""
             INSERT INTO source_health (source, scope, event, outcome, at_ms, recorded_at)
             SELECT 'presence', :circle, 'poll', 'ok', n, :at FROM generate_series(1, :n) n

@@ -1,5 +1,31 @@
 # Changelog
 
+## [8.0.33](https://github.com/mikeng-io/nora/compare/v8.0.32...v8.0.33) (2026-12-26)
+
+
+### Features
+
+* **media:** use generic OpenAI-compatible media providers with refusal and drop guards ([060bd91](https://github.com/mikeng-io/nora/commit/060bd91076fc0eacd3eb2029e0b24e39d04fda8c))
+* **memory:** let a fact say when it comes back ([9569ec5](https://github.com/mikeng-io/nora/commit/9569ec59730cd3c94d05a18e0df17d2424fb5a93))
+
+
+### Bug Fixes
+
+* **media:** allow minimal configs without [media] to load without a vision model ([50df2e5](https://github.com/mikeng-io/nora/commit/50df2e554c54958dd2e145877f977ba29582fca0))
+* **media:** keep the frames of a photo story whose music outlasts its picture ([b63dcf6](https://github.com/mikeng-io/nora/commit/b63dcf612ff4391975908c936d6f7528f6d99950))
+* **media:** let only the last sampled moment lie past the picture ([cbbca98](https://github.com/mikeng-io/nora/commit/cbbca987a4fd6ca51923623677845bac2a6927a4))
+* **media:** repair Round 1 review findings on drop guard, refusals and headers ([4a78acd](https://github.com/mikeng-io/nora/commit/4a78acdeeea15ffe70b43b45bd4a56f73c337a3f))
+* **media:** repair three affected-shard test failures on CI ([121cff2](https://github.com/mikeng-io/nora/commit/121cff2bdd8885001f14a37d15c92957298fc6c4))
+* **media:** use valid ffmpeg mjpeg quality and send true transcoded MIME type ([7aa57ba](https://github.com/mikeng-io/nora/commit/7aa57ba980cb8a6bc72f8fb0afa74d0a77ed5405))
+* **web:** a door that was frozen mid-check does not stay unavailable ([8ea9236](https://github.com/mikeng-io/nora/commit/8ea9236642443a4bce5d733bb0c8d58ab5e04114))
+* **web:** a waiting request does not hold up the door's stop ([89b8887](https://github.com/mikeng-io/nora/commit/89b8887ff0feb4289540b3b9890c1cf746855285))
+
+
+### Performance
+
+* **status:** keep polls going while the stretches are made, and tell late ones right ([ec3c0db](https://github.com/mikeng-io/nora/commit/ec3c0dbf1ffb0af104ef4f77da496e413bcb9763))
+* **status:** read ninety days from stretches, not from a million polls ([0538e38](https://github.com/mikeng-io/nora/commit/0538e3803aee78aae3ee368c8b87a4b8f03f24fd))
+
 ## [8.0.32](https://github.com/mikeng-io/nora/compare/v8.0.31...v8.0.32) (2026-12-26)
 
 

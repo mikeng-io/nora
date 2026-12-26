@@ -176,6 +176,7 @@
 | operations | [operations/observability.md](operations/observability.md) | how observability is deployed, instrumented, queried and recovered |
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos, Keto and Hydra surfaces that managed identity and the issuer run against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |
+| operations | [operations/platforms.md](operations/platforms.md) | how to connect, verify and disconnect each chat platform and Discord voice |
 | operations | [operations/runbook.md](operations/runbook.md) | how Nora is operated day to day and recovered when something breaks |
 | operations | [operations/work-door.md](operations/work-door.md) | how to run Nora so that she waits for nothing and works only when asked |
 | engineering | [engineering/blender-mcp.md](engineering/blender-mcp.md) | how the Blender MCP server is launched for Mini Nora postproduction |

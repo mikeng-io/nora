@@ -215,6 +215,8 @@ class CreateClaim(ProposalFields):
     due: date | None = None
     owed_by: str | None = None
     owed_to: str | None = None
+    #: When a fact comes back, as `comes_back` writes it.
+    repeats: Mapping[str, object] | None = None
     #: The parts a revision says nothing about: see `revisions`.
     unnamed: frozenset[str] = frozenset()
     #: When it was told, where the operator only dates it. Any other writer tells it now.

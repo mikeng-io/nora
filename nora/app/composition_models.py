@@ -27,22 +27,30 @@ def lane(cfg: Any)-> LaneWiring:
 
 
     tier = cfg.llm
+    default_provider = cfg.providers.get(cfg.llm.provider) if cfg.llm.provider else None
     url, api_key, _ = cfg.endpoint("tag")
     client = factory.connect(
-        address=url, api_key=api_key, timeout_seconds=tier.timeout_seconds)
+        address=url, api_key=api_key, timeout_seconds=tier.timeout_seconds,
+        headers=default_provider.headers if default_provider else None,
+        session_header=default_provider.session_header if default_provider else "",
+    )
     routed_clients: dict[str, factory.ModelConnection] = {}
     extra_model_clients: list[factory.ModelConnection] = []
 
     def model_client_for(purpose: str)-> factory.ModelConnection:
 
         url, key, _ = cfg.endpoint(purpose)
-        if (url, key) == cfg.endpoint("tag")[:2]:
-            return client
         route = cfg.model_routes.get(purpose)
         name = route.provider if route and route.provider else cfg.llm.provider
+        if (url, key) == cfg.endpoint("tag")[:2] and name == cfg.llm.provider:
+            return client
         if name not in routed_clients:
+            provider = cfg.providers.get(name) if name else None
             routed_clients[name] = factory.connect(
-                address=url, api_key=key, timeout_seconds=tier.timeout_seconds)
+                address=url, api_key=key, timeout_seconds=tier.timeout_seconds,
+                headers=provider.headers if provider else None,
+                session_header=provider.session_header if provider else "",
+            )
             extra_model_clients.append(routed_clients[name])
         return routed_clients[name]
 

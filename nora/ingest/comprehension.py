@@ -51,7 +51,7 @@ DUE_PER_LOOK = 20
 FINAL_REASONS = frozenset({
     "too_large", "unsupported_format", "unsupported_payload", "no_text_describer",
     "no_image_describer", "no_video_describer", "no_audio_describer", "too_old", "disabled",
-    "never_finished",
+    "never_finished", "refused",
 })
 
 

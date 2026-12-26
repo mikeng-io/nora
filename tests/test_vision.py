@@ -644,15 +644,9 @@ async def test_each_modalitys_prompt_reaches_the_gateway(mimo):
     assert mimo.requests[-1]["messages"][-1]["content"][0]["text"] == DESCRIBE_PROMPTS["video"]
 
 
-# ---- provider routing: kimi direct lane -------------------------------------
-
 async def test_a_kimi_provider_without_a_direct_client_fails_closed(mimo):
-    """A `provider="kimi"` request on a client with NO direct client is a
-    WIRING GAP — the composition root failed to inject the key — and must be
-    `unavailable`, not a silent fallback to the omniroute client. That fallback
-    is exactly how a video gets sent to a router that drops `video_url` and
-    "answers" about the text it did receive: an ERROR reported as a PASS."""
-    client = _client(mimo)  # no direct clients
+    """A named provider with no direct client fails closed as `unavailable`."""
+    client = _client(mimo)
     result = await client.describe(
         data=RED_PNG, media_type="video/mp4", provider="kimi",
     )
@@ -662,12 +656,7 @@ async def test_a_kimi_provider_without_a_direct_client_fails_closed(mimo):
 
 
 async def test_a_kimi_provider_uses_the_direct_client(mimo):
-    """The kimi request must hit its direct client, and its body must carry the same
-    media block an omniroute request would — only the transport differs. The fake
-    records BOTH the body and the Authorization header (FakeMimo.auths);
-    `_client_kimi` gives each client its own key, so the bearer key proves WHICH
-    client travelled — a silent regression to the omniroute client would carry
-    `Bearer omniroute-key` and go red."""
+    """A named provider travels through its own client with its bearer key."""
     result = await _client_kimi(mimo).describe(
         data=RED_PNG, media_type="video/mp4", provider="kimi",
     )
@@ -679,24 +668,17 @@ async def test_a_kimi_provider_uses_the_direct_client(mimo):
 
 
 async def test_the_default_provider_is_still_omniroute(mimo):
-    """A caller that never names a provider travels through the gateway
-    client. The bearer key carried by the request proves it used the omniroute
-    client."""
+    """A caller naming no provider travels through the default client."""
     result = await _client_kimi(mimo).describe(data=RED_PNG, media_type="image/png")
     assert result.available, result.reason
     assert len(mimo.requests) == 1
     assert "image_url" in _block_types(mimo.requests[-1])
     auth = mimo.auths[-1] if mimo.auths else ""
-    assert "omniroute-key" in auth, f"expected the omniroute client to travel, got auth {auth!r}"
+    assert "omniroute-key" in auth, f"expected the default client to travel, got auth {auth!r}"
 
-
-# ---- provider routing (DEC-197): OpenCode Go direct lane --------------------
 
 async def test_an_opencode_go_provider_without_its_client_fails_closed(mimo):
-    """A kimi client being present must not satisfy an `opencode-go` request:
-    each direct lane is its own transport, and a lane the composition root did
-    not build (its key was unset) is a wiring gap — `unavailable`, with no
-    request travelling through any other client."""
+    """A missing named provider fails closed even when another named client exists."""
     result = await _client_kimi(mimo).describe(
         data=RED_PNG, media_type="video/mp4", provider="opencode-go",
     )
@@ -726,34 +708,38 @@ async def test_an_opencode_go_provider_travels_its_own_direct_client(mimo):
 
 
 async def test_the_client_built_by_composition_sends_the_session_header(mimo, monkeypatch):
-    """The client COMPOSITION builds — not one constructed here — must carry a fresh
-    `x-opencode-session` on every request, because OpenCode Go answers
-    `400 MissingSessionID` without one. The fake refuses exactly like the real
-    endpoint, so a lane built without the hook fails this as an unavailable
-    read, not merely a missing header.
-
-    The client is repointed at the fake with `with_options(base_url=…)`, which
-    keeps the transport (and so the hook) composition gave it."""
+    """A provider configured with `session_header` must carry a fresh opaque id on
+    every request, and static `headers` must ride alongside it."""
     from nora.app.composition_media import _direct_describer_clients
     from nora.config import Config, MediaConfig
+    from nora.config_models import ProviderConfig
 
-    monkeypatch.setenv("OPENCODE_GO_API_KEY", "go-key")
-    cfg = Config.model_construct(media=MediaConfig(describe={
-        "video": {"enabled": True, "model": "mimo-v2.6-flash", "provider": "opencode-go"},
-    }))
-    built = _direct_describer_clients(cfg)["opencode-go"]
-    assert str(built.base_url).startswith("https://opencode.ai/zen/go/v1")
+    monkeypatch.setenv("MEDIA_EP_KEY", "ep-key")
+    cfg = Config.model_construct(
+        providers={
+            "media_ep": ProviderConfig(
+                base_url="https://media-ep.invalid/v1",
+                api_key_env="MEDIA_EP_KEY",
+                session_header="x-opencode-session",
+            ),
+        },
+        media=MediaConfig(describe={
+            "video": {"enabled": True, "model": "video-model", "provider": "media_ep"},
+        }),
+    )
+    built = _direct_describer_clients(cfg)["media_ep"]
+    assert str(built.base_url).startswith("https://media-ep.invalid/v1")
 
     mimo.require_session = True
     client = VisionClient(
-        client=AsyncOpenAI(base_url=mimo.url, api_key="omniroute-key", max_retries=0),  # type: ignore[attr-defined]
-        direct_clients={"opencode-go": built.with_options(base_url=mimo.url, max_retries=0)},  # type: ignore[attr-defined]
-        model="mimo-v2.6-flash", max_tokens=4096, reasoning_effort="low",
+        client=AsyncOpenAI(base_url=mimo.url, api_key="default-key", max_retries=0),  # type: ignore[attr-defined]
+        direct_clients={"media_ep": built.with_options(base_url=mimo.url, max_retries=0)},  # type: ignore[attr-defined]
+        model="video-model", max_tokens=4096, reasoning_effort="low",
         max_bytes=8 * 1024 * 1024, timeout_seconds=5.0, loop_timeout_seconds=300.0,
     )
     for _ in range(2):
         result = await client.describe(
-            data=RED_PNG, media_type="video/mp4", provider="opencode-go",
+            data=RED_PNG, media_type="video/mp4", provider="media_ep",
         )
         assert result.available, result.reason
     assert all(s.startswith("ses_") for s in mimo.sessions), mimo.sessions
@@ -840,25 +826,31 @@ async def test_the_live_look_asks_for_what_is_said_in_audio_and_video(mimo):
 
 
 async def test_a_direct_lane_with_no_key_sends_nothing_anywhere(mimo, monkeypatch):
-    """End to end: composition with the lane's key
-    UNSET, then a read through that lane — `unavailable`, and ZERO requests
-    reach the gateway client (an OmniRoute fallback would drop the video and
-    answer about the text it did receive)."""
+    """End to end: composition with a named provider's key UNSET, then a read
+    through that provider — `unavailable`, and ZERO requests reach the default client."""
     from nora.app.composition_media import _direct_describer_clients
     from nora.config import Config, MediaConfig
+    from nora.config_models import ProviderConfig
 
-    monkeypatch.delenv("OPENCODE_GO_API_KEY", raising=False)
-    cfg = Config.model_construct(media=MediaConfig(describe={
-        "video": {"enabled": True, "model": "mimo-v2.6-flash", "provider": "opencode-go"},
-    }))
+    monkeypatch.delenv("MEDIA_EP_KEY", raising=False)
+    cfg = Config.model_construct(
+        providers={
+            "media_ep": ProviderConfig(
+                base_url="https://media-ep.invalid/v1", api_key_env="MEDIA_EP_KEY",
+            ),
+        },
+        media=MediaConfig(describe={
+            "video": {"enabled": True, "model": "video-model", "provider": "media_ep"},
+        }),
+    )
     client = VisionClient(
-        client=AsyncOpenAI(base_url=mimo.url, api_key="omniroute-key", max_retries=0),  # type: ignore[attr-defined]
+        client=AsyncOpenAI(base_url=mimo.url, api_key="default-key", max_retries=0),  # type: ignore[attr-defined]
         direct_clients=_direct_describer_clients(cfg),
-        model="mimo-v2.6-flash", max_tokens=4096, reasoning_effort="low",
+        model="video-model", max_tokens=4096, reasoning_effort="low",
         max_bytes=8 * 1024 * 1024, timeout_seconds=5.0, loop_timeout_seconds=300.0,
     )
     result = await client.describe(
-        data=RED_PNG, media_type="video/mp4", provider="opencode-go",
+        data=RED_PNG, media_type="video/mp4", provider="media_ep",
     )
     assert result.available is False
     assert mimo.requests == []
@@ -950,17 +942,16 @@ async def test_a_transport_failure_fails_each_attempts_span(mimo):
     assert rec.events == ["start", "fail", "start", "fail"]
 
 
-async def test_an_empty_choices_answer_fails_each_span(mimo):
-    """`choices[0]` on a malformed body raises IndexError — outside the old
-    guarded block, so each attempt leaked its span while still retrying."""
+async def test_an_empty_choices_answer_fails_span_without_retrying(mimo):
+    """An empty `choices` list is treated as a refusal: fail-closed once, no retry."""
     mimo.empty_choices = True
     rec = _RecordingSpans()
     result = await _client_spans(mimo, rec).describe(
         data=RED_PNG, media_type="image/png")
     assert result.available is False
-    assert result.reason == "error"
-    assert rec.events == ["start", "fail", "start", "fail"]
-    assert rec.errors == ["IndexError", "IndexError"]
+    assert result.reason == "refused"
+    assert rec.events == ["start", "fail"]
+    assert rec.errors == ["MediaRefusalError"]
 
 
 async def test_a_refused_or_oversized_read_opens_no_span(mimo):

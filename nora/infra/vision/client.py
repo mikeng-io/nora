@@ -1,6 +1,7 @@
-"""Fit MiMo media calls within the turn deadline because sequential video windows and text turns
-can otherwise outlast the enclosing invocation. Never raises: every failure, a blob over the byte
-ceiling included, is an unavailable result, distinct from "described nothing".
+"""Fit multimodal media calls within the turn deadline because sequential video windows and
+text turns can otherwise outlast the enclosing invocation. Never raises: every failure, a blob
+over the byte ceiling, a safety refusal, or a dropped audio/video payload is an unavailable
+result, distinct from "described nothing".
 """
 
 from __future__ import annotations
@@ -8,18 +9,15 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, cast
-
-import httpx
 
 from nora.domain.media import parse_media_type
 from nora.domain.turn_deadline import seconds_left
 
 if TYPE_CHECKING:
-    from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+    from openai import AsyncOpenAI
 
 log = logging.getLogger("nora.vision")
 
@@ -76,27 +74,6 @@ DESCRIBE_PROMPTS = {
 }
 
 
-# OpenCode Go's own endpoint refuses a request without this header:
-# `400 {"type":"MissingSessionID", ...}`. The value is an opaque per-request routing
-# id — NOT a secret and NOT a conversation id, so nothing about the room leaks into it.
-OPENCODE_SESSION_HEADER = "x-opencode-session"
-
-
-async def _stamp_opencode_session(request: httpx.Request) -> None:
-    """Assign each request, including retries, a fresh session id unless already supplied."""
-    if OPENCODE_SESSION_HEADER not in request.headers:
-        request.headers[OPENCODE_SESSION_HEADER] = f"ses_{uuid.uuid4().hex}"
-
-
-def opencode_go_http_client() -> DefaultAsyncHttpxClient:
-    """Build the direct provider transport on the SDK default client to retain its connection
-    limits and timeouts.
-    """
-    from openai import DefaultAsyncHttpxClient
-
-    return DefaultAsyncHttpxClient(event_hooks={"request": [_stamp_opencode_session]})
-
-
 # Map MIME subtypes explicitly because audio format tokens differ. Refuse unknown formats rather
 # than guessing.
 _AUDIO_FORMATS = {
@@ -106,16 +83,80 @@ _AUDIO_FORMATS = {
     "ogg": "ogg", "opus": "opus", "webm": "webm", "flac": "flac", "x-flac": "flac",
 }
 
+#: Finish reasons that signal a provider safety, copyright or policy block rather than completion.
+_REFUSAL_FINISH_REASONS = frozenset({
+    "content_filter", "safety", "recitation", "prohibited_content", "blocklist", "spii",
+})
+
+#: Minimum extra prompt tokens above a strict lower bound on text tokens that prove
+#: audio or video bytes arrived. Chosen below 1 s of audio (~32 tok/s) and 1 video frame (~70 tok)
+#: so short valid media is accepted when text and short media cannot be separated.
+_MIN_MEDIA_PROMPT_TOKENS = {
+    "audio": 25,
+    "video": 45,
+}
+
+
+class MediaRefusalError(Exception):
+    """The provider blocked or refused the media read; never retry and never invent a summary."""
+
+
+class MediaPayloadDroppedError(Exception):
+    """Reported prompt tokens match text-only input, showing the gateway dropped audio or video."""
+
 
 def _checked(response: object, *, what: str) -> str:
-    """Raise on truncation because partial completions can look like confident readings."""
-    choice = response.choices[0]                              # type: ignore[attr-defined]
-    if choice.finish_reason == "length":
+    """Raise on refusal, error body or truncation because blocked output is unavailable."""
+    if getattr(response, "error", None):
+        raise RuntimeError(f"{what} returned an error payload")
+    choices = getattr(response, "choices", None)
+    if choices is None:
+        raise RuntimeError(f"{what} returned no choices field")
+    if len(choices) == 0:
+        raise MediaRefusalError(f"{what} returned empty choices")
+    choice = choices[0]
+    finish_reason = str(getattr(choice, "finish_reason", "") or "").strip().lower()
+    if finish_reason == "length":
         raise ValueError(
             f"{what} was cut off at max_tokens — a truncated description "
             f"reads exactly like a complete one, so it is unavailable, not short"
         )
-    return (choice.message.content or "").strip()
+    if (
+        finish_reason in _REFUSAL_FINISH_REASONS
+        or finish_reason.startswith("content_filter")
+    ):
+        raise MediaRefusalError(f"{what} was refused ({finish_reason})")
+    message = getattr(choice, "message", None)
+    if message is None:
+        raise MediaRefusalError(f"{what} returned no message")
+    if getattr(message, "refusal", None):
+        raise MediaRefusalError(f"{what} returned a refusal")
+    return (getattr(message, "content", None) or "").strip()
+
+
+def _check_media_arrived(
+    response: object, *, modality: str, prompt: str, what: str,
+) -> None:
+    """Fail closed when usage shows audio or video was silently dropped before the model saw it."""
+    min_media = _MIN_MEDIA_PROMPT_TOKENS.get(modality)
+    if min_media is None:
+        return
+    usage = getattr(response, "usage", None)
+    details = getattr(usage, "prompt_tokens_details", None)
+    if details is not None:
+        detail_count = getattr(details, f"{modality}_tokens", None)
+        if isinstance(detail_count, int) and detail_count > 0:
+            return
+    prompt_tokens = getattr(usage, "prompt_tokens", None)
+    if not isinstance(prompt_tokens, int) or prompt_tokens <= 0:
+        return
+    # Strict lower bound on text tokens (~5 UTF-8 bytes/token never overestimates English or CJK).
+    expected_min = len(prompt.encode("utf-8")) // 5 + min_media
+    if prompt_tokens < expected_min:
+        raise MediaPayloadDroppedError(
+            f"{what} reported {prompt_tokens} prompt_tokens (< {expected_min} minimum for "
+            f"{modality}); the endpoint appears to have dropped the media payload"
+        )
 
 
 
@@ -201,9 +242,8 @@ class VisionClient:
     ) -> None:
         self._client = client
         self._span_recorder = span_recorder
-        # Provider name → its DIRECT client (`"kimi"`, `"opencode-go"`). Only
-        # the lanes some describer selects AND whose key resolved are here —
-        # an absent provider is the wiring gap `_create` refuses on.
+        # Named provider → its configured client. Only providers selected by a live
+        # describer with a resolved key appear here; an absent provider fails closed.
         self._direct_clients = dict(direct_clients or {})
         self._model = model
         self._max_tokens = max_tokens
@@ -235,7 +275,7 @@ class VisionClient:
 
     async def describe(
         self, *, data: bytes, media_type: str, prompt: str = "", model: str = "",
-        provider: str = "omniroute", max_bytes: int | None = None,
+        provider: str = "", max_bytes: int | None = None,
         windows: int | None = None,
     ) -> VisionResult:
         """Return a reading or unavailable under one shared timeout policy because independent
@@ -264,13 +304,19 @@ class VisionClient:
             # cannot push the total past the derived ceiling (< the loop's own).
             text = await asyncio.wait_for(
                 self._describe_with_retry(
-                    block=block, prompt=prompt, model=model, provider=provider,
+                    block=block, prompt=prompt, model=model, provider=provider, modality=top,
                 ),
                 timeout=timeout,
             )
         except TimeoutError:
             log.warning("vision call did not answer within %.1fs", timeout)
             return VisionResult(available=False, reason="timeout")
+        except MediaRefusalError as exc:
+            log.warning("vision call refused: %s", exc)
+            return VisionResult(available=False, reason="refused")
+        except MediaPayloadDroppedError as exc:
+            log.warning("vision call dropped payload: %s", exc)
+            return VisionResult(available=False, reason="media_dropped")
         except Exception:
             log.exception("vision call failed")
             return VisionResult(available=False, reason="error")
@@ -294,7 +340,7 @@ class VisionClient:
         span = self._span_start(messages=[
             {"role": "user", "content": [{"text": prompt}]},
             {"role": "user", "content": [{"text": text}]},
-        ], model_id=request_model, provider="omniroute")
+        ], model_id=request_model, provider="")
         started = asyncio.get_running_loop().time()
         try:
             response = await asyncio.wait_for(
@@ -316,7 +362,7 @@ class VisionClient:
         self._span_finish(
             span, response=response,
             content=content,
-            provider="omniroute",
+            provider="",
             latency_seconds=asyncio.get_running_loop().time() - started,
         )
         return content
@@ -368,14 +414,15 @@ class VisionClient:
 
     async def _describe_with_retry(
         self, *, block: dict[str, object], prompt: str, model: str = "",
-        provider: str = "omniroute",
+        provider: str = "", modality: str = "",
     ) -> str:
         last_exc: Exception = RuntimeError("vision retry loop did not run")
         for attempt in range(2):
             try:
-                return await self._create(block, prompt, model, provider)
-            except ValueError as exc:  # deterministic wiring gap — retrying
-                last_exc = exc          # cannot heal it (a direct lane with no
+                return await self._create(block, prompt, model, provider, modality)
+            except (ValueError, MediaRefusalError, MediaPayloadDroppedError) as exc:
+                # Deterministic gap, refusal, or dropped payload — retrying cannot heal it.
+                last_exc = exc
                 log.warning("vision attempt %d failed: %s", attempt + 1, exc)
                 break
             except Exception as exc:  # noqa: BLE001 — retried once, then re-raised
@@ -385,12 +432,12 @@ class VisionClient:
 
     async def _create(
         self, block: dict[str, object], prompt: str, model: str = "",
-        provider: str = "omniroute",
+        provider: str = "", modality: str = "",
     ) -> str:
-        # Require the selected transport because a gateway fallback can silently discard
-        # video_url while preserving the model name.
+        # Require the selected transport because a fallback to another endpoint can silently
+        # discard media blocks while preserving the model name.
         client = self._client
-        if provider != "omniroute":
+        if provider:
             direct = self._direct_clients.get(provider)
             if direct is None:
                 raise ValueError(
@@ -428,6 +475,9 @@ class VisionClient:
                 extra_body={"reasoning_effort": self._reasoning_effort},
             )
             content = _checked(response, what="the vision read")
+            _check_media_arrived(
+                response, modality=modality, prompt=prompt, what="the vision read",
+            )
         except BaseException as exc:
             # BaseException, not Exception: an outer `wait_for` cancellation is
             # CancelledError bypasses Exception; validate choices inside this
