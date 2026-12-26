@@ -246,6 +246,9 @@ def base_script(name: str, revision: str, directory: Path) -> ModuleType:
     return module
 
 
+SOCIAL_BRIDGE = "SOCIAL_BRIDGE_CREDENTIAL"
+
+
 def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_property):
     path, manifest, runtime, variables = release
     revision = base_sha()
@@ -270,7 +273,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Fourteen changes independent of Ory are allowed only forward, from a base that predates them.
+    # Fifteen changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -295,7 +298,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     if "face-recogniser" not in old_model["networks"]:
         new_model["networks"].pop("face-recogniser")
         new_nora["networks"].pop("face-recogniser")
-    for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET"):
+    for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET", SOCIAL_BRIDGE):
         if name not in old_nora["environment"]:
             assert new_nora["environment"].pop(name) == ""
     # The position provider's login left Nora's process: only the collector signs in there.

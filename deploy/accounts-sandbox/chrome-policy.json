@@ -1,0 +1,10 @@
+{
+  "ExtensionInstallForcelist": ["ildkmabpimmkaediidaifkhjpohdnifk"],
+  "ExtensionInstallBlocklist": ["*"],
+  "PasswordManagerEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false,
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "MetricsReportingEnabled": false
+}

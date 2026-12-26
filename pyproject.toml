@@ -203,6 +203,8 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "BLE", "ASYNC", "S", "C4", "SIM", 
 "tests/**" = ["S101", "S104", "S311", "S607", "RUF001", "N802", "N803", "N818"]
 "plugins/*/tests/**" = ["S101", "S104", "S311", "S607", "RUF001", "N802", "N803", "N818"]
 "evals/**" = ["S101"]
+# It starts the fixed programs of its own image, found by that image's PATH.
+"deploy/accounts-sandbox/accountsd.py" = ["S603", "S607"]
 # nora/testing/** is the test doubles' home — same assertion style as tests/,
 # and its generated corpora carry the same punctuation test data does.
 "nora/testing/**" = ["S101", "RUF001"]

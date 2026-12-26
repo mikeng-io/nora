@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -47,9 +48,15 @@ PORTAL_SERVICES = ('public-door', 'portal', 'portal-relay')
 PORTAL_ISSUER_EXTENSION = 'x-nora-portal-issuer'  # added while both are installed
 PORTAL_ISSUER = 'portal-issuer'
 ISSUER_HOST_EXTENSION = 'x-nora-issuer-host'  # the release's file server can keep it apart
-SOCIAL_WRITE_EXTENSION = 'x-nora-social-write'
-SOCIAL_WRITE_LABEL = 'io.nora.release.social-write=true'
-SOCIAL_WRITE_SERVICE = 'social-write'
+# `[social.<section>]`: its part, extension and service, the module whose `build_bridge` refuses a
+# missing credential, and the settings that name a variable, with the service's own name for it.
+SOCIAL_PARTS = {
+    'actions': ('social-write', 'x-nora-social-write', 'social-write',
+                'nora.infra.social.write_bridge_server',
+                {'auth_token_env': 'NORA_SOCIAL_WRITE_TOKEN',
+                 'signing_secret_env': 'NORA_SOCIAL_ACTION_SECRET'}),
+    'accounts': ('accounts', 'x-nora-accounts', 'social-bridge', 'nora.infra.social.__main__', {}),
+}
 PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
 
 
@@ -379,14 +386,19 @@ def portal_parts(release: dict, manifest: dict, origin: str, credentials: dict[s
         *options, *overlay_file(way, 'portal-issuer', directory)]
 
 
+def remove_labelled(project: str, part: str, label: str) -> None:
+    containers = run([
+        'docker', 'ps', '-aq', '--filter', f'label=com.docker.compose.project={project}',
+        '--filter', f'label={label}'], stage=f'{part}-find-containers', output=True).splitlines()
+    if containers:
+        run(['docker', 'rm', '-f', *containers], stage=f'{part}-remove-containers')
+
+
 def teardown_portal(project: str) -> None:
     # Only what a release labelled; run before Ory's, whose network the door may still hold.
     owned = ['--filter', f'label=com.docker.compose.project={project}',
              '--filter', f'label={PORTAL_LABEL}']
-    containers = run(['docker', 'ps', '-aq', *owned],
-                     stage='portal-find-containers', output=True).splitlines()
-    if containers:
-        run(['docker', 'rm', '-f', *containers], stage='portal-remove-containers')
+    remove_labelled(project, 'portal', PORTAL_LABEL)
     networks = run(['docker', 'network', 'ls', '-q', *owned],
                    stage='portal-find-networks', output=True).splitlines()
     if networks:
@@ -452,10 +464,7 @@ def teardown_issuer(project: str) -> None:
 def teardown_ory(project: str, part: str = 'ory', label: str = ORY_LABEL, name: str = 'ory',
                  consumers: tuple[str, ...] = ORY_CONSUMERS) -> None:
     project_filter = f'label=com.docker.compose.project={project}'
-    containers = run(['docker', 'ps', '-aq', '--filter', project_filter, '--filter',
-                      f'label={label}'], stage=f'{part}-find-containers', output=True).splitlines()
-    if containers:
-        run(['docker', 'rm', '-f', *containers], stage=f'{part}-remove-containers')
+    remove_labelled(project, part, label)
     network = ory_network(project, part, name)
     if network is None:
         return
@@ -471,55 +480,47 @@ def teardown_ory(project: str, part: str = 'ory', label: str = ORY_LABEL, name: 
     run(['docker', 'network', 'rm', network], stage=f'{part}-remove-network')
 
 
-def social_write_settings(config: dict) -> dict:
-    """`[social.actions]` while it is enabled, else nothing."""
-    actions = config.get('social', {}).get('actions', {})
-    enabled = actions.get('enabled', False)
-    if not isinstance(enabled, bool):
-        raise ValueError('[social.actions] enabled requires a TOML boolean')
-    return actions if enabled else {}
+def social_settings(config: dict, section: str) -> dict:
+    """`[social.<section>]` while it is enabled, else nothing."""
+    settings = config.get('social', {}).get(section, {})
+    if not isinstance(enabled := settings.get('enabled', False), bool):
+        raise ValueError(f'[social.{section}] enabled requires a TOML boolean')
+    return settings if enabled else {}
 
 
-def social_write_overlay(
-        prefix: list[str], actions: dict, nora: str, directory: Path) -> list[str]:
-    """The write bridge from Nora's own pinned image, with the two values she shares with it
-    under the names config.toml gives them. Nothing while it is off or the release has none."""
-    if not actions:
-        return []
-    overlay = release_model(prefix, 'social-write-release-config').get(SOCIAL_WRITE_EXTENSION)
-    if not overlay:
-        print('SOCIAL WRITE: this release carries no write bridge; it is removed', flush=True)
-        return []
-    service = overlay['services'][SOCIAL_WRITE_SERVICE]
-    service['image'] = nora
-    for name, setting in (('NORA_SOCIAL_WRITE_TOKEN', 'auth_token_env'),
-                          ('NORA_SOCIAL_ACTION_SECRET', 'signing_secret_env')):
-        source = actions.get(setting, name)
-        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', source):
-            raise ValueError(f'[social.actions] {setting} is not a variable name')
-        service['environment'][name] = f'${{{source}:-}}'
-    return overlay_file(overlay, 'social-write', directory)
+def social_overlays(prefix: list[str], config: dict, nora: str, directory: Path) -> dict:
+    """Compose options for each part switched on: Nora's own pinned image, with the values shared
+    under the names config.toml gives them. None that the release does not carry."""
+    added = {}
+    for section, (part, extension, service_name, _, names) in SOCIAL_PARTS.items():
+        if not (settings := social_settings(config, section)):
+            continue
+        overlay = release_model(prefix, f'{part}-release-config').get(extension)
+        if not overlay:
+            print(f'SOCIAL {section}: not in this release; it is removed', flush=True)
+            continue
+        service = overlay['services'][service_name]
+        service['image'] = nora
+        for setting, name in names.items():
+            source = settings.get(setting, name)
+            if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', source):
+                raise ValueError(f'[social.{section}] {setting} is not a variable name')
+            service['environment'][name] = f'${{{source}:-}}'
+        added[section] = overlay_file(overlay, part, directory)
+    return added
 
 
-def teardown_social_write(project: str) -> None:
-    # The volume stays: a halt must outlive being switched off and on again.
-    containers = run(['docker', 'ps', '-aq', '--filter',
-                      f'label=com.docker.compose.project={project}', '--filter',
-                      f'label={SOCIAL_WRITE_LABEL}'],
-                     stage='social-write-find-containers', output=True).splitlines()
-    if containers:
-        run(['docker', 'rm', '-f', *containers], stage='social-write-remove-containers')
-
-
-def teardown_switched_off(project: str, *, portal: object, issuer: object, writer: object,
+def teardown_switched_off(project: str, *, portal: object, issuer: object, social: dict,
                           ory: bool) -> None:
     """Take away what an earlier release ran and this one does not."""
     if not portal:
         teardown_portal(project)
     if not issuer:
         teardown_issuer(project)
-    if not writer:
-        teardown_social_write(project)
+    for section, (part, *_) in SOCIAL_PARTS.items():
+        if section not in social:
+            # A volume stays: a halt must outlive being switched off and on again.
+            remove_labelled(project, part, f'io.nora.release.{part}=true')
     if not ory:  # last: what stood on its network is gone by then
         teardown_ory(project)
 
@@ -560,11 +561,12 @@ def validate_credentials(service: dict, config: Path, check: str, stage: str) ->
          f'from pathlib import Path; {check}'], stage=stage)
 
 
-def validate_social_write(service: dict, config: Path) -> None:
+def validate_social(section: str, services: dict, config: Path) -> None:
+    part, _, service, module, _ = SOCIAL_PARTS[section]
     validate_credentials(
-        service, config,
-        'import os; from nora.infra.social.write_bridge_server import build_bridge; '
-        'build_bridge(os.environ)', 'social-write-validation')
+        services[service], config,
+        f'import os; from {module} import build_bridge; build_bridge(os.environ)',
+        f'{part}-validation')
 
 
 def validate_bridge_credentials(model: dict, settings: dict) -> None:
@@ -661,9 +663,9 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         images, prefix = {**images, **added}, [*prefix, *options]
     elif door:
         print('PORTAL: this release carries no web app; its services are removed', flush=True)
-    writer = social_write_overlay(prefix, social_write_settings(settings), images['nora'], private)
-    if writer:
-        images, prefix = {**images, SOCIAL_WRITE_SERVICE: images['nora']}, [*prefix, *writer]
+    social = social_overlays(prefix, settings, images['nora'], private)
+    images = {**images, **{SOCIAL_PARTS[section][2]: images['nora'] for section in social}}
+    prefix = [*prefix, *itertools.chain(*social.values())]
     # Resolve only in this captured host process; never return this config to Komodo.
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='compose-config', output=True))
@@ -701,8 +703,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
                 resolved['services']['public-door'], config,
                 'from nora.app.public_door_process import public_door_process; '
                 'public_door_process(Path("/tmp/config.toml"))', 'public-door-validation')
-        if writer:
-            validate_social_write(resolved['services'][SOCIAL_WRITE_SERVICE], config)
+        for section in social:
+            validate_social(section, resolved['services'], config)
         # Derive grants from the exact copied config the candidate validated.
         prefix = [*prefix, *stt_overlay(config, Path(__file__).parent)]
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
@@ -720,7 +722,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     verifier._docker = lambda *args: run(['docker', *args], stage='readback', output=True)
     baseline = {row['container_id']: row['restarts']
                 for row in verifier.containers_for_services(project, set(images))}
-    teardown_switched_off(project, portal=portal, issuer=issuer, writer=writer, ory=ory)
+    teardown_switched_off(project, portal=portal, issuer=issuer, social=social, ory=ory)
     if ory:
         activate_ory(prefix, project)
         if issuer:

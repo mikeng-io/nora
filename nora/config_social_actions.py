@@ -5,6 +5,26 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+class LinkedInSocialConfig(BaseModel):
+    """LinkedIn reads through the host's OpenCLI session. Off by default because it reads
+    a logged-in account's view: use a dedicated account with profile viewing private."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+
+
+class AccountsSandboxConfig(BaseModel):
+    """Read X and LinkedIn through the social bridge a release runs, on the accounts sandbox
+    (docs/design/social/accounts.md). Off: `[social] bridge_url` names the bridge on the host."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    bridge_url: str = "http://social-bridge:19826"
+    credential_env: str = "SOCIAL_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
+
+
 class SocialActionsConfig(BaseModel):
     """Fail-closed configuration for mutative social actions across the isolated write bridge."""
 
