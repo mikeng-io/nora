@@ -9,6 +9,7 @@ row the viewer may not see never takes a place on the page (cognition/query-engi
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import Callable, Collection
 from dataclasses import replace
 from datetime import datetime
@@ -62,6 +63,11 @@ ROUNDS = 4
 
 Key = tuple[datetime, str]
 _T = TypeVar("_T")
+#: What differs from page to page of `holding_candidates`.
+_SINCE, _UNTIL, _AFTER_AT = (sa.bindparam(name, type_=sa.DateTime(timezone=True))
+                             for name in ("since", "until", "after_at"))
+_AFTER_KEY = sa.bindparam("after_key", type_=sa.Text)
+_CAP = sa.bindparam("cap", type_=sa.Integer)
 
 
 def _rooms(table: sa.Table, refs: tuple[str, ...], roomless: bool) -> list[Any]:
@@ -71,7 +77,7 @@ def _rooms(table: sa.Table, refs: tuple[str, ...], roomless: bool) -> list[Any]:
 
 def _paths(
     table: sa.Table, unit: str, refs: tuple[str, ...], roomless: bool,
-    viewer_ids: Collection[str], span: Window, after: Key | None, cap: int,
+    viewer_ids: Collection[str], follows: bool,
 ) -> list[sa.Select[Any]]:
     """One ordered read of `table` per room, and one for its roomless rows."""
     at, key, shown = row_time(table), row_key(table), holding_rows(table)
@@ -86,15 +92,29 @@ def _paths(
     if "build_id" in table.c:
         # A count of a build that is no longer current is never opened.
         extra.append(table.c.build_id == current_build_id())
-    if after is not None:
-        extra += [at <= after[0], sa.or_(at < after[0], key > after[1])]
+    if follows:
+        extra += [at <= _AFTER_AT, sa.or_(at < _AFTER_AT, key > _AFTER_KEY)]
     return [
         sa.select(key.label("id"), at.label("at"))
-        .where(table.c.unit == unit, room, shown, at > span.since, at <= span.until, *extra)
+        .where(table.c.unit == unit, room, shown, at > _SINCE, at <= _UNTIL, *extra)
         # The room is one value here; naming it keeps a roomless read in key order too.
-        .order_by(table.c.origin_room, at.desc(), key).limit(cap)
+        .order_by(table.c.origin_room, at.desc(), key).limit(_CAP)
         for room in _rooms(table, refs, roomless)
     ]
+
+
+@functools.lru_cache(maxsize=16)  # ponytail: 1 to 4 MB each, so for a few members at a time
+def _candidates(
+    unit: str, refs: tuple[str, ...], roomless: bool, viewer_ids: tuple[str, ...], follows: bool,
+) -> sa.Select[Any] | None:
+    # It has a part per room and table: writing it anew for every page cost as much as answering it.
+    tables = (CLAIM, INTENTION, *(METADATA.tables[name] for name in HOLDING_ITEM_TABLES))
+    paths = [path for table in tables
+             for path in _paths(table, unit, refs, roomless, viewer_ids, follows)]
+    if not paths:
+        return None
+    union = sa.union_all(*paths).subquery()
+    return sa.select(union.c.id, union.c.at).order_by(union.c.at.desc(), union.c.id).limit(_CAP)
 
 
 async def holding_candidates(
@@ -104,14 +124,13 @@ async def holding_candidates(
     """Up to `cap` rows a member could be sent, of every kind that says something, by (time
     desc, id), after `after`: one ordered read per room and table, and one for roomless rows,
     merged."""
-    tables = (CLAIM, INTENTION, *(METADATA.tables[name] for name in HOLDING_ITEM_TABLES))
-    paths = [path for table in tables
-             for path in _paths(table, unit, refs, roomless, viewer_ids, span, after, cap)]
-    if not paths:
+    statement = _candidates(unit, refs, roomless, tuple(sorted(viewer_ids)), after is not None)
+    if statement is None:
         return ()
-    union = sa.union_all(*paths).subquery()
-    statement = sa.select(union.c.id, union.c.at).order_by(union.c.at.desc(), union.c.id)
-    return tuple((at, key) for key, at in await conn.execute(statement.limit(cap)))
+    asked: dict[str, Any] = {"since": span.since, "until": span.until, "cap": cap}
+    if after is not None:
+        asked |= {"after_at": after[0], "after_key": after[1]}
+    return tuple((at, key) for key, at in await conn.execute(statement, asked))
 
 
 async def message_facts(

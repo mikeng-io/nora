@@ -18,7 +18,7 @@ export const WINDOW = 90, SLICES = 6, FARTHEST = 4 * WINDOW;
 const AHEAD = 30;
 /** Rows of a small page, few enough that it never runs out of room for their lines: the first of the newest days, since somebody waits for it. Rows of any other, many since each
     question costs Nora the same time again whatever it asks for: one that ran out of room is asked for again as a small one. And rows whose words are asked for together. */
-const SOON = 125, PAGE = 400, BATCH = 50;
+const SOON = 125, PAGE = 1_000, BATCH = 50;
 /** How many questions are out at once, whatever they are for, since each takes Nora longer the more of them there are; and how many of them for words while somebody waits for those. */
 export const OUT = 4;
 const AT_ONCE = 2;
@@ -117,15 +117,15 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
     return () => by(-1);
   }
   /** One question. One of the `first` months that fails is asked again a few times; any other after a while, for as long as somebody looks. What is `soon` waited for goes before the rest. */
-  async function ask<T>(what: unknown, call: (signal: AbortSignal) => Promise<{ payload: T | null }>, { first = false, soon = false } = {}): Promise<T | null> {
+  async function ask<T>(what: unknown, call: (signal: AbortSignal, again: boolean) => Promise<{ payload: T | null }>, { first = false, soon = false } = {}): Promise<T | null> {
     let better: (() => void) | undefined;
     try {
-      for (let rest = REST, tried = 0; ; rest = Math.min(LONGEST, rest * 2)) {
+      for (let rest = REST, tried = 0, again = false; ; rest = Math.min(LONGEST, rest * 2), again = true) {
         // Nobody is asked for a place that was left meanwhile.
         if (first && !open(client)) throw new CancelledError();
         try {
           // The tries for the first months are counted here, not by the cache too.
-          return (await client.fetchQuery({ queryKey: ["graph", what], queryFn: ({ signal }) => through(async () => { signal.throwIfAborted(); return call(signal); }, soon), staleTime: 0, gcTime: 0, ...(first && { retry: false }) })).payload;
+          return (await client.fetchQuery({ queryKey: ["graph", what], queryFn: ({ signal }) => through(async () => { signal.throwIfAborted(); return call(signal, again); }, soon), staleTime: 0, gcTime: 0, ...(first && { retry: false }) })).payload;
         } catch (error) {
           if (first && passing(error) && tried < AGAIN.length) {
             await new Promise((go) => setTimeout(go, AGAIN[tried++]));
@@ -143,7 +143,8 @@ async function begin(client: QueryClient, me: string, row?: string): Promise<Hel
       better?.();
     }
   }
-  const page = (asked: HoldingsAsked, first: boolean) => ask(asked, (signal) => holdings(asked, signal), { first });
+  /** One that failed is asked again as a small page: a large one may have taken Nora too long. */
+  const page = (asked: HoldingsAsked, first: boolean) => ask(asked, (signal, again) => holdings(again ? { ...asked, limit: Math.min(asked.limit, SOON) } : asked, signal), { first });
   /** Every row of some stretches, and whether that is all. A few pages are read side by side, whichever unit they are of. The stretches come in groups: once
       all of those before it are there, what comes of one is handed on page by page, and then that it is `done`. */
   async function rows(groups: Stretch[][], first = false, come?: (found: Found[], n: number, whole: boolean, done: boolean) => Promise<void>): Promise<{ found: Found[]; whole: boolean }> {
