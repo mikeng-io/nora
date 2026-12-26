@@ -12,7 +12,7 @@ services:
   redis:
     image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
     container_name: nora-redis
-    mem_limit: 512m  # it used 53 MB at most; the limit is there so that it is never swapped
+    mem_limit: 512m  # never swapped; it holds 33 MB and grew by 0.3 a day
     memswap_limit: 513m
     mem_reservation: 64m
     restart: unless-stopped

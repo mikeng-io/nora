@@ -1260,13 +1260,16 @@ value already):
 docker exec nora-db-1 psql -U nora -d postgres -c "ALTER SYSTEM SET shared_buffers = '2GB'"
 docker exec nora-db-1 psql -U nora -d postgres -c CHECKPOINT   # so that it stops at once
 docker restart --time 60 nora-db-1
+until docker exec nora-db-1 pg_isready -q -h 127.0.0.1 -U nora; do sleep 1; done
 docker exec nora-db-1 psql -U nora -d postgres -Atc 'SHOW shared_buffers'
 curl -fsS http://127.0.0.1:9100/health > /dev/null && echo healthy
 ```
 
 Nora and the others connect again by themselves; restart one only if its health does not come
-back within two minutes. The way back is the same with `768MB`. If the database does not start,
-put the old value into the volume's `postgresql.auto.conf` and start it.
+back within two minutes. The way back is the same with `768MB`; if the database does not start,
+put that value into the volume's `postgresql.auto.conf` and start it. A container that was made
+from the Compose file takes the value on its command line before both, so change it there and
+make the container again.
 
 ## 10. "The social desktop: VNC, Chrome, OpenCLI"
 
