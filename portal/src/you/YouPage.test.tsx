@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, useState, type ReactNode, type Ref } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
@@ -9,7 +9,6 @@ vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: Reac
 // The glass controls as plain ones: what is tried here is what they are given and what they do.
 vi.mock("glisse", () => ({
   SegmentedControl: ({ items, value, onValueChange, "aria-label": label }: { items: { value: string; label: string }[]; value: string; onValueChange: (value: string) => void; "aria-label": string }) => <div role="radiogroup" aria-label={label}>{items.map((i) => <button key={i.value} role="radio" aria-checked={i.value === value} onClick={() => onValueChange(i.value)}>{i.label}</button>)}</div>,
-  Switch: ({ ref, checked, disabled, onCheckedChange, "aria-labelledby": by }: { ref?: Ref<HTMLButtonElement>; checked: boolean; disabled: boolean; onCheckedChange: (on: boolean) => void; "aria-labelledby": string }) => <button ref={ref} role="switch" aria-labelledby={by} aria-checked={checked} disabled={disabled} onClick={() => onCheckedChange(!checked)} />,
   Modal: ({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) => (open ? <div role="dialog">{children}<button onClick={() => onOpenChange(false)}>close</button></div> : null),
 }));
 

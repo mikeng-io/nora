@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Switch } from "glisse";
 import { Globe, MonitorSmartphone, ScanFace, SquareTerminal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Unavailable, Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
@@ -18,6 +17,8 @@ import { Ask, leave, Part, Rows, useEachHere } from "./parts";
 import { Proofs } from "./Proofs";
 import { References } from "./References";
 import { Rings, RingsUnread } from "./Rings";
+import { Button } from "@portal/ui/button";
+import { Switch } from "@portal/ui/switch";
 
 /** What is yours to control: where Nora knows you, how you get in, and what she may do. What has no route yet is drawn from the sample alone. */
 export function Control() {
@@ -76,9 +77,9 @@ function Devices() {
               name={s.current ? t("you.thisDevice") : t("you.otherDevice")} line={t(s.method === "code" ? "you.signedInCode" : "you.signedIn", { time: clock(s.opened_at) })}
             >
               {!(s.current && warned) && (
-                <button className="b sm" aria-describedby={`d-${s.id} d-${s.id}-line`} autoFocus={s.current && warned === false} disabled={busy && ending === s.id} onClick={() => void end(s.id, s.current, leaving)}>
+                <Button variant="outline" size="sm" aria-describedby={`d-${s.id} d-${s.id}-line`} autoFocus={s.current && warned === false} disabled={busy && ending === s.id} onClick={() => void end(s.id, s.current, leaving)}>
                   {s.current ? t("you.signOut") : t("you.endSession")}
-                </button>
+                </Button>
               )}
             </Row>
             <Rings session={s.id} />
@@ -120,14 +121,14 @@ function Clients() {
       {maybeOff ? (
         <div className="maybe-off">
           <p className="small soft" role="status">{t("you.clientsMaybeOff")}</p>
-          <button className="b q sm" disabled={clients.isFetching} onClick={() => void clients.refetch()}>{t("lost.again")}</button>
+          <Button variant="ghost" size="sm" disabled={clients.isFetching} onClick={() => void clients.refetch()}>{t("lost.again")}</Button>
         </div>
       ) : <Held read={clients} what={t("read.clients")} none={t("you.noClients")}>{({ items }) => (
         <Rows of={items}>{(c, leaving) => (
           <Row mark={<SquareTerminal className="i" aria-hidden="true" />} id={`a-${c.id}`} name={t("you.clientNamed", { name: c.claimed_name })}
             line={<>{c.kinds === null ? <strong>{t("you.mayAll")}</strong> : mayDo(c.kinds)}<br />{t("you.clientSince", { time: clock(c.approved_at) })}</>}
           >
-            <button className="b sm" aria-describedby={`a-${c.id} a-${c.id}-line`} disabled={under.has(c.id)} onClick={() => void end(c.id, leaving)}>{t("you.endClient")}</button>
+            <Button variant="outline" size="sm" aria-describedby={`a-${c.id} a-${c.id}-line`} disabled={under.has(c.id)} onClick={() => void end(c.id, leaving)}>{t("you.endClient")}</Button>
           </Row>
         )}</Rows>
       )}</Held>}
@@ -150,8 +151,8 @@ function SocialReading() {
       {({ state }) => (
         <>
           <Row mark={<Globe className="i" aria-hidden="true" />} id="c-social" name={t("you.social")} line={t(state ? "you.socialNote" : "you.socialUnknown")}>
-            {state ? <Switch aria-labelledby="c-social" checked={state === "on"} disabled={busy} onCheckedChange={(to) => void turn(to ? "on" : "off")} />
-              : <button className="b sm" aria-describedby="c-social" disabled={busy} onClick={() => void turn("off")}>{t("you.recognition.offConfirm")}</button>}
+            {state ? <Switch nativeButton render={<button type="button" />} aria-labelledby="c-social" checked={state === "on"} disabled={busy} onCheckedChange={(to) => void turn(to ? "on" : "off")} />
+              : <Button variant="outline" size="sm" aria-describedby="c-social" disabled={busy} onClick={() => void turn("off")}>{t("you.recognition.offConfirm")}</Button>}
           </Row>
           {failure}
         </>
@@ -165,6 +166,9 @@ const DAY = 24 * 60 * 60_000;
 
 /** Whether Nora may name them, by their yes or because members are included here. */
 const named = (state: Schemas["RecognitionItem"]["state"]) => state === "on" || state === "included";
+
+/** The answers to the question, drawn as this page draws what is pressed; the card over other pages has its own. */
+const Choice = (props: ComponentProps<"button">) => <Button variant="outline" {...props} />;
 
 /** Whether Nora names you in pictures: not on here, not answered, included without having been asked, yes or no. Turning it off deletes the face she keeps under your name, so it is asked once more. */
 function Recognition() {
@@ -187,10 +191,10 @@ function Recognition() {
           <Row mark={<ScanFace className="i" aria-hidden="true" />} id="c-recognition" name={t("you.recognition")}
             line={<>{t(`you.recognition.${state}`)}{named(state) && chats && <> {t("faces.chats")}</>}{everywhere === false && <> {t("faces.partly")}</>}{state === "on" && since && Date.now() - Date.parse(since) < DAY && <> {t("faces.afterYes")}</>}</>}
           >
-            {(named(state) || state === "off") && <Switch ref={lever} aria-labelledby="c-recognition" checked={named(state)} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
+            {(named(state) || state === "off") && <Switch nativeButton render={<button type="button" />} ref={lever} aria-labelledby="c-recognition" checked={named(state)} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
           </Row>
-          {state === "unanswered" && <div className="faceq"><h3 id="faces-q">{t("faces.title")}</h3><FaceAnswers by="faces-q" busy={busy} chats={chats} onAnswer={(to) => void turn(to).then(() => requestAnimationFrame(() => settle(lever.current)))} /></div>}
-          {everywhere === false && <button className="b sm" aria-describedby="c-recognition" disabled={busy} onClick={() => void turn("on")}>{t("faces.yesThere")}</button>}
+          {state === "unanswered" && <div className="faceq"><h3 id="faces-q">{t("faces.title")}</h3><FaceAnswers by="faces-q" busy={busy} chats={chats} Answer={Choice} onAnswer={(to) => void turn(to).then(() => requestAnimationFrame(() => settle(lever.current)))} /></div>}
+          {everywhere === false && <Button variant="outline" size="sm" aria-describedby="c-recognition" disabled={busy} onClick={() => void turn("on")}>{t("faces.yesThere")}</Button>}
           {last && state === "off" && <p className="small" role="status">{t("faces.wasLast")}</p>}
           {asked && <Ask note={t("you.recognition.offNote")} yes={t("you.recognition.offConfirm")} no={t("you.recognition.leave")} busy={busy} onYes={() => void turn("off")} onNo={() => setAsked(false)} />}
           {failure}

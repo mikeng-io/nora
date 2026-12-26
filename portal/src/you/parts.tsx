@@ -4,6 +4,7 @@ import { discard, unsent } from "../conversation/unsent";
 import { t, tn } from "../i18n";
 import { signedOut } from "../shell/session";
 import { settle, useActHere } from "./keyboard";
+import { Button } from "@portal/ui/button";
 
 /** Nora ended the session of this page, because they asked for it: nothing of theirs stays on the device. */
 export function leave() {
@@ -49,7 +50,7 @@ export function Rows<T extends { id: string }>({ of, children }: { of: T[]; chil
   return (
     <>
       <ul className="rows" ref={list}>{shown.map((one, at) => <li key={one.id}>{children(one, () => leaving(one.id, at))}</li>)}</ul>
-      {there.length > FEW && <button className="b q sm" aria-expanded={all} onClick={turn}>{all ? t("you.showFewer") : tn("you.showAll", there.length)}</button>}
+      {there.length > FEW && <Button variant="ghost" size="sm" aria-expanded={all} onClick={turn}>{all ? t("you.showFewer") : tn("you.showAll", there.length)}</Button>}
     </>
   );
 }
@@ -73,8 +74,8 @@ export function Ask({ note, yes, no, busy, onYes, onNo }: { note: string; yes: s
     <div className="leave swap" role="alert">
       <p className="small">{note}</p>
       <div>
-        <button className="b bad sm" disabled={busy} onClick={onYes}>{yes}</button>
-        <button className="b q sm" autoFocus disabled={busy} onClick={onNo}>{no}</button>
+        <Button variant="destructive" size="sm" disabled={busy} onClick={onYes}>{yes}</Button>
+        <Button variant="ghost" size="sm" autoFocus disabled={busy} onClick={onNo}>{no}</Button>
       </div>
     </div>
   );

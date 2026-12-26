@@ -37,18 +37,20 @@
 /* A browser pads a button by itself, which would push a switch's knob out of its track. */
 :where(button[data-slot]) { padding: 0; }
 /* What one presses is round, and the focus is one ring all over the web app. */
-[data-slot]:is([data-slot=button], [data-slot=badge], [data-slot=select-trigger], [data-slot^=toggle]) { border-radius: 99px; }
+[data-slot]:is([data-slot=button], [data-slot=badge], [data-slot=select-trigger], [data-slot^=toggle], [data-slot=tabs-list], [data-slot=tabs-trigger]) { border-radius: 99px; }
 [data-slot]:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; box-shadow: none; }
 /* A field with something in it beside it is one field, and the ring goes round all of it. */
 [data-slot=input-group-control]:is([data-slot]):focus-visible { outline: 0; }
 [data-slot=input-group]:has([data-slot=input-group-control]:focus-visible) { outline: 2px solid var(--copper); outline-offset: 2px; box-shadow: none !important; border-color: var(--color-input) !important; }
 /* The set's switch is drawn for a smaller step than this one, and its knob would stand out of its track. */
 [data-slot=switch][data-size=default] { height: 22px; width: 40px; }
-/* Several to choose one from lie in one groove, and the chosen one stands out of it. */
-[data-slot=toggle-group] { gap: 2px; padding: 2px; background: var(--p4); box-shadow: inset 0 0 0 1px var(--p6); }
-[data-slot=toggle-group-item][aria-pressed=true] { background: light-dark(var(--p1), var(--p7)); box-shadow: 0 1px 4px rgb(0 0 0 / .18); }
-@media (hover: hover) { [data-slot=toggle-group-item]:not([aria-pressed=true]):hover { background: var(--p6); } }
-@media not (hover: hover) { [data-slot=toggle-group-item]:not([aria-pressed=true]):hover { background: none; } }
+/* Several to choose one from lie in one groove, and the chosen one stands out of it. A page's views are tabs, and look the same. */
+:is([data-slot=toggle-group], [data-slot=tabs-list]) { gap: 2px; padding: 2px; background: var(--p4); box-shadow: inset 0 0 0 1px var(--p6); }
+[data-slot=tabs-list]:is([data-slot]) { height: auto; }
+[data-slot=tabs-trigger]:is([data-slot]) { height: 36px; color: var(--ink); border-color: transparent; }
+:is([data-slot=toggle-group-item][aria-pressed=true], [data-slot=tabs-trigger][aria-selected=true]:is([data-slot])) { background: light-dark(var(--p1), var(--p7)); box-shadow: 0 1px 4px rgb(0 0 0 / .18); }
+@media (hover: hover) { :is([data-slot=toggle-group-item]:not([aria-pressed=true]), [data-slot=tabs-trigger][aria-selected=false]):hover { background: var(--p6); } }
+@media not (hover: hover) { :is([data-slot=toggle-group-item]:not([aria-pressed=true]), [data-slot=tabs-trigger][aria-selected=false]):hover { background: none; } }
 /* An open list is as wide as what is in it, and no name in it is cut. */
 [data-slot=select-content] { width: auto; min-width: var(--anchor-width); max-width: var(--available-width); padding: 4px; }
 [data-slot=select-item] > div:first-child { flex-shrink: 1; min-width: 0; white-space: normal; }
@@ -56,7 +58,7 @@
 [data-slot=select-item]:focus-visible { outline-offset: -2px; }
 /* What a finger presses is 44 px there, and a field that is written in has letters that a phone does not zoom in on. */
 @media (pointer: coarse) {
-  [data-slot]:is([data-slot=button], [data-slot=select-trigger], [data-slot=select-item], [data-slot=toggle-group-item], [data-slot=input-group]) { min-height: 44px; }
+  [data-slot]:is([data-slot=button], [data-slot=select-trigger], [data-slot=select-item], [data-slot=toggle-group-item], [data-slot=tabs-trigger], [data-slot=input], [data-slot=input-group]) { min-height: 44px; }
   [data-slot=toggle-group-item] { min-width: 44px; }
   [data-slot=switch]::after { inset-block: -12px; }
   [data-slot]:is([data-slot=input], [data-slot=input-group-control]) { font-size: 16px; }
@@ -69,8 +71,8 @@
 /* Forced colours take away every ground, and with it which is chosen and whether a switch is on. */
 @media (forced-colors: active) {
   /* Its ground and no line, which is the focus's. */
-  [data-slot=toggle-group-item][aria-pressed=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-  [data-slot=toggle-group-item][aria-pressed=true]:focus-visible { outline-color: CanvasText; }
+  :is([data-slot=toggle-group-item][aria-pressed=true], [data-slot=tabs-trigger][aria-selected=true]:is([data-slot])) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :is([data-slot=toggle-group-item][aria-pressed=true], [data-slot=tabs-trigger][aria-selected=true]:is([data-slot])):focus-visible { outline-color: CanvasText; }
   [data-slot=switch][data-checked], [data-slot=switch] [data-slot=switch-thumb] { forced-color-adjust: none; }
   [data-slot=switch][data-checked] { background: Highlight; }
   [data-slot=switch] [data-slot=switch-thumb] { background: CanvasText; }

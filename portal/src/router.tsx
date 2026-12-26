@@ -25,12 +25,12 @@ import { useTab } from "./shell/tab";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
 import { Weave } from "./thread/Weave";
-import { YouPage } from "./you/YouPage";
 
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
 const SettingsPage = lazyRouteComponent(() => import("./settings/SettingsPage"), "SettingsPage");
+const YouPage = lazyRouteComponent(() => import("./you/YouPage"), "YouPage");
 const PicturesPage = lazyRouteComponent(() => import("./pictures/PicturesPage"));
 const StatusPage = lazyRouteComponent(() => import("./status/StatusPage"));
 const FilePage = lazyRouteComponent(() => import("./documents/FilePage"));
@@ -209,7 +209,7 @@ const you = createRoute({
   getParentRoute: () => frame,
   path: "/you",
   staticData: { called: "nav.you" },
-  loader: toYou,
+  loader: () => { toYou(); return YouPage.preload?.(); },
   validateSearch: (s: Record<string, unknown>): { view?: "control" | undefined } => ({ view: s.view === "control" ? s.view : undefined }),
   component: function You() {
     const go = you.useNavigate();
