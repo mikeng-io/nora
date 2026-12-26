@@ -111,9 +111,14 @@ async def _running(
 
 
 async def _finished(store: Any, event_id: str) -> bool:
-    async with store._engine.connect() as conn:
-        states = (await conn.scalars(sa.select(BRIDGE_WORK.c.state).where(
-            BRIDGE_WORK.c.event_id == event_id))).all()
+    """Asked outside the store's pool, which may still hold connections the outage ended."""
+    engine = create_sql_engine(store._engine.url.render_as_string(hide_password=False))
+    try:
+        async with engine.connect() as conn:
+            states = (await conn.scalars(sa.select(BRIDGE_WORK.c.state).where(
+                BRIDGE_WORK.c.event_id == event_id))).all()
+    finally:
+        await engine.dispose()
     return bool(states) and not set(states) & set(WORK_UNFINISHED)
 
 
