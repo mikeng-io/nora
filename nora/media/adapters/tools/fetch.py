@@ -549,7 +549,7 @@ async def _media_fetch__plan_describe(c):
                 ),
             },
         )
-    c.describe_provider = (c.describe_providers or {}).get(c.modality, "omniroute")
+    c.describe_provider = (c.describe_providers or {}).get(c.modality, "")
     c.describe_ceiling = (c.describe_max_bytes or {}).get(c.modality, 0) or None
     c.cacheable_modality = c.modality != "video" and c.shared is None
     c.cached_description = (

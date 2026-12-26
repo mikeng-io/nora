@@ -34,7 +34,7 @@ class _RecordingVision:
         self.calls: list[dict] = []
 
     async def describe(
-        self, *, data, media_type, prompt="", model="", provider="omniroute",
+        self, *, data, media_type, prompt="", model="", provider="",
         max_bytes: int | None = None, windows: int | None = None,
     ):
         self.calls.append({
@@ -122,41 +122,42 @@ async def test_an_image_still_reaches_the_image_model(wiring):
 
 async def test_modality_provider_is_passed_to_the_describer(wiring):
     """The provider the modality is configured with must be the one asked FOR,
-    on the CALL — `media_fetch` cannot assume omniroute once the seam exists.
+    on the CALL — `media_fetch` cannot assume the default route once the seam exists.
     Reverting `provider=describe_provider` turns this red."""
     recorder = _RecordingVision()
     await _append_image(wiring["store"], conversation_id="g1",
                         sha256=PNG_SHA, media_type="video/mp4")
     tool = wiring["build"](
         vision_source=recorder,
-        describe_models={"video": "k3-256k"},
-        describe_providers={"video": "kimi"},
+        describe_models={"video": "video-model"},
+        describe_providers={"video": "media_alt"},
     )
     out = await _call(tool, code=PNG_SHA[:6])
     assert out["status"] == "ok"
-    assert recorder.calls[-1]["provider"] == "kimi"
+    assert recorder.calls[-1]["provider"] == "media_alt"
 
 
-async def test_modality_defaults_to_omniroute_provider(wiring):
-    """A modality with no provider map entry (every pre-provider caller) still
-    travels through the gateway — the default must be explicit on the call so
-    the tool and the client cannot disagree."""
+async def test_modality_defaults_to_empty_inherited_provider(wiring):
+    """A modality with no provider map entry travels through the inherited vision
+    route (`""`) — explicit on the call so the tool and client agree."""
     recorder = _RecordingVision()
     await _append_image(wiring["store"], conversation_id="g1", sha256=PNG_SHA)
     tool = wiring["build"](
         vision_source=recorder,
         describe_models={"image": "m/image"},
-        # no describe_providers at all — pre-provider shape
     )
     out = await _call(tool, code=PNG_SHA[:6])
     assert out["status"] == "ok"
-    assert recorder.calls[-1]["provider"] == "omniroute"
+    assert recorder.calls[-1]["provider"] == ""
 
 
 # ---- the composition root: config -> the mapping the tool reads --------------
 
-def _cfg_with(**describe) -> Config:
-    return Config.model_construct(media=MediaConfig(describe=describe))
+def _cfg_with(providers=None, **describe) -> Config:
+    return Config.model_construct(
+        providers=providers or {},
+        media=MediaConfig(describe=describe),
+    )
 
 
 def test_the_composition_root_offers_only_enabled_describers_that_name_a_model():
@@ -186,78 +187,41 @@ def test_the_composition_root_resolves_the_legacy_alias():
 def test_the_composition_root_offers_providers_only_for_live_describers():
     """`_describe_providers` must track `_describe_models` — a modality that
     cannot describe appears in NEITHER map, and one that can describe defaults
-    to omniroute unless the config names kimi."""
+    to empty (the inherited route) unless the config names a provider."""
     from nora.app.composition_media import _describe_providers
 
     resolved = _describe_providers(_cfg_with(
         image={"enabled": True, "model": "m/image"},
-        video={"enabled": True, "model": "k3-256k", "provider": "kimi"},
+        video={"enabled": True, "model": "video-model", "provider": "media_alt"},
         audio={"enabled": False, "model": "m/audio"},
     ))
-    assert resolved == {"image": "omniroute", "video": "kimi"}
+    assert resolved == {"image": "", "video": "media_alt"}
 
 
-def test_the_kimi_key_env_name_resolves_through_api_key_env():
-    """`_direct_lane_key_env` must honour `api_key_env` when a kimi describer
-    names one, and fall back to `KIMI_CODE_API_KEY` when it does not — the
-    contract `DescriberConfig.api_key_env`'s docstring promises (DEC-8: config
-    names the env var, never the key)."""
-    from nora.app.composition_media import _direct_lane_key_env
-
-    declared = _direct_lane_key_env(_cfg_with(
-        image={"enabled": True, "model": "m/image"},
-        video={"enabled": True, "model": "k3-256k",
-               "provider": "kimi", "api_key_env": "MY_KIMI_KEY"},
-    ), "kimi")
-    assert declared == "MY_KIMI_KEY"
-
-    defaulted = _direct_lane_key_env(_cfg_with(
-        image={"enabled": True, "model": "m/image"},
-        video={"enabled": True, "model": "k3-256k", "provider": "kimi"},
-    ), "kimi")
-    assert defaulted == "KIMI_CODE_API_KEY"
-
-    nothing_kimi = _direct_lane_key_env(_cfg_with(
-        image={"enabled": True, "model": "m/image"},
-    ), "kimi")
-    assert nothing_kimi == "KIMI_CODE_API_KEY"
-
-
-def test_the_opencode_go_key_env_name_is_its_own_not_kimis():
-    """Each direct lane reads ITS key: an `opencode-go` describer falls back to
-    `OPENCODE_GO_API_KEY`, and a kimi describer's `api_key_env` beside it does
-    not leak across — one key source per lane (DEC-197)."""
-    from nora.app.composition_media import _direct_lane_key_env
-
-    cfg = _cfg_with(
-        audio={"enabled": True, "model": "mimo-v2.6-flash", "provider": "opencode-go"},
-        video={"enabled": True, "model": "k3-256k",
-               "provider": "kimi", "api_key_env": "MY_KIMI_KEY"},
-    )
-    assert _direct_lane_key_env(cfg, "opencode-go") == "OPENCODE_GO_API_KEY"
-    assert _direct_lane_key_env(cfg, "kimi") == "MY_KIMI_KEY"
-
-
-def test_a_direct_lane_whose_key_is_unset_is_not_built(monkeypatch):
-    """Fail-closed at the composition root: a selected lane with no key is
-    LEFT OUT of the direct clients, so `VisionClient` refuses that provider
-    (`unavailable`) rather than building a keyless client or falling back to
-    OmniRoute. A lane nothing selects is not built at all."""
+def test_a_named_provider_whose_key_is_unset_is_not_built(monkeypatch):
+    """Fail-closed at composition: a selected provider with no key is omitted so
+    `VisionClient` answers unavailable instead of falling back to the default client."""
     from nora.app.composition_media import _direct_describer_clients
+    from nora.config_models import ProviderConfig
 
-    monkeypatch.delenv("OPENCODE_GO_API_KEY", raising=False)
-    monkeypatch.setenv("KIMI_CODE_API_KEY", "kimi-key")
+    providers = {
+        "audio_ep": ProviderConfig(base_url="https://audio.invalid/v1", api_key_env="AUDIO_EP_KEY"),
+        "video_ep": ProviderConfig(base_url="https://video.invalid/v1", api_key_env="VIDEO_EP_KEY"),
+    }
+    monkeypatch.delenv("AUDIO_EP_KEY", raising=False)
+    monkeypatch.setenv("VIDEO_EP_KEY", "video-key")
     cfg = _cfg_with(
-        audio={"enabled": True, "model": "mimo-v2.6-flash", "provider": "opencode-go"},
-        video={"enabled": True, "model": "k3-256k", "provider": "kimi"},
+        providers=providers,
+        audio={"enabled": True, "model": "m/audio", "provider": "audio_ep"},
+        video={"enabled": True, "model": "m/video", "provider": "video_ep"},
     )
-    assert set(_direct_describer_clients(cfg)) == {"kimi"}
+    assert set(_direct_describer_clients(cfg)) == {"video_ep"}
 
-    monkeypatch.setenv("OPENCODE_GO_API_KEY", "go-key")
-    assert set(_direct_describer_clients(cfg)) == {"kimi", "opencode-go"}
+    monkeypatch.setenv("AUDIO_EP_KEY", "audio-key")
+    assert set(_direct_describer_clients(cfg)) == {"audio_ep", "video_ep"}
 
-    only_omniroute = _cfg_with(image={"enabled": True, "model": "m/image"})
-    assert _direct_describer_clients(only_omniroute) == {}
+    only_default = _cfg_with(providers=providers, image={"enabled": True, "model": "m/image"})
+    assert _direct_describer_clients(only_default) == {}
 
 
 # ---- the registry joint ------------------------------------------------------
@@ -274,14 +238,14 @@ def test_the_registry_hands_the_describers_to_the_tool():
 
 def test_the_registry_hands_the_providers_to_the_tool():
     """The provider map threads alongside the model map — dropping it would
-    silently route every modality back to omniroute (which drops video_url)."""
+    silently route every modality back to the default endpoint."""
     from nora.agent.registry import ToolRegistry
 
     registry = ToolRegistry(
-        describe_models={"video": "kimi-code/k3-256k"},
-        describe_providers={"video": "kimi"},
+        describe_models={"video": "video-model"},
+        describe_providers={"video": "media_alt"},
     )
-    assert registry._describe_providers == {"video": "kimi"}
+    assert registry._describe_providers == {"video": "media_alt"}
 
 
 def test_every_describable_modality_has_an_authored_prompt():

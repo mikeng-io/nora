@@ -33,7 +33,13 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
-from nora.config_models import BEDROCK, ModelRoute, ProviderConfig, check_bedrock_purposes
+from nora.config_models import (
+    BEDROCK,
+    ModelRoute,
+    ProviderConfig,
+    check_bedrock_purposes,
+    validate_media_providers,
+)
 from nora.config_plugins import (
     PluginsConfig,
     active_plugins,
@@ -327,9 +333,8 @@ class DescriberConfig(BaseModel):
 
     enabled: bool = False
     model: str = ""
-    # A direct provider exists because OmniRoute drops `video_url` content blocks.
-    provider: str = "omniroute"
-    api_key_env: str = ""
+    # Empty inherits `[model_routes.vision]` (or `[llm]`); otherwise names `[providers.<name>]`.
+    provider: str = ""
     # Only video chunks; at the chunk cap, provenance and description record truncation.
     chunk_seconds: int = 30
     chunk_max: int = 30
@@ -396,9 +401,9 @@ class MediaConfig(BaseModel):
     timeout_seconds: float = 8.0
 
     # Reading an image through a model is separate from retaining its bytes.
-    vision_model: str = "opencode-go/mimo-v2.5"
-    # Generous, because MiMo reasons before it answers and a transcription of a
-    # busy screenshot is long — but capped, so one description cannot eat a turn.
+    vision_model: str = ""
+    # Generous, because reasoning shares the output budget and transcribing a
+    # busy screenshot is long — capped so one description cannot eat a turn.
     vision_max_tokens: int = 1024
     vision_reasoning_effort: str = "low"
     # A blob safe to store may be too large for a model request; 8 MiB is a ~10.7 MiB body.
@@ -1873,15 +1878,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
                 raise ValueError("unknown model route provider")
             if route.provider and route.provider != self.llm.provider and not route.model:
                 raise ValueError("a changed provider requires an explicit model")
-        for modality in ("image", "audio", "video"):
-            describer = self.media.describer_for(modality)
-            if describer and describer.provider not in {"omniroute", "kimi", "opencode-go"}:
-                if describer.provider not in self.providers:
-                    raise ValueError("unknown media model provider")
-                if describer.enabled and not describer.model:
-                    raise ValueError("a media provider requires an explicit model")
-                if self.providers[describer.provider].api == BEDROCK:
-                    raise ValueError("a media provider must be openai-chat-completions")
+        validate_media_providers(self)
         check_bedrock_purposes(self)
         return self
 

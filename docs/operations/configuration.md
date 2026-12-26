@@ -499,6 +499,8 @@ gaps of the past are told as `unknown`.
 base_url = "https://gateway.example.invalid/v1"
 api_key_env = "PRIMARY_KEY"
 api = "openai-chat-completions"
+# Optional: headers = { "x-custom" = "value" }, session_header = "x-session-id",
+#           accepts = ["image", "audio", "video"]
 
 [providers.secondary]
 base_url = "https://inference.example.invalid/v1"
@@ -519,15 +521,20 @@ Provider names are arbitrary. Models are opaque endpoint IDs. Without provider,
 a route uses the default endpoint; without model it uses the existing purpose
 model or default model on that endpoint. Selecting another provider requires an
 explicit model. Unknown providers and active unsupported formats are rejected.
-OmniRoute remains supported through legacy llm base_url/api_key_env or a named
+OpenAI-compatible providers may declare optional static `headers` (never
+`Authorization`), a per-request opaque `session_header` name, and `accepts`
+(any subset of `"image"`, `"audio"`, `"video"`; default is all three). Any
+endpoint works through legacy `[llm]` `base_url`/`api_key_env` or a named
 provider. There is no fallback routing. `anthropic-messages`, `openai-responses`
 and `openresponses` are inactive format examples, not supported transports.
 
 Route purposes: tag, proactive, summons, browse, vision,
 speech_format, reaction, standing, lesson_check, dreamer,
 subagent, eval_judge. Image generation keeps its
-existing OAuth provider lanes. Media describers may select a named provider;
-legacy kimi/opencode-go keep their direct session-aware transport. Host model
+existing OAuth provider lanes. Media describers (`[media.describe.<modality>]`)
+inherit `[model_routes.vision]` (or `[llm]`) when `provider` is empty, or select
+any declared `[providers.<name>]` whose `accepts` includes that modality;
+undeclared provider names are refused at start. Host model
 measurement scripts accept `--config` to select the same purpose routes; explicit
 legacy endpoint flags remain available without that option.
 

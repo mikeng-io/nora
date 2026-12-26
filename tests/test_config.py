@@ -863,10 +863,10 @@ def test_a_config_written_before_the_split_still_describes_images(toml_path):
 
 def test_an_explicit_image_model_wins_over_the_legacy_alias(toml_path):
     """Otherwise the alias would pin the new key open and the split be a no-op."""
-    toml_path.write_text(re.sub(
-        r'^vision_model = ".*"$', 'vision_model = "legacy/only-model"',
-        toml_path.read_text(), count=1, flags=re.MULTILINE,
-    ).replace('model = "ollamacloud/glm-5.3-flash"', 'model = "new/image-model"'))
+    document = tomlkit.parse(toml_path.read_text())
+    document["media"]["vision_model"] = "legacy/only-model"
+    document["media"]["describe"]["image"]["model"] = "new/image-model"
+    toml_path.write_text(tomlkit.dumps(document))
     assert load(toml_path).media.describer_for("image").model == "new/image-model"
 
 

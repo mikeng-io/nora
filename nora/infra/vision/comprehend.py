@@ -207,7 +207,7 @@ class MediaComprehender:
             data=view, media_type=media_type,
             prompt=f"{question}\n\n{_SHAPE}",
             model=model,
-            provider=self._providers.get(top, "omniroute"),
+            provider=self._providers.get(top, ""),
             max_bytes=self._max_bytes.get(top) or None,
         )
         if not result.available:
@@ -245,7 +245,7 @@ class MediaComprehender:
                     "Answer in plain prose, not JSON."
                 ),
                 model=model,
-                provider=self._providers.get("video", "omniroute"),
+                provider=self._providers.get("video", ""),
                 max_bytes=self._max_bytes.get("video") or None,
             ),
         )

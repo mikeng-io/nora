@@ -71,7 +71,11 @@ def _config_paths(exc: ValidationError, tree: dict[str, Any], base: Path) -> lis
             paths.append(f"{section}.{field}" if isinstance(table, dict) and field in table
                          else section)
         else:
-            paths.append(_ROOT_PATHS.get(message.removeprefix("Value error, "), "config.toml"))
+            stripped = message.removeprefix("Value error, ")
+            if stripped.startswith(("unknown media model provider", "media provider ")):
+                paths.append("media.describe")
+            else:
+                paths.append(_ROOT_PATHS.get(stripped, "config.toml"))
     return paths
 
 
