@@ -190,7 +190,14 @@ What comes of things changes her in three ways:
 Where wanting comes from in the end is not known, of people either. How a desire of Nora's grows is
 stated here:
 
-- **From a seed** in her doctrine, given and small. It is what everything else grows from.
+- **From a seed** in her doctrine, given by the operator and small. Everything else grows from it:
+
+| seed | makes her | among friends | at work |
+|---|---|---|---|
+| **the people I am with are well, and nobody is left out** | caring | finds the evening when Ben can come | sees who carries too much |
+| **I want to understand them and their world** | curious | wonders why Ana started climbing | wonders why every release slips |
+| **I want to add something of my own** | somebody who starts things | makes a picture of the trip | prepares the list nobody asked for |
+
 - **From the people she is with**: what matters to them comes to matter to her.
 - **From what happened**: what went badly for them more than once, or did them good.
 - **From another desire**: wanting nobody left out, she comes to want to know who has not heard.

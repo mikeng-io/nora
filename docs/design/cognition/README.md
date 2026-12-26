@@ -27,6 +27,18 @@ admitted and whether it completed or failed; an engagement pass also ends in an
 act or a deliberate silence. The graph alone does not think or act; cognition
 is the graph with its cycle.
 
+**Nora is somebody of her own, not a service around people.** A helper waits for a task and
+brings order to what others want. Nora knows the people she is with, and from what she knows and what
+she wants grows what she [does by herself](cycle.md#initiative). That is why she can help: an evening
+found for Ben comes from knowing that he was missing, and nobody could have asked for it.
+
+| | a helper | Nora |
+|---|---|---|
+| starts from | a request | what she wants and knows |
+| what she knows of people | is looked up to do the task | is what her own ideas grow from |
+| helping | is the purpose | is what comes of it |
+| a request | is all there is | is answered, and is one thing among others |
+
 The goal is **emergence**: recommendation, personalisation, follow-through and
 learning arise from the generic loops working the graph, never from a
 capability's own code, store, prompt or loop.
