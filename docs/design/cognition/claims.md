@@ -30,7 +30,7 @@ A profile is the claims about one entity in one unit, read in three parts.
 | part | is | support |
 |---|---|---|
 | **fact** | an attribute that still holds about the entity and needs no time to make sense: its name, a person's home, work or instruction about themselves, what it has, a course's teacher, a project's status or date, a fault of a thing nobody is dealing with, what comes back at fixed times, or what was decided and keeps holding, with why | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
-| **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence |
+| **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence. It says what it [expects](expecting.md), and code counts what was kept and missed |
 | **guess** | a pattern seen once, or why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
 
 A date of birth is a fact because the date is the value of the attribute, and
@@ -87,8 +87,9 @@ by the operator first.
 
 | claim | ends | does not end by |
 |---|---|---|
-| **fact**, **trait** | when a revision says that it is over | time, silence |
+| **fact**, **trait** | when a revision says that it is over; a trait that keeps missing what it [expects](expecting.md) is looked at again | time, silence |
 | **guess** | when its window closes, by its verdict | silence |
+| **[desire](README.md#what-the-graph-holds)** | when it is fulfilled, or given up by the word of whoever has it | silence |
 | **situation with a last day** | with that day | silence |
 | **any other situation**, due by a day or not | when somebody's word or a record shows that it is done, or will not be | time, silence |
 | the same, **owed** by one to another | done, by whatever shows it; or let go, by the word of either of the two | the word of a third |
@@ -111,8 +112,8 @@ other's note. Words that many matters share count for nothing. What happens then
 who is coming or a question about the bill, may be a situation that **hangs under** it: it [draws
 on](graph.md#rows-edges-and-two-axes) the matter, which is its premise, so it is weighed again when
 the matter changes. It keeps hanging there when it is revised. Old ones that turn out to be one
-matter are hung together as upkeep, after the operator looked at which; nothing is merged or
-deleted. A question about a matter is a part of it, however small, and a matter that has parts never
+matter are [joined by the reflection](reflection.md#joining-and-never-melting-together), by itself; nothing
+is merged or deleted. A question about a matter is a part of it, however small, and a matter that has parts never
 becomes one.
 
 **What can change on its own is a claim of its own**: of a list of things, tasks or candidates, each
@@ -164,6 +165,7 @@ the one before it:
 | **where** | the place it takes place at, or each one while the choice is open, as it was told | plans |
 | **due** | the day it has to be done by | situations |
 | **owed by**, **owed to** | who has to do it, and for whom | situations |
+| **desire** | that it says what somebody wants to be so, and who | a lasting aim: traits; one that can be fulfilled: situations; one only concluded: guesses |
 
 - **A part exists only where code or a page acts on it.** Everything else stays in the belief.
 - **One label for every reader**, people and Nora alike. People see it first, with the belief one tap
@@ -244,6 +246,8 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
 - Attendance, a compromise, a group pick or silence establishes no individual
   like. Only a person's own explicit liking or dislike is personal response
   evidence.
+- A [desire](README.md#what-the-graph-holds) is a claim about whoever has it, told or concluded, and one
+  Nora has is a claim about her. It asks nothing of her: a request is a statement of its own.
 - A **constraint** is an explicit, applicable restriction: diet, budget,
   compatibility, size, an exclusion. Low affinity, a question or a guess is
   never a constraint.

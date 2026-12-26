@@ -2,7 +2,7 @@
 class: design
 subject: "the OODAS stages, the engagement and reflection loops, passes and what a pass leaves"
 owns:
-  - OODAS: "the stage model both loops run: observe, orient, decide, act, study"
+  - OODAS: "the five stages of the Cognitive Cycle, which both loops run: observe, orient, decide, act, study"
   - engagement loop: "Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent, and leaves what it did not settle to the reflection loop; the only loop that delivers"
   - reflection loop: "Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers"
   - pass: "one run of a loop's stages, started by one trigger that supplies its input"
@@ -22,13 +22,12 @@ links:
 
 ## Terms
 
-- **OODAS** — the stage model: observe, orient, decide, act, study. Both loops
-  run it.
+- **OODAS** — the five stages of the [Cognitive Cycle](cycle.md), which both loops run.
 - **Engagement loop** — Nora in a room, in the foreground: it reads
   understanding, composes, delivers or stays silent, and leaves what it did
   not settle to the reflection loop. The only loop that delivers.
-- **Reflection loop** — Nora between conversations, in the background: it forms
-  and revises understanding, learns and keeps concerns. It never delivers.
+- **Reflection loop** — Nora between conversations, in the background: it forms, revises and orders
+  understanding, learns and keeps concerns. It never delivers.
 - **Stage** — a part of OODAS that answers one question and writes only its
   declared basis set (observe: observed and computed; act: none).
 - **Action** — one step of a stage, with one owner per responsibility. An
@@ -63,10 +62,11 @@ poller and the condition matcher. Every other stage runs inside a pass.
 | | **record** | code | writes the item |
 | | **compute** | code | recomputes affected aggregates and baselines, an ended pass's [deed](observation.md#deeds) among them; matches the item against open intentions' conditions, writes closed-by and makes an intention due when its delivery trigger holds |
 | | **stimulate** | code | makes the change a durable stimulus, urgent or not by its structure ([observation](observation.md#stimuli)); after an engagement pass that left a deed, one stimulus carrying it |
-| orient | **prefetch** | code | walks the graph from the pass's anchors and pushes that neighbourhood |
+| orient | **prefetch** | code | brings back the [area](cycle.md#the-area) that the pass's input lands in, from its anchors |
+| | **notice** | model | in a wake, tells what of it deserves thought ([reflection](reflection.md#notice)) |
 | | **discover** | model | reads further through its read tools |
 | | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange and a play session reach the same entity; code admits them |
-| | **rediscover** | code → model | returns each admitted row's neighbours; discovery continues from them |
+| | **rediscover** | code → model | brings back the area each admitted row lands in; discovery continues from it |
 | decide | **deliberate** | model | weighs the situation against open intentions, due ones, ones whose rests-on changed, and track records |
 | | **commit** | model → code | proposes intentions; code admits them with a receipt |
 | | **schedule** | code | places due times, review times and watches |
@@ -78,8 +78,8 @@ poller and the condition matcher. Every other stage runs inside a pass.
 | | **learn** | model → code | proposes lessons from verdicts or a correction, and [learned skills](learning.md#learned-skills) from requests answered the same way; code admits them |
 | | **report** | code | writes operator-exposure counts and tensions |
 
-Orient repeats prefetch → discover → link → rediscover until nothing new
-connects or a bound stops it. Study repeats on its timescales.
+For each [gathering](reflection.md#gather) orient repeats prefetch → discover → link → rediscover until
+nothing new connects or a bound stops it. Study repeats on its timescales.
 
 ## Stage rules
 
@@ -232,8 +232,8 @@ through the graph, and each kind of write has one writer:
 - **A close is proposed, never performed.** A `close` names its witness — the
   closing evidence its condition's form requires ([graph](graph.md)); admission
   routes it through observe's compute, the one writer of closed-by, which
-  accepts it only if the witness meets the condition. Study's verify writes
-  the verdict, and alone writes a deadline ending. Attempted is never closed.
+  accepts it only if the witness meets the condition. Study's verify writes the verdict, and
+  alone writes a deadline ending. Attempted is never closed.
 - **A proactive pass opens no other delivery.** New concerns are the
   reflection loop's.
 
@@ -281,7 +281,7 @@ pass that takes it up leaves the next deed, linked to it.
   child whose trigger is the parent's own outcome, such as a job's report, goes
   ahead instead, whatever that outcome was.
 
-A reflection loop woken by its own output was rejected: it re-reads its own conclusions.
+A reflection loop woken by its own output was rejected: it re-reads its own conclusions. [Organising](reflection.md#organising-what-she-holds) wakes nothing.
 
 ## Open loops
 
@@ -290,7 +290,7 @@ reach outward and take their results back in.
 
 **Stimuli**: every change [observation](observation.md#stimuli) lists. Code
 surfaces a stimulus; the model decides whether it means anything. Nothing calls a model
-because a clock advanced.
+because a clock advanced; a day she set for what she [wants](cycle.md#initiative) is hers.
 
 **Watches**: a maintain intention names outside sources; code polls them while
 it holds; results enter through observe, where code alone decides what fires.

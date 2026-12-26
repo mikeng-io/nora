@@ -57,12 +57,19 @@ children. A lesson whose contradiction outruns its support is
 put before the next wake pass to revise or retire. A lesson or learned skill
 the operator retired is not relearned from evidence no newer than that retirement.
 
+**A lesson keeps what taught it.** What was hard to learn looks like clutter to a pass that did not
+live it: why nobody jokes about Ana's exam, why the client is never written to on a Friday. So
+before a lesson or learned skill is shortened, joined with another or replaced, what taught it is
+read again, and the new version keeps those links. It ends when what came of it speaks against it,
+when its evidence no longer holds or when the operator retires it, never because it looks unneeded.
+
 ## What Nora learns about
 
 | about | stage | from | lands as |
 |---|---|---|---|
 | the world | orient | items and aggregates | claims, read as profiles and likes |
 | her own practice | study | verdicts and corrections | lessons |
+| what she wants | study | what came of things for the people she is with | [desires of her own](cycle.md#growing) |
 | how she gets things done | study | requests answered the same way, a person's teaching | learned skills |
 | how far a lesson or learned skill holds | none: computed | verdicts resting on it | its support and contradiction |
 
@@ -124,7 +131,8 @@ so Nora learns to make suggestions worth taking, not to raise her reply rate.
 
 ## Signals, strongest first
 
-1. A person's correction aimed at Nora: enough alone to ground a lesson.
+1. A person's correction aimed at Nora: enough alone to ground a lesson about its case.
+   [How far it reaches](expecting.md#how-far-a-correction-reaches) is a guess at first.
 2. A verdict: whether what she set out to do happened.
 3. Reception — replies, reactions, edits: how an act was received, never
    whether it was right.

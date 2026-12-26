@@ -36,6 +36,7 @@ bounds. Passes differ only in those.
 |---|---|
 | **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block reports how the read went |
 | **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, her newest [deeds](observation.md#deeds) with their handoff notes, and the situation claims about where the conversation stands |
+| **in_mind** | the desires, predictions and open questions [near what came in](reflection.md#notice), and Nora's own desires |
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
@@ -92,7 +93,9 @@ what still needs an answer. A due intention appears once, with its closing
 condition and basis. Long related aggregates show a preview and a handle for
 reading the full row under the same scope.
 
-A wake reads in its own order: the rooms, their
+A wake shows each [step](reflection.md#the-five-steps) only what that step needs: the quick look every
+gathering in short beside what is **in mind**, the thinking one gathering with its area, the deciding
+what changed with her intentions and what she can do. Within a step a wake reads in its own order: the rooms, their
 people and what is known of them; what she already holds; what changed and what it
 connects to; what she can use.
 

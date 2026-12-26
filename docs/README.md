@@ -29,13 +29,16 @@
 | design | [design/cognition/boundaries.md](design/cognition/boundaries.md) | the authority of authored text, scope and egress |
 | design | [design/cognition/claims.md](design/cognition/claims.md) | what a claim holds, what it is shown by, how it changes and how it ends; support and precedence, disputes and decay |
 | design | [design/cognition/context.md](design/cognition/context.md) | the four context layers and the presentation blocks for both loops |
+| design | [design/cognition/cycle.md](design/cognition/cycle.md) | how the Cognitive Graph and Nora's thinking move each other: one cycle that every loop runs on |
 | design | [design/cognition/emergence.md](design/cognition/emergence.md) | closed form over open content: capabilities through the generic loops |
 | design | [design/cognition/execution.md](design/cognition/execution.md) | executors, tool calls and their wait window, waking, replay, time and settlement |
+| design | [design/cognition/expecting.md](design/cognition/expecting.md) | what Nora expects, and how she finds out by herself that she was wrong |
 | design | [design/cognition/graph.md](design/cognition/graph.md) | basis and scope, the planes, the five kinds, intentions, edges and presentations |
 | design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons and learned skills graded by consequences |
 | design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
+| design | [design/cognition/reflection.md](design/cognition/reflection.md) | how one reflection runs the Cognitive Cycle: gather, notice, think, intend, settle |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
