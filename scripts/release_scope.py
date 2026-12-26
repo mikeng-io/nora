@@ -85,9 +85,7 @@ def changed(*revisions: str) -> set[str]:
 
 
 def ships_nothing(paths: set[str]) -> bool:
-    return bool(paths) and all(
-        p in NON_RUNTIME_FILES or p.startswith(NON_RUNTIME_PREFIXES) for p in paths
-    )
+    return all(p in NON_RUNTIME_FILES or p.startswith(NON_RUNTIME_PREFIXES) for p in paths)
 
 
 def releasable(base: str, head: str = "HEAD") -> Iterator[tuple[str, str]]:
@@ -109,7 +107,7 @@ def releasable(base: str, head: str = "HEAD") -> Iterator[tuple[str, str]]:
         paths = changed(sha)
         if GENERATED.fullmatch(subject) and paths == METADATA_FILES:
             continue
-        if ships_nothing(paths):
+        if paths and ships_nothing(paths):
             continue
         yield sha, subject
 

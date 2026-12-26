@@ -176,6 +176,12 @@ def test_docs_branch_that_took_released_code_in_from_master_is_excluded(repo):
     assert not scope.eligible("v1.1.0")
 
 
+def test_change_taken_back_before_its_release_is_excluded(repo):
+    commit(repo, "nora/feature.py", "feat: implement a feature")
+    run("revert", "--no-edit", "HEAD")
+    assert not scope.eligible("v1.0.0")
+
+
 def test_shipped_change_beside_such_a_docs_branch_still_qualifies(repo):
     docs_branch_that_took_master_in(repo)
     commit(repo, "nora/feature_two.py", "docs: describe a feature")
