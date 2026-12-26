@@ -98,6 +98,7 @@ async def test_signed_out_is_said_after_the_second_sign_and_told_once(
             1, refused("HTTP 401: timeline fetch failed", "COMMAND_EXEC")[1])
     assert await world.look(DAY) == "signed_in"
     assert await world.look(TEN - timedelta(minutes=1)) == "signed_in"
+    caplog.clear()  # Another test may have left the level where the first sign-in is recorded too.
     with caplog.at_level(logging.INFO):
         assert await world.look(timedelta(minutes=1)) == "signed_out"
         assert await world.look(TEN) == "signed_out"
