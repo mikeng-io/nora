@@ -269,7 +269,11 @@ test("a thread says who owes it to whom, as far as that was said", async () => {
   expect(await told({ by: you })).toBe("up to you");
   expect(await told({ to_nora: true })).toBe("owed to Nora");
   expect(await told(null)).toBeNull();
-  await show(() => null);
+  // Once it has ended nobody owes it and no day waits for it.
+  answers((path) => (path === ONE ? ok({ ...guide, state: "settled", owed: { by: theo, by_nora: false, to: you, to_nora: false } }) : undefined));
+  await show(() => <ThreadPage id="thread-guide" />);
+  await sees(() => expect(box.querySelector(".thread-top")?.textContent).toContain("Settled"));
+  expect(box.querySelector(".thread-top")!.textContent).not.toMatch(/owed|By |Due|Overdue/);
 });
 
 test("of many notes of one matter the newest say how it stands, and the others wait behind Earlier", async () => {
