@@ -1177,7 +1177,7 @@ approval; this section does not authorize host actions.
   `GET /api/v1/check` — per `signal-cli-jsonrpc(5)`, shipped in the image:
 
   ```bash
-  docker exec signal-cli sh -c 'zcat /opt/signal-cli-0.14.7/man/man5/signal-cli-jsonrpc.5.gz'
+  docker exec signal-bridge sh -c 'zcat /opt/signal-cli-0.14.7/man/man5/signal-cli-jsonrpc.5.gz'
   ```
 
   `/api/v1/accounts` answers 404. Note that `/api/v1/check`, not `/health`, is the daemon's own liveness route.
