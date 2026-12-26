@@ -35,7 +35,7 @@
       }
     },
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:7ec006bf1cd97e0d3061a84285db2ee00623da7524f083a457a90f6ffe6604df",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:e3d79e7602bed30649eda41babdb48d59877476723311495dcfa57eca906b513",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -95,7 +95,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:1afcfb59bb1999420f4e9383daf045dd1c0c4cb4c12c237103942387dd203602",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:a5eccf0943f4c1b351d1c6e46b1bd44ff74bc8688759676f21a094e553ec5756",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -292,7 +292,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:feeee8c3c9877eea069bef8fc67095302c7eaf94379a147ea78d48370d05740c",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:f4bb52957cfb2c36137b9a3160b7921c7f673862dba4c1c70f1b9c678b45fc6d",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -348,7 +348,7 @@
       "mem_limit": "3g",
       "memswap_limit": "3073m",
       "mem_reservation": "512m",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:244110cf6c8c71e745ec5d3759bd5e6ce8f03198f4b3ec53393a0742f6924a4f",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:3491b5958430975caeeb76e3cbe24383749aef232aec37c37f6e45d67cf33008",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -411,7 +411,6 @@
         "RUSTFS_ROOT_PASSWORD=${RUSTFS_ROOT_PASSWORD:-}",
         "NORA_COMPUTER_TOKEN=${NORA_COMPUTER_TOKEN:-}",
         "NORA_OTP_SECRET=${NORA_OTP_SECRET:-}",
-        "NORA_OTP_API_TOKEN=${NORA_OTP_API_TOKEN:-}",
         "NORA_SOCIAL_WRITE_TOKEN=${NORA_SOCIAL_WRITE_TOKEN:-}",
         "NORA_SOCIAL_ACTION_SECRET=${NORA_SOCIAL_ACTION_SECRET:-}",
         "HKGOV_MAPS_TOKEN=${HKGOV_MAPS_TOKEN:-}",
@@ -450,7 +449,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:42d13aac7ba3a37b2c3f9a6d117ff708263c0ee682d9d5d05d30a339fa66c1bf",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:56e5c740c8370139b19cb00823afa58eec031e8a7dad266785f418d0af0f24ed",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -468,7 +467,7 @@
       "mem_limit": "256m"
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:244110cf6c8c71e745ec5d3759bd5e6ce8f03198f4b3ec53393a0742f6924a4f",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:3491b5958430975caeeb76e3cbe24383749aef232aec37c37f6e45d67cf33008",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "513m",
@@ -524,7 +523,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:244110cf6c8c71e745ec5d3759bd5e6ce8f03198f4b3ec53393a0742f6924a4f",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:3491b5958430975caeeb76e3cbe24383749aef232aec37c37f6e45d67cf33008",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -1034,7 +1033,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:244110cf6c8c71e745ec5d3759bd5e6ce8f03198f4b3ec53393a0742f6924a4f",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:3491b5958430975caeeb76e3cbe24383749aef232aec37c37f6e45d67cf33008",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1117,7 +1116,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:0bbeab2d08d5dba3dcdb52f4062fc8cce6891bb000771bee4016152768932e13",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:4489883c26af0d52d437bf51292233a0e84858d9e871fe1ceb7448c872212f1c",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
