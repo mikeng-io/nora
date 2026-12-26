@@ -338,12 +338,12 @@ async def test_trace_error_path_closes_one_error_span(monkeypatch, failure):
 
 
 def test_malformed_item_openers_do_not_scan_across_tags():
-    from time import perf_counter
+    from time import process_time
 
     assert _citation_ids('<item id="sp:visible">evidence</item>') == {"sp:visible"}
-    start = perf_counter()
+    start = process_time()
     assert _citation_ids("<item " * 40_000) == set()
-    assert perf_counter() - start < 5, "a scan across tags takes 18 seconds"
+    assert process_time() - start < 5, "a scan across tags takes 18 seconds"
 
 
 def status(code, served=None):

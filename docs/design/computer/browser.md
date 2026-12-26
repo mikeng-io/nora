@@ -63,11 +63,8 @@ Payloads stay by reference. Incomplete cancellation is not reported as success.
 Capacity is measured on whole-computer cost, and challenge rate on a fixed anonymous task set with
 its sample size; a vendor claim, a real browser brand or a residential exit proves neither.
 
-## A credentialed browser
+## A signed-in browser
 
-A browser that logs in is a separate design. Its vault keeps ciphertext in a broker and returns
-handles, never values, to the model. A fill is checked for origin, frame, field, scope and approval
-immediately before it types into a validated login field; anything else is unavailable and a sealed
-vault fails closed. Every later read path is redacted, password storage is off and a credentialed
-field never permits arbitrary script. An anonymous scope needs none of it, and a personal profile is
-never attached for convenience.
+A browser that is signed in is never this one. Nora's own site accounts have a
+[sandbox of their own](../social/accounts.md), driven by fixed code, and a personal profile is never
+attached for convenience.

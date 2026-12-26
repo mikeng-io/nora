@@ -36,6 +36,7 @@ no memory or loop of its own.
 | **social router** | resolves a spoken name, a typed handle or a pasted link to one subject, applies per-network scope, budgets, cache policy and authority, and dispatches to the owning reader or action adapter |
 | **link owners** | each network's recogniser of the page shapes its reader can serve, routing links inside `social_fetch` and redirecting from generic web fetches |
 | **recorded stream** | background observation of listed, opted-in members' own posts into graph items; separate from interactive live reads and read through **`social_read`** |
+| **own site accounts** | the sandbox that holds Nora's signed-in browser, and how a session is proved, renewed and repaired ([accounts](accounts.md)) |
 | **social action adapters** | capability-declared mutative adapters behind an isolated write boundary and risk-tiered tools ([actions](actions.md)) |
 | **summons occasion** | the public mention to one reply flow |
 
@@ -68,8 +69,8 @@ Data flows **one way** and stays governed by each network's custody contract:
 - **Read paths stay read-only.** No social read path or read bridge endpoint can
   publish or mutate. Write verbs stay outside every read allowlist and cross
   only the isolated write boundary in [actions](actions.md). A backend that
-  cannot answer is never replaced by a different reader or an arbitrary web
-  page.
+  cannot answer is never replaced by an arbitrary web page; the one other reader is
+  the [free public one](accounts.md#reading), and the result names it.
 - **Resolution is not authorisation.** Resolution says which account or item
   the input names: several matches are ambiguous, none is nothing found, an
   unreadable index is unavailable. Authorisation says whether this read may
