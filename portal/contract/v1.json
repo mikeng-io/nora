@@ -9448,6 +9448,18 @@
       ],
       "default": null
      },
+     "owed": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ThreadOwed"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null where nobody owes it to anybody."
+     },
      "parts": {
       "description": "The open matters that hang under it.",
       "items": {
@@ -9668,6 +9680,18 @@
       "description": "The day, when no hour is known.",
       "title": "Date"
      },
+     "due": {
+      "default": false,
+      "description": "Whether `date` is not when it takes place but the day it has to be done by.",
+      "title": "Due",
+      "type": "boolean"
+     },
+     "overdue": {
+      "default": false,
+      "description": "Whether that day has passed and it is still open.",
+      "title": "Overdue",
+      "type": "boolean"
+     },
      "part_of_day": {
       "anyOf": [
        {
@@ -9855,6 +9879,18 @@
        }
       ],
       "default": null
+     },
+     "owed": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ThreadOwed"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null where nobody owes it to anybody."
      },
      "parts": {
       "description": "The open matters that hang under it.",
@@ -10096,6 +10132,45 @@
      "people"
     ],
     "title": "ThreadNext",
+    "type": "object"
+   },
+   "ThreadOwed": {
+    "description": "Who gave their word on a matter or has to do it, and for whom. What is null and not Nora\nwas not said, or cannot be told.",
+    "properties": {
+     "by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "by_nora": {
+      "default": false,
+      "title": "By Nora",
+      "type": "boolean"
+     },
+     "to": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "to_nora": {
+      "default": false,
+      "title": "To Nora",
+      "type": "boolean"
+     }
+    },
+    "title": "ThreadOwed",
     "type": "object"
    },
    "ThreadPart": {

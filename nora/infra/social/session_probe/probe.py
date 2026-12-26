@@ -49,15 +49,18 @@ from .runner import Runner
 log = logging.getLogger("nora.session_probe")
 
 _BRIDGE_SESSIONS = ("authenticated", "checkpointed", "logged_out")
-#: opencli site name per network (X is `twitter` in OpenCLI 1.8.7). Instagram
-#: has none on purpose: `whoami` answers HTTP 429 every time, and the bridge's
-#: own /health plus the cookie comparison is the Instagram liveness signal.
-OPENCLI_SITE: dict[Network, str] = {"x": "twitter", "linkedin": "linkedin"}
+#: The read only a signed-in account gets, per network. X's `whoami` looks for a link in the page
+#: and calls its absence «logged out». Instagram has none on purpose: `whoami` answers HTTP 429
+#: every time, and the bridge's own /health plus the cookie comparison is its liveness signal.
+OWN_READ: dict[Network, tuple[str, ...]] = {
+    "x": ("twitter", "timeline", "--type", "following", "--limit", "1"),
+    "linkedin": ("linkedin", "whoami"),
+}
 #: Consecutive runs a bridge must read `authenticated` + `connected: false`
 #: before it counts as `disconnected` (a restarting bridge is briefly so).
 DISCONNECTED_RUNS = 2
-_LOGGED_OUT_TEXT = re.compile(r"not logged in|log ?in required|logged.?out", re.I)
-_RATE_LIMIT_TEXT = re.compile(r"\b429\b|too many requests|rate.?limit", re.I)
+#: The site's own refusal of the session, as both OpenCLI reads report it.
+_REFUSED_TEXT = re.compile(r"\bHTTP 401\b")
 KEEP_BACKUPS = 5
 STOP_MARKER = "bridge-stopped-by-probe"
 START_FAILED_REASON = "bridge_stopped_by_probe_start_failed"
@@ -75,9 +78,13 @@ class ProbeConfig:
     opencli_bin: str = "opencli"
     #: Nora's Browser Bridge profile alias; see `SocialBridge.__init__`.
     opencli_profile: str = "nora"
-    live_interval: timedelta = timedelta(hours=1)
+    #: Each read shows the site an automated visitor, so they are rare. One that could not tell is
+    #: tried again soon: six of those in 12 hours are what the alert rule calls a blind probe.
+    live_interval: timedelta = timedelta(hours=12)
+    live_retry: timedelta = timedelta(hours=1)
+    #: An open finding is written again before the log store (15 days) forgets that it began.
+    alert_renewal: timedelta = timedelta(days=7)
     live_jitter_max: float = 20.0
-    alert_repeat: timedelta = timedelta(hours=12)
 
     @property
     def cookies_json(self) -> Path:
@@ -168,36 +175,44 @@ class Probe:
         return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
 
     def _live_check(self, net: Network) -> LiveCheck:
+        """Signed out only by the site's own 401."""
         argv = [self._cfg.opencli_bin, "--profile", self._cfg.opencli_profile,
-                OPENCLI_SITE[net], "whoami", "-f", "json"]
+                *OWN_READ[net], "-f", "json"]
         res = self._run(argv, 60.0, None)
-        text = f"{res.stdout}\n{res.stderr}"
-        if res.rc == 0:
-            return LiveCheck.LOGGED_IN  # a 429 inside a good JSON body is data
-        if _RATE_LIMIT_TEXT.search(text):
-            return LiveCheck.ERROR  # rate limited is not logged out
-        if res.rc == 77 or _LOGGED_OUT_TEXT.search(text):
-            return LiveCheck.LOGGED_OUT
-        return LiveCheck.ERROR
+        if res.rc != 0:
+            # Exit 77 is no proof: OpenCLI also ends so when it misses something in the page.
+            refused = _REFUSED_TEXT.search(f"{res.stdout}\n{res.stderr}")
+            return LiveCheck.LOGGED_OUT if refused else LiveCheck.ERROR
+        try:
+            own = json.loads(res.stdout)
+        except ValueError:
+            own = None
+        return LiveCheck.LOGGED_IN if own else LiveCheck.ERROR
 
     def _due_live(
         self, carry: dict[str, Any], cookies: dict[Network, Any], now: datetime
     ) -> dict[Network, LiveCheck]:
         results: dict[Network, LiveCheck] = {}
         last = carry.get("last_live_check") or {}
+        failed = set(carry.get("live_failed") or ())
         for net in NETWORKS:
-            if net not in OPENCLI_SITE or cookies.get(net) is None:
+            if net not in OWN_READ or cookies.get(net) is None:
                 continue  # nothing to verify; the missing cookie is its own alert
             try:
                 prev = datetime.fromisoformat(last[net]) if net in last else None
             except ValueError:
                 prev = None
-            if prev is not None and now - prev < self._cfg.live_interval:
+            wait = self._cfg.live_retry if net in failed else self._cfg.live_interval
+            if prev is not None and now - prev < min(wait, self._cfg.live_interval):
                 continue
             self._sleep(self._jitter(self._cfg.live_jitter_max))
             results[net] = self._live_check(net)
             last[net] = now.isoformat()
+            failed.discard(net)
+            if results[net] is LiveCheck.ERROR:
+                failed.add(net)
         carry["last_live_check"] = last
+        carry["live_failed"] = sorted(failed)
         return results
 
     # ---- actions ----------------------------------------------------------
@@ -274,9 +289,16 @@ class Probe:
         return ErrorAction(START_FAILED_REASON)
 
     def _emit_alerts(
-        self, actions: list[Action], carry: dict[str, Any], now: datetime
+        self, actions: list[Action], carry: dict[str, Any], now: datetime,
+        seen_well: Callable[[str, str], bool],
     ) -> list[str]:
-        sent = carry.setdefault("last_alerts", {})
+        """Tell a finding when it begins, renew it weekly, and say when it was seen to end."""
+        # An older probe told an open finding every 12 hours and never removed one that had ended.
+        earlier = carry.pop("last_alerts", None) or {}
+        told: dict[str, str] = carry.setdefault("told", {
+            key: at for key, at in earlier.items() if not key.startswith("probe:")
+            and now - datetime.fromisoformat(at) < timedelta(hours=13)})
+        found: set[str] = set()
         delivered: list[str] = []
         for a in actions:
             if isinstance(a, Alert):
@@ -292,15 +314,22 @@ class Probe:
             else:
                 continue
             key = f"{msg.network}:{msg.reason}"
-            try:
-                prev = datetime.fromisoformat(sent[key]) if key in sent else None
-            except ValueError:
-                prev = None
-            if prev is not None and now - prev < self._cfg.alert_repeat:
+            found.add(key)
+            told_at = told.get(key)
+            if told_at is not None and (
+                now - datetime.fromisoformat(told_at) < self._cfg.alert_renewal
+            ):
                 continue
             if self._sink.send(msg):
-                sent[key] = now.isoformat()
                 delivered.append(key)
+                if msg.network != "probe":  # The alert rule counts these to see a blind probe.
+                    told[key] = now.isoformat()
+        for key in told.keys() - found:
+            net, reason = key.split(":", 1)
+            if seen_well(net, reason) and self._sink.send(
+                AlertMessage(net, reason, f"ended: {reason}", ended=True)
+            ):
+                del told[key]
         return delivered
 
     # ---- one run ----------------------------------------------------------
@@ -382,10 +411,18 @@ class Probe:
             # a moment, and that is the debounce's whole reason. Count afresh.
             carry["bridge_disconnected_runs"] = 0
 
+        def seen_well(net: str, reason: str) -> bool:
+            """Whether this run measured what the finding is about, and found it in order."""
+            if reason == "live_check_logged_out":
+                return {str(n): r for n, r in live.items()}.get(net) is LiveCheck.LOGGED_IN
+            if reason.startswith("chrome_session_"):
+                return chrome.readable
+            return raw_session == "authenticated" and bridge_connected is not False
+
         v = verdict(actions)
         record["decisions"] = [_describe(a) for a in actions]
         record["verdict"] = v
-        record["alerts_sent"] = self._emit_alerts(actions, carry, now)
+        record["alerts_sent"] = self._emit_alerts(actions, carry, now, seen_well)
         carry["attempts"] = next_attempts(
             history.consecutive_sync_attempts, carry.get("chrome_hash"), chrome_fp,
             bridge_session, synced, bridge_connected,
@@ -417,7 +454,7 @@ _HUMAN = {
     "chrome_session_missing": "no session cookie in Chrome; log in by hand over VNC",
     "chrome_session_expired": "the session cookie in Chrome has expired; log in by hand over VNC",
     "chrome_session_near_expiry": "Chrome's session expires within 72h; renew the login over VNC",
-    "live_check_logged_out": "opencli whoami says logged out; log in by hand over VNC",
+    "live_check_logged_out": "the site refuses Chrome's session; log in by hand over VNC",
     "bridge_logged_out_same_cookie": "bridge is logged out and already holds Chrome's cookie; "
     "a sync cannot help, log in again in Chrome over VNC",
     "bridge_checkpointed_same_cookie": "bridge is checkpointed and holds Chrome's cookie; "

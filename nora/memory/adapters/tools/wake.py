@@ -141,6 +141,16 @@ _PART_FIELDS = {
         "it, without its town, such as Cedar Hall. town: the town it is in, such as Kyoto, so "
         "that a map can find it; leave it out for somebody's home and where it is not known."
     ),
+    "due": (
+        "The day a situation has to be done by, such as 2026-10-02 for a bill, a slip or an "
+        "answer. What is to be done on a day, and not by it, has that day as valid_from. It stays "
+        "open when the day has passed."
+    ),
+    "owed_by": (
+        "Who gave their word or has to do it for somebody: nora, or a person ID. Leave it out for "
+        "what somebody was only asked. Empty when nobody owes it any more."
+    ),
+    "owed_to": "For whom they have to do it: nora, or a person ID.",
 }
 
 

@@ -18,7 +18,7 @@ from nora.memory.domain.events import (
     matter_event,
     places_from_json,
 )
-from nora.memory.domain.matters import PLAN
+from nora.memory.domain.matters import MATTERS, PLAN, stored_day
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.threads import is_open, is_past, said_at
 from nora.memory.domain.time_trigger import aware_instant
@@ -27,14 +27,19 @@ log = logging.getLogger("nora.memory.threads")
 
 
 def held_event(row: GraphRow, walk: Walk) -> Event | None:
-    """What this row itself says of when and where: an intention's event, or a plan's own span."""
+    """What this row itself says of when and where: an intention's event, a plan's own span,
+    or the day a matter has to be done by."""
     image = row.image or {}
     if row.kind == "claim":
         begins, ends = span(row)
-        part = image.get("part_of_day")
+        part, due = image.get("part_of_day"), stored_day(image.get("due"))
+        places = places_from_json(image.get("places"))
+        if image.get("sort") in MATTERS and due is not None and (
+                image.get("sort") != PLAN or begins is None or _only_noted(row)):
+            return Event(day=due, zone=ZONE, places=places, due=True)
         return event_in_span(
             begins, ends, cast("PartOfDay", part) if part in get_args(PartOfDay) else None, ZONE,
-            places_from_json(image.get("places")),
+            places,
         ) if image.get("sort") == PLAN else None
     if row.kind != "intention":
         return None
@@ -85,8 +90,8 @@ def event_of(
     return matter_event(
         next(filter(None, (held_event(step, walk) for step in steps)), None), own,
         [event for part in parts if is_open(part) and not is_past(part, (), now)
-         and not _only_noted(part) and (event := held_event(part, walk))],
-        ZONE, noted=_only_noted(anchor))
+         and not _only_noted(part) and (event := held_event(part, walk)) and not event.due],
+        ZONE, noted=_only_noted(anchor) and not (own and own.due))
 
 
 def each_once(

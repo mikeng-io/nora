@@ -1212,6 +1212,40 @@ approval; this section does not authorize host actions.
   going standalone would require re-registering the number, which logs the phone
   out.
 
+## 9b. "The first page after a quiet hour is slow": what stays in memory
+
+Two settings in `docker-compose.yml`, and one on the host.
+
+- `memswap_limit` 1 MB above `mem_limit`: the service is not swapped out. Never make them
+  equal. Docker tells systemd nothing about a zero, and the next `systemctl daemon-reload`
+  (a package or snap update does one) then gives the running container unlimited swap.
+  `stt` is still equal: the deploy script of an earlier release accepts nothing else.
+- `mem_reservation`: the memory the kernel takes back last, as long as others have some. It
+  has no effect until the parent, `system.slice`, holds at least the same total, 3200 MB:
+  `sudo systemctl set-property system.slice MemoryLow=3200M` (kept across restarts; undo
+  with `MemoryLow=0`).
+
+What is in force, against what Docker was asked for:
+
+```bash
+for i in $(docker ps -q --no-trunc); do
+  d=/sys/fs/cgroup/system.slice/docker-$i.scope
+  docker inspect -f '{{.Name}} memory={{.HostConfig.Memory}} with_swap={{.HostConfig.MemorySwap}} reserved={{.HostConfig.MemoryReservation}}' "$i"
+  echo "  swap allowed: $(cat $d/memory.swap.max)  protected: $(cat $d/memory.low)"
+done
+```
+
+Put a lost limit back without a restart:
+`docker update --memory <bytes> --memory-swap <bytes + 1048576> <name>`.
+
+A release does not make `db`, `redis`, `embedder` or `face-recogniser` again, so changed
+limits of these reach the running container only by hand, and restart nothing:
+
+```bash
+docker update --memory 4g --memory-swap 4097m --memory-reservation 2g nora-db-1
+docker update --memory-reservation 64m nora-redis
+```
+
 ## 10. "The social desktop: VNC, Chrome, OpenCLI"
 
 The browser runtime behind the X and LinkedIn tools is four pieces on the

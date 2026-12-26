@@ -1,5 +1,47 @@
 # Changelog
 
+## [8.0.32](https://github.com/mikeng-io/nora/compare/v8.0.31...v8.0.32) (2026-12-26)
+
+
+### Features
+
+* **memory:** keep by which day a matter is due and who owes it to whom ([f18b6be](https://github.com/mikeng-io/nora/commit/f18b6bebe50b26d034839e376c328a64567c4490))
+* **portal:** tell what is due, what is overdue and who owes it ([fff1cad](https://github.com/mikeng-io/nora/commit/fff1cadc76f4f75109f0f2bd5e9497cdb1211e79))
+
+
+### Bug Fixes
+
+* **memory:** refuse the last day there is as the day something is due ([27f9699](https://github.com/mikeng-io/nora/commit/27f9699cf6c5d226b0bcfffae6a086ab0d9a5425))
+* **memory:** send a due day back that cannot be read, instead of losing it ([4278618](https://github.com/mikeng-io/nora/commit/4278618c208e6b04abf70022107d8c355694b6cf))
+* **memory:** send the first day there is back as the day something is due ([c0a4c00](https://github.com/mikeng-io/nora/commit/c0a4c00dab5ee59bd156f89aab52e515859b0b46))
+* **portal:** say neither due nor owed of a thread that has ended ([59d7609](https://github.com/mikeng-io/nora/commit/59d7609323b691792f799b25c5a15dfe12d568bb))
+
+## [8.0.31](https://github.com/mikeng-io/nora/compare/v8.0.30...v8.0.31) (2026-12-26)
+
+
+### Bug Fixes
+
+* **portal:** stop looking for the keyboard once a person's page is gone ([28c1c7e](https://github.com/mikeng-io/nora/commit/28c1c7ea37d1afef2ff33f58d75eee2f2cac7be3))
+* **social:** end a told finding on its own measurement, and read the accounts twice a day ([4dfb0f5](https://github.com/mikeng-io/nora/commit/4dfb0f56e6417614d9d9fc0dd9a54f9f5d46dd05))
+* **social:** never read a page the tool cannot find its way in as a sign-out ([9d1d6ca](https://github.com/mikeng-io/nora/commit/9d1d6ca1bb8192144c54c86718b7b2b29306c7c6))
+* **social:** renew an open finding weekly and carry only fresh ones over ([bfc030f](https://github.com/mikeng-io/nora/commit/bfc030f9e978e636105e6ecce6e3a7ccbf5bf6e7))
+* **social:** say when a told finding of the session probe has ended ([e46eff1](https://github.com/mikeng-io/nora/commit/e46eff1816b7c6b7a765ac619df39eb15d728c98))
+
+## [8.0.30](https://github.com/mikeng-io/nora/compare/v8.0.29...v8.0.30) (2026-12-26)
+
+
+### Features
+
+* **portal:** documents, statistics and adding to the map are on the ready set ([4892ab0](https://github.com/mikeng-io/nora/commit/4892ab03320cb50262124cd5eed4ce34a8cea2de))
+* **portal:** the map's choice and the spinner are on the ready set ([b93c65b](https://github.com/mikeng-io/nora/commit/b93c65bb05af13c3864a3c85b7ab11ecf29abe8c))
+
+
+### Bug Fixes
+
+* **deploy:** keep the never-swapped services in memory after a reload ([1714a87](https://github.com/mikeng-io/nora/commit/1714a878f5953d438d07140a843b786eded69c21))
+* **deploy:** say which containers a release does not make again ([648e3d5](https://github.com/mikeng-io/nora/commit/648e3d5d2a721b39e2e2edc3724c4970dd0a0b52))
+* **portal:** keep the page and its places while a late part comes ([9540340](https://github.com/mikeng-io/nora/commit/95403402bed3555797da76ad42443919c8f84630))
+
 ## [8.0.29](https://github.com/mikeng-io/nora/compare/v8.0.28...v8.0.29) (2026-12-26)
 
 

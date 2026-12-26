@@ -440,6 +440,19 @@ function sending(page: Page, ...lost: boolean[]) {
   return sent;
 }
 
+test("opened from a mark on the map the form takes the keyboard to its heading, also when its code comes late", async () => {
+  const page = await load();
+  vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
+  await show(page);
+  await says("Sunday hikers");
+  const mark = Object.assign(document.createElement("div"), { className: "marks", innerHTML: "<button>Mei</button>" });
+  document.body.append(mark);
+  mark.querySelector("button")!.focus();
+  await act(async () => page.moment.startAdding("event"));
+  await vi.waitFor(() => act(async () => expect(document.activeElement?.textContent).toBe("Add to the map")), 5_000);
+  mark.remove();
+});
+
 test("a place is saved for everybody in the group, who are told of before; asked again after no answer it is the same one", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.resetModules();

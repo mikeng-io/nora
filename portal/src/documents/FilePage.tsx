@@ -2,6 +2,8 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, Download, ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
+import { cn } from "cn";
+import { buttonVariants } from "@portal/ui/button";
 import { SignedOut, Unavailable } from "../api/client";
 import { blobUrl } from "../api/pictures";
 import { q } from "../api/queries";
@@ -66,8 +68,8 @@ function Opened({ file: f, again }: { file: Held; again?: (() => void) | undefin
           <p className="soft">{f.about}</p>
         </div>
         {url && !gone && <div className="does">
-          {!failed && opensAlone(f.type) && <a className="b" href={url} target="_blank" rel="noreferrer"><ExternalLink className="i" aria-hidden="true" />{t("file.open")}</a>}
-          <a className="b pri" href={url} download={f.name ?? ""}><Download className="i" aria-hidden="true" />{t("file.download")}</a>
+          {!failed && opensAlone(f.type) && <a data-slot="button" className={cn(buttonVariants({ variant: "outline" }))} href={url} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />{t("file.open")}</a>}
+          <a data-slot="button" className={cn(buttonVariants())} href={url} download={f.name ?? ""}><Download aria-hidden="true" />{t("file.download")}</a>
         </div>}
       </header>
       <ReadNotice error={held.error} what={t("read.file")} />

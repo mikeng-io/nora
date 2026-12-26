@@ -661,6 +661,8 @@ def _field_note(field: str, raw: dict) -> str:
         part in ("condition", "drop_when") and form == "deadline" and leaf.startswith("value")
     ):
         return "Write the time as an ISO 8601 timestamp with an offset."
+    if field == "due":
+        return "Write due as a day alone, such as 2026-10-02."
     if field in ("trigger", "trigger.kind", "trigger.form"):
         return "Use a time or an act_event, identity_event, predicate or item_match condition."
     if field.startswith("trigger.value.where"):

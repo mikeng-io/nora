@@ -13,6 +13,8 @@ export type Event = {
   thread: string; unit: string; title: string | null;
   /** The day it is on, as YYYY-MM-DD, and the time once one is known. */
   date: string | null; from: string | null; to: string | null; part: Schemas["ThreadEvent"]["part_of_day"];
+  /** Whether that day is not when it takes place but the one it has to be done by, and whether it has passed with nothing done. */
+  due: boolean; overdue: boolean;
   places: Schemas["ThreadPlace"][];
   by: Person | null;
   /** The open question who comes, and everyone it was put to with their answer. Without one there are only the people the thread is about. */
@@ -22,10 +24,10 @@ export type Event = {
 
 export function eventOf({ id, unit, text, title, event, offer, people }: ThreadItem): Event | null {
   if (!event) return null;
-  const { since, until, date, part_of_day, places, created_by } = event, invitation = offer?.kind === "invitation" ? offer : null;
+  const { since, until, date, part_of_day, places, created_by, due, overdue } = event, invitation = offer?.kind === "invitation" ? offer : null;
   const said = (person: Person) => ANSWERS.find((a) => invitation?.options.some((o) => o.id === a && o.people.some((p) => p.id === person.id))) ?? null;
   return {
-    thread: id, unit, title: called({ title, text }), date: date ?? (since ? calendar.dateAt(Date.parse(since)) : null), from: since ?? null, to: until ?? null, part: part_of_day ?? null,
+    thread: id, unit, title: called({ title, text }), date: date ?? (since ? calendar.dateAt(Date.parse(since)) : null), from: since ?? null, to: until ?? null, part: part_of_day ?? null, due, overdue,
     places, by: created_by ?? null, invitation, people: (invitation?.people ?? people).map((person) => ({ person, answer: said(person) })),
   };
 }

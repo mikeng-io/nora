@@ -31,6 +31,7 @@ NON_RUNTIME_PREFIXES = (
     ".github/",
     ".vscode/",
     ".idea/",
+    "scripts/ci_",
 )
 NON_RUNTIME_FILES = frozenset(
     {
@@ -52,6 +53,7 @@ NON_RUNTIME_FILES = frozenset(
         ".editorconfig",
         ".pre-commit-config.yaml",
         ".python-version",
+        "scripts/release_alert.py",
     }
 )
 DECLARATION = re.compile(
