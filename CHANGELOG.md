@@ -1,5 +1,28 @@
 # Changelog
 
+## [8.0.34](https://github.com/mikeng-io/nora/compare/v8.0.33...v8.0.34) (2026-12-26)
+
+
+### Features
+
+* **agent:** Amazon's Ergo can hold Nora's conversations on Bedrock ([1918519](https://github.com/mikeng-io/nora/commit/1918519ebc08a73fa694c295fdfe9ff2e6d873d0))
+* **social:** read X and LinkedIn through an accounts sandbox ([50a2551](https://github.com/mikeng-io/nora/commit/50a25515fc603f9ba5024201ba3bc792eb3e9040))
+
+
+### Bug Fixes
+
+* **compose:** give the database a cache that nobody can take ([35f606c](https://github.com/mikeng-io/nora/commit/35f606ca667e6045d0452f88d72d538c54d637d2))
+* **history:** leave a table out when the sample did not meet it ([a072219](https://github.com/mikeng-io/nora/commit/a0722198772e9bc10e5f8485e661194990f925ed))
+* **memory:** let a claim link to a room by the name its prompt shows ([f06a1fd](https://github.com/mikeng-io/nora/commit/f06a1fd8ed5c0a6a904cfeb18514b1b96723184f))
+* **social:** keep the sandbox's own environment, its screen and its stopped profile ([5309c32](https://github.com/mikeng-io/nora/commit/5309c3242c60d824dbf8c885763635df65a9838d))
+* tell an edit of Nora's own message as hers in the narrow read ([5353069](https://github.com/mikeng-io/nora/commit/5353069ff6d3566d7616e3c08f76fad46579b16d))
+
+
+### Performance
+
+* **history:** measure the change history from a sample, not the whole table ([35d26df](https://github.com/mikeng-io/nora/commit/35d26df9e4650a38005648cfe1bb8b0a4b041342))
+* read a member's rows narrowly and decide them by class ([29ee599](https://github.com/mikeng-io/nora/commit/29ee599dbb11e27be9b988069d4caa6514126f4f))
+
 ## [8.0.33](https://github.com/mikeng-io/nora/compare/v8.0.32...v8.0.33) (2026-12-26)
 
 
