@@ -92,7 +92,7 @@ _NO_COMPONENT = (
 _JAVASCRIPT = frozenset({".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"})
 _ACTIONS_ONLY = (".github/workflows/", ".github/dependabot.yml")
 _EVERY_JOB = (".github/workflows/ci.yml", "scripts/ci_plan.py", "scripts/ci_ory.py")
-COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
+COMPLETE_JOBS = ("complete-plan", "complete-shard")
 
 
 def classify(
@@ -607,14 +607,14 @@ def _candidate_lines(
 def _verify_complete(
     repo: Path, plan: dict[str, bool], needs: dict, jobs: tuple[str, ...], *, sharded: bool,
 ) -> bool:
-    backend = needs.get("complete-record" if sharded else "ory", {})
-    outputs = backend.get("outputs", {})
+    backend = needs.get("complete-shard" if sharded else "ory", {})
     if backend.get("result") != "success":
         _write_run_report([
             "### Backend ledger", "Unavailable: backend job had an infrastructure failure.",
         ])
         return False
-    attempt = int(outputs["attempt" if sharded else "acceptance_attempt"])
+    attempt = int(os.environ["GITHUB_RUN_ATTEMPT"] if sharded
+                  else backend.get("outputs", {})["acceptance_attempt"])
     entries = ci_ledger.parse_ledger((repo / ci_ledger.LEDGER).read_text())
     attempts = ci_ledger.downloaded_attempts(repo / "backend-reports", attempt, sharded=sharded)
     selection = functools.cache(lambda: _change_reached(repo))
@@ -624,16 +624,12 @@ def _verify_complete(
     lines = ci_ledger.verdict_lines(verdict)
     if sharded and os.environ["GITHUB_EVENT_NAME"] == "push":
         lines.extend(_escape_report(attempts, selection))
-    if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
-        # A minute of reading older runs, which a release does not wait for.
-        if os.environ["GITHUB_EVENT_NAME"] != "push":
-            try:
-                lines.extend(_candidate_lines(repo, attempts, entries))
-            except _LEDGER_ERRORS as exc:
-                lines.append(f"Candidate history unavailable: {exc}")
-        from scripts.ci_shards import costliest_files
-
-        lines.extend(costliest_files(repo / "complete-durations"))
+    # A minute of reading older runs, which a release does not wait for.
+    elif sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
+        try:
+            lines.extend(_candidate_lines(repo, attempts, entries))
+        except _LEDGER_ERRORS as exc:
+            lines.append(f"Candidate history unavailable: {exc}")
     _write_run_report(lines)
     return not verdict.red and verify(plan, needs, jobs)
 
@@ -658,6 +654,7 @@ def _complete_cli(args: list[str]) -> int:
             print(f"fixtures={testmon_record.fixture_artifact_name(repo)}", file=output)
     elif command == "summary":
         ci_shards.summarize(values[0])
+        _write_run_report(ci_shards.costliest_files(repo))
     else:
         raise ValueError(f"Unexpected complete command: {command}")
     return 0

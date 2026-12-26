@@ -247,6 +247,7 @@ def base_script(name: str, revision: str, directory: Path) -> ModuleType:
 
 
 SOCIAL_BRIDGE = "SOCIAL_BRIDGE_CREDENTIAL"
+_GONE_ENV = ("KIMI_CODE_API_KEY", "OPENCODE_GO_API_KEY")
 
 
 def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_property):
@@ -301,8 +302,8 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET", SOCIAL_BRIDGE):
         if name not in old_nora["environment"]:
             assert new_nora["environment"].pop(name) == ""
-    # The position provider's login left Nora's process: only the collector signs in there.
-    for name in [n for n in old_nora["environment"] if n.startswith("LIFE360_")]:
+    # Position-provider logins and retired hard-coded media-lane keys left Nora's compose env.
+    for name in [n for n in old_nora["environment"] if n.startswith("LIFE360_") or n in _GONE_ENV]:
         if name not in new_nora["environment"]:
             assert old_nora["environment"].pop(name) == ""
     if "NORA_PRESENCE_DIRECTORY_KEY" not in old_model["services"]["presence"]["environment"]:

@@ -258,7 +258,7 @@ enabled = true
 encryption_key_env = "MEDIA_ENCRYPTION_KEY"
 max_bytes = 104857600     # 100 MiB, Signal's attachment ceiling; also the largest file the portal takes
 timeout_seconds = 8.0     # ingest-path timeout
-vision_model = "ollamacloud/glm-5.3-flash"
+vision_model = "nora-media"
 vision_max_tokens = 16384
 vision_reasoning_effort = "low"
 vision_max_bytes = 8388608   # 8 MiB, ~10.7 MiB base64 body; ceiling on bytes sent to the model
@@ -297,18 +297,16 @@ timeout_seconds = 15
 
 [media.describe.image]
 enabled = true
-model = "ollamacloud/glm-5.3-flash"
-provider = "omniroute"
+model = "nora-media"
+# Omit `provider` to inherit [model_routes.vision] (or [llm]); or name a [providers.<name>] entry.
 
 [media.describe.audio]
 enabled = true
-model = "mimo-v2.6-flash"
-provider = "opencode-go"
+model = "nora-media"
 
 [media.describe.video]
 enabled = true
-model = "mimo-v2.6-flash"
-provider = "opencode-go"
+model = "nora-media"
 max_bytes = 104857600
 chunk_seconds = 30
 chunk_max = 30

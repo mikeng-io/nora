@@ -196,7 +196,7 @@ async def _load_rows(
                 part=cast(ClaimPart | None, image.get("part")),
                 part_of_day=cast(PartOfDay | None, image.get("part_of_day")),
                 places=places_from_json(image.get("places")),
-                due=stored_day(image.get("due")), owed=_owed(image),
+                due=stored_day(image.get("due")), owed=_owed(image), repeats=image.get("repeats"),
                 pointer_kind=cast(PointerKind | None, image.get("pointer_kind")),
                 pointer_ref=ref if not unavailable else None,
                 room_id=audience.scope.room_keys.get(str(image.get("origin_room") or "")),

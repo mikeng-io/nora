@@ -19,6 +19,7 @@ from nora.memory.domain.admission_proposals import (
     Scope,
 )
 from nora.memory.domain.claim_parts import claim_parts, stated_parts
+from nora.memory.domain.comes_back import RepeatsInput, read_repeats
 from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.graph import Confidence, Grade, Reasoning
 from nora.memory.domain.operation_fields import (
@@ -88,6 +89,7 @@ class ClaimFields(EvidenceInput):
     due: NotRequired[str]
     owed_by: NotRequired[str]
     owed_to: NotRequired[str]
+    repeats: NotRequired[RepeatsInput]
     about: NotRequired[list[AboutInput]]
 
 
@@ -232,6 +234,7 @@ def parse_graph_operation(
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,
             places=said.places, owed_by=said.owed_by, owed_to=said.owed_to,
             due=_due(raw) if part == "situation" else None,
+            repeats=read_repeats(raw) if part == "fact" else None,
             apart="apart" in raw and bool(_string(raw, "apart")), unnamed=unnamed,
         )
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim

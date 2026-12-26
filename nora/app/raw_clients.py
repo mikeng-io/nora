@@ -124,7 +124,11 @@ class _AgentCompletionClient:
         max_tokens: int,
         temperature: float,
         agent_name: str,
+        default_headers: Mapping[str, str] | None = None,
+        session_header: str = "",
     ) -> None:
+        from nora.agent.factory import provider_http_client
+
         self._model_id = model
         self._timeout_seconds = timeout_seconds
         self._agent_name = agent_name
@@ -135,6 +139,8 @@ class _AgentCompletionClient:
             max_tokens=max_tokens,
             temperature=temperature,
             reasoning_effort=str(reasoning_effort),
+            default_headers=dict(default_headers) if default_headers else None,
+            http_client=provider_http_client(session_header=session_header),
         )
 
     @property

@@ -34,6 +34,7 @@ from nora.agent import factory
 from nora.app.computer_queue import ComputerQueueRunner, SegmentRegistry
 from nora.app.lifecycle import StartupOwner, close_dependencies
 from nora.config import load
+from nora.config_models import ProviderConfig
 from nora.config_reload import ReloadFiles
 from nora.infra.computer.manager import ScopeBrowserManager
 from nora.infra.sql.audit import SqlRecordStore
@@ -747,13 +748,19 @@ async def test_a_late_build_failure_unwinds_direct_describer_clients(
         f"{_redis_container.get_exposed_port(6379)}/0"
     )
     monkeypatch.setenv("NORA_REDIS_URL", redis_url)
-    monkeypatch.setenv("KIMI_CODE_API_KEY", "test-kimi-key")
+    monkeypatch.setenv("MEDIA_ALT_API_KEY", "test-media-key")
     state = _state("signal")
     async with _bridge_cfg(cfg, state, monkeypatch) as bridge:
         describer_cfg = override_config(bridge, {
+            "providers": {
+                "media_alt": ProviderConfig(
+                    base_url="https://media-alt.invalid/v1",
+                    api_key_env="MEDIA_ALT_API_KEY",
+                ),
+            },
             "media.describe.video.enabled": True,
-            "media.describe.video.provider": "kimi",
-            "media.describe.video.model": "kimi-for-coding/k2p5",
+            "media.describe.video.provider": "media_alt",
+            "media.describe.video.model": "video-model",
         })
 
         def otp_fails(**kwargs):
@@ -763,8 +770,8 @@ async def test_a_late_build_failure_unwinds_direct_describer_clients(
         with pytest.raises(RuntimeError, match="otp broke"):
             await composition.build_dependencies(describer_cfg)
 
-    kimi = [
+    media_clients = [
         c for c in unwind_spies.created_clients
-        if "kimi" in str(c.base_url)]
-    assert len(kimi) == 1, "the direct lane built one real client"
-    assert kimi[0] in unwind_spies.closed_clients
+        if "media-alt.invalid" in str(c.base_url)]
+    assert len(media_clients) == 1, "the named provider built one real client"
+    assert media_clients[0] in unwind_spies.closed_clients

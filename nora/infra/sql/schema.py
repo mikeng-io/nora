@@ -133,6 +133,7 @@ from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
 from nora.infra.sql.schema_recognition import FACE_WEIGHED as FACE_WEIGHED
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
+from nora.infra.sql.schema_source_health import SOURCE_HEALTH as SOURCE_HEALTH
 from nora.infra.sql.schema_unit_place import PLACE_OPERATION as PLACE_OPERATION
 from nora.infra.sql.schema_unit_place import UNIT_PLACE as UNIT_PLACE
 
@@ -2914,26 +2915,6 @@ STIMULUS_PENDING = sa.Table(
 UQ_STIMULUS_PENDING = sa.Index(
     "uq_stimulus_pending", STIMULUS_PENDING.c.unit, STIMULUS_PENDING.c.mode,
     STIMULUS_PENDING.c.stimulus_id, unique=True,
-)
-
-SOURCE_HEALTH = sa.Table(
-    "source_health",
-    METADATA,
-    sa.Column("id", sa.BigInteger, sa.Identity(always=False), primary_key=True),
-    sa.Column("source", sa.Text, nullable=False),
-    sa.Column("scope", sa.Text, nullable=False, server_default=sa.text("''")),
-    sa.Column("event", sa.Text, nullable=False),
-    sa.Column("outcome", sa.Text, nullable=False),
-    sa.Column("detail", sa.Text, nullable=False, server_default=sa.text("''")),
-    sa.Column("at_ms", sa.BigInteger, nullable=False),
-    _recorded_at(),
-    # Units admitted when it was read; NULL for a row stored before any were recorded.
-    sa.Column("units", pg.ARRAY(sa.Text)),
-    sa.Column("revoked", sa.Boolean, nullable=False, server_default=sa.text("false")),
-    sa.Column("registrations", pg.JSONB),  # Each unit's retired graph id, for older denials.
-    sa.CheckConstraint("event IN ('poll', 'transition')", name="ck_source_health_event"),
-    # «was this source healthy over [a, b]» reads one scope of a source by time.
-    sa.Index("idx_source_health_scope_at", "source", "scope", "at_ms", "id"),
 )
 
 # --- system time -----------------------------------------------------------
