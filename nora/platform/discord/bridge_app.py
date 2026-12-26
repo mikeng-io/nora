@@ -106,6 +106,8 @@ MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
 #: Cap on the wire-provenance fingerprint table — beyond it the buffer is cleared wholesale
 #: (provenance falls to the durable ledger) rather than grown without bound.
 _MAX_FRAME_FINGERPRINTS = 4096
+#: How long a close waits for what is being captured, such as a file that is still fetched.
+_CAPTURING_SECONDS = 2.0
 
 
 def _emoji_key(e: Any) -> str:
@@ -552,6 +554,10 @@ class DiscordBridge:
             log.error("journal publisher died: %s", type(exc).__name__)
 
     async def close(self) -> None:
+        # What the Gateway has given is captured in turn; the last of it needs the client still.
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(_CAPTURING_SECONDS), self._capture_lock:
+                pass
         client = self._client
         if client is not None:
             with contextlib.suppress(Exception):

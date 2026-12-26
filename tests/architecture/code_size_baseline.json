@@ -245,7 +245,7 @@
   "file_lines": 1507
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1374,
+  "file_lines": 1380,
   "functions": {
    "DiscordBridge._observation_events": 200
   }

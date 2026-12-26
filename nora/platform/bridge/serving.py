@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from aiohttp import web
 
@@ -36,6 +38,8 @@ from nora.web.v1 import (
 )
 from nora.web.v1.services import Services
 
+log = logging.getLogger("nora.platform.bridge")
+
 RECOGNISER_ENV = "NORA_BRIDGE_RECOGNISER"
 #: The bearer several services share, from before each caller had a credential of its own.
 SHARED_ENV = ("NORA_BRIDGE_API_TOKEN", "NORA_BRIDGE_TOKEN")
@@ -43,6 +47,10 @@ PROJECTION_RECOGNISER_ENV = "NORA_BRIDGE_PROJECTION_RECOGNISER"
 OPERATOR_RECOGNISER_ENV = "NORA_BRIDGE_OPERATOR_RECOGNISER"
 #: The capture's word for a journal that cannot be written or read.
 JOURNAL_BROKEN = "journal_broken"
+
+#: How long a bridge that is asked to stop waits for its acts. Docker kills it after 10 s, and the
+#: rest of its stop needs some of them.
+STOP_SECONDS = 5.0
 
 _WORD = re.compile(r"[a-z][a-z0-9_]*")
 _NAMES = {"signal": "Signal", "discord": "Discord", "whatsapp": "WhatsApp",
@@ -171,3 +179,18 @@ def bridge_part(
     instrument_aiohttp_app(app, known=lambda request: services.identify(
         request.headers.get("Authorization")) is not None)
     return app
+
+
+class ActsUnderWay(Protocol):
+    async def settled(self) -> None: ...
+
+
+async def end_serving(runner: web.AppRunner, acts: ActsUnderWay) -> None:
+    """Take no call in any more and wait for the acts under way. One that takes longer than
+    `STOP_SECONDS` is cut off with its record begun, so it is in doubt and never repeated."""
+    try:
+        async with asyncio.timeout(STOP_SECONDS):
+            await runner.cleanup()
+            await acts.settled()
+    except TimeoutError:
+        log.warning("stopping in the middle of an act; what became of it is in doubt")

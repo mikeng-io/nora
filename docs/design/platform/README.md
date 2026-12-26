@@ -135,7 +135,7 @@ destroyed disk, or exactly-once effects a destination cannot provide.
 Every send, reaction and edit is an [act](../cognition/acts.md) with a stable
 identity reserved before the platform call. The bridge returns one of
 *complete* (the platform took it), *rejected* (definitely not submitted, with whether a
-retry may help), *unsupported* or *uncertain*, as [Nora's API](../api/conventions.md#operations) names them. An act that never began, because the bridge is away or could not reach its platform or its records, is asked again under the same identity within the turn's time. An uncertain act is never resent; it is
+retry may help), *unsupported* or *uncertain*, as [Nora's API](../api/conventions.md#operations) names them. An act that never began, because the bridge is away or could not reach its platform or its records, is asked again under the same identity within the turn's time. A bridge that is asked to stop takes no act in any more, lets those under way end for a few seconds, keeps what its platform has given it, and leaves; an act that it had to cut off is uncertain. An uncertain act is never resent; it is
 read back through its identity where the platform allows, and is otherwise
 unknown. A work-bound action is fenced by its owner's generation, so a reclaimed
 lane cannot repeat an effect under a stale claim.

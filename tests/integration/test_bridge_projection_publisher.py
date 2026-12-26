@@ -264,9 +264,10 @@ def _projection(target: Path) -> dict | None:
 
 
 def _stop(proc: subprocess.Popen) -> None:
+    """As Docker asks: process 1 of a container that does not obey is killed after 10 s."""
     if proc.poll() is None:
         proc.send_signal(signal.SIGTERM)
-        proc.wait(timeout=10)
+        assert proc.wait(timeout=5) == 0
 
 
 def test_publisher_lives_and_updates_with_no_app(tmp_path: Path):

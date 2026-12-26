@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+import threading
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -154,6 +155,16 @@ def start_tracing(
         _instrument_the_libraries(provider)
     except Exception as exc:  # noqa: BLE001 — its own words may hold the address
         log.warning("tracing setup failed; some or all spans are missing (%s)", type(exc).__name__)
+
+
+def end_tracing(*, within: float = 1.0) -> None:
+    """Send the spans that wait, for so many seconds at most. Without it the SDK holds the end of
+    the process for up to 30 s while the collector is away."""
+    provider = trace.get_tracer_provider()
+    if isinstance(provider, TracerProvider):
+        sending = threading.Thread(target=provider.shutdown, daemon=True)
+        sending.start()
+        sending.join(within)
 
 
 def _instrument_the_libraries(provider: TracerProvider) -> None:

@@ -158,6 +158,8 @@ class BridgeActionRecords:
     def __init__(self, actions: DurableActionService, *, source: str) -> None:
         self._actions, self._source = actions, source
         self._in_flight: dict[str, _Begun] = {}
+        self._idle = asyncio.Event()
+        self._idle.set()
 
     async def submit(self, request: OperationRequest, *, effect: Effect) -> OperationAnswer[Any]:
         op = request.payload
@@ -167,6 +169,7 @@ class BridgeActionRecords:
             await other.wait()
         mine = _Begun()
         first = self._in_flight.setdefault(action_id, mine) is mine
+        self._idle.clear()
 
         async def _execute(action: Mapping[str, Any]) -> ActionReply:
             mine.set()
@@ -194,6 +197,12 @@ class BridgeActionRecords:
             mine.set()
             if self._in_flight.get(action_id) is mine:
                 del self._in_flight[action_id]
+                if not self._in_flight:
+                    self._idle.set()
+
+    async def settled(self) -> None:
+        """Wait until no act is under way, also none whose caller has hung up."""
+        await self._idle.wait()
 
     async def get(self, request: ReadRequest) -> Read[Any]:
         """The record of an identity, for the caller it was recorded for; raises when unreadable.

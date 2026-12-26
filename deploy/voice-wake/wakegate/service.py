@@ -72,6 +72,8 @@ class Config:
     # A frame that has started but not finished within this many seconds is a
     # stalled peer, and its connection is closed. An idle seam is not.
     frame_read_timeout_s: float = 10.0
+    # What an admitted utterance has to reach Nora after a stop request; Docker kills after 10 s.
+    stop_timeout_s: float = 5.0
     # No guild and no channel: both arrive with each connection, in its hello, so
     # one gate serves every guild.
     idle_timeout_s: float = 600.0
@@ -121,6 +123,7 @@ _SCORE_REPORT_CHUNKS = 50
 #: Seconds between `wake summary` lines. Five minutes: frequent enough that a
 #: dead gate is visible the same day, rare enough to grep a week of them.
 _SUMMARY_INTERVAL_S = 300.0
+_STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
 
 class WakeService:
@@ -133,7 +136,7 @@ class WakeService:
         # What was counted, for /metrics; the gates come and go under it.
         self._counts: Counter[str] = Counter()
         self._told: Counter[str] = Counter()
-        self._clients = 0
+        self._seam: set[asyncio.Task] = set()  # one for each connection it serves
         self._closing = False
         # The utterance tasks this service has started and not yet finished,
         # keyed by speaker. Kept so shutdown can cancel and await them,
@@ -257,16 +260,24 @@ class WakeService:
                       exc_info=task.exception())
 
     async def close(self) -> None:
-        """Cancel the utterances in flight and wait for them to unwind."""
+        """End the seam connections at once. The utterances in flight may still reach Nora, for
+        `stop_timeout_s` at most."""
         self._closing = True
         for state in self._users.values():
             if state.inactivity is not None:
                 state.inactivity.cancel()
                 state.inactivity = None
-        tasks = list(self._inflight.values())
-        for task in tasks:
+        seam, telling = list(self._seam), list(self._inflight.values())
+        for task in seam:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        if telling:
+            _, late = await asyncio.wait(telling, timeout=self._cfg.stop_timeout_s)
+            if late:
+                log.warning("stopping: %d utterances are given up, and Nora may not have them",
+                            len(late))
+            for task in late:
+                task.cancel()
+        await asyncio.gather(*seam, *telling, return_exceptions=True)
         self._inflight.clear()
 
     def _arm_inactivity(self, key: Speaker, state: _UserState) -> None:
@@ -324,12 +335,12 @@ class WakeService:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         peer = writer.get_extra_info("peername")
-        if self._clients >= self._cfg.max_seam_clients:
+        if len(self._seam) >= self._cfg.max_seam_clients:
             log.warning("seam client %s refused: %d seam connections already open",
-                        peer, self._clients)
+                        peer, len(self._seam))
             writer.close()
             return
-        self._clients += 1
+        self._seam.add(serving := asyncio.current_task())
         log.info("seam client connected: %s", peer)
         # One parser per connection, which keeps its guild and channel for its lifetime:
         # the sidecar opens one for each join.
@@ -365,7 +376,7 @@ class WakeService:
         except Exception:
             log.exception("seam client %s failed", peer)
         finally:
-            self._clients -= 1
+            self._seam.discard(serving)
             writer.close()
             log.info("seam client disconnected: %s", peer)
 
@@ -406,7 +417,7 @@ class WakeService:
         tested = "none" if self._selftest is None else self._selftest.status
         lines: list[str] = []
         for name, kind, value in (
-            ("nora_wake_seam_connections", "gauge", self._clients),
+            ("nora_wake_seam_connections", "gauge", len(self._seam)),
             ("nora_wake_gates", "gauge", len(self._users)),
             ("nora_wake_frames_total", "counter", self._counts["frames"]),
             ("nora_wake_wakes_total", "counter", self._counts["wakes"]),
@@ -484,7 +495,7 @@ class WakeService:
         log.info(
             "wake summary: gates=%d clients=%d frames=%d chunks=%d wakes=%d "
             "utterances=%d selftest=%s uptime_s=%d",
-            arms, self._clients,
+            arms, len(self._seam),
             sum(s.frames for s in self._users.values()),
             sum(s.chunks for s in self._users.values()),
             sum(s.wakes for s in self._users.values()),
@@ -506,6 +517,17 @@ class WakeService:
         # speech from anything on the private network.
         if not self._cfg.bridge_token:
             raise RuntimeError("NORA_BRIDGE_TOKEN is not set; refusing to serve an open seam")
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def _asked() -> None:
+            """The first signal stops the gate, and gives a second one its default: the end."""
+            for sig in _STOP_SIGNALS:
+                loop.remove_signal_handler(sig)
+            stop.set()
+
+        for sig in _STOP_SIGNALS:
+            loop.add_signal_handler(sig, _asked)
         runner = web.AppRunner(self.probes(), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, self._cfg.health_host, self._cfg.health_port).start()
@@ -528,16 +550,12 @@ class WakeService:
             self._cfg.model_path if self._model_available else "DISABLED",
             self._cfg.threshold, self._cfg.nora_url,
         )
-        stop = asyncio.Event()
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, stop.set)
         try:
             await stop.wait()  # the container's SIGTERM ends us
         finally:
             self._server.close()
+            await self.close()  # before the wait, which lasts as long as a connection does
             await self._server.wait_closed()
-            await self.close()
             for task in background:
                 task.cancel()
             await asyncio.gather(*background, return_exceptions=True)
