@@ -179,6 +179,7 @@
 | instagram bridge | the only door to Instagram, holding its one session for both messaging and social reads |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram id spaces | messaging people, social accounts, usernames and thread references, which are distinct types and never inferred from one another |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram reader | the read-only reader for profiles, stories, post lists and individual posts through the instagram bridge |  | [design/social/instagram.md](design/social/instagram.md) |
+| installation readiness | what paths exist to run Nora today and the exact gaps that block a stranger's clean-host first install |  | [operations/install.md](operations/install.md) |
 | intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped | promise | [design/cognition/graph.md](design/cognition/graph.md) |
 | intentions and situations | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and the open situations, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | interruption | a recorded stretch of time in which a part of Nora was slow or down |  | [design/web/status.md](design/web/status.md) |
