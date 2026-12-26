@@ -290,7 +290,7 @@ reach outward and take their results back in.
 
 **Stimuli**: every change [observation](observation.md#stimuli) lists. Code
 surfaces a stimulus; the model decides whether it means anything. Nothing calls a model
-because a clock advanced.
+because a clock advanced; a day she set for what she [wants](cycle.md#initiative) is hers.
 
 **Watches**: a maintain intention names outside sources; code polls them while
 it holds; results enter through observe, where code alone decides what fires.

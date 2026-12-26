@@ -48,7 +48,7 @@ out wrong. The examples are invented.
 | **her mind** | **belief** | what is so | late nights with Ben | the review holds up the release | [claim](claims.md) |
 | | **desire** | what somebody wants to be so | Ana wants to pass the exam | the client wants no surprises | a claim about whoever has it |
 | | **intention** | what Nora has committed to, for whom, and what ends it | ask Ana after the 12th | warn the lead by Thursday | [intention](graph.md#intentions) |
-| **between** | **prediction** | what should be seen next if a belief holds, and by when | calmer after the 12th | the release moves again | part of the belief that [expects](cycle.md#expecting) it |
+| **between** | **prediction** | what should be seen next if a belief holds, and by when | calmer after the 12th | the release moves again | part of the belief that [expects](expecting.md) it |
 | **the world** | **event** | what happened | "tired again" | "review not started" | item, aggregate |
 | | **outcome** | how it turned out | still tired | the date held | [verdict](learning.md#forms), grade |
 
@@ -91,7 +91,8 @@ part is [emergence](emergence.md).
 |---|---|
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
 | [claims](claims.md) | profile parts, situations, how a claim ends, the belief and its label, what something new does, support and precedence, disputes and decay |
-| [Cognitive Cycle](cycle.md) | remembering and understanding, the movements, the area, consolidation, who runs it |
+| [Cognitive Cycle](cycle.md) | remembering and understanding, the movements, initiative, the area, consolidation, who runs it |
+| [expecting](expecting.md) | what a belief expects, when a miss counts, and how she finds out by herself that she was wrong |
 | [reflection](reflection.md) | how one reflection runs the cycle: gather, notice, think, intend, settle; putting her own mind in order |
 | [acts](acts.md) | the act envelope; delegated work |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |

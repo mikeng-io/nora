@@ -30,7 +30,7 @@ A profile is the claims about one entity in one unit, read in three parts.
 | part | is | support |
 |---|---|---|
 | **fact** | an attribute that still holds about the entity and needs no time to make sense: its name, a person's home, work or instruction about themselves, what it has, a course's teacher, a project's status or date, a fault of a thing nobody is dealing with, what comes back at fixed times, or what was decided and keeps holding, with why | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
-| **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence. It says what it [expects](cycle.md#expecting), and code counts what was kept and missed |
+| **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence. It says what it [expects](expecting.md), and code counts what was kept and missed |
 | **guess** | a pattern seen once, or why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
 
 A date of birth is a fact because the date is the value of the attribute, and
@@ -87,7 +87,7 @@ by the operator first.
 
 | claim | ends | does not end by |
 |---|---|---|
-| **fact**, **trait** | when a revision says that it is over; a trait that keeps missing what it [expects](cycle.md#expecting) is looked at again | time, silence |
+| **fact**, **trait** | when a revision says that it is over; a trait that keeps missing what it [expects](expecting.md) is looked at again | time, silence |
 | **guess** | when its window closes, by its verdict | silence |
 | **[desire](README.md#what-the-graph-holds)** | when it is fulfilled, or given up by the word of whoever has it | silence |
 | **situation with a last day** | with that day | silence |

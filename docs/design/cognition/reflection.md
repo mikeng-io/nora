@@ -29,7 +29,7 @@ small tree of its own. So the list never reaches the step that thinks.
 
 | step | who | is given | does | leaves |
 |---|---|---|---|---|
-| **gather** | code | everything waiting in the unit, and places in the graph that look out of order | brings back the [area](cycle.md#the-area) of each, and puts those whose areas meet into one gathering | gatherings |
+| **gather** | code | everything waiting in the unit, what she wants whose day has come, and places in the graph that look out of order | brings back the [area](cycle.md#the-area) of each, and puts those whose areas meet into one gathering | gatherings |
 | **notice** | model, one quick look | every gathering in short, and what is **in mind** | says which deserve thought and what each touches; joins two that belong together | the chosen ones, in order; the others are passed over |
 | **think** | model, one gathering at a time | that gathering with its whole area, and what it touches | joins, concludes, changes, expects; looks back where it holds something she did or expected; puts it in order | beliefs, desires, guesses, lessons |
 | **intend** | model, once, after all thinking | what changed, the desires it touches, her open intentions, what she can do | commits, changes, ends or leaves | intentions |
@@ -75,7 +75,7 @@ is there before she looks:
 |---|---|---|
 | Nora's own desires | [claims](claims.md) about her, marked as a desire | always |
 | what the people here want | claims about them, marked as a desire | near a gathering |
-| what she expects | the [prediction](cycle.md#expecting) of a belief, the conditions of an intention | near a gathering, or its day has come |
+| what she expects | the [prediction](expecting.md) of a belief, the conditions of an intention | near a gathering, or its day has come |
 | what she wants to find out | an [intention](graph.md#intentions) to find out, with what would answer it and a day to look again | near a gathering, or its day has come |
 
 A gathering deserves thought when it touches one of these, or when it **lands where nothing is held**:
@@ -84,8 +84,8 @@ learn anything she does not already care about, and on her first day would notic
 
 - When nothing deserves thought the reflection ends here, and that is a good end.
 - Being passed over changes nothing in the graph. The event stays, and comes back with its area.
-- What is said to Nora, what one of her passes left to answer and how something she expected came out
-  always deserve thought. Code can tell these by their form and does not ask.
+- What is said to Nora, a want of hers whose day has come, what one of her passes left to answer and how
+  something she expected came out always deserve thought. Code can tell these by their form and does not ask.
 
 ## Think
 
@@ -150,14 +150,18 @@ see what was joined.
 
 ## Intend
 
-What to do is decided once, over everything that was understood, because one act may serve two
+**She starts with what she wants here, and what she could do for it** ([initiative](cycle.md#initiative)).
+Then comes what others asked for. What to do is decided once, over everything that was understood, because one act may serve two
 gatherings and two acts may be one too many. Then each promise, finished job and open intention that
 was touched is answered as well ([loop](loop.md#what-a-pass-leaves)).
 
 - An intention **[rests on](graph.md#intentions) the desire it is for**, as on the beliefs that make
   it sensible. When the desire ends or changes it is looked at again. A request needs no other desire.
 - Its conditions are what she expects of her own act, so that she can be wrong about it too.
-- Leaving it is a decision like any other, and the usual one.
+- Leaving it is a decision like any other. Where it leaves a want of hers, she says why and sets a day
+  to look again.
+- A want of her own without an open intention is out of order. Code sees that by form and brings it to
+  the next reflection.
 
 ## What brings it back
 

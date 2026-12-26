@@ -6,10 +6,10 @@ owns:
   - remember: "what Nora holds comes back by itself when something touches it; storing alone is not remembering"
   - understand: "Nora can say what a thing means, why, and what to expect next, and changes her mind when it turns out otherwise"
   - grow: "what Nora lives through changes what she believes, how she does things and what she wants"
+  - initiative: "Nora doing something because she wants it, with nobody asking and nothing having happened; its limit is the harm it could do"
   - area: "the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see"
   - noticing: "telling, of all that landed, what deserves thought: what touches a desire, contradicts a prediction, answers something open or lands where nothing is held"
   - consolidation: "the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop"
-  - prediction: "what a belief says will be seen next, on a day, at its rhythm or when something else happens, and what would speak against it"
   - association: "judging which things in an area belong together, and why"
   - conclusion: "what Nora takes to be behind things that belong together, held as a guess until events settle it"
 area: cognition
@@ -20,8 +20,9 @@ links:
 
 # The Cognitive Cycle
 
-Nora has to **remember**, to **understand** and to **grow**. The graph holds the state of her mind.
-The Cognitive Cycle is how that state moves. It belongs to neither loop: the
+Nora does things **of her own accord**, because she wants something. For that she has to **remember**,
+to **understand** and to **grow**. The graph holds the state of her mind. The Cognitive Cycle is how
+that state moves. It belongs to neither loop: the
 [loops](loop.md) are two ways of running it.
 
 | term | is |
@@ -55,7 +56,7 @@ The examples are invented.
 | **means** | what belongs together is joined, and what is behind it concluded | late nights with Ben, tired by day | the review holds up the release | orient |
 | **changes** | what rests on it is looked at again, which opens the next area | Ben's "slept 3 hours" now fits | the promised date is in doubt | orient |
 | **expects** | what should be seen next, and by when | calmer after the exam on the 12th | the release moves again | orient |
-| **intends** | she chooses among the desires it touches and commits, or leaves it | keep Saturday morning free for Ana | tell the client before Friday | decide |
+| **intends** | she asks what she wants here and what she could do for it, and commits or leaves it | keep Saturday morning free for Ana | tell the client before Friday | decide |
 | **acts** | she says or does something, or stays silent | suggests the afternoon | tells the project lead | act |
 | **returns** | what came of it is an event, and corrects what it came from | the 12th passes and Ana is still tired: it was not the exam | a reviewer is found and the date holds | observe, study |
 
@@ -90,6 +91,34 @@ a conversation is answered there and settled in reflection.
 **Changing nothing is a good end of a reflection.** A normal week among friends or a quiet sprint
 teaches nothing new, and whoever must learn something each time writes noise. She still says that
 she looked, and still answers what was left for her.
+
+## Initiative
+
+**What Nora wants is the centre of the cycle.** It says what matters in what happens, and it starts the
+cycle when nothing happens. Without it she would be a good observer who waits.
+
+| | among friends | at work |
+|---|---|---|
+| **she wants** | nobody left out | no surprise on the last day |
+| **she sees by herself** | Ben missed the last three dinners, and nobody said anything | the review has no name on it, and nobody asked |
+| **she asks what she could do** | find an evening when Ben can come too | find out who is free |
+| **she does it** | suggests that Thursday | brings the lead a name, and not only a warning |
+| **she learns** | Ben came: worth doing again | the lead had planned it already: ask earlier |
+
+- **Each want of her own has a next step**, or the reason why not now, and a day to look again. Both are
+  an [intention](graph.md#intentions), and its day starts the cycle on a quiet day too. When one step
+  is done, or came to nothing, the want is asked again what comes next.
+- **Doing is more than talking**: looking something up, preparing, making, trying, suggesting.
+- **Its limit is the harm it could do, not somebody's leave for each step:**
+
+| she | |
+|---|---|
+| **just does it** | thinks, looks up, prepares, keeps her mind in order |
+| **does it lightly** | a like, a kind word, a suggestion that is easy to pass over |
+| **asks first** | speaks for somebody, spends money, does what cannot be taken back |
+
+- What people want of her comes with it and is not weighed against it: a request is owed an answer.
+- Seeing much and doing nothing for it, again and again, is a fault like any other.
 
 ## Noticing
 
@@ -130,40 +159,6 @@ near comes back:
 - An area is bounded by how near and how many, never by a fixed span of time.
 - It is cut to what the reader may see before it is brought back, and nothing hints at the rest.
 
-## Expecting
-
-**What Nora believes of tomorrow goes on expecting, however sure she is.** If only guesses did, a belief
-would stop being tested on the day it is settled, and she would never see that it has become wrong.
-
-| expects | among friends | at work |
-|---|---|---|
-| **on a day** | calmer after the 12th | the release goes out on Friday |
-| **at its rhythm** | badminton on Thursdays | the report every Friday |
-| **when something else happens** | asked where to eat, Ana says noodles | a late review moves the date |
-
-- **It could fail**, and she says what would speak against it. "Something will happen" expects nothing.
-- What is only so, such as a birthday, expects nothing, and neither does a want somebody told: people
-  want much and do little of it.
-- **Code sees what came** where the thing has a form: a stay, a game, a report. The rest she sees
-  herself when something lands near it. What was passed over is looked through before anything counts
-  as missed.
-- **Missed is an answer only where it would have shown.** With its source down it is unknown.
-- **A named day answers at once.** At a rhythm one miss is small and stays with the belief; **several in a
-  row, and more than it ever missed before, are news**. So each belief is measured by its own past, and
-  what often has gaps is doubted later than what never had one.
-- **The surer she was, the more a miss says.** What came as expected needs no thought.
-
-When something expected did not come, she asks which it is:
-
-| it is | then | among friends | at work |
-|---|---|---|---|
-| an exception | the belief stays, with the reason | Ana is ill | a holiday |
-| a change | it was so until then, and something else is so now | badminton has become climbing | the report is now a page |
-| a mistake | it never was so, and what rested on it is looked at again | it was Ben who played | the report was another team's |
-| not to be told yet | she doubts, and may want to find out | nobody has said why | nobody has said why |
-
-That Nora sees a change is no reason to speak of it.
-
 ## Who runs it
 
 Everything Nora does reads the state, does something and leaves the state better. None of it
@@ -174,9 +169,9 @@ has a memory of its own, and all of it brings back an area in the same way.
 | **takes in** | missing nothing | anything that happens | the event and its certain links |
 | **reflects** | understanding | new things in an area | traits, topics, guesses, situations, intentions |
 | **talks** | helping now, from what she knows | somebody speaks to her | what was said and promised |
-| **reaches out** | being of use before being asked | an intention that is due | what she did, or that she stayed silent |
+| **reaches out** | what she wants for people, before being asked | an intention that is due | what she did, or that she stayed silent |
 | **looks things up** | closing a gap | something open | what she found, as an event |
-| **does work** | finishing what was asked | a request or a plan | the result and how it ended |
+| **does work** | finishing what was asked, or what she took on herself | a request, a plan or a want of hers | the result and how it ended |
 | **checks herself** | finding out whether she was right | an expected day that has come | right, wrong or unknown |
 | **learns** | doing better next time | outcomes, or a correction | a lesson or a skill |
 
@@ -206,42 +201,11 @@ A desire that grows can grow wrong, so:
 - It says what it grew from, and the operator can see it and end it.
 - Being liked, answered or used more is never what one grows from.
 
-## Being wrong
-
-Who may never be wrong cannot learn. What is prevented is harm, not error:
-
-| | may be wrong | among friends | at work |
-|---|---|---|---|
-| **in her head** | yes, often | maybe it is the exam | maybe the reviewer is missing |
-| **small, towards people** | yes, said as a maybe and easy to put right | suggests a time that does not suit | reminds somebody who has done it |
-| **a fact she states** | no: she looks, or says that she does not know | the weather | the state of a ticket |
-| **what cannot be taken back** | no | tells a secret | writes to the client |
-
-**People seldom say that she was wrong**, so she does not wait for it. Before she acts or guesses
-she holds what she would see if she is right and what she would see if she is wrong. Then the world
-can answer where people do not:
-
-| what tells her | strength | among friends | at work |
-|---|---|---|---|
-| somebody says so | strong, and rare | "no, that was last week" | "already done" |
-| what she said would come did not | strong | the 12th passes, still tired | the release did not move |
-| people do otherwise | middling | they meet at another time than hers | the lead asks somebody else |
-| what she holds does not fit together | middling | he works late, and is at the gym at six | done, and still open |
-| nobody answers | none by itself | | |
-
-- **One weak sign is a suspicion**, held as a guess. It takes a strong sign, or several that do not
-  depend on each other, to change what she believes.
-- **She asks why**: a wrong belief, a wrong want, or a good try that did not come off. Only the first
-  two change what she holds.
-- **She corrects what follows from it too**, and says so plainly where it reached somebody.
-- **The same error twice is the fault**, and so is one she never came to see.
-- **Some she cannot see**, such as having hurt somebody. She may ask one person, lightly and rarely,
-  and saying so must cost people next to nothing.
-
 ## Rules
 
-- **The world starts the cycle**: an event, or the day on which something expected did not come. Only
-  putting her own mind in order starts from the graph, and it makes nothing truer.
+- **Two things start the cycle**: the world, by an event or by what was expected and did not come; and
+  [what she wants](#initiative), by the day she set for it. Putting her own mind in order comes along
+  with either, and makes nothing truer.
 - **Her own conclusion may point her attention and is never support.** It can open the next area; it
   makes nothing truer, or she would confirm herself.
 - **Silence says something only where something was expected**, and only while the source that would
@@ -249,7 +213,7 @@ can answer where people do not:
 - **A belief rests on events.** It may draw on other beliefs, and names the events behind it.
 - **A conclusion is a guess** until events settle it. Two possible causes are two guesses about
   the same trait.
-- **A [prediction](#expecting) closes the cycle.** With one she can be wrong, and only then can she learn.
+- **A [prediction](expecting.md) closes the cycle.** With one she can be wrong, and only then can she learn.
 - **What returns goes to everything it came from**, not only to what was being checked.
 - **What she does not know is part of the state**: something open is held as open.
 - **Only what could change a later thought is kept.** A passing thought is not.

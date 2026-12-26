@@ -181,6 +181,7 @@
 | identity resolution | mapping a platform account to its registered identity through a verified platform identifier |  | [design/identity/identity.md](design/identity/identity.md) |
 | identity suspension |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | in mind | the desires, predictions and open questions near what came in, and Nora's own desires always; what a change is held against to tell whether it matters |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
+| initiative | Nora doing something because she wants it, with nobody asking and nothing having happened; its limit is the harm it could do |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | injection | a word the code never uses for context assembly; a block is assembled, never injected |  | [engineering/conventions.md](engineering/conventions.md) |
 | instagram bridge | the only door to Instagram, holding its one session for both messaging and social reads |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram id spaces | messaging people, social accounts, usernames and thread references, which are distinct types and never inferred from one another |  | [design/platform/instagram.md](design/platform/instagram.md) |
@@ -279,7 +280,7 @@
 | portal pages are laid out by code | Nora composes only inside her messages and documents; no model runs to draw a page |  | [design/web/README.md](design/web/README.md) |
 | portal room | an identity's direct room for its conversation with Nora on her own surface, keyed on the identity and that surface, kept apart from its account room |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | possible match | a likeness too weak to be a sighting, worked out when a person opens a picture, shown to them alone and never stored |  | [design/media/recognition.md](design/media/recognition.md) |
-| prediction | what a belief says will be seen next, on a day, at its rhythm or when something else happens, and what would speak against it |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
+| prediction | what a belief says will be seen next, on a day, at its rhythm or when something else happens, and what would speak against it |  | [design/cognition/expecting.md](design/cognition/expecting.md) |
 | presentation | a read over rows assembled for an occasion, such as a profile, intentions and situations, lessons or likes, which nothing writes |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | proactive | acting when nobody asked: a pass started when the delivery trigger of Nora's own intention, a time or a typed condition, holds; it re-judges the room and delivers or stays silent |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | profile | the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed |  | [design/cognition/claims.md](design/cognition/claims.md) |

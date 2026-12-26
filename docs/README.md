@@ -32,6 +32,7 @@
 | design | [design/cognition/cycle.md](design/cognition/cycle.md) | how the Cognitive Graph and Nora's thinking move each other: one cycle that every loop runs on |
 | design | [design/cognition/emergence.md](design/cognition/emergence.md) | closed form over open content: capabilities through the generic loops |
 | design | [design/cognition/execution.md](design/cognition/execution.md) | executors, tool calls and their wait window, waking, replay, time and settlement |
+| design | [design/cognition/expecting.md](design/cognition/expecting.md) | what Nora expects, and how she finds out by herself that she was wrong |
 | design | [design/cognition/graph.md](design/cognition/graph.md) | basis and scope, the planes, the five kinds, intentions, edges and presentations |
 | design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons and learned skills graded by consequences |
 | design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
