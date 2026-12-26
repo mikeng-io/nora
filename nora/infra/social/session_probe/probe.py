@@ -82,6 +82,8 @@ class ProbeConfig:
     #: tried again soon: six of those in 12 hours are what the alert rule calls a blind probe.
     live_interval: timedelta = timedelta(hours=12)
     live_retry: timedelta = timedelta(hours=1)
+    #: An open finding is written again before the log store (15 days) forgets that it began.
+    alert_renewal: timedelta = timedelta(days=7)
     live_jitter_max: float = 20.0
 
     @property
@@ -290,10 +292,12 @@ class Probe:
         self, actions: list[Action], carry: dict[str, Any], now: datetime,
         seen_well: Callable[[str, str], bool],
     ) -> list[str]:
-        """Tell a finding once, when it begins, and again only after it was seen to end."""
-        earlier = carry.pop("last_alerts", None) or {}  # What an older probe had told.
-        told: dict[str, str] = carry.setdefault(
-            "told", {k: at for k, at in earlier.items() if not k.startswith("probe:")})
+        """Tell a finding when it begins, renew it weekly, and say when it was seen to end."""
+        # An older probe told an open finding every 12 hours and never removed one that had ended.
+        earlier = carry.pop("last_alerts", None) or {}
+        told: dict[str, str] = carry.setdefault("told", {
+            key: at for key, at in earlier.items() if not key.startswith("probe:")
+            and now - datetime.fromisoformat(at) < timedelta(hours=13)})
         found: set[str] = set()
         delivered: list[str] = []
         for a in actions:
@@ -311,7 +315,12 @@ class Probe:
                 continue
             key = f"{msg.network}:{msg.reason}"
             found.add(key)
-            if key not in told and self._sink.send(msg):
+            open_since = told.get(key)
+            if open_since is not None and (
+                now - datetime.fromisoformat(open_since) < self._cfg.alert_renewal
+            ):
+                continue
+            if self._sink.send(msg):
                 delivered.append(key)
                 if msg.network != "probe":  # The alert rule counts these to see a blind probe.
                     told[key] = now.isoformat()
