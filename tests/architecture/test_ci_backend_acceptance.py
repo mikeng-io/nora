@@ -322,15 +322,15 @@ def test_complete_workflow_triggers_permissions_and_bound():
     assert jobs["complete-record"]["timeout-minutes"] == 4
     verdict = jobs["complete-verdict"]
     assert verdict["if"] == "${{ always() }}"
-    assert set(verdict["needs"]) == {
-        "classify", "complete-plan", "complete-shard", "complete-record",
-    }
+    # Beside the record: the run, whose end a release waits for, is red when either is.
+    assert set(verdict["needs"]) == {"classify", "complete-plan", "complete-shard"}
+    assert not any("complete-record" in str(step) for step in verdict["steps"])
     assert verdict["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify complete"
     assert verdict["timeout-minutes"] == 5
     assert jobs["complete-shard"]["strategy"]["fail-fast"] is False
 
 
-def test_complete_durations_reach_the_report_without_gating_the_verdict():
+def test_complete_durations_are_kept_and_reported_by_the_record():
     jobs = _workflow_jobs("complete.yml")
     upload = next(
         step["with"] for step in jobs["complete-record"]["steps"]
@@ -338,16 +338,8 @@ def test_complete_durations_reach_the_report_without_gating_the_verdict():
     )
     assert upload["path"].splitlines() == ["test-durations.json", "fast-class.json"]
     assert upload["if-no-files-found"] == "error"
-    steps = jobs["complete-verdict"]["steps"]
-    download = next(
-        step for step in steps if step.get("with", {}).get("name") == "complete-durations"
-    )
-    assert download["uses"].startswith("actions/download-artifact@")
-    assert download["if"] == "needs.complete-record.result == 'success'"
-    assert download["with"]["path"] == "complete-durations"
-    assert download["continue-on-error"] is True
-    assert steps.index(download) < len(steps) - 1
-    assert steps[-1]["run"] == "python3 -m scripts.ci_plan verify complete"
+    last = jobs["complete-record"]["steps"][-1]
+    assert 'python3 -m scripts.ci_plan complete summary "$started"' in last["run"]
 
 
 @pytest.mark.parametrize(("ref", "admitted"), [
@@ -446,6 +438,6 @@ def stage_complete_run(tmp_path, monkeypatch, report):
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
     monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "complete"])
     needs = {job: {"result": "success"}
-             for job in ("classify", "complete-plan", "complete-shard", "complete-record")}
-    needs["complete-record"]["outputs"] = {"attempt": "1"}
+             for job in ("classify", "complete-plan", "complete-shard")}
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     monkeypatch.setenv("NEEDS", json.dumps(needs))
