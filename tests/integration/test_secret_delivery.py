@@ -132,6 +132,16 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
                    for volume in service.get("volumes", []))
 
 
+def test_a_missing_authentication_key_is_refused_before_anything_is_replaced(tmp_path):
+    (tmp_path / "config.toml").write_text(
+        '[identity]\nbackend="managed"\n'
+        '[identity.authentication.portal]\nkey_env="PORTAL_KEY"\n')
+    with pytest.raises(ValueError, match="authentication key unavailable"):
+        prepare(tmp_path, {})
+    assert not (tmp_path / ".secret-delivery/compose.json").exists()
+    assert prepare(tmp_path, {"PORTAL_KEY": "synthetic-portal-signing-key-32-bytes"})
+
+
 def test_only_files_in_compose_d_are_layered(tmp_path):
     (tmp_path / "compose.d/stray.yaml").mkdir(parents=True)
     assert prepare(tmp_path, {}) == []

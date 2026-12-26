@@ -30,6 +30,6 @@ def test_a_release_takes_away_the_container_of_a_service_that_has_left(monkeypat
     wrapper.teardown_switched_off('nora', portal=True, issuer=True, ory=True,
                                   social=dict.fromkeys(wrapper.SOCIAL_PARTS))
     assert [c for c in commands if 'rm' in c] == [['docker', 'rm', '-f', 'old-container']]
-    looked = [c for c in commands if 'ps' in c]
-    assert len(looked) == len(wrapper.RETIRED)
-    assert all('label=com.docker.compose.project=nora' in c for c in looked)
+    assert [c[3:] for c in commands if 'ps' in c] == [
+        ['--filter', 'label=com.docker.compose.project=nora',
+         '--filter', f'label=com.docker.compose.service={gone}'] for gone in ('site', 'app')]

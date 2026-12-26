@@ -221,7 +221,7 @@ normal cohort, then force-recreates only those readers. Infrastructure stays exc
 With the current Compose file, config selects Nora/presence/analytics/voice-wake/voice-sidecar/
 Discord bridge/bridge projection. The speech recogniser loads 3 GB at each start, so a reload
 leaves it running: its container carries a digest of `[speech]`, and of this file only a change
-there remakes it. Identity selects Nora/app/presence/analytics/bridge projection;
+there remakes it. Identity selects Nora/presence/analytics/bridge projection;
 policy selects Nora/presence/analytics/bridge projection. The public API door reads all three while it runs. Re-derive this from the Compose revision being
 deployed: a mount identifies a possible reader, not how it applies the change. Read back the
 process-loaded value and start time, not just the mounted file.
@@ -456,8 +456,11 @@ release that still lists `app` applies as before.
   Compose file still asks for `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`,
   `AUTH_SECRET`, `AUTH_URL` and `LEGAL_CONTACT`, so keep them on the host while such a
   release is one to go back to. A later release ignores them.
-- **A file in `compose.d/` that names `app`** must lose that part first, or Compose
-  refuses the whole of it.
+- **Any Compose input of the host that names `app`** must lose that part first, or
+  Compose refuses the whole of it: a file in `compose.d/`, or the downloader's
+  `deploy/download-egress/compose.override.yml` where the Stack lists it.
+- **Komodo's own view.** While the selected release still lists `app`, its container is
+  missing to Komodo. Add `app` to the Stack's `ignore_services` for that time.
 
 ## Shared HTTP egress cohort (implementation candidate, 2026-11-05)
 
