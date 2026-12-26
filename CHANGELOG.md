@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.0.25](https://github.com/mikeng-io/nora/compare/v8.0.24...v8.0.25) (2026-12-26)
+
+
+### Features
+
+* **portal:** the page You is on the ready set ([316c5a1](https://github.com/mikeng-io/nora/commit/316c5a177b5ff7500705fccc94513bde0990343b))
+
+
+### Bug Fixes
+
+* **portal:** begin to load You at once and give its sign-in button the set's look ([664fee1](https://github.com/mikeng-io/nora/commit/664fee140761ce768f9aae8a09ea4210cbac4663))
+
 ## [8.0.24](https://github.com/mikeng-io/nora/compare/v8.0.23...v8.0.24) (2026-12-26)
 
 
