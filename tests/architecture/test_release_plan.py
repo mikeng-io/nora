@@ -20,6 +20,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.architecture.release_repo import (  # noqa: F401 — fixtures are used by name
     REPO,
@@ -424,8 +425,13 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
     assert re.findall(r"gh pr merge .*?(--\S+)", script) == ["--disable-auto", "--auto"]
 
 
-def test_a_checkout_that_hangs_is_stopped_and_tried_once_more():
-    steps = release_workflow()["jobs"]["release-please"]["steps"]
+@pytest.mark.parametrize(("workflow", "name", "limit"), [
+    ("release-please", "release-please", 10), ("ci", "classify", 4),
+    ("ci", "checks", "${{ github.event_name == 'workflow_dispatch' && 8 || 4 }}")])
+def test_a_checkout_that_hangs_is_stopped_and_tried_once_more(workflow, name, limit):
+    job = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"][name]
+    assert job["timeout-minutes"] == limit, "both tries and the work must fit"
+    steps = job["steps"]
     first, second = (s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
     between = steps[steps.index(first) + 1:steps.index(second)]
     assert [(s["if"], s["run"]) for s in between] == [(second["if"], "pkill -9 '^git' || true")]
