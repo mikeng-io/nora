@@ -145,6 +145,10 @@ Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
 [managed activation and recovery prerequisites](runbook.md#managed-identity-activation-and-recovery).
 
+Under managed identity with `[presence] enabled = true`, set `[presence] managed_circle_ids`
+to the circles the presence service should track. When it is empty, the presence
+service refuses to start (`managed presence requires explicit circle selection`).
+
 ## The database connection
 
 An installation that says nothing migrates at every start, keeps connections in a
@@ -890,6 +894,9 @@ outside the release-owned image cohort. No shared secret-file mounts are added.
 
 ## Platform bridges and the admission projection
 
+To connect, verify or disconnect a single platform on a release host, see
+[platforms.md](platforms.md).
+
 Each `[platforms.<p>]` section carries `mode`, `account_key`, `base_url` and
 `enabled`. `mode = "bridge"` selects the durable deployment shape — the
 standalone `<p>-bridge` process owns the platform session, inbound arrives
@@ -926,8 +933,7 @@ credentials delivered through `secret.toml`/`.env`.
 
 ## Host migration and installed files
 
-Parent must run on the configured host alias **norty**; no host was accessed by
-the builder. Native Komodo `nora-releases` owns deployment.
+Native Komodo `nora-releases` owns deployment.
 The installed wrapper lives outside the fetched clone. Under its existing shared
 deployment lock, back up and replace the installed `komodo_deploy.py` together
 with sibling `secret_delivery.py`; retain `verify-deploy.py` and the wrapper's
@@ -1015,12 +1021,12 @@ mappings, hashes or Docker environments. A fresh Python file read alone proves
 neither process configuration nor functional behavior: require StartedAt after
 promotion and a relevant successful operation from the running process.
 
-For overnight acceptance parent must also verify the relevant actual paths:
+Also verify the relevant actual paths after a change:
 Nora model occasion and its trace/model route, read-only DB query, authenticated
 bridge read, presence refresh if enabled, portal login, computer status, and
 image OAuth keeper refresh outcome without any paid image generation. Check
 keeper metrics and current-chain persistence; health alone cannot prove these.
-No live success is claimed by offline tests.
+Offline tests do not prove live success.
 
 On failure restore backed-up private files under the installed lock and recreate
 only affected readers through native Stack. Keep current OAuth state unless a
