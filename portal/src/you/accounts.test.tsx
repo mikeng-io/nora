@@ -57,7 +57,7 @@ const give = async (code: string) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, code);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await act(async () => box.querySelector<HTMLButtonElement>("form button")!.click());
 };
 const kept = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state, document.title]);
 

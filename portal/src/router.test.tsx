@@ -87,6 +87,9 @@ test("the side of You that is open is in its address, and one that does not exis
   }
   await act(async () => [...box.querySelectorAll<HTMLElement>(".sides [role=tab]")].find((r) => r.textContent === "Yours to control")!.click());
   await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["?view=control", "Yours to control"])));
+  // An arrow opens the other side by itself.
+  await act(async () => { const open = box.querySelector<HTMLElement>(".sides [aria-selected=true]")!; open.focus(); open.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+  await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["", "What she believes"])));
 });
 
 test("the row about signing out leads to where one can", async () => {
