@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.32](https://github.com/mikeng-io/nora/compare/v8.0.31...v8.0.32) (2026-12-26)
+
+
+### Features
+
+* **memory:** keep by which day a matter is due and who owes it to whom ([f18b6be](https://github.com/mikeng-io/nora/commit/f18b6bebe50b26d034839e376c328a64567c4490))
+* **portal:** tell what is due, what is overdue and who owes it ([fff1cad](https://github.com/mikeng-io/nora/commit/fff1cadc76f4f75109f0f2bd5e9497cdb1211e79))
+
+
+### Bug Fixes
+
+* **memory:** refuse the last day there is as the day something is due ([27f9699](https://github.com/mikeng-io/nora/commit/27f9699cf6c5d226b0bcfffae6a086ab0d9a5425))
+* **memory:** send a due day back that cannot be read, instead of losing it ([4278618](https://github.com/mikeng-io/nora/commit/4278618c208e6b04abf70022107d8c355694b6cf))
+* **memory:** send the first day there is back as the day something is due ([c0a4c00](https://github.com/mikeng-io/nora/commit/c0a4c00dab5ee59bd156f89aab52e515859b0b46))
+* **portal:** say neither due nor owed of a thread that has ended ([59d7609](https://github.com/mikeng-io/nora/commit/59d7609323b691792f799b25c5a15dfe12d568bb))
+
 ## [8.0.31](https://github.com/mikeng-io/nora/compare/v8.0.30...v8.0.31) (2026-12-26)
 
 
