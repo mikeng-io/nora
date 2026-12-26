@@ -12,8 +12,10 @@ import sqlalchemy as sa
 from nora.memory.adapters import query_engine_holdings as holdings
 from nora.memory.adapters import query_engine_ranges as ranges
 from nora.memory.adapters import query_engine_told as told
-from nora.memory.adapters.query_engine_reuse import _live_contents
+from nora.memory.adapters.query_engine_reuse import _live_contents, read_contents
+from nora.memory.adapters.query_engine_rows import RowRoute
 from nora.memory.domain.holdings import Window
+from nora.memory.domain.query_engine import GraphReadTime
 from tests.infra.test_graph_holdings import NOW, ago, claim
 from tests.infra.test_graph_holdings import scenario as scenario
 from tests.infra.test_graph_threads import A, B
@@ -49,6 +51,16 @@ async def test_one_text_answers_two_members_each_with_their_own(scenario):
     assert await _ask(scenario, A, ROOM, unit="another unit") == set()
     assert await _ask(scenario, A, ROOM, span=Window(ago(days=30), ago(days=20))) == set()
     assert await _ask(scenario, A, ROOM) == of_a
+
+
+async def test_a_read_of_an_earlier_time_is_not_answered_by_what_stands_now(scenario):
+    key = await claim(scenario, "claim:later")
+    route = RowRoute(key, "claim", "claim", False, False, ago(hours=1))
+    async with scenario.engine.connect() as conn:
+        now = await read_contents(conn, UNIT, [route], time=GraphReadTime(NOW))
+        before = await read_contents(
+            conn, UNIT, [route], time=GraphReadTime(NOW, system_at=ago(days=300)))
+    assert (now.keys(), before) == ({key}, {})
 
 
 PAGE = {"holding_unit", "viewer_ids", "room_0", "room_1", "since", "until", "after_at",
