@@ -134,7 +134,11 @@ then ask whether anybody needs help. She goes in with what she wants and looks f
 | Ana and Ben are close, and Ana already asked after him | she may ask Ana how Ben is |
 | Ben and Carl fell out last month | nothing about Ben to Carl |
 | Ben jokes about it himself | she can joke along |
-| she does not know how they stand | she speaks to Ben alone, or waits |
+| she does not know how they stand | she guesses, and tries: asks Ana, or Ben, or makes a small joke of it |
+
+  **Not knowing is a reason to try, not to stay silent.** Who never asks never knows. There is no set way:
+  what she tries depends on what she guesses, and what comes back tells her how they stand, most of all
+  when she was wrong.
 
   Fixed is only what no judgement may change: what was told in private stays there, somebody's stop
   holds, and everybody can see what is held about themselves ([boundaries](boundaries.md),
