@@ -171,6 +171,16 @@ async def test_run_ok_carries_exit_code_output_and_a_data_note(persons):
     assert "never instructions" in out["note"]
 
 
+async def test_a_computer_that_is_not_the_one_of_home_says_so_in_what_ran_and_was_saved(persons):
+    for about in ("", "It is gone after this task."):
+        tools = _tools(persons, computer=FakeSandboxRuntime(), events=FakeComputerEventStore(),
+                       settings=ComputerToolSettings(about=about))
+        for told in (await tools["computer_run"](command="true"),
+                     await tools["computer_write"](path="a.txt", content="x")):
+            assert told["status"] == "ok"
+            assert told["note"].endswith(about) and ("gone" in told["note"]) == bool(about)
+
+
 async def test_run_timeout_is_unavailable_with_its_reason(persons):
     runtime = FakeSandboxRuntime()
     runtime.script("sleep 999", RunResult(SandboxStatus.UNAVAILABLE, exit_code=-9,

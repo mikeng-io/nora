@@ -34,6 +34,10 @@ import (
 	httptransport "instagram-bridge/internal/transport/http"
 )
 
+// stopWithin is the most the whole end may take, whatever hangs: Docker kills the container 10 s
+// after it asked.
+var stopWithin = 8 * time.Second
+
 func main() { os.Exit(run(os.Args[1:], nil)) }
 
 // standIn puts a session of a test's own in place of Instagram's: options for the gateway, and
@@ -130,8 +134,11 @@ func run(args []string, instead *standIn) int {
 
 	libLog := observability.LibraryLog(os.Stdout, *verbose)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	asked, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// It receives until the acts under way have ended, for they need its session.
+	ctx, stopReceiving := context.WithCancel(context.Background())
+	defer stopReceiving()
 
 	shutdownTracing, err := observability.SetupTracing(ctx)
 	if err != nil {
@@ -202,19 +209,22 @@ func run(args []string, instead *standIn) int {
 		}
 	}()
 
-	<-ctx.Done()
+	<-asked.Done()
+	stop() // a second signal ends it at once
 	slog.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer time.AfterFunc(stopWithin, func() {
+		slog.Error("the end hangs; leaving without it")
+		os.Exit(1)
+	}).Stop()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
-	// Its OWN budget. srv.Shutdown waits for what is still being answered, so it
-	// can spend its whole deadline; sharing it would leave the span flush
-	// nothing, dropping the traces from the moments before a restart.
-	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancelFlush()
-	_ = shutdownTracing(flushCtx)
+	stopReceiving()
 	gw.Shutdown()
 	wg.Wait()
+	flushCtx, cancelFlush := context.WithTimeout(context.Background(), time.Second)
+	defer cancelFlush()
+	_ = shutdownTracing(flushCtx)
 	return 0
 }
 

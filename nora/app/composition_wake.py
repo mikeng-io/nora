@@ -20,12 +20,14 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.app.claim_reviser import ClaimReviser
 from nora.app.cognition_agent_runner import CognitionAgentRunner, DreamerAgentRunner
+from nora.app.plan_places import PlanPlaces
+from nora.app.plugins import plugin_place_search
 from nora.app.review_pass import ReviewPass
 from nora.app.startup import StartupError
 from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_lookups import WakeLookups
 from nora.app.wake_pass import WakePassRunner, WakeRooms
-from nora.app.wake_poller import WakePoller
+from nora.app.wake_poller import Upkeep, WakePoller
 from nora.app.wake_rooms import hold_room
 from nora.config import Config
 from nora.domain.media_join import MediaJoin
@@ -109,12 +111,17 @@ def build_wake(
     claims = memory.wire.wake_claims(
         engine, access, lineage, hold_room=functools.partial(hold_room, policy), metrics=metrics)
     # A replay's clock is not the wall's, and its rows are to come from its passes alone.
-    upkeep = None if reviser is None or replaying else ClaimReviser(
-        memory.wire.SqlClaimsToRevise(engine), reviser, screen, metrics,
-        language=lambda unit, room: written(unit, room, now=clock()),
-        pause_seconds=cfg.cognition.reviser.pause_seconds)
+    upkeep: list[Upkeep] = []
+    if reviser is not None and not replaying:
+        upkeep.append(ClaimReviser(
+            memory.wire.SqlClaimsToRevise(engine), reviser, screen, metrics,
+            language=lambda unit, room: written(unit, room, now=clock()),
+            pause_seconds=cfg.cognition.reviser.pause_seconds))
+    if not replaying and (search := plugin_place_search(cfg)) is not None:
+        upkeep.append(PlanPlaces(
+            memory.wire.SqlPlansToPlace(engine), search, access.known_refs))
     return WakePoller(
-        claims, runner, metrics, clock, config=cfg.cognition, review=review_pass, reviser=upkeep,
+        claims, runner, metrics, clock, config=cfg.cognition, review=review_pass, upkeep=upkeep,
         holds=SqlRoomHolds(engine, work=True), nudges=nudges_of(engine),
     )
 

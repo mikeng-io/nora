@@ -1,5 +1,212 @@
 # Changelog
 
+## [8.0.27](https://github.com/mikeng-io/nora/compare/v8.0.26...v8.0.27) (2026-12-26)
+
+
+### Bug Fixes
+
+* **analytics:** keep a short stop with brief nights from becoming a home ([baad838](https://github.com/mikeng-io/nora/commit/baad838dc66c2386150019c75c72e47c27587f2f))
+* **analytics:** stop calling a regular short stop a workplace ([1facd5e](https://github.com/mikeng-io/nora/commit/1facd5e8ba9b4ae267ca1a7df05b0f69672ac03c))
+
+## [8.0.26](https://github.com/mikeng-io/nora/compare/v8.0.25...v8.0.26) (2026-12-26)
+
+
+### Bug Fixes
+
+* **memory:** walk every revision of a matter, forward as well as back ([384c57c](https://github.com/mikeng-io/nora/commit/384c57c52846c718f7af961ec7e09e6cf9ab524d))
+* **portal:** count a Chinese letter as two when words are too long for a heading ([b928288](https://github.com/mikeng-io/nora/commit/b92828898b817c6942a73c4932f1d91540bee1dc))
+* **portal:** let a long message in the graph be read and not stand as a headline ([ebc87b6](https://github.com/mikeng-io/nora/commit/ebc87b6a04313ac2d01c462edc2aa31da730505c))
+* **portal:** tell under an account's row, at full width, why to sign in with it ([a356609](https://github.com/mikeng-io/nora/commit/a3566091cec48444da70b9ec458da13c4792dfa8))
+
+
+### Performance
+
+* **memory:** read every row of the graph in a third of the time ([97c5195](https://github.com/mikeng-io/nora/commit/97c51950fe5d34f9867b2f1d3334877c19dc4527))
+* **web:** let the public door look for unused objects less often ([fc7b43c](https://github.com/mikeng-io/nora/commit/fc7b43cb624c29dc1a5e5c3cf2bf5123ed4ecf23))
+
+## [8.0.25](https://github.com/mikeng-io/nora/compare/v8.0.24...v8.0.25) (2026-12-26)
+
+
+### Features
+
+* **portal:** the page You is on the ready set ([316c5a1](https://github.com/mikeng-io/nora/commit/316c5a177b5ff7500705fccc94513bde0990343b))
+
+
+### Bug Fixes
+
+* **portal:** begin to load You at once and give its sign-in button the set's look ([664fee1](https://github.com/mikeng-io/nora/commit/664fee140761ce768f9aae8a09ea4210cbac4663))
+
+## [8.0.24](https://github.com/mikeng-io/nora/compare/v8.0.23...v8.0.24) (2026-12-26)
+
+
+### Features
+
+* **memory:** name the picture or video that a thread's and a row's messages came with ([78c56ed](https://github.com/mikeng-io/nora/commit/78c56ed19e06d1837e27028f221759062446870c))
+* **portal:** show the picture or video a message came with, and open it large ([9275d78](https://github.com/mikeng-io/nora/commit/9275d782a41ab128faa1247f6e859c561cfe55bd))
+
+
+### Bug Fixes
+
+* **memory:** let a slow lookup of a picture cost a list no words ([cd428fb](https://github.com/mikeng-io/nora/commit/cd428fb08e643d24408da56204ed4d55aa28c107))
+* **memory:** show each thread in a list the newest picture its viewer may see ([43b259d](https://github.com/mikeng-io/nora/commit/43b259d164d08ea42367c71e71e774386e3873e4))
+* **portal:** keep the picture that is looked at open while messages come in ([588c98a](https://github.com/mikeng-io/nora/commit/588c98af279989102b5ec4d66118c991c520432e))
+* **portal:** leave the note under a large picture its room on a short phone ([cd4359d](https://github.com/mikeng-io/nora/commit/cd4359da825fbba7e9b8f8e7f602e3055f6c2f9a))
+
+
+### Performance
+
+* **memory:** ask whether a line was forgotten only of the pictures left at the end ([c797904](https://github.com/mikeng-io/nora/commit/c79790426c44076230e781e0a165172e95563646))
+* **memory:** let the lookup of a list's pictures begin with the threads' own lines ([70442b6](https://github.com/mikeng-io/nora/commit/70442b6e329ea97b445b0b742b8538892c32d123))
+
+## [8.0.23](https://github.com/mikeng-io/nora/compare/v8.0.22...v8.0.23) (2026-12-26)
+
+
+### Features
+
+* **portal:** load Settings and the menu's choice of light or dark by themselves ([33f6958](https://github.com/mikeng-io/nora/commit/33f69585a0672d27022aff8f622efbe8d4c7586c))
+* **portal:** move Settings and the choice of light or dark to the ready set ([72b55ef](https://github.com/mikeng-io/nora/commit/72b55ef842293ed1d85458dd2c05f85b71729ce3))
+
+
+### Bug Fixes
+
+* **portal:** keep the focus apart from the choice in high contrast colours ([766529b](https://github.com/mikeng-io/nora/commit/766529b549b4d676774f809c1f4a0721e88f44b5))
+* **portal:** show what is chosen and what is on in high contrast colours ([cc3ed3d](https://github.com/mikeng-io/nora/commit/cc3ed3d8f1baeb1f3da8ce814f249e493f65a86f))
+
+## [8.0.22](https://github.com/mikeng-io/nora/compare/v8.0.21...v8.0.22) (2026-12-25)
+
+
+### Maintenance
+
+* **release:** open the release PR while the full run goes ([20752bf](https://github.com/mikeng-io/nora/commit/20752bf60fc833d952b7e7d34c23c0d2a93c720a))
+* Merge pull request #1895 from mikeng-io/ci/release-pr-early ([d578ad1](https://github.com/mikeng-io/nora/commit/d578ad19a19b079c3eb0ba46409d9bf5cf08480e))
+
+## [8.0.21](https://github.com/mikeng-io/nora/compare/v8.0.20...v8.0.21) (2026-12-25)
+
+
+### Features
+
+* **aws:** give her work a computer with no role and no way out ([fba039b](https://github.com/mikeng-io/nora/commit/fba039b42f47a1921589530f2db42fcbccecaacf))
+* **computer:** rent her computer from AgentCore Code Interpreter for a piece of work ([6725f8d](https://github.com/mikeng-io/nora/commit/6725f8d00b40003f76fa191585264a9739818543))
+
+
+### Bug Fixes
+
+* **aws:** let up delete the networks that its stack uses no more ([e48f2f3](https://github.com/mikeng-io/nora/commit/e48f2f31271c513107916e0fb78b4c709e152d84))
+* **aws:** make her computer only where it is switched on, in a zone that has it ([5d7998d](https://github.com/mikeng-io/nora/commit/5d7998d28fbf98ad96e5e8d5c909224e5b978317))
+* **aws:** make the images readable whatever the umask of the checkout was ([0298cdf](https://github.com/mikeng-io/nora/commit/0298cdf74e2198a910dad6cab83a635c7899c015))
+* **aws:** read the times of her computer past the sums that AWS adds ([4a38c01](https://github.com/mikeng-io/nora/commit/4a38c01b36e553727980b6800d09b087e6bf9a4f))
+* **aws:** take the stack away without waiting for her computer's network ([7db9fad](https://github.com/mikeng-io/nora/commit/7db9fade9fd146e11c5e67ab22c3f5d241d1c3c0))
+* **computer:** hand a file over from the rented computer as the bytes it is ([2d5f60f](https://github.com/mikeng-io/nora/commit/2d5f60fbc94eee33f429aa8e438fb756e4e9ec18))
+* **computer:** keep the checks true that read the whole of Nora ([9731d48](https://github.com/mikeng-io/nora/commit/9731d48bfd0e0492b771cb0d522affa3ff6c0c04))
+* **computer:** name the table that says who held a machine last ([64d8949](https://github.com/mikeng-io/nora/commit/64d89491ea56070cd23a6b323f4eed3eb94da682))
+* **computer:** say that a command may have run when its answer broke off ([b87b77c](https://github.com/mikeng-io/nora/commit/b87b77cf0afccbd4d79b903683d84ddfc0e89697))
+
+## [8.0.20](https://github.com/mikeng-io/nora/compare/v8.0.19...v8.0.20) (2026-12-25)
+
+
+### Bug Fixes
+
+* **agent:** count the words of a sent card, and never join two lines ([c286c04](https://github.com/mikeng-io/nora/commit/c286c04063bd59d3c11ccf22549ad024f886214c))
+* **agent:** judge a draft strictly beside a damaged card ([8fdfc52](https://github.com/mikeng-io/nora/commit/8fdfc529fde2e21085b5b1f03a0f8d03b7a08fa2))
+* **agent:** let Nora repeat what she has already said in a room ([0a65bec](https://github.com/mikeng-io/nora/commit/0a65becce6a3e69f2c347f8a94371a890c78b45e))
+* **agent:** name the matched rows quickly, and leave a GIF's search out ([b4ac3b2](https://github.com/mikeng-io/nora/commit/b4ac3b266a2aa96d4b9e9b2489e3797940a5e518))
+* **media:** say first that a file or picture did not arrive ([c2e34e0](https://github.com/mikeng-io/nora/commit/c2e34e087b6c56d36a81a12462d8c0ef1575d525))
+* **social:** keep words that are owed when the graph cannot say so ([4e15a5a](https://github.com/mikeng-io/nora/commit/4e15a5a4131eae17a5c5ed2d603bfe6e7ac4799d))
+* **social:** send no message after an act of Nora's own ([8994390](https://github.com/mikeng-io/nora/commit/8994390e91c0eccc50749441976133492794af5b))
+
+## [8.0.19](https://github.com/mikeng-io/nora/compare/v8.0.18...v8.0.19) (2026-12-25)
+
+
+### Bug Fixes
+
+* **app:** look a plan's place up while reflection passes wait ([9cdbde9](https://github.com/mikeng-io/nora/commit/9cdbde938f6d76457d3019001856e1cabca0f596))
+* **portal:** ask for the opened page's own code at once, and load the unit list by itself ([71d6181](https://github.com/mikeng-io/nora/commit/71d6181aea9e9bcf79876898e3f8fa283d3a8153))
+* **portal:** bring Tab back to the chosen right, and leave out what is not used ([1dee6a0](https://github.com/mikeng-io/nora/commit/1dee6a0e3d57bcc669b8abb818fd22b52a86b832))
+* **portal:** keep the knob of a switch light in the dark looks too ([75be7f3](https://github.com/mikeng-io/nora/commit/75be7f3f2023f02614d79cd35298cb7a769d7872))
+
+## [8.0.18](https://github.com/mikeng-io/nora/compare/v8.0.17...v8.0.18) (2026-12-25)
+
+
+### Features
+
+* **location:** tell a person in their own web chat what their map shows ([0437db2](https://github.com/mikeng-io/nora/commit/0437db2ede6eea32e8017b3b7a02ca439558d0f6))
+
+
+### Bug Fixes
+
+* **location:** mean the person themself in their own web chat ([c45c868](https://github.com/mikeng-io/nora/commit/c45c868cf3200d8c5f9856949af07cf77de7a7c1))
+* **location:** say that who shares need not be in the conversation ([3677c6e](https://github.com/mikeng-io/nora/commit/3677c6e0ed6bf021752c79657adddc29676d572c))
+
+## [8.0.17](https://github.com/mikeng-io/nora/compare/v8.0.16...v8.0.17) (2026-12-25)
+
+
+### Features
+
+* **aws:** put CloudFront in front of the web app, so that a visit wakes Nora once ([9e34cda](https://github.com/mikeng-io/nora/commit/9e34cdaffe6c4de2cc985afb12e38b80259b61b3))
+
+
+### Bug Fixes
+
+* **aws:** give AWS the template from a bucket, so that the stack can grow ([45d33aa](https://github.com/mikeng-io/nora/commit/45d33aad4e77d7005f9a8725021be3c2883e3a71))
+* **aws:** keep only answers that hold a file, so that no refusal is everybody's ([f9035dd](https://github.com/mikeng-io/nora/commit/f9035dd69bcb582606ca043b62ab1934540cc3f2))
+
+## [8.0.16](https://github.com/mikeng-io/nora/compare/v8.0.15...v8.0.16) (2026-12-25)
+
+
+### Features
+
+* **aws:** bring Nora up on AWS and take her down with one command ([189a0e8](https://github.com/mikeng-io/nora/commit/189a0e8b8ec132f3ff62d448260ee6d20b58db7f))
+* **memory:** keep where a plan takes place ([3bdecf3](https://github.com/mikeng-io/nora/commit/3bdecf34e136aedaba2aa2961f845f7aed314b5b))
+* **memory:** look a plan's place up once and tell where it is ([e4c002d](https://github.com/mikeng-io/nora/commit/e4c002ddff277b35528f0ffe1f23147bef863d5c))
+* **portal:** show where a planned outing is, also at a place nobody saved ([5d5bce8](https://github.com/mikeng-io/nora/commit/5d5bce86036bb7c48a5dc233b9267dfbb8b4595c))
+
+
+### Bug Fixes
+
+* **aws:** keep what a live stack uses, and finish a change of the database's address ([eb94255](https://github.com/mikeng-io/nora/commit/eb9425509e38c37cd03c21e41765c497ed399f71))
+* **aws:** make a plain up live after a test that failed ([404ea2a](https://github.com/mikeng-io/nora/commit/404ea2ac4c3c9ffcd3e642554c8ba50e9a6a4715))
+* **aws:** prepare the database again when its address changes ([eb9e4e3](https://github.com/mikeng-io/nora/commit/eb9e4e3cf9e642f8660a7e04374261473f7c937e))
+* **aws:** say that a comment alone makes the handover's files other ones ([6cec2cb](https://github.com/mikeng-io/nora/commit/6cec2cb68677d868a56e7f1445913daf67a26a27))
+* **memory:** keep a place's name and its town apart ([6552390](https://github.com/mikeng-io/nora/commit/6552390167ba0a87a2966cb08193c051f6b81be4))
+* **memory:** put a plan on the map only at the place it names ([f2e58b8](https://github.com/mikeng-io/nora/commit/f2e58b8f3d900376dd543fe5a3d91f214b0a85c3))
+* **memory:** reach the plans to look up through the package's own face ([58b68dd](https://github.com/mikeng-io/nora/commit/58b68dd769ab95a750da3b415903c245dd631583))
+* **portal:** keep an outing's flags, credit and camera right as it changes ([cd4abf6](https://github.com/mikeng-io/nora/commit/cd4abf642b7a2eb1a6bb27646c23779c327f0436))
+* **portal:** let the map's credit be read before it folds ([2e20c87](https://github.com/mikeng-io/nora/commit/2e20c870b1e6262f4801d8a287a9865936b53981))
+* **web:** call what a place is searched for its words ([cc6fc47](https://github.com/mikeng-io/nora/commit/cc6fc47bae96f1059ba30aa023e7afb4749c6f53))
+
+## [8.0.15](https://github.com/mikeng-io/nora/compare/v8.0.14...v8.0.15) (2026-12-25)
+
+
+### Features
+
+* **memory:** note in the language a group writes ([5511ee7](https://github.com/mikeng-io/nora/commit/5511ee718a8fd8558767f2e5f6d2511c3e873444))
+* **portal:** let a thread and the list of them say what holds and how it came to be ([5d4f230](https://github.com/mikeng-io/nora/commit/5d4f2304b9790194c31a15940eeac6899402128b))
+* **portal:** let the graph say what goes on and whose it is ([b401a8a](https://github.com/mikeng-io/nora/commit/b401a8ab3b695ccc058c0bc6a84f739b5ceb4f79))
+* **portal:** name relatives, days and people in the graph and its list ([36078e4](https://github.com/mikeng-io/nora/commit/36078e4c328be6e6e7fa2fe5388ac5a8a0fb65e9))
+* **portal:** say on the sign-in page that Nora is waking up ([248fb2a](https://github.com/mikeng-io/nora/commit/248fb2af2b1a62b3d6088e3c4b6470d4d5373412))
+
+
+### Bug Fixes
+
+* **agent:** deliver the answer after a fault that came before the wire ([47df8a8](https://github.com/mikeng-io/nora/commit/47df8a8e15f286e38eb3eecc47fb8abb832f80cb))
+* **agent:** never say a message twice after a send that raised ([903c93c](https://github.com/mikeng-io/nora/commit/903c93c3a4ca8ad9ba63bd73e93123ccd7c67679))
+* **engagement:** keep a finished answer when the call for it runs out of time ([dd72ab2](https://github.com/mikeng-io/nora/commit/dd72ab24cc0f72ea93609355242353ff4e14d338))
+* **engagement:** let the draft after a heads-up be written in words ([99e6d47](https://github.com/mikeng-io/nora/commit/99e6d474e252b2c601e23da191d321659af5bad6))
+* **engagement:** make cards and tools without arguments work on Gemini ([8b66962](https://github.com/mikeng-io/nora/commit/8b6696299a41877394a977198b608191ca7c3331))
+* **engagement:** say the location exception so a refusal cannot be misread ([ea2e799](https://github.com/mikeng-io/nora/commit/ea2e799d5b0b39403d8641993f30066ffbeb6712))
+* **memory:** measure only what people wrote, in the room a note belongs to ([e0873df](https://github.com/mikeng-io/nora/commit/e0873dfc8b154e8b94afddc09cf15a419d4da047))
+* **portal:** count the others right in Chinese and keep the focus ring whole ([28659c6](https://github.com/mikeng-io/nora/commit/28659c6e337ed89593200893274e7472da33ce5e))
+* **portal:** keep a row's card off the graph's heading in a low window ([664d016](https://github.com/mikeng-io/nora/commit/664d0161c27664d6e9fea698e32806ef4420e167))
+* **portal:** keep the card beside a row clear of the graph's heading ([32dd570](https://github.com/mikeng-io/nora/commit/32dd570d0734ad9f867659ba096bacfbac82c7f7))
+* **portal:** say only what was read on the graph and in filtered threads ([cb03387](https://github.com/mikeng-io/nora/commit/cb033878eb690e40a1e03e44484f76c1793ffc6f))
+* **portal:** tell of the wait on the page where it happens ([0969107](https://github.com/mikeng-io/nora/commit/09691070672a2dcb7fb6050807f692e381cfae0e))
+
+
+### Performance
+
+* **aws:** begin the web app's function from a snapshot of her code ([14efee7](https://github.com/mikeng-io/nora/commit/14efee7cacdf3772418d540cdba946440cec7d25))
+* **engagement:** send an answer she finished without asking the model again ([2237f9a](https://github.com/mikeng-io/nora/commit/2237f9aa967bf6b9e16a5316cffa3db632109b4d))
+
 ## [8.0.14](https://github.com/mikeng-io/nora/compare/v8.0.13...v8.0.14) (2026-12-25)
 
 

@@ -1,5 +1,6 @@
 """`nora memory date-plans`: give the open plans that do not say it the day their words name, in two
-steps, as `end_situations_cli` does with ends."""
+steps, as `end_situations_cli` does with ends. A row that the operator adds with `places` gives a
+plan its place as well, at the time the row says."""
 
 from __future__ import annotations
 
@@ -83,10 +84,12 @@ async def apply(url: str, policy: Policy, plan: Path, *, back: bool) -> int:
             unit, was = row["unit"], row["id"]
             if written.stands(was) is not back:
                 continue
-            said = await situations.on_day(
-                unit, written.current(was), *(
-                    (None, _at(row["had_end"]), None) if back else
-                    (_at(row["valid_from"]), _at(row["valid_to"]), row["part_of_day"])))
+            when = ((_at(row.get("had_begun")), _at(row["had_end"]), row.get("had_part")) if back
+                    else (_at(row["valid_from"]), _at(row["valid_to"]), row["part_of_day"]))
+            said = await (
+                situations.placed(unit, written.current(was), *when,
+                                  () if back else memory.places_from_json(row["places"]))
+                if "places" in row else situations.on_day(unit, written.current(was), *when))
             if said is None:
                 counts["changed since, left as it is"] += 1
                 continue

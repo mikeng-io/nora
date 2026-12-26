@@ -652,7 +652,7 @@ def _complete_cli(args: list[str]) -> int:
     elif command == "shard":
         return ci_shards.run_shard(int(values[0]))
     elif command == "merge":
-        ci_shards.merge_shards(Path(values[0]), repo)
+        ci_shards.merge_run(Path(values[0]), repo)
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
             print(f"name={testmon_record.artifact_name(repo)}", file=output)
             print(f"fixtures={testmon_record.fixture_artifact_name(repo)}", file=output)
@@ -701,12 +701,11 @@ def _classify_complete(repo: Path, event: dict) -> int:
         print(f"before={event['before']} after={event['after']} "
               f"complete_push={str(complete_push).lower()}")
         # A run started again by hand is wanted, whatever master did since.
-        if complete_push and os.environ.get("GITHUB_RUN_ATTEMPT") == "1":
-            current = int(os.environ["GITHUB_RUN_ID"])
-            if ci_turn.yields(
-                repo, event["after"], current, functools.partial(_needs_full_run, repo),
-            ) and ci_turn.leave(repo, current):
-                return 1
+        if complete_push and os.environ.get("GITHUB_RUN_ATTEMPT") == "1" and not ci_turn.take(
+            repo, event["after"], int(os.environ["GITHUB_RUN_ID"]),
+            functools.partial(_needs_full_run, repo),
+        ):
+            return 1
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"complete_push={str(complete_push).lower()}", file=output)
     return 0
@@ -767,10 +766,10 @@ def main() -> int:
         # Manual dispatch runs complete acceptance and records dependencies.
         targets = affected_tests.select(paths, repo, testmon=False) if is_pr else "ALL"
         eligible = is_pr and release_eligible(repo, event)
-        # By the rule that starts a release: CI and Complete passed on the code under this version.
+        # CI and Complete passed on the code under this version, or the merge waits for them.
         if version_only := eligible and ci_turn.holds(functools.partial(
             _release_verdict, repo, event["pull_request"]["base"]["sha"],
-        )):
+        ), event["pull_request"].get("body")):
             plan = {**dict.fromkeys(JOBS, False), "contracts": True}
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI

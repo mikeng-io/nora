@@ -18,7 +18,8 @@ shows the pictures and videos Nora holds, newest first, with names already on th
 has to tag, confirm or answer anything, here or anywhere, for it to work.
 
 It is a [feature](manage.md#features): while it is switched off nothing in the web app leads to it and
-its address is a page that does not exist.
+its address is a page that does not exist. Its reads stay: they also give the pictures beside the words of a
+[thread](threads.md#where-it-comes-from).
 
 ## What it shows
 

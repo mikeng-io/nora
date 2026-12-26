@@ -15,7 +15,7 @@ import sqlalchemy as sa
 
 from nora.domain.lineage import ROW, Lineage
 from nora.domain.lineage import message as message_entry
-from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, REGISTRY
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, METADATA, ROLLUP_BUILD
 from nora.memory.domain.holdings import FORMS, NOT_SENT
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
@@ -327,6 +327,21 @@ async def test_an_edit_shows_present_words_and_what_was_removed_or_forgotten_is_
     page = await door.payload(until=_iso(NOW))
     assert {item["id"] for item in page["items"]} == {
         "item:edited", "item:edited-edit", "item:removed-delete"}
+
+
+async def test_a_removal_that_was_revoked_itself_takes_nothing_back(door, scenario):
+    """It is revoked under the name of its table and its own id, whatever id it has in the graph."""
+    for key in ("kept", "gone"):
+        native = await message(scenario, f"item:{key}", at=ago(minutes=4))
+        await touch(scenario, "message_delete", f"item:{key}-delete", native, at=ago(minutes=1))
+    removals = METADATA.tables["message_delete"].c
+    async with scenario.engine.begin() as conn:
+        native = await conn.scalar(sa.select(removals.id).where(
+            removals.graph_id == "item:kept-delete"))
+        await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+            unit=UNIT, key_kind="message_delete", key_value=str(native)))
+    page = await door.payload(until=_iso(NOW))
+    assert {item["id"] for item in page["items"]} == {"item:kept", "item:gone-delete"}
 
 
 async def test_a_claims_line_lands_on_a_row_of_the_read_and_one_outside_keeps_its_id(

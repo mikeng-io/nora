@@ -13,6 +13,7 @@ from nora.memory.adapters.matters import open_matters
 from nora.memory.adapters.threads_api import _to_detail, _to_item
 from nora.memory.domain.threads import thread_address
 from tests.infra.test_graph_threads import (
+    CANARY,
     DM_A,
     DM_B,
     GROUP_KEY,
@@ -25,6 +26,7 @@ from tests.infra.test_graph_threads import (
 )
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
+from tests.infra.test_plan_places import POINT
 from tests.infra.test_situation_staleness import intention
 
 DINNER = datetime.now(UTC) + timedelta(days=3)
@@ -169,6 +171,22 @@ async def test_a_word_about_a_part_takes_up_a_matter_that_was_revised_since_it_w
         assert [one.id for one in await open_matters(conn, UNIT, now, 9)] == [trip]
 
 
+async def test_a_matter_that_was_revised_many_times_leaves_the_list_whole(world):
+    """Nora writes a matter anew as it goes on, so one that lasts has many revisions."""
+    prior = None
+    for n in range(20):
+        prior = await _note(world, f"claim:trip-{n}", "The trip", "plan", state="superseded",
+                            replaces=prior)
+    trip = await _note(world, "claim:trip", "The trip", "plan", replaces=prior)
+    # One part was hung on it at the start and one just now.
+    for key, title, to in (("claim:hotel", "Which hotel", "claim:trip-0"),
+                           ("claim:train", "Which train", prior)):
+        await world.edge(await _note(world, key, title, "question"), to, "draws_on")
+    [thread] = await _listed(world)
+    assert (thread.anchor, {p.title for p in thread.parts}) == (
+        trip, {"Which hotel", "Which train"})
+
+
 async def test_what_another_says_directly_changes_nothing_in_the_list_of_a_member(world, scenario):
     now = datetime.now(UTC)
     long_ago = {"asserted_at": now - timedelta(days=40)}
@@ -296,3 +314,22 @@ async def test_what_a_thread_comes_from_is_single_messages_by_person_room_and_ti
     assert [(row.form, row.title) for row in thread.rests_on if row.form != "message"] == [
         ("fact", "Harbour Lane seats eight")
     ]
+
+
+async def test_a_thread_tells_where_its_plan_is_and_never_where_a_home_is(world):
+    found = {"name": "Cedar Hall", "town": "Kyoto", "looked_up": True,
+             "point": list(POINT)}
+    at = datetime.now(UTC) + timedelta(days=3)
+    await _note(world, "claim:dinner", "Dinner", "plan", valid_from=at,
+                places=[found, {"name": "at Ada's", "town": CANARY}])
+    await _note(world, "claim:open", "Lunch", "plan", places=[
+        found, {**found, "circle": "not theirs", "place": "p9"}])
+    dinner, lunch = sorted(await _listed(world), key=lambda thread: thread.title)
+    assert [place.model_dump() for place in dinner.event.places] == [
+        {"id": None, "name": "Cedar Hall", "words": "Cedar Hall Kyoto",
+         "point": {"lat": POINT[0], "lng": POINT[1]}},
+        {"id": None, "name": "at Ada's", "words": None, "point": None}]
+    assert dinner.event.since == at
+    assert (lunch.event.since, lunch.event.date, len(lunch.event.places)) == (None, None, 2)
+    hidden = lunch.event.places[1]
+    assert (hidden.id, hidden.point, hidden.words) == (None, None, None)

@@ -33,6 +33,7 @@ from nora.domain.ports import (
 from nora.domain.turn_deadline import seconds_left
 from nora.domain.utf16 import utf16_len
 from nora.platform.bridge.calls import (
+    BridgeAwayError,
     BridgeCalls,
     BridgeEndpoint,
     BridgeUnavailableError,
@@ -81,17 +82,17 @@ def bridge_not_ready(exc: BaseException) -> bool:
             and isinstance(cause.os_error, ConnectionRefusedError))
 
 
-async def _once_there(ask: Callable[[], Awaitable[_Answer]]) -> _Answer:
-    """What `ask` says, asked again while it surely had no effect: the caller sees to that."""
+async def _once_there(
+    ask: Callable[[], Awaitable[_Answer]], *, over: type[Exception] = NeverSentError,
+) -> _Answer:
+    """What `ask` says, asked again while it fails with `over`, which had no effect."""
     left = seconds_left()
     wait = _AWAY_SECONDS if left is None else min(_AWAY_SECONDS, left - _LEFT_SECONDS)
     until = asyncio.get_running_loop().time() + wait
     while True:
         try:
             return await ask()
-        except Exception as exc:
-            if isinstance(exc, BridgeUnavailableError) and not isinstance(exc, NeverSentError):
-                raise
+        except over:
             if asyncio.get_running_loop().time() + _ASK_AGAIN_SECONDS >= until:
                 raise
         await asyncio.sleep(_ASK_AGAIN_SECONDS)
@@ -185,8 +186,14 @@ class BridgeAdapter(DegradeLatch):
 
     async def _act(self, operation: Mapping[str, Any]) -> dict[str, Any]:
         """`complete`, one of `_REFUSED` or `uncertain`: its record ends it, never a second try."""
+        async def ask() -> tuple[str, dict[str, Any]]:
+            outcome, item = await self._calls.submit(operation)
+            if outcome == "unavailable":  # not attempted: its platform is not signed in yet
+                raise BridgeAwayError("the bridge could not begin")
+            return outcome, item
+
         try:
-            outcome, item = await _once_there(lambda: self._calls.submit(operation))
+            outcome, item = await _once_there(ask)
         except BridgeUnavailableError as exc:
             if isinstance(exc, NeverSentError) or exc.status in _TURNED_AWAY:
                 return {"outcome": "rejected"}
@@ -227,12 +234,13 @@ class BridgeAdapter(DegradeLatch):
         try:
             accounts = await self._calls.own_accounts()
         except BridgeUnavailableError as exc:
-            if isinstance(exc, NeverSentError) and root._known is not None:
-                return root._known  # away, as at every release: the act itself waits for it
             if exc.status == 503 and await self._refused_there():
                 # A setting to be put right: no waiting cures it.
                 raise BridgeUnavailableError(
                     "the platform refused the bridge's token", status=403) from exc
+            if root._known is not None and (
+                    exc.status == 503 or isinstance(exc, NeverSentError)):
+                return root._known  # away or signing in: the act itself waits for that
             raise
         primary = accounts[0].get("id") if accounts else None
         if not isinstance(primary, str) or not primary.strip():
@@ -293,8 +301,8 @@ class BridgeAdapter(DegradeLatch):
         if self._dm_gate is None:
             return not self._dm_recipients or target.conversation_id in self._dm_recipients
         try:
-            gate = self._dm_gate
-            return await _once_there(lambda: gate(target.conversation_id))
+            gate = self._dm_gate  # A lookup alone sends nothing, whatever it fails with.
+            return await _once_there(lambda: gate(target.conversation_id), over=Exception)
         except Exception as error:  # noqa: BLE001 — raising would read as an uncertain act
             log.error("recipient check failed; nothing sent: error=%s", type(error).__name__)
             return False

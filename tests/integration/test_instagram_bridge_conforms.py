@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -33,9 +34,9 @@ from tests.web.api_conformance import File, Narrow, Sample, Server, examine, sai
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(shutil.which("go") is None, reason="needs Go, to build the bridge"),
     pytest.mark.skipif(bool(os.environ.get("CI")) and not os.environ.get("NORA_TEST_GO"),
                        reason="the `go` job runs it, where Go's build is kept"),
+    pytest.mark.skipif(shutil.which("go") is None, reason="needs Go, to build the bridge"),
 ]
 
 STREAM = "nq:in:instagram:acct-1"
@@ -185,6 +186,62 @@ async def test_a_journal_that_breaks_is_told_until_it_is_mended_and_costs_no_mes
     entries = [str(fields) for _, fields in await redis_client.xrange(STREAM)]
     assert [n for entry in entries for n in ("one", "two", "three", "four")
             if f"message {n}" in entry] == ["one", "two", "three", "four"]
+
+
+async def test_a_bridge_that_is_asked_to_stop_ends_what_it_does_and_keeps_what_it_was_given(
+    world: InstagramWorld, redis_client: Any,
+) -> None:
+    """The collector is away, which must not hold the end either."""
+    _admits(world)
+    world.settings["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:1"
+    address = await world.start()
+    assert world.process is not None
+    async with _nora() as nora:
+        world.outside.effects, world.outside.loses_next = 0, True
+        sending = asyncio.create_task(nora.post(
+            f"{address}/v1/platform/operations", json=act("send", "instagram", world.line)))
+        async with asyncio.timeout(5):
+            while not world.outside.effects:  # noqa: ASYNC110 — another process tells nobody
+                await asyncio.sleep(0.02)
+        world.process.terminate()
+        await asyncio.sleep(0.3)
+        world.arrive("last", "while it ends")
+        await _until(redis_client, 1)
+        assert world.process.poll() is None
+        world.outside.ended.set()
+        assert (await (await sending).json())["payload"]["outcome"] == "complete"
+    assert await asyncio.to_thread(world.process.wait, 9) == 0
+    said = [str(fields) for _, fields in await redis_client.xrange(STREAM)]
+    assert len(said) == 1 and "while it ends" in said[0]
+
+
+@pytest.mark.parametrize("twice", [False, True], ids=["by its own limit", "by a second signal"])
+async def test_an_end_that_hangs_is_given_up(world: InstagramWorld, twice: bool) -> None:
+    """A volume that never answers holds the reader of the list of rooms for ever."""
+    _admits(world)
+    await world.start()
+    assert world.process is not None
+    (world.kept / "instagram.json").unlink()
+    os.mkfifo(world.kept / "instagram.json")
+    async with asyncio.timeout(20):
+        while (held := _writes_to(world.kept / "instagram.json")) is None:  # noqa: ASYNC110
+            await asyncio.sleep(0.05)
+        world.process.terminate()
+        while "shutting down" not in world.log.read_text():  # noqa: ASYNC110
+            await asyncio.sleep(0.02)
+    if twice:
+        world.process.terminate()
+    ended = await asyncio.to_thread(world.process.wait, 9)
+    os.close(held)
+    assert ended == (-signal.SIGTERM if twice else 1)
+
+
+def _writes_to(pipe: Path) -> int | None:
+    """An open end of `pipe`, which nothing is written to; None while nobody reads it."""
+    try:
+        return os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
 
 
 async def test_a_message_of_another_room_is_refused_before_anything_is_sent(

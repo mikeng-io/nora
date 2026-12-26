@@ -11,13 +11,16 @@ from pathlib import Path
 
 import pytest
 import yaml
+from aws_cdk import aws_cloudfront as cloudfront
 
 BUCKET = {"Ref": "FILES"}
 BUCKET_ARN = {"Fn::GetAtt": ["FILES", "Arn"]}
 IN_THE_BUCKET = {"Fn::Join": ["", [BUCKET_ARN, "/*"]]}
+#: Not its `Ref`, which AWS documents as this and which is the ID.
+COMPUTER_ARN = {"Fn::GetAtt": ["Computer", "CodeInterpreterArn"]}
 ORY = Path(__file__).resolve().parents[1] / "ory"
-#: The host in the address of the function that serves the web app.
-HOST = {"Fn::Select": [2, {"Fn::Split": ["/", {"Fn::GetAtt": ["PublicDoorUrl", "FunctionUrl"]}]}]}
+#: The host in the web app's address, which is CloudFront's.
+HOST = {"Fn::GetAtt": ["WebApp", "DomainName"]}
 
 #: The one she answers with, and the one she reflects with.
 MODELS = ("amazon.nova-2-lite-v1:0", "amazon.ergo-1.0")
@@ -54,27 +57,33 @@ def _references(made: object) -> Iterator[str]:
 
 
 def _named(template: dict, reference: dict) -> str:
-    """What a `Ref` or `Fn::GetAtt` names, without the end CDK adds."""
+    """What a `Ref` or `Fn::GetAtt` names, without the end CDK adds, and on what condition."""
+    if "Fn::If" in reference:
+        condition, there, otherwise = reference["Fn::If"]
+        assert otherwise == {"Ref": "AWS::NoValue"}
+        return f"{_named(template, there)} if {condition}"
     [name] = [reference["Ref"]] if "Ref" in reference else reference["Fn::GetAtt"][:1]
     assert name in template["Resources"] or name in template["Parameters"]
     return name if name in template["Parameters"] else name[:-8]
 
 
 def test_the_template_stands_alone(written, template):
-    assert set(template) == {"Parameters", "Resources", "Outputs"}  # no rule or condition
+    assert set(template) == {"Parameters", "Conditions", "Resources", "Outputs"}  # no rule
     assert {made["Type"].removeprefix("AWS::") for made in template["Resources"].values()} == {
         "ApiGatewayV2::Api", "ApiGatewayV2::Integration", "ApiGatewayV2::Route",
-        "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink", "CloudWatch::Dashboard", "EC2::InternetGateway", "EC2::Route",
-        "EC2::RouteTable", "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
+        "ApiGatewayV2::Stage", "ApiGatewayV2::VpcLink",
+        "BedrockAgentCore::CodeInterpreterCustom", "CloudFront::Distribution",
+        "CloudWatch::Dashboard", "EC2::InternetGateway", "EC2::Route", "EC2::RouteTable",
+        "EC2::SecurityGroup", "EC2::SecurityGroupIngress", "EC2::Subnet",
         "EC2::SubnetRouteTableAssociation", "EC2::VPC", "EC2::VPCGatewayAttachment",
         "ECS::Cluster", "ECS::Service", "ECS::TaskDefinition", "IAM::ManagedPolicy",
         "IAM::Policy", "IAM::Role", "Lambda::Alias", "Lambda::EventSourceMapping", "Lambda::Function",
         "Lambda::Permission", "Lambda::Url", "Lambda::Version", "Scheduler::Schedule", "SQS::Queue",
-        "CloudFormation::CustomResource", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
+        "SSM::Parameter", "CloudFormation::CustomResource", "Logs::LogGroup", "S3::Bucket", "S3::BucketPolicy",
         "SecretsManager::Secret", "ServiceDiscovery::PrivateDnsNamespace",
         "ServiceDiscovery::Service"}
-    # AWS takes a template up to this size in the request itself; a larger one needs a bucket.
-    assert len((written / "Nora.template.json").read_bytes()) <= 51_200
+    # AWS takes a template of 1 MB from a bucket, which is how deploy.py gives it.
+    assert len((written / "Nora.template.json").read_bytes()) <= 1_000_000
     stack = json.loads((written / "manifest.json").read_text())["artifacts"]["Nora"]["properties"]
     assert not {"requiresBootstrapStackVersion", "stackTemplateAssetObjectUrl",
                 "assumeRoleArn", "cloudFormationExecutionRoleArn"} & set(stack)
@@ -144,7 +153,7 @@ def test_the_outputs_are_the_config_and_each_policy(template):
 
 def test_the_database_address_is_not_shown(template):
     assert set(template["Parameters"]) == {
-        "DatabaseAddress", "ImageUri", "NoraFiles", "FilesVersion"}
+        "DatabaseAddress", "ImageUri", "NoraFiles", "FilesVersion", "Mode", "ComputerZone"}
     address = template["Parameters"]["DatabaseAddress"]
     assert (address["Type"], address["NoEcho"]) == ("String", True)
     assert "Default" not in address and "ROLE:PASSWORD@HOST" in address["ConstraintDescription"]
@@ -213,7 +222,7 @@ def test_no_credential_is_in_the_plain_environment_or_an_output(template, contai
     assert [[value["Name"] for value in each] for each in plain] == [
         [], ["SETTINGS", "HELD"], ["SETTINGS", "HELD"], ["SETTINGS"]]
     # They are plain text, and the one reference in them is the web app's address.
-    assert set(_references(plain)) == {"PublicDoorUrl"}
+    assert set(_references(plain)) == {"WebApp"}
     shown = json.dumps([template["Outputs"], plain, [c["Command"] for c in containers.values()]])
     assert not [name for name in secret if name in shown]
     assert "resolve:" not in json.dumps(template)
@@ -221,7 +230,7 @@ def test_no_credential_is_in_the_plain_environment_or_an_output(template, contai
 
 def test_no_nat_gateway_and_no_way_in_from_the_internet(template):
     assert not _all(template, "AWS::EC2::NatGateway")
-    assert len(_all(template, "AWS::EC2::Subnet")) == 2
+    assert len(_all(template, "AWS::EC2::Subnet")) == 3  # two for the task, one for the computer
     groups = _all(template, "AWS::EC2::SecurityGroup").values()
     assert not [group for group in groups if "SecurityGroupIngress" in group["Properties"]]
     way_in = _only(template, "AWS::EC2::SecurityGroupIngress")["Properties"]
@@ -366,6 +375,26 @@ def test_the_task_is_the_smallest_there_is(template):
     assert "DesiredCount" not in _only(template, "AWS::ECS::Service")["Properties"]
 
 
+def test_only_a_test_runs_the_task_on_spare_capacity(template):
+    """In live the service and its cluster say what they said before there was another mode."""
+    assert template["Parameters"]["Mode"]["Default"] == "live"
+    assert template["Conditions"]["Test"] == {"Fn::Equals": [{"Ref": "Mode"}, "test"]}
+
+    def said(kind: str, test: bool) -> dict:
+        chosen = {name: value["Fn::If"][1 if test else 2]
+                  if isinstance(value, dict) and "Fn::If" in value else value
+                  for name, value in _only(template, kind).get("Properties", {}).items()}
+        return {name: value for name, value in chosen.items() if value != {"Ref": "AWS::NoValue"}}
+
+    live, test = (said("AWS::ECS::Service", which) for which in (False, True))
+    assert (live.pop("LaunchType"), said("AWS::ECS::Cluster", False)) == ("FARGATE", {})
+    assert test.pop("CapacityProviderStrategy") == [
+        {"CapacityProvider": "FARGATE_SPOT", "Weight": 1}]
+    assert said("AWS::ECS::Cluster", True) == {"CapacityProviders": ["FARGATE_SPOT"]}
+    assert live == test
+    assert json.dumps(template).count('"Fn::If": ["Test"') == 3  # nothing else differs
+
+
 def _functions(template: dict) -> dict:
     return {name: made["Properties"]
             for name, made in _all(template, "AWS::Lambda::Function").items()}
@@ -397,8 +426,9 @@ def _statements(template: dict, policy: str) -> list[dict]:
 
 
 @pytest.mark.parametrize(("name", "more"), [
-    ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin", "StartWork"]),
-    ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model"]),
+    ("Migrate", []), ("PublicDoor", ["FilesDoor", "SignInAdmin", "StartWork", "ReadAddress"]),
+    ("Work", ["FilesWrite", "SignInAdmin", "StartWork", "TakeWork", "Model",
+              "UseComputer if HasComputer"]),
     ("Events", ["RecordMessage"])])
 def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
     role = template["Resources"][_functions(template)[name]["Role"]["Fn::GetAtt"][0]]["Properties"]
@@ -406,26 +436,126 @@ def test_a_function_has_the_rights_it_needs_and_no_more(template, name, more):
     assert [_named(template, each) for each in role["ManagedPolicyArns"]] == ["RunNora", *more]
 
 
-def test_the_web_apps_address_is_told_or_asked_for_and_makes_no_circle(template):
-    """The sign-in service and the functions after it are told. The one whose address it is cannot
-    be: it may ask AWS for that address, and for no other function's."""
+def test_the_computer_has_no_role_and_reaches_no_network(template):
+    """What runs there may come from a stranger's text. It has nothing to sign in with, and a
+    network that leads nowhere, which is not the one the sign-in task is in."""
+    computer = _only(template, "AWS::BedrockAgentCore::CodeInterpreterCustom")["Properties"]
+    assert set(computer) == {"Name", "NetworkConfiguration"}  # no ExecutionRoleArn
+    # Two installations in one account have two names.
+    assert computer["Name"] == {
+        "Fn::Join": ["_", {"Fn::Split": ["-", {"Ref": "AWS::StackName"}]}]}
+    network = computer["NetworkConfiguration"]
+    assert network["NetworkMode"] == "VPC"
+    [walls], [room] = network["VpcConfig"]["SecurityGroups"], network["VpcConfig"]["Subnets"]
+    made = template["Resources"]
+    room, walls = made[room["Ref"]]["Properties"], made[walls["Ref"]]["Properties"]
+    assert room["VpcId"] == walls["VpcId"]
+    nowhere = room["VpcId"]["Ref"]
+    assert made[nowhere]["Properties"]["EnableDnsSupport"] is False
+    assert "SecurityGroupIngress" not in walls
+    # AWS's way to write that nothing may leave: no address is this one.
+    assert [rule["CidrIp"] for rule in walls["SecurityGroupEgress"]] == ["255.255.255.255/32"]
+    # Nothing else is in it: no gateway, route, endpoint or task.
+    assert {name for name, each in made.items() if nowhere in _references(each)} == {
+        "Room", "Walls"}
+
+
+def test_nothing_of_the_computer_is_made_until_a_zone_is_given_for_it(template):
+    """Not every Region has the service, and a stack without a computer must work there too."""
+    assert template["Parameters"]["ComputerZone"]["Default"] == ""
+    assert template["Conditions"]["HasComputer"] == {
+        "Fn::Not": [{"Fn::Equals": [{"Ref": "ComputerZone"}, ""]}]}
+    made = {name for name, each in template["Resources"].items() if "Condition" in each}
+    assert {re.sub("[0-9A-F]{8}$", "", name) for name in made} == {
+        "Nowhere", "Walls", "Room", "Computer", "UseComputer"}
+    assert {template["Resources"][name]["Condition"] for name in made} == {"HasComputer"}
+    # AWS holds an address in the network for hours, and a stack that had to delete it would fail.
+    assert {name for name in made if template["Resources"][name].get("DeletionPolicy") == "Retain"
+            } == {"Nowhere", "Walls", "Room"}
+    room = template["Resources"]["Room"]["Properties"]
+    assert room["AvailabilityZoneId"] == {"Ref": "ComputerZone"} and "AvailabilityZone" not in room
+    # What is always there names them only where they are there.
+    for name in set(template["Resources"]) - made:
+        always = json.loads(json.dumps(template["Resources"][name]), object_hook=lambda part: (
+            {} if part.get("Fn::If", [""])[0] == "HasComputer" else part))
+        assert not made & set(_references(always))
+
+
+def test_her_work_alone_may_use_the_computer_and_only_this_one(template):
+    told = {name: each["Environment"]["Variables"].get("COMPUTER")
+            for name, each in _functions(template).items()}
+    there = {"Fn::If": ["HasComputer", COMPUTER_ARN, {"Ref": "AWS::NoValue"}]}
+    assert told == {"Work": there, "PublicDoor": None, "Events": None, "Migrate": None}
+    assert _statements(template, "UseComputer") == [{
+        "Effect": "Allow", "Resource": COMPUTER_ARN, "Action": [
+            "bedrock-agentcore:StartCodeInterpreterSession",
+            "bedrock-agentcore:InvokeCodeInterpreter",
+            "bedrock-agentcore:StopCodeInterpreterSession"]}]
+
+
+def test_the_web_apps_address_is_told_or_read_and_makes_no_circle(template):
+    """The sign-in service and the functions after it are told. The one that the address leads to
+    cannot be: it reads what the stack wrote down, by a name that is another for each stack."""
     told = {name: each["Environment"]["Variables"].get("PORTAL")
             for name, each in _functions(template).items()}
-    address = {"Fn::GetAtt": ["PublicDoorUrl", "FunctionUrl"]}
+    address = {"Fn::Join": ["", ["https://", HOST]]}
     assert told == {"PublicDoor": None, "Work": address, "Events": address,
                     "Migrate": "https://localhost"}  # it runs before there is one
     assert template["Outputs"]["PublicDoorAddress"]["Value"] == address
-    own = _only(template, "AWS::IAM::ManagedPolicy", "OwnAddress")["Properties"]
-    assert own["PolicyDocument"]["Statement"] == [{
-        "Effect": "Allow", "Action": "lambda:GetFunctionUrlConfig",
-        "Resource": [arn := {"Fn::GetAtt": ["PublicDoor", "Arn"]},
-                     {"Fn::Join": ["", [arn, ":now"]]}]}]
-    assert [_named(template, role) for role in own["Roles"]] == ["PublicDoorRole"]
+    name = "web-app-${AWS::StackName}"
+    assert _functions(template)["PublicDoor"]["Environment"]["Variables"][
+        "PORTAL_NAME"] == {"Fn::Sub": name}
+    assert _only(template, "AWS::SSM::Parameter")["Properties"] == {
+        "Name": {"Fn::Sub": name}, "Type": "String", "Value": address}
+    assert _statements(template, "ReadAddress") == [{
+        "Effect": "Allow", "Action": "ssm:GetParameter", "Resource": {"Fn::Sub": (
+            "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/" + name)}}]
     made = template["Resources"]
     order = [*TopologicalSorter({  # it raises on a circle
         name: set(_references(each)) & set(made) for name, each in made.items()}).static_order()]
     [task] = _all(template, "AWS::ECS::TaskDefinition")
-    assert order.index("PublicDoor") < order.index("PublicDoorUrl") < order.index(task)
+    assert order.index("PublicDoorUrl") < order.index("WebApp") < order.index(task)
+
+
+#: AWS's own policies: https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/,
+#: using-managed-cache-policies.html and using-managed-origin-request-policies.html.
+KEEPS = cloudfront.CachePolicy.CACHING_OPTIMIZED.cache_policy_id  # by no cookie, query or sign-in
+KEEPS_NOTHING = cloudfront.CachePolicy.CACHING_DISABLED.cache_policy_id
+ALL_BUT_THE_HOST = (
+    cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER.origin_request_policy_id)
+
+
+def test_cloudfront_keeps_the_web_apps_files_and_nothing_that_is_somebodys(template):
+    """What may be kept is a list of two folders, whose files are the same for everybody, and is asked
+    for without anything of who asks. All else is passed on whole and never kept."""
+    settings = _only(template, "AWS::CloudFront::Distribution")["Properties"]["DistributionConfig"]
+    assert not {"CustomErrorResponses", "Logging", "WebACLId"} & set(settings)
+    secure = {"TargetOriginId": "door", "ViewerProtocolPolicy": "redirect-to-https"}
+    assert settings["CacheBehaviors"] == [
+        {"PathPattern": path, "CachePolicyId": KEEPS, **secure}
+        for path in ("/assets/*", "/basemap/*")]
+    rest = dict(settings["DefaultCacheBehavior"])
+    assert set(rest.pop("AllowedMethods")) == {*METHODS, "OPTIONS"}
+    assert rest == {"CachePolicyId": KEEPS_NOTHING, "OriginRequestPolicyId": ALL_BUT_THE_HOST,
+                    **secure}
+    # They are the folders whose files Caddy lets a browser keep, and none leads to Nora's door.
+    home = (ORY.parent / "portal/Caddyfile").read_text()
+    [kept] = re.findall(r"@hashed \{\s+path (.+)", home)
+    assert [each["PathPattern"] for each in settings["CacheBehaviors"]] == kept.split()
+    assert re.search(
+        r'header @hashed \{\s+match status 2xx 304\s+Cache-Control "public, [^}]+\}\s+'
+        r"header @hashed >Cache-Control no-store", home)  # or one refusal would be everybody's
+
+
+def test_cloudfront_waits_as_long_as_the_function_may_take(template):
+    settings = _only(template, "AWS::CloudFront::Distribution")["Properties"]["DistributionConfig"]
+    [origin] = settings["Origins"]
+    assert origin == {
+        "Id": "door", "ConnectionAttempts": 1, "DomainName": {"Fn::Select": [2, {"Fn::Split": [
+            "/", {"Fn::GetAtt": ["PublicDoorUrl", "FunctionUrl"]}]}]},
+        "CustomOriginConfig": {
+            "OriginProtocolPolicy": "https-only", "OriginSSLProtocols": ["TLSv1.2"],
+            "OriginReadTimeout": _functions(template)["PublicDoor"]["Timeout"]}}
 
 
 def test_the_pages_their_server_and_its_settings_are_those_of_home():
@@ -434,7 +564,7 @@ def test_the_pages_their_server_and_its_settings_are_those_of_home():
     assert re.findall(r"^COPY --from=portal (.+)$", recipe, re.M) == [
         "/srv /srv", "/etc/caddy/Caddyfile /etc/caddy/", "/usr/bin/caddy /opt/nora/caddy"]
     home = (ORY.parent / "portal/Dockerfile").read_text()
-    assert re.search(r"^COPY deploy/portal/Caddyfile .*/etc/caddy/$", home, re.M)
+    assert re.search(r"^COPY --chmod=644 deploy/portal/Caddyfile .*/etc/caddy/$", home, re.M)
     assert re.search(r"^COPY --from=app /nora/portal/dist /srv$", home, re.M)
     # What the function adds to those settings: she is asked for before a call goes to her door. The
     # paths are home's, and two that the door answers there on a port of its own. No header is added.
@@ -444,6 +574,16 @@ def test_the_pages_their_server_and_its_settings_are_those_of_home():
     assert added.index("import afresh") < added.index("forward_auth {$NORA_WAKE}") < added.index(
         "reverse_proxy {$NORA_PUBLIC_DOOR}")
     assert not re.search(r"^\s*header", added, re.M)
+
+
+@pytest.mark.parametrize("folder", ["aws", "portal"])
+def test_an_image_can_be_read_whatever_the_umask_of_the_checkout_was(folder):
+    """What runs there is not the user who owns the files, and Docker keeps their modes."""
+    recipe = (ORY.parent / folder / "Dockerfile").read_text()
+    copied = re.findall("^COPY (?!--from=).+", recipe.rpartition("\nFROM ")[2], re.M)
+    assert copied and all(line.startswith("COPY --chmod=644 ") for line in copied)
+    if folder == "portal":
+        assert "RUN npm run build && chmod -R a+rX dist\n" in recipe
 
 
 def test_what_takes_telegrams_messages_reads_and_nudges_and_changes_nothing(template):
@@ -498,7 +638,8 @@ def test_one_page_shows_her_functions_her_queue_and_her_models(template):
 def test_the_schema_is_brought_up_to_date_before_the_door_changes(template):
     step = _only(template, "AWS::CloudFormation::CustomResource")["Properties"]
     assert step["ServiceToken"] == {"Fn::GetAtt": ["Migrate", "Arn"]}
-    assert step["Image"] == {"Ref": "ImageUri"}  # so that a new image runs it again
+    # So that a new image runs it again, and new files, which another database comes with.
+    assert (step["Image"], step["Files"]) == ({"Ref": "ImageUri"}, {"Ref": "FilesVersion"})
     # The stack hears of a function that was cut off, and does not wait the usual hour for it.
     assert _functions(template)["Migrate"]["Timeout"] < step["ServiceTimeout"] <= 900
     for name in ("PublicDoor", "Work", "Events"):

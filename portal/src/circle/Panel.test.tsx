@@ -2,7 +2,7 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi, onTestFinished } from "vitest";
 import { people } from "../api/sample/common";
 import { onceDone } from "../testWait";
 
@@ -85,6 +85,9 @@ afterEach(async () => {
 
 test("with only what Nora serves today, the page shows people, Nora, the rooms, the places and what is planned", async () => {
   vi.stubEnv("VITE_NORA_DATA", "api");
+  // A city that goes on opening: one that cannot be opened takes its pins away again.
+  vi.doMock("../map/city", () => ({ City: { open: () => new Promise(() => {}) } }));
+  onTestFinished(() => void vi.doUnmock("../map/city"));
   vi.resetModules();
   const page = await load();
   vi.stubGlobal("fetch", (r: Request) => page.sampleFetch(r));
@@ -106,6 +109,31 @@ test("with only what Nora serves today, the page shows people, Nora, the rooms, 
   await act(async () => page.moment.seek(Date.now() - 40 * 86_400_000));
   await says("Nora keeps nothing of this day.");
   expect([box.querySelector("[data-row=person-theo]"), /right now|Try again/.test(words()), !!button("Back to now")]).toEqual([null, false, true]);
+});
+
+test("an event at a place that Nora found has its flag there, and its card says whose data that is and has a way there", async () => {
+  // A city that draws nothing: one that cannot be opened takes the flags away again.
+  const credited = vi.fn(), own = { credited, free: { left: 0, top: 0, right: 0, bottom: 0 }, project: () => [0, 0], toward: () => null };
+  vi.doMock("../map/city", () => ({ City: { open: async () => new Proxy(own, { get: (all, name) => (name === "then" ? undefined : all[name as keyof typeof all] ?? (() => undefined)) }) } }));
+  onTestFinished(() => void vi.doUnmock("../map/city"));
+  vi.resetModules();
+  const page = await load();
+  await show(page, { event: "thread-football" });
+  await says("The park pitches");
+  const flags = () => [...box.querySelectorAll<HTMLElement>(".flag[aria-pressed=true]")].map((f) => f.dataset.at), ways = () => box.querySelectorAll(".panel a[target=_blank]").length;
+  await vi.waitFor(() => onceDone(() => expect([flags().length, ways(), words().includes("CSDI Portal")]).toEqual([1, 0, false])), 5_000);
+  const at = (places: object[]) => act(async () => void client.setQueriesData({ queryKey: ["map", "events"] }, (was: { payload: { items: { id: string; event: object }[] } } | undefined) => {
+    const now = structuredClone(was!), it = now.payload.items.find((th) => th.id === "thread-football")!;
+    it.event = { ...it.event, places };
+    return now;
+  }));
+  const hall = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, words: "Cedar Hall" };
+  await at([hall]);
+  await says("Cedar Hall");
+  await vi.waitFor(() => onceDone(() => expect([flags(), ways(), words().includes("CSDI Portal")]).toEqual([["[3,4]"], 1, true])), 5_000);
+  await vi.waitFor(() => expect(credited.mock.lastCall![0]).toContain("CSDI Portal"));
+  await at([{ ...hall, point: null }]);
+  await vi.waitFor(() => onceDone(() => expect([flags(), ways(), words().includes("CSDI Portal")]).toEqual([[], 1, false])), 5_000);
 });
 
 test("the menu says who is where from the live positions alone, beside every page", async () => {

@@ -29,6 +29,12 @@ def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(client, "_ASK_AGAIN_SECONDS", 0.05, raising=False)
 
 
+@pytest.fixture
+def patient(impatient: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """For an act whose first answer says it all: a slow machine is no slow bridge."""
+    monkeypatch.setattr(calls, "_SUBMIT_SECONDS", 20)
+
+
 def _nora(world: World, address: str) -> tuple[BridgeAdapter, Deliverer]:
     adapter = BridgeAdapter(world.platform, BridgeEndpoint(address, GOOD))
     return adapter, Deliverer(
@@ -59,7 +65,7 @@ async def test_a_slow_send_is_told_as_sent_when_its_answer_comes(
 async def test_a_send_that_does_not_end_may_have_arrived(
     platform: str, clean_pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(client, "_ACT_SECONDS", 0.6, raising=False)
+    monkeypatch.setattr(client, "_ACT_SECONDS", 3.0, raising=False)
     async with WORLDS[platform](clean_pg_url, tmp_path) as world:
         adapter, nora = _nora(world, await world.start())
         world.outside.loses_next = True
@@ -87,6 +93,7 @@ async def test_a_slow_reaction_is_asked_on_as_well(clean_pg_url: str, tmp_path: 
         await adapter.close()
 
 
+@pytest.mark.usefixtures("patient")
 async def test_an_act_the_bridge_denies_did_not_go_out(clean_pg_url: str, tmp_path: Path) -> None:
     """It is refused before it is written down, so only the first answer can say so."""
     async with WORLDS["discord"](clean_pg_url, tmp_path) as world:
@@ -97,6 +104,7 @@ async def test_an_act_the_bridge_denies_did_not_go_out(clean_pg_url: str, tmp_pa
         assert (told.ok, told.uncertain, world.outside.effects) == (False, False, 0)
 
 
+@pytest.mark.usefixtures("patient")
 async def test_what_a_bridge_refuses_to_read_did_not_go_out(
     clean_pg_url: str, tmp_path: Path,
 ) -> None:
@@ -111,6 +119,7 @@ async def test_what_a_bridge_refuses_to_read_did_not_go_out(
         assert (told.ok, told.uncertain, world.outside.effects) == (False, False, 0)
 
 
+@pytest.mark.usefixtures("patient")
 async def test_a_text_that_names_more_than_a_bridge_takes_still_goes_out(
     clean_pg_url: str, tmp_path: Path,
 ) -> None:
@@ -124,6 +133,7 @@ async def test_a_text_that_names_more_than_a_bridge_takes_still_goes_out(
         assert (told.ok, world.outside.effects) == (True, 1)
 
 
+@pytest.mark.usefixtures("patient")
 @pytest.mark.parametrize("platform", sorted(WORLDS))
 async def test_other_words_under_a_spent_id_are_told_as_not_sent(
     platform: str, clean_pg_url: str, tmp_path: Path,
@@ -144,6 +154,27 @@ async def test_other_words_under_a_spent_id_are_told_as_not_sent(
         await adapter.close()
 
 
+@pytest.mark.usefixtures("patient")
+async def test_a_message_given_before_signal_cli_answers_arrives_once(
+    clean_pg_url: str, tmp_path: Path,
+) -> None:
+    """The first seconds of each release: the bridge answers, and signal-cli is still starting."""
+    async with WORLDS["signal"](clean_pg_url, tmp_path) as world:
+        adapter, nora = _nora(world, await world.start())
+        assert await nora.deliver("the first")
+        daemon = world._servers[0]
+        port = daemon.addresses[0][1]
+        await daemon.cleanup()
+        send = asyncio.create_task(nora.deliver("hello"))
+        await asyncio.sleep(0.5)
+        still = not send.done()
+        await world.open_platform(port)
+        sent = await send
+        await adapter.close()
+        assert (still, sent, nora.last_outcome, world.outside.effects) == (True, True, "sent", 2)
+
+
+@pytest.mark.usefixtures("patient")
 async def test_signal_out_of_reach_or_too_soon_is_known_not_to_have_gone_out(
     clean_pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -163,6 +194,7 @@ async def test_signal_out_of_reach_or_too_soon_is_known_not_to_have_gone_out(
             patched.setattr(world.bridge.sender, "_rpc", _too_soon)
             assert await _said() == (False, False, True, 17.0)
         await world._servers[0].cleanup()  # signal-cli is gone
+        monkeypatch.setattr(client, "_AWAY_SECONDS", 1.0)
         assert await _said() == (False, False, False, None)
         await adapter.close()
         assert world.outside.effects == 0

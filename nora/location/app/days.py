@@ -302,6 +302,10 @@ class PastDayReads:
 
         return await self._answer(source, work)
 
+    async def shared_now(self, viewer: str) -> dict[str, PastPerson]:
+        """Who `viewer` may see and who shares at this moment."""
+        return (await self._people(viewer))[0]
+
     async def _people(self, viewer: str) -> tuple[dict[str, PastPerson], frozenset[str]]:
         """Who may be seen and shares now, and of whom a circle's sharing cannot be told."""
         admitted = await self._positions.snapshot_access(viewer)

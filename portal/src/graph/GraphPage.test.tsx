@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { ThreadItem } from "../api/client";
 import type { Holding } from "../api/holdings";
+import { sampleAttached } from "../api/sample/photos";
 import { talk } from "../conversation/state";
 import { session } from "../shell/session";
 import { setMoving } from "../thread/pace";
@@ -200,6 +201,20 @@ test("a row shows at once with all that is known of it, and its words and the wa
   expect(find(".gnote").textContent).toBe("");
 });
 
+test("a message that is opened has the picture that came with it, beside its words", async () => {
+  const photo = sampleAttached("photo-3-0");
+  await open([row("seen", "item", "message", 1, { by: "ann", text: "look", attached: [photo] })], { row: "seen" });
+  expect(find(".gself h2").textContent).toContain("look");
+  expect(find<HTMLImageElement>(".gself .came-pic img").alt).toBe(photo.description);
+});
+
+test.each([["English", "we could go there ".repeat(20)], ["Chinese", "不如我們去那裏".repeat(14)]])("%s words that take long to read do not stand as a heading, and a few do", async (_, text) => {
+  await open([row("long", "item", "message", 1, { by: "ann", text }), row("short", "item", "message", 2, { by: "ann", text: "look" })], { row: "long" });
+  expect(find<HTMLElement>(".gself h2").dataset.long).toBe("true");
+  await act(async () => go({ row: "short" }));
+  expect(find<HTMLElement>(".gself h2").dataset.long).toBeUndefined();
+});
+
 test("a story waits at its first step until every word of it was read, and then goes on by itself", async () => {
   await open(matter(), { tell: "aim" }, { silent: "words" });
   const at = () => [...box.querySelectorAll(".greel li button")].findIndex((b) => b.hasAttribute("aria-current"));
@@ -363,7 +378,7 @@ test("what a row is and whose stands there at once, and its words when they were
   expect(await seen(row("g", "item", "some new kind", 2))).toEqual(["Heard from outside", "…"]);
 });
 
-const came = (kind: Holding["attached"][number]["kind"], description: string | null = null) => [{ kind, description }];
+const came = (kind: Holding["attached"][number]["kind"], description: string | null = null) => [{ kind, description, picture: null }];
 const sent = (text: string, more: Partial<Holding> = {}) => ({ text, words: "sent" as const, ...more });
 test.each<[string, Holding, string[]]>([
   ["a conversation with a name", row("a", "aggregate", "exchange", 2, sent("who comes?", { title: "The harbour walk", lines: line("cites", "b", "c") })), ["A conversation of 2 messages", "The harbour walk"]],

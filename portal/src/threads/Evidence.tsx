@@ -9,7 +9,7 @@ import type { Noted } from "./called";
 import { Lit, Where } from "./Facts";
 import { Linked } from "./Linked";
 import { Note } from "./Note";
-import { Sent, type SentWith } from "./sent";
+import { Sent, Shots, shotsOf, useLarge, type SentWith, type Shot } from "./sent";
 
 export type Seen = {
   id: string;
@@ -37,7 +37,7 @@ const together = (a: Seen, b: Seen) =>
 
 /** The newest first, or as it was `talked`, a few of them until all are asked for. What one person said in a row stands together, and in a talk, whose day stands above it, with the hour alone. `open` leads from each to its own place, and then its thread in the picture ends at it. */
 export function Evidence({ seen, talked = false, few = FEW, open, children }: { seen: Seen[]; talked?: boolean; few?: number; open?: (id: string) => void; /** What is said once everything is shown. */ children?: ReactNode }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), [large, shown] = useLarge();
   // One without words that nothing came with would be an empty row.
   const rows = seen.filter((s) => s.text || s.sent?.length).sort((a, b) => (talked ? ms(a) - ms(b) : ms(b) - ms(a)) || 0);
   const groups: Seen[][] = [];
@@ -47,15 +47,21 @@ export function Evidence({ seen, talked = false, few = FEW, open, children }: { 
   }
   return (
     <>
-      <ol className="seen">{groups.map((g) => <Group key={g[0]!.id} group={g} talked={talked} open={open} />)}</ol>
+      {/* Called by its oldest, which stays when the same person says more. */}
+      <ol className="seen">{groups.map((g) => <Group key={(talked ? g[0]! : g.at(-1)!).id} group={g} talked={talked} open={open} large={large} />)}</ol>
+      {shown}
       {rows.length > few && <button className="b sm seen-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("seen.fewer") : t("seen.all", { count: rows.length })}</button>}
       {(all || rows.length <= few) && children}
     </>
   );
 }
 
-function Group({ group, talked, open }: { group: Seen[]; talked: boolean; open: ((id: string) => void) | undefined }) {
+type OpenLarge = ReturnType<typeof useLarge>[0];
+
+function Group({ group, talked, open, large }: { group: Seen[]; talked: boolean; open: ((id: string) => void) | undefined; large: OpenLarge }) {
   const names = useNames(), { as, by, room, at } = group[0]!;
+  // Those of one person in a row are turned through together.
+  const shots = group.map((s) => shotsOf(s.id, s.sent ?? [], { by, room: s.room, at: s.at }));
   return (
     <li className={by === "nora" ? "seer hers" : "seer"} data-as={as}>
       {by === "nora" ? <img className="nv" src={emblem} alt="" /> : by ? <Avatar person={by} /> : <span className="av" aria-hidden="true" />}
@@ -67,15 +73,17 @@ function Group({ group, talked, open }: { group: Seen[]; talked: boolean; open: 
             {at && <time dateTime={at}>{talked ? hourMinute(Date.parse(at)) : clock(at)}</time>}
           </p>
         )}
-        {group.map((s) => <Piece key={s.id} seen={s} open={open} />)}
+        {group.map((s, i) => <Piece key={s.id} seen={s} open={open} shots={shots[i]!} large={(key, from) => large(shots.flat(), key, from)} />)}
       </div>
     </li>
   );
 }
 
-function Piece({ seen: s, open }: { seen: Seen; open: ((id: string) => void) | undefined }) {
+function Piece({ seen: s, open, shots, large }: { seen: Seen; open: ((id: string) => void) | undefined; shots: Shot[]; large: (key: string, from: HTMLElement) => void }) {
+  // A picture stands for itself, or its sender would seem to have said what Nora sees in it. Only the way to its row needs some words.
+  const lines = (s.sent ?? []).filter((thing) => !thing.picture || (!s.text && !!open));
   const words = s.as === "said" ? s.text && <Linked text={s.text} plain={!!open} /> : <span className={s.gone ? "gone" : undefined}>{s.text}</span>;
-  const things = !!s.sent?.length && <Sent things={s.sent} />;
+  const things = !!lines.length && <Sent things={lines} />;
   const below = s.as === "told" && (s.below ?? (s.at && (s.guess ? age(s.at) : clock(s.at))));
   const tags = (s.guess || s.disputed) && <>{s.guess && <span className="tag">{t("tag.guess")}</span>}{s.disputed && <span className="tag">{t("tag.disputed")}</span>}</>;
   const { id: lit, light } = use(Lit);
@@ -83,7 +91,8 @@ function Piece({ seen: s, open }: { seen: Seen; open: ((id: string) => void) | u
     <div className="piece" data-lit={lit === s.id || undefined} onPointerEnter={() => light(s.id)} onPointerLeave={() => light(null)}>
       {open && <i className="gpin" data-pin={s.id} />}
       {open ? <button className="bub" data-sent={!words || undefined} onClick={() => open(s.id)}>{words && <span className="cutoff">{words}</span>}{things}</button>
-        : s.as === "told" ? <p className="bub">{words}</p> : <Long things={things}>{words}</Long>}
+        : s.as === "told" ? <p className="bub">{words}</p> : (words || things) && <Long things={things}>{words}</Long>}
+      <Shots shots={shots} open={large} />
       {(below || tags) && <p className="small soft">{tags}{below && <span>{below}</span>}</p>}
       {!open && s.note && s.text && <Note note={s.note} name={s.text} folded />}
     </div>

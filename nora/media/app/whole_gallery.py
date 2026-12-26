@@ -15,7 +15,8 @@ from typing import Protocol
 
 from nora.domain.api import NamedRoom, Page, Read
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
-from nora.domain.media import sniff_media_type
+from nora.domain.media import HANDLE_CHARS, sniff_media_type
+from nora.domain.sent import SentPicture
 from nora.domain.sightings import PictureFaces
 from nora.media.app.gallery import (
     AT_ONCE,
@@ -53,6 +54,8 @@ log = logging.getLogger(__name__)
 
 #: How many of the rooms' pictures one page of a search looks through, beside as many of the posts'.
 _LOOKED_THROUGH = 300
+#: The most pictures told of at once for the messages of a thread or of a page of rows.
+_OF_MESSAGES = 1000
 
 
 @dataclass(frozen=True)
@@ -175,6 +178,35 @@ class WholeGallery:
                 released(medium.reading, self._screen) if texts else None,
                 may_tell_where=room is not None and medium.is_video))
         return tuple(found)
+
+    async def sent_with(
+        self, viewer: str, asked: Collection[tuple[str, str]],
+    ) -> dict[tuple[str, str], SentPicture]:
+        """`SentPictures`, under the same access as every other read here."""
+        wanted = {(message.removeprefix("item:"), handle): (message, handle)
+                  for message, handle in asked if message and handle}
+        if not wanted:
+            return {}
+
+        async def _load(
+            scope: FileScope, _units: frozenset[str],
+        ) -> dict[tuple[str, str], SentPicture]:
+            page = await self._store.of_messages(
+                scope, {message for message, _ in wanted}, _OF_MESSAGES)
+            if not page.complete:
+                log.warning("some pictures of messages could not be told")
+            found = {}
+            for one in await self._shown(viewer, page.media):
+                key, small = one.medium.file.key, one.medium.small
+                named = wanted.get((key.message, one.medium.file.sha256[:HANDLE_CHARS]))
+                if named is not None:
+                    found[named] = SentPicture(
+                        key.encode(), one.medium.is_video, one.medium.width, one.medium.height,
+                        one.medium.seconds, None if small is None else (
+                            blob_key(key, "small"), small.sha256, small.width, small.height))
+            return found
+
+        return await self._authority.twice(viewer, _load)
 
     async def _one(self, viewer: str, scope: FileScope, key: FileKey) -> ShownRoomMedium:
         medium = await self._store.medium(scope, key)

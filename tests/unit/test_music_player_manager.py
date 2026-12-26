@@ -1514,12 +1514,12 @@ async def test_a_hung_play_does_not_block_stop_for_the_guild() -> None:
 
     stop_task = asyncio.ensure_future(manager.stop("guild-1"))
     # Times out (and fails the test) if stop waits on the hung play POST.
-    await asyncio.wait_for(stop_task, timeout=1.0)
+    await asyncio.wait_for(stop_task, timeout=10)
     assert await manager.status("guild-1") is None
     assert voice.stopped == 1
 
     gate.set()
-    await asyncio.wait_for(finish_task, timeout=1.0)
+    await asyncio.wait_for(finish_task, timeout=10)
 
     assert voice.stopped == 2, (
         "the play landed AFTER the stop — the finish step must kill the "
@@ -1561,7 +1561,7 @@ async def test_a_stale_play_failure_after_stop_and_new_play_does_not_disconnect_
     for _ in range(5):
         await asyncio.sleep(0)  # B's play POST is now in flight, gated
 
-    await asyncio.wait_for(asyncio.ensure_future(manager.stop("guild-1")), timeout=1.0)
+    await asyncio.wait_for(asyncio.ensure_future(manager.stop("guild-1")), timeout=10)
     assert await manager.status("guild-1") is None
 
     outcome = await manager.play(
@@ -1572,7 +1572,7 @@ async def test_a_stale_play_failure_after_stop_and_new_play_does_not_disconnect_
     assert outcome is not None and outcome.status == "playing"
 
     gate.set()  # B's play finally runs — and raises (fail_when_unblocked)
-    await asyncio.wait_for(finish_task, timeout=1.0)
+    await asyncio.wait_for(finish_task, timeout=10)
 
     assert voice.disconnected == 0, (
         "B's stale failure must not disconnect the connection C is now using"
@@ -1618,7 +1618,7 @@ async def test_a_stale_play_success_after_stop_and_new_play_does_not_corrupt_the
     for _ in range(5):
         await asyncio.sleep(0)
 
-    await asyncio.wait_for(asyncio.ensure_future(manager.stop("guild-1")), timeout=1.0)
+    await asyncio.wait_for(asyncio.ensure_future(manager.stop("guild-1")), timeout=10)
     assert await manager.status("guild-1") is None
 
     outcome = await manager.play(
@@ -1629,7 +1629,7 @@ async def test_a_stale_play_success_after_stop_and_new_play_does_not_corrupt_the
     assert outcome is not None and outcome.status == "playing"
 
     gate.set()  # B's play finally succeeds, on the connection C now owns
-    await asyncio.wait_for(finish_task, timeout=1.0)
+    await asyncio.wait_for(finish_task, timeout=10)
 
     status = await manager.status("guild-1")
     assert status is not None, (

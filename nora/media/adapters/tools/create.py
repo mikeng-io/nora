@@ -12,7 +12,13 @@ from nora.agent.toolkit.files import (
     _handle_hex,
     _is_external_reference,
 )
-from nora.agent.toolkit.results import HELD, _record_media, _send_status, held_note
+from nora.agent.toolkit.results import (
+    HELD,
+    _record_media,
+    _send_status,
+    held_note,
+    unsent_note,
+)
 from nora.domain.media import (
     HANDLE_CHARS,
     MediaBlob,
@@ -534,10 +540,8 @@ async def _image_create__store_blob(c):
             None,
             {
                 "status": "unavailable",
-                "note": (
-                    "I made the image but couldn't send "
-                    "it to this chat. Say so plainly, and do not pretend it arrived."
-                ),
+                "note": "I made the image but couldn't send it to this chat. " + unsent_note(
+                    c.deliverer, "Say so plainly, and do not pretend it arrived."),
             },
         )
     return (False, None, None)

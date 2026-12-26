@@ -117,12 +117,12 @@ async def test_a_song_still_on_its_way_when_nora_gives_up_is_told_as_unknown(
     controller, _player = world
     control._voice_seconds = 1.0
     controller.gate = asyncio.Event()
-    asyncio.get_running_loop().call_later(1.3, controller.gate.set)
 
     told = await BridgeMusicTool(control=control).play(
         conversation_id=TEXT_ROOM, sender_ids=frozenset({ASKER}), query_or_url="a")
 
     assert (told.status, told.uncertain) == ("unavailable", True)
+    controller.gate.set()
     await until(lambda: controller.did("play"))
     assert len(controller.did("play")) == 1
 
@@ -165,11 +165,11 @@ async def test_a_reply_still_under_way_when_nora_gives_up_is_unknown_and_never_w
     await player.hub.join(GUILD, ROOM)
     control._voice_seconds = 1.0
     controller.gate = asyncio.Event()
-    asyncio.get_running_loop().call_later(1.3, controller.gate.set)
 
     sent = await _adapter(world, control, _Speaker()).send(target=_TARGET, text="hello")
 
     assert (sent.ok, sent.uncertain) == (False, True)
+    controller.gate.set()
     await until(lambda: controller.did("say"))
     assert (len(controller.did("say")), player.bridge.actions) == (1, [])
 

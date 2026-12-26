@@ -42,6 +42,9 @@ export function byMonth(items: Item[]): [month: string, Item[]][] {
 /** How wide a picture is for its height. One that nobody has measured stands upright, as most posts do; one that is very long is cut. */
 export const ratioOf = ({ width, height }: Pick<Item, "width" | "height">) => (width && height ? Math.min(2.2, Math.max(0.6, width / height)) : 0.8);
 
+/** A video's length as minutes and seconds. */
+export const lasts = (seconds: number) => { const all = Math.max(1, Math.round(seconds)); return `${Math.floor(all / 60)}:${String(all % 60).padStart(2, "0")}`; };
+
 /** As many words as Nora looks for at once (`_WORDS_MOST` in gallery_api.py), told apart as she does. */
 export const WORDS_MOST = 12;
 export const wordsOf = (text: string) => text.split(/[\s\0\x1c-\x1f\x85]+/).filter(Boolean);

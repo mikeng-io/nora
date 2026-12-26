@@ -101,6 +101,8 @@ RULE_TESTS = {
     "R-207": "test_before_a_first_management_action_what_is_not_theirs_is_named_and_goes",
     "R-208": "test_a_code_is_refused_for_somebody_else_too_late_after_a_newer_one_and_after_tries",
     "R-209": "test_a_fact_keeps_its_value_aloud_and_never_an_old_name",
+    "R-210": "test_no_point_is_kept_and_nothing_sent_that_should_not_be",
+    "R-211": "test_somebody_the_map_does_not_show_reads_as_somebody_unknown",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

@@ -9,7 +9,9 @@ ENGINE_SQL_OWNERS = (
     # The naming job's work list, outside every pass: a claim's own note, which the reflection's
     # model wrote, goes back to that model only beside notes the same people may read.
     | {("nora.memory.adapters.reviser", "SqlClaimsToRevise.to_revise"),
-       ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill")}
+       ("nora.memory.adapters.reviser", "SqlClaimsToRevise.fill"),
+       ("nora.memory.adapters.plan_places", "SqlPlansToPlace.to_place"),
+       ("nora.memory.adapters.plan_places", "SqlPlansToPlace.keep")}
     # The operator's own commands over situations without an end or a day, outside every pass. An
     # open intention only ever keeps one back, so none is hidden from that check.
     | {("nora.memory.adapters.situation_ends", "_hung_on"),
@@ -153,8 +155,9 @@ ENGINE_SQL_OWNERS = (
     # of admitted rows' messages only whose each is, that it stands and which pictures it
     # carried; and what the pictures of the messages a claim cites show.
     | {("nora.memory.adapters.query_engine_holdings", name)
-       for name in ("holding_candidates", "_paths", "open_holding_ids", "outbound_edge_ids",
-                    "message_facts", "message_media", "media_shown")}
+       for name in ("holding_candidates", "_candidates", "_paths", "open_holding_ids",
+                    "outbound_edge_ids", "message_facts", "message_media", "newest_media",
+                    "media_shown")}
     # Of rows already admitted: whether each says anything, the one row it only holds and the
     # lines of its newest claims. They answer ids alone, each then admitted like any other.
     | {("nora.memory.adapters.query_engine_told", name)
@@ -410,6 +413,7 @@ WRITE_SQL_OWNERS = {
 } | {
     ("nora.media.adapters.sent_media_store", "SqlSentMedia.page"),
     ("nora.media.adapters.sent_media_store", "SqlSentMedia.medium"),
+    ("nora.media.adapters.sent_media_store", "SqlSentMedia.of_messages"),
     ("nora.infra.sql.attachment_notices", "tell_small_copies"),
     ("nora.media.adapters.small_copy_store", "SqlSmallCopies._shown"),
 } | {

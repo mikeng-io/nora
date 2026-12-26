@@ -22,6 +22,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import aiohttp
+import pytest
 
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.web.v1.services import issue_service_credential
@@ -214,8 +215,9 @@ def test_signal_wrapper_reaches_the_cli_boundary(
     assert journal.parent.exists()
 
 
+@pytest.mark.parametrize("asked", [False, True], ids=["mended", "asked to stop"])
 async def test_signal_wrapper_tells_a_broken_journal_and_never_starts_signal_cli(
-        clean_pg_url, _redis_container, tmp_path):
+        clean_pg_url, _redis_container, tmp_path, asked):
     env, argv = _compose_run(
         clean_pg_url, _redis_url(_redis_container), tmp_path,
         service="signal-bridge", entry=WRAPPER, needs_config_mount=False)
@@ -237,10 +239,13 @@ async def test_signal_wrapper_tells_a_broken_journal_and_never_starts_signal_cli
                     await asyncio.sleep(0.1)
         assert (health["session"]["reason"], health["capture"]["reason"]) == (
             "daemon_unreachable", "journal_broken")
-        folder.unlink()  # mended: it ends, and Compose starts it anew
+        if asked:
+            proc.send_signal(signal.SIGTERM)
+        else:
+            folder.unlink()  # mended: it ends, and Compose starts it anew
         async with asyncio.timeout(30):
             out, err = await proc.communicate()
-        assert (proc.returncode, b"journal broken" in out) == (1, True)
+        assert (proc.returncode, b"journal broken" in out) == (0 if asked else 1, True)
         assert b"FileNotFoundError" not in err, "signal-cli, which is not here, was started"
     finally:
         if proc.returncode is None:
@@ -300,12 +305,12 @@ def test_discord_entry_serves_v1_before_connecting(
             conn.request("GET", path, headers={"Authorization": f"Bearer {credential}"})
             assert conn.getresponse().status == expected, path
             conn.close()
+        proc.send_signal(signal.SIGTERM)  # it ends as it is asked to, still trying to connect
+        assert proc.wait(timeout=5) == 0
     finally:
         if proc.poll() is None:
-            proc.send_signal(signal.SIGTERM)
+            proc.kill()
             proc.wait(timeout=10)
-    # It either still lived (connect retry loop) or died on real auth — both
-    # are past the config boundary this smoke owns.
     err = proc.stderr.read() if proc.stderr else ""
     assert "ACCOUNT_KEY" not in err
     assert "ModuleNotFoundError" not in err

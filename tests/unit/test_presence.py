@@ -463,4 +463,5 @@ def test_the_web_app_does_not_say_groups_stay_out_of_the_conversation() -> None:
     signal = render_presence(Presence("signal", direct=True, other_groups=True)).render()
 
     assert "one person alone in the web app" in web and "group chats" not in web
+    assert "everyone who shares their location with this person" in web
     assert "You are also in group chats, which you do not discuss here." in signal

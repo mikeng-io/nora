@@ -9,15 +9,13 @@ import type { Held } from "./holdings";
 import type { Knot } from "./model";
 import type { Scene } from "./scene";
 import { aimOf, DEEP, linesAmong, storyOf, type Beat } from "./story";
-import { noted, quoted, useRowWords, Words, wordsOf } from "./words";
+import { long, noted, quoted, useRowWords, Words, wordsOf } from "./words";
 
 const GOES = 1_900;
 /** Long enough to read it aloud. */
 const reads = (words: string) => 2_100 + words.length * 58;
 /** What a note says now, told below its name. */
 const alsoOf = (k: Knot) => (noted(k.row) && k.row.text ? beyond(k.row, wordsOf(k))[0] : null);
-/** More than this is set smaller, or it runs off the page. */
-const long = (words: string) => words.length > 160 || undefined;
 /** What is still to come is shown where it comes down. */
 const spotOf = ({ knot: k, says }: Beat) => (k.end !== null && (says === "graph.tells.next" || says === "graph.tells.then") ? { t: k.end, y: 0.03, z: k.z } : { t: k.t, y: k.y, z: k.z });
 

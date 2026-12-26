@@ -13,7 +13,6 @@ import { t } from "./i18n";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
-import { SettingsPage } from "./settings/SettingsPage";
 import { toCircle, toDocument, toDocuments, toFile, toManage, toMusic, toNora, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
@@ -26,11 +25,12 @@ import { useTab } from "./shell/tab";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
 import { Weave } from "./thread/Weave";
-import { YouPage } from "./you/YouPage";
 
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
+const SettingsPage = lazyRouteComponent(() => import("./settings/SettingsPage"), "SettingsPage");
+const YouPage = lazyRouteComponent(() => import("./you/YouPage"), "YouPage");
 const PicturesPage = lazyRouteComponent(() => import("./pictures/PicturesPage"));
 const StatusPage = lazyRouteComponent(() => import("./status/StatusPage"));
 const FilePage = lazyRouteComponent(() => import("./documents/FilePage"));
@@ -209,7 +209,7 @@ const you = createRoute({
   getParentRoute: () => frame,
   path: "/you",
   staticData: { called: "nav.you" },
-  loader: toYou,
+  loader: () => { toYou(); return YouPage.preload?.(); },
   validateSearch: (s: Record<string, unknown>): { view?: "control" | undefined } => ({ view: s.view === "control" ? s.view : undefined }),
   component: function You() {
     const go = you.useNavigate();
@@ -217,7 +217,7 @@ const you = createRoute({
     return <YouPage view={you.useSearch().view ?? "beliefs"} show={(view) => void go({ search: view === "control" ? { view } : {}, replace: true, viewTransition: false })} />;
   },
 });
-const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, component: SettingsPage });
+const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, loader: () => SettingsPage.preload?.(), component: () => <SettingsPage /> });
 const reference = createRoute({ getParentRoute: () => frame, path: "/api", staticData: { called: "api.title" }, component: () => <ApiPage /> });
 const manage = createRoute({
   getParentRoute: () => frame,

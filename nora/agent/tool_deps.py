@@ -121,6 +121,8 @@ class ToolDeps:
     social_source: Any = None
     presence_source: Any = None
     unit_places: Any = None
+    # `nora.location`'s `MapReads`; None leaves positions unavailable in a person's own web chat.
+    map_reads: Any = None
     presence_circles: Any = ()
     location_trusted: bool = False
     mobility: Any = None

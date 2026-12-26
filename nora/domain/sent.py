@@ -5,8 +5,9 @@ told the words and, of each marker, what kind of thing it was."""
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from typing import Literal, get_args
+from typing import Literal, Protocol, get_args
 
 from nora.domain.media import HANDLE_CHARS, render_placeholder
 
@@ -32,12 +33,37 @@ class SentThing:
     description: str | None = None
     #: The start of its content hash, for Nora alone: it never leaves on an API.
     handle: str = ""
+    #: The graph id of the message it came with, for Nora alone, where it may have bytes.
+    carrier: str = ""
 
     @property
     def marker(self) -> str:
         """How Nora reads it in a transcript."""
         label = {"voice": "voice note", "gif": "GIF"}.get(self.kind, self.kind)
         return render_placeholder(label, self.handle, self.description or "")
+
+
+@dataclass(frozen=True, slots=True)
+class SentPicture:
+    """A picture or a video of a message as the gallery shows it to one person: its id there, its
+    measures upright, a video's length, and its small copy as key, hash, width and height. `id`
+    and keys grant nothing."""
+
+    id: str
+    is_video: bool
+    width: int | None = None
+    height: int | None = None
+    seconds: float | None = None
+    small: tuple[str, str, int, int] | None = None
+
+
+class SentPictures(Protocol):
+    async def __call__(
+        self, viewer: str, asked: Collection[tuple[str, str]],
+    ) -> Mapping[tuple[str, str], SentPicture]:
+        """Those of `asked`, each a `SentThing`'s `carrier` and `handle`, that `viewer` may see
+        now; one they may not see is missing like one there never was."""
+        ...
 
 
 def words_and_sent(body: str) -> tuple[str, tuple[SentThing, ...]]:

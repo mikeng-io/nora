@@ -2,7 +2,7 @@
 class: design
 subject: the computer, Nora's untrusted place for commands, files and a browser, owned by a scope
 owns:
-  - computer: "the microVM where model-influenced commands, files and browser actions run, outside Nora's trust"
+  - computer: "the machine where model-influenced commands, files and browser actions run, outside Nora's trust"
   - computer scope: "the binding that owns one computer's workspace, sessions and browser"
   - eval scope: "a disposable computer scope reserved for one evaluation run"
 area: computer
@@ -15,7 +15,7 @@ links:
 # Computer
 
 Nora's control plane stays outside the computer. What a model's commands, a link, an attachment, a
-web page or a generated script does runs inside a microVM that holds no Nora credential and has no
+web page or a generated script does runs inside a virtual machine that holds no Nora credential and has no
 route to her graph, transport bridges, gateway or control sockets. Nora calls the computer; the
 computer calls nothing of hers. The party that is untrusted is the content, never the person asking.
 
@@ -23,7 +23,7 @@ computer calls nothing of hers. The party that is untrusted is the content, neve
 
 | part | is | defined in |
 |---|---|---|
-| **runtime** | commands, files, sessions, audit and custody, through one port | [sandbox](sandbox.md) |
+| **runtime** | commands, files, sessions, audit and custody, through one port with two computers behind it: one that lasts, at home, and one [rented for a piece of work](sandbox.md#rented-for-a-piece-of-work), on AWS | [sandbox](sandbox.md) |
 | **browser** | an anonymous headed browser in the scope's computer | [browser](browser.md) |
 | **linked files** | a shared provider file opened by handle, read-only | [external files](external-files.md) |
 
@@ -60,7 +60,7 @@ becomes a method of the shell runtime.
   escape is outside the claim, which is why the VM, not the path check, is the boundary.
 - A computer call is an effect: it passes the [act envelope](../cognition/acts.md), and an uncertain
   outcome is read back by identity, never replayed.
-- Default egress is denied except an admitted public path through one shared HTTP gateway that checks
+- A rented computer has no egress at all. At home it is denied except an admitted public path through one shared HTTP gateway that checks
   the destination when it connects; private ranges and Nora's services are refused, and a hostname
   that resolves to a private address does not get through.
 - No credential for a third party sits in the computer; the host substitutes one for an intended
@@ -78,4 +78,5 @@ becomes a method of the shell runtime.
   already where Nora's understanding is shared.
 - **A VM boundary, not a path check,** because content from the web or a member is hostile by
   default and Nora's stores must be out of its reach.
-- **A host-controlled lifecycle** so no model path can create, destroy or reshape a computer.
+- **A host-controlled lifecycle** so no model path can create, destroy or reshape a computer. A
+  rented one is begun by code on a scope's first call and ended by code with the work.

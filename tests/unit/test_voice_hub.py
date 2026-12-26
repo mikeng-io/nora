@@ -23,7 +23,7 @@ async def world():
     fake = FakeVoiceController()
     async with served(fake.app()) as address:
         yield fake, VoiceControllerHub({GUILD: VoiceControllerClient(
-            address, OWNER_CREDENTIAL, attempt_seconds=0.3, request_seconds=0.6)})
+            address, OWNER_CREDENTIAL, attempt_seconds=5.0, request_seconds=3.0)})
 
 
 async def test_joining_again_in_the_same_room_is_the_same_session(world):

@@ -162,6 +162,7 @@ class TelegramBridge:
             execute=self._executor, receipt_intents=frozenset,
             ops=OFFERS, metrics=metrics, effects=effects,
             room_unit=self._projected_unit)
+        self.records = BridgeActionRecords(self._actions, source=f"{PLATFORM}-bridge")
         self.me: BotSelf | None = None
         self.privacy_mode: bool | None = None
         self.state: ReadingState = "starting"
@@ -340,7 +341,7 @@ class TelegramBridge:
     def routes(self) -> web.Application:
         return bridge_part(
             PLATFORM, services=self.cfg.services, reads=self,
-            records=BridgeActionRecords(self._actions, source=f"{PLATFORM}-bridge"),
+            records=self.records,
             effect=platform_effect(self._executor), offers=OFFERS,
             files=Custody(None, source=f"{PLATFORM}-bridge").files(), health=self.health,
             metrics=self._metrics)

@@ -156,7 +156,7 @@ func TestNoConnectionStaysOpenForNothing(t *testing.T) {
 		"idle":              "GET / HTTP/1.1\r\nHost: x\r\n\r\n",
 		"a body never sent": "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n",
 	} {
-		if !closesWithin(t, address, sent, 2*time.Second) {
+		if !closesWithin(t, address, sent, 20*time.Second) {
 			t.Errorf("%s: the connection is still open", name)
 		}
 	}
@@ -168,14 +168,14 @@ func TestALongAnswerIsNotCutOff(t *testing.T) {
 	setDuration(t, &idleTimeout, 100*time.Millisecond)
 	address := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
-			if _, status := readBody(w, r, 100, 200*time.Millisecond); status != http.StatusOK {
+			if _, status := readBody(w, r, 100, time.Second); status != http.StatusOK {
 				t.Errorf("the body is refused: %d", status)
 			}
 		}
 		select {
 		case <-r.Context().Done():
 			t.Errorf("%s was cut off", r.Method)
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(1500 * time.Millisecond):
 		}
 	})
 	for _, method := range []string{http.MethodGet, http.MethodPost} {

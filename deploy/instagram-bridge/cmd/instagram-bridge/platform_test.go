@@ -49,6 +49,9 @@ func (m *memoryLedger) Begin(_ context.Context, a bridge.Act) (bridge.BeginOutco
 	if row := m.rows[a.ID]; row != nil {
 		return bridge.BeginReplay, row, nil
 	}
+	if a.NotYet {
+		return bridge.BeginNotYet, nil, nil
+	}
 	request, err := json.Marshal(a.Request)
 	m.rows[a.ID] = &bridge.ActionRow{ActionID: a.ID, OwnerKind: a.OwnerKind, OwnerID: a.OwnerID, Op: a.Op,
 		Request: request, State: bridge.ActionStarted}
@@ -167,7 +170,7 @@ func TestHowInstagramsAnswersEndASend(t *testing.T) {
 		"accepted without an id":    {fake: &fakeIG{EmptySend: true}, outcome: "uncertain"},
 		"a challenge at the lookup": {fake: &fakeIG{FetchErr: httpclient.ErrCheckpointRequired}, outcome: "rejected", reason: "checkpoint"},
 		"a chat that is not found":  {fake: &fakeIG{FetchErr: errors.New("nothing usable")}, outcome: "rejected", reason: "unavailable"},
-		"reconnecting":              {fake: &fakeIG{}, opt: withNoClient(), outcome: "rejected", reason: "unavailable"},
+		"reconnecting":              {fake: &fakeIG{}, opt: withNoClient(), outcome: "unavailable"},
 	} {
 		opts := []bridgeOpt{}
 		if c.opt != nil {

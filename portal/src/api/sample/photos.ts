@@ -84,6 +84,12 @@ const all: Held[] = POSTS.flatMap((p, i) => p.of.map(([scene, wide, high, who, r
   },
 })));
 
+/** A picture of the sample as it came with a message. */
+export function sampleAttached(id: string, copy = true): Schemas["SentWith"] {
+  const { item, reading } = all.find((h) => h.item.id === id)!, { kind, width, height, seconds, small } = shown(item);
+  return { kind: kind === "video" ? "video" : "image", description: reading, picture: { id, kind, width, height, seconds, small: copy ? small : null } };
+}
+
 /** A picture of the sample as an address, drawn anew each time. */
 export function samplePhoto(key: string): string | null {
   const [id] = key.split("/"), one = all.find((h) => h.item.id === id);

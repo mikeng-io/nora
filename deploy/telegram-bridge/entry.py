@@ -8,20 +8,20 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import sys
 from pathlib import Path
 
 import redis.asyncio as aioredis
 from aiohttp import web
 
 import nora.memory as memory
+from nora.app.stopping import until_stopped
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.migrations_runner import database_use_from_env, start_database
-from nora.obs.bootstrap import start_tracing_from_environment
+from nora.obs.bootstrap import end_tracing, start_tracing_from_environment
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.intake import IntakeSettings
-from nora.platform.bridge.serving import services_from_env
+from nora.platform.bridge.serving import end_serving, services_from_env
 from nora.platform.telegram.bot_api import DEFAULT_BASE_URL, BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 
@@ -51,6 +51,7 @@ def config_from_env(env: dict[str, str]) -> TelegramBridgeConfig:
 
 
 async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
+    """Until it is cancelled. An update it was reading then is not confirmed and comes again."""
     engine = start_database(cfg.database_url, **database_use_from_env(env))
     bridge = TelegramBridge(
         cfg, api=BotApi(cfg.bot_token, base_url=cfg.api_base),
@@ -68,9 +69,10 @@ async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
         # webhook, a broken journal). Keep answering health and sends so the operator sees why.
         await asyncio.Event().wait()
     finally:
+        await end_serving(runner, bridge.records)
         publisher.cancel()
         await bridge.close()
-        await runner.cleanup()
+        await engine.dispose()
 
 
 def main() -> None:
@@ -81,8 +83,8 @@ def main() -> None:
     setup_logging(service="telegram-bridge", level=env.get("NORA_LOG_LEVEL", "INFO"),
                   format="json", secrets=[s for s in secrets if s])
     start_tracing_from_environment(env, service_name="telegram-bridge")
-    asyncio.run(run(config_from_env(env), env))
-    sys.exit(1)
+    asyncio.run(until_stopped(run(config_from_env(env), env)))
+    end_tracing()
 
 
 if __name__ == "__main__":

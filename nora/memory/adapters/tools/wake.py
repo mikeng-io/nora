@@ -136,6 +136,11 @@ _PART_FIELDS = {
         "Only beside a valid_from that is a day alone, when no more than this is known of the "
         "hour, such as evening for a dinner."
     ),
+    "places": (
+        "Where a plan takes place, or each place while the choice is open. name: as people call "
+        "it, without its town, such as Cedar Hall. town: the town it is in, such as Kyoto, so "
+        "that a map can find it; leave it out for somebody's home and where it is not known."
+    ),
 }
 
 

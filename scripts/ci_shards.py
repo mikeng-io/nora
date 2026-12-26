@@ -72,7 +72,11 @@ def test_files(repo: Path) -> list[str]:
 
 
 def publish_plan(repo: Path) -> None:
+    from scripts.tool_tests import NIGHTLY
+
     files = test_files(repo)
+    if os.environ.get("GITHUB_EVENT_NAME") == "push":
+        files = [file for file in files if file not in NIGHTLY]
     durations = json.loads((repo / DURATIONS).read_text()) if (repo / DURATIONS).exists() else {}
     shards = plan_shards(files, SHARDS, durations)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
@@ -119,8 +123,9 @@ def run_shard(index: int) -> int:
     if record.exists():
         raise ValueError("Complete shards require a fresh testmon database")
     result = subprocess.run(  # noqa: S603 -- fixed runner and explicit test paths
-        [sys.executable, "-m", "scripts.pytest_gate", "--testmon", "--junit-dir",
-         str(bundle), "--fixture-usage", str(bundle / fixture_record.RECORD_NAME), *files],
+        [sys.executable, "-m", "scripts.pytest_gate", "--testmon", "--listed-skips",
+         "--junit-dir", str(bundle),
+         "--fixture-usage", str(bundle / fixture_record.RECORD_NAME), *files],
         check=False, env={**os.environ, LONGEST_ENV: "\n".join(planned[:LISTED])},
     )
     if result.returncode not in (0, 1):
@@ -203,7 +208,8 @@ def run_affected_shard(index: int, planned: list[str]) -> int:
         env = {**os.environ, INVENTORY_ENV: seen, "PYTEST_PLUGINS": ",".join(plugins),
                LONGEST_ENV: "\n".join(planned[:LISTED])}
         code = subprocess.run(  # noqa: S603 -- fixed runner and planned test paths
-            [sys.executable, "-m", "scripts.pytest_gate", "--junit-dir", str(bundle), *files],
+            [sys.executable, "-m", "scripts.pytest_gate", "--listed-skips",
+             "--junit-dir", str(bundle), *files],
             check=False, env=env,
         ).returncode
         if code not in (0, 1, 5):
@@ -267,8 +273,20 @@ def fast_class(shards: Iterable[Path]) -> dict[str, list[str]]:
     }
 
 
+def merge_run(directory: Path, repo: Path) -> None:
+    """Merge this run's shards over the times earlier runs recorded, where GitHub has them."""
+    try:
+        latest_durations(repo)
+    except Exception as error:  # noqa: BLE001 - times only weigh machines, no verdict needs them
+        print(f"earlier times unavailable: {type(error).__name__}")
+    merge_shards(directory, repo)
+
+
 def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
-    """Merge the newest completed attempt of each shard in this run."""
+    """Merge the newest completed attempt of each shard in this run.
+
+    A file this run left out keeps its earlier time, so that a later plan can weigh it.
+    """
     from scripts import fixture_record
 
     bundles: dict[int, tuple[int, Path]] = {}
@@ -299,6 +317,9 @@ def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
         (path.with_name(fixture_record.RECORD_NAME) for path in records),
         repo / fixture_record.RECORD_NAME, testmon_record.dep_hash(repo),
     )
+    earlier = json.loads((repo / DURATIONS).read_text()) if (repo / DURATIONS).exists() else {}
+    durations = {**{file: earlier[file] for file in test_files(repo) if file in earlier},
+                 **durations}
     (repo / DURATIONS).write_text(json.dumps(durations, indent=1, sort_keys=True))
     (repo / FAST_CLASS).write_text(json.dumps(classification))
 

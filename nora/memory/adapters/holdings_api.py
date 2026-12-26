@@ -18,14 +18,17 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.domain.sent import SentPictures
 from nora.memory.adapters.api import (
     ClaimListParams,
+    Pictures,
     SentWith,
     _map_page_read,
     _viewer_id,
     person_ref,
     room_ref,
     sent_with,
+    with_pictures,
 )
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -160,7 +163,7 @@ class HoldingDetail(Holding):
     thread: str | None = None
 
 
-def _fields(shown: ShownHolding) -> dict[str, Any]:
+def _fields(shown: ShownHolding, found: Pictures) -> dict[str, Any]:
     return {
         "id": shown.id, "kind": shown.kind, "form": shown.form, "at": shown.at, "by": shown.by,
         "people": [person_ref(p) for p in shown.people],
@@ -172,19 +175,19 @@ def _fields(shown: ShownHolding) -> dict[str, Any]:
         "summary": shown.names.summary, "attribute": shown.names.attribute,
         "value": shown.names.value,
         "what": shown.what, "of": shown.of, "emoji": shown.emoji,
-        "attached": sent_with(shown.attached), "replies": shown.replies,
+        "attached": sent_with(shown.attached, found), "replies": shown.replies,
         "reactions": shown.reactions,
     }
 
 
-def _to_item(shown: ShownHolding) -> Holding:
-    return Holding(**_fields(shown))
+def _to_item(shown: ShownHolding, found: Pictures) -> Holding:
+    return Holding(**_fields(shown, found))
 
 
-def _to_detail(shown: ShownHolding) -> HoldingDetail:
+def _to_detail(shown: ShownHolding, found: Pictures) -> HoldingDetail:
     if shown.unit is None:
         raise ValueError("a row read by id names its unit")
-    return HoldingDetail(**_fields(shown), unit=shown.unit, thread=shown.thread)
+    return HoldingDetail(**_fields(shown, found), unit=shown.unit, thread=shown.thread)
 
 
 def holdings_route(
@@ -196,8 +199,10 @@ def holdings_route(
     room_label: RoomLabel | None = None,
     clock: Callable[[], datetime] = now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
+    pictures: SentPictures | None = None,
 ) -> CollectionRoute[Holding]:
-    """Declare the `graph` `holdings` collection route for a signed-in person."""
+    """Declare the `graph` `holdings` collection route for a signed-in person; with `pictures`,
+    words come with the pictures sent with them."""
     reads = HoldingReads(
         graph=graph, bindings=bindings, viewer_access=viewer_access, screen=screen,
         room_label=room_label, clock=clock, read_timeout=read_timeout,
@@ -222,13 +227,19 @@ def holdings_route(
             result = await reads.list_window(
                 viewer, unit=params.unit, since=params.since, until=params.until,
                 cursor=request.cursor, limit=limit)
-        return _map_page_read(result, _to_item)
+        result, found = await with_pictures(pictures, viewer, result, (
+            thing for row in (result.payload.items if result.payload else ())
+            for thing in row.attached))
+        return _map_page_read(result, lambda row: _to_item(row, found))
 
     async def _item(request: ReadRequest) -> Read[HoldingDetail]:
         if request.item_id is None:
             raise TypeError("get_holding requires an item id")
-        result = await reads.get_holding(_viewer_id(request), holding_id=request.item_id)
-        payload = None if result.payload is None else _to_detail(result.payload)
+        viewer = _viewer_id(request)
+        result = await reads.get_holding(viewer, holding_id=request.item_id)
+        result, found = await with_pictures(
+            pictures, viewer, result, result.payload.attached if result.payload else ())
+        payload = None if result.payload is None else _to_detail(result.payload, found)
         return cast("Read[HoldingDetail]", replace(cast("Any", result), payload=payload))
 
     return CollectionRoute(

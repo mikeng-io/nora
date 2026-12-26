@@ -28,7 +28,7 @@ DOG, CAT = "d09d09-dog", "ca7ca7-cat"
 
 
 def shown(kind: str, description: str | None = None) -> dict[str, Any]:
-    return {"kind": kind, "description": description}
+    return {"kind": kind, "description": description, "picture": None}
 
 
 async def undescribed(scenario: Any, key: str) -> None:

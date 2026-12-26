@@ -120,6 +120,29 @@ async def test_a_send_in_doubt_over_the_contract_is_repeated_by_neither_code_nor
     assert row.delivery_status is DeliveryStatus.UNCERTAIN
 
 
+async def test_an_act_that_the_bridge_did_not_attempt_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its platform is not signed in yet: the contract's word for that is `unavailable`."""
+    monkeypatch.setattr(client, "_ASK_AGAIN_SECONDS", 0.05)
+    away, tries = _Away(), []
+
+    @web.middleware
+    async def starting(request: web.Request, handler: Any) -> web.StreamResponse:
+        if request.path != "/v1/platform/operations":
+            return await handler(request)
+        tries.append(request.method)
+        if len(tries) < 4:
+            return web.json_response({"outcome": "unavailable", "payload": None}, status=503)
+        return await handler(request)
+
+    away.around.append(starting)
+    await away.come()
+    async with _meets(away) as adapter:
+        assert (await adapter.send(target=ROOM, text="hello")).ok
+    assert (len(tries), len(away.sent)) == (4, 1)
+
+
 async def test_an_answer_in_a_turn_waits_for_a_bridge_that_comes_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -158,10 +181,24 @@ async def test_a_bridge_that_stays_away_is_a_message_known_not_to_have_gone_out(
     monkeypatch.setattr(client, "_ASK_AGAIN_SECONDS", 0.05)
     if left is None:
         monkeypatch.setattr(client, "_AWAY_SECONDS", 0.2)
-    async with _meets(_Away()) as adapter, asyncio.timeout(2):
+    async with _meets(_Away()) as adapter, asyncio.timeout(8):
         with turn_deadline(left or 1000.0):
             told = await adapter.send(target=ROOM, text="hello")
     assert (told.ok, told.uncertain) == (False, False)
+
+
+async def test_a_mistake_of_our_own_is_not_waited_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[Any] = []
+
+    async def wrong(*request: Any, **_: Any) -> Any:
+        asked.append(request)
+        raise TypeError("ours")
+
+    monkeypatch.setattr(calls.BridgeCalls, "submit", wrong)
+    async with _meets(_Away()) as adapter:
+        with pytest.raises(TypeError):
+            await adapter.send(target=ROOM, text="hello")
+    assert len(asked) == 1
 
 
 def _no_such_name(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -202,6 +239,8 @@ async def test_who_she_is_there_stays_known_while_the_bridge_is_away() -> None:
             await adapter.resolve_identity()
         await away.come()
         known = await adapter.bind_owner(None).resolve_identity()
+        away.bridge.said.account = None  # up again, and its platform does not know it yet
+        assert await adapter.resolve_identity() == known
         await away.go()
         assert await adapter.resolve_identity() == known
         assert await adapter.bind_owner(None).resolve_identity() == known

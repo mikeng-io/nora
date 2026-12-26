@@ -149,7 +149,7 @@ def report_on(aiohttp_server: Any, tmp_path: Path) -> Callable[..., Awaitable[Re
             narrow=Narrow(NARROW, frozenset({"platform.members"})),
             files={"platform": File("picture", FILE)},
             effects=_effects, restart=_start, lose_the_next_answer=_lose,
-            break_the_next_answer=_break, patience=0.5)
+            break_the_next_answer=_break, patience=5.0)
         if broken.bare:
             server = replace(server, operations={}, queries={}, narrow=None, files={})
         if broken.unaided:

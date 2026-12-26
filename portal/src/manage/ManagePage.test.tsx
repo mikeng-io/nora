@@ -6,13 +6,9 @@ import type { Schemas } from "../api/client";
 import type { Action, Change, Place, Statement } from "../api/managed";
 import type { View } from "./views";
 
-type Items = { items: { value: string; label: ReactNode }[]; value: string | null; onValueChange: (v: string) => void };
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a> }));
-// The glass controls as plain ones: what is tried here is what they are given and what they do.
+// The glass window of the proof as a plain one: what is tried here is what it is given and what it does.
 vi.mock("glisse", () => ({
-  // Like the real one it chooses with every arrow.
-  SegmentedControl: ({ items, value, onValueChange, "aria-label": label, "aria-busy": busy }: Items & { "aria-label": string; "aria-busy": boolean }) => <div role="radiogroup" aria-label={label} aria-busy={busy} onKeyDown={(e) => e.key.startsWith("Arrow") && onValueChange(items.at(-1)!.value)}>{items.map((i) => <button key={i.value} role="radio" aria-checked={i.value === value} onClick={() => onValueChange(i.value)}>{i.label}</button>)}</div>,
-  Switch: ({ checked, disabled, onCheckedChange, "aria-labelledby": by }: { checked: boolean; disabled: boolean; onCheckedChange: (on: boolean) => void; "aria-labelledby": string }) => <button role="switch" aria-labelledby={by} aria-checked={checked} disabled={disabled} onClick={() => onCheckedChange(!checked)} />,
   Modal: ({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) => (open ? <div role="dialog">{children}<button onClick={() => onOpenChange(false)}>leave</button></div> : null),
 }));
 
@@ -65,7 +61,7 @@ const row = (name: string) => [...box.querySelectorAll(".soul")].find((r) => r.q
 const knots = (name: string, what = "data-given") => [...row(name).querySelectorAll("td")].map((td) => td.getAttribute(what));
 /** The choice for one place in the opened row. */
 const at = (place: string) => [...box.querySelectorAll(".where > li")].find((li) => li.querySelector("b")?.textContent === place)!;
-const chosen = (place: string) => at(place).querySelector("[aria-checked=true]")?.textContent;
+const chosen = (place: string) => at(place).querySelector("[aria-pressed=true]")?.textContent;
 
 const souls = () => [...box.querySelectorAll(".soul:not(.any) b")].map((b) => b.textContent);
 const find = (name: string) => act(async () => {
@@ -260,14 +256,14 @@ test("whoever may only add people is told that the rest is not shown to them, an
   await press(row("Jonas").querySelector("button"));
   expect(at("#lifts").textContent).toContain("Not shown to you");
   expect(box.querySelector(".person1")!.textContent).not.toContain("Looks after");
-  expect(box.querySelectorAll(".person1 [role=radio], .person1 [role=switch]")).toHaveLength(0);
+  expect(box.querySelectorAll(".person1 [aria-pressed], .person1 [role=switch]")).toHaveLength(0);
 });
 
 test("whoever chooses who looks after it and nothing else reads the rest in words", async () => {
   await open("people", { places: (all) => all.map((p) => ({ ...p, actions: ["delegate"] })) });
   await press(row("Jonas").querySelector("button"));
   expect(at("#lifts").querySelector(".st")!.textContent).toBe("Talk");
-  expect(box.querySelectorAll(".person1 [role=radio]")).toHaveLength(0);
+  expect(box.querySelectorAll(".person1 [aria-pressed]")).toHaveLength(0);
   expect(box.querySelectorAll(".person1 [role=switch]")).toHaveLength(3);
 });
 
@@ -552,9 +548,11 @@ test("before somebody looks after anything for the first time it is asked which 
 test("arrows move along the choices and change nothing, and the place is not lost once a question is answered", async () => {
   const { manage } = await open();
   await press(row("Jonas").querySelector("button"));
+  // Tab comes to what is chosen and to nothing else of the group.
+  expect([...at("#lifts").querySelectorAll<HTMLElement>("[aria-pressed]")].map((b) => b.tabIndex)).toEqual([-1, -1, 0, -1]);
   // In a room nothing is asked first, so a choice made on the way would be done at once.
   let where = "#topos";
-  const all = () => [...at(where).querySelectorAll<HTMLElement>("[role=radio]")];
+  const all = () => [...at(where).querySelectorAll<HTMLElement>("[aria-pressed]")];
   const key = (k: string) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
   await act(async () => all()[0]!.focus());
   await key("ArrowLeft");
@@ -563,6 +561,8 @@ test("arrows move along the choices and change nothing, and the place is not los
   expect(document.activeElement).toBe(all()[0]);
   await key("End");
   expect(manage).not.toHaveBeenCalled();
+  // Whoever leaves and comes back is on what is chosen again, and not where the arrows left off.
+  expect([document.activeElement === all()[3], ...all().map((b) => b.tabIndex)]).toEqual([true, 0, -1, -1, -1]);
   where = "All of Friends";
   await act(async () => all()[3]!.focus());
   await press(all()[3]);
@@ -601,6 +601,9 @@ test("another unit has its own people, and takes nothing along that was begun in
   await press(row("You").querySelector("button"));
   await press(box.querySelector("[role=switch][aria-labelledby^=k-delegate]"));
   expect(button(box, "Give it up")).toBeDefined();
+  // Tab comes to the one that is looked at, wherever the arrows were.
+  await act(async () => button(box, "Work")!.focus());
+  expect(["Friends", "Work"].map((name) => button(box, name)!.tabIndex)).toEqual([0, -1]);
   await press(button(box, "Work"));
   await sees(() => expect([...box.querySelectorAll(".soul b")].map((b) => b.textContent)).toEqual(["You", "Lin"]));
   expect([button(box, "Give it up"), box.querySelector(".person1")]).toEqual([undefined, null]);
@@ -611,7 +614,7 @@ test("a suspended person is said to be, and nothing of theirs is changed meanwhi
   await open("people", { people: (all) => all.map((m) => ({ ...m, suspended: m.name === "Jonas" })) });
   expect(row("Jonas").textContent).toContain("Suspended");
   await press(row("Jonas").querySelector("button"));
-  expect(box.querySelectorAll(".person1 [role=radio], .person1 [role=switch]")).toHaveLength(0);
+  expect(box.querySelectorAll(".person1 [aria-pressed], .person1 [role=switch]")).toHaveLength(0);
 });
 
 test("whoever looks after a server alone is not told to register a room to it", async () => {
@@ -657,7 +660,7 @@ test("whoever cannot prove themselves yet is not given to look after it, and tha
 test("anyone at all can be let in to talk, is never shut out, and is shown a room only by a choice that says so", async () => {
   const { manage } = await open();
   await press(row("Anyone else").querySelector("button"));
-  expect([...at("#topos").querySelectorAll("[role=radio]")].map((b) => b.textContent)).toEqual(["Not set", "Talk"]);
+  expect([...at("#topos").querySelectorAll("[aria-pressed]")].map((b) => b.textContent)).toEqual(["Not set", "Talk"]);
   expect(chosen("#general")).toBe("Talk");
   // A large server is opened in one go, for whoever is in it.
   await make(button(at("All of Crag club"), "Talk"));
@@ -796,7 +799,7 @@ test("what Nora has begun and finishes by herself is not asked for again", async
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(at("Flat 12").querySelector("[role=alert]")?.textContent).toContain("finishes it by herself"));
   // She would not take another change there meanwhile, so none is offered.
-  expect([at("Flat 12"), at("#lifts")].map((place) => !!place.querySelector("[role=radiogroup]"))).toEqual([false, true]);
+  expect([at("Flat 12"), at("#lifts")].map((place) => !!place.querySelector("[data-slot=toggle-group]"))).toEqual([false, true]);
 });
 
 test("where Nora finishes a step by herself and the rest was not sent, that is said", async () => {
@@ -1001,7 +1004,7 @@ test("whoever has no proof strong enough for a change is told so once and given 
   await press(row("Jonas").querySelector("button"));
   expect(box.querySelectorAll(".person1 > .unserved")).toHaveLength(1);
   expect(box.querySelector(".person1 > .unserved")!.textContent).toContain("until you have a passkey or an authenticator app. Whoever runs this Nora has to set up the first one");
-  expect(box.querySelectorAll(".person1 :is([role=radiogroup], [role=switch])")).toHaveLength(0);
+  expect(box.querySelectorAll(".person1 :is([data-slot=toggle-group], [role=switch])")).toHaveLength(0);
   expect(box.querySelector(".person1 > .unserved")!.textContent).not.toContain("!!!");
   // The words that do it stand once on the page, that which takes it back among them.
   expect([...box.querySelectorAll(".tell > [lang=en]")].map((l) => l.textContent)).toEqual(["!!!member register @name", "!!!member add @name", "!!!member remove @name"]);
@@ -1018,9 +1021,13 @@ test("rooms of the same name in two servers are told apart", async () => {
 test("more units than fit beside each other are chosen from a list", async () => {
   const more = ["Family", "Work"].map((name): Place => ({ ...WORK, id: `place-${name}`, kind: "unit", name }));
   await open("people", { places: (all) => [...all, ...more] });
-  const list = box.querySelector<HTMLSelectElement>(".top select")!;
-  expect([...list.options].map((o) => o.text)).toEqual(["Friends", "Family", "Work"]);
-  await act(async () => { list.value = "place-Work"; list.dispatchEvent(new Event("change", { bubbles: true })); });
+  // The list is loaded by itself, and React draws it only between two looks.
+  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector(".top [role=combobox] [data-slot=select-value]")!.textContent).toBe("Friends"); }, 5_000);
+  await press(box.querySelector(".top [role=combobox]")!);
+  // The open list is put at the end of the body.
+  const options = () => [...document.querySelectorAll("[role=option]")];
+  await sees(() => expect(options().map((o) => o.textContent)).toEqual(["Friends", "Family", "Work"]));
+  await press(options()[2]);
   await sees(() => expect(box.querySelector("h1")!.textContent).toBe("Work"));
 });
 
@@ -1258,7 +1265,7 @@ test("how this Nora is set up is there for whoever looks after the primary unit,
   expect(ways).toEqual([["Signal", "Connected"], ["WhatsApp", "Needs you"], ["Discord", "Connected"], ["Instagram", "Switched off"], ["Telegram", "Connected"], ["Life360", "Connected"]]);
   expect(box.textContent).toContain("Talkingtalker-large");
   // All of it is to read, but for the feature that is switched here and the WhatsApp that was signed out.
-  expect([...box.querySelectorAll("input, [role=switch], .wayin button")].map((b) => b.getAttribute("aria-labelledby") ?? b.textContent)).toEqual(["feature-gallery", "Link again"]);
+  expect([...box.querySelectorAll("input:not([aria-hidden=true]), [role=switch], .wayin button")].map((b) => b.getAttribute("aria-labelledby") ?? b.textContent)).toEqual(["feature-gallery", "Link again"]);
   await act(async () => root!.unmount());
   box.remove();
   await open("nora", { places: (all) => all.map((p) => ({ ...p, primary: p.kind === "unit" ? false : null })) });

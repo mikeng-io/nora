@@ -39,7 +39,7 @@ class BridgeUnavailableError(RuntimeError):
 
 
 class BridgeAwayError(BridgeUnavailableError, NeverSentError):
-    """No connection was had, so nothing of the request went out and it can be asked again."""
+    """Nothing was begun, as without a connection nothing goes out, so it can be asked again."""
 
 
 @dataclass(frozen=True)

@@ -39,6 +39,14 @@ def _geocoder(context, cache_store, area_screen):
                          area_screen=area_screen)
 
 
+def _place_search(context):
+    from .places import HKGovPlaceSearch
+
+    places = context.settings.places
+    return HKGovPlaceSearch(
+        url=places.url, timeout_seconds=places.timeout_seconds) if places.enabled else None
+
+
 def _rail_lines():
     from .transit.rail import rail_lines
 
@@ -70,6 +78,7 @@ PLUGIN = Plugin(
     geocoders={"hkgov": _geocoder},
     canned_sources=_canned,
     rail_lines=_rail_lines,
+    place_search=_place_search,
     # The token rides the query string, the leakiest position, so logs scrub it.
     credential_envs=lambda settings: (settings.geocoder.token_env,),
 )

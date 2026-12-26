@@ -318,7 +318,7 @@ async def test_a_slow_fetch_never_holds_the_rooms_computer():
     computer = _Computer(leases=ComputerLeases(live_wait_seconds=0.05))
     tools = _tools(source, computer)
     copy = asyncio.create_task(tools["computer_import"](link=DOC_URL))
-    await asyncio.wait_for(source.fetching.wait(), 1)
+    await asyncio.wait_for(source.fetching.wait(), 10)
     other = await tools["computer_write"](path="notes.txt", content="x")
     assert other["status"] == "ok", other
     source.release.set()

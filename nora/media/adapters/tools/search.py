@@ -12,7 +12,7 @@ from nora.agent.toolkit.media import (
     _ROOM_EXCERPT_CHARS,
     _stored_reading,
 )
-from nora.agent.toolkit.results import HELD, _send_status
+from nora.agent.toolkit.results import HELD, NOBODY_WAITS, _send_status, unsent_note
 from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.media import (
     HANDLE_CHARS,
@@ -407,5 +407,7 @@ async def _deliver_gif(
             "note": "The GIF is chosen. Delivery is on hold. Do not replace it with text.",
         }
     if not sent:
+        if unsent_note(deliverer, "") == NOBODY_WAITS:
+            return {"status": "refused", "note": NOBODY_WAITS}
         raise RuntimeError("GIF delivery failed; reply in words instead.")
     return {"status": "ok"}
