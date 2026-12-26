@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.40](https://github.com/mikeng-io/nora/compare/v8.0.39...v8.0.40) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deploy:** a retired sign-in key that is there is still delivered ([a83a291](https://github.com/mikeng-io/nora/commit/a83a291a086257944c4c3976cf0b520ef70a84b6))
+* what the reviews found left behind by the old web app ([1ede8e7](https://github.com/mikeng-io/nora/commit/1ede8e763e8d750f5042931fef0fc80f85077278))
+
 ## [8.0.39](https://github.com/mikeng-io/nora/compare/v8.0.38...v8.0.39) (2026-12-26)
 
 
