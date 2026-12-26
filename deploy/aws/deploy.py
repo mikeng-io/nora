@@ -21,13 +21,22 @@ from secrets import token_hex
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, WaiterError
 
+from aws_lists import MODE_TAG, STACK_TAG, listed, made_for, mode_of, outputs_of, plain, values_of
 from computer_place import COMPUTER_ZONES, NETWORK, taken_down
+from own_domain import (
+    CERTIFICATES_IN,
+    RECORD_IN_THE_WAY,
+    WHY_IN_THE_WAY,
+    certificate_for,
+    how_to_ask,
+    passkeys_are_lost,
+    record,
+    record_is_left,
+)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FILES = ("config.toml", "identity.toml", "policy.toml", "secret.toml")
-#: On all that `up` makes, so that what stays when the stack is gone still says whose it is.
-STACK_TAG, MODE_TAG = "nora-stack", "nora-mode"
 #: Stacks in these states hold nothing: AWS undid their first try, and they can only be deleted.
 FAILED_FIRST = ("ROLLBACK_COMPLETE", "ROLLBACK_FAILED", "CREATE_FAILED")
 KEPT_IMAGES = json.dumps({"rules": [{
@@ -117,6 +126,7 @@ class Installation:
         self.repository, self.secret = self.name.lower(), f"{self.name.lower()}-files"
         self.aws = {name: session.client(name) for name in (
             "sts", "cloudformation", "ecr", "ecs", "logs", "s3", "scheduler", "secretsmanager")}
+        self.certificates = session.client("acm", region_name=CERTIFICATES_IN)
         self.buckets, self.networks = session.resource("s3"), session.resource("ec2").vpcs
         self.stacks = self.aws["cloudformation"]
 
@@ -296,7 +306,9 @@ class Installation:
                 f"This stack was made as {made_as} and stays so. For another beside it, "
                 "with a PostgreSQL of its own, say STACK=NoraTest, for example.")
         template = self.template()
-        moved = self.find_address(json.loads(template), first)
+        asked = json.loads(template)["Parameters"]
+        own, renamed = self.own_domain(asked["Domain"], {} if first else stack)
+        moved = self.find_address(asked["DatabaseAddress"], first) or renamed
         tag, bases = self.image_tag()
         ready = self.has_image(tag)
         if not ready:
@@ -323,7 +335,7 @@ class Installation:
         looked_at = self.delete_unused_networks()  # there may be no room for another
         self.deploy(template, first, tags, {
             "DatabaseAddress": self.address, "ImageUri": image, "NoraFiles": arn,
-            "FilesVersion": version, "Mode": mode, "ComputerZone": zone})
+            "FilesVersion": version, "Mode": mode, "ComputerZone": zone, **own})
         self.delete_unused_networks(but=looked_at)  # the one of a computer that was switched off
         self.start_sign_in_anew()
         outputs = outputs_of(self.stack() or {})
@@ -407,7 +419,25 @@ class Installation:
             raise Stopped("Say where her four files are: FILES=../nora-files, for example.")
         return Path(self.given["FILES"]).expanduser().resolve()
 
-    def find_address(self, template: dict, first: bool) -> bool:
+    def own_domain(self, asked: dict, stack: dict) -> tuple[dict[str, str], bool]:
+        """The web app's domain and its certificate: those given, else the stack's own. Whether the
+        domain is another than the stack has."""
+        before = {name: values_of(stack).get(name, "") for name in ("Domain", "Certificate")}
+        domain = self.given.get("DOMAIN", "").lower()
+        if not domain:
+            return before, False
+        if not re.fullmatch(asked["AllowedPattern"], domain) or len(domain) > asked["MaxLength"]:
+            raise Stopped(f"DOMAIN {asked['ConstraintDescription']}")
+        found = certificate_for(domain, self.certificates, before["Certificate"])
+        if not found:
+            raise Stopped(how_to_ask(domain))
+        renamed = domain != before["Domain"]
+        if stack and renamed:
+            say(passkeys_are_lost(outputs_of(stack).get("PublicDoorAddress", "its old address"),
+                                  f"https://{domain}"))
+        return {"Domain": domain, "Certificate": found}, renamed
+
+    def find_address(self, asked: dict, first: bool) -> bool:
         """The database's address: the one given, else the stack's own, else asked for. Whether it
         is another than the stack has."""
         before = "" if first else self.held_address()["SecretString"]
@@ -416,7 +446,6 @@ class Installation:
             if not sys.stdin.isatty():
                 raise Stopped("Put the database's address into DATABASE_ADDRESS.")
             self.address = getpass("The database's address, which is not shown: ").strip()
-        asked = template["Parameters"]["DatabaseAddress"]
         if not re.fullmatch(asked["AllowedPattern"], self.address):
             raise Stopped(f"The database's address {asked['ConstraintDescription']}")
         return bool(before) and before != self.address
@@ -486,7 +515,8 @@ class Installation:
 
     def write_files(self, files: str, tags: dict[str, str], again: bool) -> tuple[str, str]:
         """The secret's address and the version that holds `files`. `again` writes them unchanged,
-        because her functions read the database's address only when they get a new version."""
+        because her functions read the addresses, the database's and the web app's, only when they get a
+        new version."""
         secrets = self.aws["secretsmanager"]
         before = self.held()
         if before is None:
@@ -571,6 +601,7 @@ class Installation:
                "`make aws-status` names those of this stack. `make aws-up` deletes each that is not "
                "in use, once AWS lets go of it."]
               if "number of VPCs" in str(failed) else []),
+            *([WHY_IN_THE_WAY] if RECORD_IN_THE_WAY in str(failed) else []),
             *(["What Nora's functions said:"] if said else []), *(f"  {line}" for line in said),
             *(["More is in these log groups in CloudWatch:"] if logs else []),
             *(f"  {name}" for name in logs), "Then run the same command again."])
@@ -634,7 +665,7 @@ class Installation:
         say(f"""
 Nora is up. The web app: {page}
 
-Left for you, once; deploy/aws/README.md says how:
+Left for you, once; deploy/aws/README.md says how:{record(page, outputs["CloudFrontHost"])}
 - Telegram's Allowed URL: {page}/self-service/methods/oidc/callback
 - Telegram's webhook: {outputs['TelegramAddress']}
 - The first admin and their first passkey, with these values:
@@ -660,6 +691,8 @@ Left for you, once; deploy/aws/README.md says how:
                 self.claim()
             say(f"Stack: deleting it. It was made as {mode_of(stack)}. This takes many minutes.")
             self.delete(stack)
+            if domain := values_of(stack).get("Domain"):
+                say(record_is_left(domain))
         else:
             say("Stack: there is none.")
         self.delete_schedules()
@@ -737,35 +770,9 @@ def emptied(bucket) -> None:
     bucket.delete()
 
 
-def listed(tags: Mapping[str, str]) -> list[dict[str, str]]:
-    return [{"Key": key, "Value": value} for key, value in tags.items()]
-
-
-def plain(tags: list[dict[str, str]]) -> dict[str, str]:
-    return {tag["Key"]: tag["Value"] for tag in tags}
-
-
-def made_for(tags: Mapping[str, str]) -> str:
-    """The stack that a thing belongs to, or nothing when no tag says."""
-    return tags.get(STACK_TAG) or tags.get("aws:cloudformation:stack-name", "")
-
-
 def key_of(secret_toml: str) -> str:
     """What her files are encrypted with, or nothing."""
     return tomllib.loads(secret_toml).get("credentials", {}).get("MEDIA_ENCRYPTION_KEY", "")
-
-
-def values_of(stack: dict) -> dict[str, str]:
-    return {each["ParameterKey"]: each["ParameterValue"] for each in stack.get("Parameters", [])}
-
-
-def outputs_of(stack: dict) -> dict[str, str]:
-    return {each["OutputKey"]: each["OutputValue"] for each in stack.get("Outputs", [])}
-
-
-def mode_of(stack: dict) -> str:
-    """As it was made. One from before there were two is live."""
-    return values_of(stack).get("Mode", "live")
 
 
 def main(command: str, sessions: Callable[..., boto3.Session] = boto3.Session,

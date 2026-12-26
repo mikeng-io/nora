@@ -18,6 +18,7 @@ from aws_cdk import (
     CfnTag,
     Duration,
     Fn,
+    IResolvable,
     LegacyStackSynthesizer,
     RemovalPolicy,
     SecretValue,
@@ -120,9 +121,28 @@ def short(path: str) -> str:
     return re.sub(r"\s*([:=>&{},()])\s*", r"\1", code)
 
 
-# Where people open the web app: the address of CloudFront's distribution, made further down.
-# A passkey belongs to its host for good.
-portal_host = Fn.get_att("WebApp", "DomainName").to_string()
+LABEL = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"  # one part of a domain, between two dots
+domain = CfnParameter(
+    stack, "Domain", default="", max_length=253, allowed_pattern=rf"(({LABEL}\.)+(?!\d+$){LABEL})?",
+    description="A domain of your own for the web app; empty for the address CloudFront gives.",
+    constraint_description="must be a whole name in small letters, digits and hyphens, such as "
+    "nora.example.org, without https:// and with nothing behind it.")
+certificate = CfnParameter(
+    stack, "Certificate", default="", allowed_pattern="(arn:.+:acm:us-east-1:.+)?",
+    description="The ARN of a certificate for that domain, in us-east-1; empty without a domain.")
+own_domain = CfnCondition(stack, "HasDomain", expression=Fn.condition_not(
+    Fn.condition_equals(domain, "")))
+
+
+def with_domain(there: object, otherwise: object = Aws.NO_VALUE) -> IResolvable:
+    """`there` in a stack that has a domain of its own, and `otherwise` in one that has none."""
+    return Fn.condition_if(own_domain.logical_id, there, otherwise)
+
+
+# Where people open the web app: the installer's own domain, or else the address of CloudFront's
+# distribution, made further down. A passkey belongs to its host for good.
+cloudfront_host = Fn.get_att("WebApp", "DomainName").to_string()
+portal_host = with_domain(domain.value_as_string, cloudfront_host).to_string()
 portal = f"https://{portal_host}"
 
 HELD = "file:///tmp/held"  # where a service's script puts the one file its settings name
@@ -516,8 +536,8 @@ def open_to_all(
     return address
 
 
-# The web app's address leads to this function, so the template cannot tell it that address. It reads
-# it from here, by a name known before either is made. AWS takes no name that begins with `aws`.
+# CloudFront's address leads to this function, so the template cannot tell it that one. It reads it
+# from here, by a name known before either is made. AWS takes no name that begins with `aws`.
 told = "web-app-${AWS::StackName}"
 read_address = iam.ManagedPolicy(stack, "ReadAddress", statements=[may(
     ["ssm:GetParameter"],
@@ -528,7 +548,10 @@ _, door_version = started(
     rights=(door_files, sign_in_admin, start_work, read_address),
     # A whole answer may be 6 MB; one that is streamed, 200 MB. It is ready with the pages, and so is
     # its snapshot: her code is loaded then, and the first call that needs her starts her.
-    environment={"PORTAL_NAME": Fn.sub(told), "AWS_LWA_INVOKE_MODE": "response_stream",
+    environment={"PORTAL_NAME": Fn.sub(told),
+                 # A domain it is told, so that no copy started during an update reads the old address.
+                 "PORTAL": with_domain(f"https://{domain.value_as_string}").to_string(),
+                 "AWS_LWA_INVOKE_MODE": "response_stream",
                  "AWS_LWA_READINESS_CHECK_PATH": "/"})
 # This address stays open too, because CloudFront can sign a call with a body only when the browser
 # sends the body's hash. Whoever calls it gets no more there than through CloudFront.
@@ -545,7 +568,7 @@ def behaviour(cache: cloudfront.ICachePolicy, **settings: str | list[str]) -> di
 # Of who asks for one, CloudFront sends nothing on: no cookie, no query, no sign-in. All else, a new
 # path too, goes to the function whole and is never kept.
 [may_be_kept] = re.findall(r"@hashed \{\s+path (.+)", (ORY.parent / "portal/Caddyfile").read_text())
-cloudfront.CfnDistribution(stack, "WebApp", distribution_config={
+web_app = cloudfront.CfnDistribution(stack, "WebApp", distribution_config={
     "enabled": True, "httpVersion": "http2and3", "ipv6Enabled": True,
     "origins": [{
         "id": "door", "domainName": Fn.select(2, Fn.split("/", door_url.attr_function_url)),
@@ -563,8 +586,14 @@ cloudfront.CfnDistribution(stack, "WebApp", distribution_config={
         originRequestPolicyId=(cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER
                                .origin_request_policy_id),
         allowedMethods=["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "POST", "DELETE"])})
+web_app.add_property_override("DistributionConfig.Aliases", with_domain([domain.value_as_string]))
+web_app.add_property_override("DistributionConfig.ViewerCertificate", with_domain({
+    "AcmCertificateArn": certificate.value_as_string, "SslSupportMethod": "sni-only",
+    "MinimumProtocolVersion": "TLSv1.2_2021"}))
 ssm.CfnParameter(stack, "WebAppAddress", name=Fn.sub(told), type="String", value=portal)
 CfnOutput(stack, "PublicDoorAddress", value=portal, description="Where the web app opens.")
+CfnOutput(stack, "CloudFrontHost", value=cloudfront_host,
+          description="Where the DNS record of a domain of your own points.")
 
 # The one she answers with, and the one she reflects with. Bedrock asks for all three: the profile,
 # the model here, and the model wherever it then runs.

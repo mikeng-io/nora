@@ -225,7 +225,8 @@ It asks for the database's address and does not show it. Where nobody can type, 
 5. [hands over the people](../../docs/engineering/managed-identity-handoff.md) in `identity.toml` and `policy.toml`.
    Here she knows them from the sign-in service, so what you change in those two files later does not change who
    they are or what they may do;
-6. prints the address of the web app and what is left for you: steps 3 and 4.
+6. prints the address of the web app and what is left for you: steps 3 and 4, and the DNS record when you gave a
+   domain.
 
 **Type the same command again** after a change of the code, the files or the database's address, and after a
 failure. It does only what is missing or changed. It needs the address again only when that has changed,
@@ -234,6 +235,7 @@ or when the first try failed.
 | you may add | |
 |---|---|
 | `MODE=test` | for a trial: the sign-in service runs on [Fargate Spot](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-capacity-providers.html), and `make aws-down` [leaves nothing of hers](#take-it-away) |
+| `DOMAIN=nora.example.org` | the web app opens at [a domain of your own](#a-domain-of-your-own), for which you need a certificate first |
 | `STACK=NoraTest` | another name of at most 18 letters, digits and hyphens, for a second installation beside the first, with a PostgreSQL server of its own |
 | `NORA_IMAGE=…` `PORTAL_IMAGE=…` | ready images for ARM of Nora and of her web app, in place of building them here, which is slow |
 
@@ -243,8 +245,8 @@ when AWS has room. Until then nobody signs in, and she may not answer. The peopl
 database and lose nothing. A stack stays in the mode it was made in, and one made without these commands is `live`.
 
 **When it fails,** it prints the first thing that went wrong, what her functions said, and the names of the logs.
-Correct it and type the same command again, `MODE=test` included: a stack whose first try failed is deleted and
-made anew.
+Correct it and type the same command again, `MODE=test` and `DOMAIN` included: a stack whose first try failed is
+deleted and made anew.
 
 - The usual reason for a failure at `Schema` is a wrong address of the database. When the address before it no
   longer works either, AWS cannot undo the update: choose *Continue update rollback* in the CloudFormation console,
@@ -311,13 +313,14 @@ uv run nora --config FOLDER/config.toml passkeys code "Ash" --by "Ash" --region 
 the same flags. If one says that it could not be finished or read, look first whether your role has
 that policy.
 
-**The address belongs to CloudFront's distribution**, and starts with letters that AWS chooses. An update keeps
-it, also one that replaces the function. When the stack is deleted and made again, the address is another one and
-every passkey is lost. A domain of your own would outlast that too; the stack has no setting for one yet.
+**Without a domain of your own the address belongs to CloudFront's distribution**, and starts with letters that AWS
+chooses. An update keeps it, also one that replaces the function. When the stack is deleted and made again, the
+address is another one and every passkey is lost. [A domain of your own](#a-domain-of-your-own) stays the same.
 
-**One update changes it: that of a stack made before CloudFront stood in front.** The web app then opens at the
-new `PublicDoorAddress`, nobody signs in at the old one any more, and later updates keep the new one. While that
-update runs, for some minutes, she answers at neither. Afterwards:
+**Two updates change it: one that gives the stack a domain or another domain, and that of a stack made before
+CloudFront stood in front.** The web app then opens at the new `PublicDoorAddress`, nobody signs in at the old one
+any more, and later updates keep the new one. While that update runs, for some minutes, she may answer at neither.
+Afterwards:
 
 - Put the new address under Telegram's **Allowed URLs**, as above. Until then nobody signs in there.
 - For everybody who had a passkey, `remove` it first (`show` gives its id): until then Nora asks for it, and no
@@ -330,6 +333,46 @@ update runs, for some minutes, she answers at neither. Afterwards:
 **4. Telegram.** Give it the address that `make aws-up` printed for the webhook, and the secret, with
 the command in step 5 of [Let Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her).
 It is the whole `url`, `/telegram` included.
+
+## A domain of your own
+
+The web app can open at a name that you choose, such as `nora.example.org`. Give it one on the first day if you can:
+a passkey works at one address only, so all passkeys are lost when the address changes later. You need a domain,
+and you must be able to add records to its DNS. Take a name below the domain, not the domain itself: most DNS
+services allow no CNAME record there.
+
+**1. Ask for a certificate,** in the Region `us-east-1`, also when Nora is in another one. CloudFront looks for it
+only there. It costs nothing:
+
+```bash
+aws acm request-certificate --region us-east-1 --validation-method DNS --domain-name nora.example.org
+```
+
+Open Certificate Manager in the AWS console, in `us-east-1`. It shows a CNAME record for this certificate. Add
+it to your DNS, and wait until the certificate says *Issued*. Leave this record there: AWS renews the certificate
+by itself as long as it finds the record. A certificate you already have works too, if it is in `us-east-1` and
+names the domain itself or all names one level up: `*.example.org` covers `nora.example.org`, but not
+`a.nora.example.org`.
+
+**2. Bring her up with the domain.** `make aws-up` finds the certificate by itself. When there is none, it says so
+and changes nothing.
+
+```bash
+make aws-up FILES=../nora-files REGION=ap-southeast-1 DOMAIN=nora.example.org
+```
+
+**3. Add the DNS record** that it prints at the end: a CNAME from your domain to CloudFront's host name, which is
+also the output `CloudFrontHost`. If your DNS service can put a proxy in front, as Cloudflare does, switch that off
+for this record (*DNS only*). Until the record is there, the web app does not open.
+
+**Later** you can leave `DOMAIN` out: the stack keeps the domain and the certificate it has. With another `DOMAIN`
+the web app moves there, and `make aws-up` first says that the passkeys are lost. [Step 3 of the
+deployment](#deploy) says what to do after a move. A stack that has a domain cannot go back to CloudFront's address.
+
+**After `make aws-down`** delete the domain's record, which leads nowhere then: while it is there, AWS refuses the
+domain to a new stack. The certificate and its own record stay, for the next time. When you make the stack again
+with the same `DOMAIN`, CloudFront's host name is another one, so add the record that is printed then. The passkeys
+should still work, because the address and your database are the same. That was not tried yet.
 
 ## Hand her a message
 
@@ -525,7 +568,8 @@ It goes by the mode the stack was made in, whatever you type now.
   that an account has in a Region, unless AWS allows it more; a stack takes one, and one more for her computer.
 
 The bucket's name starts with `nora-files`. A stack made again makes a new, empty bucket, and the web app has
-another address. Reminders that wait on AWS go with the stack in both modes: the work itself is in your database.
+another address, unless you gave it a domain of your own. Reminders that wait on AWS go with the stack in both
+modes: the work itself is in your database.
 
 **It never touches your database.** What Nora remembers, the people and their rights stay there, and a stack made
 again with the same address finds them. To delete the people and their rights for good, run there

@@ -454,7 +454,7 @@ def run(template, image, emulator, database):
                MADE[re.sub(r"[0-9A-F]{8}$", "", value["Fn::GetAtt"][0])]
                if "Fn::GetAtt" in value else re.sub(r"[0-9A-F]{8}$", "", value["Ref"])
                for key, value in function["Environment"]["Variables"].items()
-               if "Fn::If" not in value}  # her computer, which nobody switched on here
+               if "Fn::If" not in value}  # her computer and a domain: neither here
         env |= {"FILES_VERSION": "0" * 32,
                 "AWS_REGION": "ap-southeast-1", "AWS_DEFAULT_REGION": "ap-southeast-1",
                 "AWS_ACCESS_KEY_ID": "made-up", "AWS_SECRET_ACCESS_KEY": "made-up-role-key",
