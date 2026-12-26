@@ -3,6 +3,7 @@ what their small copies are. It takes no lock."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 
@@ -17,6 +18,7 @@ from nora.media.adapters.attachment_store import (
     OWN_PLAN,
     admitted,
     after_place,
+    of_these,
     place_of,
     the_file,
     told_file,
@@ -89,6 +91,17 @@ class SqlSentMedia:
             tuple(medium for medium, _ in told if medium is not None),
             place_of(rows[limit - 1]) if len(rows) > limit else None,
             not missing and all(settled for _, settled in told))
+
+    async def of_messages(
+        self, scope: FileScope, messages: Collection[str], limit: int,
+    ) -> SentMediaPage:
+        async with self._engine.connect() as conn:
+            await conn.execute(OWN_PLAN)
+            rows = (await conn.execute(_with_copy(admitted(
+                scope, is_a_picture(), limit, of_these(messages)), texts=False))).all()
+        told = [_medium(row) for row in rows]
+        return SentMediaPage(tuple(medium for medium, _ in told if medium is not None), None,
+                             len(rows) < limit and all(settled for _, settled in told))
 
     async def medium(self, scope: FileScope, key: FileKey) -> RoomMedium | None:
         async with self._engine.connect() as conn:

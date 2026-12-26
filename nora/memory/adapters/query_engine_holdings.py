@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.media import HANDLE_CHARS
+from nora.domain.media import COVER_ROLE, HANDLE_CHARS
 from nora.domain.sent import words_and_sent
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.graph_revocations import graph_visible
@@ -130,21 +130,69 @@ async def message_facts(
             for key, nora, gone, graph_id in await conn.execute(statement)}
 
 
+#: Of one picture: its message, its row, the handle and the words it is named in, and its carrier.
+_CARRIED = (
+    METADATA.tables["media_item"].c.message_id,
+    METADATA.tables["media_item"].c.graph_id,
+    sa.func.left(METADATA.tables["media_item"].c.sha256, HANDLE_CHARS).label("handle"),
+    MESSAGES.c.body, MESSAGES.c.graph_id.label("carrier"))
+
+
+def _carried(row: Any) -> MessageMedia:
+    return MessageMedia(row.message_id, row.graph_id, row.handle, next(
+        (thing.kind for thing in words_and_sent(row.body or "")[1]
+         if thing.handle == row.handle), None), row.carrier or "")
+
+
 async def message_media(
     conn: AsyncConnection, unit: str, native_ids: tuple[int, ...],
 ) -> tuple[MessageMedia, ...]:
     """The live pictures and films of the messages `native_ids` names, each with what its
     message calls it. Of the message's own words nothing leaves here."""
     m, p = MESSAGES.c, METADATA.tables["media_item"].c
-    found = await conn.execute(sa.select(
-        p.message_id, p.graph_id, sa.func.left(p.sha256, HANDLE_CHARS), m.body,
-    ).join(MESSAGES, m.id == p.message_id).where(
+    found = await conn.execute(sa.select(*_CARRIED).join(
+        MESSAGES, m.id == p.message_id).where(
         p.unit == unit, m.unit == unit, p.message_id.in_(native_ids), p.state == "live"))
-    return tuple(
-        MessageMedia(native, graph_id, handle, next(
-            (thing.kind for thing in words_and_sent(body or "")[1] if thing.handle == handle),
-            None))
-        for native, graph_id, handle, body in found)
+    return tuple(_carried(row) for row in found)
+
+
+async def newest_media(
+    conn: AsyncConnection, unit: str, graph_ids: tuple[str, ...], each: int,
+) -> tuple[tuple[str, int, MessageMedia], ...]:
+    """By each admitted row the newest pictures and films it is or came with, `each` at most, and
+    when each was sent: of a picture, of a message, and of a stretch of talk whose messages came
+    with some. None is admitted yet, and who may see one is not asked here."""
+    m, p, e = MESSAGES.c, METADATA.tables["media_item"].c, EDGE.c
+    media, sent = METADATA.tables["media_item"], m.id == p.message_id
+    # Neither a sticker nor the cover of a link takes the place of a picture. Postgres takes "= 0"
+    # to keep next to nothing, and would then begin with every picture of the unit.
+    sticker = sa.func.strpos(sa.func.coalesce(m.body, ""),
+                             sa.literal("[sticker ") + sa.func.left(p.sha256, HANDLE_CHARS))
+    here = (p.unit == unit, m.unit == unit, p.state == "live", sticker <= 0,
+            p.role.is_distinct_from(COVER_ROLE))
+    asked = sa.union_all(
+        sa.select(p.graph_id.label("asked"), p.graph_id.label("item"),
+                  sa.null().cast(sa.Text).label("line")).where(
+            p.unit == unit, p.graph_id.in_(graph_ids)),
+        sa.select(m.graph_id, p.graph_id, sa.null()).select_from(
+            media.join(MESSAGES, sent)).where(
+            *here, m.graph_id.in_(graph_ids)),
+        sa.select(e.src_id, p.graph_id, e.id).select_from(
+            EDGE.join(MESSAGES, m.graph_id == e.dst_id).join(media, sent)).where(
+            *here, e.unit == unit, e.type == "cites", e.state == "live",
+            e.src_id.in_(graph_ids)),
+    ).subquery("asked")
+    place = sa.func.row_number().over(
+        partition_by=asked.c.asked, order_by=(m.ts.desc(), p.graph_id)).label("place")
+    ranked = sa.select(asked.c.asked, asked.c.line, m.ts, place, *_CARRIED).select_from(
+        asked.join(media, p.graph_id == asked.c.item).join(MESSAGES, sent)).where(
+        *here).subquery("ranked")
+    found = await conn.execute(sa.select(ranked).where(
+        # Asked of the few that are left, for it is asked of each line by itself.
+        ranked.c.place <= each, sa.or_(ranked.c.line.is_(None), ~sa.func.nora_graph_revoked(
+            unit, ranked.c.line, "edge", ranked.c.line))).order_by(
+        ranked.c.asked, ranked.c.place))
+    return tuple((row.asked, row.ts, _carried(row)) for row in found)
 
 
 async def media_shown(

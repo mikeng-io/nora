@@ -799,6 +799,51 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .came { display: flex; gap: 8px; }
 .cutoff + .came, .came + .came { margin-top: 6px; }
 .gself > .came { margin-bottom: 12px; color: var(--soft); }
+/* Pictures of a message, each in its own shape; the room of each is its own before it has come. */
+.came-shots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.gself > .came-shots { margin-bottom: 12px; }
+.came-pic { position: relative; flex: none; width: min(100%, calc(var(--r) * 128px)); aspect-ratio: var(--r); padding: 0; border-radius: 14px; overflow: hidden; background: var(--p4); }
+.came-pic:focus-visible { outline: 3px solid var(--copper); outline-offset: 2px; }
+.came-pic > img, .ghpic > img, .row-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bare { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 100%; padding: 8px; overflow: hidden; color: var(--soft); font-size: 12px; line-height: 1.35; text-align: center; box-shadow: inset 0 0 0 1px var(--p6); border-radius: inherit; }
+.bare > .i { flex: none; width: 20px; height: 20px; }
+.bare > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.threads .open[data-pic] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-content: start; }
+.threads .open[data-pic] > * { grid-column: 1; }
+.threads .open[data-pic] > .row-pic { grid-area: 1 / 2 / 4 / 3; position: relative; width: 56px; height: 56px; border-radius: 10px; overflow: hidden; background: var(--p4); }
+/* A phone has no width to spare beside a name, so there it stands at the row's end below it. */
+@container (max-width: 639px) {
+  .threads .open[data-pic] > :is(h3, .says) { grid-column: 1 / -1; }
+  .threads .open[data-pic] > .meta { grid-row: 3; }
+  .threads .open[data-pic] > .row-pic { grid-area: 3 / 2; align-self: end; width: 48px; height: 48px; }
+}
+@container (max-width: 340px) {
+  .threads .open[data-pic] { grid-template-columns: minmax(0, 1fr); }
+  .threads .open[data-pic] > .row-pic { grid-area: auto; justify-self: start; margin-top: 8px; }
+}
+.row-pic > .film { inset: auto 3px 3px auto; height: 16px; padding: 0 4px; gap: 2px; font-size: 10px; }
+.row-pic > .film svg { width: 8px; height: 8px; }
+.ghpic { position: relative; display: block; width: min(100%, calc(var(--r) * 80px)); aspect-ratio: var(--r); border-radius: 10px; overflow: hidden; background: var(--p4); }
+/* A picture opened large. The set's window, at the size a picture wants. */
+/* From a fixed height down, so that the length of the words below does not move the buttons above. */
+.viewer[data-slot] { --from: max(8px, 6dvh); top: var(--from); translate: -50% 0; display: flex; flex-direction: column; gap: 12px; width: min(1000px, calc(100vw - 16px)); max-width: none; max-height: calc(100dvh - var(--from) - 8px); padding: 12px 16px 20px; overflow-y: auto; overscroll-behavior: contain; background: var(--canvas); }
+.viewer [data-slot=carousel] { flex: none; min-width: 0; }
+.viewer-bar { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.viewer-bar > [data-slot^=carousel] { position: static; translate: none; rotate: none; margin: 0; width: 40px; height: 40px; border-radius: 99px; }
+.viewer-bar > [aria-disabled=true] { opacity: .35; }
+.viewer-bar > .sp { flex: 1; }
+/* Of one height for all of them, or the buttons would move under a finger that turns them. */
+.viewer [data-slot=carousel-item] { display: grid; align-content: center; justify-items: center; height: calc(min(58dvh, 660px) + 5rem); }
+.viewer-stage { position: relative; width: min(100%, var(--r) * min(58dvh, 660px)); max-width: 100%; aspect-ratio: var(--r); border-radius: 14px; overflow: hidden; }
+.viewer-stage > :is(img, video, .bare) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.viewer-stage > img[data-there] ~ .film, .viewer-stage > img + img { opacity: 0; }
+.viewer-stage > img + img { transition: opacity .24s var(--in); } .viewer-stage > img + img[data-there] { opacity: 1; }
+.viewer [data-slot=carousel-item] > p { margin-top: 8px; }
+.viewer-from { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .viewer-from b { color: var(--ink); }
+.viewer-says h3 { margin-bottom: 4px; font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
+.viewer-says p { overflow-wrap: anywhere; }
+@media (forced-colors: active) { .viewer[data-slot] { border: 1px solid; } }
+@media (pointer: coarse) { .viewer-bar > [data-slot] { min-width: 44px; min-height: 44px; } }
 .came .i { flex: none; width: 18px; height: 18px; margin-top: 1px; }
 .seer[data-as=told] .bub { padding: 3px 0 0; border-radius: 0; background: none; font-weight: 500; }
 .seer[data-as=told] .small { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }

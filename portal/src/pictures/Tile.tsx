@@ -8,9 +8,9 @@ import { listed, t } from "../i18n";
 import { Avatars, platformName, useNames } from "../shell/people";
 import { useRoomName } from "../shell/rooms";
 import { clock, writtenDay } from "../time";
-import { ratioOf, type Choosing, type Item } from "./data";
+import { lasts, ratioOf, type Choosing, type Item } from "./data";
 
-export const lasts = (seconds: number) => { const all = Math.max(1, Math.round(seconds)); return `${Math.floor(all / 60)}:${String(all % 60).padStart(2, "0")}`; };
+export { lasts };
 /** The post a picture came with. Of any other kind of source this page knows nothing to say. */
 export const postOf = ({ source }: Item) => (source.kind === "post" ? source : null);
 /** Where a picture came from, in a few words. Somebody who can no longer be named is left out of them. */

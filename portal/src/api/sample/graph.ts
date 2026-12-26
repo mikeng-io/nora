@@ -52,7 +52,7 @@ function tell(now: Date): HoldingWhole[] {
     const words = row.kind === "item" && !row.room ? "direct_room" : row.text ? "sent" : "none";
     const made: HoldingWhole = {
       id: row.id ?? `row-${(seq++).toString(36)}`, by: null, people: Object.values(people).filter((p) => p.id === row.by), room: null, reasoning: null, confidence: null, state: null,
-      due_at: null, ended_at: null, ending: null, lines: [], thread: null, unit: UNIT, title: null, summary: null, attribute: null, value: null, of: null, attached: row.form === "media" ? [{ kind: "image", description: row.text ?? null }] : [], what: null, emoji: null, replies: null, reactions: null, at: new Date(at).toISOString(), ...row, words, text: words === "sent" ? row.text! : null,
+      due_at: null, ended_at: null, ending: null, lines: [], thread: null, unit: UNIT, title: null, summary: null, attribute: null, value: null, of: null, attached: row.form === "media" ? [{ kind: "image", description: row.text ?? null, picture: null }] : [], what: null, emoji: null, replies: null, reactions: null, at: new Date(at).toISOString(), ...row, words, text: words === "sent" ? row.text! : null,
     };
     rows.push(made);
     return made;

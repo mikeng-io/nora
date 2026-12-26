@@ -195,6 +195,10 @@ _NOT_A_RAW_READER = {
     "nora/infra/sql/sent_media.py": (
         "compares the body with a sticker's line inside the query and never selects it"
     ),
+    "nora/memory/adapters/query_engine_holdings.py": (
+        "reads the body to tell what kind of thing was sent and to leave out stickers, "
+        "passes no text on"
+    ),
     # `idx_messages_body_trgm` names `MESSAGES.c.body` in an index; it reads
     # nothing.
     "nora/infra/sql/schema.py": "declares an index over the column, reads nothing",

@@ -21,6 +21,7 @@ from nora.domain.api import (
 )
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.domain.media import sniff_media_type
+from nora.domain.sent import SentPicture
 from nora.media.domain.gallery import (
     GalleryFilter,
     GalleryPlace,
@@ -199,6 +200,12 @@ class GalleryReads:
         self._screen = screen
         self._blobs = blobs
         self._clock = clock
+
+    async def sent_with(
+        self, viewer: str, asked: Collection[tuple[str, str]],
+    ) -> dict[tuple[str, str], SentPicture]:
+        """Nothing: where no room's pictures are shown, none is shown beside a message."""
+        return {}
 
     async def list_media(
         self, viewer: str, *, unit: str, limit: int, cursor: str | None = None,
