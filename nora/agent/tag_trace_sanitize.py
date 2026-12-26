@@ -33,6 +33,18 @@ def _is_synthetic_tool_result_block(block: dict) -> bool:
     return result.get("content") == _CANCELLED_TOOL_RESULT
 
 
+def without_sealed_reasoning(messages: list[dict]) -> list[dict]:
+    """Leave out reasoning that a provider hands over encrypted. Its bytes cannot be stored as
+    JSON, and nobody but the provider can read them."""
+    return [
+        {**message, "content": [
+            block for block in message.get("content") or []
+            if "redactedContent" not in (block.get("reasoningContent") or {})
+        ]}
+        for message in messages
+    ]
+
+
 def strip_synthetic_artifacts(messages: list[dict]) -> list[dict]:
     out: list[dict] = []
     for message in messages:

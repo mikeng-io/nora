@@ -10,7 +10,7 @@ from ..domain.models import TranscriptRow
 from ..domain.story_reads import without_story_content
 from ..domain.tag_trace import TagTrace
 from ..obs.metrics import Metrics
-from .tag_trace_sanitize import cap_messages, strip_synthetic_artifacts
+from .tag_trace_sanitize import cap_messages, strip_synthetic_artifacts, without_sealed_reasoning
 
 log = logging.getLogger("nora.agent.tag_trace")
 
@@ -35,7 +35,8 @@ def extract_tag_trace(
         )
         raw = []
     # A story lasts for its turn, and this record outlives it.
-    kept, _ = without_story_content(strip_synthetic_artifacts(raw))
+    kept, _ = without_story_content(
+        strip_synthetic_artifacts(without_sealed_reasoning(raw)))
     capped, truncated = cap_messages([m for m in kept if m["content"]], max_chars=max_chars)
     if truncated:
         metrics.inc(
