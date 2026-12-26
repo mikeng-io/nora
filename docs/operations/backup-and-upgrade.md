@@ -176,7 +176,7 @@ For exact `nora-computer backup`, `nora-computer restore`, timer setup and verif
 This replaces what is there. Use the release that made the set (`images.txt`): an older one stops at a newer
 schema. The containers and volumes must exist, so on a new server install that release first, with the kept
 `.env` and `secret.toml`, and let it start once: Redis and the object store keep the passwords they are first given. To
-undo an upgrade, select the older release on `deployments` first ([rollback](#rollback)).
+undo an upgrade, select the older release on `deployments` first ([rollback](#rollback)), but do not deploy it yet.
 
 **1. Put today's state aside.** Do steps 1 to 3 of [Take a backup](#take-a-backup) in a shell of its own. That
 set is the way back. Stay in that shell, with everything stopped and the lock held, and name both sets:
@@ -283,7 +283,7 @@ done
 BACKUP="$ASIDE"
 ```
 
-**To undo an upgrade, use this instead of step 5.** The newer Nora is still installed, and started once she would
+**To undo an upgrade, use this instead of the backup's step 5.** The newer Nora is still installed, and started once she would
 migrate the restored database again. So only what no release owns is started here:
 
 ```bash
