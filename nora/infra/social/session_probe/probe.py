@@ -315,9 +315,9 @@ class Probe:
                 continue
             key = f"{msg.network}:{msg.reason}"
             found.add(key)
-            open_since = told.get(key)
-            if open_since is not None and (
-                now - datetime.fromisoformat(open_since) < self._cfg.alert_renewal
+            told_at = told.get(key)
+            if told_at is not None and (
+                now - datetime.fromisoformat(told_at) < self._cfg.alert_renewal
             ):
                 continue
             if self._sink.send(msg):
