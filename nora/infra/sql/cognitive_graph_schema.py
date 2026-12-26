@@ -223,10 +223,9 @@ CLAIM = sa.Table(
     *(sa.Column(name, sa.Text) for name in (
         "prediction", "grade", "title", "summary", "attribute", "value", "sort", "part_of_day",
         "owed_by", "owed_to")),
-    # Where a plan takes place, and the day a situation has to be done by.
-    sa.Column("places", pg.JSONB(none_as_null=True)), sa.Column("due", sa.Date),
-    # When the reviser last looked for a missing part, whether or not it found one.
-    sa.Column("parts_checked_at", sa.DateTime(timezone=True)),
+    # Where a plan takes place, when a fact comes back, a due day, and the reviser's last look.
+    *(sa.Column(name, pg.JSONB(none_as_null=True)) for name in ("places", "repeats")),
+    sa.Column("due", sa.Date), sa.Column("parts_checked_at", sa.DateTime(timezone=True)),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_claim"),
     sa.CheckConstraint(
         "part IN ('fact', 'trait', 'guess', 'lesson', 'situation', 'grade', 'skill', 'sighting')",
@@ -253,6 +252,7 @@ CLAIM = sa.Table(
         "IN ('morning', 'afternoon', 'evening', 'night'))", name="ck_claim_part_of_day"),
     *(sa.CheckConstraint(f"{name} IS NULL OR part = 'situation'", name=f"ck_claim_{name}")
       for name in ("places", "due", "owed_by", "owed_to")),
+    sa.CheckConstraint("repeats IS NULL OR part = 'fact'", name="ck_claim_repeats"),
 )
 
 INTENTION = sa.Table(

@@ -562,7 +562,7 @@ async def test_the_sweep_cuts_a_stretch_at_the_age_of_the_readings(record: Recor
 
 
 _MIGRATION = importlib.import_module(
-    "nora.infra.sql.migrations.versions.0223_source_health_stretch")
+    "nora.infra.sql.migrations.versions.0224_source_health_stretch")
 
 
 async def test_folding_all_readings_tells_what_each_one_told(record: Record) -> None:
