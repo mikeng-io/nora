@@ -92,10 +92,12 @@ def connect(
     region = address.removeprefix(ADDRESS_SCHEME)
     if region != address:
         return BedrockConnection(region=region, timeout_seconds=timeout_seconds)
+    http_client = provider_http_client(session_header=session_header)
+    extra: dict[str, Any] = {"http_client": http_client} if http_client is not None else {}
     return create_client(
         base_url=address, api_key=api_key,
         default_headers=headers,
-        http_client=provider_http_client(session_header=session_header),
+        **extra,
     )
 
 

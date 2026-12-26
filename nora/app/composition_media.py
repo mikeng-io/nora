@@ -81,11 +81,13 @@ def _direct_describer_clients(cfg: Config) -> dict[str, AsyncOpenAI]:
                 name,
             )
             continue
+        http_client = provider_http_client(session_header=endpoint.session_header)
+        extra: dict[str, Any] = {"http_client": http_client} if http_client is not None else {}
         clients[name] = create_client(
             base_url=endpoint.base_url,
             api_key=api_key,
             default_headers=endpoint.headers,
-            http_client=provider_http_client(session_header=endpoint.session_header),
+            **extra,
         )
     return clients
 

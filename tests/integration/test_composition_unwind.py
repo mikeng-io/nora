@@ -34,6 +34,7 @@ from nora.agent import factory
 from nora.app.computer_queue import ComputerQueueRunner, SegmentRegistry
 from nora.app.lifecycle import StartupOwner, close_dependencies
 from nora.config import load
+from nora.config_models import ProviderConfig
 from nora.config_reload import ReloadFiles
 from nora.infra.computer.manager import ScopeBrowserManager
 from nora.infra.sql.audit import SqlRecordStore
@@ -752,10 +753,10 @@ async def test_a_late_build_failure_unwinds_direct_describer_clients(
     async with _bridge_cfg(cfg, state, monkeypatch) as bridge:
         describer_cfg = override_config(bridge, {
             "providers": {
-                "media_alt": {
-                    "base_url": "https://media-alt.invalid/v1",
-                    "api_key_env": "MEDIA_ALT_API_KEY",
-                },
+                "media_alt": ProviderConfig(
+                    base_url="https://media-alt.invalid/v1",
+                    api_key_env="MEDIA_ALT_API_KEY",
+                ),
             },
             "media.describe.video.enabled": True,
             "media.describe.video.provider": "media_alt",
