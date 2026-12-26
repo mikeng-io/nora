@@ -409,7 +409,7 @@ async def test_a_stalled_client_blocks_no_write_and_no_one_else_and_holds_no_poo
             await asyncio.wait_for(_create(live), 15)  # the write completes
             assert await asyncio.wait_for(sent.get(), 15) == both  # and the other stream is told
             assert live.engine.pool.checkedout() == 0
-    stalled.result()  # it ended past its bound, not on an error
+    stalled.result()
     assert not flowing.done()
     raw = await asyncpg.connect(listen_dsn(live.url))
     try:
