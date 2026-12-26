@@ -81,7 +81,8 @@ def test_no_image_takes_in_a_file_that_starts_no_release():
     assert "scripts/check_version_stamp.py" in taken
     assert not [path for path in taken
                 if path in scope.NON_RUNTIME_FILES or path.startswith("scripts/ci_")
-                or path.rstrip("/") in (".", "scripts")]
+                or path.rstrip("/") in ("", ".", "scripts")
+                or (path.startswith("scripts/") and "*" in path)]
 
 
 def test_later_docs_do_not_release_after_the_previous_range_is_published(repo):
