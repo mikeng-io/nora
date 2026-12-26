@@ -131,7 +131,7 @@ def test_every_stays_all_path_class_selects_all(path):
     # formerly-unmapped paths now narrow to whatever the scan finds
     (".gitignore", ["tests/unit/test_pii_scan.py",
                     "tests/architecture/test_doc_references_resolve.py"]),
-    ("portal/src/main.tsx", ["tests/test_boundaries.py"]),
+    ("portal/src/router.tsx", ["tests/test_skill_content.py"]),
     ("Dockerfile", ["tests/test_deploy_assets.py"]),
     ("docker-compose.yml", ["tests/test_deploy_assets.py"]),
     (".github/workflows/ci.yml", ["tests/architecture/test_browser_ci.py"]),

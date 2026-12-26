@@ -257,6 +257,23 @@ def _allow_database_settings(old_db, new_db):
         db["command"] = [arg for arg in db["command"] or () if "shared_buffers" not in arg]
 
 
+def _allow_the_old_web_app_to_leave(old_model, old_services):
+    if "app" in old_model["services"]:
+        old_model["services"].pop("app")
+        old_model["volumes"].pop("app-downloads")
+        old_services.remove("app")
+
+
+def _allow_the_page_scraper(new_model):
+    """Its services, its networks and the gateway's leg into them."""
+    for section in ("services", "networks", "volumes"):
+        for name in [n for n in new_model.get(section, {}) if n.startswith("firecrawl")]:
+            new_model[section].pop(name)
+    for service in new_model["services"].values():
+        for name in [n for n in service.get("networks") or {} if n.startswith("firecrawl")]:
+            service["networks"].pop(name)
+
+
 def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_property):
     path, manifest, runtime, variables = release
     revision = base_sha()
@@ -280,7 +297,13 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         return effective, sorted(services)
 
     old_model, old_services = resolve(old_path, old_manifest)
+    if "app" in old_wrapper.COHORT:
+        # A wrapper that still owns the old web app refuses a release without it, before any change.
+        with pytest.raises(ValueError, match=r"^release service set differs from installed"):
+            resolve(path, manifest)
+        return
     new_model, new_services = resolve(path, manifest)
+    _allow_the_old_web_app_to_leave(old_model, old_services)
     # Fifteen changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
@@ -295,13 +318,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         new_nora["volumes"] = [m for m in new_nora["volumes"]
                                if m.get("target") != "/app/nora/prompts/reflection"]
     if not any(name.startswith("firecrawl") for name in old_model["networks"]):
-        # The local page scraper: its services, its networks and the gateway's leg into them.
-        for section in ("services", "networks", "volumes"):
-            for name in [n for n in new_model.get(section, {}) if n.startswith("firecrawl")]:
-                new_model[section].pop(name)
-        for service in new_model["services"].values():
-            for name in [n for n in service.get("networks") or {} if n.startswith("firecrawl")]:
-                service["networks"].pop(name)
+        _allow_the_page_scraper(new_model)
         new_services = [name for name in new_services if not name.startswith("firecrawl")]
     if "face-recogniser" not in old_model["networks"]:
         new_model["networks"].pop("face-recogniser")
