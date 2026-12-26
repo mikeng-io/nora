@@ -33,6 +33,8 @@ class ConversationTarget:
     # Keep conversation_id on the parent so the room transcript includes threaded messages. An
     # empty thread id routes replies to the parent.
     thread: str = ""
+    # The voice room what it answers was heard in. A spoken reply is said there or not at all.
+    voice_room: str = ""
 
 
 @dataclass(frozen=True)
@@ -125,6 +127,8 @@ class NormalizedMessage:
     # Default to False for typed messages. Voice ingress sets this to route the reply back to
     # speech.
     voice: bool = False
+    # The voice room it was heard in, by the platform's own word.
+    voice_room: str = ""
     # An edit carries the new version and is recorded beside its target. Empty sender_id means
     # the platform omitted the editor. None marks an ordinary message.
     edit_of: EditTarget | None = None
@@ -153,7 +157,7 @@ class NormalizedMessage:
     def target(self) -> ConversationTarget:
         return ConversationTarget(
             self.platform, self.conversation_id, self.conversation_type,
-            voice=self.voice, thread=self.thread,
+            voice=self.voice, thread=self.thread, voice_room=self.voice_room,
         )
 
 

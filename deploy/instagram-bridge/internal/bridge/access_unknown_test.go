@@ -18,7 +18,7 @@ func TestSinkCountsWhatNobodyCanJudge(t *testing.T) {
 	told := func() int { return strings.Count(logged.String(), "nobody can say") }
 
 	dir := t.TempDir()
-	s := newTestSink(t, &fakeQueue{}, &fakeCompat{}, dir)
+	s := newTestSink(t, &fakeQueue{}, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)

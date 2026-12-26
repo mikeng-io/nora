@@ -6,7 +6,7 @@
 # the first file's directory):
 #
 #   docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml \
-#     up -d --build telegram-bridge bridge-projection
+#     up -d --build telegram-bridge bridge-projection nora
 #
 # Not on a Komodo-managed host yet: its next release would undo the bridge-projection
 # part below. Setup is in docs/operations/runbook.md (Telegram). The bridge publishes no
@@ -30,7 +30,10 @@ services:
       # The bot's whole credential. It never reaches a log, span, metric or answer.
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
-      - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
+      # Who may ask it, as for the Signal bridge.
+      - NORA_BRIDGE_RECOGNISER=${TELEGRAM_BRIDGE_RECOGNISER:-}
+      - NORA_BRIDGE_PROJECTION_RECOGNISER=${TELEGRAM_BRIDGE_PROJECTION_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${TELEGRAM_BRIDGE_OPERATOR_RECOGNISER:-}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       # Opaque stream leg: must equal [platforms.telegram] account_key in config.toml.
@@ -46,8 +49,8 @@ services:
       - NORA_TRACING_HEADERS_ENV=${NORA_TRACING_HEADERS_ENV:-}
       - LANGFUSE_OTLP_HEADERS=${LANGFUSE_OTLP_HEADERS:-}
     healthcheck:
-      # Serving only; /v1/health's body tells the token, the reading, the journal and the queue apart.
-      test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18094/v1/health || exit 1"]
+      # Serving, and able to tell Nora from anybody else; `system/health` tells the rest apart.
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18094/ready"]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -63,3 +66,11 @@ services:
   bridge-projection:
     environment:
       - TELEGRAM_BRIDGE_ACCOUNT_KEY=${TELEGRAM_BRIDGE_ACCOUNT_KEY:?set TELEGRAM_BRIDGE_ACCOUNT_KEY in .env}
+      - TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL=${TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}
+
+  # What the bridge knows Nora by. She starts after it, as after the other bridges.
+  nora:
+    depends_on:
+      telegram-bridge: {condition: service_healthy, required: false}
+    environment:
+      - TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}

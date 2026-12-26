@@ -282,14 +282,27 @@ def test_single_mode_refuses_without_platform_or_key(tmp_path, monkeypatch):
     assert entry._single(args) == 2
 
 
-def test_url_env_chain_per_platform_then_shared_then_config(
-        tmp_path, monkeypatch):
+@pytest.mark.parametrize('mode', [['--all'], ['--platform', 'signal']])
+def test_one_credential_for_two_bridges_refuses_to_start(monkeypatch, capsys, mode):
+    """The settings are named, never the value."""
+    entry = _load_entry(monkeypatch)
+    monkeypatch.setenv('SIGNAL_BRIDGE_ACCOUNT_KEY', 'leg-7')
+    for platform in ('SIGNAL', 'DISCORD'):
+        monkeypatch.setenv(f'{platform}_BRIDGE_PROJECTION_CREDENTIAL', 'the-same-made-up-one')
+    monkeypatch.setattr('sys.argv', ['bridge-projection', *mode])
+    monkeypatch.setattr(entry.asyncio, 'run', lambda running: running.close())
+    assert entry.main() == 2
+    said = ''.join(capsys.readouterr())
+    assert 'SIGNAL_BRIDGE_PROJECTION_CREDENTIAL' in said
+    assert 'DISCORD_BRIDGE_PROJECTION_CREDENTIAL' in said and 'made-up' not in said
+
+
+def test_each_bridge_is_asked_at_its_own_address_then_the_shared_one(monkeypatch):
     entry = _load_entry(monkeypatch)
     monkeypatch.setenv('SIGNAL_BRIDGE_BASE_URL', 'http://sig-bridge:18090')
-    monkeypatch.setenv('DISCORD_BRIDGE_SELF_URL', 'http://dc:18093/v1/self')
-    assert entry._self_url('signal') == 'http://sig-bridge:18090/v1/self'
-    assert entry._reads_url('signal') == 'http://sig-bridge:18090/v1/reads'
-    assert entry._self_url('discord') == 'http://dc:18093/v1/self'
+    monkeypatch.setenv('SIGNAL_BRIDGE_PROJECTION_CREDENTIAL', 'for-signal-alone')
     monkeypatch.setenv('NORA_BRIDGE_BASE_URL', 'http://shared:8080')
-    assert entry._reads_url('whatsapp') == 'http://shared:8080/v1/reads'
-    assert entry._self_url('instagram') == 'http://shared:8080/v1/self'
+    assert entry._bridge('signal') == {
+        'bridge_url': 'http://sig-bridge:18090', 'credential': 'for-signal-alone'}
+    # Another bridge's credential is never used for one that has none.
+    assert entry._bridge('whatsapp') == {'bridge_url': 'http://shared:8080', 'credential': ''}

@@ -38,6 +38,7 @@ from nora.config_reload import ReloadFiles
 from nora.infra.computer.manager import ScopeBrowserManager
 from nora.infra.sql.audit import SqlRecordStore
 from nora.obs.metrics import Metrics
+from nora.platform.bridge.calls import BridgeCalls
 from nora.platform.bridge.client import BridgeAdapter
 from nora.platform.registry import AdapterRegistry, AdapterRegistryError
 from nora.tag import Debounce
@@ -46,6 +47,7 @@ from tests.builders import override_config
 ROOT = Path(__file__).resolve().parents[2]
 
 TOKEN = "test-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
+CREDENTIALS = {"signal": TOKEN, "discord": TOKEN}
 PRIMARY = "+85290000100"
 
 
@@ -91,7 +93,7 @@ class _PlatformsCfg:
 
 
 def _bridge_app(state: dict[str, Any]) -> web.Application:
-    """A fake bridge's `/v1/self` — see `_state` for the knobs."""
+    """A bridge that says who she is — see `_state` for the knobs."""
 
     @web.middleware
     async def auth(req: web.Request, handler):
@@ -105,13 +107,13 @@ def _bridge_app(state: dict[str, Any]) -> web.Application:
             await asyncio.sleep(state["response_delay"])
         if state["calls"] <= state["not_ready"]:
             return web.json_response(
-                {"error": "identity_unavailable"}, status=state["status"])
-        return web.json_response(
-            {"platform": state["platform"], "primary": PRIMARY,
-             "aliases": [PRIMARY], "handle": "nora"})
+                {"outcome": "unavailable", "payload": None}, status=state["status"])
+        return web.json_response({"outcome": "ok", "when": "2026-01-01T00:00:00Z", "payload": {
+            "items": [{"id": PRIMARY, "name": "nora", "accounts": [PRIMARY]}],
+            "next_cursor": None, "complete": True}})
 
     app = web.Application(middlewares=[auth])
-    app.router.add_get("/v1/self", get_self)
+    app.router.add_get("/v1/platform/own-accounts", get_self)
     return app
 
 
@@ -139,19 +141,21 @@ def track_bridge_sessions(monkeypatch):
     to be closed); `closed` records each adapter `close()` actually ran."""
     sessions: list[Any] = []
     closed: list[Any] = []
-    orig_client = BridgeAdapter._client
+    orig_call = BridgeCalls._call
     orig_close = BridgeAdapter.close
 
-    async def client(self):
-        session = await orig_client(self)
-        sessions.append(session)
-        return session
+    async def call(self, *args, **kwargs):
+        try:
+            return await orig_call(self, *args, **kwargs)
+        finally:
+            if self._session not in sessions:
+                sessions.append(self._session)
 
     async def close(self):
         closed.append(self)
         await orig_close(self)
 
-    monkeypatch.setattr(BridgeAdapter, "_client", client)
+    monkeypatch.setattr(BridgeCalls, "_call", call)
     monkeypatch.setattr(BridgeAdapter, "close", close)
     return SimpleNamespace(sessions=sessions, closed=closed)
 
@@ -246,7 +250,7 @@ def cfg(tmp_path, monkeypatch, clean_pg_url, example_config_path):
 async def _bridge_cfg(base: Any, state: dict[str, Any], monkeypatch):
     """`base` with signal in BRIDGE mode against a local fake bridge."""
     async with _serve(state) as base_url:
-        monkeypatch.setenv("NORA_BRIDGE_TOKEN", TOKEN)
+        monkeypatch.setenv("SIGNAL_BRIDGE_CREDENTIAL", TOKEN)
         # Bridge mode refuses to start without a Redis URL before any adapter
         # is built; these builds fail (or are cancelled) before the bridge
         # runtime ever dials it. A test that reaches Redis sets its own.
@@ -287,7 +291,7 @@ async def test_a_later_bridge_failure_closes_the_adapters_already_built(
         )
         with pytest.raises(AdapterRegistryError):
             await _build_or_unwind(AdapterRegistry.from_config(
-                cfg, metrics=Metrics(), bridge_token=TOKEN, owner=owner,
+                cfg, metrics=Metrics(), bridge_credentials=CREDENTIALS, owner=owner,
                 sleep=_no_sleep, clock=lambda: 0.0), owner)
 
     assert signal_state["calls"] >= 1
@@ -303,7 +307,7 @@ async def test_a_later_bridge_failure_closes_the_adapters_already_built(
 async def test_cancelling_identity_resolution_closes_the_in_flight_adapter(
     track_bridge_sessions,
 ):
-    """A cancellation mid-`/v1/self` — the task is inside `resolve_identity`
+    """A cancellation while the bridge is asked who she is — the task is inside `resolve_identity`
     — still closes the adapter's opened session, and the cancellation is
     what propagates, not a substitute error."""
     owner = StartupOwner()
@@ -313,7 +317,7 @@ async def test_cancelling_identity_resolution_closes_the_in_flight_adapter(
             signal=_SignalCfg(enabled=True, mode="bridge", base_url=base_url))
         task = asyncio.create_task(_build_or_unwind(
             AdapterRegistry.from_config(
-                cfg, metrics=Metrics(), bridge_token=TOKEN, owner=owner),
+                cfg, metrics=Metrics(), bridge_credentials=CREDENTIALS, owner=owner),
             owner))
         await asyncio.sleep(0.1)
         task.cancel()

@@ -11,8 +11,8 @@ from nora.app import fire as fire_module
 from nora.domain.identity import PlatformIdentity
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
+from nora.platform.bridge import client
 from nora.platform.signal.send import SignalSender
-from nora.platform.whatsapp.send import WhatsAppSender
 from nora.testing import FakeAgentRunner
 from tests.unit.test_bridge_dm_recipient import _Wire
 from tests.unit.test_fire_path import _fire_path, _job_occasion, _send_turns
@@ -20,6 +20,11 @@ from tests.unit.test_fire_path import metrics as metrics
 from tests.unit.test_fire_path import persons as persons
 from tests.unit.test_poll_tools import _call, _deliverer, _tools
 from tests.unit.test_poll_tools import doctrine as doctrine
+
+
+@pytest.fixture(autouse=True)
+def _down_for_longer_than_a_send_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client, "_AWAY_SECONDS", 0.0)
 
 
 class _DownOnce:
@@ -71,11 +76,7 @@ async def test_a_scheduled_turn_still_delivers_its_words_once(persons, doctrine_
     assert metrics.get("nora_recovered_replies_total", platform="signal") == 1
 
 
-@pytest.mark.parametrize("sender", [
-    lambda gate: SignalSender("http://daemon.invalid", dm_gate=gate),
-    lambda gate: WhatsAppSender("http://daemon.invalid", dm_gate=gate),
-], ids=["signal", "whatsapp"])
-async def test_a_sender_without_a_bridge_says_the_same(sender):
-    result = await sender(_DownOnce()).send(
+async def test_a_sender_without_a_bridge_says_the_same():
+    result = await SignalSender("http://daemon.invalid", dm_gate=_DownOnce()).send(
         ConversationTarget("signal", "room-a", "dm"), "Dinner is at seven")
     assert (result.ok, result.uncertain) == (False, False)

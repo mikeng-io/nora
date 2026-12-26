@@ -101,7 +101,11 @@ services:
       - XDG_DATA_HOME=/data
       - SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:?set SIGNAL_ACCOUNT in .env}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
-      - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
+      # What recognises Nora, the projection publisher and, if wanted, the operator. Without the
+      # first the bridge captures as ever and is not ready, and answers nobody.
+      - NORA_BRIDGE_RECOGNISER=${SIGNAL_BRIDGE_RECOGNISER:-}
+      - NORA_BRIDGE_PROJECTION_RECOGNISER=${SIGNAL_BRIDGE_PROJECTION_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${SIGNAL_BRIDGE_OPERATOR_RECOGNISER:-}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       # Opaque stream leg — must equal [platforms.signal] account_key in
@@ -125,8 +129,8 @@ services:
       - NORA_TRACING_HEADERS_ENV=${NORA_TRACING_HEADERS_ENV:-}
       - LANGFUSE_OTLP_HEADERS=${LANGFUSE_OTLP_HEADERS:-}
     healthcheck:
-      # /v1/health reports gateway-side readiness; the app's depends_on waits on it.
-      test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18090/v1/health || exit 1"]
+      # 503 while nobody could tell Nora from anybody else; the app's depends_on waits on it.
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18090/ready"]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -159,7 +163,14 @@ services:
     environment:
       - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:?set in .env}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
-      - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
+      # Who may ask, as for the Signal bridge, and the voice controller, which
+      # tells what became of what it played.
+      - NORA_BRIDGE_RECOGNISER=${DISCORD_BRIDGE_RECOGNISER:-}
+      - NORA_BRIDGE_PROJECTION_RECOGNISER=${DISCORD_BRIDGE_PROJECTION_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${DISCORD_BRIDGE_OPERATOR_RECOGNISER:-}
+      - NORA_BRIDGE_CONTROLLER_RECOGNISER=${VOICE_OWNER_RECOGNISER:-}
+      # What this process shows the voice controller.
+      - VOICE_CONTROLLER_CREDENTIAL=${VOICE_CONTROLLER_CREDENTIAL:-}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       - NORA_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:?set DISCORD_BRIDGE_ACCOUNT_KEY in .env}
@@ -171,7 +182,7 @@ services:
       - NORA_BRIDGE_PORT=18093
     command: ["--config", "/app/config.toml"]
     healthcheck:
-      test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18093/v1/health || exit 1"]
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18093/ready"]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -206,8 +217,8 @@ services:
       # operational constraint 1 as signal-cli above: BuildKit's default
       # bridge cannot resolve deb.debian.org on this host (systemd-resolved
       # stub 127.0.0.53), and this Dockerfile's `apt-get install curl` (the
-      # healthcheck below curls /health; node:24-trixie-slim ships NO curl — the
-      # design review's B1) would otherwise stall/fail the build.
+      # healthcheck below needs it; node:24-trixie-slim ships none) would
+      # otherwise stall/fail the build.
       network: host
     image: whatsapp-bridge:0.1.0
     container_name: whatsapp-bridge
@@ -224,15 +235,15 @@ services:
       - ./state/bridge/whatsapp:/data/bridge
       - bridge-projection:/bridge-projection:ro
     environment:
-      # Shared bearer for Nora's calls to this bridge. Network membership is
-      # not authentication: any co-networked container can reach the account
-      # routes, so the bridge refuses to start without this.
-      - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
+      # What recognises Nora, the projection publisher and, if wanted, the operator. Without the
+      # first the bridge captures as ever and is not ready, and answers nobody.
+      - NORA_BRIDGE_RECOGNISER=${WHATSAPP_BRIDGE_RECOGNISER:-}
+      - NORA_BRIDGE_PROJECTION_RECOGNISER=${WHATSAPP_BRIDGE_PROJECTION_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${WHATSAPP_BRIDGE_OPERATOR_RECOGNISER:-}
       # Durable-handoff wiring (docs/design/platform/README.md): the stream the app
       # consumes, its opaque account leg (must equal [platforms.whatsapp]
       # account_key), and the shared event-id correlation key.
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
-      - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN}}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       - NORA_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:?set WHATSAPP_BRIDGE_ACCOUNT_KEY in .env}
@@ -247,12 +258,9 @@ services:
     depends_on: [redis]
     command: ["node", "bridge.js", "--port", "18081", "--session", "/app/session"]
     healthcheck:
-      # Proves the bridge's HTTP layer serves. It CANNOT prove the WhatsApp
-      # websocket is alive — same lesson the signal-cli healthcheck comment
-      # above records. The real detector lives one layer up: the bridge emits
-      # SSE heartbeats, Nora's /health publishes the per-platform
-      # last_event_age_seconds, and deploy/watchdog.sh alerts on it aging.
-      test: ["CMD-SHELL", "curl -fsS -m 5 http://127.0.0.1:18081/health || exit 1"]
+      # 503 while nobody could tell Nora from anybody else. It says nothing of WhatsApp's own
+      # connection: that is `system/health`, which Nora reads and reports for the platform.
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18081/ready"]
       interval: 60s
       timeout: 10s
       start_period: 60s
@@ -295,6 +303,12 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       - IG_SESSION_DIR=/session
+      # What recognises each caller of Nora's API, never its credential (.env.example). Without the
+      # first the bridge captures as ever and is not ready, and answers nobody there.
+      - NORA_BRIDGE_RECOGNISER=${INSTAGRAM_BRIDGE_RECOGNISER:-}
+      - NORA_BRIDGE_PROJECTION_RECOGNISER=${INSTAGRAM_BRIDGE_PROJECTION_RECOGNISER:-}
+      - NORA_BRIDGE_OPERATOR_RECOGNISER=${INSTAGRAM_BRIDGE_OPERATOR_RECOGNISER:-}
+      # The bearer of its social addresses, which keep it until they move.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
       # Durable-handoff wiring (docs/design/platform/README.md) — same contract as
       # signal-bridge/discord-bridge: stream leg, correlation key, journal,
@@ -328,14 +342,9 @@ services:
     depends_on: [redis]
     command: ["--port", "18082", "--session", "/session"]
     healthcheck:
-      # Proves the bridge's HTTP layer serves. It CANNOT prove the Instagram
-      # socket is alive, and it deliberately does not try: /health answers 200
-      # while checkpointed, because a checkpoint is a normal operating state
-      # and restarting on one fixes nothing. The real detector lives one layer
-      # up — the bridge emits SSE heartbeats, Nora's /health publishes the
-      # per-platform last_event_age_seconds, and deploy/watchdog.sh alerts on
-      # it aging.
-      test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18082/health || exit 1"]
+      # Whether Nora can ask. It says nothing of Instagram: a checkpoint is a normal state that no
+      # restart ends, and is told by the bridge's health.
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18082/ready"]
       interval: 60s
       timeout: 10s
       start_period: 60s
@@ -350,8 +359,8 @@ services:
   # into the shared named volume every bridge above mounts READ-ONLY. It
   # reads config/policy/identity through the same loaders the app composes
   # — never a second authorization parser — and keeps publishing while the
-  # `nora` container is stopped: files in, bridge `/v1/self` + `/v1/reads`
-  # opportunistically, no app anywhere in the loop. The same /app mount
+  # `nora` container is stopped: files in, the bridges' `own-accounts` and
+  # `rooms` opportunistically, no app anywhere in the loop. The same /app mount
   # targets nora carries so komodo's scoped config-reload reader detection
   # already sees it.
   bridge-projection:
@@ -372,7 +381,12 @@ services:
       - "--health-port"
       - "8091"
     environment:
-      - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
+      # Its own credential at each bridge, good for Nora's accounts and the rooms alone. Without
+      # one that bridge is not asked, and what only it could tell is reported stale.
+      - SIGNAL_BRIDGE_PROJECTION_CREDENTIAL=${SIGNAL_BRIDGE_PROJECTION_CREDENTIAL:-}
+      - DISCORD_BRIDGE_PROJECTION_CREDENTIAL=${DISCORD_BRIDGE_PROJECTION_CREDENTIAL:-}
+      - WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL=${WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL:-}
+      - INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL=${INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}
       # Per-platform opaque legs — each must equal [platforms.<p>]
       # account_key in config.toml or that platform alone denies itself
       # (key_mismatch → enabled:false file + stale health); the fleet keeps
@@ -472,16 +486,26 @@ services:
         # act is to call the bridge's action API, so she must wait for the
         # daemon to be SERVING, not merely spawned.
         condition: service_healthy
+      # So that a release starts Nora after the bridges that understand her. One that stays
+      # unhealthy, or is left out, does not hold her back.
+      discord-bridge: {condition: service_healthy, required: false}
+      whatsapp-bridge: {condition: service_healthy, required: false}
+      instagram-bridge: {condition: service_healthy, required: false}
       db:
         condition: service_healthy
     environment:
       # Legacy endpoint key; config.load validates the selected credential.
       - OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY:-}
-      # Shared bearer for the WhatsApp and Instagram bridges. Required, and the
-      # same value in all three services: the bridges refuse to start without
-      # it, so an upgrade that forgets it fails loudly rather than serving
-      # account routes unauthenticated.
+      # Shared bearer: what she shows Instagram's social addresses, and what her own
+      # /app/v1/bridge/ asks for. The same value in every service that takes it.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
+      # What each bridge knows Nora by ([platforms.<name>] credential_env).
+      - SIGNAL_BRIDGE_CREDENTIAL=${SIGNAL_BRIDGE_CREDENTIAL:-}
+      - DISCORD_BRIDGE_CREDENTIAL=${DISCORD_BRIDGE_CREDENTIAL:-}
+      - WHATSAPP_BRIDGE_CREDENTIAL=${WHATSAPP_BRIDGE_CREDENTIAL:-}
+      - INSTAGRAM_BRIDGE_CREDENTIAL=${INSTAGRAM_BRIDGE_CREDENTIAL:-}
+      # With [platforms.discord] mode = "direct" Nora asks the audio controllers herself and needs
+      # VOICE_CONTROLLER_CREDENTIAL here too. scripts/secret_delivery.py adds it then, and only then.
       # Operator bearer for Nora's private API door on 127.0.0.1:9110 (nora service only).
       # Optional: empty leaves the door closed. Distinct from NORA_BRIDGE_TOKEN.
       - NORA_OPERATOR_TOKEN=${NORA_OPERATOR_TOKEN:-}
@@ -1210,10 +1234,10 @@ services:
   # no wake, no STT, no AI; audio is forwarded, never stored.
   #
   # Posture mirrors stt: own image from deploy/voice-sidecar/, NO `ports:`
-  # publish — reachable only on the private `nora` network. Without
-  # DISCORD_BOT_TOKEN the service is healthy-but-idle (its /health is
-  # liveness, see the README in deploy/voice-sidecar/), so a deployment with
-  # voice receive off still starts clean.
+  # publish — reachable only on the private `nora` network. With no server in
+  # [speech.tts].sidecars there is nothing to do and it is ready; with one, it
+  # is ready once it has its credentials and the bot token, and /ready says
+  # which is missing.
   voice-sidecar:
     logging:
       driver: json-file
@@ -1234,10 +1258,12 @@ services:
       # the sidecar joins voice as the same bot. `:-` not `:?` so a
       # deployment with voice receive off starts without it (idle, above).
       - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}
-      # The shared service bearer (nora, the bridges, this and voice-wake): every
-      # route here requires it, and the wake-gate hello carries it. Required,
-      # like the bridges, so a deployment without it fails loudly.
+      # The seam's token: the hello that opens a connection to voice-wake carries
+      # it. Required, so a deployment without it fails loudly.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
+      # Who may ask here: the process that owns the connections, and an operator.
+      - VOICE_CONTROLLER_RECOGNISER=${VOICE_CONTROLLER_RECOGNISER:-}
+      - VOICE_CONTROLLER_OPERATOR_RECOGNISER=${VOICE_CONTROLLER_OPERATOR_RECOGNISER:-}
       # Guild admission uses Nora's existing [speech.tts].sidecars list in
       # the shared config mount below, plus Discord bot membership.
       # The wake-gate seam (deploy/voice-sidecar/TRANSPORT.md). Stage 3 made
@@ -1247,19 +1273,15 @@ services:
       # an explicit VOICE_PUMP_HOST override for the consume.mjs stand-in.
       - PUMP_HOST=${VOICE_PUMP_HOST:-voice-wake}
       - PUMP_PORT=${VOICE_PUMP_PORT:-4599}
-      # Nora drives the audio-controller HTTP contract (join/exit, /music/*,
-      # /stream for TTS — the old /play route is gone). The Node server's own
-      # default HOST is 127.0.0.1 (a host-run sidecar should stay
-      # loopback-only); inside compose it must listen on the private nora
-      # network so the nora container can reach
-      # http://voice-sidecar:4600/voice/status. 0.0.0.0 here is still
-      # private: the service publishes NO host port (no `ports:` at all,
-      # above).
+      # The `voice` contract is served here. The Node server's own default HOST is
+      # 127.0.0.1 (a host-run sidecar should stay loopback-only); inside compose
+      # it must listen on the private nora network so the process that owns the
+      # connections can reach http://voice-sidecar:4600. 0.0.0.0 here is still
+      # private: the service publishes NO host port (no `ports:` at all, above).
       - HOST=0.0.0.0
-      # Audio-controller durable desired-state + event callback
-      # (docs/design/voice/README.md). Both match the defaults in
-      # src/service.mjs; pinned here so the posture is explicit. The state
-      # lives on the NAMED volume below, not a host bind mount (B-1: a bind
+      # Audio-controller durable desired-state (docs/design/voice/README.md). It
+      # matches the default in src/service.mjs; pinned here so the posture is
+      # explicit. The state lives on the NAMED volume below, not a host bind mount (B-1: a bind
       # mount MASKS the image's chown of /var/lib/audio-controller — a fresh
       # host would see root:root and every write would EACCES; a named
       # volume inherits the image path's ownership on first use).
@@ -1269,10 +1291,11 @@ services:
       # with its own file, and this directory is also the process's only
       # memory of which guilds to restore on boot.
       - STATE_DIR=/var/lib/audio-controller
-      # Controller lifecycle events (generation/playback advancement) go to
-      # the bridge's /v1/voice/event — the bridge owns the VoiceEventConsumer
-      # when [platforms.discord] mode = "bridge"; the app relinquished it.
-      - NORA_EVENT_URL=http://discord-bridge:18093/v1/voice/event
+      # What became of a sound is told to the process that owns the connections:
+      # the bridge when [platforms.discord] mode = "bridge", otherwise Nora's
+      # private door (http://nora:9110, which needs [api] private_host).
+      - VOICE_OWNER_URL=${VOICE_OWNER_URL:-http://discord-bridge:18093}
+      - VOICE_OWNER_CREDENTIAL=${VOICE_OWNER_CREDENTIAL:-}
     volumes:
       # Desired-state durability (§12.1): /discord exit writes idle, a join
       # writes connected, and the boot decision reads this file — it must
@@ -1281,10 +1304,8 @@ services:
       - audio-controller-state:/var/lib/audio-controller
       - ./config.toml:/app/config.toml:ro
     healthcheck:
-      # /health is process liveness served by src/service.mjs, and it now
-      # requires the bearer (its body names the users it hears). The header goes
-      # to curl on stdin (-H @-), never in argv: see the bridge healthchecks.
-      test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:$${PORT:-4600}/health || exit 1"]
+      # /ready needs no credential and tells nothing but what is missing.
+      test: ["CMD-SHELL", "curl -fsS -m 5 http://127.0.0.1:$${PORT:-4600}/ready || exit 1"]
       interval: 30s
       timeout: 5s
       # No model download here — but the first `npm ci`-built image boot and
@@ -1297,15 +1318,15 @@ services:
   # consumer of the sidecar's seam. Per-user PCM in, openWakeWord 「喂 Nora」
   # detection (the v3 ONNX is baked into the image), utterance collection,
   # transcription via the local `stt` service, and the TRANSCRIPT forwarded
-  # to Nora's POST /app/v1/voice/utterance — audio is transient end to end,
-  # never stored. Failure posture: no wake → no cost (one STT retry with
-  # language unset, then a silent drop).
+  # to Nora as an `intake` operation at her private door — audio is transient
+  # end to end, never stored. Failure posture: no wake → no cost (one STT
+  # retry with language unset, then a silent drop).
   #
   # Posture mirrors stt/voice-sidecar: own image from deploy/voice-wake/, NO
-  # `ports:` publish — the seam (4599) and /health (4601) are reachable only
-  # on the private `nora` network. It has no configuration of its own beyond
-  # its binds: with nothing connected it is healthy-but-idle, so a deployment
-  # with voice wake off still starts clean.
+  # `ports:` publish — the seam (4599) is reachable only on the private `nora`
+  # network, and the probes (4601) only inside the container. With no server in
+  # [speech.tts].sidecars there is nothing to hear and it is ready; with one,
+  # it is ready once it has its credential.
   voice-wake:
     logging:
       driver: json-file
@@ -1328,8 +1349,8 @@ services:
     mem_limit: 2g
     memswap_limit: 2g
     environment:
-      # The same shared bearer as the sidecar and nora: the hello that opens the
-      # seam carries it, and every utterance forwarded to nora carries it.
+      # The seam's token, as voice-sidecar has it: the hello that opens a
+      # connection carries it.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
       # NO GUILD IDENTITY HERE EITHER (multi-guild, 2026-09-17). The guild
       # arrives per CONNECTION in the sidecar's hello frame, so one gate
@@ -1340,16 +1361,16 @@ services:
       # CPU vs whisper 5.1s), STT endpoint/language/timeout, silence tail —
       # come from config.toml [speech.wake] + [speech.stt], mounted below.
       # NOT env since 2026-09-17: compose and the config file used to disagree.
-      # `nora` is the nora container's aiohttp app (health + web routes on
-      # 9100), reached by SERVICE NAME on this network.
-      - NORA_INGEST_URL=http://nora:9100
+      # Nora's private door by SERVICE NAME on this network. She opens it there
+      # with [api] private_host = "0.0.0.0", and knows this gate by
+      # [api.services.voice-wake].
+      - NORA_INTAKE_URL=http://nora:9110
+      - VOICE_WAKE_CREDENTIAL=${VOICE_WAKE_CREDENTIAL:-}
     volumes:
       - ./config.toml:/app/config.toml:ro
     healthcheck:
-      # /health is process liveness served by the wake service itself; it
-      # answers while the service idles without a channel configured
-      # (healthy-but-idle), same posture as the sidecar's.
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4601/health"]
+      # /ready needs no credential and tells nothing but what is missing.
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:4601/ready"]
       interval: 30s
       timeout: 5s
       start_period: 60s
@@ -1789,8 +1810,7 @@ x-nora-ory:
           allowed_return_urls:
             - http://kratos:4433/
           methods:
-            password:
-              enabled: false
+            password: {enabled: false}
             link:
               enabled: false
             totp:

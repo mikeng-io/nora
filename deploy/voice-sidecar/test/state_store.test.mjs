@@ -11,7 +11,7 @@ import path from 'node:path';
 
 import { containedFile, createStateStore, guildsFromStateFiles } from '../src/state_store.mjs';
 import { bootChannel } from '../src/lifecycle.mjs';
-import { makeHarness, GUILD, CHANNEL } from './helpers.mjs';
+import { makeHarness, CHANNEL } from './helpers.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'voc-state-'));
 
@@ -93,11 +93,10 @@ test('bootChannel: absent file + no env does not join', () => {
   assert.equal(bootChannel(null, undefined), null);
 });
 
-test('/voice/exit persists desired idle', async () => {
+test('leaving persists desired idle', async () => {
   const h = await makeHarness();
-  const { generation } = await h.join();
-  const res = await h.post('/voice/exit', { guild_id: GUILD, generation });
-  assert.equal(res.status, 200);
+  await h.join();
+  assert.equal((await h.send('leave')).outcome, 'complete');
   assert.deepEqual(JSON.parse(readFileSync(h.statePath, 'utf8')), { desired: 'idle' });
   await h.close();
 });
@@ -112,10 +111,10 @@ test('successful join persists desired connected with the channel', async () => 
   await h.close();
 });
 
-test('simulated restart after /voice/exit does NOT rejoin (boot reads idle)', async () => {
+test('simulated restart after leaving does NOT rejoin (boot reads idle)', async () => {
   const h = await makeHarness();
-  const { generation } = await h.join();
-  await h.post('/voice/exit', { guild_id: GUILD, generation });
+  await h.join();
+  await h.send('leave');
   await h.close();
 
   // New process, same state file: the boot decision must say "stay idle"
@@ -138,14 +137,14 @@ test('exit intent is persisted BEFORE connection teardown begins (crash cannot b
       stateAtTeardown = JSON.parse(readFileSync(h.statePath, 'utf8'));
     },
   });
-  const { generation } = await h.join();
-  await h.post('/voice/exit', { guild_id: GUILD, generation });
+  await h.join();
+  await h.send('leave');
   assert.deepEqual(stateAtTeardown, { desired: 'idle' });
   assert.equal(h.leaves(), 1);
   await h.close();
 });
 
-test('a state write failure is loud: state_write_ok flips false in /voice/status', async () => {
+test('a state write failure is loud, and does not undo the join', async () => {
   const dir = tmp();
   const statePath = path.join(dir, 'desired_state.json');
   let failWrites = false;
@@ -157,20 +156,16 @@ test('a state write failure is loud: state_write_ok flips false in /voice/status
     path: statePath,
   };
   const h = await makeHarness({ stateStore });
-  const before = await h.get(`/voice/status?guild_id=${GUILD}`);
-  assert.equal(before.body.state_write_ok, true);
+  assert.equal(h.core.lifecycle.stateWriteOk(), true);
 
   failWrites = true;
   await h.join(); // join persists desired connected -> write fails
-  const after = await h.get(`/voice/status?guild_id=${GUILD}`);
-  assert.equal(after.body.state_write_ok, false);
-  assert.equal(after.body.voice, 'connected'); // the join itself still succeeded
+  assert.equal(h.core.lifecycle.stateWriteOk(), false);
+  assert.equal((await h.connection()).state, 'connected'); // the join itself still succeeded
 
   failWrites = false;
-  const { generation } = after.body;
-  await h.post('/voice/exit', { guild_id: GUILD, generation }); // persist recovers
-  const recovered = await h.get(`/voice/status?guild_id=${GUILD}`);
-  assert.equal(recovered.body.state_write_ok, true);
+  await h.send('leave'); // persist recovers
+  assert.equal(h.core.lifecycle.stateWriteOk(), true);
   await h.close();
 });
 

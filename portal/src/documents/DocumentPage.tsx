@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Archive, ChevronLeft, History, MessageCircle, Presentation, Printer } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { cn } from "cn";
+import { Button, buttonVariants } from "@portal/ui/button";
 import type { Schemas } from "../api/client";
 import { askable } from "../api/messages";
 import { q } from "../api/queries";
@@ -22,6 +24,8 @@ import { slidesOf } from "./slides";
 import { useRoomName } from "../shell/rooms";
 
 const Deck = lazy(() => import("./Deck"));
+/** What leads elsewhere and looks like a button. */
+const LINK = cn(buttonVariants({ variant: "outline", size: "sm" }));
 
 /** The short form of a document's id, as Nora's links have it. */
 const SHORT = /^[0-9a-f]{12}$/;
@@ -81,7 +85,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
         {t("documents.title")}
       </Link>
       <ReadNotice error={read.error} what={t("read.document")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
-      {read.data?.outcome === "nothing_found" && <NotThere>{t(old ? "document.versionNotThere" : "document.notThere")}{old && <> <Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link></>}</NotThere>}
+      {read.data?.outcome === "nothing_found" && <NotThere>{t(old ? "document.versionNotThere" : "document.notThere")}{old && <> <Link data-slot="button" className={LINK} to="/documents/$id" params={{ id }}>{t("document.today")}</Link></>}</NotThere>}
       {(read.isPending || (short && latest)) && <div className="docsheet waiting" role="status"><Waiting what={t("read.document")} like="words" many={9} /></div>}
       {shown && (
         <>
@@ -89,10 +93,10 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
             {room && <span className="tag">{roomName(room)}</span>}
             {!old && d && <span>{t("documents.updated", { time: clock(d.changed_at) })}</span>}
             <span className="does">
-              {slides.length > 0 && <button type="button" className="b sm" onClick={present}><Presentation className="i" aria-hidden="true" />{t("document.present")}</button>}
-              {root && <button type="button" className="b sm" onClick={() => void print()}><Printer className="i" aria-hidden="true" />{t(busy ? "document.preparing" : "document.print")}</button>}
+              {slides.length > 0 && <Button variant="outline" size="sm" onClick={present}><Presentation aria-hidden="true" />{t("document.present")}</Button>}
+              {root && <Button variant="outline" size="sm" onClick={() => void print()}><Printer aria-hidden="true" />{t(busy ? "document.preparing" : "document.print")}</Button>}
               <span className="sr" role="status">{busy && t("document.preparing")}</span>
-              {d && askable.document(d) && <button type="button" className="b sm" onClick={() => askAbout({ kind: "document", id: d.id, label: shown.title })}><MessageCircle className="i" aria-hidden="true" />{t("document.ask")}</button>}
+              {d && askable.document(d) && <Button variant="outline" size="sm" onClick={() => askAbout({ kind: "document", id: d.id, label: shown.title })}><MessageCircle aria-hidden="true" />{t("document.ask")}</Button>}
             </span>
             {!old && d && <Actions of={{ ...d, state: latest!.state }} />}
           </div>
@@ -101,13 +105,13 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
             {root && <Contents root={root} sheet={sheet} />}
             <div>
               {since && (
-                <div className="note old" role="status"><History className="i" aria-hidden="true" /><span>{since}</span><Link className="b sm" to="/documents/$id" params={{ id }}>{t("document.today")}</Link>{latest?.state === "active" && <Restore of={latest} version={version} done={() => void navigate({ to: "/documents/$id", params: { id }, viewTransition: false })} />}</div>
+                <div className="note old" role="status"><History className="i" aria-hidden="true" /><span>{since}</span><Link data-slot="button" className={LINK} to="/documents/$id" params={{ id }}>{t("document.today")}</Link>{latest?.state === "active" && <Restore of={latest} version={version} done={() => void navigate({ to: "/documents/$id", params: { id }, viewTransition: false })} />}</div>
               )}
               {!old && latest?.state === "archived" && (
                 <div className="note old" role="status"><Archive className="i" aria-hidden="true" /><span>{t("document.archived")}</span><Restore of={{ ...d!, state: "archived" }} /></div>
               )}
               <div ref={sheet} className={old ? "docsheet past" : "docsheet"} data-paper={paper || undefined} style={{ viewTransitionName: sheetName(id) }}><DocumentView id={id} root={root} blobs={shown.blobs} /></div>
-              {moved && <p className="renewed" role="status"><span>{t("document.moved")}</span><button type="button" className="b sm pri" onClick={() => setHeld(hold)}>{t("document.showIt")}</button></p>}
+              {moved && <p className="renewed" role="status"><span>{t("document.moved")}</span><Button size="sm" onClick={() => setHeld(hold)}>{t("document.showIt")}</Button></p>}
             </div>
             <div className="side">
               <section className="blk">

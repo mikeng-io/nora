@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import discord
 
 from nora.domain.ports import MusicToolOutcome
+from nora.infra.voice.http_controller import VoiceControllerUncertain
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.platform.discord import music_messages as m
 from nora.platform.discord.adapter import DiscordAdapter
@@ -41,6 +42,8 @@ _NOTHING_PLAYING = MusicToolOutcome(
 _NOTHING_QUEUED_AT_POSITION = MusicToolOutcome(
     status="nothing_found", note=m.nothing_queued_at_position_line(),
 )
+#: A part of it may have been done before it failed.
+_UNKNOWN = MusicToolOutcome(status="unavailable", uncertain=True)
 
 
 class DiscordMusicToolBridge:
@@ -138,36 +141,56 @@ class DiscordMusicToolBridge:
                 voice_channel_id=voice_channel_id,
                 notify_channel_id=notify_channel_id or None,
             )
+        except VoiceControllerUncertain:
+            log.warning("music_play for guild %s has no known end", guild_id)
+            return _UNKNOWN
         except Exception:
             log.exception("agent tool music_play failed for guild %s", guild_id)
-            return MusicToolOutcome(status="unavailable", note=m.join_failed_note())
+            # Without a session the join failed, before anything was queued; with one the song may
+            # be in the queue already.
+            return _UNKNOWN if self._manager.has_session(guild_id) else MusicToolOutcome(
+                status="unavailable", note=m.join_failed_note())
         if outcome is None:
             return _UNAVAILABLE_NOT_IN_VOICE
-        if outcome.status == "nothing_found" or outcome.track is None:
+        if outcome.status == "nothing_found":
             return MusicToolOutcome(status="nothing_found", note=m.nothing_found_line())
+        if outcome.track is None:
+            # It was found, and the connection to play it on was lost with the session.
+            return MusicToolOutcome(status="unavailable", note=m.join_failed_note())
         return MusicToolOutcome(
             status="ok", title=outcome.track.title, url=outcome.track.url,
             queued=outcome.status == "queued",
         )
 
     async def skip(self, *, conversation_id: str) -> MusicToolOutcome:
-        skipped = await self._manager.skip(self._guild_id(conversation_id))
+        try:
+            skipped = await self._manager.skip(self._guild_id(conversation_id))
+        except Exception:
+            log.exception("agent tool skip failed for %s", conversation_id)
+            return _UNKNOWN
         if skipped is None:
             return _NOTHING_PLAYING
         return MusicToolOutcome(status="ok", title=skipped.title, url=skipped.url)
 
     async def top(self, *, conversation_id: str, position: int) -> MusicToolOutcome:
-        moved = await self._manager.top(self._guild_id(conversation_id), position)
+        try:
+            moved = await self._manager.top(self._guild_id(conversation_id), position)
+        except Exception:
+            log.exception("agent tool top failed for %s", conversation_id)
+            return _UNKNOWN
         if moved is None:
             return _NOTHING_QUEUED_AT_POSITION
         return MusicToolOutcome(status="ok", title=moved.title, url=moved.url)
 
     async def stop(self, *, conversation_id: str) -> MusicToolOutcome:
         guild_id = self._guild_id(conversation_id)
-        status = await self._manager.status(guild_id)
-        if status is None:
-            return _NOTHING_PLAYING
-        await self._manager.stop(guild_id)
+        try:
+            if await self._manager.status(guild_id) is None:
+                return _NOTHING_PLAYING
+            await self._manager.stop(guild_id)
+        except Exception:
+            log.exception("agent tool stop failed for guild %s", guild_id)
+            return _UNKNOWN
         return MusicToolOutcome(status="ok")
 
     async def status(self, *, conversation_id: str) -> MusicToolOutcome:

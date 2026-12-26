@@ -494,6 +494,8 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
             "client_credential_env", "username_env", "password_env", "auth_token_env",
         ):
             return ("presence",)
+        if key == "speech.tts.controller_credential_env":
+            return ("discord-bridge",)  # and Nora in direct mode alone, by the secret delivery
         # The door is Telegram's client itself; Nora never asks who signed in there.
         if key.startswith("identity.managed.telegram_client_"):
             return ("public-door",)
@@ -501,14 +503,18 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
 
     # Read only by `nora work-door`, which holds Telegram's bridge itself. Compose never runs it.
     work_door_only = {f"platforms.telegram.{name}_env" for name in (
-        "bot_token", "webhook_secret", "correlation_key")}
+        "bot_token", "credential", "webhook_secret", "correlation_key")}
     assert work_door_only <= set(found)
+    # Telegram's bridge comes with an overlay, which hands Nora what that bridge knows her by.
+    telegram = yaml.safe_load((ROOT / "deploy/telegram-bridge/compose.yaml").read_text())
+    with_telegram = {e.split("=", 1)[0] for e in telegram["services"]["nora"]["environment"]}
 
     missing = [
         f"{key} -> {name} (service {service})"
         for key, name in sorted(found.items())
         for service in readers(key)
         if name not in passed(service) and key not in work_door_only
+        and not (key == "platforms.telegram.credential_env" and name in with_telegram)
         and not (
             key in projection_delivered and name in overlay_env.get(service, set())
         )

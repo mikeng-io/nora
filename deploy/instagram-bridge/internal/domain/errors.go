@@ -29,6 +29,10 @@ var (
 	// `errors` array inside an HTTP 200 is one; so is a read that came back
 	// without the thing it was asked for.
 	ErrUpstreamRejected = errors.New("upstream rejected")
+
+	// ErrRepeated marks the failure of a request that had been sent before: the first may have been
+	// carried out, whatever the last one was answered. It is of no kind, and stands beside one.
+	ErrRepeated = errors.New("the request had been sent before")
 	// ErrUnsupported is a request no mechanism exists for: a shortcode no
 	// known decoding reads, or a read whose GraphQL `doc_id` is not
 	// configured (INSTAGRAM_STORY_DOC_ID, INSTAGRAM_TIMELINE_DOC_ID).

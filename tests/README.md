@@ -177,3 +177,22 @@ Local gate receipts:
   attempt; failures/interruption never leave the old green receipt reusable.
 - A `REUSED` line means the earlier matched receipt was used, not new passing tests
   or new performance measurements. PR/issue/report updates do not rerun validation.
+
+# A server in another language
+
+`python -m tests.web.examine_server` holds a server that already runs on a local port to the
+suite of `tests/web/api_conformance.py`. It really sends the operations it is given samples of, so it
+is run against a stand-in for the platform and a database of its own. Its settings come from the
+environment:
+
+| variable | is |
+|---|---|
+| `NORA_API_SERVER` | whose committed document it serves, by its name in `PARTS` (`scripts/api_contract.py`), such as `whatsapp-bridge` or `voice-controller` |
+| `NORA_API_ADDRESS` | such as `http://127.0.0.1:18081` |
+| `NORA_API_CREDENTIAL`, `NORA_API_OTHER_CREDENTIAL` | two callers registered for everything the server offers |
+| `NORA_API_NARROW_CREDENTIAL`, `NORA_API_NARROW_READS` | a caller for no kind, and the collections it may read: `platform.own-accounts,platform.rooms` |
+| `NORA_API_SAMPLES` | a JSON file: `{"operations": {"platform.send": {"body": {…}, "change": {"text": "other"}}}, "queries": {"platform.rooms": {"room": "…"}}, "files": {"platform": {"key": "…", "text": "…"}}}`. A `body` leaves out the `id`; `change` makes another effect of it |
+| `NORA_API_CONTROL` | an address of the server's own test, which answers `GET /effects` with `{"effects": n}`, how many effects reached the platform; `POST /restart` with `{"address": "…"}`, after ending the server and starting it over what it keeps; `POST /lose`, after which the next effect happens and the server waits for its answer until it is ended; and `POST /break`, after which the next effect happens and the connection breaks instead of saying so |
+
+The first three are required. What cannot be checked without the others is printed as `not
+checked`, and a pull request names each such line. It exits 1 when a rule is broken.

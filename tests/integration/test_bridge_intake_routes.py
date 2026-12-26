@@ -40,7 +40,6 @@ ROOT = Path(__file__).resolve().parents[2]
 ACCOUNT = "example-account"
 BRIDGES = ("discord", "signal", "telegram")
 CREDENTIALS = {platform: issue_service_credential() for platform in BRIDGES}
-BEARER = "generated-bearer"
 TOKEN = "7000000001:GENERATEDfakeTokenValue_0123456789abc"  # noqa: S105 — generated
 BOT_ID, GROUP, SENDER = 7000000001, -1009000000001, 5000000101
 _modules = itertools.count()
@@ -62,7 +61,7 @@ _ROUTES = {"NORA_REDIS_URL", "NORA_BRIDGE_INTAKE_URL", "NORA_BRIDGE_INTAKE_CREDE
 
 def _env(tmp_path: Path, **route: str) -> dict[str, str]:
     return {
-        "NORA_BRIDGE_ACCOUNT_KEY": ACCOUNT, "NORA_BRIDGE_API_TOKEN": "generated-bearer",
+        "NORA_BRIDGE_ACCOUNT_KEY": ACCOUNT, "NORA_BRIDGE_TOKEN": "made-up-voice-token",
         "DISCORD_BOT_TOKEN": "generated-discord-token", "TELEGRAM_BOT_TOKEN": TOKEN,
         "SIGNAL_ACCOUNT": "+00000000001", "DATABASE_URL": "postgresql+asyncpg://n@db/n",
         "NORA_BRIDGE_JOURNAL": str(tmp_path / "journal.log"),
@@ -139,7 +138,7 @@ def _envelope(platform: str, n: int) -> Envelope:
 
 def _telegram_config(tmp_path: Path, intake: IntakeSettings | None) -> TelegramBridgeConfig:
     return TelegramBridgeConfig(
-        account_key=ACCOUNT, api_token=BEARER, bot_token=TOKEN,
+        account_key=ACCOUNT, services=Services(), bot_token=TOKEN,
         api_base="http://telegram.invalid", port=0, redis_url="", database_url="",
         journal_path=tmp_path / "telegram.jsonl", projection_dir=tmp_path / "proj",
         correlation_key=b"generated-key", key_version=1, intake=intake)
@@ -149,8 +148,9 @@ async def _confirmed(offsets: list[Any], update_id: int) -> bool:
     return any(isinstance(o, int) and o > update_id for o in offsets)
 
 
-async def _health(bridge: TelegramBridge, field: str) -> Any:
-    return json.loads((await bridge.get_health(None)).text)[field]  # type: ignore[arg-type]
+async def _handing_over(bridge: TelegramBridge) -> tuple[str, str | None]:
+    part = (await bridge.health())[-1]
+    return part.state, part.reason
 
 
 async def _until(check: Callable[[], Awaitable[Any]]) -> None:
@@ -175,7 +175,7 @@ def _build(bridge: str, intake: IntakeSettings, tmp_path: Path, store: SqlBridge
         return sink, publisher.run, producer, publisher.stop
     if bridge == "signal":
         cfg = SIGNAL.BridgeConfig(
-            account_key=ACCOUNT, token=BEARER, signal_http="http://signal.invalid",
+            account_key=ACCOUNT, services=Services(), signal_http="http://signal.invalid",
             signal_account="+00000000001", port=0, redis_url="", database_url="",
             journal_path=tmp_path / "journal.log", attach_dir=tmp_path / "attach",
             projection_dir=tmp_path / "proj", correlation_key=b"generated-key",
@@ -234,9 +234,10 @@ async def test_telegram_confirms_only_journaled_updates_and_captures_while_nora_
                      if "envelope" in r]
         assert journaled == ["held line 1", "held line 2"]
         # The publisher runs beside the capture, so its first refusal may come after the confirms.
-        await _until(lambda: _health(bridge, "intake_refused"))
-        assert await _health(bridge, "intake_refused") == "not_signed_in"
-        assert await _health(bridge, "degraded") is True
+        async def _refused() -> bool:
+            return await _handing_over(bridge) == ("degraded", "not_signed_in")
+
+        await _until(_refused)
         assert await door.store.event(journal.recover()[-1]["envelope"]["event_id"]) is None
     finally:
         for task in tasks:

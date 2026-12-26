@@ -40,13 +40,13 @@ RUN chown -R wake:wake /app
 USER wake
 
 # 4599 = the wake-gate seam the sidecar connects OUT to (PUMP_HOST:PUMP_PORT,
-# deploy/voice-sidecar/TRANSPORT.md); 4601 = /health. Neither is published --
+# deploy/voice-sidecar/TRANSPORT.md); 4601 = its probes. Neither is published --
 # compose has NO `ports:` entry, so both stay on the private `nora` network.
 EXPOSE 4599 4601
 
 # No model download here, but per-user ONNX session setup gets headroom anyway.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:4601/health || exit 1
+    CMD curl -fsS -m 5 http://127.0.0.1:4601/ready || exit 1
 
 # --no-sync: the venv is already built at image build time; never reach out
 # to PyPI at container runtime.

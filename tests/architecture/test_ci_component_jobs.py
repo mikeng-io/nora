@@ -12,6 +12,7 @@ from scripts import ci_plan
     ("deploy/whatsapp-bridge/bridge.test.mjs", {"whatsapp-bridge", "codeql-javascript"}),
     ("deploy/whatsapp-bridge/package-lock.json",
      {"whatsapp-bridge", "codeql-javascript", "dependency-review"}),
+    ("deploy/voice-sidecar/src/controller.mjs", {"whatsapp-bridge", "codeql-javascript"}),
     ("deploy/signal-bridge/Dockerfile", set()),
     ("docker-compose.yml", set()),
     ("assets/nora-crest.png", set()),
@@ -36,7 +37,7 @@ def test_a_path_starts_only_the_jobs_that_read_it(path, jobs):
 @pytest.mark.parametrize(("path", "scanner"), [
     ("deploy/computer/computerd.py", "codeql-python"),
     ("voice-lab/server.py", "codeql-python"),
-    ("deploy/voice-sidecar/src/auth.mjs", "codeql-javascript"),
+    ("voice-lab/spikes/sidecar/spike.mjs", "codeql-javascript"),
     ("deploy/computer/requirements.txt", "dependency-review"),
 ])
 def test_a_scanner_reads_its_kind_of_file_in_every_folder(path, scanner):

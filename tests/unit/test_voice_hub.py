@@ -1,549 +1,188 @@
-"""`VoiceControllerHub` (nora/infra/voice/hub.py) against a fake controller:
-per-guild session caching, the boot reconciliation (409 → adopt the
-existing connection via /voice/status), the fail-closed speech paths, and
-the bounded exactly-once event-id dedupe.
-"""
+"""One session for each server: found again after a restart of either side, never made where nobody
+asked for one, and a reply said on the connection it was meant for or not at all."""
 
 from __future__ import annotations
 
-import base64
 import logging
 
 import pytest
-from aiohttp import web
 
 from nora.infra.voice.http_controller import (
-    GenerationConflict,
     VoiceControllerClient,
+    VoiceControllerRefused,
     VoiceControllerUnavailable,
 )
-from nora.infra.voice.hub import _EVENT_ID_BOUND_PER_GUILD, VoiceControllerHub
+from nora.infra.voice.hub import Spoken, VoiceControllerHub
+from tests.voice_worlds import GUILD, OWNER_CREDENTIAL, ROOM, FakeVoiceController, served
+
+OTHER_ROOM = "333333333333333333"
 
 
-def _state(**overrides):
-    state = {
-        "voice": "connected", "generation": "gen-1", "channel_id": "cortez-1",
-        "playback_id": "pb-1",
-        "player": {"status": "idle", "position_ms": 0, "current": None},
-        "speech_queue": 0, "crossfade_seconds": 0,
-    }
-    state.update(overrides)
-    return state
+@pytest.fixture
+async def world():
+    fake = FakeVoiceController()
+    async with served(fake.app()) as address:
+        yield fake, VoiceControllerHub({GUILD: VoiceControllerClient(
+            address, OWNER_CREDENTIAL, attempt_seconds=5.0, request_seconds=3.0)})
 
 
-def _app(
-    *,
-    join_status: int = 200,
-    status_voice: str = "connected",
-    status_channel: str = "cortez-1",
-    status_last_event_seq: int | None = None,
-    stream_status: int = 200,
-    exit_status: int = 200,
-    record: list | None = None,
-):
-    """A fake controller whose /voice/join, /voice/status, /stream and
-    /voice/exit behaviours are independently switchable."""
-    app = web.Application()
+async def test_joining_again_in_the_same_room_is_the_same_session(world):
+    fake, hub = world
 
-    async def join(request: web.Request) -> web.Response:
-        if record is not None:
-            record.append(("join", await request.json()))
-        if join_status != 200:
-            return web.json_response(
-                {"error": "connected_elsewhere", "request_id": "r"}, status=join_status,
-            )
-        return web.json_response({"ok": True, "request_id": "r", "state": _state()})
-
-    async def status(request: web.Request) -> web.Response:
-        if record is not None:
-            record.append(("status", None))
-        body = _state(
-            voice=status_voice, channel_id=status_channel,
-            generation="gen-boot", playback_id="pb-boot",
-        )
-        if status_last_event_seq is not None:
-            body["last_event_seq"] = status_last_event_seq
-        return web.json_response(body)
-
-    async def stream(request: web.Request) -> web.Response:
-        if record is not None:
-            record.append(("stream", await request.json()))
-        if stream_status == 409:
-            return web.json_response(
-                {"error": "generation_conflict", "request_id": "r"}, status=409,
-            )
-        if stream_status != 200:
-            return web.json_response(
-                {"error": "speech_queue_full", "request_id": "r"}, status=stream_status,
-            )
-        return web.json_response({"ok": True, "request_id": "r", "state": _state()})
-
-    async def exit_(request: web.Request) -> web.Response:
-        if record is not None:
-            record.append(("exit", await request.json()))
-        if exit_status != 200:
-            return web.json_response({"error": "down", "request_id": "r"}, status=exit_status)
-        return web.json_response(
-            {"ok": True, "request_id": "r",
-             "state": _state(voice="idle", generation=None, channel_id=None)},
-        )
-
-    app.router.add_post("/voice/join", join)
-    app.router.add_get("/voice/status", status)
-    app.router.add_post("/stream", stream)
-    app.router.add_post("/voice/exit", exit_)
-    return app
-
-
-async def _hub(aiohttp_client, app) -> VoiceControllerHub:
-    test_client = await aiohttp_client(app)
-    # One client per guild. Both test guilds
-    # point at the same fake controller: what is under test here is the hub's
-    # per-guild bookkeeping, not two real processes.
-    client = VoiceControllerClient(str(test_client.make_url("")).rstrip("/"))
-    return VoiceControllerHub({"guild-1": client, "guild-2": client})
-
-
-async def test_join_caches_the_session_per_guild(aiohttp_client):
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(record=record))
-
-    first = await hub.join("guild-1", "cortez-1")
-    second = await hub.join("guild-1", "cortez-1")
+    first, second = await hub.join(GUILD, ROOM), await hub.join(GUILD, ROOM)
 
     assert first is second
-    assert [kind for kind, _ in record if kind == "join"] == ["join"]
-    assert hub.session_for("guild-1") is first
+    assert len(fake.did("join")) == 1
+    assert (hub.generation_for(GUILD), hub.channel_for(GUILD)) == (fake.run, ROOM)
 
 
-async def test_a_join_conflict_adopts_the_controllers_existing_connection(aiohttp_client):
-    """Boot reconciliation: nora restarted, the controller's
-    connection survived — the 409 answers 'already there', and /voice/status
-    confirms it IS the channel asked for, so its generation is adopted."""
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(join_status=409, record=record))
+async def test_a_connection_in_another_room_is_refused_whoever_made_it(world):
+    fake, hub = world
+    fake.room = OTHER_ROOM
 
-    session = await hub.join("guild-1", "cortez-1")
+    with pytest.raises(VoiceControllerRefused) as refused:
+        await hub.join(GUILD, ROOM)
+    assert refused.value.reason == "connected_elsewhere"
+    assert hub.session_for(GUILD) is None
 
-    assert session.generation == "gen-boot"
-    assert session.playback_id == "pb-boot"
-    assert hub.expected_playback_id("guild-1") == "pb-boot"
-    assert [kind for kind, _ in record] == ["join", "status"]
+    await hub.join(GUILD, OTHER_ROOM)
+    with pytest.raises(VoiceControllerRefused):
+        await hub.join(GUILD, ROOM)
+    assert hub.channel_for(GUILD) == OTHER_ROOM
+    assert fake.did("join") == []
 
 
-async def test_a_conflict_to_a_different_channel_is_reraised(aiohttp_client):
-    hub = await _hub(
-        aiohttp_client, _app(join_status=409, status_channel="cortez-elsewhere"),
-    )
+async def test_a_join_whose_answer_was_lost_is_one_connection(world):
+    fake, hub = world
+    fake.loses = 1
 
-    with pytest.raises(GenerationConflict):
-        await hub.join("guild-1", "cortez-1")
-    assert hub.session_for("guild-1") is None
+    await hub.join(GUILD, ROOM)
 
+    assert len(fake.did("join")) == 1
+    assert hub.channel_for(GUILD) == ROOM
 
-async def test_a_conflict_with_no_live_connection_is_reraised(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app(join_status=409, status_voice="idle"))
 
-    with pytest.raises(GenerationConflict):
-        await hub.join("guild-1", "cortez-1")
+async def test_a_join_that_failed_leaves_no_session(world):
+    fake, hub = world
+    fake.join_fails = True
 
+    with pytest.raises(VoiceControllerRefused):
+        await hub.join(GUILD, ROOM)
 
-async def test_stream_speech_without_a_session_is_false(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app())
+    assert hub.session_for(GUILD) is None
 
-    assert await hub.stream_speech("guild-1", b"mp3", "audio/mpeg") is False
 
+async def test_a_server_without_a_controller_cannot_be_joined(world):
+    _, hub = world
 
-async def test_stream_speech_posts_the_audio_for_the_sessions_generation(aiohttp_client):
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(record=record))
-    await hub.join("guild-1", "cortez-1")
-
-    assert await hub.stream_speech("guild-1", b"mp3-bytes", "audio/mpeg") is True
-
-    (_, body), = [r for r in record if r[0] == "stream"]
-    assert body["generation"] == "gen-1"
-    assert body["guild_id"] == "guild-1"
-    assert body["media_type"] == "audio/mpeg"
-    assert base64.b64decode(body["audio_b64"]) == b"mp3-bytes"
-
-
-async def test_stream_speech_on_conflict_drops_the_session_and_is_false(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app(stream_status=409))
-    await hub.join("guild-1", "cortez-1")
-
-    assert await hub.stream_speech("guild-1", b"mp3", "audio/mpeg") is False
-    assert hub.session_for("guild-1") is None, (
-        "a generation the controller no longer recognises must not be reused"
-    )
-
-
-async def test_stream_speech_when_unavailable_is_false_and_keeps_the_session(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app(stream_status=503))
-    await hub.join("guild-1", "cortez-1")
-
-    assert await hub.stream_speech("guild-1", b"mp3", "audio/mpeg") is False
-    assert hub.session_for("guild-1") is not None
-
-
-async def test_expected_playback_id_is_none_without_a_session(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app())
-
-    assert hub.expected_playback_id("guild-1") is None
-
-
-async def test_exit_without_a_session_is_false(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app())
-
-    assert await hub.exit("guild-1") is False
-
-
-async def test_exit_disconnects_and_clears_the_cache(aiohttp_client):
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(record=record))
-    await hub.join("guild-1", "cortez-1")
-
-    assert await hub.exit("guild-1") is True
-    assert hub.session_for("guild-1") is None
-    assert [kind for kind, _ in record if kind == "exit"] == ["exit"]
-
-
-async def test_a_failed_exit_is_false_and_still_clears_the_cache(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app(exit_status=503))
-    await hub.join("guild-1", "cortez-1")
-
-    assert await hub.exit("guild-1") is False
-    assert hub.session_for("guild-1") is None, (
-        "a dead connection must not be reused even when the exit call failed"
-    )
-
-
-async def test_clear_forgets_without_an_exit_call(aiohttp_client):
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(record=record))
-    await hub.join("guild-1", "cortez-1")
-
-    hub.drop("guild-1")
-
-    assert hub.session_for("guild-1") is None
-    assert [kind for kind, _ in record if kind == "exit"] == []
-
-
-async def test_consume_event_id_is_true_exactly_once(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app())
-
-    assert hub.consume_event_id("evt-1") is True
-    assert hub.consume_event_id("evt-1") is False
-    assert hub.consume_event_id("evt-2") is True
-
-
-async def test_the_event_id_window_is_bounded_fifo(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app())
-
-    assert hub.consume_event_id("evt-oldest") is True
-    bound = _EVENT_ID_BOUND_PER_GUILD * 2  # the fixture wires two guilds
-    for i in range(bound):
-        assert hub.consume_event_id(f"evt-{i}") is True
-
-    # The oldest entry fell out of the window; newer ones are still held.
-    assert hub.consume_event_id("evt-oldest") is True
-    assert hub.consume_event_id(f"evt-{bound - 1}") is False
-
-
-async def test_adopting_a_status_with_an_event_seq_gap_warns(aiohttp_client, caplog):
-    """Reconciliation guard: the controller's `last_event_seq` ahead
-    of the last seq nora consumed means events were emitted while nora was
-    not consuming — the adoption still succeeds, but the gap is surfaced."""
-    hub = await _hub(
-        aiohttp_client, _app(join_status=409, status_last_event_seq=9),
-    )
-    hub.note_event_seq("guild-1", 4)
-
-    with caplog.at_level(logging.WARNING, logger="nora.infra.voice"):
-        session = await hub.join("guild-1", "cortez-1")
-
-    assert session.generation == "gen-boot"
-    assert any(
-        "event gap" in record.message and "guild-1" in record.message
-        for record in caplog.records
-    ), caplog.records
-
-
-async def test_adoption_without_a_seq_gap_does_not_warn(aiohttp_client, caplog):
-    """The null case that keeps the warning meaningful: caught-up seqs
-    (and a status carrying no seq at all) stay silent."""
-    for last_event_seq in (4, None):
-        caplog.clear()
-        hub = await _hub(
-            aiohttp_client, _app(join_status=409, status_last_event_seq=last_event_seq),
-        )
-        hub.note_event_seq("guild-1", 4)
-
-        with caplog.at_level(logging.WARNING, logger="nora.infra.voice"):
-            await hub.join("guild-1", "cortez-1")
-
-        assert not any("event gap" in r.message for r in caplog.records), last_event_seq
-
-
-async def test_note_event_seq_is_monotonic(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app())
-
-    assert hub.last_event_seq("guild-1") is None
-    hub.note_event_seq("guild-1", 5)
-    hub.note_event_seq("guild-1", 3)  # a replay never moves it back
-    hub.note_event_seq("guild-1", 7)
-
-    assert hub.last_event_seq("guild-1") == 7
-
-
-async def test_seen_event_reads_the_dedupe_window_without_consuming(aiohttp_client):
-    """The check-then-commit split: `seen_event` is the pure check the
-    consumer runs BEFORE processing; `consume_event_id` is the commit it
-    runs only after success."""
-    hub = await _hub(aiohttp_client, _app())
-
-    assert hub.seen_event("evt-1") is False
-    assert hub.seen_event("evt-1") is False, "a pure check consumes nothing"
-
-    assert hub.consume_event_id("evt-1") is True
-    assert hub.seen_event("evt-1") is True
-
-
-async def test_generation_for_reads_the_cached_sessions_generation(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app())
-
-    assert hub.generation_for("guild-1") is None
-    await hub.join("guild-1", "cortez-1")
-
-    assert hub.generation_for("guild-1") == "gen-1"
-
-
-async def test_adopt_boot_voice_sessions_adopts_without_a_persisted_music_row(aiohttp_client):
-    """A wake-only guild with no persisted music
-    session never calls `hub.join` any other way — boot adoption must reach it
-    from config, and speech must stream afterwards.
-
-    Config names GUILDS, so the CHANNEL comes from the controller's own
-    /voice/status: it is the only thing that knows where it reconnected."""
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(join_status=409, record=record))
-
-    await hub.adopt_boot_voice_sessions(["guild-1"])
-
-    assert hub.session_for("guild-1") is not None
-    assert await hub.stream_speech("guild-1", b"mp3", "audio/mpeg") is True
-    kinds = [kind for kind, _ in record if kind in ("join", "status")]
-    assert kinds == ["status", "join", "status"], (
-        "status FIRST to learn the channel, then the join it implies"
-    )
-
-
-async def test_adopt_boot_adopts_the_channel_the_controller_is_actually_in(aiohttp_client):
-    """Adoption takes the channel from the controller's /voice/status, not the
-    configured one: a controller that came back up in a different channel —
-    ordinary, since any channel is joinable — must not be dragged back to the
-    old one."""
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(status_channel="somewhere-else", record=record))
-
-    await hub.adopt_boot_voice_sessions(["guild-1"])
-
-    joins = [body for kind, body in record if kind == "join"]
-    assert [j["channel_id"] for j in joins] == ["somewhere-else"]
-
-
-async def test_adopt_boot_skips_a_guild_whose_controller_is_idle(aiohttp_client):
-    """Boot adoption picks up a connection that already EXISTS. An idle
-    controller has none, and joining one anyway would pull Nora into a voice
-    channel nobody asked for, on every restart."""
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(status_voice="idle", record=record))
-
-    await hub.adopt_boot_voice_sessions(["guild-1"])
-
-    assert [kind for kind, _ in record if kind == "join"] == []
-    assert hub.session_for("guild-1") is None
-
-
-async def test_adopt_boot_voice_sessions_is_idempotent_with_an_existing_session(aiohttp_client):
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(record=record))
-    await hub.join("guild-1", "cortez-1")
-
-    await hub.adopt_boot_voice_sessions(["guild-1"])
-
-    assert [kind for kind, _ in record if kind == "join"] == ["join"], (
-        "an already-cached session must not re-join"
-    )
-
-
-async def test_adopt_boot_voice_sessions_skips_empty_entries(aiohttp_client):
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(record=record))
-
-    await hub.adopt_boot_voice_sessions([""])
-
-    assert record == []
-    assert hub.session_for("guild-1") is None
-
-
-async def test_adopt_boot_voice_sessions_does_not_raise_when_the_controller_is_down(
-    aiohttp_client,
-):
-    hub = await _hub(aiohttp_client, _app(join_status=503))
-
-    await hub.adopt_boot_voice_sessions(["guild-1"])  # must not raise
-
-    assert hub.session_for("guild-1") is None
-
-
-async def test_the_event_seq_bookmark_is_per_guild(aiohttp_client):
-    """The `event_seq` counter is per guild. Each controller
-    mints its own from 1. With ONE counter, guild-2's first event
-    would read as a jump backwards from guild-1's 40th, and guild-1's next
-    would read as a 39-event gap — so the warning that exists to mean "events
-    were lost while nora was down" would fire on every healthy
-    two-guild boot, which is how a real gap stops being noticed."""
-    hub = await _hub(aiohttp_client, _app())
-
-    hub.note_event_seq("guild-1", 40)
-
-    assert hub.last_event_seq("guild-2") is None, (
-        "a guild nora has consumed nothing for has no baseline, not another "
-        "guild's"
-    )
-    hub.note_event_seq("guild-2", 1)
-    assert hub.last_event_seq("guild-1") == 40, "guild-2 must not move guild-1"
-    assert hub.last_event_seq("guild-2") == 1
-
-
-async def test_an_unmapped_guild_has_no_controller_and_fails_closed(aiohttp_client):
-    """The clients map IS the allow-list: a guild with no controller cannot be
-    joined, and says so rather than reaching for another guild's."""
-    hub = await _hub(aiohttp_client, _app())
-
-    assert "guild-3" not in hub.guild_ids
+    assert hub.guild_ids == {GUILD}
     with pytest.raises(VoiceControllerUnavailable, match="no audio-controller"):
-        await hub.join("guild-3", "cortez-1")
-    assert hub.session_for("guild-3") is None
+        await hub.join("444444444444444444", ROOM)
 
 
-async def test_guild_ids_is_the_join_allow_list(aiohttp_client):
-    hub = await _hub(aiohttp_client, _app())
+async def test_a_session_whose_connection_is_gone_is_a_ghost_and_is_joined_anew(world):
+    fake, hub = world
+    await hub.join(GUILD, ROOM)
+    fake.restart(connected=False)
 
-    assert hub.guild_ids == frozenset({"guild-1", "guild-2"})
+    assert await hub.checked(GUILD) is None
+    await hub.join(GUILD, OTHER_ROOM)
 
-
-async def test_join_to_a_different_channel_is_a_conflict_not_a_cache_hit(aiohttp_client):
-    """The session cache is keyed by GUILD, and a cache hit must mean the same
-    channel. The join gate admits any channel in the guild, so "cached session
-    is for a DIFFERENT channel" is reachable and must not be answered with the
-    connection Nora already holds.
-
-    Otherwise `/music play` from channel B while Nora sits in A plays
-    the music out of A, while the player persists B. `channel-emptied` for A
-    then never matches the player's channel, so auto-leave stops firing, and
-    the next boot resumes against B. `/discord join` escapes it only by having
-    its own `session_for` check.
-
-    The controller's own 409 never fires because nora never sends the request."""
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(record=record))
-    await hub.join("guild-1", "cortez-1")
-    joins_before = len([k for k, _ in record if k == "join"])
-
-    with pytest.raises(GenerationConflict, match="already connected to channel"):
-        await hub.join("guild-1", "cortez-2")
-
-    assert [k for k, _ in record if k == "join"] == ["join"] * joins_before, (
-        "a conflicting join must not reach the controller either"
-    )
-    assert hub.session_for("guild-1") is not None, "the live session survives"
+    assert hub.channel_for(GUILD) == OTHER_ROOM
 
 
-async def test_rejoining_the_same_channel_is_still_a_cache_hit(aiohttp_client):
-    record: list = []
-    hub = await _hub(aiohttp_client, _app(record=record))
-    first = await hub.join("guild-1", "cortez-1")
+async def test_a_controller_that_does_not_answer_ends_no_session(world):
+    _, hub = world
+    session = await hub.join(GUILD, ROOM)
+    hub._clients[GUILD]._base_url = "http://127.0.0.1:1"
 
-    again = await hub.join("guild-1", "cortez-1")
-
-    assert again is first
-    assert [k for k, _ in record if k == "join"] == ["join"], "no second join"
+    assert await hub.checked(GUILD) is session
 
 
-async def test_the_channel_is_forgotten_with_the_session(aiohttp_client):
-    """A stale channel left behind would make the next join to it look like a
-    cache hit for a connection that no longer exists."""
-    hub = await _hub(aiohttp_client, _app())
-    await hub.join("guild-1", "cortez-1")
+async def test_a_reply_is_said_and_without_a_session_it_is_not(world):
+    fake, hub = world
 
-    hub.drop("guild-1")
-    await hub.join("guild-1", "cortez-2")  # must not raise
+    assert await hub.stream_speech(GUILD, b"mp3", "audio/mpeg") is Spoken.NOT_SAID
+    await hub.join(GUILD, ROOM)
+    assert await hub.stream_speech(GUILD, b"mp3", "audio/mpeg") is Spoken.SAID
 
-    assert hub.session_for("guild-1") is not None
-
-
-async def test_an_adopted_join_records_the_channel_it_adopted(aiohttp_client):
-    """A 409 that IS the channel asked for adopts the live connection
-    (`_adopt_existing`), and the cache must record that channel — otherwise
-    the very next send would re-join and take a second connection.
-
-    Note the shape this pins: adoption can only ever succeed for the channel
-    asked for, because `_adopt_existing` refuses a controller connected
-    anywhere else. So "recorded" and "requested" cannot diverge here — the
-    controller's own value is used anyway, because deriving cache state from
-    what we asked for rather than what we were told is how the cache ends up
-    naming the wrong channel."""
-    hub = await _hub(
-        aiohttp_client, _app(join_status=409, status_channel="cortez-1"),
-    )
-
-    await hub.join("guild-1", "cortez-1")
-
-    again = await hub.join("guild-1", "cortez-1")
-    assert again is not None, "the adopted session is cached under its channel"
-    with pytest.raises(GenerationConflict, match="already connected to channel"):
-        await hub.join("guild-1", "cortez-2")
+    (said,) = fake.did("say")
+    assert (said.audio, said.media_type) == ("bXAz", "audio/mpeg")
 
 
-async def test_boot_adoption_is_quiet_when_a_guild_has_no_connection(aiohttp_client, caplog):
-    """A controller holding no connection for a guild answers 404
-    `unknown_guild`, and since one process serves N guilds that is the ordinary
-    COLD-BOOT state — not a fault. It is logged at INFO ("nothing to adopt"),
-    never as a failed adoption at WARNING, which would fire on every boot.
+async def test_a_reply_for_an_ended_connection_is_not_said_and_the_next_one_is(world):
+    fake, hub = world
+    await hub.join(GUILD, ROOM)
+    fake.restart()
 
-    A warning that always fires is one people scroll past, and then the boot
-    where adoption really did fail looks like the twenty before it."""
-    app = web.Application()
+    assert await hub.stream_speech(GUILD, b"first", "audio/mpeg") is Spoken.NOT_SAID
+    assert await hub.stream_speech(GUILD, b"next", "audio/mpeg") is Spoken.SAID
+    assert len(fake.did("say")) == 1
 
-    async def status(request: web.Request) -> web.Response:
-        return web.json_response({"error": "unknown_guild"}, status=404)
 
-    app.router.add_get("/voice/status", status)
-    hub = await _hub(aiohttp_client, app)
+async def test_a_reply_whose_every_answer_is_lost_may_have_been_said(world):
+    fake, hub = world
+    await hub.join(GUILD, ROOM)
+    fake.loses = 1000
+
+    assert await hub.stream_speech(GUILD, b"mp3", "audio/mpeg") is Spoken.UNKNOWN
+    assert len(fake.did("say")) == 1
+
+
+async def test_leaving_ends_the_connection_and_forgets_it_even_when_it_failed(world):
+    fake, hub = world
+    assert await hub.exit(GUILD) is False
+
+    await hub.join(GUILD, ROOM)
+    assert await hub.exit(GUILD) is True
+    assert (fake.room, hub.session_for(GUILD)) == (None, None)
+
+    await hub.join(GUILD, ROOM)
+    hub._clients[GUILD]._base_url = "http://127.0.0.1:1"
+    assert await hub.exit(GUILD) is False
+    assert hub.session_for(GUILD) is None
+
+
+async def test_a_start_takes_up_the_connection_there_is_where_it_is(world):
+    fake, hub = world
+    fake.room = OTHER_ROOM
+
+    await hub.adopt_boot_voice_sessions(["", GUILD])
+
+    assert hub.channel_for(GUILD) == OTHER_ROOM
+    assert fake.did("join") == []
+
+
+async def test_a_start_joins_no_room_nobody_asked_for(world, caplog):
+    fake, hub = world
 
     with caplog.at_level(logging.INFO, logger="nora.infra.voice"):
-        await hub.adopt_boot_voice_sessions(["guild-1"])
+        await hub.adopt_boot_voice_sessions([GUILD])
 
-    assert not [r for r in caplog.records if r.levelno >= logging.WARNING], (
-        "a guild with no connection is not a failure"
-    )
-    assert any("nothing to adopt" in r.message for r in caplog.records)
-    assert hub.session_for("guild-1") is None
+    assert (hub.session_for(GUILD), fake.asked) == (None, [])
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
-async def test_boot_adoption_still_warns_on_a_real_refusal(aiohttp_client, caplog):
-    """The other side of it: a 4xx that is NOT `unknown_guild` still warns."""
-    app = web.Application()
+async def test_a_start_goes_on_without_a_controller_and_says_so(world, caplog):
+    _, hub = world
+    hub._clients[GUILD]._base_url = "http://127.0.0.1:1"
 
-    async def status(request: web.Request) -> web.Response:
-        return web.json_response({"error": "wrong_guild"}, status=400)
+    await hub.adopt_boot_voice_sessions([GUILD])
 
-    app.router.add_get("/voice/status", status)
-    hub = await _hub(aiohttp_client, app)
+    assert [r for r in caplog.records if r.levelno == logging.WARNING]
 
-    with caplog.at_level(logging.INFO, logger="nora.infra.voice"):
-        await hub.adopt_boot_voice_sessions(["guild-1"])
 
-    assert [r for r in caplog.records if r.levelno >= logging.WARNING]
+async def test_events_that_were_not_heard_are_told_and_a_new_count_is_not(world, caplog):
+    fake, hub = world
+
+    for number in (1, 2, 1):  # a controller that started anew counts from one again
+        hub.note_event(GUILD, number)
+    assert caplog.records == []
+
+    hub.note_event(GUILD, 4)
+    assert "2 are missing" in caplog.text
+
+    caplog.clear()
+    fake.room, fake.events = ROOM, 9
+    await hub.join(GUILD, ROOM)
+    assert "9 were reported and 4 heard" in caplog.text

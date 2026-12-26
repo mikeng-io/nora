@@ -6,21 +6,20 @@ package main
 // cannot assemble the layers differently from production.
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"instagram-bridge/internal/app"
+	"instagram-bridge/internal/bridge"
 	"instagram-bridge/internal/domain"
 	gateway "instagram-bridge/internal/gateway/instameow"
 	"instagram-bridge/internal/gateway/instameow/fakeig"
 	"instagram-bridge/internal/session"
-	"instagram-bridge/internal/stream"
+	httptransport "instagram-bridge/internal/transport/http"
 )
 
 // The measured-wire fake, under the names these tests have always used.
@@ -37,13 +36,14 @@ var (
 	measuredSearchResults = fakeig.MeasuredSearchResults
 )
 
-// testBridge is one wired bridge: its handler, its session, its event hub.
+// testBridge is one wired bridge: its handlers, its session, its ledger.
 type testBridge struct {
-	gw  *gateway.Bridge
-	hub *stream.Hub
-	h   http.Handler
-	// social is what only the write bearer reaches.
+	gw *gateway.Bridge
+	// h is the social addresses the shared bearer reaches, and social what only
+	// the write bearer does.
+	h      http.Handler
 	social http.Handler
+	part   *httptransport.Part
 }
 
 func (b *testBridge) routes() http.Handler { return b.h }
@@ -105,9 +105,17 @@ func newTestBridgeWithComments(t *testing.T, f *fakeIG, commentPolicy app.Commen
 	for _, opt := range opts {
 		opt(&o)
 	}
-	hub := stream.NewHub()
-	gw, srv, _ := wire(o, hub, time.Now(), commentPolicy, nil)
-	return &testBridge{gw: gw, hub: hub, h: srv.Routes(), social: srv.WriteRoutes()}
+	custody, err := bridge.NewCustody(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	callers := &httptransport.Callers{}
+	if err := callers.Add(httptransport.Nora, recogniserOf(noraCredential)); err != nil {
+		t.Fatal(err)
+	}
+	parts := wire(o, time.Now(), commentPolicy, &durable{custody: custody, metrics: bridge.NewMetrics()}, callers)
+	parts.part.Store = &memoryLedger{}
+	return &testBridge{gw: parts.gateway, part: parts.part, h: parts.social.Routes(), social: parts.social.WriteRoutes()}
 }
 
 // request sends one request. A nil body sends none; a string is sent raw
@@ -132,41 +140,6 @@ func request(t *testing.T, b *testBridge, method, path string, body any) *httpte
 	return rec
 }
 
-// The write routes (), addressed the way Nora's adapter addresses
-// them: the SHORT thread id and the message id as path segments, the message
-// id escaped because it carries `$` and may carry `/` or `+`.
-func messagesPath(room string) string { return "/threads/" + url.PathEscape(room) + "/messages" }
-
-func messagePath(room, mid string) string { return messagesPath(room) + "/" + url.PathEscape(mid) }
-
-func sendMessage(t *testing.T, b *testBridge, room string, body any) *httptest.ResponseRecorder {
-	t.Helper()
-	return request(t, b, http.MethodPost, messagesPath(room), body)
-}
-
-func unsendMessage(t *testing.T, b *testBridge, room, mid string) *httptest.ResponseRecorder {
-	t.Helper()
-	return request(t, b, http.MethodDelete, messagePath(room, mid), nil)
-}
-
-func putReaction(t *testing.T, b *testBridge, room, mid string, body any) *httptest.ResponseRecorder {
-	t.Helper()
-	return request(t, b, http.MethodPut, messagePath(room, mid)+"/reaction", body)
-}
-
-func putTyping(t *testing.T, b *testBridge, room string, body any) *httptest.ResponseRecorder {
-	t.Helper()
-	return request(t, b, http.MethodPut, "/threads/"+url.PathEscape(room)+"/typing", body)
-}
-
-// mediaOf is a media message's body for bytes.
-func mediaOf(data []byte, filename, mimetype string) map[string]any {
-	return map[string]any{"media": map[string]any{
-		"data_base64": base64.StdEncoding.EncodeToString(data),
-		"filename":    filename, "mimetype": mimetype,
-	}}
-}
-
 // decodeEnvelope reads a failure body, failing the test if it is not the
 // envelope.
 func decodeEnvelope(t *testing.T, rec *httptest.ResponseRecorder) errorEnvelope {
@@ -177,7 +150,3 @@ func decodeEnvelope(t *testing.T, rec *httptest.ResponseRecorder) errorEnvelope 
 	}
 	return env
 }
-
-type errorString string
-
-func (e errorString) Error() string { return string(e) }

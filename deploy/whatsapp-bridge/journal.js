@@ -1,44 +1,7 @@
-/**
- * The bridge capture journal: an append-only fsync'd spool of records —
- * the JS mirror of `nora/platform/bridge/journal.py`, same byte format.
- *
- * Every accepted upstream transition lands here BEFORE any Redis enqueue, so
- * a bridge restart replays the tail instead of losing or re-deriving events.
- * One record per line: `{length} {crc32} {json}` — length-prefixed so a torn
- * tail record (the acknowledged crash window) truncates cleanly on recover
- * instead of poisoning the spool.
- *
- * Record shapes (the `envelope` key matches the sibling bridges' shared
- * spool; the marker keys are this bridge's own):
- *   {probe:true}                             preflight marker
- *   {envelope:{...}, react?:<react request>} a journaled event awaiting
- *                                            enqueue; `react` is the queued-
- *                                            receipt request to attempt once
- *                                            the enqueue is durable
- *   {enqueued:{event_id, stream_id,          enqueue confirmation — replay
- *              orig_event_id}}               skips confirmed captures;
- *                                            orig_event_id is the alias the
- *                                            stream entry was first queued
- *                                            under (differs from event_id
- *                                            only across key rotation) and
- *                                            owns the queued receipt/action
- *   {receipted:{event_id, action_id,         a settled queued receipt — the
- *              state}}                       bridge_action outcome (confirmed/
- *                                            rejected/uncertain/started) is
- *                                            durable, so replay never retries
- *                                            a receipt that ran; absent here
- *                                            means the receipt is still owed
- *   {ambiguous:{...}}                        a transition we could see but not
- *                                            interpret (undecryptable secret
- *                                            edit): retained for diagnosis,
- *                                            never queued
- *
- * The journal is also the capture preflight: `probe()` must succeed — create
- * dir, open, append+fsync — BEFORE upstream receive is enabled on every
- * restart. A JournalError anywhere is a broken durable capture: the bridge
- * halts upstream and exits, it never drops the oldest.
- */
-import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, truncateSync, writeSync } from 'node:fs';
+/** The bridge's journal: one line `{length} {crc32} {json}` for each record, on disk before anything
+ * is handed over, in the format of `nora/platform/bridge/journal.py` and by its rules. Which records
+ * there are says `plan`: `envelope`, `enqueued`, `receipted`, `ambiguous` and `probe`. */
+import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { crc32 } from 'node:zlib';
 
@@ -50,6 +13,8 @@ export class JournalError extends Error {
 }
 
 const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
+/** How many records wait in memory at most; beyond that one is refused. */
+const MOST_HELD = 10_000;
 
 function encodeRecord(record) {
   const payload = Buffer.from(JSON.stringify(record), 'utf8');
@@ -57,83 +22,109 @@ function encodeRecord(record) {
   return Buffer.concat([head, payload, Buffer.from('\n')]);
 }
 
+function writeAll(fd, bytes) {
+  for (let at = 0; at < bytes.length;) at += writeSync(fd, bytes, at);
+}
+
+/** The records, where the last whole line ends, and where damage begins that has a line after it.
+ * Only a last line can be torn, because a crash interrupts the last append. */
+function wholeLines(data) {
+  const records = [];
+  let pos = 0, damage = null;
+  for (let nl; (nl = data.indexOf(0x0a, pos)) >= 0; pos = nl + 1) {
+    const [, size, crc] = /^(\d+) (\d+) /.exec(data.subarray(pos, Math.min(nl, pos + 32)).toString('latin1')) ?? [];
+    const payload = data.subarray(pos + `${size} ${crc} `.length, nl);
+    let record = null;
+    if (Number(size) === payload.length && Number(crc) === crc32(payload)) {
+      try { record = JSON.parse(payload.toString('utf8')); } catch { /* not what was written */ }
+    }
+    if (record) records.push(record);
+    else if (nl + 1 >= data.length) break;
+    else damage ??= pos;
+  }
+  return { records, end: pos, damage };
+}
+
+/** The one owner of its file: it alone knows where the next line goes, and brings the end in order
+ * before it writes one. What it is asked to hold and cannot write waits in memory, belongs to
+ * `recover` like the rest, and is written first. */
 export class Journal {
-  constructor(filePath, { maxBytes = DEFAULT_MAX_BYTES } = {}) {
+  #end = null;       // where the last whole line ends, null until the file was looked at
+  #held = [];
+  /** The last write failed; until one succeeds nothing more reaches the disk. */
+  unwritable = false;
+
+  constructor(filePath, { maxBytes = DEFAULT_MAX_BYTES, mostHeld = MOST_HELD } = {}) {
     this.path = path.resolve(filePath);
     this.maxBytes = maxBytes;
+    this.mostHeld = mostHeld;
   }
 
-  /** Preflight: prove append+fsync works. Called before upstream starts. */
-  probe() {
-    mkdirSync(path.dirname(this.path), { recursive: true });
-    this.append({ probe: true });
-  }
+  /** Prove that writing works, before upstream starts and to see whether it is mended. What was held
+   * is on disk after it. */
+  probe() { this.#write([{ probe: true }]); }
 
-  append(record) {
-    const line = encodeRecord(record);
+  /** Write one record durably, or throw and leave nothing of it. With `hold` one that can't be
+   * written waits in memory instead. */
+  append(record, { hold = false } = {}) {
     try {
+      this.#write([record]);
+    } catch (err) {
+      if (!hold || this.#held.length >= this.mostHeld) throw err;
+      this.#held.push(record);
+    }
+  }
+
+  #write(records) {
+    const lines = Buffer.concat([...this.#held, ...records].map(encodeRecord));
+    try {
+      mkdirSync(path.dirname(this.path), { recursive: true });
       const fd = openSync(this.path, 'a');
       try {
-        if (fstatSync(fd).size + line.length > this.maxBytes) {
-          throw new JournalError(`journal ${this.path} over capacity ${this.maxBytes}`);
-        }
-        writeSync(fd, line);
+        const end = this.#settledEnd(fd);
+        if (end + lines.length > this.maxBytes) throw new Error(`over capacity ${this.maxBytes}`);
+        writeAll(fd, lines);
         fsyncSync(fd);
+        this.#end = end + lines.length;
       } finally {
         closeSync(fd);
       }
     } catch (err) {
-      if (err instanceof JournalError) throw err;
+      this.unwritable = true;
       throw new JournalError(`journal append failed: ${err.message}`);
     }
+    this.unwritable = false;
+    this.#held = [];
   }
 
-  /**
-   * Read all intact records. Two failure shapes are NOT the same:
-   * - TORN TAIL: the last line has no newline, or fails its length/CRC check
-   *   and nothing follows it — the acknowledged crash window of append+fsync;
-   *   the bytes past `intactEnd` are truncated and replay continues from the
-   *   intact prefix.
-   * - INTERIOR CORRUPTION: a malformed line with more data after it. A crashed
-   *   writer can only tear at the end, so corruption followed by valid bytes
-   *   is disk/operator damage, not a torn write. Refusing to continue is the
-   *   honest answer: raises JournalError.
-   */
+  /** Take away what a crash or a failed write left behind the last whole line, for a line written
+   * behind it would make it damage in the middle. */
+  #settledEnd(fd) {
+    const { size } = fstatSync(fd);
+    let end = this.#end;
+    if (end === null || size < end || (size > end && !this.unwritable)) ({ end } = wholeLines(readFileSync(this.path)));
+    if (size > end) ftruncateSync(fd, end);
+    this.#end = end;
+    return end;
+  }
+
+  /** Every record in order, those held in memory last. Changes nothing: a torn last line is left out
+   * here and taken away by the next write. Throws on damage in the middle, which would silently lose
+   * or reorder later events. */
   recover() {
-    if (!existsSync(this.path)) return [];
-    const data = readFileSync(this.path);
-    const records = [];
-    let pos = 0;
-    let intactEnd = 0;
-    while (pos < data.length) {
-      const nl = data.indexOf(0x0a, pos);
-      if (nl < 0) break;                       // torn tail — unterminated line
-      const line = data.subarray(pos, nl);
-      const first = line.indexOf(0x20);
-      const second = first < 0 ? -1 : line.indexOf(0x20, first + 1);
-      let ok = false;
-      let payload = null;
-      if (first > 0 && second > 0) {
-        const wantLen = Number(line.subarray(0, first).toString('ascii'));
-        const wantCrc = Number(line.subarray(first + 1, second).toString('ascii'));
-        payload = line.subarray(second + 1);
-        ok = Number.isInteger(wantLen) && Number.isInteger(wantCrc)
-          && wantLen === payload.length && wantCrc === crc32(payload);
-      }
-      if (!ok) {
-        if (nl + 1 >= data.length) break;      // malformed LAST line — torn tail
-        throw new JournalError(
-          `journal ${this.path}: interior corruption at byte ${pos}; refusing to replay past it`,
-        );
-      }
-      records.push(JSON.parse(payload.toString('utf8')));
-      pos = nl + 1;
-      intactEnd = pos;
+    let data;
+    try {
+      data = existsSync(this.path) ? readFileSync(this.path) : Buffer.alloc(0);
+    } catch (err) {
+      throw new JournalError(`journal cannot be read: ${err.message}`);
     }
-    if (intactEnd < data.length) {
-      truncateSync(this.path, intactEnd);
+    // A write that failed is no record, however whole it looks.
+    if (this.unwritable && this.#end !== null) data = data.subarray(0, this.#end);
+    const { records, damage } = wholeLines(data);
+    if (damage !== null) {
+      throw new JournalError(`journal ${this.path}: interior corruption at byte ${damage}; refusing to replay past it`);
     }
-    return records;
+    return [...records, ...this.#held];
   }
 
   /**
@@ -193,21 +184,21 @@ export class Journal {
     });
   }
 
-  /**
-   * Atomic rewrite keeping only `keep` records: write tmp, fsync, rename,
-   * fsync the directory. Called once the pending set is fully drained so the
-   * spool does not grow without bound across long runs.
-   */
+  /** Rewrite the file with only the `keep` records, in one step. Never while records are held in
+   * memory, for they would be written twice. */
   compact(keep) {
+    if (this.unwritable) return;
     const tmp = `${this.path}.compact`;
+    const lines = Buffer.concat(keep.map(encodeRecord));
     const fd = openSync(tmp, 'w');
     try {
-      for (const record of keep) writeSync(fd, encodeRecord(record));
+      writeAll(fd, lines);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
     renameSync(tmp, this.path);
+    this.#end = lines.length;
     try {
       const dir = openSync(path.dirname(this.path), 'r');
       try { fsyncSync(dir); } finally { closeSync(dir); }

@@ -36,7 +36,10 @@ from nora.obs import bootstrap
 from nora.obs.trace_context import NoraPropagator, note_destination
 from nora.obs.tracing import instrument_aiohttp_app
 from nora.obs.tracing import span as nora_span
+from nora.platform.bridge.serving import bridge_services
 from nora.presence.collector import CircleSpec, PresenceCollector
+from nora.subject.platform_bridge import StandInBridge
+from nora.web.v1.services import issue_service_credential
 
 PHONE = "+85212345678"
 ACCOUNT = "some.account"
@@ -221,7 +224,7 @@ async def test_the_trace_context_goes_to_our_own_services_only(leaving, server):
             async with _any_host(server) as session:
                 for host in ("api.example.org", "discord-bridge", "host.docker.internal",
                              "127.0.0.1", "8.8.8.8", "8.8.8.8.example.org"):
-                    async with session.get(f"http://{host}:{server.port}/v1/self") as answer:
+                    async with session.get(f"http://{host}:{server.port}/v1/contract") as answer:
                         heard[host] = await answer.json()
     finally:
         context.detach(marked)
@@ -248,7 +251,7 @@ def test_a_process_strangers_call_sends_its_trace_and_joins_none(leaving):
 def test_a_tool_call_to_an_mcp_server_carries_no_trace(leaving):
     with leaving.work() as work:
         assert inject_trace_context({"own": "kept"}) == {"own": "kept"}
-        note_destination(work, SimpleNamespace(url=yarl.URL("http://bridge:1/v1/self")))
+        note_destination(work, SimpleNamespace(url=yarl.URL("http://bridge:1/v1/platform/own-accounts")))
         assert "traceparent" in inject_trace_context({})  # a mark is what lets it through
         assert inject_trace_context({}) is None  # and it holds for one request
 
@@ -456,6 +459,28 @@ async def test_a_request_at_the_door_starts_its_trace_even_when_a_poll_made_it(l
         pass
     (request,) = leaving.all()
     assert request.kind is trace.SpanKind.SERVER and request.parent is None
+
+
+async def test_a_bridge_traces_only_what_a_caller_it_knows_asks_of_it(leaving):
+    credential, recogniser = issue_service_credential()
+    theirs = "ab" * 16
+    asks = {"traceparent": f"00-{theirs}-{'cd' * 8}-01"}
+    part = StandInBridge("discord").part(bridge_services(recogniser))
+    async with TestServer(part) as bridge, aiohttp.ClientSession() as session:
+        async def _asked(**headers: str) -> int:
+            async with session.get(bridge.make_url(f"/v1/platform/operations/{ROOM}"),
+                                   headers=headers) as answer:
+                return answer.status
+
+        for bearer in ({}, {"Authorization": "Bearer made-up"},
+                       {"Authorization": f"Bearer {issue_service_credential()[0]}"}):
+            assert await _asked(**asks, **bearer) == 401
+        assert await _asked(Authorization=f"Bearer {credential}") == 200  # it names no trace
+        assert not leaving.all()
+        assert await _asked(**asks, Authorization=f"Bearer {credential}") == 200
+    (request,) = leaving.all()
+    assert request.name == "GET /v1/platform/operations/{id}"
+    assert f"{request.context.trace_id:032x}" == theirs
 
 
 def test_model_spans_leave_as_they_are(leaving):

@@ -43,7 +43,6 @@ from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
 from .web.otp import register_otp_routes
 from .web.v1.services import Services
-from .web.voice import register_voice
 
 PRUNE_INTERVAL_SECONDS = 300.0
 DEBOUNCE_SWEEP_INTERVAL_SECONDS = 300.0
@@ -205,19 +204,6 @@ class App:
             register_otp_routes(health_app, otp=deps.otp, api_token=deps.otp_api_token)
         await mount_management(health_app, cfg=self.cfg, services=deps.managed_services,
                                link_delivery=deps.managed_link_delivery)
-        # Voice transcripts take the typed Discord ingest path. Controller events require a
-        # consumer.
-        register_voice(
-            health_app, ingest=deps.dispatcher.on_message,
-            # A guild's speech is recorded in the room the operator marked
-            # `voice = true`. Passed as the resolved id, or None to refuse;
-            # `nora.web` never sees a `Policy`.
-            resolve_voice_room=deps.resolve_voice_room,
-            on_voice_event=(
-                deps.voice_event_consumer.consume
-                if deps.voice_event_consumer is not None else None
-            ),
-        )
         # Register on the authenticated health app before serve freezes the aiohttp router.
         if deps.bridge_runtime is not None:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
@@ -325,11 +311,11 @@ class App:
             await deps.background.cancel_all()
 
     async def _serve_http(self, health_app: Any) -> None:
-        """Start the health listener and, when configured, the loopback private API door."""
+        """Start the health listener and, when configured, the private API door."""
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
         self._api_runner = await open_private_door(
             self.deps, token=self.cfg.credentials.get(OPERATOR_TOKEN_ENV, ""),
-            services=self.services)
+            services=self.services, host=self.cfg.api.private_host)
 
     def _start_clocks(self) -> None:
         deps = self.deps

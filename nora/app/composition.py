@@ -88,7 +88,6 @@ from nora.app.social_poller import SocialPoller
 from nora.app.source_health import AdapterHealthRecorder
 from nora.app.startup import StartupError  # noqa: F401 — boot surface for __main__
 from nora.app.subagent_backend import SubagentBackend
-from nora.app.voice_events import VoiceEventConsumer
 from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
@@ -134,6 +133,7 @@ from nora.platform.signal.adapter import SignalAdapter
 from nora.policy import Policy
 from nora.tag import Debounce
 from nora.web.memory import SubjectClaims
+from nora.web.v1 import OperationRoute
 
 from .dispatch import Dispatcher
 from .fire import (
@@ -160,7 +160,6 @@ class Dependencies:
     metrics: Metrics
     policy: EngagePolicy
     # Resolve guild speech to a recording room or None without exposing policy to the web layer.
-    resolve_voice_room: Callable[[str], str | None]
     # The old portal's lookups of a person's workspaces, scopes and rooms, by the file's listings.
     # None under managed identity: each request there carries its own.
     workspaces_of: Callable[[str], tuple[str, ...]] | None
@@ -231,9 +230,11 @@ class Dependencies:
     # port like `audit`/`memory` above. `None` unless `enabled` AND a provider
     # AND its key are all present; callers must behave correctly with `None`.
     speaker: Speaker | None
-    # No voice sidecars means no sessions or event consumer. The consumer also requires music.
     voice_hub: VoiceControllerHub | None
-    voice_event_consumer: VoiceEventConsumer | None
+    # What the private door takes for voice: what the wake gate heard, and, only where Nora holds
+    # the connections herself, what their controllers report.
+    woken_utterances: OperationRoute
+    voice_events: OperationRoute | None
     # The graph wake poller.
     wake_poller: WakePoller | None = None
     # The sub-agent worker: `None` under `[subagent] enabled = false`, the
@@ -449,9 +450,9 @@ async def _compose_dependencies(
     speaker = _voice_speaker.speaker
     _voice_rooms = _voice_wire.rooms(
         _discord_bridge=_discord_bridge, allowlist=allowlist, music_manager=music_manager,
-        voice_hub=voice_hub)
+        voice_hub=voice_hub, records=cfg.store.data_dir / "voice" / "operations.sqlite")
     resolve_music_channel = _voice_rooms.resolve_music_channel
-    voice_event_consumer = _voice_rooms.voice_event_consumer
+    voice_events = _voice_rooms.voice_events
     voice_guild_ids = _voice_rooms.voice_guild_ids
     _social_inbox = inbox(cfg=cfg, metrics=metrics)
     summons_inbox = _social_inbox.summons_inbox
@@ -466,7 +467,6 @@ async def _compose_dependencies(
         persons=persons_view,
         resolve_music_channel=resolve_music_channel,
         speaker=speaker,
-        summons_inbox=summons_inbox,
         voice_guild_ids=voice_guild_ids,
         voice_hub=voice_hub,
         owner=owner,
@@ -958,7 +958,8 @@ async def _compose_dependencies(
         assembler=assembler,
         ingest=ingest,
         engagement=engagement,
-        resolve_voice_room=_voice_room_of(allowlist),
+        woken_utterances=_voice_wire.woken(
+            cfg, bridge_runtime.store, dispatcher.on_message, _voice_room_of(allowlist)),
         workspaces_of=file_lookup(access, workspaces_of_person, allowlist),
         profile_portal=_memory_wire.subject_claims(engine, access=access).read,
         profile_screen=cognition_context_screen,
@@ -995,7 +996,7 @@ async def _compose_dependencies(
         revisions=SqlRevisionStore(engine),
         speaker=speaker,
         voice_hub=voice_hub,
-        voice_event_consumer=voice_event_consumer,
+        voice_events=voice_events,
         wake_poller=wake_poller,
         subagent_backend=subagent_backend,
         computer_sweeper=computer_sweeper,

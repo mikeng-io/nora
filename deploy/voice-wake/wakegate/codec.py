@@ -1,31 +1,8 @@
-"""Frame codec for the wake-gate TCP seam — the Python half of
-`deploy/voice-sidecar/src/recv.js`'s `createFrameParser`.
+"""The wake-gate seam's frames, the Python half of `deploy/voice-sidecar/src/codec.mjs`; the
+layout is in `deploy/voice-sidecar/TRANSPORT.md`. Pure: no sockets.
 
-Frame layout (see `deploy/voice-sidecar/TRANSPORT.md`):
-
-    [u32be payload_len][u8 user_id_len][user_id utf8][pcm bytes]
-
-TCP plus the length prefix guarantees ordering and message boundaries, so an
-utterance's worth of frames arrives intact; this parser's only job is to cut
-an arbitrary byte stream back into `(user_id, pcm)` frames. Pure — no
-sockets, no I/O — so the codec is unit-testable against a recorded fixture.
-
-**WHICH GUILD a connection carries** is announced once, in a HELLO frame the
-sidecar writes immediately on connect. Its payload
-is a `user_id_len` of ZERO followed by the guild id:
-
-    [u32be payload_len][u8 0][guild_id utf8][\n][token utf8]
-
-The token is the shared service bearer (NORA_BRIDGE_TOKEN). A connection whose
-hello does not carry it is refused before any audio is read, and a connection
-may announce only one guild.
-
-A zero-length user id cannot occur in a real audio frame — Discord never
-issues an empty snowflake — so the length byte discriminates the two without
-widening the layout. Announcing it ONCE rather than on every frame is what
-keeps 20 ms of audio at 3840 bytes with a 2-byte header: one sidecar
-connection belongs to exactly one guild for its lifetime, because the pump is
-created per join. The HELLO is what lets one wake gate serve several guilds.
+A connection says once, in its hello, which guild and voice channel it carries, with the seam's
+token. A user id has a length of at least one, so a length byte of zero marks the hello.
 """
 
 from __future__ import annotations
@@ -39,12 +16,12 @@ _HEADER = 4
 MAX_PCM_FRAME_BYTES = 23040
 #: The user id is one length byte, so 255 is the protocol's own ceiling.
 MAX_ID_BYTES = 255
-#: A token is the shared NORA_BRIDGE_TOKEN; 256 bytes is generous for one.
+#: The token is NORA_BRIDGE_TOKEN; 256 bytes is generous for one.
 MAX_TOKEN_BYTES = 256
 #: Largest audio payload: length byte + user id + one frame.
 MAX_FRAME_PAYLOAD = 1 + MAX_ID_BYTES + MAX_PCM_FRAME_BYTES
-#: Largest hello payload: 0x00 + guild id + newline + token.
-MAX_HELLO_PAYLOAD = 1 + MAX_ID_BYTES + 1 + MAX_TOKEN_BYTES
+#: Largest hello payload: 0x00 + guild id + newline + channel id + newline + token.
+MAX_HELLO_PAYLOAD = 1 + 2 * (MAX_ID_BYTES + 1) + MAX_TOKEN_BYTES
 
 
 class ProtocolError(Exception):
@@ -66,6 +43,8 @@ class FrameParser:
         #: The guild this connection announced, or `None` until its HELLO
         #: arrives. Set once and never changed: one connection, one guild.
         self.guild_id: str | None = None
+        #: The voice channel it carries, set with the guild.
+        self.channel_id: str | None = None
 
     @property
     def pending(self) -> bool:
@@ -126,17 +105,19 @@ class FrameParser:
     def _hello(self, body: bytes) -> None:
         if self.guild_id is not None:
             raise ProtocolError("a second hello on one connection")
-        guild, sep, token = body.partition(b"\n")
-        if not sep:
+        parts = body.split(b"\n", 2)
+        if len(parts) != 3:
             raise ProtocolError("hello carries no token")
+        guild, channel, token = parts
         if not self._token or not hmac.compare_digest(token, self._token):
             raise ProtocolError("hello failed authentication")
-        if not guild:
-            raise ProtocolError("hello names no guild")
+        if not guild or not channel:
+            raise ProtocolError("hello names no guild or no channel")
         try:
-            self.guild_id = guild.decode("utf-8")
+            self.guild_id, self.channel_id = guild.decode("utf-8"), channel.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise ProtocolError("hello guild id is not UTF-8") from exc
+            self.guild_id = self.channel_id = None
+            raise ProtocolError("hello id is not UTF-8") from exc
 
 
 def _audio(payload: bytes) -> tuple[str, bytes]:
@@ -153,24 +134,23 @@ def _audio(payload: bytes) -> tuple[str, bytes]:
     return user_id, pcm
 
 
-def encode_hello(guild_id: str, token: str) -> bytes:
-    """The HELLO the sidecar writes on connect, mirroring `recv.js`'s
-    `encodeHello`. Test fixtures and the smoke path build it here so both
-    halves of the seam are encoded from one definition."""
-    ident = guild_id.encode("utf-8")
-    if not ident:
-        raise ValueError("a hello frame needs a guild id")
-    if b"\n" in ident:
-        raise ValueError("a guild id must not contain a newline")
+def encode_hello(guild_id: str, channel_id: str, token: str) -> bytes:
+    """The HELLO the sidecar writes on connect, mirroring `encodeHello` of its
+    `codec.mjs`. Test fixtures and the smoke path build it here."""
+    ids = [value.encode("utf-8") for value in (guild_id, channel_id)]
+    if not all(ids):
+        raise ValueError("a hello frame needs a guild id and a channel id")
+    if any(b"\n" in value for value in ids):
+        raise ValueError("an id must not contain a newline")
     secret = token.encode("utf-8")
     if not secret:
         raise ValueError("a hello frame needs the service token")
-    payload = bytes([0]) + ident + b"\n" + secret
+    payload = bytes([0]) + b"\n".join([*ids, secret])
     return struct.pack(">I", len(payload)) + payload
 
 
 def encode_frame(user_id: str, pcm: bytes) -> bytes:
-    """The encoder half, mirroring `recv.js`'s `encodeFrame` — test fixtures
+    """The encoder half, mirroring `codec.mjs`'s `encodeFrame` — test fixtures
     and the smoke path build frames with exactly the sidecar's layout."""
     ident = user_id.encode("utf-8")
     if not ident:

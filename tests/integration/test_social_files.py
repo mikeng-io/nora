@@ -57,7 +57,7 @@ async def instagram_bridge(aiohttp_server: Any) -> str:
 
     async def attachment(request: web.Request) -> web.Response:
         if request.match_info["key"] != _CUSTODY_KEY:
-            raise web.HTTPNotFound()
+            return web.json_response({"error": "not_found"}, status=404)
         return web.Response(body=b"a direct message's picture")
 
     async def health(_: web.Request) -> web.Response:
@@ -68,13 +68,12 @@ async def instagram_bridge(aiohttp_server: Any) -> str:
     app.router.add_get("/accounts/{igid}", answer("account_ok.json"))
     app.router.add_get("/accounts/{igid}/story", answer("story_found.json"))
     app.router.add_get("/accounts/{igid}/items", answer("items_last_page.json"))
-    app.router.add_get("/v1/attachments/{key}", attachment)
+    app.router.add_get("/v1/platform/blobs/{key}", attachment)
     return str((await aiohttp_server(app)).make_url("")).rstrip("/")
 
 
-@pytest.mark.parametrize("mode", ["bridge", "direct"])
-async def test_the_stream_keeps_its_files_whatever_way_direct_messages_arrive(
-    mode, cfg, instagram_bridge, tmp_path, monkeypatch,
+async def test_the_stream_keeps_its_files_beside_those_of_direct_messages(
+    cfg, instagram_bridge, tmp_path, monkeypatch,
 ) -> None:
     async def cdn(url: str, **_: Any) -> tuple[int, int, bytes]:
         data = f"bytes at {url}".encode()
@@ -89,7 +88,7 @@ async def test_the_stream_keeps_its_files_whatever_way_direct_messages_arrive(
         'default = "deny"\n[[conversations]]\nplatform = "signal"\nid = "g1"\nlabel = "g1"\n'
         'unit = "friends"\npersons = ["ada"]\n')
     deps = await build_dependencies(override_config(cfg, {
-        "platforms.instagram.mode": mode, "platforms.instagram.base_url": instagram_bridge,
+        "platforms.instagram.base_url": instagram_bridge,
         "social.instagram.enabled": True, "social.instagram.base_url": instagram_bridge,
         "social.poll.enabled": True, "social.poll.jitter_seconds": 0,
     }))
@@ -104,10 +103,9 @@ async def test_the_stream_keeps_its_files_whatever_way_direct_messages_arrive(
     }
     assert all(kept.values()), f"recorded without a file: {kept}"
     assert (await deps.blobs.get(key=kept["2001"])).startswith(b"bytes at https://")
-    if mode == "bridge":
-        got = await deps.ingest._media_sources.for_platform("instagram").fetch(
-            ref=MediaRef(platform_id=_CUSTODY_KEY, media_type="image/*"))
-        assert got.data == b"a direct message's picture"
+    got = await deps.ingest._media_sources.for_platform("instagram").fetch(
+        ref=MediaRef(platform_id=_CUSTODY_KEY, media_type="image/*"))
+    assert got.data == b"a direct message's picture"
 
 
 # ---- an item recorded without a file ----------------------------------------

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Button } from "@portal/ui/button";
+import { Button } from "@portal/ui/button";
 import { api } from "../api/client";
 import { sampled } from "../api/demo";
 import { t, type MessageKey } from "../i18n";
@@ -15,7 +15,7 @@ export const leaving = { to: (url: string) => location.assign(url) };
 const safe = (url: string) => URL.canParse(url) && (new URL(url).protocol === "https:" || (sampled && new URL(url).origin === location.origin));
 
 /** Goes to the platform's own sign-in page. What fits its answer stays in this tab alone. */
-export function Provider({ of, go, next, inside, again, small: Small, about }: { of: ProviderName; go: MessageKey; next?: string; inside?: boolean; again?: boolean; /** The set's button, from a page that has it: the sign-in page does without its code. */ small?: typeof Button; about?: string }) {
+export function Provider({ of, go, next, inside, again, small = false, about }: { of: ProviderName; go: MessageKey; next?: string; inside?: boolean; again?: boolean; /** One of several small ones in a row. */ small?: boolean; about?: string }) {
   const [busy, setBusy] = useState(false);
   const [away, setAway] = useState(false);
   // Back from there, the browser may show this page as it was left.
@@ -42,8 +42,8 @@ export function Provider({ of, go, next, inside, again, small: Small, about }: {
   const press = { "aria-describedby": about, disabled: busy, onClick: () => void leave() }, says = t(go, { platform: t(`platform.${of}`) });
   return (
     <>
-      {Small ? <Small variant="outline" size="sm" {...press}>{says}</Small> : <button type="button" className="b" {...press}><Brand of={of} />{says}</button>}
-      {away && <p className={Small ? "small danger" : "note bad"} role="alert">{t("act.unreached")}</p>}
+      <Button variant="outline" size={small ? "sm" : "lg"} {...press}>{!small && <Brand of={of} />}{says}</Button>
+      {away && <p className={small ? "small danger" : "note bad"} role="alert">{t("act.unreached")}</p>}
     </>
   );
 }

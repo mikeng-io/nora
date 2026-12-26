@@ -641,9 +641,9 @@ class EngagementPipeline:
                     )
                 else:
                     failure_reason = stop_reason or "cut_off"
-                    if not handle.deliverer.delivered and await handle.deliverer.deliver(
-                        _EXHAUSTED_FALLBACK, source="fallback"
-                    ):
+                    if (not handle.deliverer.delivered and deliver.nothing_answered(handle)
+                            and await handle.deliverer.deliver(
+                                _EXHAUSTED_FALLBACK, source="fallback")):
                         self._metrics.inc(
                             "nora_loop_exhausted_fallbacks_total", reason=stop_reason,
                         )

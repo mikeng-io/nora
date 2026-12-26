@@ -1,30 +1,8 @@
-"""The wake-gate service wiring: TCP seam listener + per-user gates + /health.
+"""The wake gate: the seam's listener, one gate for each speaker, and the probes.
 
-One `asyncio.start_server` is the ONLY consumer of the sidecar's seam on the
-private `nora` network (the sidecar connects OUT to `PUMP_HOST:PUMP_PORT` —
-here). Per user: sidecar frames are conditioned to 16 kHz mono int16 80 ms
-chunks (`wakegate.audio`), driven through a per-user `WakeGate`, and a fired
-gate's utterance is transcribed by the local `stt` service and forwarded to
-Nora as TEXT — audio is transient end to end, never written anywhere.
-
-Posture mirrors the sidecar and `stt`: healthy-but-idle. With no model file
-the service still answers /health 200 (`wake: "disabled"`) and consumes
-frames without scoring — a deployment without the wake model starts clean,
-like a deployment without a bot token starts the sidecar clean.
-
-openWakeWord's `Model` is stateful (it owns the rolling melspectrogram and
-embedding windows), so each
-user gets their OWN instance, created lazily on their first frame and
-reaped after `idle_timeout_s` of silence. `model.reset()` after every
-completed utterance keeps one utterance's features out of the next.
-
-End of speech has TWO end-pointers. In-burst: the gate's own tail (VAD-quiet
-chunks). Wall-clock: the sidecar's source is the Discord client, which sends
-packets only while its mic gate is open, so after a phrase NO chunks arrive
-and the gate cannot count anything. A per-user timer armed on every frame
-while COLLECTING flushes the utterance once `silence_tail_ms` of real time
-passes with no frame; without it a fired gate would sit collecting and swallow
-every later 「喂 Nora」.
+A fired gate's utterance is transcribed by the local `stt` service and told to Nora as text; the
+sound is written nowhere. Discord sends packets only while somebody speaks, so an utterance also
+ends by the clock: no quiet chunk would ever come to end it.
 """
 
 from __future__ import annotations
@@ -33,8 +11,11 @@ import asyncio
 import logging
 import signal
 import time
+from collections import Counter
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import aiohttp
 import numpy as np
@@ -43,12 +24,16 @@ from aiohttp import web
 from .audio import BLOCK_48K, OWW_CHUNK, downsample_to_16k, pcm16_to_wav, stereo_to_mono
 from .codec import FrameParser, ProtocolError
 from .gate import Utterance, WakeGate
+from .intake import Heard, tell_nora
 from .selftest import log_self_test, run_self_test
-from .stt import forward_utterance, transcribe
+from .stt import transcribe
 
 log = logging.getLogger("wakegate.service")
 
 _CHUNK_MS = 80
+
+#: The variable that holds this process's own credential at Nora's private door.
+CREDENTIAL_ENV = "VOICE_WAKE_CREDENTIAL"
 
 
 @dataclass(frozen=True)
@@ -68,10 +53,14 @@ class Config:
     stt_model: str = "sensevoice"    # the wake path's engine; MUST equal config.example.toml [speech.wake].stt_model
     stt_language: str = "yue"
     stt_timeout_s: float = 30.0
-    nora_url: str = "http://nora:9100"
-    # The shared service bearer (NORA_BRIDGE_TOKEN). It authenticates the
-    # sidecar's hello and is sent on every utterance to Nora. Required: run()
-    # refuses to serve without it.
+    # Whether any server has a voice at all. Without one nobody will ever be
+    # heard here, and nothing is missing.
+    voice: bool = True
+    nora_url: str = "http://nora:9110"
+    # This process's own credential at Nora's private door, and nobody else's.
+    nora_credential: str = ""
+    # The seam's token (NORA_BRIDGE_TOKEN), which the sidecar's hello carries.
+    # Required: run() refuses to serve without it.
     bridge_token: str = ""
     # Bounded admission (security(voice), Aikido round 2): at most this many
     # utterances in flight at once. That is also the cap on concurrent STT
@@ -83,15 +72,19 @@ class Config:
     # A frame that has started but not finished within this many seconds is a
     # stalled peer, and its connection is closed. An idle seam is not.
     frame_read_timeout_s: float = 10.0
-    # There is no guild here. The guild arrives per CONNECTION, in the
-    # sidecar's hello frame, which is what lets one gate serve every guild —
-    # this service has no deployment identity to configure. Where a guild's
-    # speech is RECORDED is policy.toml's business.
-    #
-    # The channel the words were spoken in is still not sent: only the
-    # controller knows which one it is connected to, and the field is optional
-    # provenance on nora's side.
+    # What an admitted utterance has to reach Nora after a stop request; Docker kills after 10 s.
+    stop_timeout_s: float = 5.0
+    # No guild and no channel: both arrive with each connection, in its hello, so
+    # one gate serves every guild.
     idle_timeout_s: float = 600.0
+
+
+class Speaker(NamedTuple):
+    """Somebody speaking in one voice channel of one guild."""
+
+    guild_id: str
+    channel_id: str
+    user_id: str
 
 
 @dataclass
@@ -130,24 +123,25 @@ _SCORE_REPORT_CHUNKS = 50
 #: Seconds between `wake summary` lines. Five minutes: frequent enough that a
 #: dead gate is visible the same day, rare enough to grep a week of them.
 _SUMMARY_INTERVAL_S = 300.0
+_STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
 
 class WakeService:
     def __init__(self, config: Config) -> None:
         self._cfg = config
         self._started_at = time.time()
-        # KEYED BY (guild, user), not user. The wake
-        # model is per-speaker stateful — openWakeWord owns rolling
-        # melspectrogram/embedding windows — so two guilds sharing a key would
-        # feed one model two interleaved audio streams. The same person in two
-        # servers is two gates, which is correct: they are two conversations.
-        self._users: dict[tuple[str, str], _UserState] = {}
-        self._clients = 0
+        # By speaker, not user: a wake model is stateful, so two guilds would feed one
+        # interleaved streams, and words begun in one channel would be told of another.
+        self._users: dict[Speaker, _UserState] = {}
+        # What was counted, for /metrics; the gates come and go under it.
+        self._counts: Counter[str] = Counter()
+        self._told: Counter[str] = Counter()
+        self._seam: set[asyncio.Task] = set()  # one for each connection it serves
         self._closing = False
         # The utterance tasks this service has started and not yet finished,
-        # keyed by (guild, user). Kept so shutdown can cancel and await them,
+        # keyed by speaker. Kept so shutdown can cancel and await them,
         # and so a user's second wake while the first is in flight is refused.
-        self._inflight: dict[tuple[str, str], asyncio.Task] = {}
+        self._inflight: dict[Speaker, asyncio.Task] = {}
         self._server: asyncio.AbstractServer | None = None
         self._model_available = Path(config.model_path).is_file()
         self._selftest = None  # SelfTestResult once boot has run it
@@ -158,7 +152,7 @@ class WakeService:
 
     # --- frame path ---------------------------------------------------------
 
-    async def _user_state(self, key: tuple[str, str]) -> _UserState | None:
+    async def _user_state(self, key: Speaker) -> _UserState | None:
         state = self._users.get(key)
         if state is not None:
             return state
@@ -189,14 +183,15 @@ class WakeService:
             pending48=np.empty(0, dtype=np.int16),
         )
         self._users[key] = state
-        log.info("wake gate armed for user %s in guild %s", key[1], key[0])
+        log.info("wake gate armed for user %s in guild %s", key.user_id, key.guild_id)
         return state
 
-    async def _on_frame(self, key: tuple[str, str], pcm: bytes) -> None:
+    async def _on_frame(self, key: Speaker, pcm: bytes) -> None:
         state = await self._user_state(key)
         if state is None:
             return  # no model — counted nowhere, dropped (healthy-but-idle)
         state.frames += 1
+        self._counts["frames"] += 1
         state.bytes_in += len(pcm)
         state.last_seen = time.time()
         mono = stereo_to_mono(pcm)
@@ -213,7 +208,7 @@ class WakeService:
         self._report_scoring(key, state)
         self._arm_inactivity(key, state)
 
-    def _report_scoring(self, key: tuple[str, str], state: _UserState) -> None:
+    def _report_scoring(self, key: Speaker, state: _UserState) -> None:
         """What the model is SEEING, sampled.
 
         The gate scores every chunk, and without this a gate that stopped
@@ -231,13 +226,14 @@ class WakeService:
         peak = state.gate.take_listening_peak()
         log.info(
             "wake scoring: user=%s guild=%s chunks=%d window_peak=%.3f threshold=%.2f",
-            key[1], key[0], state.chunks, peak, self._cfg.threshold,
+            key.user_id, key.guild_id, state.chunks, peak, self._cfg.threshold,
         )
 
-    def _fire(self, key: tuple[str, str], utterance: Utterance, state: _UserState) -> None:
+    def _fire(self, key: Speaker, utterance: Utterance, state: _UserState) -> None:
         if self._closing:
             return
         state.wakes += 1
+        self._counts["wakes"] += 1
         state.model.reset()
         if state.vad is not None:
             state.vad.reset()  # type: ignore[attr-defined]
@@ -245,37 +241,46 @@ class WakeService:
         # would only deliver it late, after the speaker has moved on.
         if key in self._inflight:
             log.warning("wake dropped for user %s in guild %s: utterance still in flight",
-                        key[1], key[0])
+                        key.user_id, key.guild_id)
             return
         if len(self._inflight) >= self._cfg.max_utterances:
             log.warning("wake dropped for user %s in guild %s: %d utterances already in flight",
-                        key[1], key[0], len(self._inflight))
+                        key.user_id, key.guild_id, len(self._inflight))
             return
-        task = asyncio.create_task(self._handle_utterance(key, utterance, state))
+        heard_at = datetime.now(UTC)
+        task = asyncio.create_task(self._handle_utterance(key, utterance, state, heard_at))
         self._inflight[key] = task
         task.add_done_callback(lambda t, k=key: self._release(k, t))
 
-    def _release(self, key: tuple[str, str], task: asyncio.Task) -> None:
+    def _release(self, key: Speaker, task: asyncio.Task) -> None:
         if self._inflight.get(key) is task:
             del self._inflight[key]
         if not task.cancelled() and task.exception() is not None:
-            log.error("utterance task for user %s in guild %s failed", key[1], key[0],
+            log.error("utterance task for user %s in guild %s failed", key.user_id, key.guild_id,
                       exc_info=task.exception())
 
     async def close(self) -> None:
-        """Cancel the utterances in flight and wait for them to unwind."""
+        """End the seam connections at once. The utterances in flight may still reach Nora, for
+        `stop_timeout_s` at most."""
         self._closing = True
         for state in self._users.values():
             if state.inactivity is not None:
                 state.inactivity.cancel()
                 state.inactivity = None
-        tasks = list(self._inflight.values())
-        for task in tasks:
+        seam, telling = list(self._seam), list(self._inflight.values())
+        for task in seam:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        if telling:
+            _, late = await asyncio.wait(telling, timeout=self._cfg.stop_timeout_s)
+            if late:
+                log.warning("stopping: %d utterances are given up, and Nora may not have them",
+                            len(late))
+            for task in late:
+                task.cancel()
+        await asyncio.gather(*seam, *telling, return_exceptions=True)
         self._inflight.clear()
 
-    def _arm_inactivity(self, key: tuple[str, str], state: _UserState) -> None:
+    def _arm_inactivity(self, key: Speaker, state: _UserState) -> None:
         """Re-arm the wall-clock end-pointer on every frame while COLLECTING;
         disarm the moment the gate is back in LISTENING."""
         if state.inactivity is not None:
@@ -286,7 +291,7 @@ class WakeService:
                 self._cfg.silence_tail_ms / 1000, self._on_inactivity, key, state,
             )
 
-    def _on_inactivity(self, key: tuple[str, str], state: _UserState) -> None:
+    def _on_inactivity(self, key: Speaker, state: _UserState) -> None:
         state.inactivity = None
         if self._users.get(key) is not state:
             return  # reaped or replaced since the timer was armed
@@ -294,17 +299,16 @@ class WakeService:
         if utterance is None:
             return
         log.info("utterance ended by inactivity for user %s (no frame for %d ms)",
-                 key[1], self._cfg.silence_tail_ms)
+                 key.user_id, self._cfg.silence_tail_ms)
         self._fire(key, utterance, state)
 
     async def _handle_utterance(
-        self, key: tuple[str, str], utterance: Utterance, state: _UserState
+        self, key: Speaker, utterance: Utterance, state: _UserState, heard_at: datetime,
     ) -> None:
         """Off the frame path: STT seconds must never stall the next user's
         20 ms frames. Text crosses to Nora; the audio dies here."""
-        guild_id, user_id = key
         log.info("wake fired for user %s in guild %s (peak %.3f, %.1fs)",
-                 user_id, guild_id, utterance.peak_score,
+                 key.user_id, key.guild_id, utterance.peak_score,
                  utterance.audio.size / 16000)
         wav = pcm16_to_wav(utterance.audio)
         timeout = aiohttp.ClientTimeout(total=self._cfg.stt_timeout_s)
@@ -314,12 +318,15 @@ class WakeService:
                 language=self._cfg.stt_language, wav=wav,
             )
             if text is None:
+                self._told["no_words"] += 1
                 return  # no wake -> no cost; dropped silently by design
-            ok = await forward_utterance(
-                session, nora_url=self._cfg.nora_url, user_id=user_id,
-                text=text, guild_id=guild_id, token=self._cfg.bridge_token,
+            outcome = await tell_nora(
+                session, nora_url=self._cfg.nora_url, credential=self._cfg.nora_credential,
+                heard=Heard(guild_id=key.guild_id, channel_id=key.channel_id,
+                            user_id=key.user_id, words=text, heard_at=heard_at),
             )
-        if ok:
+        self._told[outcome] += 1
+        if outcome == "complete":
             state.utterances += 1
 
     # --- TCP seam -----------------------------------------------------------
@@ -328,17 +335,15 @@ class WakeService:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         peer = writer.get_extra_info("peername")
-        if self._clients >= self._cfg.max_seam_clients:
+        if len(self._seam) >= self._cfg.max_seam_clients:
             log.warning("seam client %s refused: %d seam connections already open",
-                        peer, self._clients)
+                        peer, len(self._seam))
             writer.close()
             return
-        self._clients += 1
+        self._seam.add(serving := asyncio.current_task())
         log.info("seam client connected: %s", peer)
-        # ONE PARSER PER CONNECTION, which is what carries the guild: the
-        # sidecar announces it in an authenticated hello on connect, and a pump
-        # is created per join, so a connection is one guild for its lifetime.
-        # That is how a single gate serves every guild at once.
+        # One parser per connection, which keeps its guild and channel for its lifetime:
+        # the sidecar opens one for each join.
         parser = FrameParser(self._cfg.bridge_token)
         deadline = None
         try:
@@ -356,7 +361,8 @@ class WakeService:
                 if not chunk:
                     break
                 for user_id, pcm in parser.feed(chunk):
-                    await self._on_frame((parser.guild_id or "", user_id), pcm)
+                    await self._on_frame(
+                        Speaker(parser.guild_id or "", parser.channel_id or "", user_id), pcm)
                 if not parser.pending and parser.guild_id is not None:
                     deadline = None
         except ProtocolError as exc:
@@ -370,7 +376,7 @@ class WakeService:
         except Exception:
             log.exception("seam client %s failed", peer)
         finally:
-            self._clients -= 1
+            self._seam.discard(serving)
             writer.close()
             log.info("seam client disconnected: %s", peer)
 
@@ -387,37 +393,63 @@ class WakeService:
             cutoff = time.time() - self._cfg.idle_timeout_s
             for key in [k for k, s in self._users.items() if s.last_seen < cutoff]:
                 log.info("reaping idle wake gate for user %s in guild %s",
-                         key[1], key[0])
+                         key.user_id, key.guild_id)
                 state = self._users.pop(key)
                 if state.inactivity is not None:
                     state.inactivity.cancel()
 
-    # --- /health ------------------------------------------------------------
+    # --- probes -------------------------------------------------------------
 
-    def _health_payload(self) -> dict:
-        return {
-            "status": "ok",
-            "wake": "listening" if self._model_available else "disabled",
-            "clients": self._clients,
-            # The guilds this gate is CURRENTLY serving, learned from the
-            # connections' hellos rather than configured. One gate serves them
-            # all, so a single `guild_id` could not say what it is doing.
-            "guilds": sorted({g for g, _ in self._users}),
-            "uptime_seconds": round(time.time() - self._started_at, 1),
-            # Whether a KNOWN wake clip still wakes this process. `status:
-            # "fail"` with everything else green is a gate that is up and
-            # cannot wake.
-            "selftest": self._selftest.as_json() if self._selftest is not None else None,
-            "users": {
-                f"{guild_id}/{user_id}": {
-                    "frames": s.frames,
-                    "bytes": s.bytes_in,
-                    "wakes": s.wakes,
-                    "utterances": s.utterances,
-                }
-                for (guild_id, user_id), s in self._users.items()
-            },
-        }
+    def missing(self) -> str | None:
+        """Why it could wake nobody or tell nobody, or None."""
+        if not self._cfg.voice:
+            return None
+        if not self._model_available:
+            return f"the wake model {self._cfg.model_path} is not there, so nobody is heard"
+        if not self._cfg.nora_credential:
+            return f"{CREDENTIAL_ENV} is not set, so what is heard can be told to nobody"
+        return None
+
+    def metrics(self) -> str:
+        """The process's numbers, naming no server and nobody."""
+        # Whether a KNOWN wake clip still wakes this process: `fail` with everything
+        # else in order is a gate that is up and cannot wake.
+        tested = "none" if self._selftest is None else self._selftest.status
+        lines: list[str] = []
+        for name, kind, value in (
+            ("nora_wake_seam_connections", "gauge", len(self._seam)),
+            ("nora_wake_gates", "gauge", len(self._users)),
+            ("nora_wake_frames_total", "counter", self._counts["frames"]),
+            ("nora_wake_wakes_total", "counter", self._counts["wakes"]),
+        ):
+            lines += [f"# TYPE {name} {kind}", f"{name} {value}"]
+        lines.append("# TYPE nora_wake_self_test gauge")
+        lines += [f'nora_wake_self_test{{status="{status}"}} {int(status == tested)}'
+                  for status in ("pass", "fail", "error", "none")]
+        lines.append("# TYPE nora_wake_utterances_total counter")
+        lines += [f'nora_wake_utterances_total{{outcome="{outcome}"}} {n}'
+                  for outcome, n in sorted(self._told.items())]
+        return "\n".join(lines) + "\n"
+
+    def probes(self) -> web.Application:
+        """`/live`, `/ready` and `/metrics`, which tell nothing about anybody."""
+        async def live(_: web.Request) -> web.Response:
+            return web.json_response({"live": True})
+
+        async def ready(_: web.Request) -> web.Response:
+            why = self.missing()
+            if why is None:
+                return web.json_response({"ready": True})
+            return web.json_response({"ready": False, "reason": why}, status=503)
+
+        async def metrics(_: web.Request) -> web.Response:
+            return web.Response(text=self.metrics(),
+                                headers={"Content-Type": "text/plain; version=0.0.4"})
+
+        app = web.Application()
+        app.add_routes([web.get("/live", live), web.get("/ready", ready),
+                        web.get("/metrics", metrics)])
+        return app
 
     # --- lifecycle ----------------------------------------------------------
 
@@ -463,7 +495,7 @@ class WakeService:
         log.info(
             "wake summary: gates=%d clients=%d frames=%d chunks=%d wakes=%d "
             "utterances=%d selftest=%s uptime_s=%d",
-            arms, self._clients,
+            arms, len(self._seam),
             sum(s.frames for s in self._users.values()),
             sum(s.chunks for s in self._users.values()),
             sum(s.wakes for s in self._users.values()),
@@ -485,11 +517,18 @@ class WakeService:
         # speech from anything on the private network.
         if not self._cfg.bridge_token:
             raise RuntimeError("NORA_BRIDGE_TOKEN is not set; refusing to serve an open seam")
-        health_app = web.Application()
-        health_app.router.add_get(
-            "/health", lambda request: web.json_response(self._health_payload()),
-        )
-        runner = web.AppRunner(health_app, access_log=None)
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def _asked() -> None:
+            """The first signal stops the gate, and gives a second one its default: the end."""
+            for sig in _STOP_SIGNALS:
+                loop.remove_signal_handler(sig)
+            stop.set()
+
+        for sig in _STOP_SIGNALS:
+            loop.add_signal_handler(sig, _asked)
+        runner = web.AppRunner(self.probes(), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, self._cfg.health_host, self._cfg.health_port).start()
         self._server = await asyncio.start_server(
@@ -500,25 +539,23 @@ class WakeService:
             asyncio.create_task(self._summary_loop()),
         ]
         # AFTER the listeners are up: the seam must not miss a sidecar that
-        # reconnects while the model is loading, and /health must answer
-        # during it. The result lands in the log and /health when it lands.
+        # reconnects while the model is loading, and the probes must answer
+        # during it. The result lands in the log and /metrics when it lands.
         background.append(asyncio.create_task(self._run_boot_self_test()))
+        if (why := self.missing()) is not None:
+            log.warning("wake gate is not ready: %s", why)
         log.info(
             "wake gate listening on %s:%s (model %s, threshold %.2f, -> %s)",
             self._cfg.listen_host, self._cfg.listen_port,
             self._cfg.model_path if self._model_available else "DISABLED",
             self._cfg.threshold, self._cfg.nora_url,
         )
-        stop = asyncio.Event()
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, stop.set)
         try:
             await stop.wait()  # the container's SIGTERM ends us
         finally:
             self._server.close()
+            await self.close()  # before the wait, which lasts as long as a connection does
             await self._server.wait_closed()
-            await self.close()
             for task in background:
                 task.cancel()
             await asyncio.gather(*background, return_exceptions=True)

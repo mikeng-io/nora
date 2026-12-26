@@ -35,7 +35,8 @@ def test_what_has_to_be_done_by_a_day_says_that_day_alone(said, held):
     assert _said("fact", due=said).due is None
 
 
-@pytest.mark.parametrize("said", ["next Friday", "2026-10-9", 20261002, "9999-12-31"])
+@pytest.mark.parametrize("said", ["next Friday", "2026-10-9", 20261002, "9999-12-31",
+                                  "0001-01-01T00:00+14:00"])
 def test_a_day_that_cannot_be_read_goes_back_and_takes_no_held_one_away(said):
     for operation in ({"op": "create_claim"}, {"op": "revise", "base": "claim-1"}):
         assert _said("situation", due=said, **operation) == Refusal("invalid_field", "due")

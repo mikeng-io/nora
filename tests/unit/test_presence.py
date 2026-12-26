@@ -24,7 +24,6 @@ from nora.domain.self_presence import Presence, PresenceRoom
 from nora.engagement.self_presence import PresenceReader
 from nora.language.presence_render import render_presence
 from nora.platform.discord.adapter import DiscordAdapter
-from nora.platform.instagram.self_id import derive_identity, read_username
 from nora.platform.registry import AdapterRegistry
 from nora.policy import Conversation, Policy, load_policy
 
@@ -419,31 +418,6 @@ def test_a_context_with_no_reader_still_says_which_network():
     assert "You are on Discord right now." in block
     assert "also has rooms" not in block
     assert "is up right now" not in block
-
-
-async def test_the_instagram_username_is_read_but_never_becomes_an_identifier():
-    """The handle is display text. `derive_identity` must not carry it, so it
-    can never reach `self_aliases()` or match a sender."""
-    async def health(_request):
-        return web.json_response({
-            "ok": True, "session": "authenticated", "connected": True,
-            "self": {"fbid": "18247361241432477", "igid": "79597894900",
-                     "username": "noraexample"},
-        })
-
-    app = web.Application()
-    app.router.add_get("/health", health)
-    server = TestServer(app)
-    await server.start_server()
-    try:
-        base = str(server.make_url("")).rstrip("/")
-        username = await read_username(base)
-        _primary, identifiers = await derive_identity(base)
-    finally:
-        await server.close()
-
-    assert username == "noraexample"
-    assert all(i.value != "noraexample" for i in identifiers)
 
 
 def test_a_tag_turn_pays_for_no_field_it_never_carries():

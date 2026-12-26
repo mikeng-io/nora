@@ -543,6 +543,29 @@ async def test_an_undecorated_rejection_is_not_retried(aiohttp_server):
     assert calls == 1
 
 
+@pytest.mark.parametrize(("error", "calls"), [
+    ({"code": -32603, "message": "Failed to send message: reset (SocketException)"}, 1),
+    ({"code": -3, "message": "Failed to send message due to a broken connection"}, 1),
+    ({"code": -32603, "message": "Failed to send message: x (AttachmentInvalidException)"}, 2),
+], ids=["unexpected", "network", "unreadable picture"])
+async def test_a_send_that_failed_on_its_way_is_never_repeated_undecorated(
+        aiohttp_server, error, calls):
+    """The group may have it already; only a decoration signal-cli could not read is left off."""
+    seen: list[dict] = []
+
+    async def handler(request):
+        seen.append((await request.json())["params"])
+        return web.json_response({"error": error})
+
+    app = web.Application()
+    app.router.add_post("/api/v1/rpc", handler)
+    server = await aiohttp_server(app)
+    result = await SignalSender(str(server.make_url("")).rstrip("/")).send(
+        TARGET, "https://links.example.net/a",
+        preview=LinkPreview(url="https://links.example.net/a", title="A"))
+    assert (result.ok, result.uncertain, len(seen)) == (False, calls == 1, calls)
+
+
 # --- the attachment timeout ---------------------------------------------------
 # The flat 10s budget is sized for text; a base64 `data:` URI attachment is far more to ship. A
 # false timeout (`ok=False` to `message_send`) can prompt a text fallback though the image arrived.

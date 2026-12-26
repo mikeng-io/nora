@@ -33,6 +33,12 @@ class PlatformMeasurement:
     set_aside_oldest_seconds: float | None = None
 
     @property
+    def live(self) -> bool:
+        """Whether Nora reaches people there now. A session that is up counts, whatever else ails
+        the platform."""
+        return self.connected and self.registry_state != "degraded"
+
+    @property
     def part_state(self) -> PartState:
         """Map adapter measurements to the three-state part status."""
         if self.degraded or self.registry_state == "degraded":
@@ -76,7 +82,6 @@ class HealthMeasurement:
     store: StoreMeasurement
     doctrine: DoctrineMeasurement
     primary: PlatformMeasurement | None = None
-    all_platforms_degraded: bool = False
 
 
 def config_staleness(paths: dict[str, str | Path], started_at: float) -> dict:
@@ -200,16 +205,12 @@ async def measure_health(
     except Exception:                      # noqa: BLE001 — a health check never raises
         doctrine_measurement = DoctrineMeasurement(sha256=None)
 
-    all_degraded = bool(
-        registry is not None and registry.adapters and not registry.live_platforms(),
-    )
     return HealthMeasurement(
         observed_at=observed_at,
         platforms=tuple(platforms),
         store=store_measurement,
         doctrine=doctrine_measurement,
         primary=primary,
-        all_platforms_degraded=all_degraded,
     )
 
 
@@ -234,19 +235,16 @@ async def _bridge_block(bridge_health) -> dict[str, dict[str, Any]]:
         return {"bridge": {"ok": False, "detail": "unavailable"}}
 
 
-def _sse_block(primary: PlatformMeasurement | None) -> tuple[dict[str, Any], bool]:
+def _sse_block(primary: PlatformMeasurement | None) -> dict[str, Any]:
     """Project the primary adapter measurement onto /health's sse payload."""
     if primary is None or not primary.health_ok:
-        return {"connected": False}, False
-    return (
-        {
-            "connected": primary.connected,
-            "last_event_age_seconds": primary.last_event_age_seconds,
-            "platform": primary.platform,
-            "account": primary.account,
-        },
-        primary.degraded,
-    )
+        return {"connected": False}
+    return {
+        "connected": primary.connected,
+        "last_event_age_seconds": primary.last_event_age_seconds,
+        "platform": primary.platform,
+        "account": primary.account,
+    }
 
 
 def _platform_entry(measured: PlatformMeasurement) -> dict[str, Any]:
@@ -277,9 +275,8 @@ def build_health_app(
     from nora.obs.tracing import instrument_aiohttp_app
     instrument_aiohttp_app(app)
     app["adapter"] = adapter
-    # `adapter` stays Signal's because `sse` is a pinned contract; the per-platform map keeps a
-    # wedged second platform from leaving /health at 200. An empty map means no platforms; None
-    # falls back to `adapter`.
+    # `adapter` stays Signal's because `sse` is a pinned contract; the per-platform map tells of
+    # each platform. An empty map means no platforms; None falls back to `adapter`.
     if adapters is not None:
         app["adapters"] = dict(adapters)
     else:
@@ -305,15 +302,10 @@ def build_health_app(
             clock=clock,
             include_accounts=True,
         )
-        sse, sse_degraded = _sse_block(measurement.primary)
-        healthy = sse.get("connected", False) or sse_degraded
-        platforms: dict[str, dict[str, Any]] = {}
-        for measured in measurement.platforms:
-            platforms[measured.name] = _platform_entry(measured)
-            if not measured.connected and not measured.degraded:
-                healthy = False
-        if measurement.all_platforms_degraded:
-            healthy = False
+        platforms = {measured.name: _platform_entry(measured)
+                     for measured in measurement.platforms}
+        # A platform that is away stays its own trouble (docs/design/platform/liveness.md).
+        healthy = any(measured.live for measured in measurement.platforms)
         if measurement.store.reachable:
             store_body: dict[str, Any] = {"reachable": True, "rows": measurement.store.rows}
         else:
@@ -326,7 +318,7 @@ def build_health_app(
             healthy = False
 
         body = {
-            "sse": sse,
+            "sse": _sse_block(measurement.primary),
             "platforms": platforms,
             "store": store_body,
             "omniroute": {"last_success_at": a["llm_state"].last_success_at},

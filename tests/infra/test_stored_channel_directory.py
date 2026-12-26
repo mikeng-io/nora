@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from aiohttp.test_utils import TestServer
 
 from nora.domain.resource_registry import ChannelObservation, DiscoveredRooms
 from nora.infra.sql.engine import create_sql_engine
@@ -21,9 +22,12 @@ from nora.infra.sql.resource_registry import (
     StoredChannelDirectory,
 )
 from nora.infra.sql.schema_managed import RESOURCE_CHANNEL_LISTING
-from nora.platform.discord.bridge_control import BridgeChannelDirectory
+from nora.platform.bridge.calls import BridgeEndpoint
+from nora.platform.bridge.contract import PlatformRoomItem, PlatformServer
+from nora.platform.discord.bridge_control import BridgeChannelDirectory, BridgeControlClient
 from nora.platform.discord.channels import ClientChannelDirectory
 from nora.policy import Policy, load_policy
+from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 from tests.fakes import FakeClock, FakeDiscordChannel, FakeDiscordClient, FakeDiscordGuild
 
 GUILD = "100000000000000042"
@@ -294,14 +298,18 @@ async def test_a_stamp_is_as_old_as_the_bridges_read_of_that_server(
 ) -> None:
     slow = 25.0
 
-    class _Control:
-        async def read(self, _op: str, _params: dict[str, Any]) -> dict[str, Any]:
+    class _Slow(SaidByPlatform):
+        async def rooms(self, query: Any) -> Any:
             nora.clock.advance(slow)
-            return {"available": True, "value": {"channels": {HALL: "hall"}}}
+            return await super().rooms(query)
 
-    bridge = BridgeChannelDirectory(
-        control=_Control(), guild_ids=(GUILD,), clock=nora.clock)  # type: ignore[arg-type]
-    await bridge.refresh()
+    async with TestServer(StandInBridge("discord", _Slow(rooms_there=[PlatformRoomItem(
+            id=f"{GUILD}/{HALL}", name="hall",
+            server=PlatformServer(id=GUILD, name=None))])).app()) as served:
+        control = BridgeControlClient(BridgeEndpoint(str(served.make_url("")).rstrip("/"), "t"))
+        bridge = BridgeChannelDirectory(control=control, guild_ids=(GUILD,), clock=nora.clock)
+        await bridge.refresh()
+        await control.close()
     rooms = DiscoveredRooms(clock=nora.clock)
     load_policy(nora.path, channels=bridge, discovery=rooms).registry.refresh()
     await SqlResourceRegistryStore(engine, rooms).flush()

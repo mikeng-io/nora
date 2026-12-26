@@ -1,10 +1,11 @@
 // Linking and unlinking, in the build that asks Nora: what is said before anybody agrees, and that nothing counts before she says so.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-vi.mock("glisse", () => ({ SegmentedControl: () => null, Modal: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div role="dialog">{children}</div> : null) }));
+vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
+vi.mock("glisse", () => ({ SegmentedControl: () => null }));
 
 const WHEN = "2026-12-01T00:00:00Z", CODE = "7K2M-9QXD-4TBH";
 type Reply = { status?: number; body: object };

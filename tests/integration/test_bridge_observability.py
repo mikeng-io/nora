@@ -42,6 +42,7 @@ import sqlalchemy as sa
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.inspection import CONSUMER_GROUP, QueueInspector
+from nora.web.v1.services import Services
 from scripts.ci_images import image_for_ci
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1119,8 +1120,7 @@ class TestRealCaptureBoundary:
         sink = JournalCaptureSink(
             journal=journal, publisher=publisher, metrics=metrics)
         bridge = DiscordBridge(
-            api_token="t",  # noqa: S106 — fixture secret
-            account_key="obs-acct", client=_obs_client(),
+            services=Services(), account_key="obs-acct", client=_obs_client(),
             correlation_key=b"\x55" * 32, key_version=1,
             projection=lambda: {"revision": 1, "enabled": True,
                                 "rooms": [CONV_ROOM]},

@@ -15,6 +15,7 @@ from nora.music.adapters.chat import GroupMusicInChat
 from nora.music.app.operations import MusicOperations
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import NEXT_MAX
+from nora.voice.adapters.tools import _music_result
 
 from .conftest import UNIT, World, as_, op, track
 
@@ -204,7 +205,8 @@ async def test_a_change_nobody_knows_the_end_of_is_called_neither_done_nor_faile
 
     monkeypatch.setattr(chat._operations, "apply", _unknown)
     for answer in (await _ask_for(chat, world, "mei", 2), await chat.skip(asker=by("mei"))):
-        assert answer.status == "unavailable" and "not known whether" in answer.note
+        told = str(_music_result(answer)["note"])  # what Nora reads, and says to the person
+        assert "not known whether" in told and "couldn't" not in told
         assert acts.kept[-1][3].verdict == "uncertain"
 
 

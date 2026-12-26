@@ -109,9 +109,8 @@ func NewThreadIGID(s string) (ThreadIGID, error) {
 func (id ThreadIGID) String() string { return id.s }
 func (id ThreadIGID) IsZero() bool   { return id.s == "" }
 
-// ThreadRef is BOTH ids of one thread, resolved and carried together. Which
-// one a verb takes is a per-verb fact (/unsend is long, the rest short), so
-// there is no single "the thread id" to pass around.
+// ThreadRef is both ids of one thread, resolved and carried together. Instagram is addressed with
+// the short one.
 type ThreadRef struct {
 	Short ThreadFBID
 	Long  ThreadIGID
@@ -139,17 +138,9 @@ func ParseUsername(s string) (Username, error) {
 
 func (u Username) String() string { return u.s }
 
-// MessageID is one message's platform id (`mid.$…`): what a reaction, an
-// unsend and a threaded reply address. Instagram documents no shape for it,
-// so it is OPAQUE and the parse refuses only what cannot be one: an empty
-// value, a byte outside printable ASCII (whitespace and control bytes
-// included), or anything longer than maxMessageIDLength. The measured ids are
-// about 40 characters.
-//
-// It arrives as a PATH SEGMENT on the message routes
-// (`/threads/{thread_fbid}/messages/{message_id}`), so the parse is what
-// makes it a value before any use case runs (docs/design/platform/instagram.md «Messaging contract»: "a malformed id
-// is 400 before any use case runs").
+// MessageID is one message's platform id (`mid.$…`), which a reaction and a reply address. Instagram
+// documents no shape for it, so only what cannot be one is refused: nothing, a byte outside
+// printable ASCII, or more than maxMessageIDLength.
 type MessageID struct{ s string }
 
 const maxMessageIDLength = 256
