@@ -1,4 +1,4 @@
-import { Spinner } from "glisse";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Skeleton from "react-loading-skeleton";
 import "react-loading-skeleton/dist/skeleton.css";
@@ -22,7 +22,8 @@ const SHAPES: Record<Like, (n: number) => ReactNode> = {
   leaves: () => <Skeleton height={264} borderRadius={12} />,
   talk: (n) => <Skeleton width={WIDE[n % 3]} height={44} borderRadius={20} />,
   wall: () => <Skeleton height={220} borderRadius={12} />,
-  map: () => <Spinner size="lg" />,
+  // The set's own, without what puts its class names together: every page loads this.
+  map: () => <LoaderCircle className="wheel" data-slot="spinner" />,
 };
 
 /** The shape of what Nora is still asked for, where it will be. It shows itself only after a moment, so an answer that is quick is not announced.

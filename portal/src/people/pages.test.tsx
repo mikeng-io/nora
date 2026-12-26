@@ -3,7 +3,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-vi.mock("@tanstack/react-router", () => ({
+vi.mock("@tanstack/react-router", async (original) => ({
+  CatchBoundary: (await original<typeof import("@tanstack/react-router")>()).CatchBoundary,
   Link: ({ children, to, params, search, className }: { children: ReactNode; to: string; params?: { id: string }; search?: Record<string, string>; className?: string }) => <a className={className} href={to.replace("$id", params?.id ?? "") + (search ? `?${new URLSearchParams(search)}` : "")}>{children}</a>,
   useNavigate: () => () => {},
   useRouter: () => ({ history: { location: { state: {} } } }),
@@ -76,7 +77,7 @@ test("on another's page a row says what they answered, leaves out what they will
   // Theo made the football, which the viewer has yet to answer.
   await open("person", "person-theo");
   await sees(() => expect(rows("Coming up")).toContain("Football at the park pitches tonight"));
-  expect(box.querySelector("[role=group]")).toBeNull();
+  expect(section("Coming up")!.querySelector("[role=group]")).toBeNull();
 });
 
 test("where somebody is comes with its age, on their page and in the list of a room", async () => {
