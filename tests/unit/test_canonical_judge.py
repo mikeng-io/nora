@@ -342,8 +342,8 @@ def test_malformed_item_openers_do_not_scan_across_tags():
 
     assert _citation_ids('<item id="sp:visible">evidence</item>') == {"sp:visible"}
     start = perf_counter()
-    assert _citation_ids("<item " * 4000) == set()
-    assert perf_counter() - start < 0.05
+    assert _citation_ids("<item " * 40_000) == set()
+    assert perf_counter() - start < 5, "a scan across tags takes 18 seconds"
 
 
 def status(code, served=None):

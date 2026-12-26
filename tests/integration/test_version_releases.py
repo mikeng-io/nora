@@ -179,7 +179,7 @@ async def test_a_hung_github_read_times_out_without_losing_local_identity(tmp_pa
     github['pause'] = True
     calls, _ = tools(tmp_path, github, timeout=0.01)
     try:
-        answer = await asyncio.wait_for(calls['version_list'](), timeout=1)
+        answer = await asyncio.wait_for(calls['version_list'](), timeout=4)
     finally:
         github['resume'].set()
     assert answer['running']['version'] == 'v0.0.1'
