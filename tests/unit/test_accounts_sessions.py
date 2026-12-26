@@ -176,6 +176,27 @@ async def test_a_returned_cookie_the_site_refuses_is_asked_about_once(world: Wor
     assert len(world.sandbox.visits) == 1
 
 
+async def test_a_return_the_sandbox_did_not_answer_is_looked_at_again(world: World) -> None:
+    world.sandbox.held, world.sandbox.ends = {"twitter": False}, (None, "")
+    await world.look()
+    await world.look(TEN)
+    world.sandbox.held = {"twitter": True}
+    assert await world.look(TEN) == "signed_out"
+    world.sandbox.ends = FINE
+    world.again()
+    assert await world.look(timedelta(hours=1)) == "signed_in"
+
+
+async def test_a_cookie_that_comes_and_goes_costs_one_visit_an_hour_at_most(world: World) -> None:
+    world.sandbox.held, world.sandbox.ends = {"twitter": False}, SITE_SAYS_NO
+    await world.look()
+    await world.look(TEN)
+    for turn in range(36):
+        world.sandbox.held = {"twitter": turn % 2 == 0}
+        await world.look(TEN)
+    assert 1 < len(world.sandbox.visits) <= 6
+
+
 async def test_a_refusal_nothing_confirmed_does_not_count_days_later(world: World) -> None:
     await world.look()
     world.sandbox.ends = SITE_SAYS_NO

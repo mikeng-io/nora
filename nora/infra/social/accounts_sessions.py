@@ -136,18 +136,25 @@ class AccountSessions:
         for site, there in (await self._sandbox.cookies()).items():
             if site not in SITES:
                 continue
-            record = self._sites[site]
-            # A cookie that came back after a loss is somebody who signed in: ask at once.
-            back = there and "gone" in record and record.get("state") == "signed_out"
-            if there:
-                record.pop("gone", None)
-            else:
+            record, now = self._sites[site], self._now()
+            if not there:
                 record["gone"] = "yes"
+            elif record.get("state") != "signed_out":
+                record.pop("gone", None)
             self.heard(site, "signed_in" if there else "signed_out", "cookie")
+            # A cookie that came back after a loss is somebody who signed in: ask at once, but
+            # never oftener than once an hour, should it come and go.
+            back = there and "gone" in record and (
+                "back" not in record
+                or now - datetime.fromisoformat(record["back"]) >= timedelta(hours=1))
             if there and (back or self._due(site)):
-                self._sites[site]["asked"] = self._now().isoformat()
+                record["asked"] = now.isoformat()
+                if back:
+                    record["back"] = now.isoformat()
                 self._save()
                 code, out, _ = await self._sandbox([site, "whoami", "-f", "json"], _WHOAMI_SECONDS)
+                if code is not None:  # Without an answer the return is still to be looked at.
+                    record.pop("gone", None)
                 self.heard(site, site_answer(code, out))
 
     def _due(self, site: str) -> bool:
