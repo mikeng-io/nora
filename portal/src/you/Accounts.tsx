@@ -123,7 +123,7 @@ function OneAccount({ account, others, opened }: { account: Account; others: Acc
   return (
     <>
       <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{label && why && <br />}{why}{reason === "account_not_proved" && door && <><br />{t("provider.whose", { platform: name })}</>}</>}>
-        {reason === "account_not_proved" && door && <Provider of={door} go="link.signIn" next="/you?view=control" inside small about={`c-${id} c-${id}-line`} />}
+        {reason === "account_not_proved" && door && <Provider of={door} go="link.signIn" next="/you?view=control" inside small={Button} about={`c-${id} c-${id}-line`} />}
         {!!can?.length && <span className="ways">
           {can.includes("link") && <Button variant="outline" size="sm" aria-describedby={`c-${id} c-${id}-line`} aria-expanded={bringing} onClick={() => setBringing(!bringing)}>{t("link.begin")}</Button>}
           {can.includes("unlink") && !asked && <Button variant="outline" size="sm" aria-describedby={`c-${id} c-${id}-line`} autoFocus={asked === false} disabled={busy} onClick={() => setAsked(true)}>{t("link.unlink")}</Button>}
