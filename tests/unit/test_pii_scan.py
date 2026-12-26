@@ -773,9 +773,9 @@ def test_a_100k_character_line_scans_in_linear_time(unit):
     import time
 
     line = (unit * (100_000 // len(unit)))[:100_000]
-    t0 = time.monotonic()
+    t0 = time.process_time()  # computing time, so a machine that stands still does not count
     _scanner().scan_text(f"x = '{line}'\n", "f.py")
-    assert time.monotonic() - t0 < 3.0, unit
+    assert time.process_time() - t0 < 3.0, unit
 
 
 @pytest.mark.parametrize(
