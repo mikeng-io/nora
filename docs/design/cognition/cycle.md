@@ -2,7 +2,7 @@
 class: design
 subject: "how the Cognitive Graph and Nora's thinking move each other: one cycle that every loop runs on"
 owns:
-  - cognitive cycle: "how one thing that happens changes what Nora knows and does, and how what comes of it returns; the loops run it, the graph is its state"
+  - Cognitive Cycle: "how one thing that happens changes what Nora knows and does, and how what comes of it returns; the loops run it, the graph is its state"
   - remember: "what Nora holds comes back by itself when something touches it; storing alone is not remembering"
   - understand: "Nora can say what a thing means, why, and what to expect next, and changes her mind when it turns out otherwise"
   - area: "the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see"
@@ -15,17 +15,24 @@ links:
   - {to: docs/design/cognition/graph.md, rel: uses}
 ---
 
-# The cognitive cycle
+# The Cognitive Cycle
 
 Nora has to **remember** and to **understand**. The graph holds the state of her mind.
-The cognitive cycle is how that state moves. It belongs to neither loop: the
+The Cognitive Cycle is how that state moves. It belongs to neither loop: the
 [loops](loop.md) are two ways of running it.
 
-| layer | is |
+| term | is |
 |---|---|
-| **graph** | the state |
-| **cognitive cycle** | how the state changes, and changes what she does |
-| **loops** | who runs it, when and how fast |
+| **cognition** | the whole: the graph and the cycle together |
+| **Cognitive Graph** | the state: beliefs, desires and intentions, resting on events |
+| **Cognitive Cycle** | the movement: how what happens changes the state, leads to an act and comes back |
+| **[OODAS](loop.md#oodas)** | the five stages of the cycle, each with what it may write |
+| **reflection loop** | runs the cycle slowly, between conversations |
+| **engagement loop** | runs the cycle fast, in a conversation |
+| **consolidation** | one job of the reflection loop: many events become a belief |
+
+The graph holds and never moves by itself; the cycle moves and holds nothing. "Loop" means only the
+two that run it.
 
 Remembering without understanding is an archive. Understanding without remembering starts
 from nothing each time.

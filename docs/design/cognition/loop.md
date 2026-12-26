@@ -2,7 +2,7 @@
 class: design
 subject: "the OODAS stages, the engagement and reflection loops, passes and what a pass leaves"
 owns:
-  - OODAS: "the stage model both loops run: observe, orient, decide, act, study"
+  - OODAS: "the five stages of the Cognitive Cycle, which both loops run: observe, orient, decide, act, study"
   - engagement loop: "Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent, and leaves what it did not settle to the reflection loop; the only loop that delivers"
   - reflection loop: "Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers"
   - pass: "one run of a loop's stages, started by one trigger that supplies its input"
@@ -22,8 +22,8 @@ links:
 
 ## Terms
 
-- **OODAS** — the stage model: observe, orient, decide, act, study. Both loops
-  run it.
+- **OODAS** — the five stages of the [Cognitive Cycle](cycle.md): observe, orient,
+  decide, act, study. Both loops run them.
 - **Engagement loop** — Nora in a room, in the foreground: it reads
   understanding, composes, delivers or stays silent, and leaves what it did
   not settle to the reflection loop. The only loop that delivers.

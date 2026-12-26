@@ -5,7 +5,7 @@ owns:
   - Cognitive Graph: "Nora's one cognitive state and only memory: rows and edges, each with a basis, a scope and provenance"
   - belief: "what Nora takes to be so, with how she knows it, how sure she is and what is open"
   - desire: "what somebody wants to be so, whether or not anybody does something about it; never a commitment until Nora takes it on as an intention"
-  - cognition: "the Cognitive Graph worked by its two loops; the graph alone neither thinks nor acts"
+  - cognition: "the whole of it: the Cognitive Graph, which is the state, and the Cognitive Cycle, which moves it, run by two loops; the graph alone neither thinks nor acts"
   - social agent: "Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration"
   - fails closed: "a guard or step that cannot decide blocks the whole delivery or leaves its input pending, and an unavailable read is unknown, never absence"
 area: cognition
@@ -17,14 +17,15 @@ area: cognition
 and how it turned out as one continuous, evidence-grounded cognitive state.**
 
 That state is the **Cognitive Graph** — Nora's own term, not an industry
-category. The [cognitive cycle](cycle.md) is how that state moves, so that Nora
-remembers and understands. Two loops run it: the **engagement loop** is Nora in a room; the
-**reflection loop** is Nora between conversations. Both share the OODAS stage
-model, and each runs a declared subset of its stages. Each pass is a controlled
-transition: from the graph as it stands, new observations and doctrine, it runs
-its declared stages and records what was admitted and whether it completed or
-failed; an engagement pass also ends in an act or a deliberate silence. The
-graph alone does not think or act; cognition is the graph with its loops.
+category. The **[Cognitive Cycle](cycle.md)** is how that state moves, so that
+Nora remembers and understands. Two loops run it: the **engagement loop** is
+Nora in a room; the **reflection loop** is Nora between conversations. The
+cycle has five stages, OODAS, and each loop runs a declared subset of them.
+Each pass is a controlled transition: from the graph as it stands, new
+observations and doctrine, it runs its declared stages and records what was
+admitted and whether it completed or failed; an engagement pass also ends in an
+act or a deliberate silence. The graph alone does not think or act; cognition
+is the graph with its cycle.
 
 The goal is **emergence**: recommendation, personalisation, follow-through and
 learning arise from the generic loops working the graph, never from a
@@ -42,14 +43,17 @@ one wins. Nora's memory is the Cognitive Graph and nothing else.
 knowledge says how things relate. A mind also wants, commits, expects and turns
 out wrong. The examples are invented.
 
-| | says | among friends | at work | held as |
-|---|---|---|---|---|
-| **event** | what happened | "tired again" | "review not started" | item, aggregate |
-| **belief** | what is so | late nights with Ben | the review holds up the release | [claim](claims.md) |
-| **desire** | what somebody wants to be so | Ana wants to pass the exam | the client wants no surprises | a claim about whoever has it |
-| **intention** | what Nora has committed to, for whom, and what ends it | ask Ana after the 12th | warn the lead by Thursday | [intention](graph.md#intentions) |
-| **prediction** | what should be seen next if a belief holds, and by when | calmer after the 12th | the release moves again | part of a guess |
-| **outcome** | how it turned out | still tired | the date held | [verdict](learning.md#forms), grade |
+| from | | says | among friends | at work | held as |
+|---|---|---|---|---|---|
+| **her mind** | **belief** | what is so | late nights with Ben | the review holds up the release | [claim](claims.md) |
+| | **desire** | what somebody wants to be so | Ana wants to pass the exam | the client wants no surprises | a claim about whoever has it |
+| | **intention** | what Nora has committed to, for whom, and what ends it | ask Ana after the 12th | warn the lead by Thursday | [intention](graph.md#intentions) |
+| **between** | **prediction** | what should be seen next if a belief holds, and by when | calmer after the 12th | the release moves again | part of a guess |
+| **the world** | **event** | what happened | "tired again" | "review not started" | item, aggregate |
+| | **outcome** | how it turned out | still tired | the date held | [verdict](learning.md#forms), grade |
+
+What is in her mind is Nora's own and may be wrong. What the world says is not hers to
+decide. A prediction is where the two meet: she makes it, and the world answers it.
 
 They are joined, and the joins make it a mind:
 
@@ -68,8 +72,8 @@ They are joined, and the joins make it a mind:
 
 | part | is | defined in |
 |---|---|---|
-| **graph** | the state: beliefs, desires, intentions and the events under them, as rows and edges, each with a basis, a scope and provenance | [graph](graph.md), [claims](claims.md), [storage](storage.md) |
-| **cycle** | how the state moves: what happens lands among what is held, is understood, leads to an act, and returns | [cognitive cycle](cycle.md) |
+| **Cognitive Graph** | the state: beliefs, desires, intentions and the events under them, as rows and edges, each with a basis, a scope and provenance | [graph](graph.md), [claims](claims.md), [storage](storage.md) |
+| **Cognitive Cycle** | how the state moves: what happens lands among what is held, is understood, leads to an act, and returns | [Cognitive Cycle](cycle.md) |
 | **loops** | the process that runs the cycle: the engagement and reflection loops, each running the OODAS stages as passes | [loops](loop.md), [context](context.md), [observation](observation.md), [query engine](query-engine.md), [retrieval](retrieval.md), [surface](surface.md) |
 | **executors** | the runtimes that run passes and actions | [execution](execution.md) |
 | **doctrine** | authored law, seed and practice, outside the graph | [boundaries](boundaries.md) |
@@ -83,7 +87,7 @@ part is [emergence](emergence.md).
 |---|---|
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
 | [claims](claims.md) | profile parts, situations, how a claim ends, the belief and its label, what something new does, support and precedence, disputes and decay |
-| [cognitive cycle](cycle.md) | remembering and understanding, the movements, the area, consolidation, who runs it |
+| [Cognitive Cycle](cycle.md) | remembering and understanding, the movements, the area, consolidation, who runs it |
 | [acts](acts.md) | the act envelope; delegated work |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | [loops](loop.md) | OODAS, the engagement and reflection loops, what Nora will, can and did do, actions, passes, what a pass leaves, following up across passes, what keeps them open |
