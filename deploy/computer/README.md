@@ -326,6 +326,35 @@ hand on a headless host (the script sets it): the desktop keyring is locked.
 Under sbx a TCP connect succeeds to any address, so health is always an HTTP
 body from `/v1/health`, never a port check.
 
+Two sbx limits to know when operating the VM:
+
+- **Scope users created after boot.** `sbx` cannot resolve scope users created
+  after the sandbox booted. Enter as root and switch inside the VM:
+  `sbx exec -u root nora-computer runuser -u <scope-user> -- <command>`. Batch
+  owner reads per scope instead of running one `sbx exec` per file.
+- **`gnome-keyring` file-descriptor leak.** Each `sbx exec` leaks roughly ten
+  host `gnome-keyring-daemon` file descriptors. Once the limit is hit, new
+  `sbx exec` calls hang while `nora-computer status` can still read healthy.
+  Check the count against the limit:
+
+  ```bash
+  pid=$(pgrep -x gnome-keyring-daemon)
+  ls "/proc/$pid/fd" | wc -l
+  grep 'Max open files' "/proc/$pid/limits"
+  ```
+
+  To delay exhaustion, add a user systemd drop-in at
+  `~/.config/systemd/user/gnome-keyring-daemon.service.d/limitnofile.conf`:
+
+  ```ini
+  [Service]
+  LimitNOFILE=4096
+  ```
+
+  Then run `systemctl --user daemon-reload && systemctl --user restart gnome-keyring-daemon.service`.
+  Raising `LimitNOFILE` only delays the leak; it does not fix it. Batching
+  `sbx exec` calls reduces how fast descriptors accumulate.
+
 
 ## nora-render
 

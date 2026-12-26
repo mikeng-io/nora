@@ -107,7 +107,7 @@ class _PersonEntry(BaseModel):
                 "the old `[persons.<id>.platforms]` shorthand (one id per "
                 "platform) is no longer supported (docs/design/people/identity.md) — "
                 "use one typed table per platform instead, e.g. "
-                '`[persons.<id>.signal]` with `phone = "…"` / `uuid = "…"` '
+                '`[[persons.<id>.signal]]` with `phone = "…"` / `uuid = "…"` '
                 "keys; see identity.example.toml for the target "
                 "shape. (`username` is accepted but never matched on — it "
                 "cannot be a block's only id.)"
