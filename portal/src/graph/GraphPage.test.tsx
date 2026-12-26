@@ -618,10 +618,13 @@ test("where it cannot go further back, a search says how far it looked and leave
 });
 
 test("a search that finds its words once they come reads nothing further back", async () => {
-  await open([...longAgo(), row("plan", "claim", "fact", 24 * 50, { state: "current", text: "The blue tent" })], {}, { takes: 300 });
+  await open([...longAgo(), row("plan", "claim", "fact", 24 * 50, { state: "current", text: "The blue tent" })]);
+  // The words are still on their way when somebody searches for them.
+  nora.takes = 3_000;
   await click(find(".glistb"));
   nora.shapes = [];
   await type("tent");
+  expect(lines()).toEqual([]);
   await pass(5_000);
   expect([lines().length, nora.shapes.length]).toEqual([1, 0]);
 });
