@@ -174,8 +174,9 @@ For exact `nora-computer backup`, `nora-computer restore`, timer setup and verif
 ## Restore
 
 This replaces what is there. Use the release that made the set (`images.txt`): an older one stops at a newer
-schema. The containers and volumes must exist, so on a new server install that release first and let it start once. To undo
-an upgrade, select the older release on `deployments` first ([rollback](#rollback)), or the next deploy migrates again.
+schema. The containers and volumes must exist, so on a new server install that release first, with the kept
+`.env` and `secret.toml`, and let it start once: Redis and the object store keep the passwords they are first given. To
+undo an upgrade, select the older release on `deployments` first ([rollback](#rollback)).
 
 **1. Put today's state aside.** Do steps 1 to 3 of [Take a backup](#take-a-backup) in a shell of its own. That
 set is the way back. Stay in that shell, with everything stopped and the lock held, and name both sets:
@@ -186,7 +187,7 @@ BACKUP="$HOME/backups/nora-20260101T000000Z"   # the set to restore
 echo "way back: $ASIDE"
 ```
 
-**When the copying itself fails,** because something is too damaged, open `bash` again and paste step 1 of the backup
+**When step 3 of the copying fails,** because something is too damaged, open `bash` again and paste step 1 of the backup
 with the path it had printed as `BACKUP`, never the set to restore: copying would overwrite it. Do not repeat step 2.
 Delete the unfinished file, paste step 3 again without the damaged part (a database: take its name out of the first
 command), and then the block above.
@@ -282,9 +283,19 @@ done
 BACKUP="$ASIDE"
 ```
 
-Then run `DeployStack`, or without Komodo your usual `docker compose up -d`: a container that is only started keeps the passwords
-and keys it was made with, not the restored ones. It also closes Ory's new databases, which let every role in until
-then. A role of your own, such as a monitor, needs `GRANT CONNECT` on them once more.
+**To undo an upgrade, use this instead of step 5.** The newer Nora is still installed, and started once she would
+migrate the restored database again. So only what no release owns is started here:
+
+```bash
+exec 9>&-
+awk '$2 ~ /^(redis|rustfs|embedder|face-recogniser|firecrawl-.*)$/ {print $1}' "$BACKUP/running.txt" | xargs -r docker start
+xargs -r systemctl --user start < "$BACKUP/units.txt"
+```
+
+Then, in every case, run `DeployStack`, or without Komodo your usual `docker compose up -d`. A container that is only
+started keeps the passwords and keys it was made with, not the restored ones. The deploy also starts what is still
+stopped, at the selected release, and closes Ory's new databases, which let every role in until then. A role of your
+own, such as a monitor, needs `GRANT CONNECT` on them once more.
 
 Then check `/health`, account linkage, one old picture and one permitted message. Keep the set put aside and the
 `…_before_restore_…` databases until all of that holds, then drop them.
