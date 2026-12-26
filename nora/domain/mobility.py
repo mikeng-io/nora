@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from itertools import groupby, pairwise
@@ -37,6 +37,7 @@ __all__ = [
     "mode_address",
     "plan_places",
     "robust_z_score",
+    "weekday_work_ms",
 ]
 
 # The longest a resting phone normally goes between positions: gaps within a stay run p90
@@ -458,7 +459,7 @@ def _overlap_ms(a_start: int, a_end: int, b_start: int, b_end: int) -> int:
 
 
 def _windowed_dwell(
-    stays: list[Stay], tz: ZoneInfo, start_hour: int, end_hour: int,
+    stays: Sequence[Stay | Trip], tz: ZoneInfo, start_hour: int, end_hour: int,
     *, weekdays_only: bool,
 ) -> dict[int, int]:
     """Local-window overlap of each supporting day, by its midnight."""
@@ -477,6 +478,12 @@ def _windowed_dwell(
             day_ms += _DAY_MS
             midnight += timedelta(days=1)
     return days
+
+
+def weekday_work_ms(spans: Sequence[Stay | Trip], tz_name: str) -> dict[int, int]:
+    """How much of each weekday's working hours lies in these spans, by the day's midnight."""
+    return _windowed_dwell(spans, ZoneInfo(tz_name), _WORK_START_HOUR, _WORK_END_HOUR,
+                           weekdays_only=True)
 
 
 def hour_of_week(ts: int, tz_name: str) -> int:
@@ -524,9 +531,7 @@ def label_place(
     night_days = _windowed_dwell(
         stays, tz, _NIGHT_START_HOUR, _NIGHT_END_HOUR, weekdays_only=False
     )
-    work_days = _windowed_dwell(
-        stays, tz, _WORK_START_HOUR, _WORK_END_HOUR, weekdays_only=True
-    )
+    work_days = weekday_work_ms(stays, tz_name)
     work_dwell = sum(work_days.values())
     night_share = sum(night_days.values()) / total_dwell
     work_share = work_dwell / total_dwell

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from nora.domain.mobility import (
     DerivedPlace,
+    LabelResult,
     PlannedPlace,
     RawFix,
     Segmenter,
@@ -40,6 +41,7 @@ from nora.domain.rollup import (
     StoredCorridor,
     tags_sha256,
 )
+from nora.domain.workdays import without_places_passed_through
 
 log = logging.getLogger("nora.analytics.rollup")
 
@@ -284,6 +286,19 @@ class MobilityRollup:
             return label
         return mode_address(s.address for s in stays)
 
+    async def _settled(
+        self, subject_id: str, labels: Mapping[int, LabelResult],
+        stays: Mapping[int, Sequence[Stay]], all_stays: Sequence[Stay], *, now_ms: int,
+    ) -> dict[int, LabelResult]:
+        # A label by a place's own stays may still be a home that was left, or a workplace that is
+        # only passed through: that takes all of them.
+        labels = without_left_homes(labels, stays, now_ms=now_ms, tz_name=self._cfg.tz_name)
+        if not any(label.kind == "work" for label in labels.values()):
+            return labels
+        return without_places_passed_through(
+            labels, stays, every=all_stays, tz_name=self._cfg.tz_name,
+            trips=await self._store.trips_for_subject(subject_id=subject_id))
+
     async def _recheck_labels(
         self, *, subject_id: str, all_stays: list[Stay], now_ms: int,
     ) -> None:
@@ -292,14 +307,14 @@ class MobilityRollup:
         for stay in sorted(all_stays, key=lambda s: s.started_ts):
             if stay.place_id is not None:
                 by_place.setdefault(stay.place_id, []).append(stay)
-        labels = without_left_homes({
+        labels = await self._settled(subject_id, {
             place_id: label_place(
                 linked, now_ms=now_ms, tz_name=self._cfg.tz_name,
                 min_nights=self._cfg.min_nights,
                 min_weekdays=self._cfg.min_weekdays,
                 label_freshness_days=self._cfg.label_freshness_days,
             ) for place_id, linked in by_place.items()
-        }, by_place, now_ms=now_ms, tz_name=self._cfg.tz_name)
+        }, by_place, all_stays, now_ms=now_ms)
         for place in await self._store.places_for_subject(subject_id=subject_id):
             linked = by_place.get(place.id, [])
             if not linked:
@@ -341,10 +356,9 @@ class MobilityRollup:
             min_nights=self._cfg.min_nights, min_weekdays=self._cfg.min_weekdays,
             label_freshness_days=self._cfg.label_freshness_days,
         )
-        settled = without_left_homes(
-            {i: planned.label for i, planned in enumerate(plan)},
-            {i: planned.stays for i, planned in enumerate(plan)},
-            now_ms=now_ms, tz_name=self._cfg.tz_name)
+        settled = await self._settled(
+            subject_id, {i: planned.label for i, planned in enumerate(plan)},
+            {i: planned.stays for i, planned in enumerate(plan)}, all_stays, now_ms=now_ms)
         plan = [dataclasses.replace(p, label=settled[i]) for i, p in enumerate(plan)]
         links: dict[int, int | None] = {}
         kept: set[int] = set()
