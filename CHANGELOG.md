@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.0.24](https://github.com/mikeng-io/nora/compare/v8.0.23...v8.0.24) (2026-12-26)
+
+
+### Features
+
+* **memory:** name the picture or video that a thread's and a row's messages came with ([78c56ed](https://github.com/mikeng-io/nora/commit/78c56ed19e06d1837e27028f221759062446870c))
+* **portal:** show the picture or video a message came with, and open it large ([9275d78](https://github.com/mikeng-io/nora/commit/9275d782a41ab128faa1247f6e859c561cfe55bd))
+
+
+### Bug Fixes
+
+* **memory:** let a slow lookup of a picture cost a list no words ([cd428fb](https://github.com/mikeng-io/nora/commit/cd428fb08e643d24408da56204ed4d55aa28c107))
+* **memory:** show each thread in a list the newest picture its viewer may see ([43b259d](https://github.com/mikeng-io/nora/commit/43b259d164d08ea42367c71e71e774386e3873e4))
+* **portal:** keep the picture that is looked at open while messages come in ([588c98a](https://github.com/mikeng-io/nora/commit/588c98af279989102b5ec4d66118c991c520432e))
+* **portal:** leave the note under a large picture its room on a short phone ([cd4359d](https://github.com/mikeng-io/nora/commit/cd4359da825fbba7e9b8f8e7f602e3055f6c2f9a))
+
+
+### Performance
+
+* **memory:** ask whether a line was forgotten only of the pictures left at the end ([c797904](https://github.com/mikeng-io/nora/commit/c79790426c44076230e781e0a165172e95563646))
+* **memory:** let the lookup of a list's pictures begin with the threads' own lines ([70442b6](https://github.com/mikeng-io/nora/commit/70442b6e329ea97b445b0b742b8538892c32d123))
+
 ## [8.0.23](https://github.com/mikeng-io/nora/compare/v8.0.22...v8.0.23) (2026-12-26)
 
 
