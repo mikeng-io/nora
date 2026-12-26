@@ -6,10 +6,12 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 from strands import Agent, ModelRetryStrategy
 from strands.agent.conversation_manager import (
@@ -53,24 +55,50 @@ DEFAULT_DREAM_AGENT_NAME = "dreamer"
 RETRY_BACKOFF_FRACTION = 0.25
 
 
+def provider_http_client(*, session_header: str = "") -> DefaultAsyncHttpxClient | None:
+    """Build a transport on the SDK default client when a provider requires a per-request
+    opaque session header."""
+    if not session_header:
+        return None
+
+    async def _stamp(request: httpx.Request) -> None:
+        if session_header not in request.headers:
+            request.headers[session_header] = f"ses_{uuid.uuid4().hex}"
+
+    return DefaultAsyncHttpxClient(event_hooks={"request": [_stamp]})
+
+
 def create_client(
     *, base_url: str, api_key: str, http_client: DefaultAsyncHttpxClient | None = None,
+    default_headers: Mapping[str, str] | None = None,
 ) -> AsyncOpenAI:
     """Allow transports to add headers the SDK omits. Reserve eval budget before each request so
     refusal prevents dispatch, then reconcile actual usage."""
     if not api_key:
         raise RuntimeError("api_key is empty — refusing to start")
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=http_client)
+    headers = dict(default_headers) if default_headers else None
+    client = AsyncOpenAI(
+        api_key=api_key, base_url=base_url, http_client=http_client, default_headers=headers,
+    )
     from nora.agent.run_budget_transport import gate_client
     return gate_client(client)
 
 
-def connect(*, address: str, api_key: str, timeout_seconds: float) -> ModelConnection:
+def connect(
+    *, address: str, api_key: str, timeout_seconds: float,
+    headers: Mapping[str, str] | None = None, session_header: str = "",
+) -> ModelConnection:
     """The client for one configured address (`ProviderConfig.address`)."""
     region = address.removeprefix(ADDRESS_SCHEME)
     if region != address:
         return BedrockConnection(region=region, timeout_seconds=timeout_seconds)
-    return create_client(base_url=address, api_key=api_key)
+    http_client = provider_http_client(session_header=session_header)
+    extra: dict[str, Any] = {"http_client": http_client} if http_client is not None else {}
+    return create_client(
+        base_url=address, api_key=api_key,
+        default_headers=headers,
+        **extra,
+    )
 
 
 def create_model_provider(

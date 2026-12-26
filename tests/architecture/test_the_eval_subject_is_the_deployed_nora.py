@@ -95,14 +95,12 @@ sticker_descriptions = true
 [media.describe.audio]
 enabled = true
 model = "an-audio-model"
-provider = "opencode-go"
 [media.describe.image]
 enabled = true
 model = "a-describe-model"
 [media.describe.video]
 enabled = true
 model = "a-video-model"
-provider = "opencode-go"
 max_bytes = 104857600
 [image_gen.xai]
 model = "an-image-model"

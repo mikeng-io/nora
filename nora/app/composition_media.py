@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +12,7 @@ from nora.app.bridge_endpoints import bridge_endpoint
 from nora.app.file_store import check_bucket, files_client, media_cipher
 from nora.app.oauth_keepalive import KeepaliveTiming, KeptLane, OAuthKeepalive
 from nora.app.startup import StartupError
-from nora.config import Config
+from nora.config import Config, DescriberConfig
 from nora.domain.ports import BlobStore, ImageGenerator
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.blobs.cipher import BlobCipher
@@ -29,39 +28,28 @@ from nora.platform.signal.media import SignalMediaSource
 log = logging.getLogger("nora.app.composition")
 
 
-@dataclass(frozen=True)
-class _DirectLane:
-    """Keep endpoint and credential source together. OpenCode Go requires a session header."""
-
-    base_url: str
-    default_key_env: str
-    session_header: bool = False
-
-
-_DIRECT_LANES = {
-    # OmniRoute drops `video_url` content blocks, so video
-    # needs a lane of its own; Kimi's endpoint serves K3 with base64 video.
-    "kimi": _DirectLane(
-        base_url="https://api.kimi.com/coding/v1",
-        default_key_env="KIMI_CODE_API_KEY",
-    ),
-    # MiMo v2.6 Flash, which Kimi's endpoint does not serve and OmniRoute
-    # cannot carry video to.
-    "opencode-go": _DirectLane(
-        base_url="https://opencode.ai/zen/go/v1",
-        default_key_env="OPENCODE_GO_API_KEY",
-        session_header=True,
-    ),
-}
+def _active_describer(cfg: Config, modality: str) -> DescriberConfig | None:
+    """Return the describer when enabled and backed by its own model or `[model_routes.vision]`."""
+    describer = cfg.media.describer_for(modality)
+    if describer is None or not describer.enabled:
+        return None
+    vision_route = cfg.model_routes.get("vision")
+    if describer.model or (
+        modality == "image" and not describer.provider
+        and vision_route is not None and vision_route.model
+    ):
+        return describer
+    return None
 
 
 def _describe_models(cfg: Config) -> dict[str, str]:
     """Modality → the model that describes it, for every modality that CAN."""
     resolved = {}
+    vision_route = cfg.model_routes.get("vision")
     for modality in ("image", "audio", "video"):
-        describer = cfg.media.describer_for(modality)
-        if describer is not None and describer.enabled and describer.model:
-            if describer.provider == "omniroute" and "vision" in cfg.model_routes:
+        describer = _active_describer(cfg, modality)
+        if describer is not None:
+            if not describer.provider and vision_route is not None:
                 resolved[modality] = cfg.endpoint("vision", describer.model)[2]
             else:
                 resolved[modality] = describer.model
@@ -69,53 +57,20 @@ def _describe_models(cfg: Config) -> dict[str, str]:
 
 
 def _describe_providers(cfg: Config) -> dict[str, str]:
-    """Modality → the provider its describer travels through."""
+    """Modality → the named provider its describer uses, or empty for the default vision route."""
     resolved: dict[str, str] = {}
     for modality in ("image", "audio", "video"):
-        describer = cfg.media.describer_for(modality)
-        if describer is not None and describer.enabled and describer.model:
+        describer = _active_describer(cfg, modality)
+        if describer is not None:
             resolved[modality] = describer.provider
     return resolved
 
 
-def _direct_lane_key_env(cfg: Config, provider: str) -> str:
-    """The env var name `provider`'s direct lane reads its key from."""
-    for modality in ("image", "audio", "video"):
-        describer = cfg.media.describer_for(modality)
-        if (
-            describer is not None
-            and describer.enabled
-            and describer.model
-            and describer.provider == provider
-        ):
-            return describer.api_key_env or _DIRECT_LANES[provider].default_key_env
-    return _DIRECT_LANES[provider].default_key_env
-
-
 def _direct_describer_clients(cfg: Config) -> dict[str, AsyncOpenAI]:
-    """Provider → its direct client, for every lane some live describer selects."""
-    from nora.agent.factory import create_client
-    from nora.infra.vision.client import opencode_go_http_client
+    """Named provider → its client, for every `[providers.<name>]` a live describer selects."""
+    from nora.agent.factory import create_client, provider_http_client
 
     clients: dict[str, AsyncOpenAI] = {}
-    for provider in sorted(
-        (set(_describe_providers(cfg).values()) & set(_DIRECT_LANES)) - set(cfg.providers)
-    ):
-        lane = _DIRECT_LANES[provider]
-        key_env = _direct_lane_key_env(cfg, provider)
-        api_key = cfg.credentials.get(key_env, "")
-        if not api_key:
-            log.warning(
-                "media describer provider %r selected but the variable its api_key_env "
-                "names is unset — its modalities answer unavailable",
-                provider,
-            )
-            continue
-        clients[provider] = create_client(
-            base_url=lane.base_url,
-            api_key=api_key,
-            http_client=opencode_go_http_client() if lane.session_header else None,
-        )
     for name in sorted(set(_describe_providers(cfg).values()) & set(cfg.providers)):
         endpoint = cfg.providers[name]
         api_key = cfg.credentials.get(endpoint.api_key_env, "")
@@ -126,10 +81,13 @@ def _direct_describer_clients(cfg: Config) -> dict[str, AsyncOpenAI]:
                 name,
             )
             continue
+        http_client = provider_http_client(session_header=endpoint.session_header)
+        extra: dict[str, Any] = {"http_client": http_client} if http_client is not None else {}
         clients[name] = create_client(
             base_url=endpoint.base_url,
             api_key=api_key,
-            http_client=(opencode_go_http_client() if name == "opencode-go" else None),
+            default_headers=endpoint.headers,
+            **extra,
         )
     return clients
 
@@ -138,8 +96,8 @@ def _describe_max_bytes(cfg: Config) -> dict[str, int]:
     """Modality → the byte ceiling ITS describer is allowed to send."""
     resolved: dict[str, int] = {}
     for modality in ("image", "audio", "video"):
-        describer = cfg.media.describer_for(modality)
-        if describer is not None and describer.enabled and describer.model and describer.max_bytes:
+        describer = _active_describer(cfg, modality)
+        if describer is not None and describer.max_bytes:
             resolved[modality] = describer.max_bytes
     return resolved
 
