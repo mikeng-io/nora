@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH, INTENTION
 from nora.memory import ActAuthority, ReadingRoom, act_pass, graph_handles, wire
@@ -615,9 +616,11 @@ async def test_a_claim_links_to_a_room_by_the_name_the_prompt_shows(scenario):
     await scenario.entity(sealed, pointer_kind="room", pointer_ref=DM)
     whole_unit = replace(
         SCOPE, room=ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
+    from_sealed = WakeInput((GraphStimulus(
+        UNIT, "new_item", "observed-source", NOW, "messages", DM),))
     with wake_scope("observed-source"):
         assembled = await _assembler(scenario).assemble(
-            "wake", WakeInput(()), (), whole_unit, NOW)
+            "wake", from_sealed, (), whole_unit, NOW)
         assert assembled.status != "unavailable", assembled.cause
         linked, refused = [
             (await propose(scenario, [claim_payload(about=[about(room_handle(key))])]))[

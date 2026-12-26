@@ -159,7 +159,7 @@ class PassAssembler:
         seeds, result, claims = await self._read_pass(choice, data, scope, bounds, now, clock)
         if seeds.partial is not None and result.status != "unavailable":
             result = replace(result, status="partial", cause=result.cause or seeds.partial)
-        if result.status != "unavailable":
+        if isinstance(data, WakeInput) and result.status != "unavailable":
             seed_pass_rooms(seeds.room_entities)
         builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
         due_ids: frozenset[str] = frozenset()
