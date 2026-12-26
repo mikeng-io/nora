@@ -143,6 +143,9 @@ async function atDoor(ways: object) {
   };
   door = now;
   await open("/sign-in", true);
+  // What a test changes from here on is news to the page, which has read the first answer by now.
+  const { q } = await import("../api/queries");
+  await sees(() => expect(cache!.getQueryData(q.ways.queryKey)).toEqual(ways));
   return now;
 }
 const ask = async () => {
