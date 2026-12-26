@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.0.30](https://github.com/mikeng-io/nora/compare/v8.0.29...v8.0.30) (2026-12-26)
+
+
+### Features
+
+* **portal:** documents, statistics and adding to the map are on the ready set ([4892ab0](https://github.com/mikeng-io/nora/commit/4892ab03320cb50262124cd5eed4ce34a8cea2de))
+* **portal:** the map's choice and the spinner are on the ready set ([b93c65b](https://github.com/mikeng-io/nora/commit/b93c65bb05af13c3864a3c85b7ab11ecf29abe8c))
+
+
+### Bug Fixes
+
+* **deploy:** keep the never-swapped services in memory after a reload ([1714a87](https://github.com/mikeng-io/nora/commit/1714a878f5953d438d07140a843b786eded69c21))
+* **deploy:** say which containers a release does not make again ([648e3d5](https://github.com/mikeng-io/nora/commit/648e3d5d2a721b39e2e2edc3724c4970dd0a0b52))
+* **portal:** keep the page and its places while a late part comes ([9540340](https://github.com/mikeng-io/nora/commit/95403402bed3555797da76ad42443919c8f84630))
+
 ## [8.0.29](https://github.com/mikeng-io/nora/compare/v8.0.28...v8.0.29) (2026-12-26)
 
 
