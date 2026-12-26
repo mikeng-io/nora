@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.27](https://github.com/mikeng-io/nora/compare/v8.0.26...v8.0.27) (2026-12-26)
+
+
+### Bug Fixes
+
+* **analytics:** keep a short stop with brief nights from becoming a home ([baad838](https://github.com/mikeng-io/nora/commit/baad838dc66c2386150019c75c72e47c27587f2f))
+* **analytics:** stop calling a regular short stop a workplace ([1facd5e](https://github.com/mikeng-io/nora/commit/1facd5e8ba9b4ae267ca1a7df05b0f69672ac03c))
+
 ## [8.0.26](https://github.com/mikeng-io/nora/compare/v8.0.25...v8.0.26) (2026-12-26)
 
 
