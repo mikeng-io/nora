@@ -567,7 +567,7 @@ def test_affected_plan_shards_a_narrow_selection_by_its_recorded_share(tmp_path)
     assert plan["seconds"] == dict.fromkeys(SUITE[:2], 10.0) and not plan["release"]
 
 
-def test_affected_plan_runs_every_file_in_twelve_shards_for_all(tmp_path):
+def test_affected_plan_gives_each_of_twelve_files_a_shard_for_all(tmp_path):
     plan, _ = _affected_plan(tmp_path, ci_plan.affected_tests.select,
                              edits={"Makefile": "# comment\n"})
     assert plan["selection"] == "ALL" and plan["cause"] == "Makefile selects every test"
@@ -674,12 +674,12 @@ def test_a_release_pull_request_plans_nothing_and_says_so(tmp_path, monkeypatch)
     (0, 0.0, 100.0, 0),
     (1, 0.01, 100.0, 1),
     (40, 1.0, 100.0, 1),
-    (40, 100.0, 100.0, 12),
-    (40, 99.0, 100.0, 12),
-    (40, 25.0, 100.0, 6),
-    (40, 50.0, 100.0, 12),
+    (40, 100.0, 100.0, 16),
+    (40, 99.0, 100.0, 16),
+    (40, 25.0, 100.0, 8),
+    (40, 50.0, 100.0, 16),
     (3, 100.0, 100.0, 3),
-    (40, None, None, 12),
+    (40, None, None, 16),
     (5, 0.0, 0.0, 5),
     (3, 0.0, 100.0, 1),
 ])
