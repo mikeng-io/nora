@@ -75,6 +75,18 @@ test("the page changes once the menu has closed, for drawing it would hold the m
   expect(went.mock.calls[0]).toEqual([{ to: "/circle", viewTransition: { types: ["menu"] } }]);
 });
 
+test("the page changes as soon as the menu has faded, although the library keeps it a while longer", async () => {
+  let there: Element | null | undefined;
+  went.mockImplementationOnce(() => { there = card(); });
+  await show("/");
+  await act(async () => button().click());
+  choose("Circle");
+  const fading = card() as HTMLElement;
+  fading.style.opacity = "0";
+  await arrived(1);
+  expect(there).toBe(fading);
+});
+
 test("a place that was chosen is gone to although the menu is opened anew, or goes with a phone that is turned", async () => {
   await show("/");
   await act(async () => button().click());

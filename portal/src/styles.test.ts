@@ -38,6 +38,13 @@ test("the menu's button on a phone is a layer of its own as the menu changes the
   expect(names).toEqual([[".rail", "rail"], [".rail", "none"], [":root:active-view-transition-type(menu) .rail", "rail"]]);
 });
 
+test("the menu on a phone is moved by the browser alone, and ends unseen, which the change of page waits for", () => {
+  expect(css).toMatch(/\.rail \.lg-menu-card\[data-phase=leaving\] \{ animation: menu-out [^;]* both; \}/);
+  const moves = [...css.matchAll(/@keyframes menu-(?:in|out) \{ (?:from|to) \{ ([^}]*)\} \}/g)].map(([, sets]) => [...sets!.matchAll(/([\w-]+):/g)].map((m) => m[1]));
+  expect(moves).toEqual([["opacity", "transform"], ["opacity", "transform"]]);
+  expect(css).toMatch(/@keyframes menu-out \{ to \{ opacity: 0;/);
+});
+
 test("no rule on the screen looks through all of the page from its top, for then whatever is added anywhere has all of it styled anew", () => {
   const paper = css.indexOf("@media print"), found = [...css.replace(/\/\*[\s\S]*?\*\//g, (c) => " ".repeat(c.length)).matchAll(/(?::root|html|body)(?:\[[^\]]*\])*:has\((?!\s*>)/g)].map((m) => m.index);
   // On paper nothing is added any more, and there it is used.
