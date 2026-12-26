@@ -85,6 +85,8 @@ class ProbeConfig:
     #: An open finding is written again before the log store (15 days) forgets that it began.
     alert_renewal: timedelta = timedelta(days=7)
     live_jitter_max: float = 20.0
+    #: Fewer once the accounts sandbox holds the others; Instagram stays, its bridge follows this.
+    networks: tuple[Network, ...] = NETWORKS
 
     @property
     def cookies_json(self) -> Path:
@@ -195,7 +197,7 @@ class Probe:
         results: dict[Network, LiveCheck] = {}
         last = carry.get("last_live_check") or {}
         failed = set(carry.get("live_failed") or ())
-        for net in NETWORKS:
+        for net in self._cfg.networks:
             if net not in OWN_READ or cookies.get(net) is None:
                 continue  # nothing to verify; the missing cookie is its own alert
             try:
@@ -393,7 +395,8 @@ class Probe:
         record["live"] = {n: r.value for n, r in live.items()}
 
         history = History(int(carry.get("attempts", 0)))
-        actions = decide(Snapshot(now, chrome, BridgeState(bridge_session), differs, history, live))
+        actions = decide(Snapshot(now, chrome, BridgeState(bridge_session), differs, history, live,
+                                  self._cfg.networks))
 
         if recovery_error is not None:
             actions.append(recovery_error)

@@ -77,6 +77,7 @@ class Snapshot:
     instagram_differs: bool
     history: History = field(default_factory=History)
     live: Mapping[Network, LiveCheck] = field(default_factory=dict)
+    networks: tuple[Network, ...] = NETWORKS
 
 
 @dataclass(frozen=True)
@@ -114,7 +115,7 @@ Verdict = Literal["PASS", "FAIL", "ERROR"]
 
 def _chrome_findings(snap: Snapshot) -> list[Action]:
     out: list[Action] = []
-    for net in NETWORKS:
+    for net in snap.networks:
         info = snap.chrome.cookies.get(net)
         if info is None:
             out.append(Alert(net, "chrome_session_missing"))

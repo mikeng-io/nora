@@ -42,6 +42,10 @@ Before the switch, on the host: `sbx policy check network --sandbox nora-account
   service starts it again when the machine is. `GET /health` at the bridge names the sandbox `ok`,
   `restarting`, `unavailable`, or `unknown` before the first read. By hand:
   `systemctl --user restart nora-accounts`, then `journalctl --user -u nora-accounts`.
+- **A session is lost.** The same `/health` names each account `signed_in`, `signed_out` or `unknown`,
+  with the time of the last proof. The alarms are the monitoring's, from the bridge's `/metrics`:
+  `nora_own_account_signed_out`, `nora_own_account_unproved_seconds` (a check that has been blind for
+  days) and `nora_accounts_sandbox_unavailable`. A bridge that is gone is a scrape target that is down.
 - **A new Chrome or OpenCLI** comes with a release. Copy the folder again, `nora-accounts build`, stop the unit,
   `nora-accounts recreate`, start the unit. The profile is carried over. If it cannot be put back,
   its only copy stays in `~/.local/state/nora-accounts`, as the command says: `load` that file.

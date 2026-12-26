@@ -7,6 +7,7 @@ from datetime import timedelta
 
 import pytest
 
+from nora.infra.social.session_probe.__main__ import config_from_env
 from nora.infra.social.session_probe.runner import RunResult
 from tests.infra.social.session_probe.test_probe import CHROME_SID, NOW, jar, make
 from tests.infra.social.session_probe.test_probe import bridge_dir as bridge_dir
@@ -159,3 +160,21 @@ def test_after_an_answer_the_next_read_waits_for_half_a_day(world, bridge_dir, t
         if "x" in p.run_once()[1]["live"]:
             read_at.append(hour)
     assert read_at == [0, 1, 2, 14]
+
+
+def test_with_the_others_in_the_accounts_sandbox_it_looks_at_instagram_alone(
+    world, bridge_dir, tmp_path,
+):
+    """X and LinkedIn are gone from this browser then, which is no finding of this probe."""
+    world.health = '{"session":"authenticated"}'
+    networks = config_from_env({"NORA_PROBE_NETWORKS": "instagram"}).networks
+    probe, _ = make(world, bridge_dir, tmp_path, chrome=jar(x=False, li=False), networks=networks)
+    assert probe.run_once()[0] == "PASS"
+    assert world.read_sites() == [] and world.sent == []
+    probe, _ = make(world, bridge_dir, tmp_path, chrome=jar(ig=None, x=False, li=False),
+                    networks=networks)
+    probe.run_once()
+    assert [m.network for m in world.sent] == ["instagram"]
+    for wrong in ("x", "", "instagram,facebook"):
+        with pytest.raises(ValueError, match="NORA_PROBE_NETWORKS"):
+            config_from_env({"NORA_PROBE_NETWORKS": wrong})

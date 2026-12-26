@@ -19,6 +19,7 @@ from aiohttp import web
 from nora.web.v1.services import Services
 
 from .accounts_sandbox import AccountsSandbox
+from .accounts_sessions import AccountSessions, heard_from_read
 
 log = logging.getLogger("nora.social.bridge")
 
@@ -221,6 +222,7 @@ class SocialBridge:
         runner: Runner | None = None,
         callers: Services | None = None,
         sandbox: AccountsSandbox | None = None,
+        sessions: AccountSessions | None = None,
     ) -> None:
         # Specify Nora's browser profile because the OpenCLI default can select another session.
         if not opencli_profile.strip():
@@ -232,6 +234,8 @@ class SocialBridge:
             opencli_bin, "--profile", opencli_profile.strip()]
         self._callers = callers
         self._sandbox = sandbox
+        self._sessions = sessions
+        self._watch: asyncio.Task[None] | None = None
         self._timeout_seconds = timeout_seconds
         self._runner: Runner = sandbox or runner or _spawn_opencli
 
@@ -241,16 +245,32 @@ class SocialBridge:
         app.router.add_post("/read", self.read)
         if self._sandbox is not None:
             app.on_cleanup.append(self._close)
+        if self._sessions is not None:
+            app.on_startup.append(self._start)
+            app.router.add_get("/metrics", self.metrics)
         return app
 
+    async def _start(self, _app: web.Application) -> None:
+        if self._sessions is not None:
+            self._watch = asyncio.create_task(self._sessions.watch())
+
     async def _close(self, _app: web.Application) -> None:
+        if self._watch is not None:
+            self._watch.cancel()
+            await asyncio.gather(self._watch, return_exceptions=True)
         if self._sandbox is not None:
             await self._sandbox.close()
 
     async def health(self, request: web.Request) -> web.Response:
         if self._sandbox is None:
             return web.json_response({"ok": True})
-        return web.json_response({"ok": True, "sandbox": self._sandbox.health})
+        return web.json_response({
+            "ok": True, "sandbox": self._sandbox.health,
+            "accounts": self._sessions.report() if self._sessions is not None else {}})
+
+    async def metrics(self, request: web.Request) -> web.Response:
+        text = self._sessions.metrics() if self._sessions is not None else ""
+        return web.Response(text=text, headers={"Content-Type": "text/plain; version=0.0.4"})
 
     async def read(self, request: web.Request) -> web.Response:
         """Revalidate request fields before constructing an allowlisted read so callers cannot
@@ -296,6 +316,7 @@ class SocialBridge:
         if returncode == 66:  # EX_NOINPUT — the read ran and found nothing
             return web.json_response({"status": "nothing_found"})
         if returncode != 0:  # 69, 77 and timeouts mean unavailable
+            heard_from_read(self._sessions, site, command, returncode, stdout, None)
             log.warning("opencli %s %s exited %s", site, command, returncode)
             return web.json_response({"status": "unavailable"})
         try:
@@ -303,6 +324,7 @@ class SocialBridge:
         except ValueError:
             log.warning("opencli %s %s returned non-JSON on exit 0", site, command)
             return web.json_response({"status": "unavailable"})
+        heard_from_read(self._sessions, site, command, returncode, stdout, data)
         if not data:
             # Treat an empty successful response as no result because an empty object cannot
             # support a post description.

@@ -17,7 +17,7 @@ from nora.obs.logging import setup_logging
 
 from .alerts import FanOutSink, LogSink
 from .cookies import read_cookies
-from .decide import NETWORKS
+from .decide import NETWORKS, Network
 from .probe import Probe, ProbeConfig
 from .runner import subprocess_runner
 
@@ -29,6 +29,14 @@ def _profile(raw: str) -> str:
     if not raw.strip():
         raise ValueError("OPENCLI_PROFILE must name Nora's Browser Bridge profile")
     return raw.strip()
+
+
+def _networks(raw: str) -> tuple[Network, ...]:
+    named = {word.strip() for word in raw.split(",") if word.strip()}
+    if "instagram" not in named or not named <= set(NETWORKS):
+        raise ValueError(f"NORA_PROBE_NETWORKS names some of {', '.join(NETWORKS)}, "
+                         "instagram always")
+    return tuple(net for net in NETWORKS if net in named)
 
 
 def config_from_env(env: dict[str, str] | None = None) -> ProbeConfig:
@@ -43,6 +51,7 @@ def config_from_env(env: dict[str, str] | None = None) -> ProbeConfig:
         opencli_profile=_profile(e.get("OPENCLI_PROFILE", base.opencli_profile)),
         live_interval=timedelta(seconds=float(
             e.get("NORA_PROBE_LIVE_INTERVAL_S", base.live_interval.total_seconds()))),
+        networks=_networks(e.get("NORA_PROBE_NETWORKS", ",".join(base.networks))),
     )
 
 
@@ -51,7 +60,7 @@ def main() -> int:
     cfg = config_from_env()
     probe = Probe(
         cfg,
-        read_chrome=lambda: read_cookies(cfg.chrome_db, NETWORKS),
+        read_chrome=lambda: read_cookies(cfg.chrome_db, cfg.networks),
         run=subprocess_runner,
         sink=FanOutSink([LogSink()]),
     )
