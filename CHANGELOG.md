@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.26](https://github.com/mikeng-io/nora/compare/v8.0.25...v8.0.26) (2026-12-26)
+
+
+### Bug Fixes
+
+* **memory:** walk every revision of a matter, forward as well as back ([384c57c](https://github.com/mikeng-io/nora/commit/384c57c52846c718f7af961ec7e09e6cf9ab524d))
+* **portal:** count a Chinese letter as two when words are too long for a heading ([b928288](https://github.com/mikeng-io/nora/commit/b92828898b817c6942a73c4932f1d91540bee1dc))
+* **portal:** let a long message in the graph be read and not stand as a headline ([ebc87b6](https://github.com/mikeng-io/nora/commit/ebc87b6a04313ac2d01c462edc2aa31da730505c))
+* **portal:** tell under an account's row, at full width, why to sign in with it ([a356609](https://github.com/mikeng-io/nora/commit/a3566091cec48444da70b9ec458da13c4792dfa8))
+
+
+### Performance
+
+* **memory:** read every row of the graph in a third of the time ([97c5195](https://github.com/mikeng-io/nora/commit/97c51950fe5d34f9867b2f1d3334877c19dc4527))
+* **web:** let the public door look for unused objects less often ([fc7b43c](https://github.com/mikeng-io/nora/commit/fc7b43cb624c29dc1a5e5c3cf2bf5123ed4ecf23))
+
 ## [8.0.25](https://github.com/mikeng-io/nora/compare/v8.0.24...v8.0.25) (2026-12-26)
 
 
