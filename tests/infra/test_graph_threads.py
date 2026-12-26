@@ -187,9 +187,11 @@ class _World:
                        **({"occasion": "wake", "writer": "reflection"} if wake else {}))
 
     async def message(self, key: str, body: str, room: str = ROOM, person: str = A) -> str:
+        # The database dates every claim, and its machine's clock may differ from this one's.
+        async with self.scenario.engine.connect() as conn:
+            now = await conn.scalar(sa.select(sa.func.clock_timestamp()))
         await self.scenario.item(key, body, room=room, dm=room in (DM_A, DM_B), person=person,
-                                 exposure="external", at=datetime.now(UTC),
-                                 origin_room=f"signal:{room}")
+                                 exposure="external", at=now, origin_room=f"signal:{room}")
         return key
 
     async def closable(self, room: str, person: str, **op: Any) -> str:
