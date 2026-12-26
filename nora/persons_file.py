@@ -108,7 +108,7 @@ class _PersonEntry(BaseModel):
                 "platform) is no longer supported (docs/design/people/identity.md) — "
                 "use one typed table per platform instead, e.g. "
                 '`[persons.<id>.signal]` with `phone = "…"` / `uuid = "…"` '
-                "keys; see docs/operations/identity-preview.toml for the target "
+                "keys; see identity.example.toml for the target "
                 "shape. (`username` is accepted but never matched on — it "
                 "cannot be a block's only id.)"
             )
@@ -130,7 +130,7 @@ class _PersonEntry(BaseModel):
                     "Discord), and they all resolve to the same person_id and "
                     "share one person (A2). List that account's id "
                     "forms inside the block; see "
-                    "docs/operations/identity-preview.toml."
+                    "identity.example.toml."
                 )
         return data
 

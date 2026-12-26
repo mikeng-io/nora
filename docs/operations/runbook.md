@@ -1089,9 +1089,6 @@ dump are separate people in it.
   is turned off until they turn it on themselves. Nobody can tell who said no and is not in it, so
   keep `members = "asked"` then.
 
-Replacing a pre-graph database with a finished backfill copy is not a restore: follow
-[the graph cutover](graph-cutover.md).
-
 For an ordinary config rollback, keep the current OAuth rotating state; restoring
 an older chain can replay a spent token. Follow [credential recovery](configuration.md#secret-free-functional-readback-and-recovery).
 
