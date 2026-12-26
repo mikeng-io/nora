@@ -330,6 +330,21 @@ async def test_the_label_recheck_never_moves_a_place():
     assert (after.lat, after.lng) == (home.lat, home.lng)
 
 
+async def test_a_short_stop_stored_as_work_loses_that_label_at_the_next_tick():
+    # Half an hour a day for four weeks: over eight hours in all, never a long day.
+    store = FakeMobilityStore()
+    await _seed_nights(store, OFFICE, range(28), 1, hour=13)
+    rollup = MobilityRollup(store=store, config=CFG)
+    await _tick(rollup, store, NOW)
+    [stop] = await store.places_for_subject(subject_id="s")
+    kept = {f.name: getattr(stop, f.name) for f in dataclasses.fields(stop)
+            if f.name not in ("id", "kind")}
+    await store.save_place(place_id=stop.id, kind="work", **kept)
+    await _tick(rollup, store, NOW + 120_000)
+    [after] = await store.places_for_subject(subject_id="s")
+    assert (after.id, after.kind) == (stop.id, "unlabeled")
+
+
 async def test_a_steady_state_cycle_writes_no_place():
     store = FakeMobilityStore()
     await _seed_nights(store, HOME_A, range(0, 8), 1)
