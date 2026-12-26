@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const { went, readied, history } = vi.hoisted(() => ({ went: vi.fn(), readied: vi.fn(), history: { location: { href: "/" } } }));
+const { went, readied, history } = vi.hoisted(() => ({ went: vi.fn(), readied: vi.fn(), history: { location: { href: "/", state: { __TSR_index: 1 } } } }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => went, useRouter: () => ({ preloadRoute: readied, history }) }));
 
 import { q } from "../api/queries";
@@ -33,7 +33,7 @@ beforeEach(() => {
   talk.open.set(false);
   went.mockClear();
   readied.mockClear();
-  history.location = { href: "/" };
+  history.location = { href: "/", state: { __TSR_index: 1 } };
 });
 afterEach(async () => { await act(async () => root.unmount()); at.remove(); vi.unstubAllGlobals(); });
 
@@ -90,10 +90,18 @@ test("whoever goes back before the menu has closed is not sent on", async () => 
   await show("/status");
   await act(async () => button().click());
   choose("Circle");
-  history.location = { href: "/before" };
+  history.location = { href: "/before", state: { __TSR_index: 0 } };
   await vi.waitFor(() => onceDone(() => expect(card()).toBeNull()), { timeout: 5_000 });
   await act(() => new Promise<void>((next) => requestAnimationFrame(() => requestAnimationFrame(() => next()))));
   expect(went).not.toHaveBeenCalled();
+});
+
+test("a page that puts its own address right meanwhile does not undo the choice", async () => {
+  await show("/circle");
+  await act(async () => button().click());
+  choose("Status");
+  history.location = { href: "/circle?who=mei", state: { __TSR_index: 1 } };
+  await arrived(1);
 });
 
 test("a finger lifted from a row presses nothing that lay under it, and the button itself still opens", async () => {
