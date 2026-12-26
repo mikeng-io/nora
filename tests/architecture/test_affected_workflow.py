@@ -104,7 +104,7 @@ def test_python_jobs_set_up_through_the_shared_action():
         assert {"uses": "./.github/actions/setup-python-env"} in steps, name
     judge = JOBS["acceptance"]["steps"]
     setup = {"uses": "./.github/actions/setup-python-env", "with": {"venv-on-path": "true"}}
-    runs = [step for step in judge if "run" in step and "checkout.outcome" not in step["if"]]
+    runs = [step for step in judge if step.get("run") not in (None, "pkill -9 '^git' || true")]
     assert [step["run"] for step in runs] == ["python3 -m scripts.ci_plan verify affected"]
     assert judge.index(setup) < judge.index(runs[0]), "the verdict runs in the pinned environment"
     assert "astral-sh/setup-uv" not in SOURCE and "uv sync" not in SOURCE
