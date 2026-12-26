@@ -6,13 +6,12 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { EventEmitter } from 'node:events';
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createFrontDoor } from '../src/controller.mjs';
-import { GUILD, TOKEN, AUTH } from './helpers.mjs';
+import { GUILD, makeHarness, OPERATOR, OWNER } from './helpers.mjs';
 
-import { createJoinVoice, loadConfiguredGuilds } from '../src/service.mjs';
+import { callersFromEnv, createJoinVoice, healthOf, loadConfiguredGuilds, metricsOf, notReady } from '../src/service.mjs';
 
 function makeSeams() {
   const pumps = [];
@@ -36,8 +35,10 @@ function makeSeams() {
       joined.push(j);
       return j;
     },
-    createPumpImpl: () => {
-      const pump = () => {};
+    createPumpImpl: (room) => {
+      const pump = () => (pump.frames += 1);
+      pump.room = room;
+      pump.frames = 0;
       pump.closeCount = 0;
       pump.close = () => {
         pump.closeCount += 1;
@@ -128,40 +129,47 @@ test('a subscribe() that returns falsy is logged as subscribe_failed, not swallo
 });
 
 
-test('configured guild admission refuses an unconfigured bot member before dispatch', async () => {
-  // Exercise the exact callback wired by main, with only Discord replaced.
-  const source = readFileSync(new URL('../src/service.mjs', import.meta.url), 'utf8');
-  const begin = source.indexOf('authorizeGuild: async (guildId) => {') + 'authorizeGuild: '.length;
-  const end = source.indexOf(',\n    controllerFor:', begin);
-  const registry = { guildIds: () => [] };
-  let member = true;
-  let checks = 0;
-  const authorizeGuild = new Function('registry', 'TOKEN', 'configuredGuilds', 'fetch',
-    `return (${source.slice(begin, end)});`)(registry, 'synthetic-bot-token', new Set([GUILD]),
-    async () => { checks++; return { ok: member, body: { cancel: async () => {} } }; });
-  let dispatched = 0;
-  const front = createFrontDoor({ authToken: TOKEN, authorizeGuild, health: () => ({}),
-    controllerFor: () => { dispatched++; return { handleParsedPost: res => {
-      res.writeHead(200); res.end('{}');
-    } }; },
-  });
-  await new Promise(r => front.listen(0, '127.0.0.1', r));
-  const post = guild_id => fetch(`http://127.0.0.1:${front.address().port}/voice/join`, {
-    method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' },
-    body: JSON.stringify({ guild_id }),
-  });
-  try {
-    const unconfigured = '200000000000000203';
-    assert.equal((await post(unconfigured)).status, 403);
-    registry.guildIds = () => [unconfigured];
-    assert.equal((await post(unconfigured)).status, 403, 'existing cores cannot bypass configuration');
-    assert.equal(checks, 0);
-    assert.equal(dispatched, 0);
-    assert.equal((await post(GUILD)).status, 200);
-    member = false;
-    assert.equal((await post(GUILD)).status, 403, 'configuration still requires Discord membership');
-    assert.equal(dispatched, 1);
-  } finally { front.closeAllConnections(); await new Promise(r => front.close(r)); }
+test('moved, what she hears goes to the wake gate as heard in the new room', async () => {
+  const s = makeSeams();
+  const session = await s.seam.joinVoice('c1');
+  session.moved('c2');
+  session.bus.emit('pcm', 'somebody', Buffer.alloc(4));
+  assert.deepEqual(s.pumps.map((p) => [p.room, p.frames, p.closeCount]), [['c1', 0, 1], ['c2', 1, 0]]);
+  assert.deepEqual([session.pump, s.seam.currentPump()], [s.pumps[1], s.pumps[1]]);
+});
+
+test('it is ready only with every setting it needs, and with nothing to do it needs none', () => {
+  const whole = { guilds: 1, callers: [{ name: 'nora', service: true }], owner: { credential: 'c' }, token: 't' };
+  assert.equal(notReady(whole), null);
+  assert.equal(notReady({ guilds: 0, callers: [], owner: { credential: '' }, token: '' }), null);
+  for (const callers of [[], [{ name: 'operator', service: false }]]) {
+    assert.match(notReady({ ...whole, callers }), /VOICE_CONTROLLER_RECOGNISER/);
+  }
+  assert.match(notReady({ ...whole, owner: { credential: '' } }), /VOICE_OWNER_CREDENTIAL/);
+  assert.match(notReady({ ...whole, token: '' }), /DISCORD_BOT_TOKEN/);
+});
+
+test('the callers are the owner and the operator, each only when it is recognised', () => {
+  assert.deepEqual(callersFromEnv({}), []);
+  const both = callersFromEnv({ VOICE_CONTROLLER_RECOGNISER: OWNER.recogniser, VOICE_CONTROLLER_OPERATOR_RECOGNISER: OPERATOR.recogniser });
+  assert.deepEqual(both.map(({ name, service }) => [name, service]), [['nora', true], ['operator', false]]);
+});
+
+test('health and metrics tell of the process and name no server and nobody', async () => {
+  const h = await makeHarness();
+  await h.join();
+  const pump = Object.assign(() => {}, { away: () => true, stats: () => ({ backlog_dropped: 2, no_listener_dropped: 3 }) });
+  const parts = healthOf({ cores: h.controller.cores(), token: 't', pumps: [pump] });
+  assert.deepEqual(parts.map(({ id, state, reason }) => [id, state, reason]), [
+    ['discord', 'ok', null], ['kept-state', 'ok', null], ['events', 'ok', null], ['playback', 'ok', null],
+    ['wake-gate', 'degraded', 'not_reached'],
+  ]);
+  assert.equal(healthOf({ cores: [], token: '', pumps: [] })[0].state, 'unavailable');
+  const text = metricsOf({ controller: h.controller, pumps: [pump], frames: () => 7 });
+  assert.match(text, /nora_voice_connections\{state="connected"\} 1/);
+  assert.match(text, /nora_voice_operations_total\{kind="join",outcome="complete"\} 1/);
+  assert.match(text, /nora_voice_frames_heard_total 7/);
+  assert.ok(!text.includes(GUILD));
 });
 
 

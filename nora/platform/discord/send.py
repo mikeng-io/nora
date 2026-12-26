@@ -21,6 +21,7 @@ from ...domain.ports import (
     SendResult,
     TextStyle,
 )
+from ..refusal import refused
 from .mention_resolve import (
     named_member_ids,
     resolve_outbound_mentions,
@@ -111,6 +112,7 @@ class DiscordSender:
             # Allow a missing parent so a deletion race cannot discard the reply itself.
             message["message_reference"] = {
                 "message_id": quote.platform_message_id,
+                "channel_id": target.thread or channel_id,  # only a message of this very room
                 "fail_if_not_exists": False,
             }
         return await self._post(
@@ -184,14 +186,15 @@ class DiscordSender:
                             "send failed: HTTP %s (channel=%s, id=%s)",
                             resp.status, post_channel, request_id,
                         )
-                        return SendResult(ok=False)
+                        return SendResult(ok=False, uncertain=not refused(resp.status))
                     body = await resp.json()
         except Exception as exc:  # noqa: BLE001 — a send failure is never fatal
             log.error(
                 "send failed: %s (channel=%s, id=%s)", type(exc).__name__, post_channel, request_id
             )
-            # A poll may have reached Discord before its answer was lost.
-            return SendResult(ok=False, uncertain=bodies is not None)
+            # It may have reached Discord before its answer was lost, unless nobody was reached.
+            return SendResult(
+                ok=False, uncertain=not isinstance(exc, aiohttp.ClientConnectorError))
         if bodies is not None and isinstance(body, dict):
             bodies.append(body)
         message_id = body.get("id") if isinstance(body, dict) else None

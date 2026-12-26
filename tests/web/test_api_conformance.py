@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import aiohttp
 import pytest
@@ -36,7 +36,7 @@ from nora.domain.operation_records import Ended
 from nora.infra.operation_records import FileOperationRecords
 from nora.web.v1 import (
     BlobPayload,
-    BlobRoute,
+    BlobRef,
     CollectionRoute,
     HealthPart,
     measured_health_route,
@@ -60,6 +60,7 @@ from tests.web.api_part_example import (
     MemberItem,
     Platform,
     example_part,
+    file_route,
     nothing,
     ok,
 )
@@ -148,7 +149,7 @@ def report_on(aiohttp_server: Any, tmp_path: Path) -> Callable[..., Awaitable[Re
             narrow=Narrow(NARROW, frozenset({"platform.members"})),
             files={"platform": File("picture", FILE)},
             effects=_effects, restart=_start, lose_the_next_answer=_lose,
-            break_the_next_answer=_break, patience=0.5)
+            break_the_next_answer=_break, patience=5.0)
         if broken.bare:
             server = replace(server, operations={}, queries={}, narrow=None, files={})
         if broken.unaided:
@@ -429,6 +430,13 @@ async def _another_file(_caller: Caller, key: str) -> Read[BlobPayload]:
         if key == "picture" else nothing()
 
 
+async def _takes_anything(
+    _caller: Caller, key: UUID, sha256: str, pieces: AsyncIterator[bytes],
+) -> Read[BlobRef]:
+    size = sum([len(piece) async for piece in pieces])
+    return ok(BlobRef(key=str(key), hash=sha256, media_type="image/png", size=size))
+
+
 def _loses_the_rest(body: dict[str, Any]) -> None:
     if len(body["payload"]["items"]) == 1:
         body["payload"]["next_cursor"] = None
@@ -512,9 +520,9 @@ BROKEN: dict[str, tuple[str, Broken]] = {
         "/v1/voice/connections/voice"))),
     "a cursor that loses the rest": ("paging", Broken(middleware=_answers(_loses_the_rest))),
     "a page larger than asked": ("paging", Broken(middleware=_answers(_more_than_asked))),
-    "the bytes of another file": ("bytes", Broken(parts={"blobs": (BlobRoute(
-        contract=ContractName.PLATFORM, stable_name="custody", callers=NORA,
-        media_types=("image/png",), handler=_another_file),)})),
+    "the bytes of another file": ("bytes", Broken(parts={"blobs": (file_route(_another_file),)})),
+    "a file whose bytes nobody checked": (
+        "upload", Broken(parts={"blobs": (file_route(take=_takes_anything),)})),
     "the whole file for a part of it": (
         "bytes", Broken(middleware=_gives_the_whole_for_a_part)),
     "a file sent again to who holds it": ("bytes", Broken(middleware=_never_says_unchanged)),

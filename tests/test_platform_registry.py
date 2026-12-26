@@ -14,10 +14,8 @@ from aiohttp import web
 from nora.domain.ports import PlatformIdentity
 from nora.obs.metrics import Metrics
 from nora.platform.discord.adapter import DiscordAdapter
-from nora.platform.instagram.adapter import InstagramAdapter
 from nora.platform.registry import AdapterRegistry, AdapterRegistryError
 from nora.platform.signal.adapter import SignalAdapter
-from nora.platform.whatsapp.adapter import WhatsAppAdapter
 
 
 @dataclass(frozen=True)
@@ -200,19 +198,6 @@ async def test_a_discord_identity_failure_degrades_discord_alone(monkeypatch):
     assert "discord" not in registry.identities
 
 
-async def _whatsapp_self_server(aiohttp_server, *, status: int = 200):
-    """A stand-in for the bridge's `GET /self`."""
-
-    async def handler(request):
-        if status != 200:
-            return web.json_response({"error": "not_connected"}, status=status)
-        return web.json_response({"phone": "85299900000", "lid": "60000000000001"})
-
-    app = web.Application()
-    app.router.add_get("/self", handler)
-    return await aiohttp_server(app)
-
-
 async def test_a_disabled_whatsapp_platform_is_built_by_no_one():
     cfg = _PlatformsCfg(
         signal=_SignalCfg(base_url="http://127.0.0.1:1", account="+852999", enabled=False),
@@ -222,47 +207,6 @@ async def test_a_disabled_whatsapp_platform_is_built_by_no_one():
     registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
 
     assert "whatsapp" not in registry
-
-
-async def test_an_enabled_whatsapp_platform_is_built_and_its_identity_resolved(
-    aiohttp_server,
-):
-    """Unlike Discord there is no token step: the bridge holds the session, so
-    the whole build is `GET /self` against it — pointed at a real (test) HTTP
-    server rather than monkeypatched, because `base_url` IS the
-    operator-configurable field here."""
-    server = await _whatsapp_self_server(aiohttp_server)
-    base_url = str(server.make_url("")).rstrip("/")
-    cfg = _PlatformsCfg(
-        signal=_SignalCfg(base_url="http://127.0.0.1:1", account="+852999", enabled=False),
-        whatsapp=_WhatsAppCfg(enabled=True, base_url=base_url),
-    )
-
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
-
-    assert "whatsapp" in registry
-    assert isinstance(registry.get("whatsapp"), WhatsAppAdapter)
-    identity = registry.identity_for("whatsapp")
-    assert identity.primary == "+85299900000"
-    # BOTH id forms are aliases — the MentionPolicy membership test must work
-    # whether a group mention arrives as the bot's phone or its lid.
-    assert identity.aliases >= {"+85299900000", "60000000000001"}
-
-
-async def test_an_unpaired_whatsapp_degrades_whatsapp_alone(aiohttp_server):
-    """`GET /self` answering 503 (not paired / socket down) degrades WhatsApp:
-    built, latched, no identity — and recovered later without a restart."""
-    server = await _whatsapp_self_server(aiohttp_server, status=503)
-    base_url = str(server.make_url("")).rstrip("/")
-    cfg = _PlatformsCfg(
-        signal=_SignalCfg(base_url="http://127.0.0.1:1", account="+852999", enabled=False),
-        whatsapp=_WhatsAppCfg(enabled=True, base_url=base_url),
-    )
-
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
-
-    assert registry.state_of("whatsapp") == "degraded"
-    assert "whatsapp" not in registry.identities
 
 
 async def test_mention_match_set_covers_every_platform_not_just_signal():
@@ -310,36 +254,6 @@ async def test_mention_match_set_covers_every_platform_not_just_signal():
     # test_a_username_is_never_a_matchable_kind_on_any_platform`.
 
 
-# --- instagram ---------------------------------------------------------------
-#
-# The behaviour itself — degrade rather than refuse, and everything "degraded"
-# is defined to mean — lives in `tests/unit/test_instagram_degradation.py`.
-# What belongs HERE is the property this module is about: that the fourth
-# `if platforms.<x>.enabled:` block is the one that does not fail fast, and
-# that its exception does not leak into the other three.
-
-
-async def _instagram_health_server(aiohttp_server, *, session: str = "authenticated"):
-    """A stand-in for the bridge's `GET /health`, which carries identity.
-
-    It answers **200 even for a checkpoint**, because the real one does — an
-    Instagram challenge is a normal operating state that the bridge describes
-    rather than crashes on. That is what makes this a model of the server and
-    not a switch: a fake that returned a 5xx for a checkpoint would let an
-    adapter that ignored `session` pass.
-    """
-    async def handler(request):
-        return web.json_response({
-            "ok": True, "session": session, "connected": True, "seq": 1,
-            "self": {"fbid": "18247361241432477", "igid": "79597894900",
-                     "username": "not_____nora"},
-        })
-
-    app = web.Application()
-    app.router.add_get("/health", handler)
-    return await aiohttp_server(app)
-
-
 async def test_a_disabled_instagram_platform_is_built_by_no_one():
     cfg = _PlatformsCfg(
         signal=_SignalCfg(base_url="http://127.0.0.1:1", account="+852999", enabled=False),
@@ -349,54 +263,6 @@ async def test_a_disabled_instagram_platform_is_built_by_no_one():
     registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
 
     assert "instagram" not in registry
-
-
-async def test_an_enabled_instagram_platform_is_built_and_its_identity_resolved(
-    aiohttp_server,
-):
-    server = await _instagram_health_server(aiohttp_server)
-    base_url = str(server.make_url("")).rstrip("/")
-    cfg = _PlatformsCfg(
-        signal=_SignalCfg(base_url="http://127.0.0.1:1", account="+852999", enabled=False),
-        instagram=_InstagramCfg(enabled=True, base_url=base_url),
-    )
-
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
-
-    assert "instagram" in registry
-    assert isinstance(registry.get("instagram"), InstagramAdapter)
-    identity = registry.identity_for("instagram")
-    assert identity.platform == "instagram"
-    # The interop fbid, which is what a mention carries — NOT the igid, and
-    # not `viewer.GetFBID()`, both of which are different numbers for the same
-    # account and match nothing.
-    assert identity.primary == "18247361241432477"
-
-
-async def test_a_CHECKPOINTED_instagram_does_NOT_fail_the_whole_registry(aiohttp_server):
-    """The other three blocks raise `AdapterRegistryError` here; this one must
-    not, or one overnight captcha takes Signal and Discord down with it.
-
-    Signal is ENABLED and healthy in this case on purpose: the assertion is
-    not merely that the call returned, it is that the OTHER platform survived.
-    """
-    accounts = await _accounts_server(aiohttp_server, [{"number": "+852999"}])
-    instagram = await _instagram_health_server(aiohttp_server, session="checkpointed")
-    cfg = _PlatformsCfg(
-        signal=_SignalCfg(
-            base_url=str(accounts.make_url("")).rstrip("/"), account="+852999", enabled=True,
-        ),
-        instagram=_InstagramCfg(
-            enabled=True, base_url=str(instagram.make_url("")).rstrip("/"),
-        ),
-    )
-
-    registry = await AdapterRegistry.from_config(cfg, metrics=Metrics())
-
-    assert "signal" in registry
-    assert registry.identity_for("signal").primary == "+852999"
-    assert "instagram" in registry
-    assert registry.get("instagram").degraded is True
 
 
 # --- per-platform liveness (docs/design/platform/README.md) --
@@ -415,6 +281,9 @@ class _Clock:
         self.now += max(seconds, 0.0)
 
 
+BRIDGES = ("signal", "discord", "whatsapp", "instagram")
+
+
 def _bridge_cfg(base_url: str, *, enabled: bool = True, **extra):
     from types import SimpleNamespace
 
@@ -424,13 +293,11 @@ def _bridge_cfg(base_url: str, *, enabled: bool = True, **extra):
 
 
 async def _bridges_server(aiohttp_server, answers: dict[str, int]):
-    """A fake bridge per platform: `/<platform>/v1/self` answers and counts."""
+    """A bridge per platform, each at `/<platform>`, that tells her account or its status."""
     calls: dict[str, int] = dict.fromkeys(answers, 0)
     identities = {
-        "signal": {"primary": "+852999", "aliases": ["+852999", "aci-nora"]},
-        "discord": {"primary": "111111111111111111"},
-        "whatsapp": {"primary": "+85299900000", "aliases": ["60000000000001"]},
-        "instagram": {"primary": "18247361241432477"},
+        "signal": ["+852999", "aci-nora"], "discord": ["111111111111111111"],
+        "whatsapp": ["+85299900000", "60000000000001"], "instagram": ["18247361241432477"],
     }
 
     def _handler(platform: str):
@@ -438,23 +305,25 @@ async def _bridges_server(aiohttp_server, answers: dict[str, int]):
             calls[platform] += 1
             status = answers[platform]
             if status != 200:
-                return web.json_response({"error": "unavailable"}, status=status)
-            return web.json_response(identities[platform])
+                return web.json_response({"outcome": "unavailable", "payload": None},
+                                         status=status)
+            forms = identities[platform]
+            return web.json_response({"outcome": "ok", "when": "2026-01-01T00:00:00Z", "payload": {
+                "items": [{"id": forms[0], "name": None, "accounts": forms}],
+                "next_cursor": None, "complete": True}})
         return handler
 
     app = web.Application()
     for platform in answers:
-        app.router.add_get(f"/{platform}/v1/self", _handler(platform))
+        app.router.add_get(f"/{platform}/v1/platform/own-accounts", _handler(platform))
     server = await aiohttp_server(app)
     return server, calls
 
 
 async def test_an_identity_failure_degrades_that_platform_and_the_rest_start_live(
         aiohttp_server):
-    """The WhatsApp-logout incident, replayed: the WhatsApp bridge's
-    `/v1/self` stays unavailable through the whole bounded wait. The registry
-    RETURNS — Signal and Discord live with their identities, WhatsApp degraded:
-    built, latched, absent from `identities` and from the self-alias set."""
+    """A bridge that never learns her account leaves its platform degraded: built, latched, and in
+    neither `identities` nor her aliases. The others start live."""
     from types import SimpleNamespace
 
     server, _ = await _bridges_server(
@@ -467,7 +336,7 @@ async def test_an_identity_failure_degrades_that_platform_and_the_rest_start_liv
     clock = _Clock()
 
     registry = await AdapterRegistry.from_config(
-        cfg, metrics=Metrics(), bridge_token="t",  # noqa: S106 — test value
+        cfg, metrics=Metrics(), bridge_credentials=dict.fromkeys(BRIDGES, "t"),
         sleep=clock.sleep, clock=clock)
 
     assert registry.state_of("signal") == "live"
@@ -496,7 +365,7 @@ async def _refused_bridge(aiohttp_server, status):
     clock = _Clock()
     try:
         await AdapterRegistry.from_config(
-            cfg, metrics=Metrics(), bridge_token="t",  # noqa: S106 — test value
+            cfg, metrics=Metrics(), bridge_credentials=dict.fromkeys(BRIDGES, "t"),
             sleep=clock.sleep, clock=clock)
     finally:
         # Refused on the FIRST answer: never waited on, never retried.

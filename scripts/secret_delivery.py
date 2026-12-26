@@ -28,6 +28,14 @@ NATIVE_CREDENTIALS = {
     "ORY_KRATOS_DSN", "ORY_KETO_DSN",
     "ORY_HYDRA_DB_PASSWORD", "ORY_HYDRA_SECRET_SYSTEM", "ORY_HYDRA_SECRET_COOKIE",
     "ORY_HYDRA_PAIRWISE_SALT", "ORY_HYDRA_DSN",
+    "VOICE_CONTROLLER_CREDENTIAL", "VOICE_CONTROLLER_RECOGNISER",
+    "VOICE_CONTROLLER_OPERATOR_RECOGNISER",
+    "VOICE_OWNER_CREDENTIAL", "VOICE_OWNER_RECOGNISER", "VOICE_WAKE_CREDENTIAL",
+} | {
+    f"{platform}_BRIDGE_{name}"
+    for platform in ("SIGNAL", "DISCORD", "WHATSAPP", "INSTAGRAM", "TELEGRAM")
+    for name in ("CREDENTIAL", "RECOGNISER", "PROJECTION_CREDENTIAL", "PROJECTION_RECOGNISER",
+                 "OPERATOR_RECOGNISER")
 }
 
 
@@ -80,6 +88,18 @@ def references(tree: dict) -> set[str]:
     return result
 
 
+def _controller_credential(config: dict) -> str:
+    return (config.get("speech", {}).get("tts", {}).get("controller_credential_env")
+            or "VOICE_CONTROLLER_CREDENTIAL")
+
+
+def _asks_controllers(config: dict) -> bool:
+    """Whether Nora holds the Discord connection herself; else only its bridge asks them."""
+    discord = config.get("platforms", {}).get("discord", {})
+    return (bool(config.get("speech", {}).get("tts", {}).get("sidecars"))
+            and discord.get("enabled") is True and discord.get("mode", "direct") == "direct")
+
+
 def service_references(config: dict) -> dict[str, set[str]]:
     """Resolve credential references, including scoped defaults, per reader."""
     presence = config.get("presence", {})
@@ -94,8 +114,11 @@ def service_references(config: dict) -> dict[str, set[str]]:
     )
     gcp_env = _google_cloud_env_name(config)
     gcp_creds = {gcp_env} if gcp_env else set()
+    controllers = _controller_credential(config)
     return {
-        "nora": references({k: v for k, v in config.items() if k != "presence"})
+        "nora": (references({k: v for k, v in config.items() if k != "presence"})
+                 - {controllers})
+        | ({controllers} if _asks_controllers(config) else set())
         | references({k: v for k, v in presence.items() if k not in login_fields})
         | gcp_creds
         | ({scoped_redis} if config.get("computer", {}).get("scoped", {}).get(
@@ -154,6 +177,8 @@ def projection(config: dict, values: dict[str, str]) -> dict:
         "voice-sidecar": {"DISCORD_BOT_TOKEN": config.get("platforms", {}).get(
             "discord", {}).get("token_env", "")},
     }
+    if config.get("speech", {}).get("tts", {}).get("controller_credential_env"):
+        native["discord-bridge"] = {_controller_credential(config): _controller_credential(config)}
     for service, aliases in native.items():
         projected = {target: values[ref] for target, ref in aliases.items() if ref in values}
         if projected:

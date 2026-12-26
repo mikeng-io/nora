@@ -180,7 +180,7 @@ async def test_the_spans_of_a_piece_of_work_have_left_when_it_is_answered(
     async with world.door() as door:
         await record(door.deps.bridge_runtime.store, message(41, f"nora hello {PLANTED}"))
         assert await door.work("room", KEY) == {"state": "done"}
-        assert world.bridge.said == ["generated reply"]
+        assert world.bridge.spoken == ["generated reply"]
         assert "engagement" in store.names
         # What the room wrote and what she said stay out: this store is not the operator's own host.
         assert not any(word.encode() in body for _, body in store.calls
@@ -196,7 +196,7 @@ async def test_a_store_that_does_not_answer_delays_a_piece_of_work_by_its_bound_
         store.answers.clear()
         waits.clear()
         assert await door.work("room", KEY) == {"state": "done"}
-        assert store.calls and world.bridge.said == ["generated reply"]
+        assert store.calls and world.bridge.spoken == ["generated reply"]
         [took] = waits  # once, before the one answer
     assert 1.9 <= took < 3.5
 

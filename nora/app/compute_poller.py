@@ -39,11 +39,14 @@ from nora.language.checkpoint_render import render_checkpoint
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, failed, poll_span
 from nora.persons import Persons
+from nora.platform.bridge.contract import MAX_ATTACHMENTS
 from nora.policy import Policy
 
 log = logging.getLogger("nora.app.compute_poller")
 
 BATCH_LIMIT = 50
+#: A job may bring a file, and the turn that tells of them may add one of its own.
+_TOLD_TOGETHER = MAX_ATTACHMENTS - 1
 
 # Count busy destinations separately because the job stays pending and unclaimed for the next tick.
 DEFERRED = "deferred"
@@ -308,9 +311,11 @@ class ComputeJobPoller:
 
     async def _deliver(self, jobs: list[ComputeJob]) -> None:
         """Deliver one room's finished jobs, for one requester, as one occasion."""
-        finished = await self._finished(jobs)
+        ended = await self._finished(jobs)
+        finished = ended[:_TOLD_TOGETHER]
         if not finished:
             return
+        self._unsaid.extend(job.backend_job_id for job, _ in ended[_TOLD_TOGETHER:])
         first = finished[0][0]
         slot: Key = (first.platform, first.conversation_id)
         hold = await self._slots.try_acquire(slot)

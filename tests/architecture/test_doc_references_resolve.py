@@ -333,6 +333,10 @@ _KNOWN_DANGLING: dict[tuple[str, str], str] = {
         "channel went the sidecar route, docs/design/voice/README.md) — the brief is a "
         "historical record of the proposal, not a link to fix"
     ),
+    ("voice-lab/docs/audit-brief-kimi-integration.md", "nora/web/voice.py"): (
+        "the same brief: the address it proposed was built there and is now an operation of the "
+        "intake contract, nora/voice/adapters/utterances.py"
+    ),
     ("docs/adr/0020-documents-are-json-specs-the-portal-renders.md",
      "nora/compute/smith/page_shell.py"): (
         "an accepted ADR names the file whose choice it reverses; the file was deleted "

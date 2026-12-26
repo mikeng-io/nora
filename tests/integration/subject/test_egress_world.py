@@ -8,6 +8,7 @@ import socket
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import UUID
 
 import aiohttp
 import httpx
@@ -256,7 +257,7 @@ async def test_send_gif_message_send_settles_confirmed_offline(
     assert [row["state"] for row in actions if row["op"] == "send"] == ["confirmed"]
     request = next(row["request"] for row in actions if row["op"] == "send")
     (attachment,) = request["attachments"]
-    assert attachment["key"].startswith("out-")
+    assert UUID(attachment["key"])
     assert attachment["media_type"] == "image/gif"
     assert not [event for event in events if event["kind"] == "external_service_mismatch"]
 

@@ -1,8 +1,8 @@
 """Publish bridge grants using the app's validated policy and live directory. Use wildcard receipt
-grants only for explicit wildcard rooms. Settings that cannot be loaded leave the last good list in
-place for a bounded time; then it is withheld, and says so. A denied room is absent, so the bridge
-drops its content before journaling. A failed self lookup empties fetched aliases; self-reply
-receipts fail closed."""
+grants only for explicit wildcard rooms. Settings that cannot be loaded, or a server never read,
+leave the last good list in place for a bounded time; then it is withheld, and says so. A denied
+room is absent, so the bridge drops its content before journaling. A failed self lookup empties
+fetched aliases; self-reply receipts fail closed."""
 
 from __future__ import annotations
 
@@ -15,31 +15,30 @@ import os
 import stat
 import tempfile
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
 from pathlib import Path
 from typing import Any, Literal
-
-import aiohttp
 
 from nora.config_reload import ReloadFiles
 from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.bridge.admission import ACCESS_UNKNOWN, UnknownReason
+from nora.platform.bridge.calls import (
+    BridgeCalls,
+    BridgeEndpoint,
+    BridgeUnavailableError,
+)
+from nora.platform.bridge.directory import ASK_SECONDS, BridgeChannelDirectory
 from nora.platform.bridge.grants import ManagedGrants, ReadSenders
 
 __all__ = [
     "DEFAULT_PROJECTION_DIR",
     "ENV_ACCOUNT_KEY",
-    "ENV_API_TOKEN",
     "ENV_BASE_URL",
-    "ENV_BRIDGE_PORT",
     "ENV_HEALTH_PORT",
     "ENV_PLATFORM",
     "ENV_PROJECTION_DIR",
-    "ENV_READS_URL",
-    "ENV_SELF_URL",
-    "ENV_TOKEN_FALLBACK",
     "KEEP_LAST_GOOD_SECONDS",
     "PLATFORMS",
     "BridgeChannelDirectory",
@@ -56,10 +55,6 @@ log = logging.getLogger("nora.bridge.projection")
 PLATFORMS: tuple[str, ...] = ("signal", "discord", "whatsapp", "instagram", "telegram")
 
 DEFAULT_PROJECTION_DIR = "/bridge-projection"
-#: Bounded well under POLL_SECONDS so a hung bridge cannot stall a reload tick.
-_BRIDGE_FETCH_TIMEOUT = 2.0
-# Expire old snapshots so stale directory data cannot appear current.
-_DIRECTORY_TTL_SECONDS = 30.0
 #: How long the last good list stands, from when it was last confirmed, once its settings no longer
 #: load: time for a person to repair them, and an end to grants that nobody can check.
 KEEP_LAST_GOOD_SECONDS = 24 * 3600.0
@@ -68,12 +63,7 @@ _CONFIRM_SECONDS = 60.0
 ENV_PLATFORM = "NORA_BRIDGE_PLATFORM"
 ENV_ACCOUNT_KEY = "NORA_BRIDGE_ACCOUNT_KEY"
 ENV_PROJECTION_DIR = "NORA_BRIDGE_PROJECTION_DIR"
-ENV_SELF_URL = "NORA_BRIDGE_SELF_URL"
 ENV_BASE_URL = "NORA_BRIDGE_BASE_URL"
-ENV_READS_URL = "NORA_BRIDGE_READS_URL"
-ENV_BRIDGE_PORT = "NORA_BRIDGE_PORT"
-ENV_API_TOKEN = "NORA_BRIDGE_API_TOKEN"  # noqa: S105 — names an env var, not a secret
-ENV_TOKEN_FALLBACK = "NORA_BRIDGE_TOKEN"  # noqa: S105 — contract: API_TOKEN first, TOKEN second
 ENV_HEALTH_PORT = "NORA_BRIDGE_PROJECTION_PORT"
 
 #: The exact field set the frozen contract permits — no extras, so no
@@ -163,6 +153,14 @@ def _file_senders(policy: Any, persons: Persons, platform: str) -> AdmittedSende
     })))
 
 
+def _whole_server_senders(entry: Any, persons: Persons) -> tuple[str, ...]:
+    """Whom the entry of a whole server admits, in every room that has no entry of its own."""
+    if entry.persons is None:
+        return (EVERY_SENDER,)
+    return tuple(sorted({sid for pid in entry.persons
+                         for sid in persons.platform_ids(entry.platform, pid)}))
+
+
 def _semantic(
     *, cfg: Any, policy: Any, senders: AdmittedSenders, platform: str,
     account_key: str, self_aliases: frozenset[str], ack_emoji: str,
@@ -221,6 +219,19 @@ def _withheld(account_key: str, reason: UnknownReason) -> dict[str, Any]:
     }
 
 
+def _beside(said: Mapping[str, Any], servers: Set[str]) -> dict[str, Any]:
+    """What a list says of everything but these servers and who Nora is."""
+    def elsewhere(room: str) -> bool:
+        return room.partition("/")[0] not in servers
+
+    return {
+        **{k: said[k] for k in _CONTRACT_KEYS - {"revision", "generated_ms", "self_aliases"}},
+        "rooms": [room for room in said["rooms"] if elsewhere(room)],
+        **{k: {room: v for room, v in said[k].items() if elsewhere(room)}
+           for k in ("room_receipt_senders", "music_channels")},
+    }
+
+
 def _write_atomic(path: Path, data: bytes) -> None:
     """Fsync before rename and sync the directory so polling bridges never see torn data."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
@@ -264,112 +275,17 @@ class _LastGood:
     def forget(self) -> None:
         self._path.unlink(missing_ok=True)
 
-    def stands(self, account_key: str) -> bool:
+    def confirmed_list(self, account_key: str) -> dict[str, Any] | None:
+        """The list as it stands on disk, None when it is not confirmed or no longer."""
         try:
             held = json.loads(self._target.read_bytes())
         except (OSError, ValueError):
-            return False
+            return None
         revision, age = self._confirmed()
-        return (isinstance(held, dict) and set(held) == _CONTRACT_KEYS
+        good = (isinstance(held, dict) and set(held) == _CONTRACT_KEYS
                 and held["account_key"] == account_key and held["revision"] == revision
                 and abs(age) < KEEP_LAST_GOOD_SECONDS)
-
-
-class BridgeChannelDirectory:
-    """A local monotonic stamp proves read time only, so refresh within the TTL. Drop failed guild
-    reads and return None for stale snapshots to deny access without inventing a roster."""
-
-    def __init__(
-        self, *, reads_url: str | None, token: str | None = None,
-        ttl_seconds: float = _DIRECTORY_TTL_SECONDS,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
-        self._url, self._token = reads_url, token
-        self._ttl, self._clock = ttl_seconds, clock
-        self._fetched_at = self._asked_at = 0.0
-        self._channels: dict[str, dict[str, str]] = {}
-        self._threads: dict[str, str] = {}
-        self._needed: set[str] = set()
-        self._failed: set[str] = set()
-
-    def _live(self) -> bool:
-        return self._fetched_at > 0 and self._clock() - self._fetched_at < self._ttl
-
-    def guild_channels(self, *, guild_id: str) -> Mapping[str, str] | None:
-        if not self._live():
-            return None                      # stale == unavailable, deny
-        return self._channels.get(guild_id)  # absent == unread/denied guild
-
-    def guild_categories(self, *, guild_id: str) -> Mapping[str, str] | None:
-        """Not known here: a category only words a room's label, and no label is published."""
-        return None
-
-    def listing_age(self, *, guild_id: str) -> float:
-        return self._clock() - self._asked_at
-
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        if not self._live():
-            return None
-        return self._threads.get(channel_id)
-
-    @property
-    def needed(self) -> set[str]:
-        return set(self._needed)
-
-    @property
-    def stale(self) -> bool:
-        """Health truth: a needed guild whose last read failed, a snapshot
-        past TTL, or a guild never enumerated at all."""
-        if not self._needed:
-            return False
-        return (
-            bool(self._failed & self._needed)
-            or not self._live()
-            or bool(self._needed - set(self._channels))
-        )
-
-    async def refresh(
-        self, session: aiohttp.ClientSession, guild_ids: Iterable[str],
-    ) -> None:
-        """One read per needed guild → one swapped snapshot. Runs on the
-        publisher tick cadence (~3s), far inside the TTL."""
-        self._needed = {str(g) for g in guild_ids}
-        if not self._needed or self._url is None:
-            self._failed = set(self._needed) if self._url is None else set()
-            return
-        headers = (
-            {"Authorization": f"Bearer {self._token}"} if self._token else {}
-        )
-        asked = self._clock()
-        channels: dict[str, dict[str, str]] = {}
-        threads: dict[str, str] = {}
-        failed: set[str] = set()
-        for guild_id in self._needed:
-            try:
-                async with session.post(
-                    self._url, headers=headers,
-                    json={"op": "channels", "params": {"guild_id": guild_id}},
-                ) as resp:
-                    resp.raise_for_status()
-                    body = await resp.json()
-                if not body.get("available"):
-                    failed.add(guild_id)
-                    continue
-                value = body.get("value") or {}
-                gmap = value.get("channels")
-                if isinstance(gmap, dict):
-                    channels[guild_id] = {str(k): str(v) for k, v in gmap.items()}
-                tmap = value.get("threads")
-                if isinstance(tmap, dict):
-                    threads.update({str(k): str(v) for k, v in tmap.items()})
-            except Exception as exc:  # noqa: BLE001 — a guild read fails closed
-                failed.add(guild_id)
-                log.warning(
-                    "channel directory read failed for a guild: %s",
-                    type(exc).__name__,
-                )
-        self._channels, self._threads, self._failed = channels, threads, failed
-        self._asked_at, self._fetched_at = asked, self._clock()
+        return held if good else None
 
 
 class ProjectionPublisher:
@@ -381,8 +297,7 @@ class ProjectionPublisher:
         self, *, platform: str, config_path: Path, out_dir: Path,
         account_key: str, config_loader: Callable[[Path], Any], ack_emoji: str,
         metrics: Metrics | None = None,
-        self_url: str | None = None, self_token: str | None = None,
-        reads_url: str | None = None, read_senders: ReadSenders | None = None,
+        bridge_url: str = "", credential: str = "", read_senders: ReadSenders | None = None,
     ) -> None:
         if platform not in PLATFORMS:
             raise ValueError(f"unknown bridge platform {platform!r}")
@@ -398,15 +313,12 @@ class ProjectionPublisher:
         self._config_loader = config_loader
         self._ack_emoji = ack_emoji
         self.metrics = metrics if metrics is not None else Metrics()
-        self.self_url = self_url
-        self._reads_url = reads_url
+        self._bridge_url, self._credential = bridge_url, credential
         self._grants = ManagedGrants(platform, read_senders)
-        self._self_token = self_token
         self._cfg: Any = None
         self._reloads: Any = None  # ReloadFiles, once `_ensure_sources` could load them
-        self._directory = BridgeChannelDirectory(
-            reads_url=reads_url, token=self_token,
-        )
+        self._directory = BridgeChannelDirectory()
+        self._ask_bridge(bridge_url)
         self._self_aliases: frozenset[str] = frozenset()
         self._self_stale = True
         self._self_floor = False
@@ -415,7 +327,7 @@ class ProjectionPublisher:
         self._write_stale = False
         self._last_good = _LastGood(self.target)
         self._settings: Literal["unread", "loaded", "kept", "withheld"] = "unread"
-        self._session: aiohttp.ClientSession | None = None
+        self._unread_told: Literal["", "kept", "withheld"] = ""
         self.last_write_ms: int | None = None
 
     @property
@@ -424,12 +336,30 @@ class ProjectionPublisher:
 
     @property
     def ready(self) -> bool:
-        """Its settings are loaded and the managed grants have answered. An unreachable bridge makes
-        it stale, never unready."""
-        asks_nobody = not self._managed or self._disabled or self._key_mismatch
-        return self._reloads is not None and (asks_nobody or self._grants.answered)
+        return self.unready is None
+
+    @property
+    def unready(self) -> str | None:
+        """What a person has to put right before this publisher can do its work, None when nothing.
+        An unreachable bridge makes it stale, never unready."""
+        if self._reloads is None:
+            return f"{self.platform}: the settings are not loaded"
+        if self._disabled or self._key_mismatch:
+            return None
+        if self._directory.needed and self._directory.calls is None:
+            missing = "BASE_URL" if self._credential else "PROJECTION_CREDENTIAL"
+            return (f"{self.platform.upper()}_BRIDGE_{missing} is not set, and the rooms of a "
+                    "server that is admitted whole are asked of the bridge")
+        if self._managed and not self._grants.answered:
+            return f"{self.platform}: the managed grants have not answered"
+        return None
 
     # ---- sources -----------------------------------------------------------
+
+    def _ask_bridge(self, url: str) -> None:
+        """Ask the bridge at `url` from now on, unless it would refuse every question."""
+        if url and self._credential:
+            self._directory.calls = BridgeCalls(BridgeEndpoint(url, self._credential))
 
     def _ensure_sources(self) -> bool:
         """Require validated config plus live policy and identity; retry failed boot loads."""
@@ -441,12 +371,9 @@ class ProjectionPublisher:
                     "config load refused: %s", type(exc).__name__,
                 )
                 return False
-            if self._reads_url is None:
-                base = getattr(
-                    getattr(self._cfg.platforms, self.platform), "base_url", None,
-                )
-                if base:
-                    self._directory._url = f"{base}/v1/reads"
+            if not self._bridge_url:
+                self._ask_bridge(getattr(
+                    getattr(self._cfg.platforms, self.platform), "base_url", None) or "")
         if self._reloads is None:
             try:
                 self._reloads = ReloadFiles(
@@ -474,31 +401,21 @@ class ProjectionPublisher:
 
     async def _refresh_self(self) -> None:
         """Clear fetched aliases on lookup failure because retained self IDs may have rotated."""
-        if self.self_url is None:
+        if self._directory.calls is None:
             self._self_aliases = frozenset()
             self._self_stale = not self._self_floor
             return
-        if self._session is None:
-            self._session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=_BRIDGE_FETCH_TIMEOUT),
-            )
         try:
-            headers = (
-                {"Authorization": f"Bearer {self._self_token}"}
-                if self._self_token else {}
-            )
-            async with self._session.get(self.self_url, headers=headers) as resp:
-                resp.raise_for_status()
-                body = await resp.json()
-            got = {body.get("primary"), body.get("self_id")} | set(
-                body.get("aliases") or ()
-            )
-            self._self_aliases = frozenset(str(v) for v in got if v)
-            self._self_stale = False
-        except Exception as exc:  # noqa: BLE001 — fail closed on identity
+            async with asyncio.timeout(ASK_SECONDS):
+                accounts = await self._directory.calls.own_accounts()
+        except (TimeoutError, BridgeUnavailableError) as exc:  # fail closed on identity
             self._self_aliases = frozenset()
             self._self_stale = True
             log.warning("self alias refresh failed: %s", type(exc).__name__)
+            return
+        self._self_aliases = frozenset(
+            str(form) for account in accounts for form in account.get("accounts") or () if form)
+        self._self_stale = False
 
     async def _refresh_directory(self) -> None:
         """Refresh only covered guilds so unrelated directory data cannot affect readiness."""
@@ -506,14 +423,7 @@ class ProjectionPublisher:
             c.guild for c in self._reloads.policy.conversations
             if c.platform == self.platform and c.guild
         }
-        if guild_ids and self._session is None:
-            self._session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=_BRIDGE_FETCH_TIMEOUT),
-            )
-        if self._session is not None:
-            await self._directory.refresh(self._session, guild_ids)
-        else:
-            self._directory._needed = guild_ids  # never-read => stale
+        await self._directory.refresh(guild_ids)
 
     # ---- publish -----------------------------------------------------------
 
@@ -533,14 +443,56 @@ class ProjectionPublisher:
             return True
         return existing["revision"] != rev or any(existing[k] != v for k, v in semantic.items())
 
-    def _publish(self, semantic: dict[str, Any]) -> int:
-        """Publish both artifacts and mark stale whenever current truth fails to land."""
+    def _units(self, semantic: Mapping[str, Any]) -> dict[str, str]:
         rooms = set(semantic["rooms"]) if semantic["enabled"] else set()
-        units = {
+        return {
             room: entry.unit for entry in self._reloads.policy.rooms()
             if entry.platform == self.platform and entry.unit
             for room in entry.ids if room in rooms
         } if rooms else {}
+
+    def _still_says(self, semantic: Mapping[str, Any], unread: Set[str]) -> bool:
+        """Whether the confirmed list says of all but these servers what the settings say now."""
+        held = None if self._managed else self._last_good.confirmed_list(self.account_key)
+        if held is None or _beside(held, unread) != _beside(
+                {**semantic, "revision": 0, "generated_ms": 0}, unread):
+            return False
+        try:
+            units = json.loads(_unit_artifact(self.target).read_bytes())
+        except (OSError, ValueError):
+            return False
+        now = self._units(semantic)
+        whole = {c.guild: c for c in self._reloads.policy.conversations
+                 if c.platform == self.platform and c.guild in unread}
+        if any(unit != now.get(room, getattr(whole.get(room.partition("/")[0]), "unit", None))
+               for room, unit in units.items()):
+            return False
+        # Whoever may write in the whole server now, for a room that has no entry of its own.
+        granted = {guild: _whole_server_senders(entry, self._reloads.persons)
+                   for guild, entry in whole.items()}
+        named = semantic["room_receipt_senders"]
+        return all(set(senders) == set(named.get(room, granted[guild]))
+                   for room, senders in held["room_receipt_senders"].items()
+                   if (guild := room.partition("/")[0]) in unread)
+
+    def _of_unread(self, semantic: dict[str, Any]) -> dict[str, Any] | None:
+        """What to publish beside a server never read; None leaves the list on disk as it is."""
+        unread = self._directory.unread
+        if self._disabled or not unread or ACCESS_UNKNOWN in semantic:
+            self._unread_told = ""
+            return semantic
+        said: Literal["kept", "withheld"] = (
+            "kept" if self._still_says(semantic, unread) else "withheld")
+        if said != self._unread_told:
+            log.error("%s: the bridge has not told the rooms of a server that is admitted whole; "
+                      "%s", self.platform, "the last good access list stays" if said == "kept"
+                      else "no access list can be vouched for, so none is published")
+        self._unread_told = said
+        return None if said == "kept" else _withheld(self.account_key, "server_unread")
+
+    def _publish(self, semantic: dict[str, Any]) -> int:
+        """Publish both artifacts and mark stale whenever current truth fails to land."""
+        units = self._units(semantic)
         revision = _placement_revision(semantic, units)
         try:
             if not self._needs_write(semantic, units, revision):
@@ -615,10 +567,12 @@ class ProjectionPublisher:
             )
             self._disabled = not platform_cfg.enabled
             semantic = (_withheld(self.account_key, "account_mismatch") if self._key_mismatch
-                        else await self._admitted())
+                        else self._of_unread(await self._admitted()))
+            if semantic is None:
+                return
         else:
             self._key_mismatch = False
-            if not self._managed and self._last_good.stands(self.account_key):
+            if not self._managed and self._last_good.confirmed_list(self.account_key) is not None:
                 self._settings_are("kept")
                 return
             self._settings_are("withheld")
@@ -658,9 +612,8 @@ class ProjectionPublisher:
         }
 
     async def close(self) -> None:
-        if self._session is not None:
-            await self._session.close()
-            self._session = None
+        if self._directory.calls is not None:
+            await self._directory.calls.close()
 
     async def run(self, *, health_port: int = 0) -> None:
         """The long-running loop: tick on the existing reload cadence, forever,
@@ -731,8 +684,10 @@ def _ready_route(pubs: list[ProjectionPublisher]) -> Callable[[Any], Awaitable[A
     from aiohttp import web
 
     async def ready(_request: Any) -> Any:
-        ok = all(p.ready for p in pubs)
-        return web.json_response({"ready": ok}, status=200 if ok else 503)
+        wrong = [reason for p in pubs if (reason := p.unready) is not None]
+        return web.json_response(
+            {"ready": not wrong, **({"reason": "; ".join(wrong)} if wrong else {})},
+            status=503 if wrong else 200)
 
     return ready
 

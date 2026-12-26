@@ -20,7 +20,7 @@ from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.actions import stored_request, validate_owner
 from nora.platform.bridge.envelope import Envelope, canonical_digest
 from nora.platform.bridge.intake import EventSetAside, IntakeProducer
-from nora.platform.bridge.journal import Journal
+from nora.platform.bridge.journal import JOURNAL_RETRY_SECONDS, Journal, JournalError
 from nora.platform.bridge.projection import BridgePlacementError
 from nora.platform.bridge.queue import StreamProducer
 
@@ -80,43 +80,6 @@ class _Executor(Protocol):
     module. Answers the same `ActionReply` vocabulary."""
 
     async def __call__(self, action: Mapping[str, Any]) -> ActionReply: ...
-
-
-def action_http_status(reply: ActionReply) -> int:
-    """Return 503 for ledger failure before execution. Once attempted, return 200 even on a failed
-    terminal write so the client sees an uncertain effect instead of a transport failure."""
-    if reply.state == "unavailable":
-        return 503
-    if reply.state == "conflict":
-        return 409
-    if reply.kind == "bad_request":
-        return 400
-    if reply.kind == "owner":
-        return 403
-    return 200
-
-
-def action_response(action_id: str, reply: ActionReply) -> dict[str, Any]:
-    """Return one wire shape so both platforms share the same action parser."""
-    if reply.state in ("confirmed", "uncertain"):
-        outcome: str | None = reply.state
-    elif reply.state == "rejected":
-        outcome = ("unsupported" if reply.kind == "unsupported"
-                   else "rejected")
-    elif reply.state in ("conflict", "unavailable"):
-        outcome = reply.state
-    else:
-        outcome = None
-    return {
-        "action_id": action_id, "state": reply.state, "outcome": outcome,
-        "platform_ref": reply.platform_ref,
-        "platform_refs": list(reply.platform_refs) or None,
-        "platform_ms": reply.platform_ms,
-        "message_id": reply.message_id,
-        "error": (
-            {"kind": reply.kind, "message": reply.message}
-            if reply.kind else None),
-    }
 
 
 def _reply_from_row(row: Mapping[str, Any]) -> ActionReply:
@@ -211,7 +174,7 @@ class JournalPublisher:
         self._has_pending = has_pending
         self._metrics = metrics
         self._offset = 0
-        self._blocked = False
+        self._blocked = self._unread = False
         self._stop = asyncio.Event()
         self._dirty = asyncio.Event()
 
@@ -262,15 +225,20 @@ class JournalPublisher:
         # so a supervised respawn after `close()` is a real restart, not a
         # permanently-poisoned event.
         self._stop = asyncio.Event()
-        # The queue's place in the journal is not kept, so each start of the process hands all of
-        # it over again. That is counted, never traced or logged one by one.
-        again = 0
-        if isinstance(self._producer, IntakeProducer):
-            self._offset = self._producer.spool.load_position(self._journal.recover())
-        elif not self._offset:
-            again = len(self._journal.recover())
+        again: int | None = None
         while not self._stop.is_set():
-            records = self._journal.recover()
+            self._dirty.clear()  # before the reading: what is appended after it wakes this again
+            try:
+                records = self._read()
+                if again is None:
+                    again = self._begin(records)
+            except JournalError as exc:
+                if not self._unread:
+                    log.error("hand-over waits for the journal: %s", exc)
+                self._unread = True
+                await self._pause(JOURNAL_RETRY_SECONDS)
+                continue
+            self._unread = False
             blocked = False
             while self._offset < len(records):
                 rec = records[self._offset]
@@ -313,45 +281,45 @@ class JournalPublisher:
                 # work retries without a restart, never on the idle poll.
                 await asyncio.sleep(REPLAY_RETRY_SECONDS)
                 continue
-            # Drained. Re-check before clearing the wake flag: an append that
-            # landed during the drain is already in the journal.
-            if self._offset < len(self._journal.recover()):
-                continue
-            self._dirty.clear()
-            if self._offset < len(self._journal.recover()):
-                continue
-            # The periodic re-check is the safety net; the flag is the wake.
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(
-                    self._dirty.wait(), timeout=REPLAY_RETRY_SECONDS * 15)
+            await self._pause(JOURNAL_RETRY_SECONDS if self._journal.broken
+                              else REPLAY_RETRY_SECONDS * 15)
 
+    async def _pause(self, seconds: float) -> None:
+        """Until something is appended, at most so long."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._dirty.wait(), timeout=seconds)
 
-def hand_over_health(
-    health: dict[str, Any], publisher: JournalPublisher | None,
-) -> dict[str, Any]:
-    """A bridge's health with what its hand-over reports: degraded while Nora refuses the
-    installation, since the journal is held until that is put right."""
-    report = publisher.report() if publisher is not None else {}
-    if not report:
-        return health
-    refused = report.get("intake_refused")
-    out = {**health, **report}
-    if refused:
-        out["degraded"] = True
-        out["detail"] = out.get("detail") or f"intake_{refused}"
-    return out
+    def _read(self) -> list[dict[str, Any]]:
+        """The journal's records, after trying a broken one again."""
+        if self._journal.broken:  # a quiet platform writes nothing that would show it mended
+            with contextlib.suppress(JournalError):
+                self._journal.probe()
+        records = self._journal.recover()
+        if self._offset > len(records):  # somebody put another file there; a repeat acts once
+            self._offset = 0
+        return records
+
+    def _begin(self, records: list[dict[str, Any]]) -> int:
+        """Find the place in the journal; how many are sent again, all of them over the queue."""
+        # The queue's place is not kept. What is sent again is counted, never traced one by one.
+        if isinstance(self._producer, IntakeProducer):
+            self._offset = self._producer.spool.load_position(records)
+        elif not self._offset:
+            return len(records)
+        return 0
 
 
 class JournalCaptureSink:
     """Freeze intent before journal append and wake the publisher afterward. Never derive intent
-    from current flags on replay because that could grant a new reaction to an old event."""
+    from current flags on replay because that could grant a new reaction to an old event. `hold`
+    keeps in memory what cannot be written, where the platform would not give it again."""
 
     def __init__(
         self, *, journal: Journal, publisher: JournalPublisher,
         intent_for: Callable[[Envelope], dict[str, str] | None] | None = None,
-        metrics: Any | None = None,
+        metrics: Any | None = None, hold: bool = True,
     ) -> None:
-        self._journal = journal
+        self._journal, self._hold = journal, hold
         self._publisher = publisher
         self._intent_for = intent_for
         self._metrics = metrics
@@ -373,7 +341,7 @@ class JournalCaptureSink:
         # record — one append+fsync, never a separate row.
         if transition is not None:
             record["transition"] = transition
-        self._journal.append(record)
+        self._journal.append(record, hold=self._hold)
         bt.lifecycle(self._metrics, "captured", platform=envelope.platform,
                      event_id=envelope.event_id, kind=envelope.kind,
                      queued_ms=envelope.queued_ms, trace=envelope.trace)
@@ -382,7 +350,7 @@ class JournalCaptureSink:
 
     def note_ambiguous(self, record: dict[str, Any]) -> None:
         """Keep diagnostic evidence for clockless events without inventing transition identities."""
-        self._journal.append({"ambiguous": record})
+        self._journal.append({"ambiguous": record}, hold=self._hold)
         log.warning("bridge capture retained an ambiguous event")
 
 
@@ -397,7 +365,9 @@ class DurableActionService:
         metrics: Any | None = None,
         effects: EffectRecorder | None = None,
         room_unit: Callable[[str], str | None] | None = None,
+        ready: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
+        self._ready = ready
         self._store = store
         self._platform = platform
         self._account_key = account_key
@@ -408,9 +378,12 @@ class DurableActionService:
         self._effects = effects
         self._room_unit = room_unit
 
-    async def _invoke_action(self, action: Mapping[str, Any]) -> ActionReply:
+    async def _invoke_action(
+        self, action: Mapping[str, Any], execute: _Executor | None = None,
+    ) -> ActionReply:
+        do = execute or self._execute
         if self._effects is None:
-            return await self._execute(action)
+            return await do(action)
         room = str((action["request"].get("target") or {}).get("id") or "")
         try:
             unit = self._room_unit(room) if self._room_unit is not None else None
@@ -419,7 +392,7 @@ class DurableActionService:
         executor = "bridge.typing" if action["op"] == "typing" else "bridge.delivery"
         return await self._effects.invoke(
             executor, f"{self._platform}:{room}", str(action["action_id"]),
-            ActAuthority(unit, room=room_ref(self._platform, room)), lambda: self._execute(action),
+            ActAuthority(unit, room=room_ref(self._platform, room)), lambda: do(action),
             judge=lambda result: Outcome(
                 "done" if result.state == "confirmed"
                 else "failed" if result.state == "rejected" else "uncertain"
@@ -428,8 +401,11 @@ class DurableActionService:
 
     # ---- HTTP path ---------------------------------------------------------
 
-    async def run(self, action: Mapping[str, Any]) -> ActionReply:
-        """Do one action once. Its span stands under the request that asked for it."""
+    async def run(
+        self, action: Mapping[str, Any], *, execute: _Executor | None = None,
+    ) -> ActionReply:
+        """Do one action once, by `execute` when it is given. Its span stands under the request
+        that asked for it."""
         aid = str(action.get("action_id") or "")
         op = str(action.get("op") or "")
         r = action.get("request")
@@ -447,6 +423,7 @@ class DurableActionService:
         if not target_id:
             return ActionReply(
                 "rejected", kind="bad_request", message="missing target")
+        ready = self._ready is None or await self._ready()
         # Refuse BEFORE any effect when the ledger is unreachable — an
         # unrecorded effect is the one thing this API must never produce.
         try:
@@ -456,10 +433,17 @@ class DurableActionService:
                     account_key=self._account_key, owner=owner,
                     target_id=target_id,
                     receipt_intents=self._receipt_intents())
-                if not verdict_owner.ok:
-                    return ActionReply(
-                        "rejected", kind="owner",
-                        message=verdict_owner.reason)
+                if not verdict_owner.ok or not ready:
+                    # What was done under it stands, also after the work that asked for it ended.
+                    prior = await self._store.settled_action(
+                        conn, action_id=aid, platform=self._platform,
+                        account_key=self._account_key, owner_kind=owner.kind,
+                        owner_id=owner.id, request=stored_request(owner, r))
+                    if prior is not None:
+                        return _reply_from_row(prior)
+                    return (ActionReply("unavailable", kind="not_connected")
+                            if verdict_owner.ok else ActionReply(
+                                "rejected", kind="owner", message=verdict_owner.reason))
                 verdict, prior = await self._store.reserve_action(
                     conn, action_id=aid, platform=self._platform,
                     account_key=self._account_key,
@@ -481,7 +465,7 @@ class DurableActionService:
         with bt.operation_span("deliver", platform=self._platform, action_id=aid) as sp:
             bt.lifecycle(self._metrics, "delivery_started",
                          platform=self._platform, action_id=aid, trace=bt.span_ref(sp))
-            reply = await self._invoke_action(action)
+            reply = await self._invoke_action(action, execute)
             final = await self._terminal(
                 aid, reply.state, platform_ref=reply.platform_ref,
                 platform_refs=reply.platform_refs,
@@ -500,10 +484,8 @@ class DurableActionService:
             platform_ref=reply.platform_ref, platform_ms=reply.platform_ms,
             platform_refs=reply.platform_refs)
 
-    async def get(self, action_id: str) -> dict[str, Any] | None:
-        """`GET /v1/actions/{id}` — the persisted truth, scoped: another
-        platform's or account's action answers `None`, same as absent —
-        a scoped 404, never a cross-tenant read."""
+    async def row(self, action_id: str) -> dict[str, Any] | None:
+        """The ledger's row of an action of this platform account, None for anybody else's."""
         row = await self._store.action(action_id)
         if (row is None or row["platform"] != self._platform
                 or row["account_key"] != self._account_key):
@@ -611,10 +593,7 @@ __all__ = [
     "DurableActionService",
     "JournalCaptureSink",
     "JournalPublisher",
-    "action_http_status",
-    "action_response",
     "admitted",
-    "hand_over_health",
     "receipt_intent_ids",
     "receipt_via",
 ]

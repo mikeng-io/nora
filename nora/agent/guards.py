@@ -547,19 +547,20 @@ class Deliverer(PollActs):
         if bind_owner is not None and getattr(adapter, "action_owner", None) is None:
             adapter = bind_owner(ActionOwner(kind="live_invocation", id=str(row_id)))
         self.send_unresolved += 1
-        act_refusal, handed_over = None, False
+        act_refusal, told = None, SendResult(ok=False)  # all that is known, should anything raise
         try:
             async def send() -> SendResult:
-                nonlocal handed_over
+                nonlocal told
                 if self._hold_lapsed():
                     # A line's act stays open under its handle: the turn run again writes it.
                     return SendResult(ok=False, uncertain=line is not None)
-                handed_over = True
-                return await (line.record() if line else adapter.send(
+                told = SendResult(ok=False, uncertain=True)
+                told = await (line.record() if line else adapter.send(
                     target=self._target, text=outbound.text,
                     mentions=outbound.mentions, styles=outbound.styles,
                     preview=outbound.preview, attachments=attachments, quote=quote,
                 ))
+                return told
 
             if self._delivery_acts is None:
                 result = await send()
@@ -577,8 +578,9 @@ class Deliverer(PollActs):
             result = SendResult(ok=False)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("send raised", error)
-            in_doubt = handed_over and not isinstance(error, NeverSentError)
-            result = SendResult(ok=False, uncertain=in_doubt)
+            # What the platform said stands, also where only the record of it failed.
+            never = isinstance(error, NeverSentError) and not told.ok
+            result = SendResult(ok=False) if never else told
 
         try:
             if line is None:

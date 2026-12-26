@@ -1,41 +1,18 @@
-// Package observability is the bridge's tracer provider, W3C propagation,
-// server-span middleware and trace-joined JSON logging
-// (docs/design/platform/instagram.md).
-//
-// # Where spans go
-//
-// OTLP/HTTP to the collector Nora already exports to. The collector sends
-// traces carrying a model call to Langfuse and everything else to Jaeger, so
-// this process needs no collector change and makes no routing decision of its
-// own. With no OTLP endpoint in the environment the provider stays the global
-// no-op, which is what the unit tests and a bare `go run` get.
-//
-// # What a trace contains
-//
-//   - one SERVER span per request (TraceHTTP), named by its route PATTERN
-//     (`GET /accounts/{igid}`), never the raw path, and continuing the caller's
-//     trace when Nora sends a W3C `traceparent`;
-//   - one CLIENT span per call to Instagram, opened by the gateway's two call
-//     helpers (internal/gateway/instameow). A GraphQL document that fails
-//     inside an HTTP 200 marks its span ERROR. That shape hid a real bug for a
-//     day on 2026-09-22.
-//
-// `/health` (polled by the container healthcheck) and `/events` (an SSE stream
-// that stays open for hours) are not traced: one is noise, the other would be
-// a single span the length of a session.
-//
-// # What never goes into a span or a log line
-//
-// Message text, captions, cookies, tokens, and signed CDN URLs, which grant
-// access to whoever holds one. Ids (igid, thread id, message id), routes,
-// statuses and error codes are allowed: this is operator-only infrastructure
-// and they are what debugging needs.
-//
-// Nothing here propagates OUR trace context to Instagram. instameow issues
-// its requests through its own HTTP client, which carries no OpenTelemetry
-// transport, and that is deliberate: a `traceparent` header on a request to
-// instagram.com would be an identifier of Nora's infrastructure handed to a
-// third party.
+// Spans go by OTLP/HTTP to the collector Nora exports to, which routes them. With no endpoint in the
+// environment the provider stays the global no-op.
+
+// A trace has one SERVER span for a request, named by its route PATTERN and in the caller's trace,
+// and one CLIENT span for each call to Instagram. A GraphQL document that fails inside an HTTP 200
+// marks its span ERROR. What is polled for ever is not traced.
+
+// Never in a span or a log line: message text, captions, cookies, tokens, and signed CDN URLs, which
+// grant access to whoever holds one. Ids, routes, statuses and error codes are allowed.
+
+// OUR trace context is never given to Instagram: a `traceparent` on a request to it would hand an
+// identifier of Nora's infrastructure to a third party. instameow's own HTTP client carries none.
+
+// Package observability is the bridge's tracer provider, W3C propagation, server-span middleware and
+// trace-joined JSON logging (docs/design/platform/instagram.md).
 package observability
 
 import (
@@ -118,11 +95,12 @@ func TraceHTTP(h http.Handler) http.Handler {
 	return otelhttp.NewHandler(noQuery, ServiceName,
 		otelhttp.WithFilter(func(r *http.Request) bool {
 			switch r.URL.Path {
-			case "/health", "/v1/health", "/v1/self", "/metrics", "/events":
+			case "/health", "/live", "/ready", "/metrics":
 				return false
-			default:
-				return true
 			}
+			// Nora's API is polled: a request no trace asked for makes none, as in
+			// the Python bridges. An act is always traced (queue.deliver).
+			return !strings.HasPrefix(r.URL.Path, "/v1/") || r.Header.Get("traceparent") != ""
 		}),
 	)
 }

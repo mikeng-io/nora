@@ -1,10 +1,7 @@
 package bridge
 
-// The shared-item caption excerpt, ported 1:1 from
-// nora/platform/instagram/parser.py's _caption_excerpt and helpers. A LINKED
-// share's caption is cut to its opening: a line holding a whole caption is
-// answered as if it were the whole post, so the `…` says there is more and
-// the link reads it.
+// The opening of a linked share's caption. A line with a whole caption is answered as if it were the
+// whole post, so it is cut, the `…` says there is more, and the link reads it.
 
 import (
 	"regexp"

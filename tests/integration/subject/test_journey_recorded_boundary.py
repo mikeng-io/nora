@@ -25,6 +25,7 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey_world import JourneyServices
 from nora.subject.obtain import build_config, default_policy
 from nora.subject.recorded_services import RecordedServices
+from tests.integration.subject.test_case_world import OWN_ACCOUNTS, QUERIES, her_account
 
 
 def _manifest(tmp_path, recording):
@@ -39,6 +40,7 @@ def _manifest(tmp_path, recording):
     return load_services(path).corpora["autonomous_journey"]["the_outing"]
 
 
+OPERATIONS = "/v1/platform/operations"
 RECORDING = {
     "version": 1,
     "bindings": {"platforms.discord.base_url": "discord",
@@ -47,14 +49,13 @@ RECORDING = {
         "discord": [{"method": "GET", "path": "/v1/groups",
                      "response": {"status": 200, "json": [
                          {"id": "generated-channel", "members": [["generated-user"]]}]}}],
-        "bridge": [{"method": "GET", "path": "/v1/self",
+        "bridge": [{"method": "GET", "path": OWN_ACCOUNTS,
                     "response": {"status": 200, "json": {
-                        "primary": "+85290000001", "aliases": []}}},
-                   {"method": "POST", "path": "/v1/reads",
+                        **her_account("+85290000001")}}},
+                   {"method": "POST", "path": QUERIES,
                     "response": {"status": 200, "json": {
-                        "available": True,
-                        "members": [{"number": "+852111"}, {"number": "+852222"}],
-                        "observed_ms": 1}}}],
+                        "outcome": "ok", "payload": {"items": [
+                            {"id": "+852111"}, {"id": "+852222"}]}}}}],
     },
 }
 
@@ -82,9 +83,8 @@ def _wire_actions(plan, env, database_url: str):
 
 
 def _send(action_id: str, rid: int, text: str = "generated reply") -> dict:
-    return {"action_id": action_id, "op": "send",
-            "owner": {"kind": "live_invocation", "id": str(rid)},
-            "request": {"target": {"id": "g1", "kind": "group"}, "text": text}}
+    return {"id": action_id, "kind": "send", "subject": "g1", "direct": False, "text": text,
+            "authority": {"kind": "live_invocation", "id": str(rid)}}
 
 
 async def test_the_declared_recording_serves_history_and_the_real_action_seam(
@@ -108,23 +108,23 @@ async def test_the_declared_recording_serves_history_and_the_real_action_seam(
                     assert (await r.json()) == [
                         {"id": "generated-channel", "members": [["generated-user"]]}]
                 async with client.get(
-                        bound.platforms.signal.base_url + "/v1/self") as r:
+                        bound.platforms.signal.base_url + OWN_ACCOUNTS) as r:
                     assert r.status == 200
-                    assert (await r.json())["primary"] == "+85290000001"
+                    assert (await r.json())["payload"]["items"][0]["id"] == "+85290000001"
                 async with client.post(
-                        bound.platforms.signal.base_url + "/v1/reads",
-                        json={"op": "roster", "params": {"conversation_id": "g1"}}) as r:
+                        bound.platforms.signal.base_url + QUERIES,
+                        json={"collection": "members", "room": "g1"}) as r:
                     assert r.status == 200
-                    assert (await r.json())["members"] == [
-                        {"number": "+852111"}, {"number": "+852222"}]
+                    assert (await r.json())["payload"]["items"] == [
+                        {"id": "+852111"}, {"id": "+852222"}]
                 async with client.post(
-                        bound.platforms.signal.base_url + "/v1/actions",
+                        bound.platforms.signal.base_url + OPERATIONS,
                         json=_send("generated-action-1", rid)) as r:
                     reply = await r.json()
         finally:
             await engine.dispose()
-        assert reply["action_id"] == "generated-action-1"
-        assert reply["state"] == "confirmed"
+        assert (reply["payload"]["id"], reply["outcome"]) == (
+            "generated-action-1", "complete")
         assert plan.daemon is not None and plan.daemon.rpc_calls == ["send"]
         env.check()
 
@@ -150,12 +150,12 @@ async def test_a_missing_response_fails_closed_never_a_generated_fill(
                             env.urls["platforms.discord.base_url"] + "/v1/groups") as r:
                         assert r.status == 200
                     async with client.post(
-                            signal + "/v1/actions",
+                            signal + OPERATIONS,
                             json=_send("generated-action-3", rid)) as r:
                         reply = await r.json()
-                        assert reply["state"] == "confirmed"
+                        assert reply["outcome"] == "complete"
                     assert plan.daemon is not None and plan.daemon.rpc_calls == ["send"]
-                    async with client.get(signal + "/v1/self") as r:
+                    async with client.get(signal + OWN_ACCOUNTS) as r:
                         assert r.status == 404
                         assert "generated-self" not in await r.text()
                 env.check()
@@ -177,24 +177,24 @@ async def test_a_mismatched_request_is_a_named_error_after_the_caught_500(
                 signal = env.urls["platforms.signal.base_url"]
                 async with client.get(signal + "/v1/no-such-read") as r:
                     assert r.status == 500
-                async with client.get(signal + "/v1/self") as r:
+                async with client.get(signal + OWN_ACCOUNTS) as r:
                     assert r.status == 200
-                    assert (await r.json())["primary"] == "+85290000001"
+                    assert (await r.json())["payload"]["items"][0]["id"] == "+85290000001"
             env.check()
 
 
 async def test_a_recorded_action_receipt_cannot_stand_in_for_execution(
         clean_pg_url, evaluation_config, tmp_path, monkeypatch):
-    """A row declaring `POST /v1/actions` is unreachable: the real route is
+    """A row declaring the operations is unreachable: the real route is
     claimed ahead of the recording, the real executor answers, and the
     unused recorded receipt is a named error at close."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     recording = {"version": 1,
                  "bindings": {"platforms.signal.base_url": "bridge"},
                  "services": {"bridge": [
-                     {"method": "POST", "path": "/v1/actions",
+                     {"method": "POST", "path": OPERATIONS,
                       "response": {"status": 200, "json": {
-                          "action_id": "forged", "state": "confirmed"}}}]}}
+                          "outcome": "complete", "payload": {"id": "forged"}}}}]}}
     plan = _manifest(tmp_path, recording)
     with pytest.raises(EvidenceError, match="external_response_not_consumed"):
         async with plan.open(clean_pg_url) as env:
@@ -202,14 +202,14 @@ async def test_a_recorded_action_receipt_cannot_stand_in_for_execution(
             try:
                 rid = await _pending_row(store)
                 async with aiohttp.ClientSession() as client, client.post(
-                        env.urls["platforms.signal.base_url"] + "/v1/actions",
+                        env.urls["platforms.signal.base_url"] + OPERATIONS,
                         json=_send("generated-action-2", rid)) as r:
                     reply = await r.json()
             finally:
                 await engine.dispose()
             # The production executor answered — the recorded receipt did not.
-            assert reply["action_id"] == "generated-action-2"
-            assert reply["state"] == "confirmed"
+            assert (reply["payload"]["id"], reply["outcome"]) == (
+                "generated-action-2", "complete")
             assert plan.daemon is not None and plan.daemon.rpc_calls == ["send"]
 
 
@@ -225,18 +225,18 @@ async def test_each_open_gets_independent_consumption_state(
     async with plan.open(clean_pg_url) as env:
         async with aiohttp.ClientSession() as client:
             signal = env.urls["platforms.signal.base_url"]
-            async with client.get(signal + "/v1/self") as r:
+            async with client.get(signal + OWN_ACCOUNTS) as r:
                 assert r.status == 200
             async with client.post(
-                    signal + "/v1/reads",
-                    json={"op": "roster", "params": {"conversation_id": "g1"}}) as r:
+                    signal + QUERIES,
+                    json={"collection": "members", "room": "g1"}) as r:
                 assert r.status == 200
         env.check()
     with pytest.raises(EvidenceError, match="external_response_not_consumed"):
         async with plan.open(clean_pg_url) as env:
             async with aiohttp.ClientSession() as client:
                 async with client.get(
-                        env.urls["platforms.signal.base_url"] + "/v1/self") as r:
+                        env.urls["platforms.signal.base_url"] + OWN_ACCOUNTS) as r:
                     assert r.status == 200
 
 
@@ -308,10 +308,10 @@ async def test_explicit_generated_bindings_survive_additional_recorded_services(
                             "discord": [
                                 {
                                     "method": "GET",
-                                    "path": "/v1/self",
+                                    "path": OWN_ACCOUNTS,
                                     "response": {
                                         "status": 200,
-                                        "json": {"primary": "generated-discord", "aliases": []},
+                                        "json": her_account("generated-discord"),
                                     },
                                 }
                             ]
@@ -328,13 +328,14 @@ async def test_explicit_generated_bindings_survive_additional_recorded_services(
         async with plan.open(clean_pg_url) as env:
             async with aiohttp.ClientSession() as client:
                 async with client.get(
-                    env.urls["platforms.signal.base_url"] + "/v1/self"
+                    env.urls["platforms.signal.base_url"] + OWN_ACCOUNTS
                 ) as response:
-                    assert (await response.json())["primary"] == "generated-self"
+                    assert (await response.json())["payload"]["items"][0]["id"] == "generated-self"
                 async with client.get(
-                    env.urls["platforms.discord.base_url"] + "/v1/self"
+                    env.urls["platforms.discord.base_url"] + OWN_ACCOUNTS
                 ) as response:
-                    assert (await response.json())["primary"] == "generated-discord"
+                    told = (await response.json())["payload"]["items"]
+                    assert told[0]["id"] == "generated-discord"
                 async with client.get(
                     env.urls["platforms.discord.base_url"] + "/undeclared"
                 ) as response:
@@ -468,9 +469,13 @@ async def test_a_journey_world_serves_signal_reads_and_keeps_actions(
               + "home_room = true\nproactive = true\n")
     services = _journey_world([
         _self_row(),
-        {"method": "GET", "path": "/v1/health",
-         "response": {"status": 200, "json": {"ok": True}}},
-        {"method": "POST", "path": "/v1/reads", "match": {"op": "roster"},
+        {"method": "GET", "path": "/v1/system/health",
+         "response": {"status": 200, "json": {"outcome": "ok", "payload": {
+             "items": [{"id": "session", "state": "ok"}], "next_cursor": None,
+             "complete": True}}}},
+        {"method": "POST", "path": QUERIES, "match": {"collection": "members"},
+         "unavailable": "the rehearsal has no roster evidence"},
+        {"method": "POST", "path": QUERIES, "match": {"collection": "rooms"},
          "unavailable": "the rehearsal has no roster evidence"},
     ], policy=policy, overrides={
         "cognition.quiet_seconds": 0.5,
@@ -494,12 +499,11 @@ async def test_a_journey_world_serves_signal_reads_and_keeps_actions(
             rid = await _pending_row(SqlBridgeStore(engine))
             async with aiohttp.ClientSession() as client:
                 async with client.post(
-                        subject.cfg.platforms.signal.base_url + "/v1/reads",
-                        json={"op": "roster",
-                              "params": {"conversation_id": "g1"}}) as response:
+                        subject.cfg.platforms.signal.base_url + QUERIES,
+                        json={"collection": "members", "room": "g1"}) as response:
                     assert response.status == 503
                 async with client.post(
-                        subject.cfg.platforms.signal.base_url + "/v1/actions",
+                        subject.cfg.platforms.signal.base_url + OPERATIONS,
                         json=_send("generated-world-action", rid)) as response:
                     action_replies.append((response.status, await response.json()))
         finally:
@@ -515,11 +519,11 @@ async def test_a_journey_world_serves_signal_reads_and_keeps_actions(
     assert verdict["label"] == "ERROR", verdict
     assert states["nora.effects"]["cause"] == "external_response_unavailable", states
     log = services.external.request_log
-    assert any(row["path"] == "/v1/reads" for row in log), log
-    assert any(row["path"] == "/v1/actions" for row in log), log
-    assert any(row["path"] == "/api/v1/rpc" for row in log), log
+    assert any(row["path"] == QUERIES for row in log), log
+    assert any(row["path"] == OPERATIONS for row in log), log
+    assert any(row["path"] == "/api/v1/rpc" for row in log), action_replies
     assert action_replies and action_replies[0][0] == 200, action_replies
-    assert action_replies[0][1]["state"] == "confirmed", action_replies
+    assert action_replies[0][1]["outcome"] == "complete", action_replies
     assert services.daemon is not None and services.daemon.rpc_calls == ["send"]
     assert services.daemon.groups == []
 

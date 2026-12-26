@@ -46,13 +46,13 @@ REUSE_RECIPES = {
     'http-egress': 'e76622fa8e64ada65b2e3a0e73d69a59b9b257220295e545bc365e3767318e31',
     'app': 'b665b88d415cba8743fb513a64ae074db0a5188a48fc700e7951a1f36a66556e',
     'stt': '48a97147526cad04b69a5c08c4a5c34f3839e8d40c5d36a7541cc1bacfa76168',
-    'voice-sidecar': '4ebd4cd8b9dc3bd2e76caaf7a7cabab9ed933904992d30b446529237e9867ebf',
-    'voice-wake': 'f5b69b959ef94c4b53eaad0cf8b12bd65e75e9ae63ccb8839a2191fbe2d93635',
+    'voice-sidecar': '75e2c3ffadcac1db1cbcad7a57d29e8d9468b071e7145e8d90b696fd2d4f7532',
+    'voice-wake': '07adf1ebfc31508963b0298917adf03aa5cae5951dff85df2cf48572414aa101',
     'face-recogniser': '70e18df0c17c3c9bf3c6abd8461700b360f1613f975c6f57f8bec35a4d3624f8',
     'signal-bridge': '3938fae9fb74de2d66214df3218dbf92f0aad42f4f73b181b6a3368860ee6096',
     'discord-bridge': '5aa1966ed2611435e29f0c526d2028ae557b9d194ffb0b6adc4c5fd848739416',
-    'whatsapp-bridge': '73a302ae2b447581a6449623d13e6a7a05f4c5d17ae63b296c181557fdc82e3f',
-    'instagram-bridge': '8260aedbc41b5701b9bed60228eac011cebecf692de5d09988918051d685be0a',
+    'whatsapp-bridge': '666941f37a6238faaea6005cfaad3c0cacada9b28442e42efc10aa7177aa40cc',
+    'instagram-bridge': '50166e262042865efc2198708e8fb953f2a742cf570e93b15994d5d62f8007fd',
     'bridge-projection': 'd967f3b75341102f1d3d0d983104467d62f45b416d55051ca70c4e02fb8fc80d',
 }
 

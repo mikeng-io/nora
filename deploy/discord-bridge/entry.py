@@ -1,39 +1,8 @@
-"""discord-bridge — the durable Discord boundary (docs/design/platform/README.md).
-
-Owns the Discord Gateway connection, the deterministic slash-command surface
-(`/music`, `/discord`), the `MusicPlayerManager` over the existing SQL
-queue/session stores, inbound normalization + capture journal + Redis
-enqueue, the membership/presence/channel reads, the durable action API —
-AND the `VoiceControllerHub` that adopts and reconciles the external
-audio-controllers' voice generations, plus the controller → nora event
-consumer. An app-only release leaves all of it running: slash commands keep
-working while the app is down, and the app's music/voice sends are forwarded
-here (`POST /v1/music/{op}`, `POST /v1/voice/{guild}/speech`) to the SAME
-manager and the SAME controller generation.
-
-The bridge owns NO discord.py `VoiceClient`: join/leave go through the hub,
-which drives the external controller's `/voice/*` endpoints — the
-controller keeps the Discord voice connection and all media playout
-(docs/design/platform/README.md). The non-queued
-wake→utterance HTTP path is unchanged and stays in the app.
-
-Env: DISCORD_BOT_TOKEN, DATABASE_URL, NORA_REDIS_URL,
-NORA_BRIDGE_API_TOKEN (or NORA_BRIDGE_TOKEN),
-NORA_BRIDGE_CORRELATION_KEY(+_VERSION), NORA_BRIDGE_JOURNAL,
-NORA_BRIDGE_PROJECTION_DIR, NORA_BRIDGE_ATTACH_DIR, NORA_BRIDGE_PORT,
-NORA_BRIDGE_ACCOUNT_KEY, DISCORD_API_BASE.
-
-Configuration input is the deployment's own `config.toml` (the `--config`
-arg, mounted read-only at `/app/config.toml` — the same file and the same
-`config.load(require_secrets=False)` reader the app and the bridge
-projection use): `[speech.tts] sidecars` maps each guild to its
-audio-controller endpoint and `[music]` carries the manager's gates —
-there is NO bridge-only voice/music env, because a second truth would
-silently diverge from the values the app composed. The graph is built only
-when `[platforms.discord] mode = "bridge"` — the exact predicate that makes
-the APP relinquish the hub, the manager and the controller-event consumer —
-so a `direct` config never produces two owners.
-"""
+"""Start the Discord bridge: the Gateway connection, the slash commands, the player, the voice hub
+and its part of Nora's API (docs/design/platform/README.md). It never opens a voice connection: the
+audio controllers do. They and the player are built only with `[platforms.discord] mode = "bridge"`,
+which is what makes the app give them up, so there is never a second owner. Settings come from the
+environment and from the deployment's own config.toml, `--config`."""
 
 from __future__ import annotations
 
@@ -42,6 +11,7 @@ import asyncio
 import contextlib
 import logging
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -50,7 +20,8 @@ from aiohttp import web
 
 import nora.memory as memory
 from nora import config
-from nora.app.voice_events import VoiceEventConsumer
+from nora.app.stopping import until_stopped
+from nora.domain.api import ContractName
 from nora.infra.music.ytdlp_source import YtDlpSource
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.migrations_runner import start_database
@@ -62,6 +33,7 @@ from nora.obs.metrics import Metrics
 from nora.platform.bridge.admission import AdmissionList
 from nora.platform.bridge.intake import IntakeProducer, IntakeSettings
 from nora.platform.bridge.journal import Journal
+from nora.platform.bridge.operations import BridgeActionRecords
 from nora.platform.bridge.projection import projected_room_unit
 from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.service import (
@@ -70,13 +42,16 @@ from nora.platform.bridge.service import (
     JournalPublisher,
     receipt_intent_ids,
 )
+from nora.platform.bridge.serving import NORA, Beside, end_serving, services_from_env
 from nora.platform.discord.bridge_app import (
+    ACTIONS,
     DiscordBridge,
     DiscordRestActionService,
 )
 from nora.platform.discord.command_acts import DiscordCommandActs
 from nora.platform.discord.music_manager import MusicPlayerManager
 from nora.platform.discord.send import DEFAULT_API_BASE
+from nora.voice import CONTROLLER, PLAYER_CALLS, VoicePlayer, player_part
 
 log = logging.getLogger("discord-bridge")
 PLATFORM = "discord"
@@ -92,13 +67,17 @@ if not ACCOUNT_KEY or ACCOUNT_KEY == "default" or not ACCOUNT_KEY.replace(
     raise SystemExit(
         "NORA_BRIDGE_ACCOUNT_KEY must be a set, opaque [a-z0-9_-] value")
 STREAM = f"nq:in:{PLATFORM}:{ACCOUNT_KEY}"
-# Canonical name going forward; NORA_BRIDGE_TOKEN is the deployed fallback the
-# older bridge services still read — same secret, coherent migration.
-TOKEN = os.environ.get("NORA_BRIDGE_API_TOKEN") or os.environ["NORA_BRIDGE_TOKEN"]
+# Nora may ask for the player and for speech here too, and the audio controllers report to them.
+SERVICES = services_from_env(
+    os.environ,
+    herself=replace(NORA, contracts=NORA.contracts | {ContractName.VOICE},
+                    kinds=NORA.kinds | PLAYER_CALLS),
+    more={"NORA_BRIDGE_CONTROLLER_RECOGNISER": CONTROLLER})
 BOT_TOKEN = os.environ["DISCORD_BOT_TOKEN"]
 DATABASE_URL = os.environ["DATABASE_URL"]
 PORT = int(os.environ.get("NORA_BRIDGE_PORT", "18093"))
-JOURNAL = Journal(Path(os.environ["NORA_BRIDGE_JOURNAL"]))
+JOURNAL_PATH = Path(os.environ["NORA_BRIDGE_JOURNAL"])
+JOURNAL = Journal(JOURNAL_PATH)
 INTAKE = IntakeSettings.from_env(os.environ)  # None: the queue; both or neither: no start
 PROJ_DIR = Path(os.environ.get("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection"))
 CUSTODY_DIR = (
@@ -138,27 +117,24 @@ def _client() -> Any:
 
 def _voice_graph(
         cfg: Any, engine: Any, effects: memory.EffectRecorder,
-) -> tuple[VoiceControllerHub | None, MusicPlayerManager | None,
-           VoiceEventConsumer | None]:
-    """The graph the APP relinquishes — the exact `_discord_bridge`
-    predicate mirrored (config.platforms.discord.enabled AND
-    mode == "bridge"), so the hub, the manager and the consumer exist in
-    exactly one process for a given config. A `direct` config builds
-    nothing here. Values come from `config.load` — `[speech.tts] sidecars`
-    and `[music]`, the same source the app composed from; there is no
-    bridge-only env truth."""
+) -> tuple[VoiceControllerHub | None, MusicPlayerManager | None]:
+    """The hub and the player, only in the mode in which the app gives them up."""
     owns_voice = (
         cfg.platforms.discord.enabled
         and getattr(cfg.platforms.discord, "mode", "direct") == "bridge")
     if not owns_voice:
-        return None, None, None
+        return None, None
     # ONE hub — the external controllers own voice connections and playout;
     # the hub owns adoption/reconciliation and the generation every call
     # addresses. `guild_ids` IS the join allow-list, the same object the app
     # handed `voice_guild_ids` — `[speech.tts] sidecars`, read canonically.
+    credential = os.environ.get(cfg.speech.tts.controller_credential_env, "")
+    if cfg.speech.tts.sidecars and not credential:
+        log.error("%s is not set: every audio controller will refuse this bridge",
+                  cfg.speech.tts.controller_credential_env)
     hub = (
         VoiceControllerHub({
-            guild_id: VoiceControllerClient(endpoint, effects=effects)
+            guild_id: VoiceControllerClient(endpoint, credential, effects=effects)
             for guild_id, endpoint in cfg.speech.tts.sidecars_by_guild.items()})
         if cfg.speech.tts.sidecars else None)
     # ONE manager — the deterministic surface's only mutation path. Wired
@@ -176,15 +152,13 @@ def _voice_graph(
             autoplay_prewarm_seconds=cfg.music.autoplay_prewarm_seconds,
             playback_probe=hub.expected_playback_id if hub is not None else None,
             read_playback=hub.read_playback if hub is not None else None,
+            room_probe=hub.channel_for if hub is not None else None,
             generation_probe=hub.generation_for if hub is not None else None,
             drop_voice_session=hub.drop if hub is not None else None,
             exit_voice_session=hub.exit if hub is not None else None,
         )
         if cfg.music.enabled else None)
-    consumer = (
-        VoiceEventConsumer(manager, hub)
-        if manager is not None and hub is not None else None)
-    return hub, manager, consumer
+    return hub, manager
 
 
 async def main() -> None:
@@ -200,11 +174,11 @@ async def main() -> None:
         return projected_room_unit(admission.path, admission.read(), room)
 
     command_acts = DiscordCommandActs(envelope, room_unit=room_unit)
-    hub, manager, consumer = _voice_graph(cfg, engine, effects)
+    hub, manager = _voice_graph(cfg, engine, effects)
     voice_guild_ids = hub.guild_ids if hub is not None else frozenset()
 
     producer: StreamProducer | IntakeProducer = (
-        INTAKE.producer(Path(os.environ["NORA_BRIDGE_JOURNAL"])) if INTAKE is not None
+        INTAKE.producer(JOURNAL_PATH) if INTAKE is not None
         else StreamProducer(aioredis.from_url(os.environ["NORA_REDIS_URL"]), STREAM))
     metrics = Metrics()
     # The shared durable halves (nora.platform.bridge.service) — the same
@@ -218,7 +192,7 @@ async def main() -> None:
     publisher = JournalPublisher(
         journal=JOURNAL, producer=producer, metrics=metrics)
     bridge = DiscordBridge(
-        api_token=TOKEN, account_key=ACCOUNT_KEY, metrics=metrics,
+        services=SERVICES, account_key=ACCOUNT_KEY, metrics=metrics,
         client_factory=_client,
         bot_token=BOT_TOKEN,
         api_base=API_BASE,
@@ -230,22 +204,35 @@ async def main() -> None:
         custody_dir=CUSTODY_DIR,
         projection=admission.read,
         manager=manager, hub=hub, voice_guild_ids=voice_guild_ids,
-        voice_event_sink=consumer,
         command_acts=command_acts,
     )
-    bridge.attach(actions=DurableActionService(
+    records = BridgeActionRecords(DurableActionService(
         store=SqlBridgeStore(engine), platform=PLATFORM,
         account_key=ACCOUNT_KEY,
         execute=DiscordRestActionService(bridge).run,
-        receipt_intents=lambda: receipt_intent_ids(JOURNAL),
-        ops=frozenset({"send", "react", "edit", "typing", "poll"}),
-        metrics=metrics, effects=effects, room_unit=room_unit))
+        receipt_intents=lambda: receipt_intent_ids(JOURNAL), ops=ACTIONS,
+        metrics=metrics, effects=effects, room_unit=room_unit), source=f"{PLATFORM}-bridge")
+    bridge.attach(records=records, beside=Beside(*player_part(
+            VoicePlayer(tool=bridge.tool, manager=manager, hub=hub, rooms=bridge.admitted_rooms,
+                        admits=bridge.admit_requester),
+            records=JOURNAL_PATH.with_name("voice-operations.sqlite"),
+            source=f"{PLATFORM}-bridge")))
 
     app = bridge.routes()
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", PORT).start()  # noqa: S104 — private nora network, token-authed
     log.info("discord-bridge serving :%d (account_key=%s)", PORT, ACCOUNT_KEY)
+    try:
+        await _stay_connected(bridge)
+    finally:
+        await end_serving(runner, records)
+        with contextlib.suppress(TimeoutError):  # Discord may leave its goodbye unanswered
+            await asyncio.wait_for(bridge.close(), timeout=3)
+        await engine.dispose()
+
+
+async def _stay_connected(bridge: DiscordBridge) -> None:
     # The supervised loop `DiscordBridge.start`'s docstring names: the /v1
     # site and the journal→stream publisher outlive a dead Gateway session
     # (a bad token, an upstream outage) instead of crash-looping the whole
@@ -299,4 +286,7 @@ def _bootstrap_obs(config_path: str) -> None:
 
 if __name__ == "__main__":
     _bootstrap_obs(_parse_args().config)
-    asyncio.run(main())
+    asyncio.run(until_stopped(main()))
+    from nora.obs.bootstrap import end_tracing
+
+    end_tracing()

@@ -49,7 +49,7 @@ ENV OTEL_SERVICE_VERSION=${NORA_VERSION}
 # with an x509 error that reads like a rejected session.
 #
 # curl is load-bearing for the same reason it is in whatsapp-bridge and
-# signal-cli: the compose healthcheck curls /health, and debian:bookworm-slim
+# signal-cli: the compose healthcheck curls /ready, and debian:bookworm-slim
 # ships neither curl nor wget. Without it the container boots, the healthcheck
 # fails forever, and `unhealthy` reads as a dead bridge — an ERROR presenting
 # as a PASS's opposite, on a component whose whole point is to distinguish

@@ -34,7 +34,7 @@ from nora.memory import ActAuthority, EffectRecorder, act_event, act_pass
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeEndpoint
 from nora.platform.bridge.service import ActionReply, DurableActionService
-from nora.platform.discord.bridge_control import BridgeControlClient
+from nora.platform.discord.bridge_control import BridgeControlClient, VoiceAnswer, Voiced
 from nora.platform.discord.command_acts import DiscordCommandActs
 from nora.platform.discord.music_notify import make_notify, notice_event
 from nora.platform.signal.consent import SignalLinkDelivery
@@ -266,24 +266,22 @@ async def test_controller_executors(acts, executor, monkeypatch):
     effects = EffectRecorder(envelope)
     bridge = BridgeControlClient(BridgeEndpoint("http://fixture", "fixture"), effects=effects)
     voice = VoiceControllerClient("http://fixture", effects=effects)
+    done = VoiceAnswer(Voiced.DONE)
     with act_pass(AUTHORITY):
         if executor == "bridge.music":
-            wire = AsyncMock(return_value={"status": "ok"})
-            monkeypatch.setattr(bridge, "_music", wire)
-            assert await bridge.music("skip", {"conversation_id": PASS.room}) == {"status": "ok"}
+            wire = AsyncMock(return_value=done)
+            monkeypatch.setattr(bridge, "_until_answered", wire)
+            assert await bridge.music("go_past", "guild/room", room="guild/room") is done
         elif executor == "bridge.speech":
-            wire = AsyncMock(return_value=True)
-            monkeypatch.setattr(bridge, "_speech", wire)
-            assert await bridge.speech("fixture-guild", b"speech", "audio/wav") is True
+            wire = AsyncMock(return_value=done)
+            monkeypatch.setattr(bridge, "_until_answered", wire)
+            assert await bridge.speech("fixture-guild", "run", b"speech", "audio/wav") is done
         else:
-            wire = AsyncMock(return_value={"state": {"generation": "fixture-generation"}})
-            monkeypatch.setattr(voice, "_request", wire)
-            if executor == "voice.control":
-                result = await voice.join("guild", "voice-room", request_id="fixture-join")
-            else:
-                result = await voice.stream("fixture-generation", b"speech", media_type="audio/wav",
-                                            guild_id="guild", request_id="fixture-stream")
-            assert result["generation"] == "fixture-generation"
+            wire = AsyncMock(return_value={"run": "fixture-run"})
+            monkeypatch.setattr(voice, "_until_answered", wire)
+            kind, said = (("join", {"room": "voice-room"}) if executor == "voice.control" else (
+                "say", {"audio": "bXAz", "media_type": "audio/mpeg"}))
+            assert (await voice.submit(kind, "guild", "run", **said))["run"] == "fixture-run"
     wire.assert_awaited_once()
     await _recorded(engine, executor)
 

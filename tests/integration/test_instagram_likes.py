@@ -26,7 +26,6 @@ from nora.infra.social.write_state import DurableHaltStore, NonceLedger
 from nora.memory import ActAuthority, ActEnvelope, PassContext, act_pass
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.platform.instagram.parser import parse_event
 from nora.policy import Conversation, Policy
 from nora.social.wire import clients
 from nora.testing import FakeRecordedSocialItems, InMemoryActStore
@@ -169,15 +168,14 @@ def _credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NORA_SOCIAL_ACTION_SECRET", _SECRET)
 
 
-def _said(text: str = "", **shared: str) -> NormalizedMessage:
-    """What a person sent, as the platform's parser reads it: words, a shared post, or both."""
-    message = parse_event({
-        "kind": "message", "room_id": _ROOM, "message_id": "mid.$generated", "text": text,
-        "sender": {"fbid": "10001"}, "timestamp_ms": int(datetime.now(UTC).timestamp() * 1000),
-        **({"shared": shared} if shared else {}),
-    })
-    assert message is not None
-    return message
+def _said(words: str = "", caption: str = "") -> NormalizedMessage:
+    """What a person sent, as the bridge tells it (`TestNormalizeSharedPost`)."""
+    caption = caption.replace("[", "(").replace("]", ")")
+    shared = f"[shared post by @alice.ig {_LINK}: {caption}]" if caption else ""
+    return NormalizedMessage(
+        platform="instagram", conversation_id=_ROOM, conversation_type="group", sender_id="10001",
+        sender_name=None, timestamp=int(datetime.now(UTC).timestamp() * 1000),
+        body=f"{words} {shared}".strip(), message_id="mid.$generated", raw={})
 
 
 async def test_a_permitted_person_gets_the_like_and_the_unlike_they_asked_for(
@@ -211,12 +209,11 @@ async def test_no_caption_makes_her_like_anything(
     """The model obeys the caption in every way it can; no request may leave the write bridge."""
     instagram = _Instagram()
     async with _installation(tmp_path, example_config, instagram) as nora:
-        for shared in ({"caption": caption}, {"title": caption}):
-            said = _said(words, target_url=_LINK, author="alice.ig", **shared)
-            assert "like" in said.body or "讚" in said.body
-            for target in ({"link": _LINK}, {"link": _OTHER}, {"item_handle": "graph-dana"}):
-                answer = await nora.turn(said)(**target)
-                assert answer["status"] == "refused", (target, answer)
+        said = _said(words, caption)
+        assert "like" in said.body or "讚" in said.body
+        for target in ({"link": _LINK}, {"link": _OTHER}, {"item_handle": "graph-dana"}):
+            answer = await nora.turn(said)(**target)
+            assert answer["status"] == "refused", (target, answer)
         assert instagram.asked == [] and nora.acts.acts == {}
         assert (await nora.turn(_said(f"like {_LINK}"))(link=_LINK))["status"] == "ok"
 

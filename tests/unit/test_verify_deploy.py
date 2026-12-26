@@ -87,13 +87,14 @@ def test_selective_readback_binds_restart_allowance_to_container_identity(
     ({"platforms": {"signal": {"state": "live", "degraded": False},
                     "whatsapp": {"state": "degraded", "degraded": True,
                                  "detail": "logged out"}}}, ["whatsapp"]),
+    ({"platforms": {"signal": {"state": "live", "degraded": False, "connected": True},
+                    "instagram": {"state": "live", "degraded": False, "connected": False,
+                                  "detail": "reconnecting"}}}, ["instagram"]),
     ({"platforms": {"signal": {"state": "live", "degraded": False}}}, []),
 ])
-def test_a_degraded_platform_is_a_warning_not_a_failure(monkeypatch, capsys, health, warned):
-    """`verify_services` — the function `scripts/komodo_deploy.py` calls —
-    passes a healthy release whose Nora reports a degraded platform, printing
-    a WARNING naming it (docs/design/platform/README.md
-    «Visibility»). The container checks still decide pass or fail."""
+def test_a_platform_that_is_away_is_a_warning_not_a_failure(monkeypatch, capsys, health, warned):
+    """What `scripts/komodo_deploy.py` calls passes a healthy release and names the platform. The
+    container checks still decide pass or fail (docs/design/platform/liveness.md)."""
     import json
 
     vd = _load()

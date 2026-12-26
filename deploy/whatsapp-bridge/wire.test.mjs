@@ -264,7 +264,8 @@ test('journal capacity is checked on the file actually opened for append', (t) =
     t.mock.method(fs, 'openSync', (name, flags, ...args) => {
       if (name === file && flags === 'a' && !replaced) {
         replaced = true;
-        writeFileSync(`${file}.replacement`, Buffer.alloc(65));
+        const large = new Journal(`${file}.replacement`);
+        large.append({ filler: 'x'.repeat(65) });
         fs.renameSync(`${file}.replacement`, file);
       }
       return nativeOpen(name, flags, ...args);
@@ -272,7 +273,7 @@ test('journal capacity is checked on the file actually opened for append', (t) =
     syncBuiltinESMExports();
     assert.throws(() => new Journal(file, { maxBytes: 64 }).append({ probe: true }), /capacity/);
     assert.equal(replaced, true);
-    assert.equal(readFileSync(file).length, 65);
+    assert.equal(new Journal(file).recover().length, 1);
   } finally {
     t.mock.restoreAll();
     syncBuiltinESMExports();
@@ -303,10 +304,65 @@ test('recover: two valid records, torn tail truncates, interior corruption refus
     appendFileSync(file, Buffer.from('99 1 {"partial'));
     assert.equal(j.recover().length, 2);
     // Interior corruption: bad line WITH valid data after it → refuse.
-    appendFileSync(file, Buffer.from('garbage line nope\n'));
-    j.append({ c: 3 });
+    const [whole] = readFileSync(file, 'utf8').split('\n');
+    appendFileSync(file, Buffer.from(`garbage line nope\n${whole}\n`));
     assert.throws(() => j.recover(), JournalError);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+for (const [what, torn] of [['half a line', '99 1 {"envel'], ['a whole line that is wrong', '99 1 {"a":1}\n']]) {
+  test(`${what} left by a crash is taken away before a new process writes`, () => {
+    const dir = tmpDir();
+    try {
+      const file = path.join(dir, 'j.log');
+      new Journal(file).append({ a: 1 });
+      appendFileSync(file, torn);
+      const next = new Journal(file);
+      next.probe();
+      next.append({ b: 2 });
+      assert.deepEqual(new Journal(file).recover(), [{ a: 1 }, { probe: true }, { b: 2 }]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}
+
+/** Run `during` on a disk that takes half of a line and then no more. */
+function onAFullDisk(t, during) {
+  const write = fs.writeSync;
+  t.mock.method(fs, 'writeSync', (fd, bytes, at = 0) => {
+    write(fd, bytes, at, Math.floor((bytes.length - at) / 2));
+    throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+  });
+  syncBuiltinESMExports();
+  try { during(); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+}
+
+test('a full disk: what is held goes on, is written first, and leaves no half line', (t) => {
+  const dir = tmpDir();
+  try {
+    const file = path.join(dir, 'j.log');
+    const j = new Journal(file, { mostHeld: 2 });
+    j.append({ a: 1 });
+    onAFullDisk(t, () => {
+      j.append({ b: 2 }, { hold: true });
+      j.append({ c: 3 }, { hold: true });
+      assert.equal(j.unwritable, true);
+      assert.deepEqual(j.recover(), [{ a: 1 }, { b: 2 }, { c: 3 }]);
+      assert.throws(() => j.append({ d: 4 }, { hold: true }), JournalError); // memory is full too
+      assert.throws(() => j.append({ d: 4 }), JournalError);
+      j.compact([{ a: 1 }]);                                                 // would write them twice
+    });
+    j.append({ e: 5 });
+    assert.equal(j.unwritable, false);
+    assert.deepEqual(new Journal(file).recover(), [{ a: 1 }, { b: 2 }, { c: 3 }, { e: 5 }]);
+    j.compact([{ e: 5 }]);
+    j.append({ f: 6 });
+    assert.deepEqual(new Journal(file).recover(), [{ e: 5 }, { f: 6 }]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a journal that cannot be read is a broken journal, whatever the disk calls it', () => {
+  const dir = tmpDir();
+  try { assert.throws(() => new Journal(dir).recover(), JournalError); } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('plan() phases: enqueue-pending, receipt-pending, settled — in order', () => {

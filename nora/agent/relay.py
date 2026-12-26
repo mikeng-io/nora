@@ -383,6 +383,12 @@ class Relay:
 
         if outcome != "sent":
             self._count("failed")
+            if outcome not in _NOTHING_SAID:
+                return {
+                    "status": "unavailable",
+                    "note": "It may or may not have reached that room. Say you can't tell. Do not "
+                            "send it again.",
+                }
             return {
                 "status": "unavailable",
                 "note": "I couldn't get that through. Say it didn't send, and do not "

@@ -26,11 +26,8 @@ const (
 	SelfFBID    = int64(18247361241432477)
 )
 
-// A SYNTHETIC thread, for the shared contract fixtures
-// (tests/fixtures/instagram_bridge), which must carry no measured id. The
-// fake treats it exactly like the measured one: the short id is the only
-// one reactions and the members read accept, the long id the only one an
-// unsend confirms on.
+// A synthetic thread, for the shared contract fixtures, which carry no measured id. As with the
+// measured one, reactions and the members read accept its short id alone.
 const (
 	SynthThreadShort = "100000000000042"
 	SynthThreadLong  = "300000000000000000000000000000000000042"
@@ -51,30 +48,11 @@ func longFor(short string) string {
 	return ThreadLong
 }
 
-// --- a fake that behaves like the MEASURED wire -------------------------------
-//
-// This fake does NOT accept any string it is handed. That was the defect in
-// the suite it replaces: every id-space test asserted the bridge's own choice
-// against a fake with no opinion, so if the bridge had picked the wrong id the
-// test would have gone on passing. A test that cannot fail measures nothing.
-//
-// What is modelled here is what the probes actually observed, including the
-// part that makes the bug invisible in production:
-//
-//   - /send takes EITHER id. Measured 2026-09-22: a carrier message sent with
-//     the SHORT id arrived, and the long id was already known to. So the fake
-//     accepts both and refuses only an id that names no thread at all — which
-//     is all the grounding a send admits, and the reason its id-space test is
-//     labelled pinned rather than grounded.
-//   - /react lands ONLY with the SHORT id. Addressed with the LONG one it is
-//     accepted, returns 200, and the reaction is ABSENT from the post-state
-//     list the mutation itself returns. That absence is the only signal there
-//     is, which is why the bridge now reads it — and why a test asserting
-//     "the reaction arrived" fails if the bridge goes back to the long id,
-//     rather than passing because the fake shrugged.
-//   - /unsend reports `direct_unsend_message` honestly. The bridge DEGRADES on
-//     a false rather than failing, so the fake is what proves both halves: the
-//     200 still happens, and the observation is not swallowed.
+// --- a fake that behaves like the measured wire -------------------------------
+
+// It takes no id that names no thread, so a test can fail on the wrong one. A send takes either id,
+// as measured. A reaction addressed with the long id is accepted, and is absent from the list that
+// the answer returns: that absence is the only sign there is.
 
 type IG struct {
 	mu sync.Mutex
@@ -82,7 +60,6 @@ type IG struct {
 	TextReq  *slidetypes.SendTextRequest
 	MediaReq *slidetypes.SendMediaRequest
 	ReactReq *slidetypes.CreateReactionRequest
-	Unsend   *slidetypes.UnsendMessageRequest
 	Typing   []string
 	// TypingValues is the indicator state each SetTyping call carried,
 	// beside Typing's thread ids.
@@ -110,12 +87,6 @@ type IG struct {
 	// while the reaction IS on the message when the thread is read back.
 	// Measured 2026-09-22 — it fired on every reaction Nora made.
 	ReactPostStateSilent bool
-	// unconfirmedUnsend makes `direct_unsend_message` come back false even for
-	// a correctly addressed unsend. No probe has ever seen the field do that;
-	// it is here so the DEGRADATION can be exercised, because a test that can
-	// only reach the confirmed path is a test that cannot fail.
-	UnconfirmedUnsend bool
-
 	// --- the roster read ---------------------------------------------------
 	//
 	// getThreadIDs records every thread id GetThread was addressed with, so
@@ -390,21 +361,6 @@ func (f *IG) SendReaction(_ context.Context, req *slidetypes.CreateReactionReque
 	}
 	return &slidetypes.SendReactionResponse{
 		Message: slidetypes.ReactionUpdateMessage{ID: id, Reactions: post},
-	}, nil
-}
-
-func (f *IG) UnsendMessage(_ context.Context, req *slidetypes.UnsendMessageRequest) (*slidetypes.UnsendMessageResponse, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.Unsend = req
-	if f.SendErr != nil {
-		return nil, f.SendErr
-	}
-	// `direct_unsend_message` is the whole response body: the mutation says
-	// whether it retracted anything. Addressed with the wrong thread it does
-	// not, and says so — which is exactly the field the bridge used to drop.
-	return &slidetypes.UnsendMessageResponse{
-		DirectUnsendMessage: !f.UnconfirmedUnsend && isLong(req.SendData.ThreadID),
 	}, nil
 }
 

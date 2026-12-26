@@ -40,9 +40,8 @@ log = logging.getLogger("nora.social.instagram_source")
 
 _UNAVAILABLE = Failed(FailureKind.UNAVAILABLE)
 
-#: The one `/health` session state in which the login can read
-#: (`nora.platform.instagram.self_id.AUTHENTICATED`, which this layer may not
-#: import). Matched positively: a state never heard of is not healthy.
+#: The one `/health` session state in which the login can read. Matched positively: a state never
+#: heard of is not healthy.
 _AUTHENTICATED = "authenticated"
 
 _T = TypeVar("_T")

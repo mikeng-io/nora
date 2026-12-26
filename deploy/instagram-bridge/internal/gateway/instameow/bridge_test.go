@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"instagram-bridge/internal/domain"
+	"instagram-bridge/internal/gateway/instameow/fakeig"
 	"instagram-bridge/internal/session"
-	"instagram-bridge/internal/stream"
 
 	"github.com/rs/zerolog"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
@@ -28,7 +28,7 @@ func eventBridge(t *testing.T) *Bridge {
 	t.Helper()
 	b := NewBridge(Options{
 		Store: session.Store{Dir: t.TempDir()},
-		Sink:  stream.NewHub(),
+		Sink:  &fakeig.Events{},
 		State: domain.StateAuthenticated,
 		Self:  domain.Self{FBID: "18247361241432477", IGID: "79597894900", Username: "not_____nora"},
 	})
@@ -242,15 +242,12 @@ func TestSeqAndStateUpdatesReachTheDisk(t *testing.T) {
 // as the short one, and every consumer keying on room_id would miss silently.
 func TestTypingClaimsARoomOnlyWhenTheCacheCanVouchForIt(t *testing.T) {
 	b := eventBridge(t)
-	ch, _, _, _ := hubOf(b).Subscribe()
-	defer hubOf(b).Unsubscribe(ch)
-
 	if err := b.onEvent(t.Context(), &slidetypes.TypingNotification{
 		ThreadID: threadLong, SenderID: 186217604552756, ActivityStatus: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ev := nextTyping(t, ch)
+	ev := lastTyping(t, b)
 	if ev.RoomID != "" {
 		t.Fatalf("room_id = %q for an id the cache has never seen", ev.RoomID)
 	}
@@ -270,7 +267,7 @@ func TestTypingClaimsARoomOnlyWhenTheCacheCanVouchForIt(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ev = nextTyping(t, ch)
+	ev = lastTyping(t, b)
 	if ev.RoomID != threadShort {
 		t.Fatalf("room_id = %q, want the short id", ev.RoomID)
 	}
@@ -314,27 +311,12 @@ func TestEveryMeaningfulDeltaIsForwardedAndTheRestAreNot(t *testing.T) {
 		if err := b.onEvent(t.Context(), &slidetypes.Delta{ThreadIGID: threadShort, Data: c.data}); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		_, buffered, dropped, _ := hubOf(b).Stats()
-		if dropped != 0 {
-			t.Errorf("%s: %d events were dropped", c.name, dropped)
+		events := events(t, b)
+		if len(events) != len(c.kinds) {
+			t.Fatalf("%s: emitted %d events, want %d", c.name, len(events), len(c.kinds))
 		}
-		if len(c.kinds) == 0 {
-			if buffered != 0 {
-				t.Errorf("%s: emitted %d events, want none", c.name, buffered)
-			}
+		if len(events) == 0 {
 			continue
-		}
-		if buffered != len(c.kinds) {
-			t.Fatalf("%s: emitted %d events, want %d", c.name, buffered, len(c.kinds))
-		}
-		_, replay, _, _ := hubOf(b).Subscribe()
-		events := make([]map[string]any, 0, len(replay))
-		for _, raw := range replay {
-			var got map[string]any
-			if err := json.Unmarshal(raw, &got); err != nil {
-				t.Fatal(err)
-			}
-			events = append(events, got)
 		}
 		for i, want := range c.kinds {
 			if events[i]["kind"] != want {
@@ -466,19 +448,22 @@ func TestFlushingANilOrEmptyJarIsSafe(t *testing.T) {
 	}
 }
 
-func nextTyping(t *testing.T, ch chan []byte) typingEvent {
+// lastTyping is the newest event, which must be a typing one.
+func lastTyping(t *testing.T, b *Bridge) typingEvent {
 	t.Helper()
-	select {
-	case payload := <-ch:
-		var ev typingEvent
-		if err := json.Unmarshal(payload, &ev); err != nil {
-			t.Fatal(err)
-		}
-		return ev
-	case <-time.After(2 * time.Second):
+	all := emitted(b).All()
+	if len(all) == 0 {
 		t.Fatal("no typing event arrived")
-		return typingEvent{}
 	}
+	raw, err := json.Marshal(all[len(all)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ev typingEvent
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		t.Fatal(err)
+	}
+	return ev
 }
 
 // The three states are not interchangeable and the difference decides what the
@@ -523,7 +508,7 @@ func TestMissingOrPartialSessionIsABootstrapStateNotAnAuthFailure(t *testing.T) 
 		"partial paste":   `-H 'cookie: csrftoken=CSRF123'`,
 	}
 	for name, curl := range cases {
-		b := NewBridge(Options{Store: session.Store{Dir: t.TempDir()}, Sink: stream.NewHub(), State: domain.StateAuthenticated})
+		b := NewBridge(Options{Store: session.Store{Dir: t.TempDir()}, Sink: &fakeig.Events{}, State: domain.StateAuthenticated})
 		if curl != "" {
 			if err := os.WriteFile(b.store.Path("cookies.curl"), []byte(curl), 0o600); err != nil {
 				t.Fatal(err)
@@ -542,4 +527,4 @@ func TestMissingOrPartialSessionIsABootstrapStateNotAnAuthFailure(t *testing.T) 
 	}
 }
 
-func hubOf(b *Bridge) *stream.Hub { return b.sink.(*stream.Hub) }
+func emitted(b *Bridge) *fakeig.Events { return b.sink.(*fakeig.Events) }

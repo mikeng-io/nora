@@ -6,8 +6,9 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { EventEmitter } from 'node:events';
+import { spawnSync } from 'node:child_process';
 
-import { createArbiter, DEFAULT_VOLUME_PERCENT } from '../src/arbiter.mjs';
+import { createArbiter, DEFAULT_VOLUME_PERCENT, FFMPEG_ARGS } from '../src/arbiter.mjs';
 import {
   createFakeClock,
   createFakePlayer,
@@ -39,8 +40,8 @@ function makeArbiter(options = {}) {
     ...options,
   });
   arbiter.attach(player);
-  const playToPlaying = (url = 'https://cdn.test/a', title = 'A') => {
-    const playbackId = arbiter.playMusic({ streamUrl: url, title });
+  const playToPlaying = (url = 'https://cdn.test/a') => {
+    const playbackId = arbiter.playMusic({ streamUrl: url });
     const proc = procs[procs.length - 1];
     proc.data();
     return { playbackId, proc, resource: player.current };
@@ -53,7 +54,7 @@ test('replace-play: second play supersedes the first, new playback_id, no track-
   const a = playToPlaying('https://cdn.test/a');
   assert.equal(arbiter.state(), 'playing');
 
-  const bId = arbiter.playMusic({ streamUrl: 'https://cdn.test/b', title: 'B' });
+  const bId = arbiter.playMusic({ streamUrl: 'https://cdn.test/b' });
   assert.notEqual(bId, a.playbackId);
   assert.deepEqual(a.proc.signals, ['SIGTERM']); // superseded ffmpeg is terminated
   await tick(); // the new spawn waits for the old process to reap (no overlap)
@@ -69,7 +70,6 @@ test('replace-play: second play supersedes the first, new playback_id, no track-
   assert.equal(finished.length, 1);
   assert.equal(finished[0].playback_id, bId);
   assert.equal(finished[0].duration_ms, 12_000);
-  assert.equal(finished[0].generation, 'gen1');
 });
 
 test('replacement never overlaps two live ffmpegs: the new spawn waits for the previous close', async () => {
@@ -160,7 +160,7 @@ test('music/stop during speech never reports the player as idle mid-speech', asy
   arbiter.enqueueSpeech({ audio: Buffer.from('tts'), mediaType: 'audio/mpeg', requestId: 'r1' });
   assert.equal(arbiter.stopMusic(), true);
 
-  // The snapshot /voice/status serves: speech is audibly playing, so the
+  // The snapshot `connections` is told from: speech is audibly playing, so the
   // player status must not read idle (2026-09-16 audit C-4).
   assert.equal(arbiter.statusSnapshot().player.status, 'suspended');
   assert.equal(arbiter.statusSnapshot().playback_id, null); // the music slot is gone
@@ -187,7 +187,7 @@ test('pause/resume cycle while playing', () => {
   assert.deepEqual(arbiter.resumeMusic(), { status: 200 });
   assert.equal(arbiter.state(), 'playing');
   assert.equal(player.unpaused, 1);
-  assert.deepEqual(arbiter.stopMusic() && arbiter.pauseMusic(), { status: 409, error: 'no_music_playing' });
+  assert.deepEqual(arbiter.stopMusic() && arbiter.pauseMusic(), { status: 409, error: 'nothing_playing' });
 });
 
 test('natural track end fires exactly one track-finished with the right playback_id', async () => {
@@ -360,7 +360,7 @@ test('a non-resumable (live) source ends on speech preemption instead of restart
   void a;
 
   // Replace with a live, non-seekable source.
-  const liveId = arbiter.playMusic({ streamUrl: 'https://cdn.test/radio', title: 'Radio', resumable: false });
+  const liveId = arbiter.playMusic({ streamUrl: 'https://cdn.test/radio', resumable: false });
   await tick();
   await tick();
   procs[1].data();
@@ -437,9 +437,9 @@ test("the readable-first path attaches the resource without consuming or unshift
   assert.equal(unshiftCalls, 0);
 });
 
-test('/voice/status position reporting is coherent with the resume policy', () => {
+test('the position reporting is coherent with the resume policy', () => {
   const { arbiter, player, playToPlaying } = makeArbiter();
-  playToPlaying();
+  const { playbackId } = playToPlaying();
   player.current.playbackDuration = 7_500;
   let snap = arbiter.statusSnapshot();
   assert.equal(snap.player.position_ms, 7_500);
@@ -449,13 +449,13 @@ test('/voice/status position reporting is coherent with the resume policy', () =
   snap = arbiter.statusSnapshot();
   assert.equal(snap.player.status, 'suspended');
   assert.equal(snap.player.position_ms, 7_500); // the cut position, not 0
-  assert.equal(snap.player.current.title, 'A'); // still names the suspended track
+  assert.equal(snap.playback_id, playbackId); // still names the suspended track
 });
 
 test('speech-suspend then revive seeks the same track to the cut position (docs/design/voice/README.md «Speech and music arbitration» B7), not 0', async () => {
   const { arbiter, player, procs, playToPlaying } = makeArbiter();
   const a = playToPlaying('https://cdn.test/a');
-  assert.deepEqual(a.proc.args.slice(0, 8), ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-i', 'https://cdn.test/a']); // a fresh play has no seek
+  assert.deepEqual(a.proc.args.slice(0, 10), ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-protocol_whitelist', 'https,tls,tcp,crypto', '-i', 'https://cdn.test/a']); // a fresh play has no seek
   player.current.playbackDuration = 8_000; // 8 s consumed when speech arrives
 
   arbiter.enqueueSpeech({ audio: Buffer.from('tts'), mediaType: 'audio/mpeg' });
@@ -465,9 +465,9 @@ test('speech-suspend then revive seeks the same track to the cut position (docs/
   await tick(); // the revive waits for the killed ffmpeg to reap
 
   const revived = procs[1];
-  assert.equal(revived.args[6], '-ss');
+  assert.equal(revived.args[6], '-ss'); // the seek precedes -i
   assert.equal(revived.args[7], '8.000');
-  assert.equal(revived.args[9], 'https://cdn.test/a'); // the seek precedes -i
+  assert.equal(revived.args[11], 'https://cdn.test/a');
   revived.data();
   assert.equal(arbiter.statusSnapshot().playback_id, a.playbackId); // same slot identity
   // Position keeps counting from the seek point, and a SECOND cut compounds.
@@ -625,7 +625,7 @@ test('a play with no attached player fails loudly instead of vanishing', async (
   const { arbiter, events, procs } = makeArbiter();
   arbiter.detach(); // the state a connection that came back without onJoined leaves
 
-  const playbackId = arbiter.playMusic({ streamUrl: 'https://cdn.test/a', title: 'A' });
+  const playbackId = arbiter.playMusic({ streamUrl: 'https://cdn.test/a' });
 
   assert.equal(procs.length, 0); // nothing was ever spawned — that part is unchanged
   const failed = events.filter((e) => e.type === 'stream-failed');
@@ -643,7 +643,7 @@ test('a play parked behind a speech queue that never drains fails at the deadlin
   // Speech takes the player and never finishes (no player.finish()), so
   // speechBusy() stays true and every later play parks as the suspended slot.
   assert.equal(arbiter.enqueueSpeech({ audio: Buffer.from('tts'), mediaType: 'ogg/opus' }), true);
-  const playbackId = arbiter.playMusic({ streamUrl: 'https://cdn.test/a', title: 'A' });
+  const playbackId = arbiter.playMusic({ streamUrl: 'https://cdn.test/a' });
   assert.equal(arbiter.state(), 'suspended');
   assert.equal(events.filter((e) => e.type === 'stream-failed').length, 0); // still legitimately waiting
 
@@ -656,7 +656,7 @@ test('a play parked behind a speech queue that never drains fails at the deadlin
   assert.equal(failed.length, 1);
   assert.equal(failed[0].reason, 'start-timeout');
   assert.equal(failed[0].playback_id, playbackId);
-  // The parked slot is released, so /voice/status stops reporting a track
+  // The parked slot is released, so `connections` stops reporting a track
   // that is never going to play.
   assert.equal(arbiter.statusSnapshot().playback_id, null);
 });
@@ -682,8 +682,8 @@ test('a replaced play does not fire the deadline of the slot it replaced', async
     startDeadlineMs: 60_000,
     stallMs: 10_000_000,
   });
-  arbiter.playMusic({ streamUrl: 'https://cdn.test/a', title: 'A' }); // never produces bytes
-  const b = playToPlaying('https://cdn.test/b', 'B');
+  arbiter.playMusic({ streamUrl: 'https://cdn.test/a' }); // never produces bytes
+  const b = playToPlaying('https://cdn.test/b');
   void b;
   await tick();
   procs[procs.length - 1].data();
@@ -754,12 +754,12 @@ test('an unreapable kill does not wedge the next play forever', async () => {
   });
   arbiter.attach(player);
 
-  arbiter.playMusic({ streamUrl: 'https://cdn.test/a', title: 'A' });
+  arbiter.playMusic({ streamUrl: 'https://cdn.test/a' });
   procs[0].data();
   assert.equal(arbiter.state(), 'playing');
 
   // Replace it. The old proc is killed but will NEVER emit 'close'.
-  arbiter.playMusic({ streamUrl: 'https://cdn.test/b', title: 'B' });
+  arbiter.playMusic({ streamUrl: 'https://cdn.test/b' });
   assert.deepEqual(procs[0].signals, ['SIGTERM']);
   await tick();
   assert.equal(procs.length, 1); // B is deferred on the barrier, as designed
@@ -786,7 +786,7 @@ test('killProc destroys the pipes so a reap can always complete', async () => {
     log: () => {},
   });
   arbiter.attach(player);
-  arbiter.playMusic({ streamUrl: 'https://cdn.test/a', title: 'A' });
+  arbiter.playMusic({ streamUrl: 'https://cdn.test/a' });
   procs[0].data();
 
   arbiter.stopMusic();
@@ -854,4 +854,13 @@ test('reviving a suspended track does not leave the parked deadline armed', asyn
 
   assert.equal(events.filter((e) => e.type === 'stream-failed').length, 0);
   assert.equal(arbiter.state(), 'playing');
+});
+
+const NO_FFMPEG = spawnSync('ffmpeg', ['-version']).error ? 'ffmpeg is not installed' : false;
+test('ffmpeg itself reads no file and nothing in the clear', { skip: NO_FFMPEG }, () => {
+  for (const address of ['file:/etc/hosts', '/etc/hosts', 'concat:/etc/hosts|/etc/hosts', 'http://127.0.0.1:9/a']) {
+    const { status, stderr } = spawnSync('ffmpeg', FFMPEG_ARGS(address).filter((word) => !word.startsWith('-reconnect') && word !== '1' && word !== '5'), { encoding: 'utf8' });
+    assert.notEqual(status, 0, address);
+    assert.match(stderr, /not on whitelist/, address);
+  }
 });
