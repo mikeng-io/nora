@@ -71,10 +71,10 @@ echo "LOCKED, writing to $BACKUP"
 ```
 
 **2. Stop every writer, and write down what ran.** The computer is archived first, because a stopped one is
-skipped. The database stays up.
+skipped; exit code 4 means that there is none. The database stays up.
 
 ```bash
-if [ -d "$HOME/.local/state/nora-computer" ]; then "$RUNTIME/deploy/computer/nora-computer" backup; fi
+if [ -d "$HOME/.local/state/nora-computer" ]; then "$RUNTIME/deploy/computer/nora-computer" backup || [ $? = 4 ]; fi
 docker ps --no-trunc --filter label=com.docker.compose.project=nora \
   --format '{{.ID}} {{.Label "com.docker.compose.service"}}' > "$BACKUP/running.txt"
 systemctl --user list-units --state=active,activating,reloading --plain --no-legend 'nora-computer*' |
@@ -181,7 +181,27 @@ everything stopped and the lock held, and name both sets:
 ```bash
 ASIDE="$BACKUP"
 BACKUP="$HOME/backups/nora-20260101T000000Z"   # the set to restore
+echo "way back: $ASIDE"
 ```
+
+**When a step fails or the script refuses,** that shell closes and the lock is free. Start nothing, and do not
+repeat step 1: it would list only the database as running. Remove the reason, open `bash` again, and go on at the
+step that failed:
+
+```bash
+set -euo pipefail
+umask 077
+RUNTIME="$HOME/workspace/nora"
+DATA="$RUNTIME/data"
+ASIDE="$HOME/backups/nora-20260102T000000Z"    # the way back, as step 1 printed it
+BACKUP="$HOME/backups/nora-20260101T000000Z"   # the set to restore
+exec 9>>/tmp/nora-deploy.lock
+flock -w 900 9
+echo LOCKED
+```
+
+To give up instead, set `BACKUP="$ASIDE"` there, do again every step that had begun to change something, the failed
+one included, and resume.
 
 **2. The database first.** The script may refuse, and then nothing has changed yet. On a **new server only**,
 give it the roles before that; `role "nora" already exists` is expected:
@@ -216,7 +236,7 @@ done
 containers hold on to the file itself.
 
 ```bash
-mkdir "$ASIDE/unpacked"
+mkdir -p "$ASIDE/unpacked"
 tar -C "$ASIDE/unpacked" -xf "$BACKUP/settings.tar"
 cp -R "$ASIDE/unpacked/." "$RUNTIME/"
 find "$DATA" -mindepth 1 -delete
@@ -232,15 +252,16 @@ tar -C "$RUNTIME" -xf "$BACKUP/state.tar"
 ```
 
 **6. The volumes.** Each is emptied first, or files newer than the backup would stay. As a tar stream every file
-keeps its owner; copied as plain files, the object store could not write them.
+keeps its owner; copied as plain files, the object store could not write them. A container of its own unpacks
+them, because `docker cp` refuses a service that is read-only.
 
 ```bash
 for v in rustfs:/data voice-sidecar:/var/lib/audio-controller nora-social-write:/app/data; do
   c=${v%%:*} path=${v#*:}
   if [ ! -f "$BACKUP/volume-$c.tar" ]; then continue; fi
-  docker run --rm --network none --volumes-from "$c" --user 0 --entrypoint sh \
-    "$(docker inspect -f '{{.Config.Image}}' nora-db-1)" -c "find $path -mindepth 1 -delete"
-  docker cp - "$c:$(dirname "$path")" < "$BACKUP/volume-$c.tar"
+  docker run --rm -i --network none --volumes-from "$c" --user 0 --entrypoint sh \
+    "$(docker inspect -f '{{.Config.Image}}' nora-db-1)" -c \
+    "find $path -mindepth 1 -delete && tar --numeric-owner -xpf - -C $(dirname "$path")" < "$BACKUP/volume-$c.tar"
 done
 ```
 
@@ -249,6 +270,8 @@ done
 ```bash
 BACKUP="$ASIDE"
 ```
+
+Run `DeployStack` once afterwards: it gives Ory's restored databases their connection limits again.
 
 Then check `/health`, account linkage, one old picture and one permitted message. Keep the set put aside and the
 `…_before_restore_…` databases until all of that holds, then drop them.
