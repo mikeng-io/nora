@@ -64,6 +64,7 @@ _CONTENT = "Like the post about the first pot, with no message, because they wai
 #: Known to the unit alone: in the intention, in a claim and in the room.
 _UNIT_ONLY = "their studio in the harbour flat closes in March"
 _WORDS = "That glaze came out of the kiln like rain."
+_STRAY = ("message_send", {"text": "(no need to send)"})
 _STORY_ENDS = AT + timedelta(hours=24)
 
 
@@ -296,10 +297,10 @@ async def test_a_members_account_leads_to_one_follow(world: _World) -> None:
     first = await world.intend(content=content)
     assert "never tried to: Fixture reader\n" in first
 
-    answer, sent = await world.come_due(
-        content=content, tool="social_relation",
+    (answer, message), sent = await world.come_due(
+        _STRAY, content=content, tool="social_relation",
         arguments={"action": "follow", "person": "Fixture reader"})
-    assert (answer["status"], sent) == ("ok", [])
+    assert (answer["status"], message["status"], sent) == ("ok", "refused", [])
     assert world.done() == [(WriteCap.FOLLOW, "account:1001")]
     second = await world.reflect("settles-the-follow", lambda prompt: {
         "op": "drop", "base": _handle(prompt, content)})
@@ -321,9 +322,10 @@ async def test_a_members_post_leads_to_one_comment_that_knows_nothing_of_the_uni
         world.writer = _writer(world.scenario, url, writes)
         first = await world.intend(content=content)
         assert "social_publish" in first
-        answer, sent = await world.come_due(
-            content=content, tool="social_publish", arguments={"action": "comment"})
-    assert (answer["status"], answer["comment"], sent) == ("ok", _WORDS, [])
+        (answer, message), sent = await world.come_due(
+            _STRAY, content=content, tool="social_publish", arguments={"action": "comment"})
+    assert (answer["status"], answer["comment"]) == ("ok", _WORDS)
+    assert (message["status"], sent) == ("refused", [])
     assert world.done() == [(WriteCap.COMMENT, "post:BA")]
     assert world.bridge.said == {"post:BA": _WORDS}
 
@@ -352,9 +354,6 @@ def _writer(scenario: Scenario, url: str, writes: FakeAgentRunner) -> OwnComment
             persons=scenario.persons, registry=ToolRegistry(), runner=writes, metrics=metrics,
             doctrine_store=DoctrineStore(Path("nora/doctrine"), metrics=metrics),
             canary="fixture-canary", limits={}, timeout_seconds=30, clock=lambda: AT))
-
-
-_STRAY = ("message_send", {"text": "(no need to send)"})
 
 
 @pytest.mark.parametrize("target", [

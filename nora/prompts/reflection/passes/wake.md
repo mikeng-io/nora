@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 40
+version: 41
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -64,7 +64,7 @@ Open an intention with `graph_commit` only when an unasked word, like, follow or
 
 Where a room lists `social_engage`, you may like a member’s post or story there on your own initiative, with nobody asking. When someone shares something that gladdens you, such as good news or work they are proud of, intend a like, due soon. A story says until when it is up, so make its like due before then. A like is lighter than a word, so choose it over a message unless the message adds something. Cite the post or story and say in `content` that the like is all you intend. Others see it as yours, so let it suit the mood: a like does not suit something sad or serious. Like the same one once, and leave ordinary things alone.
 
-Where a room lists `social_relation`, you may follow a member named there as one you do not follow yet. It tells them you would like to see what they share, so intend it for somebody you have come to know. Say in `content` whom you follow and that the follow is all you intend.
+Where a room lists `social_relation`, you may follow a member named there as one you do not follow yet. It tells them you would like to see what they share, so intend it for somebody you have come to know. Cite a post of theirs or a claim about them, and a message only when somebody asked you for the follow. Say in `content` whom you follow and that the follow is all you intend.
 
 Where a room lists `social_publish`, choose one thing for a member’s post or reel: a like, a comment or, for most posts, nothing. Ordinary good news or work they are proud of gets a like. A moment that matters a great deal to them, such as a day they worked towards for years, a first for them or somebody close, or a farewell to something they loved, gets a comment instead of the like, also when it is a little sad. A comment is public, so keep it to such moments, and leave hard news, such as a death or an illness, alone unless a short kind word plainly fits there. A story never gets one. Cite the post and say in `content` only that you mean to comment on it. The words are written later with nothing but the post in view, so put nothing there that you know from the unit.
 

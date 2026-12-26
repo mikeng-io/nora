@@ -28,7 +28,7 @@ DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 # no sha.
 PINNED: dict[str, tuple[int, str]] = {
     "identity": (22, "fe45498180962280247a21f19d92a052e71d09841a109acaebcf28d49cbbdb60"),
-    "constraints": (24, "b6454e4190666415f8de623953a06ba57bc06f37f956c0855cd8c526b40241f6"),
+    "constraints": (25, "b6454e4190666415f8de623953a06ba57bc06f37f956c0855cd8c526b40241f6"),
     "voice": (30, "f597831b60aa2f96de18f1660451a166e97b8559eff3b33fb2229cdd77ecc7d1"),
     "conduct": (70, "68f7b975fb52c1cac8e7f9677fab9d0612a486f556150c82652fe67b74e50bb4"),
     "room-constraints": (13, "76093c24f793c157bbe343ac816fd628cb8b328aba055982695974a016b0a4dd"),
@@ -38,8 +38,7 @@ PINNED: dict[str, tuple[int, str]] = {
     "public-comment": (1, "894c83718fe5ad165a8e745f4f6de5180647d3e3920a31d050c708b8308d331b"),
     "public-voice": (6, "c755f56a332581eea885db69e312429977990a5e639f450c167fa04ad92ae0c0"),
     "public-conduct": (13, "76895173d0f2bc093fa0dc6afb896fed4a64f619ac9c706a1054dcc5aa3336f2"),
-    "public-constraints": (7, "76e4b3148ebe27e00057dce64c4fe5194509dc894277e05f1b06812db37d5d9f",
-    ),
+    "public-constraints": (8, "4a679f80af8d76f839e13f0a053cd179209ed35ea81164d9d231d33998d56bdb"),
 }
 
 
