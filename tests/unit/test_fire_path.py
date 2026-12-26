@@ -1528,7 +1528,7 @@ async def test_a_hanging_action_state_read_withholds_a_proactive_act(
         policy=_decision_policy(), shared=hung_read, standing_store_timeout_seconds=0.01,
     )
     event = fire_module.proactive_occasion([_proactive_row()])
-    assert await asyncio.wait_for(path.speak(event), timeout=10) == "failed_error"
+    assert await asyncio.wait_for(path.speak(event), timeout=4) == "failed_error"
     assert started.is_set()
     assert metrics.get("nora_errors_total", stage="shared_state", platform="signal") == 1
     assert calls == []

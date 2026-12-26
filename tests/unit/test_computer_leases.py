@@ -15,7 +15,7 @@ async def _try(leases: ComputerLeases, key: str):
 
 
 async def test_a_background_caller_defers_while_the_key_is_held():
-    leases = ComputerLeases(live_wait_seconds=5)
+    leases = ComputerLeases(live_wait_seconds=30)
     held = await leases.acquire("session:a", live=True)
     assert held is not None
     assert await _try(leases, "session:a") is None
@@ -25,7 +25,7 @@ async def test_a_background_caller_defers_while_the_key_is_held():
 
 
 async def test_a_background_caller_defers_while_a_live_one_waits():
-    leases = ComputerLeases(live_wait_seconds=5)
+    leases = ComputerLeases(live_wait_seconds=30)
     held = await leases.acquire("k", live=True)
     waiter = asyncio.create_task(leases.acquire("k", live=True))
     await asyncio.sleep(0)
