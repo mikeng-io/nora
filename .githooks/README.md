@@ -239,7 +239,7 @@ hit), `binary` (opened as above instead of refused), `symlink`,
 `gitlink`, `large`, `coords <path> sha256=<digest>` (a location table pinned
 to its content: `python3 scripts/pii_scan.py declare-coords <path>` prints
 the line), `value` and `value-re` (placeholders). A path pattern must be
-narrow: a literal path, a directory at least two levels deep (`app/public/*`)
+narrow: a literal path, a directory at least two levels deep (`portal/icons/*`)
 or a named kind (`assets/*.png`); `*`, `**`, a leading wildcard and a bare
 wildcard under a top-level directory (`vendor/*`, and `vendor/[!.]*`: a
 `[...]` class is a wildcard too) are refused for every path form, `coords`

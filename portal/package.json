@@ -10,7 +10,8 @@
     "dev": "npm run contract && vite",
     "check": "npm run contract && tsc --noEmit && vitest run",
     "build": "npm run contract && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "documents:emit": "node --experimental-strip-types scripts/emit-document-schema.mjs"
   },
   "scarfSettings": {
     "enabled": false
@@ -55,6 +56,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "ajv": "8.20.0",
     "jsdom": "31.3.0",
     "openapi-typescript": "7.13.0",
     "tailwindcss": "4.3.5",

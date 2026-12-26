@@ -42,13 +42,8 @@ path-exempt scrub/replacements.txt -- the scrub's private join map (scrub/README
 
 symlink .claude/skills/* -- Claude Code reads the repo skills through these links to .agents/skills (AGENTS.md, Skills)
 
-binary app/public/screenshots/*.webp -- mock PWA screenshots
-binary app/src/assets/art/*.webp -- existing portal artwork
-
 binary assets/*.png -- Nora's character art (docs/design/appearance/README.md)
-binary app/public/favicon.ico -- the portal's generated favicon (app/scripts/make-icons.py)
-binary app/public/icons/*.png -- the portal's generated PWA and iOS icons (app/scripts/make-icons.py)
-binary app/src/assets/art/nora-mini-icon.webp -- the portal's derived Mini Nora portrait (docs/design/appearance/README.md)
+binary portal/icons/*.png -- the portal's generated PWA and iOS icons (portal/scripts/make-icons.py)
 binary voice-lab/models/* -- wake-word model weights and listening samples
 binary voice-lab/tts-cmp/samples/* -- TTS comparison samples
 binary deploy/voice-wake/models/* -- the deployed wake-word model
@@ -58,10 +53,9 @@ value f265c1d9-066b-4632-83a7-0734a5ca9a37 -- generated icon content-credential 
 value K@e5.lm -- coincidental ASCII bytes inside the generated site icon's compressed PNG IDAT payload, not a mailbox
 
 value-re (852)?900001\d\d -- the scrub's pseudonym phone range (scrub/README.md): placeholders that replaced real numbers
-binary app/public/models/mini-nora/*.glb -- embedded public Mini Nora character mesh, textures and motion clips
 
-large app/public/models/mini-nora/character.glb -- public deployable character asset; scan embedded strings despite its 28 MB size
 value 1789909891000 -- eval anchor instant of ROOM A (epoch ms, 2026-09-20T13:11:31Z) shared by the v1 corpora; a timestamp, not a phone number
 coords portal/src/circle/sampleCity.js sha256=bc26efe67ce29dbd -- the portal sample map: invented people and homes put on public streets of Hong Kong, along OpenStreetMap roads and rail; no position was taken from a person
 coords plugins/hk/nora_hk/grid.py sha256=b70313b5d27a0b5b -- the published origin of the Hong Kong 1980 Grid, by which any point of the government's maps is turned into latitude and longitude; nobody's position is in it
 coords plugins/hk/nora_hk/transit/rail_lines.json sha256=3a34ca93dccd7f8b -- the public railway of Hong Kong: the track and stations of the MTR as OpenStreetMap has them, thinned by plugins/hk/scripts/rail_lines.py; nobody's position is in it
+value 100.64.0.2 -- the gateway test asks for an address of the shared range (CGNAT) and must be refused; nobody's machine

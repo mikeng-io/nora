@@ -57,7 +57,6 @@ def test_the_halves_are_existing_files_that_never_overlap():
 
 
 def test_every_module_that_starts_real_ory_runs_in_an_ory_job():
-    """The portal browser journey is the one exception: it has a job of its own."""
     uses = {
         path.relative_to(ROOT).as_posix()
         for path in (ROOT / "tests").rglob("test_*.py")
@@ -65,7 +64,7 @@ def test_every_module_that_starts_real_ory_runs_in_an_ory_job():
     }
     assert uses, "no test imports managed_ory; this check reads the wrong name"
     run = {*ci_ory.modules("gate"), *ci_ory.modules("journey")}
-    assert uses - run == {"tests/integration/test_managed_portal_browser.py"}
+    assert uses - run == set()
 
 
 def test_a_new_ory_test_joins_the_journey_job_by_its_name(tmp_path):
@@ -116,7 +115,7 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     full = next(s for s in steps if s.get("name") == "Selected backend acceptance")
     startup = next(s for s in steps if s.get("name") == "Start disposable pinned Ory services")
     redis = next(s for s in steps if s.get("name") == "Install Redis for isolated eval subjects")
-    portal = next(s for s in steps if s.get("name") == "Install portal browser test dependencies")
+    browser = next(s for s in steps if s.get("name") == "Install browser test dependencies")
     baseline = next(s for s in steps if s.get("name") == "Configure baseline apt indexes")
     assert "docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up" in startup["run"]
     assert names.index(startup["name"]) < names.index(full["name"])
@@ -128,7 +127,7 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert baseline["run"].strip() == "bash scripts/ci-apt-baseline.sh"
     assert baseline["if"] == full["if"]
     assert names.index(baseline["name"]) < names.index(redis["name"])
-    assert names.index(baseline["name"]) < names.index(portal["name"])
+    assert names.index(baseline["name"]) < names.index(browser["name"])
     installer = (Path(__file__).resolve().parents[2] / "scripts/install-redis.sh").read_text()
     baseline_script = (
         Path(__file__).resolve().parents[2] / "scripts/ci-apt-baseline.sh"
@@ -138,7 +137,7 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert "#clear APT::Architecture-Variants;" in baseline_script
     assert "/etc/apt/apt.conf" in baseline_script
     assert "run_logged sudo apt-get update" in baseline_script
-    assert "packages.microsoft.com" in baseline_script
+    assert "grep -q 'packages.microsoft.com'" in baseline_script
     assert "apt_variants_configured" in baseline_script
     assert "apt-cache policy redis-server" in installer
     assert "apt-cache policy redis-server | awk" not in installer
@@ -160,10 +159,9 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert "install path succeeded" in installer
     assert "for attempt in 1 2 3" in installer
     assert "apt-get install -y redis-server" in installer
-    assert portal["if"] == full["if"]
-    assert names.index(portal["name"]) < names.index(full["name"])
-    assert "npm ci --prefix app" in portal["run"]
-    assert "playwright install --with-deps chromium" in portal["run"]
+    assert browser["if"] == full["if"]
+    assert names.index(browser["name"]) < names.index(full["name"])
+    assert browser["run"].strip() == "bash scripts/ci-chromium.sh --with-deps"
     assert "if targets == 'ALL'" in full["run"]
     assert "--ignore" not in full["run"] and "continue-on-error" not in full
     assert "&& 90 || 5" in job["timeout-minutes"]

@@ -113,9 +113,8 @@ with the current wrapper to remove the Ory containers and network, and then
 remove the key. The [installed Ory procedure](ory.md#installed-release-services)
 covers network membership, Postgres backup and moving the databases.
 
-The portal uses one configured authentication issuer, named by the deployment's
-`NORA_AUTHENTICATION_ISSUER` (default `portal`). For example, the private config
-can declare:
+An authentication issuer signs who somebody is for the management routes under
+`/app/v1/`. The private config declares one like this:
 
 ```toml
 [identity.authentication.portal]
@@ -123,23 +122,10 @@ key_env = "NORA_AUTHENTICATION_KEY"
 methods = { discord_oauth = "configured-discord-client-id", telegram_oidc = "configured-telegram-client-id" }
 ```
 
-Store the referenced key in private `[credentials]`, with environment overrides
-on that reference name. Use a distinct signing key of at least 32 bytes, separate
-from `AUTH_SECRET`, OTP and provisioning credentials. Method values must match
-the actual gateway provider client IDs; only configure verified login methods.
-Signal/WhatsApp code methods use their configured OTP proof issuer and are
-login proof, never linking consent.
-
-The existing private Compose projection derives `NORA_IDENTITY_BACKEND` from
-config for the portal and projects only its selected issuer key to the native
-`NORA_AUTHENTICATION_KEY`. OTP custom aliases remain supported. An unconfigured
-portal issuer gets no other issuer's key; managed mode still refuses file
-fallback. Ory admin keys, provisioning tokens and model keys are not portal
-credentials. Optional `AUTH_TELEGRAM_ID` and `AUTH_TELEGRAM_SECRET` use the same
-private credential delivery. Recreate affected readers through the
-[validated-copy procedure](../../.agents/skills/nora-deploy/SKILL.md#3-config-change)
-after changing these loaded-once settings; updating source does not update an
-installed helper or live process.
+Store the referenced key in private `[credentials]`, at least 32 bytes and used
+for nothing else. Method values must match the actual client IDs; only configure
+verified login methods. Signal and WhatsApp code methods use their configured OTP
+proof issuer and are login proof, never linking consent.
 
 Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
@@ -844,7 +830,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | DATABASE_URL / store.database_url_env | credentials / legacy derived Postgres URL | Nora, presence, analytics; native Compose URL and aliases | store health plus a read-only store operation |
 | POSTGRES_PASSWORD | credentials | db native POSTGRES_PASSWORD | native DB readiness and read-only query |
 | RUSTFS_ROOT_USER/PASSWORD | credentials | RustFS native env; Nora custody refs | generated synthetic blob write/read/remove under operator scope |
-| DISCORD_CLIENT_ID/SECRET, AUTH_SECRET | credentials | portal AUTH_DISCORD_ID/SECRET, AUTH_SECRET | portal authentication using authorized operator session |
+| DISCORD_CLIENT_ID/SECRET | credentials | Kratos, for [signing in with Discord](ory.md#signing-in-with-discord) | a sign-in with Discord |
 | NORA_BRIDGE_TOKEN / NORA_BRIDGE_API_TOKEN | credentials | Nora, for the Instagram bridge's social addresses (that bridge reads API_TOKEN first, TOKEN is the fallback, so both are one value); Nora's own `/app/v1/bridge/`; the sound an audio controller sends the wake gate | `/app/v1/bridge/health` answers with it |
 | `<PLATFORM>_BRIDGE_CREDENTIAL` / `[platforms.<name>] credential_env` | credentials, printed by `nora auth service` | Nora only: what that bridge knows her by. One credential for two bridges stops her start | Nora starts, and the platform is live in `nora get health` |
 | `<PLATFORM>_BRIDGE_RECOGNISER` | credentials: the recogniser printed beside it | that bridge only, as `NORA_BRIDGE_RECOGNISER`; without it the bridge captures but `/ready` is 503, and with a malformed one it does not start | `/ready` answers 200 |
@@ -868,7 +854,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | LIFE360_* and maps refs | credentials | presence and configured Nora geocoding; scoped aliases | collector authenticated refresh/readback |
 | GOOGLE_OAUTH_*, Tavily/Exa, Steam, Giphy, MiniMax | credentials | Nora integration constructors / explicit native env | enabled integration's read-only functional operation |
 | GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON | credentials (inline JSON or host `.json` canonicalized by `secret_delivery`) | Nora Vertex AI image generation and Gemini TTS (`[google_cloud]`); projected via `secret_delivery` | signed JWT token mint + Vertex image/TTS smoke test |
-| NORA_OTP_*, MEDIA_ENCRYPTION_KEY | credentials | Nora; the public API door receives NORA_OTP_SECRET and the media key; the old portal only the OTP API bearer | OTP round trip / synthetic media round trip |
+| NORA_OTP_*, MEDIA_ENCRYPTION_KEY | credentials | Nora; the public API door receives NORA_OTP_SECRET and the media key | OTP round trip / synthetic media round trip |
 | SENTRY_DSN, LANGFUSE_OTLP_HEADERS | credentials | configured observability readers | accepted synthetic event / authenticated trace read |
 | `[providers.<name>] api_key_env` | credentials | named OpenAI-compatible model and media providers; projected via `secret_delivery` | synthetic request transport test; authorized media readback |
 | XAI_OAUTH_REFRESH_TOKEN, OPENAI_CODEX_REFRESH_TOKEN | credentials bootstrap only | Nora; existing state/*.json current chain | OAuth contract and keeper tests; state file retained |
@@ -958,7 +944,7 @@ python3 scripts/secret_delivery.py --runtime-root "$HOME/workspace/nora" --apply
 
 Dry run parses all assignments and the candidate TOML without printing values.
 Apply selects configured credential references and native service credentials; general
-deployment variables such as AUTH_URL remain in .env. It makes a private backup
+deployment variables such as TZ remain in .env. It makes a private backup
 of config, legacy env, previous secret and the entire
 state directory, then atomically writes mode-0600 secret.toml. It retains .env
 and leaves all OAuth state untouched. Unsupported dotenv interpolation/encoding

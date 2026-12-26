@@ -26,7 +26,7 @@ body:
         - signal / whatsapp (platforms, signal-cli, bridges)
         - media (describe / image-gen / STT-TTS / custody)
         - presence-analytics (places / stays / dashboards)
-        - portal (nora-app web)
+        - portal (the web app)
         - search (exa / tavily / web tools)
         - memory (honcho / recall / prefill)
         - observability (tracing / logging / alerts / sentry)

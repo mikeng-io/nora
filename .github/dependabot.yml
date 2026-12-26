@@ -36,7 +36,6 @@ updates:
 - package-ecosystem: docker
   directories:
   - /
-  - /app
   - /deploy/accounts-sandbox
   - /deploy/aws
   - /deploy/bridge-projection
@@ -56,7 +55,6 @@ updates:
   - /deploy/voice-wake
   - /deploy/whatsapp-bridge
   - /site
-  - /tests/fixtures/download-egress
   schedule:
     interval: monthly
   assignees:
@@ -131,7 +129,6 @@ updates:
       - '*'
 - package-ecosystem: npm
   directories:
-  - /app
   - /deploy/computer/render
   - /deploy/voice-sidecar
   - /portal

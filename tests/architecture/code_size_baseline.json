@@ -443,9 +443,6 @@
  "tests/architecture/test_port_fakes_live_in_nora_testing.py": {
   "comment_blocks": 1
  },
- "tests/architecture/test_portal_locales_make_the_same_claims.py": {
-  "comment_blocks": 1
- },
  "tests/architecture/test_raw_model_calls_carry_their_own_machinery.py": {
   "comment_blocks": 4,
   "internal_docstrings": 2
@@ -640,11 +637,6 @@
    "build_handler": 169
   }
  },
- "tests/integration/probe_public_download.py": {
-  "functions": {
-   "PublicDownloadBoundary.test_real_ytdlp_ffmpeg_and_direct_subprocess_boundary": 559
-  }
- },
  "tests/integration/snapshot_rows.py": {
   "comment_blocks": 2
  },
@@ -705,11 +697,6 @@
  "tests/integration/test_platform_observation_ingest.py": {
   "comment_blocks": 1,
   "internal_docstrings": 5
- },
- "tests/integration/test_public_download.py": {
-  "functions": {
-   "test_real_downloader_boundary": 129
-  }
  },
  "tests/integration/test_redis_acl_roles.py": {
   "comment_blocks": 1,
@@ -1231,7 +1218,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 1,
-  "file_lines": 1403
+  "file_lines": 1393
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,

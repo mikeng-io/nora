@@ -1,5 +1,0 @@
-# Operator-installed opt-in only; see docs/operations/outbound-fetches.md.
-services:
-  app:
-    security_opt:
-      - seccomp=/etc/docker/nora-download-seccomp.json

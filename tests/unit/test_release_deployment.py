@@ -84,7 +84,7 @@ def test_host_validation_failure_never_recreates_services_or_records_success(tmp
     runtime = tmp_path / 'runtime'
     runtime.mkdir()
     (runtime / 'config.toml').write_text('[example]\nenabled=true\n')
-    (runtime / 'secret.toml').write_text('[credentials]\nAUTH_SECRET="synthetic-portal"\n')
+    (runtime / 'secret.toml').write_text('[credentials]\nSENTRY_DSN="synthetic-portal"\n')
     control = tmp_path / 'control'
     control.mkdir()
     commands = []
@@ -96,7 +96,7 @@ def test_host_validation_failure_never_recreates_services_or_records_success(tmp
                 '--env-file', str(control / '.secret-delivery/compose.env'),
                 '-f', str(control / '.secret-delivery/compose.json')]
             assert (control / '.secret-delivery/compose.env').read_text() == (
-                "AUTH_SECRET='synthetic-portal'\n")
+                "SENTRY_DSN='synthetic-portal'\n")
         if command[0:2] == ['docker', 'compose'] and 'config' in command:
             resolved = copy.deepcopy(compose)
             resolved['name'] = 'nora'
@@ -532,7 +532,6 @@ def publisher_source(tmp_path, monkeypatch):
         target = repo / dockerfile
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / dockerfile, target)
-    (repo / 'app/package-lock.json').write_text('{"generated": true}')
     for name in ('pyproject.toml', 'uv.lock'):
         shutil.copy(ROOT / name, repo / name)
     shutil.copy(ROOT / 'docker-compose.yml', repo)
@@ -679,7 +678,7 @@ def test_master_build_requires_successful_trusted_exact_source_ci(
     monkeypatch.setattr(subprocess, 'run', execute)
     monkeypatch.setattr(sys, 'argv', ['release_bundle.py', 'build', '--channel', 'master',
                                    '--version', git('describe', '--tags'),
-                                   '--source', state['current'], '--image', 'app'])
+                                   '--source', state['current'], '--image', 'voice-sidecar'])
     with pytest.raises((ValueError, RuntimeError), match='CI'):
         bundle.main()
     assert built == [] and not Path('release-output').exists()
@@ -697,7 +696,7 @@ def test_complete_image_build_uses_selected_source_version_and_channel(
     selected = bundle.select('mikeng-io/nora', channel.split('-')[0],
                              'v7.11.0' if channel == 'release' else '', '')
     real_execute, real_run = subprocess.run, bundle.run
-    Path('app/untracked.generated').write_text('must never enter the image')
+    Path('deploy/voice-sidecar/untracked.generated').write_text('must never enter the image')
     built, prepared = [], []
 
     def run(*command):
@@ -716,10 +715,10 @@ def test_complete_image_build_uses_selected_source_version_and_channel(
         if command[:3] != ['docker', 'buildx', 'build']:
             return real_execute(command, **kwargs)
         built.append(command)
-        if Path(command[-1]).name == 'app':
+        if Path(command[-1]).name == 'voice-sidecar':
             assert not (Path(command[-1]) / 'untracked.generated').exists()
             assert (Path(command[-1]) / 'Dockerfile').read_bytes() == (
-                ROOT / 'app/Dockerfile').read_bytes()
+                ROOT / 'deploy/voice-sidecar/Dockerfile').read_bytes()
         metadata = Path(command[command.index('--metadata-file') + 1])
         metadata.write_text(json.dumps({'containerimage.digest': 'sha256:' + 'a' * 64}))
         return subprocess.CompletedProcess(command, 0)
@@ -748,7 +747,7 @@ def test_complete_image_build_uses_selected_source_version_and_channel(
     bundle.main()
     manifest = json.loads(Path('release-output/release.json').read_text())
     assert manifest['channel'] == selected['channel']
-    assert load('komodo_deploy').expected_images(manifest).items() <= manifest['services'].items()
+    assert load('komodo_deploy').expected_images(manifest) == manifest['services']
 
 
 def write_image_receipts(bundle, directory, version, commit, channel):
@@ -770,7 +769,7 @@ def test_bundle_refuses_receipts_outside_the_complete_selected_cohort(publisher_
     directory = Path('release-output')
     version = git('describe', '--tags')
     write_image_receipts(bundle, directory, version, state['current'], 'master')
-    path = directory / 'app.json'
+    path = directory / 'voice-sidecar.json'
     record = json.loads(path.read_text())
     if fault == 'missing':
         path.unlink()
@@ -997,7 +996,7 @@ def test_reuse_preserves_original_provenance_and_checks_current_inputs(
     directory = Path('release-output')
     write_image_receipts(bundle, directory, old_version, old_commit, 'master')
     _, previous = bundle.bundle(directory, old_version, old_commit, 'master')
-    old_app = copy.deepcopy(previous['artifacts']['app'])
+    old_image = copy.deepcopy(previous['artifacts']['voice-sidecar'])
     Path('unrelated.txt').write_text('generated unrelated change')
     git('add', '.')
     git('commit', '-qm', 'fix: generated unrelated source change')
@@ -1013,20 +1012,22 @@ def test_reuse_preserves_original_provenance_and_checks_current_inputs(
         return real_run(*command)
 
     monkeypatch.setattr(bundle, 'run', run)
-    bundle.publish_image(SimpleNamespace(image='app', directory=directory, version=version,
-                                        channel='master'), commit, previous)
+    bundle.publish_image(SimpleNamespace(
+        image='voice-sidecar', directory=directory, version=version, channel='master'),
+        commit, previous)
     generated, manifest = bundle.bundle(directory, version, commit, 'master', previous)
     assert manifest['commit'] == commit and manifest['version'] == version
-    assert manifest['artifacts']['app'] == old_app  # no relabel/restamp of reused bytes
-    assert manifest['artifacts']['app']['commit'] == old_commit != commit
-    assert generated['services']['app']['image'] == old_app['image']
+    # no relabel/restamp of reused bytes
+    assert manifest['artifacts']['voice-sidecar'] == old_image
+    assert manifest['artifacts']['voice-sidecar']['commit'] == old_commit != commit
+    assert generated['services']['voice-sidecar']['image'] == old_image['image']
     assert len(manifest['services']) == len(set(bundle.BUILDS) - bundle.OPT_IN) + 2
     assert len(manifest['artifacts']) == len(bundle.BUILDS)
-    assert commands == [('docker', 'buildx', 'imagetools', 'inspect', old_app['image'])]
+    assert commands == [('docker', 'buildx', 'imagetools', 'inspect', old_image['image'])]
     # Same context is insufficient without the exact previous provenance receipt.
-    forged = json.loads((directory / 'app.json').read_text())
+    forged = json.loads((directory / 'voice-sidecar.json').read_text())
     forged['artifact']['version'] = 'v1.0.0'
-    (directory / 'app.json').write_text(json.dumps(forged))
+    (directory / 'voice-sidecar.json').write_text(json.dumps(forged))
     with pytest.raises(ValueError, match='provenance'):
         bundle.bundle(directory, version, commit, 'master', previous)
 
@@ -1036,14 +1037,15 @@ def test_reuse_preserves_original_provenance_and_checks_current_inputs(
                                    'signal-recipe', 'whatsapp-recipe'])
 def test_reuse_invalidates_changed_effective_inputs(publisher_source, monkeypatch, change):
     bundle, state, git = publisher_source
-    name = 'app'
+    name = 'voice-sidecar'
     if change in ('signal-recipe', 'whatsapp-recipe'):
         name = 'signal-bridge' if change == 'signal-recipe' else 'whatsapp-bridge'
     old = bundle.build_inputs(name, state['current'])
     assert old['reusable']  # positive control: actual reviewed recipe is admitted
-    paths = {'lockfile': 'app/package-lock.json', 'dockerfile': 'app/Dockerfile',
-             'basepin': 'app/Dockerfile', 'ignore': 'app/.dockerignore',
-             'specific-ignore': 'app/Dockerfile.dockerignore',
+    folder = 'deploy/voice-sidecar/'
+    paths = {'lockfile': folder + 'package-lock.json', 'dockerfile': folder + 'Dockerfile',
+             'basepin': folder + 'Dockerfile', 'ignore': folder + '.dockerignore',
+             'specific-ignore': folder + 'Dockerfile.dockerignore',
              'workflow': '.github/workflows/release-images.yml',
              'signal-recipe': 'deploy/signal-bridge/Dockerfile',
              'whatsapp-recipe': 'deploy/whatsapp-bridge/Dockerfile'}
@@ -1073,13 +1075,16 @@ def test_reuse_invalidates_changed_effective_inputs(publisher_source, monkeypatc
 def test_unknown_reuse_evidence_bootstraps_and_unavailable_registry_refuses(
         publisher_source, monkeypatch):
     bundle, state, _ = publisher_source
-    inputs = bundle.build_inputs('app', state['current'])
-    assert bundle.reusable_artifact('app', inputs, {}) is None
-    assert bundle.reusable_artifact('app', inputs, {'artifacts': {'app': {'name': 'app'}}}) is None
-    assert bundle.reusable_artifact('app', dict(inputs, reusable=False), {}) is None
-    artifact = {'name': 'app', 'image': images(bundle)['app'], 'commit': state['current'],
+    inputs = bundle.build_inputs('voice-sidecar', state['current'])
+    assert bundle.reusable_artifact('voice-sidecar', inputs, {}) is None
+    assert bundle.reusable_artifact('voice-sidecar', inputs, {
+        'artifacts': {'voice-sidecar': {'name': 'voice-sidecar'}}}) is None
+    assert bundle.reusable_artifact('voice-sidecar', dict(inputs, reusable=False), {}) is None
+    artifact = {'name': 'voice-sidecar', 'image': images(bundle)['voice-sidecar'],
+                'commit': state['current'],
                 'version': 'v7.11.0', 'channel': 'master', 'inputs': inputs}
-    previous = {'services': {'app': artifact['image']}, 'artifacts': {'app': artifact}}
+    previous = {'services': {'voice-sidecar': artifact['image']},
+                'artifacts': {'voice-sidecar': artifact}}
 
     def unavailable(*command):
         assert command[:4] == ('docker', 'buildx', 'imagetools', 'inspect')
@@ -1087,7 +1092,7 @@ def test_unknown_reuse_evidence_bootstraps_and_unavailable_registry_refuses(
 
     monkeypatch.setattr(bundle, 'run', unavailable)
     with pytest.raises(RuntimeError, match='registry unavailable'):
-        bundle.reusable_artifact('app', inputs, previous)
+        bundle.reusable_artifact('voice-sidecar', inputs, previous)
 
 
 def test_nora_stamp_is_never_reused_and_signal_fetched_bytes_invalidate(publisher_source):
@@ -1106,7 +1111,7 @@ def test_native_reconcile_forces_only_explicit_file_readers(tmp_path, monkeypatc
     resolved = {'services': {
         'nora': {'volumes': [{'target': '/app/policy.toml'}, {'target': '/app/config.toml'}]},
         'presence': {'volumes': [{'target': '/app/config.toml'}]},
-        'app': {'volumes': [{'target': '/app/identity.toml'}]},
+        'bridge-projection': {'volumes': [{'target': '/app/identity.toml'}]},
         'signal-bridge': {}}}
     pins = dict.fromkeys(resolved['services'], 'synthetic-image')
     commands = []
@@ -1114,7 +1119,7 @@ def test_native_reconcile_forces_only_explicit_file_readers(tmp_path, monkeypatc
     wrapper.reconcile_services(['docker', 'compose'], pins,
                                wrapper.reload_services(resolved, pins, request))
     assert len(commands) == 1 and '--force-recreate' not in commands[0]
-    assert commands[0][-4:] == ['nora', 'presence', 'app', 'signal-bridge']
+    assert commands[0][-4:] == ['nora', 'presence', 'bridge-projection', 'signal-bridge']
     request.write_text(json.dumps({'files': ['policy.toml']}))
     readers = wrapper.reload_services(resolved, pins, request)
     wrapper.reconcile_services(['docker', 'compose'], pins, readers)
@@ -1152,7 +1157,7 @@ def test_scoped_reload_consumed_only_after_verified_transaction(
 def test_unknown_compose_build_contract_refuses_publication(change):
     bundle = load('release_bundle')
     compose = source()
-    compose['services']['app']['build'][change] = (
+    compose['services']['voice-sidecar']['build'][change] = (
         {'GENERATED_ARG': 'different'} if change == 'args' else 'unknown')
     with pytest.raises(ValueError, match='build inputs'):
         bundle.render(compose, images(bundle), 'v7.11.1', 'b' * 40)
@@ -1322,21 +1327,6 @@ def test_previous_manifest_compatibility_keeps_image_and_cohort_checks(fault):
         bundle.validate_manifest(previous, previous=True)
 
 
-def test_a_release_from_before_the_site_moved_out_is_accepted_for_rollback_only():
-    bundle = load('release_bundle')
-    wrapper = load('komodo_deploy')
-    _, previous = bundle.render(source(), images(bundle), 'v7.20.7', 'b' * 40)
-    previous['services']['site'] = 'ghcr.io/mikeng-io/nora-site@sha256:' + 'c' * 64
-    bundle.validate_manifest(previous, previous=True)
-    with pytest.raises(ValueError, match='service set'):
-        bundle.validate_manifest(previous)
-    assert 'site' not in bundle.BUILDS
-    assert 'site' not in wrapper.expected_images(previous)
-    previous['services']['site'] = previous['services']['nora']
-    with pytest.raises(ValueError, match='site'):
-        wrapper.expected_images(previous)
-
-
 def _pre_bridge_manifest(bundle):
     _, manifest = bundle.render(source(), images(bundle), 'v7.12.3', 'b' * 40)
     for name in ('signal-bridge', 'discord-bridge', 'bridge-projection'):
@@ -1388,7 +1378,7 @@ def test_previous_pre_bridge_manifest_refuses_incomplete_or_untrusted_state(faul
         external = previous['artifacts']['signal-cli']['inputs']['external']
         del external['signal-cli-0.14.7.tar.gz.asc']
     else:
-        previous['artifacts']['app']['inputs']['external'] = {'unexpected': 'd' * 64}
+        previous['artifacts']['voice-sidecar']['inputs']['external'] = {'unexpected': 'd' * 64}
     with pytest.raises(ValueError):
         bundle.validate_manifest(previous, previous=True)
 

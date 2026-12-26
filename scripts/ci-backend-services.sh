@@ -23,9 +23,8 @@ media() {
 }
 
 browser() {
-  npm ci --prefix app
   # The runner image has Chromium's libraries; --with-deps only re-fetches them through a slow mirror.
-  npm exec --prefix app -- playwright install chromium
+  bash scripts/ci-chromium.sh
 }
 
 ory() {

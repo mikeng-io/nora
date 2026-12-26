@@ -1,7 +1,7 @@
 import { ArrowUpRight, Check, CircleDashed, Clock, Phone, X } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
-import { checklistKey } from "../../../app/src/components/documents/checklist-state";
-import { telHref } from "../../../app/src/components/documents/contact-phone";
+import { checklistKey } from "./checklist-state";
+import { telHref } from "./contact-phone";
 import { ownStorage } from "../conversation/unsent";
 import { parts as together, t, tn } from "../i18n";
 import { store } from "../shell/store";

@@ -78,7 +78,7 @@ def areas(path: str) -> set[str]:
         found.add("portal")
     elif path.startswith("nora/"):
         found.add("runtime")
-    if path.startswith("app/"):
+    if path.startswith("portal/"):
         found.add("portal")
     if path.startswith(("deploy/",)) or path in {"Dockerfile", "docker-compose.yml", "compose.yml"}:
         found.add("deploy")

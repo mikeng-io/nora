@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { checklistKey } from "../../../app/src/components/documents/checklist-state";
+import { checklistKey } from "./checklist-state";
 import { CardView } from "../cards/CardView";
 import { writtenBy } from "../conversation/unsent";
 import { parseBlocks, type Node } from "./blocks";

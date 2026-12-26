@@ -262,8 +262,7 @@ NOT_PRODUCT_PATH = re.compile(
 )
 MIGRATION_PATH = re.compile(r"^nora/infra/sql/migrations/")
 SECURITY_PATH = re.compile(
-    r"^app/src/(?:app/api/|app/\[locale\]/login/|server/|proxy\.ts$)"
-    r"|^(?:nora/web/|nora/app/api|deploy/ory/|nora/infra/ory/)"
+    r"^(?:portal/src/gate/|nora/web/|nora/app/api|deploy/ory/|nora/infra/ory/)"
     r"|^nora/.*(?:access|polic|persons|security|guards)\w*\.py$"
     r"|(?:^|[/_.-])o?auth(?!or)|egress|secret|credential|disclos"
 )

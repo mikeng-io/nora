@@ -20,21 +20,13 @@ from scripts import affected_tests, ci_ledger, ci_ory, ci_turn, testmon_record
 # What holds the Instagram bridge to the platform contract; the `go` job runs it.
 _BRIDGE_SUITE = ("tests/fixtures/instagram_bridge/", "tests/web/api_conformance.py",
                  "tests/instagram_world.py", "tests/integration/test_instagram_bridge_conforms.py")
-_PORTAL_SHARES = (
-    "app/src/lib/documents/",
-    "app/src/components/documents/",
-    "app/public/icons/",
-    "assets/nora-emblem.svg",
-    "assets/nora-emblem-small.svg",
-)
 JOBS = (
     "python",
     "contracts",
     "graph-reader-pins",
     "ory",
     "ory-journey",
-    "portal",
-    "portal-browser",
+    "browser",
     "portal-static",
     "whatsapp-bridge",
     "go",
@@ -55,13 +47,8 @@ _ORY_PATHS = (
     "nora/policy.py", "scripts/check_ory_", "tests/integration/test_managed_",
 )
 _BROWSER_PATHS = (
-    "app/", "deploy/ory/", "nora/people/", "nora/web/", "nora/infra/computer/",
-    "nora/agent/web_browse", "nora/app/computer_", "nora/domain/computer.py",
-    "nora/infra/ory/", "nora/infra/sql/documents.py", "nora/infra/sql/otp.py",
-    "nora/persons.py", "nora/platform/signal/consent.py", "nora/policy.py",
-    "tests/integration/browser_driver.py",
-    "tests/integration/managed_ory.py", "tests/integration/test_managed_identity_journey.py",
-    "tests/integration/test_managed_portal_browser.py",
+    "nora/infra/computer/", "nora/agent/web_browse", "nora/app/computer_",
+    "nora/domain/computer.py", "nora/policy.py",
     "tests/integration/test_web_browse_journey.py", "tests/unit/test_web_browse_tool.py",
 )
 _GRAPH_READER_PATHS = (
@@ -71,10 +58,10 @@ _GRAPH_READER_PATHS = (
 _READ_BY = {
     "portal-static": (
         "deploy/portal/", "nora/documents/", ".release-please-manifest.json",
-        "tests/fixtures/group_music.json",
+        "tests/fixtures/group_music.json", "assets/nora-emblem.svg",
+        "assets/nora-emblem-small.svg",
     ),
     "ory": ("deploy/postgres/",),
-    "portal-browser": ("deploy/postgres/",),
     "aws": (
         "deploy/ory/", "deploy/postgres/", "deploy/portal/Dockerfile", "deploy/portal/Caddyfile",
         "config.example.toml",
@@ -105,17 +92,14 @@ def classify(
         if locked or (source and path.startswith(_ORY_PATHS)) or ci_ory.needs_ory(path):
             plan["ory"] = True
         if locked or (source and path.startswith(_BROWSER_PATHS)):
-            plan["portal-browser"] = True
+            plan["browser"] = True
         if source and path.startswith(_GRAPH_READER_PATHS):
             plan["graph-reader-pins"] = True
         # These component contracts read shared generated schemas/fixtures.
         if path.startswith("nora/documents/"):
-            plan["portal"] = plan["codeql-javascript"] = True
+            plan["codeql-javascript"] = True
         if path.startswith(_BRIDGE_SUITE):
             plan["go"] = plan["codeql-go"] = True
-        # The new portal is built from these until the old one goes.
-        if path.startswith(_PORTAL_SHARES):
-            plan["portal-static"] = True
         name = Path(path).name
         suffix = Path(path).suffix
         if path in _EVERY_JOB:
@@ -138,13 +122,9 @@ def classify(
             plan["codeql-python"] = True
         if suffix in _JAVASCRIPT:
             plan["codeql-javascript"] = True
-        web_job = (
-            "portal" if path.startswith("app/")
-            else "portal-static" if path.startswith("portal/") else None
-        )
-        if web_job:
+        if path.startswith("portal/"):
             if suffix != ".md" or dependency:
-                plan[web_job] = True
+                plan["portal-static"] = True
                 if dependency or name.endswith("config.json"):
                     plan["codeql-javascript"] = True
         elif source and path.startswith(("deploy/instagram-bridge/", "deploy/http-egress/")):

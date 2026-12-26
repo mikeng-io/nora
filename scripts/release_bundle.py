@@ -24,7 +24,6 @@ import yaml
 BUILDS = {
     'http-egress': ('deploy/http-egress', 'deploy/http-egress/Dockerfile'),
     'nora': ('.', 'Dockerfile'),
-    'app': ('app', 'app/Dockerfile'),
     'stt': ('deploy/stt', 'deploy/stt/Dockerfile'),
     'voice-sidecar': ('deploy/voice-sidecar', 'deploy/voice-sidecar/Dockerfile'),
     'voice-wake': ('deploy/voice-wake', 'deploy/voice-wake/Dockerfile'),
@@ -44,7 +43,6 @@ PORTAL_EXTENSION = 'x-nora-portal'
 # inputs outside their context. A changed recipe builds until reviewed here.
 REUSE_RECIPES = {
     'http-egress': 'e76622fa8e64ada65b2e3a0e73d69a59b9b257220295e545bc365e3767318e31',
-    'app': 'b665b88d415cba8743fb513a64ae074db0a5188a48fc700e7951a1f36a66556e',
     'stt': '48a97147526cad04b69a5c08c4a5c34f3839e8d40c5d36a7541cc1bacfa76168',
     'voice-sidecar': '75e2c3ffadcac1db1cbcad7a57d29e8d9468b071e7145e8d90b696fd2d4f7532',
     'voice-wake': '07adf1ebfc31508963b0298917adf03aa5cae5951dff85df2cf48572414aa101',
@@ -105,8 +103,8 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
         builds = builds - {'signal-bridge', 'discord-bridge', 'bridge-projection'} | {'signal-cli'}
     if previous and 'alert-bridge' in services:
         builds.add('alert-bridge')
-    if previous and 'site' in services:  # releases before the site moved out
-        builds.add('site')
+    if previous:  # releases before the site moved out, and before the old web app went
+        builds |= {'site', 'app'} & set(services)
     if set(services) != builds - OPT_IN | {'presence', 'analytics'}:
         raise ValueError('deployment service set differs from owned cohort')
     images = {**{n: a['image'] for n, a in artifacts.items() if n in OPT_IN}, **services}

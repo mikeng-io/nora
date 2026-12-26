@@ -49,7 +49,7 @@ def test_the_deploy_never_names_an_opt_in_service(tmp_path, monkeypatch):
     _, compose, manifest = _release()
     wrapper = _load('komodo_deploy')
     (tmp_path / 'config.toml').write_text('[example]\nenabled=true\n')
-    (tmp_path / 'secret.toml').write_text('[credentials]\nAUTH_SECRET="synthetic"\n')
+    (tmp_path / 'secret.toml').write_text('[credentials]\nSENTRY_DSN="synthetic"\n')
     verified = []
     (tmp_path / 'verify-deploy.py').write_text(
         'import json, pathlib\n'

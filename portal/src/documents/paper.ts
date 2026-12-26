@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { flushSync } from "react-dom";
-import { markLinksForPrint } from "../../../app/src/lib/documents/print";
+import { markLinksForPrint } from "./print";
 import { onPaper } from "../shell/dark";
 import { store } from "../shell/store";
 

@@ -175,7 +175,7 @@
 | operations | [operations/install.md](operations/install.md) | what works for installing Nora today and what blocks a clean-host first install |
 | operations | [operations/observability.md](operations/observability.md) | how observability is deployed, instrumented, queried and recovered |
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos, Keto and Hydra surfaces that managed identity and the issuer run against |
-| operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |
+| operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews and media |
 | operations | [operations/platforms.md](operations/platforms.md) | how to connect, verify and disconnect each chat platform and Discord voice |
 | operations | [operations/runbook.md](operations/runbook.md) | how Nora is operated day to day and recovered when something breaks |
 | operations | [operations/work-door.md](operations/work-door.md) | how to run Nora so that she waits for nothing and works only when asked |
