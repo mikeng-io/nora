@@ -91,7 +91,7 @@ class CardDesk:
         made = await self._maker.make(raw)
         if isinstance(made, CardFault):
             return made
-        fault = self._deps.deliverer.card_fault(text, made.spec)
+        fault = await self._deps.deliverer.card_fault(text, made.spec)
         return CardFault((_REASONS.get(fault, _BLOCKED),)) if fault else card_record(made)
 
     async def beside(self, text: str, raw: Any) -> tuple[dict[str, Any] | None, dict | None]:

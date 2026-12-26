@@ -97,7 +97,7 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
     fields = {f.name for f in dataclasses.fields(Dependencies)}
     added = {"graph_observe", "managed_link_delivery", "profile_screen", "wake_poller",
              "recognition_loop", "area_loops", "owed_readings", "model_answers", "lapsed_files",
-             "job_results"}
+             "job_results", "computer"}
     retired = {
         "dream_adaptors", "dream_schedule_clock", "dream_schedules", "language_scopes",
         "language_store", "memory", "profile_cited", "unit_scopes", "wake_evaluator",
@@ -108,7 +108,7 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
     assert added | {"drafts", "access", "managed_services", "managed_session", "slots"} <= fields
     assert retired.isdisjoint(fields), retired & fields
     assert "proactive_poller" in fields
-    assert len(fields) == 78
+    assert len(fields) == 79
     assert isinstance(subject.deps.wake_poller, WakePoller)
     assert subject.deps.wake_poller._review is not None
     assert not requests

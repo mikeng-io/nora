@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from getpass import getpass
@@ -20,6 +20,8 @@ from secrets import token_hex
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError, WaiterError
+
+from computer_place import COMPUTER_ZONES, NETWORK, taken_down
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -115,7 +117,7 @@ class Installation:
         self.repository, self.secret = self.name.lower(), f"{self.name.lower()}-files"
         self.aws = {name: session.client(name) for name in (
             "sts", "cloudformation", "ecr", "ecs", "logs", "s3", "scheduler", "secretsmanager")}
-        self.buckets = session.resource("s3")
+        self.buckets, self.networks = session.resource("s3"), session.resource("ec2").vpcs
         self.stacks = self.aws["cloudformation"]
 
     # --- What is there.
@@ -172,7 +174,8 @@ class Installation:
         """What stays without the stack. A thing counts when it has the name AWS or `up` gives it,
         and no tag of another stack. Without a tag that says test it counts as live."""
         for what, name, tags, delete in (
-                *self.kept_buckets(), *self.kept_secret(), *self.kept_images(), *self.kept_logs()):
+                *self.kept_buckets(), *self.kept_secret(), *self.kept_images(), *self.kept_logs(),
+                *self.kept_networks()):
             if self.is_mine(tags):
                 yield Left(what, name, tags.get(MODE_TAG, "live"), delete)
 
@@ -245,6 +248,25 @@ class Installation:
                     yield "a log, in the group", name, tags, lambda name=name: (
                         logs.delete_log_group(logGroupName=name))
 
+    def kept_networks(self) -> Iterator[Found]:
+        """Her computer's, which holds nothing: `down` deletes it in live too."""
+        for network in self.networks.filter(
+                Filters=[{"Name": "tag:Name", "Values": [f"{self.name} computer"]}]):
+            tags = plain(network.tags)
+            if made_for(tags) == self.name:  # anybody may have given theirs this name
+                yield (NETWORK, network.id, tags | {MODE_TAG: "test"},
+                       lambda network=network: taken_down(network))
+
+    def network_in_use(self) -> str:
+        """The one of the computer that the stack has now, if it has one."""
+        if not self.stack():
+            return ""
+        pages = self.stacks.get_paginator("list_stack_resources").paginate(StackName=self.name)
+        return next((each["PhysicalResourceId"] for page in pages
+                     for each in page["StackResourceSummaries"]
+                     if each["LogicalResourceId"] == "Nowhere"
+                     and not each["ResourceStatus"].startswith("DELETE")), "")
+
     # --- Up.
 
     def up(self) -> None:
@@ -255,6 +277,7 @@ class Installation:
                 raise Stopped(f"The name {name} is taken by another stack, {made_for(tags)}, "
                               f"for {what}. Say another STACK.")
         files = self.files()
+        zone = self.computer_zone(files)
         status = stack["StackStatus"] if stack else ""
         made_as = mode_of(stack) if stack else ""
         if status.endswith("IN_PROGRESS") or status.startswith("DELETE"):
@@ -297,9 +320,11 @@ class Installation:
         if stack and first:
             say("Stack: the first try failed, so it is deleted and made again.")
             self.delete(stack)
+        looked_at = self.delete_unused_networks()  # there may be no room for another
         self.deploy(template, first, tags, {
             "DatabaseAddress": self.address, "ImageUri": image, "NoraFiles": arn,
-            "FilesVersion": version, "Mode": mode})
+            "FilesVersion": version, "Mode": mode, "ComputerZone": zone})
+        self.delete_unused_networks(but=looked_at)  # the one of a computer that was switched off
         self.start_sign_in_anew()
         outputs = outputs_of(self.stack() or {})
         sign_in = tomllib.loads(outputs["SignInToml"])["identity"]["managed"]
@@ -366,6 +391,16 @@ class Installation:
                 f"MEDIA_ENCRYPTION_KEY is not the one in the secret {self.secret}. Nobody could "
                 "read her files on AWS any more. Put the old one back into secret.toml.")
         return held
+
+    def computer_zone(self, files: str) -> str:
+        """Where her computer is made, or nothing when config.toml does not switch it on."""
+        config = tomllib.loads(json.loads(files)["config.toml"])
+        if not config.get("computer", {}).get("enabled"):
+            return ""
+        if self.region not in COMPUTER_ZONES:
+            raise Stopped(f"config.toml switches her computer on, and AWS has none in {self.region}. "
+                          "Set `enabled = false` in [computer], or say another REGION.")
+        return COMPUTER_ZONES[self.region]
 
     def folder(self) -> Path:
         if not self.given.get("FILES"):
@@ -532,6 +567,10 @@ class Installation:
         said = [line for name in logs if "-FunctionLog" in name for line in self.said(name, since)]
         return "\n".join([
             f"AWS could not finish. The first thing that failed:\n  {(failed or [status])[-1]}",
+            *(["An account has room for 5 networks (VPCs) in a Region unless AWS allows it more. "
+               "`make aws-status` names those of this stack. `make aws-up` deletes each that is not "
+               "in use, once AWS lets go of it."]
+              if "number of VPCs" in str(failed) else []),
             *(["What Nora's functions said:"] if said else []), *(f"  {line}" for line in said),
             *(["More is in these log groups in CloudWatch:"] if logs else []),
             *(f"  {name}" for name in logs), "Then run the same command again."])
@@ -624,13 +663,9 @@ Left for you, once; deploy/aws/README.md says how:
         else:
             say("Stack: there is none.")
         self.delete_schedules()
-        kept = []
-        for each in self.left():
-            if each.mode == "test" or told:
-                say(f"Deleting {each.what} {each.name}.")
-                each.delete()
-            else:
-                kept.append(each)
+        left = list(self.left())
+        kept = [each for each in left if each.mode != "test" and not told]
+        self.delete_all(each for each in left if each not in kept)
         if kept:
             say("\nThese stay, and cost what they did:")
             for each in kept:
@@ -639,6 +674,27 @@ Left for you, once; deploy/aws/README.md says how:
                 f"DELETE_DATA={self.name}")
         say("\nYour PostgreSQL was not touched: what Nora remembers, the people and their rights "
             "are still in it.")
+
+    def delete_unused_networks(self, but: Iterable[str] = ()) -> list[str]:
+        """Those that switching her computer off, or a try that failed, left of this stack. Gives
+        back the names of all that it looked at."""
+        kept = {self.network_in_use(), *but}
+        those = [each for each in self.left() if each.what == NETWORK and each.name not in kept]
+        self.delete_all(those)
+        return [each.name for each in those]
+
+    @staticmethod
+    def delete_all(those: Iterable[Left]) -> None:
+        """Deletes each, and names those that AWS does not let go yet."""
+        for each in those:
+            say(f"Deleting {each.what} {each.name}.")
+            try:
+                each.delete()
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] != "DependencyViolation":
+                    raise
+                say(f"AWS still holds {each.name}, for some hours after her computer was on. It is "
+                    "empty and costs nothing. `make aws-up` or `make aws-down` deletes it later.")
 
     def delete(self, stack: dict) -> None:
         self.stacks.delete_stack(StackName=stack["StackId"])
@@ -659,7 +715,7 @@ Left for you, once; deploy/aws/README.md says how:
 
     def status(self) -> None:
         self.where()
-        stack, left = self.stack(), list(self.left())
+        stack, left, used = self.stack(), list(self.left()), self.network_in_use()
         if stack:
             say(f"Stack: {stack['StackStatus']}, made as {mode_of(stack)}.")
             say(f"Image: {values_of(stack).get('ImageUri', 'none')}")
@@ -668,7 +724,7 @@ Left for you, once; deploy/aws/README.md says how:
         if left:
             say("Beside the stack:" if stack else "There is no stack. These stayed:")
             for each in left:
-                say(f"- {each.what} {each.name}: " + (
+                say(f"- {each.what} {each.name}: " + ("in use, " if each.name == used else "") + (
                     "`make aws-down` deletes it" if each.mode == "test" else
                     "`make aws-down` leaves it"))
         if not stack and not left:

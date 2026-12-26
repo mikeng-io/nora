@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import monotonic
@@ -199,11 +199,15 @@ class WorkDoorProcess:
         self, cfg: Any, deps: Any, services: Services, *, unwrap: Unwrap, port: int,
         private_port: int = PRIVATE_API_PORT, telegram: TelegramInside,
     ) -> None:
-        for name in ("subagent", "computer"):
-            if getattr(cfg, name).enabled:
+        rented = bool(cfg.computer.code_interpreter.arn)
+        for name, on in (("subagent", cfg.subagent.enabled),
+                         ("computer", cfg.computer.enabled and not rented)):
+            if on:
                 raise StartupError(
                     f"[{name}] enabled is true: its jobs live in the process that started them, "
                     "and the work door keeps none")
+        #: The rented computer ends with the work it was rented for.
+        self._computer = deps.computer.one_piece_of_work if deps.computer else nullcontext
         self.deps, self._unwrap, self._asked = deps, unwrap, port
         self._services, self._private_port = services, private_port
         self._telegram = telegram
@@ -269,7 +273,8 @@ class WorkDoorProcess:
     async def _whole(self, look: Awaitable[Answer]) -> Answer:
         async with (one_piece_of_work(self.deps.bridge_runtime.store._engine),
                     self._telegram.one_piece_of_work()):
-            answer = await look
+            async with self._computer():
+                answer = await look
             await self._read_platforms()
             return answer
 

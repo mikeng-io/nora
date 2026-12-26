@@ -43,6 +43,7 @@ def _with_files(
     monkeypatch.setenv("RUSTFS_ROOT_USER", RUSTFS_TEST_USER)
     monkeypatch.setenv("RUSTFS_ROOT_PASSWORD", RUSTFS_TEST_PASSWORD)
     return override_config(cfg, {
+        "identity.managed.timeout_seconds": 10.0,  # a busy machine, not an outage
         "media.enabled": True, "media.encryption_key_env": "DOOR_TEST_KEY",
         "media.rustfs": RustfsBlobConfig(
             enabled=True, bucket="door-threads", endpoint=rustfs_client.meta.endpoint_url),
@@ -145,7 +146,9 @@ async def test_a_file_is_checked_and_sent_with_every_default_thread_held(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, rustfs_client: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cfg = _with_files(door_config(example_config, tmp_path, ory), monkeypatch, rustfs_client)
+    cfg = _with_files(door_config(
+        example_config, tmp_path, ory, pool_size=8, statement_timeout_seconds=30.0),
+        monkeypatch, rustfs_client)
     async with door_world(cfg, clean_pg_url) as world:
         picture = await _picture(world)
         assert (await world.get("/v1/files/documents", headers=world.headers))[0] == 200

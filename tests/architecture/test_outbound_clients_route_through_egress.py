@@ -25,6 +25,7 @@ SEAMS = {
     "urllib.request": "Life360 collector runs outside the subject; socket guard refuses egress",
     "boto3": "config's S3 endpoint or AWS region; subject uses its workdir blob store",
     "botocore": "config's S3 endpoint or AWS region; subject uses its workdir blob store",
+    "urllib3": "no client: the errors that botocore lets through while an answer streams",
     "yt_dlp": "Discord music; socket and subprocess guards refuse isolation escapes",
     "opentelemetry.exporter.otlp.proto.http.trace_exporter": (
         "production OTLP is outside the subject; trials capture spans locally"

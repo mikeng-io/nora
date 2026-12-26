@@ -20,7 +20,9 @@ import nora
 from nora.__main__ import build_app
 from nora.app.bridge_reader import record_intake_event
 from nora.app.startup import StartupError
+from nora.domain.computer import computer_unit_scope
 from nora.domain.work_nudges import WorkKind
+from nora.infra.computer import code_interpreter
 from nora.infra.sql.work_nudges import nudges_of
 from nora.people import OPERATOR_TOKEN_ENV
 from nora.platform.bridge.intake import IntakeSettings
@@ -31,6 +33,7 @@ from tests.integration.work_door_world import (
     RECOGNISER,
     RECOGNISER_ENV,
     TOKEN,
+    UNIT,
     Bridge,
     World,
     message,
@@ -38,6 +41,8 @@ from tests.integration.work_door_world import (
     states,
     write_config,
 )
+from tests.unit.bedrock_wire import made_up_sign_in
+from tests.unit.code_interpreter_wire import ARN, CodeInterpreterWire
 
 pytestmark = pytest.mark.integration
 
@@ -222,6 +227,30 @@ async def test_an_event_has_sent_its_nudge_before_intake_can_answer(make, monkey
         # The intake route answers with what this returns, and nothing ran since it returned.
         await record_intake_event(store, message(41, "nora hello"))
         assert sent == [(WorkKind.ROOM, KEY, None)]
+
+
+async def test_a_rented_computer_ends_with_the_work_it_was_rented_for(
+        make, monkeypatch, tmp_path):
+    made_up_sign_in(monkeypatch, tmp_path)
+    aws = CodeInterpreterWire(tmp_path)
+    monkeypatch.setattr(code_interpreter, "interpreter_client", lambda *_, **__: aws.client())
+    async with make(computer={"enabled": True, "code_interpreter": {"arn": ARN}}).door() as door:
+        computer, scope = door.deps.computer, computer_unit_scope(UNIT)
+
+        async def turn(_kind, _key):
+            ran = await computer.run(scope=scope, command="echo 3", timeout_s=5)
+            assert (ran.stdout, len(aws.live)) == ("3\n", 1)
+
+        monkeypatch.setattr(door.deps.bridge_runtime.runner, "look", turn)
+        assert (await door.work("room", KEY))["state"] == "done"
+        assert (aws.live, len(aws.stopped)) == ({}, 1)
+
+
+async def test_it_refuses_the_computer_of_home_whose_jobs_live_in_one_process(make, monkeypatch):
+    monkeypatch.setenv("NORA_COMPUTER_TOKEN", "generated")
+    with pytest.raises(StartupError, match=r"\[computer\] enabled is true"):
+        async with make(computer={"enabled": True}).door():
+            pass
 
 
 async def test_no_read_of_the_private_door_leaves_anything_running(make, monkeypatch):

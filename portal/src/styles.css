@@ -411,7 +411,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 @media (min-width: 1100px) {
   @media (max-height: 1051px) and (min-height: 984px), (max-height: 923px) { .nav { height: 34px; } }
   @media (max-height: 983px) { .mini { display: none; } }
-  @media (max-height: 869px) and (min-height: 740px), (max-height: 672px) { .rail .lg-segmented { display: none; } }
+  @media (max-height: 869px) and (min-height: 740px), (max-height: 672px) { .rail .schemes { display: none; } }
   @media (max-height: 835px) and (min-height: 740px), (max-height: 626px) { .me { display: none; } }
   @media (max-height: 739px) { .rail :is(.rl, .now, .rl + .tacked, .rl + .note) { display: none; } }
 }
@@ -1533,14 +1533,19 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .panes.one .pane > div:has(> .row1) { margin-top: 16px; }
 .panes.one :is(.row1, div:has(> .row1)) + :is(.row1, div:has(> .row1)) { padding-top: 16px; border-top: 1px solid var(--p6); }
 .row1 > .tile + div { flex: 1 1 140px; min-width: 0; }
-.row1 .lg-segmented { --lg-tab-width: min(76px, calc((100vw - 134px) / 3)); }
-.rail .lg-segmented { --lg-tab-width: calc((var(--rail) - 34px) / 3); }
+/* The choice of light or dark: its names are all as wide in a row, and in the menu they fill its width. */
+.row1 [data-slot=toggle-group-item] { min-width: min(76px, calc((100vw - 134px) / 3)); }
+/* In the menu it is as high before it is there as with it, and a finger finds 44 px of it. */
+.rail .schemes { height: 32px; }
+.rail [data-slot=toggle-group] { width: 100%; }
+.rail [data-slot=toggle-group-item] { flex: 1; height: 28px; }
+@media (pointer: coarse) { .rail .schemes { height: 44px; } .rail [data-slot=toggle-group] { padding-block: 0; } }
 .gate .lg-segmented { --lg-tab-width: min(180px, calc((100vw - 48px) / 2)); }
 .proof .lg-segmented { --lg-tab-width: min(234px, calc((100vw - 88px) / 2)); }
 .addf .lg-segmented { --lg-tab-width: 142px; }
 .mtop .lg-segmented { --lg-tab-width: 48px; --lg-control-size: 40px; font-weight: 600; }
 @container (max-width: 759px) { .addf .lg-segmented { --lg-tab-width: calc((100cqw - 40px) / 2); } .mtop .word { display: none; } }
-.row1 a:not(.b) { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
+.row1 a:not(.b, [data-slot]) { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
 .row1 b { font-weight: 550; }
 /* What a device is told, under it. */
 .rings { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 2px 0 0 52px; color: var(--soft); } .rings > .i { width: 16px; height: 16px; } .rings > .small { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; } .rings > .b { margin: 0 -12px 0 11px; }
@@ -2122,7 +2127,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
   :root { --rail: 72px; }
   .rail { top: 0; height: 100dvh; margin: 0; border-radius: 0; align-items: center; padding: 16px 8px; }
   .rail .mark { padding: 4px 0 16px; }
-  .rail .mark span, .unit, .rl, .mini, .now, .nstat, .rail .lg-segmented, .me, .find kbd { display: none; }
+  .rail .mark span, .unit, .rl, .mini, .now, .nstat, .rail .schemes, .me, .find kbd { display: none; }
   .nav, .find { position: relative; width: 48px; height: 48px; justify-content: center; padding: 0; }
   .nav.nora { display: flex; }
   .nav.nora img { width: 32px; height: 32px; }
@@ -2182,7 +2187,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
   .thumb { grid-row: 1; width: 88px; height: 88px; }
   .steps { margin-inline: -16px; padding-left: 8px; scroll-padding-inline: 8px; }
   .steps::-webkit-scrollbar { display: none; }
-  .row1 > .lg-segmented, .row1 > .sel, .row1 > .ways { margin-left: 52px; }
+  .row1 > [data-slot=toggle-group], .row1 > .sel, .row1 > .ways { margin-left: 52px; }
 }
 /* With a keyboard up or a phone on its side, what was said gets the room. */
 @media (max-width: 1099px) and (max-height: 600px) {

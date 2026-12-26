@@ -15,4 +15,4 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["test_app.py", "test_deploy.py"]
+testpaths = ["test_app.py", "test_computer_times.py", "test_deploy.py"]

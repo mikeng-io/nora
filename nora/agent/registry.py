@@ -227,8 +227,8 @@ class ToolRegistry:
             | (frozenset() if computer is not None else COMPUTER_TOOLS)
             | (frozenset() if browser is not None and computer_admission is not None
                and browser_manager is not None else frozenset({"web_browse"}))
-            | (frozenset() if browser_manager is not None else frozenset({"computer_capture"}))
-            | (frozenset() if computer_admission is not None else frozenset({"computer_cancel"}))
+            | {f"computer_{tool}" for tool, of in (("capture", browser_manager), (
+                "cancel", computer_admission), ("session_list", computer_sessions)) if of is None}
             | (frozenset() if documents is not None else DOCUMENT_TOOLS)
             | (frozenset() if subagent is not None else SUBAGENT_TOOLS)
             | (frozenset() if video is not None else VIDEO_TOOLS)

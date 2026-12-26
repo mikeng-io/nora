@@ -7,7 +7,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Any, Literal, cast
 
-from nora.agent.toolkit.results import HELD, _send_status, held_note
+from nora.agent.toolkit.results import HELD, _send_status, held_note, unsent_note
 from nora.computer.adapters.tools.shared import (
     _COMPUTER_OFF,
     _COMPUTER_UNRECORDED,
@@ -654,7 +654,8 @@ async def _computer_export__check_delivery(c):
                 "reason": "the attachment was not sent",
                 (
                     "note"
-                ): "The file did not reach this chat. Say so plainly; don't claim it arrived.",
+                ): "The file did not reach this chat. " + unsent_note(
+                    c.deliverer, "Say so plainly; don't claim it arrived."),
             },
         )
     c.recorded = await c._export_record(c.tool, c._export_row(blob_key=c.key))

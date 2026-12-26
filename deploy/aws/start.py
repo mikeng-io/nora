@@ -89,8 +89,11 @@ def settings() -> dict:
         "obs": {"tracing": {
             "enabled": True, "exporter": "otlp_http", "aws_log_group": os.environ["SPANS"],
             "endpoint": f"https://xray.{os.environ['AWS_REGION']}.amazonaws.com/v1/traces"}},
-        # Their jobs live in the process that started them, and a function's ends with its call.
-        "subagent": {"enabled": False}, "computer": {"enabled": False},
+        # Its jobs live in the process that started them, and a function's ends with its call.
+        "subagent": {"enabled": False},
+        # Her work alone may rent one, and does where the installer has set `enabled`.
+        "computer": ({"code_interpreter": {"arn": os.environ["COMPUTER"]}}
+                     if "COMPUTER" in os.environ else {"enabled": False}),
     }
 
 

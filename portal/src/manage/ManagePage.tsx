@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { KeyRound, Search, Slash, X } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { readable, type Place } from "../api/managed";
@@ -60,7 +61,7 @@ export function ManagePage({ view }: { view: View }) {
       </nav>}
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
       <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : shown === "nora" ? <ThisNora /> : shown === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
-      {!top && managed.isSuccess && <p><Link to="/you" data-slot="button" className={buttonVariants({ variant: "outline" })}>{t("manage.toYou")}</Link></p>}
+      {!top && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
     </div>
   );
 }

@@ -640,6 +640,10 @@ enabled = false
 # read_timeout_seconds = 1.5
 # state_cache_seconds = 30
 
+# [computer.code_interpreter]
+# arn = ""                      # on AWS its stack fills this in: a computer rented for each piece of work
+# session_seconds = 900         # when AWS ends one that nothing else ended
+
 # [computer.scoped]
 # enabled = false               # one microVM per scope instead of one shared VM
 # registry = ""                 # the directory `nora-computer scope provision` writes

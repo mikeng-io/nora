@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -71,6 +72,7 @@ def test_the_first_up_makes_everything_in_order_and_says_what_is_left(desk, make
     [image] = desk.tools.pushed()
     assert _values(desk) == {
         "DatabaseAddress": ADDRESS, "ImageUri": image, "FilesVersion": f"{1:032d}", "Mode": "live",
+        "ComputerZone": "",
         "NoraFiles": f"arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:nora-files-madeup"}
     held = json.loads(desk.aws.secrets["nora-files"]["versions"][0])
     assert held["config.toml"] == FILES["config.toml"].removeprefix("# mine\n\n")
@@ -97,6 +99,95 @@ def test_a_second_up_changes_nothing_and_asks_for_no_address(desk, make, capsys)
     assert desk.aws.changes == []
     assert len(desk.tools.calls("docker")) == built
     assert "Stack: unchanged." in capsys.readouterr().out
+
+
+def test_her_computer_is_made_where_the_files_switch_it_on_and_goes_when_they_do_not(desk, make):
+    config = desk.folder / "config.toml"
+    for enabled, zone in (("true", "apse1-az1"), ("false", "")):
+        config.write_text(f"{FILES['config.toml']}[computer]\nenabled = {enabled}\n")
+        make("up")
+        assert _values(desk)["ComputerZone"] == zone
+    asked = json.loads(desk.template)["Parameters"]["ComputerZone"]["AllowedPattern"]
+    assert all(re.fullmatch(asked, zone) for zone in ("", *deploy.COMPUTER_ZONES.values()))
+
+
+ON = f"{FILES['config.toml']}[computer]\nenabled = true\n"
+
+
+@pytest.mark.parametrize("mode", ["live", "test"])
+def test_her_computers_network_stays_until_aws_lets_go_of_it(desk, make, capsys, mode):
+    (desk.folder / "config.toml").write_text(ON)
+    make("up", MODE=mode)
+    [name] = desk.aws.networks
+    others = desk.aws.networks["vpc-0a"] = {
+        "tags": {"Name": "Nora computer"}, "subnets": [], "groups": ["sg-0a"], "held": False}
+    capsys.readouterr()
+    make("down")
+    said = capsys.readouterr().out
+    assert f"AWS still holds {name}," in said and "costs nothing" in said
+    assert desk.aws.stacks[-1]["StackStatus"] == "DELETE_COMPLETE"
+    assert desk.aws.networks[name]["subnets"] and bool(desk.aws.buckets) == (mode == "live")
+    make("status")
+    assert f"{name}: `make aws-down` deletes it" in capsys.readouterr().out
+    desk.aws.networks[name]["held"] = False
+    make("down")
+    assert "AWS still holds" not in capsys.readouterr().out
+    assert desk.aws.networks == {"vpc-0a": others}
+
+
+def test_a_new_stack_begins_beside_a_network_that_is_held_and_deletes_one_that_is_not(desk, make):
+    (desk.folder / "config.toml").write_text(ON)
+    desk.aws.fails = [("Schema", "no such database")]
+    with pytest.raises(SystemExit):
+        make("up")
+    [first] = desk.aws.networks
+    make("up")
+    assert desk.aws.stacks[-1]["StackStatus"] == "CREATE_COMPLETE"
+    [_, second] = desk.aws.networks
+    make("down")
+    desk.aws.networks[first]["held"] = False
+    desk.aws.changes.clear()
+    make("up")
+    assert first not in desk.aws.networks and second in desk.aws.networks
+    changes = [name for name, _ in desk.aws.changes]  # an account may have room for no other
+    assert changes.index("delete_vpc") < changes.index("create_stack")
+
+
+def test_up_deletes_the_networks_that_its_stack_uses_no_more(desk, make, capsys):
+    config = desk.folder / "config.toml"
+    config.write_text(ON)
+    make("up")
+    [first] = desk.aws.networks
+    config.write_text(FILES["config.toml"])
+    capsys.readouterr()
+    make("up")
+    assert f"AWS still holds {first}," in capsys.readouterr().out
+    config.write_text(ON)
+    desk.aws.fails = [("Computer", "no such thing")]
+    with pytest.raises(SystemExit, match="no such thing"):
+        make("up")  # AWS undoes it, but for the network
+    capsys.readouterr()
+    make("up")
+    said = capsys.readouterr().out
+    [_, second, third] = desk.aws.networks
+    assert said.count(f"AWS still holds {first},") == said.count(f"holds {second},") == 1
+    assert third not in said
+    desk.aws.networks["vpc-0a"] = {
+        "tags": {"Name": "Nora computer", "nora-stack": "NoraTest"}, "subnets": [],
+        "groups": ["sg-0a"], "held": False}
+    for each in desk.aws.networks.values():  # the one in use, too: AWS would let it go
+        each["held"] = False
+    make("status")
+    said = capsys.readouterr().out
+    assert f"{third}: in use," in said and said.count("in use") == 1
+    make("up")
+    assert list(desk.aws.networks) == [third, "vpc-0a"]
+
+
+def test_an_account_without_room_for_another_network_is_told_so(desk, make):
+    desk.aws.fails = [("Nowhere", "The maximum number of VPCs has been reached.")]
+    with pytest.raises(SystemExit, match="room for 5 networks"):
+        make("up")
 
 
 def test_the_template_passes_through_a_bucket_of_its_own_and_holds_no_secret(desk, make):
@@ -247,6 +338,8 @@ def test_a_handover_from_other_files_is_no_failure_and_is_not_called_finished(de
     ({"policy.toml": "made-up-token = = 1"}, "policy.toml is not valid TOML"),
     ({"secret.toml": "[credentials]\n"}, "no MEDIA_ENCRYPTION_KEY"),
     ({"config.toml": FILES["config.toml"].replace(REGION, "us-east-1")}, "must be ap-southeast-1"),
+    ({"config.toml": "[computer]\nenabled = true\n", "REGION": "ap-east-1"},
+     "AWS has none in ap-east-1"),
     ({"policy.toml": f'a = "{"x" * 65_536}"'}, "64 KB"),
     ({"DATABASE_ADDRESS": "postgresql://owner:made-up-password@db.test"}, "a whole address"),
     ({"DATABASE_ADDRESS": ""}, "DATABASE_ADDRESS"),

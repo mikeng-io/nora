@@ -81,18 +81,22 @@ def _unavailable(repo, sha):
     raise RuntimeError("no answer from GitHub")
 
 
-@pytest.mark.parametrize(("edits", "verdict", "short"), [
-    ({}, lambda repo, sha: 0, True),
-    ({}, lambda repo, sha: 1, False),
-    ({}, lambda repo, sha: ci_plan.ci_turn.LATER, False),
-    ({}, _unavailable, False),
-    ({"nora/feature.py": "VALUE = 1\n"}, lambda repo, sha: 0, False),
-], ids=["passed", "failed", "not over", "no answer", "more than a version"])
+@pytest.mark.parametrize(("edits", "verdict", "body", "short"), [
+    ({}, lambda repo, sha: 0, None, True),
+    ({}, lambda repo, sha: 1, None, False),
+    ({}, lambda repo, sha: ci_turn.LATER, None, False),
+    ({}, lambda repo, sha: ci_turn.LATER, ci_turn.EARLY, True),
+    ({}, lambda repo, sha: 1, ci_turn.EARLY, False),
+    ({}, _unavailable, ci_turn.EARLY, False),
+    ({"nora/feature.py": "VALUE = 1\n"}, lambda repo, sha: 0, None, False),
+], ids=["passed", "failed", "not over", "opened early", "early and failed", "no answer",
+        "more than a version"])
 def test_a_release_repeats_no_job_that_passed_on_the_same_code(
-    tmp_path, monkeypatch, edits, verdict, short,
+    tmp_path, monkeypatch, edits, verdict, body, short,
 ):
     repo = tmp_path / "repo"
     event = _release_repo(repo, {**_RELEASE_BUMP, **edits})
+    event["pull_request"]["body"] = body
     asked = []
 
     def release_verdict(repo, sha):

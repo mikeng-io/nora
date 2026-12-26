@@ -1,0 +1,22 @@
+[
+  {"ask": "Split these evenly among Ash, Bo and Kim. Who pays whom?\nAsh hotel 2,340\nbo  Taxi 187.5\nKIM dinner $1,096.50\nAsh - snacks 84\nbo tickets 3x145",
+   "answer": "Each share is 1381.00. Bo pays Ash 758.50 and Kim pays Ash 284.50."},
+  {"ask": "What is the sum of all whole numbers from 1 to 5000 that 7 or 11 divides, but not both?",
+   "answer": "2602600"},
+  {"ask": "A loan of 250,000 at 3.6% a year, paid monthly over 7 years. What is the monthly payment and all the interest?",
+   "answer": "3371.36 a month and 33194.44 interest"},
+  {"ask": "Mean, median and sample standard deviation, to 3 decimals: 12.4 9.8 15.1 22.7 8.3 19.9 14.2 11.6 30.5 13.3 17.8 10.9",
+   "answer": "mean 15.542, median 13.750, standard deviation 6.314"},
+  {"ask": "Total by category, largest first, and leave out what was refunded:\nfood;120.40\nTravel;88\nfood ;45.15;refunded\ntravel;210.75\nhome;399.99\nFOOD;76.35\nhome;-50\nTravel;12.5;refunded",
+   "answer": "home 349.99, travel 298.75, food 196.75"},
+  {"ask": "How many Fridays the 13th were there from 1 January 2000 to 31 December 2024?",
+   "answer": "43"},
+  {"ask": "Best straight line y = a + bx through (1,2.1) (2,3.9) (3,6.2) (4,7.8) (5,10.1) (6,12.2). Give a, b and R squared to 4 decimals.",
+   "answer": "a -0.0200, b 2.0200, R squared 0.9982"},
+  {"ask": "Hours between start and end of each shift with the breaks taken off, and the total: Mon 08:45-17:20 break 45m; Tue 22:10-06:05 break 30m; Wed 13:00-21:35 break 1h; Fri 07:55-12:10 no break",
+   "answer": "Mon 7:50, Tue 7:25, Wed 7:35, Fri 4:15, together 27:05"},
+  {"ask": "In how many ways can 200 be paid with pieces of 1, 2, 5, 10, 20, 50 and 100?",
+   "answer": "73681"},
+  {"ask": "1,500 grows by 0.4% each month, and after that 200 is added at the end of the month. After how many months is it first above 20,000, and how much is it then?",
+   "answer": "77 months, 20033.06"}
+]

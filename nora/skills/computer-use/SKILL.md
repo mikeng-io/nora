@@ -18,6 +18,11 @@ its files between turns. The `<computer>` block tells you what is on it now:
 open tasks, running jobs, recent files and commands, and the links you made.
 Read it before you start, so you continue work instead of redoing it.
 
+Some installations lend you a computer for one task. The `note` of your first
+command or saved file then says so, and it holds over what this skill says about
+files that stay, jobs that go on, installing, the browser and the web: work with
+what is installed, finish before you answer, and send out or keep what must last.
+
 ## Use the computer for code or browser work
 
 The computer costs more turns than a direct tool. A sum or a percentage is

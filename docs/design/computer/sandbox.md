@@ -25,7 +25,7 @@ links:
   absolute escape or link trick reaching another. Two scopes never share an abbreviated owner; an
   existing owner that is not provably the same scope refuses before anything is changed. There is no
   shared scratch space, and no scope inherits another's fallback.
-- **The host owns the lifecycle.** The controller creates, restarts and stops production computers on a
+- **The host owns the lifecycle at home.** The controller creates, restarts and stops production computers on a
   narrow authenticated interface that accepts no free-form create parameters, shell or destroy. Work
   claims its scope's execution segment first and nested work inherits it; a stopped computer is
   restarted from its disk, never recreated. A computer stops only when positively quiet: no lease,
@@ -40,6 +40,30 @@ links:
   reports the computer degraded with the reason and the deploy read-back warns, while Nora keeps
   serving and every scope reads as unavailable. It is never confused with a scope that has no VM,
   which is the same answer for a different cause.
+
+## Rented for a piece of work
+
+Where nothing of Nora runs between messages, no computer does either. The same port and tools then
+stand before a machine of AgentCore Code Interpreter (`nora/infra/computer/code_interpreter.py`).
+
+| | at home | rented |
+|---|---|---|
+| begins | provisioned by the host | with a scope's first call in a piece of work |
+| ends | never by itself; its disk stays | with the work, when its hold is lost, or at its time limit |
+| exclusion | a lease for each call, in the one process | a hold on the scope in PostgreSQL for as long as the machine lives |
+| while it is taken | a live call waits a little | a call from other work is unavailable, as busy |
+| network | the public web through one gateway | none that leads out |
+| terminals, long jobs, browser | yes | unavailable |
+| sessions and the block about them | yes | none, because no task continues there |
+
+- **One machine serves one scope,** and no other work of that scope reaches it. The hold names the
+  machine, so whoever takes the scope after a run that broke off ends that one first.
+- **An ended machine is said, never papered over.** The next call is unavailable and says that the
+  files are gone; only the one after it begins anew.
+- **The machine learns nothing of whose it is:** no scope, name, address or credential is sent.
+- **What a file is, Nora measures.** The digest the machine gives must fit the bytes that arrive.
+- **The tools' texts tell of the computer at home.** What differs is said once, in the result of a
+  command or a saved file.
 
 ## Sessions and audit
 

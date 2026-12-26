@@ -34,6 +34,7 @@ from nora.infra.computer.probe import ComputerdProbe
 from nora.infra.sql.computer_events import SqlComputerEventStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.computer_sessions import SqlComputerSessionStore
+from nora.obs.tracing import span
 
 log = logging.getLogger("nora.computer.wire")
 
@@ -63,7 +64,7 @@ def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
     # Computer sessions, derived by code on every computer call, and the process's ONE lease
     # table: one instance shared by every turn and the sweeper, which is what makes an in-
     # process lock a lock (one Nora process; `ComputerLeases` says so).
-    computer_sessions: ComputerSessionStore = SqlComputerSessionStore(engine)
+    computer_sessions: ComputerSessionStore | None = SqlComputerSessionStore(engine)
     computer_leases = ComputerLeases()
     # The runtime: `ComputerdRuntime`, built ONLY when `[computer] enabled`
     # (see the settings below for the rest of `[computer]`). Built here,
@@ -72,7 +73,13 @@ def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
     computer_metrics: ComputerMetrics | None = None
     computer_probe: ComputerdProbe | None = None
     computer_token: str | None = None
-    if cfg.computer.enabled:
+    if cfg.computer.enabled and cfg.computer.code_interpreter.arn:
+        computer_metrics = ComputerMetrics(metrics, audit_tools=COMPUTER_TOOLS)
+        computer_metrics.prime()
+        computer = _code_interpreter(cfg, engine, computer_metrics)
+        # A session is a task that goes on in a later pass, and nothing is left there for one.
+        computer_sessions = None
+    elif cfg.computer.enabled:
         import nora.memory as memory
         from nora.infra.computer.client import ComputerdRuntime
 
@@ -105,6 +112,20 @@ def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
     )
 
 
+def _code_interpreter(cfg: Any, engine: Any, observer: ComputerMetrics) -> SandboxRuntime:
+    import nora.memory as memory
+    from nora.infra.computer.code_interpreter import CodeInterpreterRuntime, interpreter_client
+    from nora.infra.sql.room_holds import SqlRoomHolds
+
+    rented = cfg.computer.code_interpreter
+    return CodeInterpreterRuntime(
+        interpreter=rented.identifier,
+        client=interpreter_client(rented.region, seconds=rented.session_seconds),
+        holds=SqlRoomHolds(engine, work=True), session_seconds=rented.session_seconds,
+        max_output_chars=cfg.computer.max_output_chars, observer=observer,
+        effects=memory.EffectRecorder(memory.wire.act_envelope(engine)), span=span)
+
+
 @dataclass(frozen=True)
 class ScopedWiring:
     browser_manager: Any
@@ -129,6 +150,8 @@ async def scoped(
     browser_manager = computer_queue_runner = None
     browser_tabs = computer_admission = computer_tasks = None
     computer_scope_for = computer_task_backend = None
+    if cfg.computer.enabled and cfg.computer.code_interpreter.arn:
+        computer_scope_for = _computer_scope_resolver(allowlist, eval_computer, access)
     if cfg.computer.enabled and cfg.computer.scoped.enabled:
         rt = _scoped_computer_runtime(
             cfg=cfg, computer_metrics=computer_metrics,
@@ -458,9 +481,9 @@ def context(
 ) -> ContextWiring:
     # `<computer>`: the one reader the tag
     # path and the fire path share. `None` while `[computer]` is off, so no
-    # room renders the block.
+    # room renders the block. Nor for a computer that is empty whenever a turn begins.
     computer_context: ComputerContextReader | None = None
-    if computer is not None:
+    if computer is not None and computer_sessions is not None:
         computer_context = ComputerContextReader(
             sessions=computer_sessions,
             events=computer_events,
@@ -532,13 +555,20 @@ def settings(cfg: Any)-> SettingsWiring:
 
     # Disabled runtimes leave tools unavailable. ComputerToolSettings converts config to domain
     # values.
+    about, sizes = "", {name: getattr(cfg.computer, name) for name in (
+        "export_max_bytes", "import_max_bytes")}
+    if cfg.computer.code_interpreter.arn:
+        from nora.infra.computer.code_interpreter import ABOUT, MAX_TRANSFER_BYTES
+
+        about, sizes = ABOUT, {
+            name: min(size, MAX_TRANSFER_BYTES) for name, size in sizes.items()}
     computer_settings = ComputerToolSettings(
+        about=about,
         run_timeout_seconds=cfg.computer.run_timeout_seconds,
         max_run_timeout_seconds=cfg.computer.max_run_timeout_seconds,
         max_output_chars=cfg.computer.max_output_chars,
         max_read_chars=cfg.computer.max_read_chars,
-        export_max_bytes=cfg.computer.export_max_bytes,
-        import_max_bytes=cfg.computer.import_max_bytes,
+        **sizes,
         limits=cfg.computer.limits.as_pairs(),
         idle_after_minutes=cfg.computer.sessions.idle_after_minutes,
         lapsed_visible_hours=cfg.computer.sessions.lapsed_visible_hours,
@@ -621,7 +651,7 @@ def sweeper(
             clock=lambda: datetime.now(UTC),
             metrics=metrics,
         )
-        if computer is not None
+        if computer is not None and computer_sessions is not None
         else None
     )
     return SweeperWiring(computer_sweeper=computer_sweeper)

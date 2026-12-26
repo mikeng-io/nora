@@ -1,5 +1,57 @@
 # Changelog
 
+## [8.0.22](https://github.com/mikeng-io/nora/compare/v8.0.21...v8.0.22) (2026-12-25)
+
+
+### Maintenance
+
+* **release:** open the release PR while the full run goes ([20752bf](https://github.com/mikeng-io/nora/commit/20752bf60fc833d952b7e7d34c23c0d2a93c720a))
+* Merge pull request #1895 from mikeng-io/ci/release-pr-early ([d578ad1](https://github.com/mikeng-io/nora/commit/d578ad19a19b079c3eb0ba46409d9bf5cf08480e))
+
+## [8.0.21](https://github.com/mikeng-io/nora/compare/v8.0.20...v8.0.21) (2026-12-25)
+
+
+### Features
+
+* **aws:** give her work a computer with no role and no way out ([fba039b](https://github.com/mikeng-io/nora/commit/fba039b42f47a1921589530f2db42fcbccecaacf))
+* **computer:** rent her computer from AgentCore Code Interpreter for a piece of work ([6725f8d](https://github.com/mikeng-io/nora/commit/6725f8d00b40003f76fa191585264a9739818543))
+
+
+### Bug Fixes
+
+* **aws:** let up delete the networks that its stack uses no more ([e48f2f3](https://github.com/mikeng-io/nora/commit/e48f2f31271c513107916e0fb78b4c709e152d84))
+* **aws:** make her computer only where it is switched on, in a zone that has it ([5d7998d](https://github.com/mikeng-io/nora/commit/5d7998d28fbf98ad96e5e8d5c909224e5b978317))
+* **aws:** make the images readable whatever the umask of the checkout was ([0298cdf](https://github.com/mikeng-io/nora/commit/0298cdf74e2198a910dad6cab83a635c7899c015))
+* **aws:** read the times of her computer past the sums that AWS adds ([4a38c01](https://github.com/mikeng-io/nora/commit/4a38c01b36e553727980b6800d09b087e6bf9a4f))
+* **aws:** take the stack away without waiting for her computer's network ([7db9fad](https://github.com/mikeng-io/nora/commit/7db9fade9fd146e11c5e67ab22c3f5d241d1c3c0))
+* **computer:** hand a file over from the rented computer as the bytes it is ([2d5f60f](https://github.com/mikeng-io/nora/commit/2d5f60fbc94eee33f429aa8e438fb756e4e9ec18))
+* **computer:** keep the checks true that read the whole of Nora ([9731d48](https://github.com/mikeng-io/nora/commit/9731d48bfd0e0492b771cb0d522affa3ff6c0c04))
+* **computer:** name the table that says who held a machine last ([64d8949](https://github.com/mikeng-io/nora/commit/64d89491ea56070cd23a6b323f4eed3eb94da682))
+* **computer:** say that a command may have run when its answer broke off ([b87b77c](https://github.com/mikeng-io/nora/commit/b87b77cf0afccbd4d79b903683d84ddfc0e89697))
+
+## [8.0.20](https://github.com/mikeng-io/nora/compare/v8.0.19...v8.0.20) (2026-12-25)
+
+
+### Bug Fixes
+
+* **agent:** count the words of a sent card, and never join two lines ([c286c04](https://github.com/mikeng-io/nora/commit/c286c04063bd59d3c11ccf22549ad024f886214c))
+* **agent:** judge a draft strictly beside a damaged card ([8fdfc52](https://github.com/mikeng-io/nora/commit/8fdfc529fde2e21085b5b1f03a0f8d03b7a08fa2))
+* **agent:** let Nora repeat what she has already said in a room ([0a65bec](https://github.com/mikeng-io/nora/commit/0a65becce6a3e69f2c347f8a94371a890c78b45e))
+* **agent:** name the matched rows quickly, and leave a GIF's search out ([b4ac3b2](https://github.com/mikeng-io/nora/commit/b4ac3b266a2aa96d4b9e9b2489e3797940a5e518))
+* **media:** say first that a file or picture did not arrive ([c2e34e0](https://github.com/mikeng-io/nora/commit/c2e34e087b6c56d36a81a12462d8c0ef1575d525))
+* **social:** keep words that are owed when the graph cannot say so ([4e15a5a](https://github.com/mikeng-io/nora/commit/4e15a5a4131eae17a5c5ed2d603bfe6e7ac4799d))
+* **social:** send no message after an act of Nora's own ([8994390](https://github.com/mikeng-io/nora/commit/8994390e91c0eccc50749441976133492794af5b))
+
+## [8.0.19](https://github.com/mikeng-io/nora/compare/v8.0.18...v8.0.19) (2026-12-25)
+
+
+### Bug Fixes
+
+* **app:** look a plan's place up while reflection passes wait ([9cdbde9](https://github.com/mikeng-io/nora/commit/9cdbde938f6d76457d3019001856e1cabca0f596))
+* **portal:** ask for the opened page's own code at once, and load the unit list by itself ([71d6181](https://github.com/mikeng-io/nora/commit/71d6181aea9e9bcf79876898e3f8fa283d3a8153))
+* **portal:** bring Tab back to the chosen right, and leave out what is not used ([1dee6a0](https://github.com/mikeng-io/nora/commit/1dee6a0e3d57bcc669b8abb818fd22b52a86b832))
+* **portal:** keep the knob of a switch light in the dark looks too ([75be7f3](https://github.com/mikeng-io/nora/commit/75be7f3f2023f02614d79cd35298cb7a769d7872))
+
 ## [8.0.18](https://github.com/mikeng-io/nora/compare/v8.0.17...v8.0.18) (2026-12-25)
 
 

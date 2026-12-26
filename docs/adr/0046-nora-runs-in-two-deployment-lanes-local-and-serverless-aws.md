@@ -13,8 +13,8 @@ owns: []
   tasks, the first version's extent, models from any provider, and CDK
   in place of Terraform; amended 2026-12-24: Nora keeps no limit on what an installation costs, and one queue
   takes every kind of wake; amended 2026-12-25: what answers a message begins from a snapshot; amended
-  2026-12-26: the public door too, two modes, brought up and down by one command, and CloudFront in front
-  of the web app)
+  2026-12-26: the public door too, two modes, brought up and down by one command, CloudFront in front
+  of the web app, and what her computer is)
 - **Date:** 2026-12-21
 - **Extends:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md),
   [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)
@@ -164,13 +164,29 @@ scales on demand.
      in all (started asynchronously, up to a year), and splitting a pass into replayable steps means
      rewriting it. They stay an option for passes that prove longer. If used, their history is
      transient checkpoint state, never Nora's memory.
-7. **The computer's untrusted work runs apart, in AWS Lambda MicroVMs.**
+7. **The computer's untrusted work runs apart, in Amazon Bedrock AgentCore Code Interpreter**
+   (operator, 2026-12-26), which takes the place of Lambda MicroVMs for commands and files.
    - Sub-agent jobs hold model and database access and run in ordinary functions (Decision 6).
-   - The computer's and its workers' MicroVMs hold **zero** Nora credentials, enforce
-     deny-by-default egress over Lambda MicroVM's public-internet default, and persist scope
-     workspaces outside the 8-hour MicroVM lifespan via external storage sync. They never share
-     an image, an IAM role or a Lambda Network Connector with trusted work
-     (`docs/design/security/README.md`).
+   - **It is a second implementation of the port that the computer at home stands behind**
+     ([0019](0019-noras-computer-runs-in-an-sbx-microvm.md)), under the same tools and rules. What it
+     does not offer (terminals that last, long jobs, a browser) is unavailable and says so.
+   - **A machine is rented for one piece of work and ends with it.** Her functions keep nothing
+     between runs, so which machine serves a scope is a hold in PostgreSQL, and only its holder uses
+     that machine. A run that breaks off leaves the hold behind: it expires, and the next to take
+     the scope ends the machine it names. A time limit of 15 minutes ends what nobody else did.
+     Nothing in it is synchronised: a file that must last goes out through Nora into her own bucket.
+   - **It has no IAM role, holds no credential of Nora's and reaches no network.** It is attached to
+     a private network of its own, with no gateway, route or endpoint, and not to the one the two
+     tasks are in. One name service of AWS's answers there: it gives every name an empty answer, and
+     passes no question on (measured 2026-12-26: of six names asked inside, none reached the name
+     server of their zone, which logs every question). AWS's `SANDBOX` mode is less to set up, but
+     leaves Amazon S3 within reach, where a stranger's program could put what it read into a bucket
+     of its own. Only the function that does her work may open, use and end a machine, and only on
+     this interpreter.
+   - **Lambda MicroVMs remain the later way to a whole computer,** with a browser and a workspace
+     that lasts. They would need deny-by-default egress over their public-internet default and
+     storage outside their 8-hour life, and would never share an image, an IAM role or a network
+     connector with trusted work (`docs/design/security/README.md`).
 8. **Neon or Aurora PostgreSQL Serverless v2, with direct `asyncpg` connections (no pooler, no RDS
    Proxy).**
    - The operator is considering Neon because it is free at small scale, and wants Aurora offered as
@@ -217,9 +233,9 @@ scales on demand.
     - Remaining surfaces — voice, social and presence pollers, embedding worker, retention sweeps,
       and the computer job queue — are mapped under `docs/operations/` before the AWS lane moves out
       of `proposed`. The first version has conversation, memory, reminders, reflection, web search
-      and the web app. It leaves out voice, location, presence, the social pollers, the computer,
-      group music, game and music activity, face recognition, and reading pictures, sound and video
-      (operator, 2026-12-23). The operator's trial starts with Telegram, where Nora cannot see who
+      and the web app, and since 2026-12-26 a computer for commands and files (Decision 7). It
+      leaves out voice, location, presence, the social pollers, group music, game and music
+      activity, face recognition, and reading pictures, sound and video (operator, 2026-12-23). The operator's trial starts with Telegram, where Nora cannot see who
       is in a group.
 
 ## Consequences
@@ -263,6 +279,8 @@ scales on demand.
   Cantonese mixed chats is unverified until replay evals run.
 - **Two adapter and IaC surfaces to keep honest.** Every AWS adapter must pass Nora's shared
   contract suites alongside its local counterpart.
+- **Her computer on AWS keeps nothing between turns and cannot fetch anything.** A task that goes on
+  tomorrow begins on an empty one, and a second room of a unit waits while the first uses it.
 - **No cross-lane vector mixing.** Moving an install between local GGUF embeddings and Bedrock
   Nova Multimodal Embeddings requires a full vector re-index.
 
