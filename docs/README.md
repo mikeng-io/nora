@@ -165,8 +165,8 @@
 | guide | [guide/concepts.md](guide/concepts.md) | the words the guide uses, in plain terms, and the design term behind each |
 | guide | [guide/how-she-works.md](guide/how-she-works.md) | how Nora works in plain words, from what happened to a reply, a promise and a lesson |
 | guide | [guide/trust-and-privacy.md](guide/trust-and-privacy.md) | what stays where, who decides and what is not guaranteed, for the people Nora talks with |
+| operations | [operations/backup-and-upgrade.md](operations/backup-and-upgrade.md) | how Nora's data is backed up, restored, upgraded and rolled back |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
-| operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
 | operations | [operations/configuration.md](operations/configuration.md) | how Nora is configured, the files, keys and settings the deployment owns |
 | operations | [operations/eval-sop.md](operations/eval-sop.md) | how an evaluation run is prepared, run and read |
 | operations | [operations/exposure.md](operations/exposure.md) | how Nora is exposed, the entry points and who can reach each |
