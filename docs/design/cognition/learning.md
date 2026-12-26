@@ -57,6 +57,12 @@ children. A lesson whose contradiction outruns its support is
 put before the next wake pass to revise or retire. A lesson or learned skill
 the operator retired is not relearned from evidence no newer than that retirement.
 
+**A lesson keeps what taught it.** What was hard to learn looks like clutter to a pass that did not
+live it: why nobody jokes about Ana's exam, why the client is never written to on a Friday. So
+before a lesson or learned skill is shortened, joined with another or replaced, what taught it is
+read again, and the new version keeps those links. It ends when what came of it speaks against it,
+when its evidence no longer holds or when the operator retires it, never because it looks unneeded.
+
 ## What Nora learns about
 
 | about | stage | from | lands as |

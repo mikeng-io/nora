@@ -84,6 +84,10 @@ What she did is an event like any other, so looking back on it is no talk with h
 back when it can be known how it came out, not when it is done. A correction that somebody gives in
 a conversation is answered there and settled in reflection.
 
+**Changing nothing is a good end of a reflection.** A normal week among friends or a quiet sprint
+teaches nothing new, and whoever must learn something each time writes noise. She still says that
+she looked, and still answers what was left for her.
+
 ## Noticing
 
 Much lands, and little of it deserves thought. A quick look tells what does, and understanding
