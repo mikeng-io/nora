@@ -100,11 +100,11 @@ def _chain(kind: str, levels: int) -> dict[str, Any]:
 def test_a_hostile_chain_is_refused_fast_and_never_overflows_the_stack() -> None:
     # `anyOf` over every component is exponential in depth and recurses without
     # bound. `if`/`then` stops at the first mismatch and the nesting is unrolled
-    # to the depth cap, so depth is bounded.
+    # to the depth cap, so depth is bounded. The limits are computing time.
     for levels in (9, 12, 60, 400):
-        started = time.monotonic()
+        started = time.process_time()
         assert not VALIDATOR.is_valid(_chain("Card", levels))
-        assert time.monotonic() - started < 2.0, f"depth {levels} took too long"
+        assert time.process_time() - started < 2.0, f"depth {levels} took too long"
 
 
 def test_a_wide_document_at_the_depth_cap_validates_in_linear_time() -> None:
@@ -112,9 +112,9 @@ def test_a_wide_document_at_the_depth_cap_validates_in_linear_time() -> None:
     node: dict[str, Any] = leaf
     for _ in range(6):
         node = {"type": "Card", "props": {}, "children": [node, leaf, leaf, leaf]}
-    started = time.monotonic()
+    started = time.process_time()
     assert VALIDATOR.is_valid(_page(node))
-    assert time.monotonic() - started < 2.0
+    assert time.process_time() - started < 2.0
 
 
 def test_a_non_finite_number_is_refused() -> None:
