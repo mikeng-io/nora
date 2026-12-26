@@ -155,8 +155,8 @@ ENGINE_SQL_OWNERS = (
     # of admitted rows' messages only whose each is, that it stands and which pictures it
     # carried; and what the pictures of the messages a claim cites show.
     | {("nora.memory.adapters.query_engine_holdings", name)
-       for name in ("holding_candidates", "_paths", "open_holding_ids", "outbound_edge_ids",
-                    "message_facts", "message_media", "newest_media", "media_shown")}
+       for name in ("holding_candidates", "_candidates", "_paths", "open_holding_ids",
+                    "outbound_edge_ids", "message_facts", "message_media", "newest_media", "media_shown")}
     # Of rows already admitted: whether each says anything, the one row it only holds and the
     # lines of its newest claims. They answer ids alone, each then admitted like any other.
     | {("nora.memory.adapters.query_engine_told", name)

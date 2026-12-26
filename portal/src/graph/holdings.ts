@@ -18,7 +18,7 @@ export const WINDOW = 90, SLICES = 6, FARTHEST = 4 * WINDOW;
 const AHEAD = 30;
 /** Rows of a small page, few enough that it never runs out of room for their lines: the first of the newest days, since somebody waits for it. Rows of any other, many since each
     question costs Nora the same time again whatever it asks for: one that ran out of room is asked for again as a small one. And rows whose words are asked for together. */
-const SOON = 125, PAGE = 400, BATCH = 50;
+const SOON = 125, PAGE = 1_000, BATCH = 50;
 /** How many questions are out at once, whatever they are for, since each takes Nora longer the more of them there are; and how many of them for words while somebody waits for those. */
 export const OUT = 4;
 const AT_ONCE = 2;

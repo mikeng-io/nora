@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from nora.domain.api import NamedRoom, ReadOutcome
 from nora.domain.identity import room_handle
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_DEED, REGISTRY
+from nora.memory.app import thread_shape
 from nora.memory.app.threads import THREAD_BUDGET
 from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.threads import thread_address
@@ -186,8 +187,10 @@ async def test_a_busy_matter_loses_only_its_own_name(world, scenario):
         f"Quiet plan {n}" for n in range(3)}
 
 
-async def test_a_detail_a_bound_stopped_says_it_is_incomplete(world, scenario):
-    # From the newest revision the walk back over earlier ones stops at its hop bound.
+async def test_a_detail_a_bound_stopped_says_it_is_incomplete(world, scenario, monkeypatch):
+    # From the newest revision the walk back over earlier ones stops at its hop bound, which no
+    # real matter comes near.
+    monkeypatch.setattr(thread_shape, "_HOPS", THREAD_BUDGET.revision_hops)
     _, latest = await _revised(world, "Long plan", THREAD_BUDGET.revision_hops + 1)
     reads = _reads(_Graph(scenario))
     result = await reads.get_thread(A, thread_id=thread_address(UNIT, latest))

@@ -651,7 +651,7 @@ test("a busy group is read a few pages at a time, whichever unit they are of: a 
   await pass(2_000);
   expect(page.getCurrentResult().data!.graph.get().knots).toHaveLength(3_000);
   const pages = nora.shapes.filter((a) => "since" in a && a.limit > 1), newest = pages.filter((a) => "since" in a && !a.until && !a.cursor);
-  expect([nora.most, newest.length, newest.every((a) => a.limit === 125), pages.filter((a) => !newest.includes(a)).every((a) => a.limit === 400)]).toEqual([OUT, 2, true, true]);
+  expect([nora.most, newest.length, newest.every((a) => a.limit === 125), pages.filter((a) => !newest.includes(a)).every((a) => a.limit === 1_000)]).toEqual([OUT, 2, true, true]);
 });
 
 test("a large page without room for all lines of its rows is asked for again as small ones, and no line is missing", async () => {

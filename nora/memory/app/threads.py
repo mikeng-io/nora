@@ -770,8 +770,7 @@ async def _counts(
             at for claim in claims if (at := _told(claim)) is not None))
         if result.status == "unavailable" and result.cause != "reading_room_unavailable":
             raise Unsettled
-        if result.status == "partial":
-            walk.complete = False
+        # One past what is counted is None and says so itself: no thread is missing for it.
         for claim, total in zip(claims, result.values, strict=False):
             counts[claim.graph_id] = total
     return counts

@@ -171,6 +171,19 @@ async def test_a_word_about_a_part_takes_up_a_matter_that_was_revised_since_it_w
         assert [one.id for one in await open_matters(conn, UNIT, now, 9)] == [trip]
 
 
+async def test_a_matter_that_was_revised_many_times_leaves_the_list_whole(world):
+    """Nora writes a matter anew as it goes on, so one that lasts has many revisions."""
+    prior = None
+    for n in range(20):
+        prior = await _note(world, f"claim:trip-{n}", "The trip", "plan", state="superseded",
+                            replaces=prior)
+    trip = await _note(world, "claim:trip", "The trip", "plan", replaces=prior)
+    hotel = await _note(world, "claim:hotel", "Which hotel", "question")
+    await world.edge(hotel, prior, "draws_on")
+    [thread] = await _listed(world)
+    assert (thread.anchor, [p.title for p in thread.parts]) == (trip, ["Which hotel"])
+
+
 async def test_what_another_says_directly_changes_nothing_in_the_list_of_a_member(world, scenario):
     now = datetime.now(UTC)
     long_ago = {"asserted_at": now - timedelta(days=40)}
