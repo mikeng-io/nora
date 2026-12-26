@@ -1,9 +1,12 @@
 """Parse reflection's inferred proposals before admission checks graph facts."""
 
 from collections.abc import Collection, Iterable, Mapping
+from datetime import date
 from typing import Literal, NotRequired, TypedDict, get_args
 from uuid import uuid4
 
+from nora.domain.prompt import HKT
+from nora.domain.time_text import read_time
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
     AddEdge,
@@ -227,12 +230,24 @@ def parse_graph_operation(
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
             title=said.title, summary=said.summary, attribute=said.attribute,
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,
-            places=said.places, due=said.due, owed_by=said.owed_by, owed_to=said.owed_to,
+            places=said.places, owed_by=said.owed_by, owed_to=said.owed_to,
+            due=_due(raw) if part == "situation" else None,
             apart="apart" in raw and bool(_string(raw, "apart")), unnamed=unnamed,
         )
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim
     except InvalidFieldError as exc:
         return Refusal("invalid_field", str(exc))
+
+
+def _due(raw: Mapping[str, object]) -> date | None:
+    # The day alone, also of a deadline that was given with its hour. One that cannot be read goes
+    # back to its writer: left out, it would take the held day away.
+    if raw.get("due") in (None, ""):
+        return None
+    at = read_time(raw["due"])
+    if at is None:
+        raise InvalidFieldError("due")
+    return at.astimezone(HKT).date()
 
 
 def _skill_content(raw: object, body: str) -> dict[str, object]:

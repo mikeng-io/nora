@@ -204,11 +204,12 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
     elif row.valid_to:
         parts.append(f"Valid until {when(row.valid_to, now)}")
     if row.due is not None:
-        late = row.state == "live" and not row.valid_to and overdue(row.due, now)
+        over = row.state != "live" or (row.valid_to is not None and row.valid_to <= now)
+        late = not over and overdue(row.due, now)
         parts.append(f"To be done by {row.due:%a %Y-%m-%d}{', overdue' if late else ''}")
-    if row.owed_by or row.owed_to:
-        parts.append(" ".join(("Owed", *((f"by {row.owed_by}",) if row.owed_by else ()),
-                               *((f"to {row.owed_to}",) if row.owed_to else ()))))
+    if any(row.owed):
+        parts.append(" ".join(("Owed", *(
+            f"{word} {who}" for word, who in zip(("by", "to"), row.owed, strict=True) if who))))
     return _sentences(parts)
 
 

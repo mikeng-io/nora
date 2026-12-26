@@ -219,16 +219,13 @@ CLAIM = sa.Table(
     ),
     sa.Column("part", sa.Text, nullable=False),
     sa.Column("content", pg.JSONB(none_as_null=True)),
-    sa.Column("prediction", sa.Text),
     sa.Column("window_end", sa.DateTime(timezone=True)),
-    sa.Column("grade", sa.Text),
-    *(sa.Column(name, sa.Text) for name in ("title", "summary", "attribute", "value")),
-    # What a situation asks of people, and the part of the day it begins on without an hour.
-    sa.Column("sort", sa.Text), sa.Column("part_of_day", sa.Text),
-    sa.Column("places", pg.JSONB(none_as_null=True)),  # where a plan takes place
-    # The day a situation has to be done by, and who owes it to whom: a person's id or `nora`.
-    sa.Column("due", sa.Date), sa.Column("owed_by", sa.Text), sa.Column("owed_to", sa.Text),
-    # When the reviser last looked at it for a missing part, whether or not it found one.
+    *(sa.Column(name, sa.Text) for name in (
+        "prediction", "grade", "title", "summary", "attribute", "value", "sort", "part_of_day",
+        "owed_by", "owed_to")),
+    # Where a plan takes place, and the day a situation has to be done by.
+    sa.Column("places", pg.JSONB(none_as_null=True)), sa.Column("due", sa.Date),
+    # When the reviser last looked for a missing part, whether or not it found one.
     sa.Column("parts_checked_at", sa.DateTime(timezone=True)),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_claim"),
     sa.CheckConstraint(
@@ -254,10 +251,8 @@ CLAIM = sa.Table(
     sa.CheckConstraint(
         "part_of_day IS NULL OR (part = 'situation' AND valid_from IS NOT NULL AND part_of_day "
         "IN ('morning', 'afternoon', 'evening', 'night'))", name="ck_claim_part_of_day"),
-    sa.CheckConstraint("places IS NULL OR part = 'situation'", name="ck_claim_places"),
-    sa.CheckConstraint(
-        "part = 'situation' OR (due IS NULL AND owed_by IS NULL AND owed_to IS NULL)",
-        name="ck_claim_owed"),
+    *(sa.CheckConstraint(f"{name} IS NULL OR part = 'situation'", name=f"ck_claim_{name}")
+      for name in ("places", "due", "owed_by", "owed_to")),
 )
 
 INTENTION = sa.Table(

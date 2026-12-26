@@ -8,26 +8,37 @@ import pytest
 
 from nora.domain.prompt import HKT
 from nora.memory.adapters.graph_row_render import render_graph_row
+from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import CreateClaim, Revise, RowFacts, Scope
-from nora.memory.domain.claim_parts import claim_parts
+from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from nora.memory.domain.matters import SILENT_FOR, is_matter, on_list, overdue
 from nora.memory.domain.revisions import with_owed
 from tests.unit.test_graph_row_render import CLAIM, NOW, RENDER
-from tests.unit.test_revisions import _revised
+from tests.unit.test_revisions import CONTEXT, _revised
 
 DUE = date(2026, 10, 2)
 OWED = {"due": DUE, "owed_by": "ben", "owed_to": "ada"}
 
 
+def _said(part: str, **fields: object):
+    return parse_graph_operation({
+        "op": "create_claim", "part": part, "content": "It stands.", "citations": ["message-1"],
+        "reasoning": "deduced", "confidence": "high", **fields}, CONTEXT, WAKE_OPERATIONS, {})
+
+
 @pytest.mark.parametrize(("said", "held"), [
     ("2026-10-02", DUE), ("2026-10-02T23:30+08:00", DUE),
-    ("2026-10-02T17:00+00:00", date(2026, 10, 3)), ("Friday", None), ("", None),
-    (20261002, None), (None, None),
-], ids=["a day", "with its hour", "an hour that is the next day here", "a word", "empty",
-        "a number", "nothing"])
+    ("2026-10-02T17:00+00:00", date(2026, 10, 3)), ("", None), (None, None),
+], ids=["a day", "with its hour", "an hour that is the next day here", "empty", "nothing"])
 def test_what_has_to_be_done_by_a_day_says_that_day_alone(said, held):
-    assert claim_parts({"due": said}, "situation").due == held
-    assert claim_parts({"due": said}, "fact").due is None
+    assert _said("situation", due=said).due == held
+    assert _said("fact", due=said).due is None
+
+
+@pytest.mark.parametrize("said", ["next Friday", "2026-10-9", 20261002])
+def test_a_day_that_cannot_be_read_goes_back_and_takes_no_held_one_away(said):
+    for operation in ({"op": "create_claim"}, {"op": "revise", "base": "claim-1"}):
+        assert _said("situation", due=said, **operation) == Refusal("invalid_field", "due")
 
 
 @pytest.mark.parametrize(("said", "kept"), [
@@ -75,9 +86,11 @@ def test_a_day_that_has_passed_ends_nothing_and_leaves_the_list_a_month_later():
     ({}, "To be done by Fri 2026-10-02, overdue. Owed by ben to ada."),
     ({"due": NOW.date()}, "To be done by Mon 2026-11-02. Owed by ben to ada."),
     ({"valid_to": NOW - timedelta(days=1)}, "To be done by Fri 2026-10-02. Owed by ben to ada."),
-    ({"owed_to": None, "owed_by": "nora", "due": None}, "Owed by nora."),
-], ids=["passed", "today", "done", "nobody said for whom"])
+    ({"valid_to": NOW + timedelta(days=1)},
+     "To be done by Fri 2026-10-02, overdue. Owed by ben to ada."),
+    ({"owed": ("nora", None), "due": None}, "Owed by nora."),
+], ids=["passed", "today", "done", "passed though it goes on", "nobody said for whom"])
 def test_nora_reads_when_it_is_due_and_who_owes_it(changes, said):
-    row = replace(CLAIM, part="situation", **OWED | changes)
+    row = replace(CLAIM, part="situation", **{"due": DUE, "owed": ("ben", "ada")} | changes)
     assert f" {said} Cites" in render_graph_row(row, **RENDER)
     assert datetime(2026, 11, 2, 12, tzinfo=UTC) == NOW

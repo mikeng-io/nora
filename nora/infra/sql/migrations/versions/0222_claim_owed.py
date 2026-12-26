@@ -10,17 +10,17 @@ down_revision = "0221_claim_places"
 branch_labels = None
 depends_on = None
 
+_COLUMNS = (("due", sa.Date), ("owed_by", sa.Text), ("owed_to", sa.Text))
+
 
 def upgrade() -> None:
-    op.add_column("claim", sa.Column("due", sa.Date, nullable=True))
-    op.add_column("claim", sa.Column("owed_by", sa.Text, nullable=True))
-    op.add_column("claim", sa.Column("owed_to", sa.Text, nullable=True))
-    op.create_check_constraint(
-        "ck_claim_owed", "claim",
-        "part = 'situation' OR (due IS NULL AND owed_by IS NULL AND owed_to IS NULL)")
+    for name, kind in _COLUMNS:
+        op.add_column("claim", sa.Column(name, kind, nullable=True))
+        op.create_check_constraint(
+            f"ck_claim_{name}", "claim", f"{name} IS NULL OR part = 'situation'")
 
 
 def downgrade() -> None:
-    op.drop_constraint("ck_claim_owed", "claim", type_="check")
-    for name in ("owed_to", "owed_by", "due"):
+    for name, _ in reversed(_COLUMNS):
+        op.drop_constraint(f"ck_claim_{name}", "claim", type_="check")
         op.drop_column("claim", name)

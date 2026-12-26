@@ -194,8 +194,8 @@ class RetrievedRow:
     part_of_day: PartOfDay | None = None
     places: tuple[EventPlace, ...] = ()
     due: date | None = None
-    owed_by: str | None = None
-    owed_to: str | None = None
+    #: Who has to do it and for whom, by their ids.
+    owed: tuple[str | None, str | None] = (None, None)
     pointer_kind: PointerKind | None = None
     support: RetrievedSupport | None = None
     items_since: int | None = None

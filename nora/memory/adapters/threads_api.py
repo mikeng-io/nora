@@ -44,6 +44,7 @@ from nora.memory.app.api_reads import (
     now_utc,
 )
 from nora.memory.app.offers import OfferReads
+from nora.memory.app.thread_owed import ShownOwed
 from nora.memory.app.threads import (
     ClaimState,
     MemberAccess,
@@ -52,7 +53,6 @@ from nora.memory.app.threads import (
     ShownClosed,
     ShownDeed,
     ShownEvent,
-    ShownOwed,
     ShownRow,
     ShownThread,
     ThreadKind,

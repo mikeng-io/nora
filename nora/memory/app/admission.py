@@ -350,7 +350,7 @@ class AdmissionService:
                         and row.pointer_kind in ("identity", "nora") and row.pointer_ref):
                     identities[ref] = ("nora" if row.pointer_kind == "nora" else
                                        await self._identity.identity(row.pointer_ref))
-            proposal, unknown_people = with_owed(proposal, identities, rows)
+            proposal, unknown = with_owed(proposal, identities, rows)
             proposal = with_what_it_keeps(proposal, rows)
             busy: dict[str, bool] = {}
             place, base = context, None
@@ -396,8 +396,7 @@ class AdmissionService:
             stored = Stored(
                 choice.row.id, choice.base.id if choice.base is not None else None,
                 tuple(extra.row.id for extra in choice.deliveries), *left_unsaid(proposal),
-                unknown_people=unknown_people,
-            )
+                unknown_people=unknown)
             related = tuple(Stored(topic.row.id, topic.base.id if topic.base else None)
                             for topic in choice.topics)
             if not write:

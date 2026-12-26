@@ -144,8 +144,8 @@ class GraphPresentationBlocks:
                     *((("begins", when(one.valid_from, self._now)),)
                       if one.valid_from and one.sort == PLAN else ()),
                     *((("until", when(one.valid_to, self._now)),) if one.valid_to else ()),
-                    *((("overdue_since" if overdue(one.due, self._now) else "due",
-                        f"{one.due:%a %Y-%m-%d}"),) if one.due else ())),
+                    *((("due", f"{one.due:%a %Y-%m-%d}"),) if one.due else ()),
+                    *((("overdue", "yes"),) if overdue(one.due, self._now) else ())),
                 body=lambda one: ". ".join(said for said in (
                     one.title, one_line(one.summary or one.text)[:SUMMARY_CHARS]) if said),
             )))
