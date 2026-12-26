@@ -17,8 +17,8 @@ TZ = "Asia/Hong_Kong"
 MONDAY = datetime(2026, 11, 2, tzinfo=ZoneInfo(TZ))
 WORK, HOME = LabelResult("work", 0.5, 1), LabelResult("home", 0.5, 1)
 SOMEWHERE = LabelResult("unlabeled", 0.0, None)
-#: One working day, each leg with its hours; `way` is a trip with a position every five minutes,
-#: and `silent` one of which three positions were heard.
+#: One working day, each leg with its hours; `way` is a trip at 25 km/h, and `silent` one of nine
+#: kilometres whose phone was not heard again until its end.
 OFFICE = ("home 0:00-8:30, way 8:30-9:00, office 9:00-12:30, lunch 12:30-13:30, "
           "office 13:30-18:00, way 18:00-18:30, home 18:30-23:59")
 SILENT = "home 0:00-8:30, silent 8:30-14:00, office 14:00-18:00"
@@ -54,8 +54,8 @@ def _days(*days: str) -> tuple[dict[str, list[Stay]], list[Trip]]:
                 name: int((date + at).timestamp() * 1000)
                 for name, at in (("started_ts", begins), ("ended_ts", ends))}}
             if where in ("way", "silent"):
-                heard = 3 if where == "silent" else (ends - begins) // timedelta(minutes=5)
-                trips.append(Trip(**span, distance_m=9_000.0, avg_speed_kmh=30.0, fix_count=heard,
+                metres = 9_000 if where == "silent" else (ends - begins).total_seconds() * 7
+                trips.append(Trip(**span, distance_m=metres, avg_speed_kmh=25.0, fix_count=45,
                                   corridor=()))
             else:
                 stays.setdefault(where, []).append(
@@ -92,6 +92,28 @@ def test_a_workplace_is_where_a_working_day_is_spent(days, at_work):
         where: label for where, label in labels.items() if where not in could_be}
 
 
+async def test_a_phone_silent_at_the_desk_after_a_drive_costs_nobody_their_office():
+    store, fixes = FakeMobilityStore(), 0
+    heard = [*((8 * 60 + n, 45 - n) for n in range(46)),  # a drive with a position each minute
+             (12 * 60 + 50, 3), *((12 * 60 + 55 + 5 * n, 6) for n in range(6)),  # then lunch
+             *((14 * 60 + 5 * n, 0) for n in range(49))]
+    for date in (MONDAY + timedelta(days=n) for n in range(12) if n % 7 < 5):
+        for minute, away in heard:
+            at = int((date + timedelta(minutes=minute)).timestamp() * 1000)
+            fixes += 1
+            await store._seed_fix_for_test(
+                id=fixes, person_id="s", ts=at, lat=22.3 + away * 0.002, lng=114.1,
+                accuracy_m=40.0, wire_state="live", recorded_at=at)
+    now = int((MONDAY + timedelta(days=11, hours=20)).timestamp() * 1000)
+    await store._seed_poll_for_test(at_ms=now)
+    await MobilityRollup(store=store, config=CFG).run_once(
+        subject_id="s", person_ids=["s"], circle_id="c1", through_ms=now)
+    places = await store.places_for_subject(subject_id="s")
+    trips = await store.trips_for_subject(subject_id="s")
+    assert max(trip.ended_ts - trip.started_ts for trip in trips) > 4 * 3_600_000
+    assert {round(place.lat, 3): place.kind for place in places}[22.3] == "work"
+
+
 @pytest.mark.parametrize(("drives_on", "kind"), [(False, "work"), (True, "unlabeled")])
 async def test_the_rollup_calls_no_depot_a_workplace_of_somebody_who_drives_the_day(
     drives_on, kind,
@@ -100,7 +122,7 @@ async def test_the_rollup_calls_no_depot_a_workplace_of_somebody_who_drives_the_
     for date in (MONDAY + timedelta(days=n) for n in range(12) if n % 7 < 5):
         for step in range(109 if drives_on else 43):  # every five minutes from nine
             at = int((date + timedelta(hours=9, minutes=5 * step)).timestamp() * 1000)
-            away = max(0, step - 42) * 0.01
+            away = max(0, step - 42) * 0.02
             fixes += 1
             await store._seed_fix_for_test(
                 id=fixes, person_id="s", ts=at, lat=22.3 + away, lng=114.1, accuracy_m=40.0,

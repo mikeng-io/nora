@@ -13,9 +13,9 @@ K = TypeVar("K", bound=Hashable)
 
 #: A stop no longer than this is a delivery, a lunch or an errand, and nobody's second office.
 SHORT_STOP_MS = 3_600_000
-#: A phone on the way is heard of every few minutes. What a trip lasts beyond this for each
-#: position is silence, in which nobody knows where the person was.
-_HEARD_FOR_MS = 600_000
+#: A trip lasts from one stay to the next, so a phone that fell silent at a desk makes it hours
+#: long. Only the time its distance takes at the pace of slow traffic, 12 km/h, is on the way.
+_MS_PER_METRE = 300
 
 
 def without_places_passed_through(
@@ -27,7 +27,7 @@ def without_places_passed_through(
     is all their stays, those at no known place too."""
     found = dict(labels)
     on_the_way = [replace(trip, ended_ts=min(
-        trip.ended_ts, trip.started_ts + trip.fix_count * _HEARD_FOR_MS)) for trip in trips]
+        trip.ended_ts, trip.started_ts + int(trip.distance_m * _MS_PER_METRE))) for trip in trips]
     for key, label in labels.items():
         if label.kind != "work":
             continue
