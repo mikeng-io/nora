@@ -65,9 +65,8 @@ Supply independent URL-safe passwords. Generate independent URL-safe Kratos
 default, cookie and pagination secrets of at least 16 characters and a cipher
 secret of exactly 32 characters.
 
-Back up `nora`, `kratos` and `keto` together, with `pg_dumpall --globals-only`
-and a separate `pg_dump` per database. Restrict access to the globals dump
-because it contains password verifiers. To move Kratos and Keto out, restore
+[The backup guide](backup-and-upgrade.md) takes `nora`, `kratos`, `keto` and `hydra` together with the server's
+roles. That file of roles contains password verifiers, so restrict who can read it. To move Kratos and Keto out, restore
 their roles from the globals dump and their database dumps on the destination,
 then set `ORY_KRATOS_DSN` and `ORY_KETO_DSN` in private credentials. Use
 `postgres://` URLs with an explicit `sslmode` and a destination reachable

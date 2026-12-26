@@ -203,7 +203,7 @@ starts a bridge that somebody stopped on purpose.
 Only to a release that knows the database. Nora and Telegram's bridge stop at a schema that is newer
 than they are (`Can't locate revision`). So before the switch, compare the newest file under
 `nora/infra/sql/migrations/versions/` in both releases. If they differ, there is no way back but the
-restore of a backup ([runbook](runbook.md), section 9). A release with only the migrations, before
+[restore of a backup](backup-and-upgrade.md#restore). A release with only the migrations, before
 this one, keeps the way open.
 
 The same order, with the images of the release before. At step 2 the settings go back, for that

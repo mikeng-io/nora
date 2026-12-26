@@ -998,111 +998,8 @@ Back up private `secret.toml` as well as the deployment settings; retain its mod
 0600. See the [configuration contract](configuration.md) for credential lifetimes.
 Optional audio-controller state is in its own named volume.
 
-**Back up a coordinated set.** Stop writers, dump PostgreSQL and copy both bind
-mounts and object storage. Keep the backup outside the checkout, access-restricted
-and encrypted at rest. Record the deployed image/source revision with it. The
-commands below assume the default `./data` bind source; include any configured
-`NORA_DATA_HOST_ROOT` and additional external stores separately.
-
-```bash
-BACKUP="$HOME/backups/nora-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$BACKUP"
-chmod 700 "$BACKUP"
-docker compose stop
-docker compose start db
-python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T db pg_dump -U nora -d nora -Fc > "$BACKUP/postgres.dump"
-docker compose stop db
-config_files=(.env config.toml identity.toml policy.toml)
-[ ! -f secret.toml ] || config_files+=(secret.toml)
-tar czf "$BACKUP/config-state-data.tar.gz" "${config_files[@]}" state data
-docker compose cp rustfs:/data "$BACKUP/rustfs"
-# If voice is installed, preserve its desired-state volume too:
-# docker compose cp voice-sidecar:/var/lib/audio-controller "$BACKUP/audio-controller"
-```
-
-Check every command's exit code and inspect the archive and dump before resuming
-Komodo deployment. Back up the external memory backend and sandbox
-workspace through their own procedures; neither is included in this Compose dump.
-A restore rehearsal on isolated storage is the verification that the set works.
-
-**Restore:** stop the stack and use the matching image/configuration revision.
-Keep the current data until the restore is verified. Restore the archive in the
-installation directory, then copy the RustFS contents into its stopped service.
-Restore the database with `scripts/restore_database.sh`. It makes the restored
-database ready as `nora_restoring` and only then, in one step, renames the current
-`nora` aside and the new one to `nora`. It never uses `pg_restore --clean`: when
-the database has been migrated past the dump, `--clean` fails on objects that
-migrations renamed and leaves the newer tables beside an `alembic_version` that
-names the old revision. The script has two modes, named on the command line:
-
-- **`rehearsal --container NAME`** restores into another Postgres container. Before
-  touching anything it refuses when NAME is the production container, or serves
-  the same Postgres server (a physical copy included), or when production cannot
-  be identified.
-- **`production --confirm-production CONTAINER_ID`** is this rollback. It refuses
-  unless CONTAINER_ID is the production container's full Docker ID. Nothing else
-  reaches production, so the rehearsal steps cannot replace the live database.
-
-Production is the one container labelled Compose project `nora`, service `db`. The
-script fixes those labels itself, so no Compose file, project setting or inherited
-environment can point it elsewhere. It refuses unless exactly one container, in
-any state, carries them, and that one is running. It resolves production and the
-target again right before its first write and refuses if either changed. Any read
-that exits non-zero refuses the run, whatever it printed.
-
-Every writer must be stopped first: a lingering connection to `nora` refuses the run.
-The containers and volumes must already exist:
-
-```bash
-tar xzf "$BACKUP/config-state-data.tar.gz"
-docker compose cp "$BACKUP/rustfs/." rustfs:/data
-# If saved: docker compose cp "$BACKUP/audio-controller/." voice-sidecar:/var/lib/audio-controller
-docker compose start db
-~/workspace/nora/scripts/restore_database.sh production \
-  --confirm-production "$(docker inspect -f '{{.Id}}' nora-db-1)" --dump "$BACKUP/postgres.dump"
-```
-
-Both modes stop at the first failure and exit non-zero, never restore into a
-database that still exists, and compare the restored `alembic_version` with the
-dump's. A run that fails or is stopped before the renames leaves `nora` as it was; run it
-again, and it drops the unfinished `nora_restoring` itself. If there is no `nora` while a
-`nora_before_restore_*` exists, the script refuses and names it: rename the one that was live
-back to `nora` first. **If `RESTORED` was not printed but there is a new `nora_before_restore_*`,
-that one was the live database:** drop the `nora` beside it and rename it back before you run the
-script again, because what was answered during the run may be in it alone. The script never
-guesses, because the answers below come from there. Resume only after the script prints
-`RESTORED` with the dump's revision.
-The renamed database is the evidence of what was replaced; drop it once the
-restore is verified.
-
-What people answered to being [recognised](../design/media/consent.md#whose-yes-it-takes)
-is carried over from the replaced database, the later answer winning, so a no given after
-the dump stands. It is given to every id its person had by then: accounts linked after the
-dump are separate people in it.
-
-- **Somebody who said no is not in the dump:** the script refuses before it changes anything,
-  because they would be registered anew without their no. Set `[media.recognition] members =
-  "asked"`, keep it so, and run it again with `--members-asked`.
-- **The dump is older than these answers:** they wait in the table `person_consent_kept`, and a
-  migration takes them in when Nora of a later release first starts on that database.
-- **`production` with no database to replace:** the answers are lost, and everybody the dump knows
-  is turned off until they turn it on themselves. Nobody can tell who said no and is not in it, so
-  keep `members = "asked"` then.
-
-Replacing a pre-graph database with a finished backfill copy is not a restore: follow
-[the graph cutover](graph-cutover.md).
-
-For an ordinary config rollback, keep the current OAuth rotating state; restoring
-an older chain can replay a spent token. Follow [credential recovery](configuration.md#secret-free-functional-readback-and-recovery).
-
-Resume through Komodo deployment, then verify health, account linkage
-and a permitted message. Preserve the complete `state/signal-cli/` directory;
-selecting individual account files can lose the device registration.
-
-**Before a signal-cli upgrade:** create and verify a backup outside the checkout,
-for example `~/backups/signal-cli-<timestamp>/signal-cli-data.tar.gz`. Store
-migrations can be one-way: a backup taken before upgrading is required to return
-to the previous version.
+**Back up, restore, upgrade:** [one guide](backup-and-upgrade.md) has the whole set, the commands and the
+proof. Before a `signal-cli` upgrade take such a backup: its store can migrate one way.
 
 ### Managed identity activation and recovery
 
@@ -1133,12 +1030,8 @@ After the handoff, run the local
 to delegate management authority to the approved canonical person at the
 chosen workspace or unit. Switch the backend to managed after bootstrap.
 
-The coordinated backup includes PostgreSQL dumps of `nora`, `kratos` and
-`keto`, and of `hydra` with its system secret and pairwise salt where the
-issuer is installed (with another salt every person is a stranger to every
-app), the cluster globals (including role ownership and password verifiers),
-and matching configuration, schema, OPL and pinned images. Stop identity
-writers, provisioning and reconciliation before capture. Bindings, aliases,
+Take the [coordinated backup](backup-and-upgrade.md#take-a-backup), with matching configuration, schema, OPL and pinned
+images. Stop identity writers, provisioning and reconciliation before capture. Bindings, aliases,
 consent, journals, revisions, restrictions and holds stay in one backup set.
 Record locations privately. Rehearse into a fresh Postgres with roles restored
 before the databases and keep the original stores intact.

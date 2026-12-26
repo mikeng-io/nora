@@ -413,10 +413,7 @@ data, closed to others. A block in brackets [passed only if it prints `exit 0`](
 
 3. **Back up, with only storage running**: `docker start nora-db-1 nora-redis rustfs`. Confirm that
    `SELECT count(*) FROM pg_stat_activity WHERE datname = 'nora'`, asked from the `postgres` database,
-   returns 0. Take the coordinated set that [the runbook](runbook.md), section 9, lists, with
-   `docker exec nora-db-1 pg_dump` and `docker cp` in place of the Compose forms, and with `kratos`,
-   `keto` and the cluster globals when Ory is deployed. Check the dump and the archive before
-   continuing. The Redis volume and `state/` stay in place: they hold events a bridge captured before
+   returns 0. Take and prove the set of [the backup guide](backup-and-upgrade.md#take-a-backup), steps 3 and 4. The Redis volume and `state/` stay in place: they hold events a bridge captured before
    the stop and Nora has not finished, and the new release works them after start.
 4. **Restore and migrate.** Restore the dump of step 3 in the work server twice: once as `production`, which
    is only read, and once as `result`, which is migrated to head:
