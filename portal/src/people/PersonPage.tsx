@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, MapPin, MessageCircle } from "lucide-react";
-import { useEffect, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { known, useWeek, type Week } from "../circle/data";
@@ -25,7 +25,9 @@ import { ReadNotice } from "../threads/ReadNotice";
 import { Arches } from "../shell/icons";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { noMap, NotYet } from "./parts";
-import { Statistics } from "./Statistics";
+
+/** The last days come after the rest of the page, and so does what draws them. */
+const Statistics = lazy(() => import("./Statistics").then((m) => ({ default: m.Statistics })));
 
 /** How long the page waits to know whether there is a map, in ms. After that it may come late and move the page once. */
 const MAP_WAIT = 1_500;
@@ -102,7 +104,7 @@ export function PersonPage({ id }: { id: string }) {
               {placing ? <div className="scene"><Waiting what={t("read.map")} like="map" /></div> : (
                 <>
                   {track && <Today week={week} track={track} />}
-                  {track && <Statistics person={id} />}
+                  {track && <Suspense><Statistics person={id} /></Suspense>}
                   {places.length > 0 && (
                     <section className="blk">
                       <h2>{t("circle.places")}</h2>

@@ -76,7 +76,7 @@ test("on another's page a row says what they answered, leaves out what they will
   // Theo made the football, which the viewer has yet to answer.
   await open("person", "person-theo");
   await sees(() => expect(rows("Coming up")).toContain("Football at the park pitches tonight"));
-  expect(box.querySelector("[role=group]")).toBeNull();
+  expect(section("Coming up")!.querySelector("[role=group]")).toBeNull();
 });
 
 test("where somebody is comes with its age, on their page and in the list of a room", async () => {
