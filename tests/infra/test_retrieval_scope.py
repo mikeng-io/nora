@@ -505,9 +505,7 @@ async def test_an_exact_stay_label_is_found_through_the_stay_with_complete_cover
 
 
 async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonmember(scenario):
-    from nora.agent.egress import scan_reply
     from nora.memory import wire
-    from nora.web.memory import build_memory_payload
 
     origin = f"signal:{DM}"
     private = "generated-private-item"
@@ -553,38 +551,28 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
             delete_now=False, asserted_at=AT,
         ))
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    common = {
-        "persons": scenario.persons, "screen": scan_reply,
-        "profile": wire.subject_claims(scenario.engine, access=access).read,
-        "profile_scopes_of": lambda _: ((UNIT, "generated-workspace"),),
-    }
-    assert await build_memory_payload(
-        **common, person_id=PERSON, rooms_of=lambda _: frozenset({("signal", DM)}),
-    ) == []
-    [other_room] = await build_memory_payload(
-        **common, person_id=OTHER,
-        rooms_of=lambda _: frozenset({("discord", DM), ("signal", ROOM)}),
-    )
-    assert [line["id"] for line in other_room["lines"]] == ["own-derived-claim"]
-    [line] = other_room["lines"]
-    assert (line["id"], line["text"], line["origin"]) == (
+    read = wire.subject_claims(scenario.engine, access=access).read
+    assert await read(
+        unit=UNIT, viewer=PERSON, viewer_rooms=frozenset({("signal", DM)})) == ()
+    [claim] = await read(
+        unit=UNIT, viewer=OTHER, viewer_rooms=frozenset({("discord", DM), ("signal", ROOM)}))
+    assert (claim["id"], claim["content"], claim["origin_room"]) == (
         "own-derived-claim", "own-derived-claim", "direct message",
     )
     bare = {
         ref: {"ref": ref, "kind": "unknown"}
         for ref in (private, *restricted) if ref != forgotten
     }
-    assert {entry["ref"]: entry for entry in line["evidence"]} == bare
-    [same_room] = await build_memory_payload(
-        **common, person_id=OTHER, rooms_of=lambda _: frozenset({("signal", DM)}),
-    )
-    assert same_room["lines"][0]["origin"] == origin
-    by_ref = {entry["ref"]: entry for entry in same_room["lines"][0]["evidence"]}
+    assert {entry["ref"]: entry for entry in claim["evidence"]} == bare
+    [same_room] = await read(
+        unit=UNIT, viewer=OTHER, viewer_rooms=frozenset({("signal", DM)}))
+    assert same_room["origin_room"] == origin
+    by_ref = {entry["ref"]: entry for entry in same_room["evidence"]}
     evidence = by_ref.pop(private)
     del bare[private]
     assert by_ref == bare
     assert evidence["text"] == "generated private DM body"
-    assert evidence["by"] == scenario.persons.by_person[OTHER].name
+    assert evidence["person_id"] == OTHER
 
 
 @pytest.mark.parametrize(
@@ -596,20 +584,14 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
     ],
 )
 async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
-    scenario, aiohttp_client, tmp_path, origin_room, viewer, viewer_in_origin, visible_dm,
-    after_origin,
+    scenario, origin_room, viewer, viewer_in_origin, visible_dm, after_origin,
 ):
-    from aiohttp import web
-
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.item_registration import (
         RegistrationScope,
         RuntimeRevisions,
         SqlItemRegistration,
     )
     from nora.memory import wire
-    from nora.web.api import register_web_routes
-    from tests.doctrine_helpers import build_test_doctrine_store
 
     forgotten = "portal-forgotten-dm"
     inaccessible = "portal-inaccessible-message"
@@ -652,27 +634,16 @@ async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
         ).values(state="tombstoned", tombstoned_at=AT, content_hash="generated-retained-hash"))
 
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    app = web.Application()
-    register_web_routes(
-        app, store=SqlRecordStore(scenario.engine), persons=scenario.persons, started_at=0.0,
-        presence=None, presence_circles=(), skills_dir=tmp_path,
-        doctrine_store=build_test_doctrine_store(),
-        profile=wire.subject_claims(scenario.engine, access=access).read,
-        profile_scopes_of=lambda _: ((UNIT, "generated-workspace"),),
-        rooms_of=lambda _: frozenset({("signal", viewer_room)}),
-    )
-    client = await aiohttp_client(app)
+    claims = wire.subject_claims(scenario.engine, access=access)
 
     async def visible_line():
-        response = await client.get("/app/v1/memory", params={"personId": viewer})
-        assert response.status == 200
-        [account] = await response.json()
-        [line] = account["lines"]
+        [line] = await claims.read(
+            unit=UNIT, viewer=viewer, viewer_rooms=frozenset({("signal", viewer_room)}))
         assert line["id"] == claim
         return line
 
     before = await visible_line()
-    assert before["origin"] == (f"signal:{origin_room}" if viewer_in_origin else after_origin)
+    assert before["origin_room"] == (f"signal:{origin_room}" if viewer_in_origin else after_origin)
     before_refs = {entry["ref"]: entry for entry in before["evidence"]}
     assert set(before_refs) == {forgotten, inaccessible, deleted, expired}
     for ref in (inaccessible, deleted, expired):
@@ -683,26 +654,20 @@ async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
 
     after = await visible_line()
     retained = [entry for entry in before["evidence"] if entry["ref"] != forgotten]
-    assert (after["origin"], after["evidence"]) == (after_origin, retained)
+    assert (after["origin_room"], tuple(after["evidence"])) == (after_origin, tuple(retained))
     assert forgotten not in str(after) and "Generated DM to forget" not in str(after)
     assert marker["graph_id"] not in str(after) and "Generated removed body" not in str(after)
 
 
 async def test_portal_subject_page_withholds_internal_and_operator_claims(scenario):
-    from nora.agent.egress import scan_reply
     from nora.memory import wire
-    from nora.web.memory import build_memory_payload
 
     for exposure in ("external", "internal", "operator"):
         await scenario.claim(f"{exposure}-claim", identities=[PERSON], exposure=exposure,
                              origin_room=f"signal:{ROOM}")
-    [account] = await build_memory_payload(
-        persons=scenario.persons, person_id=PERSON, screen=scan_reply,
-        profile=wire.subject_claims(scenario.engine).read,
-        profile_scopes_of=lambda _: ((UNIT, "generated-workspace"),),
-        rooms_of=lambda _: frozenset({("signal", ROOM)}),
-    )
-    assert [line["id"] for line in account["lines"]] == ["external-claim"]
+    claims = await wire.subject_claims(scenario.engine).read(
+        unit=UNIT, viewer=PERSON, viewer_rooms=frozenset({("signal", ROOM)}))
+    assert [claim["id"] for claim in claims] == ["external-claim"]
 
 
 async def test_portal_guess_verdict_uses_only_a_visible_grade_for_the_same_subject(scenario):

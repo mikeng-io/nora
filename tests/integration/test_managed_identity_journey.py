@@ -1,24 +1,12 @@
-"""The combined managed identity journey over real SQL + pinned Kratos/Keto.
-
-One causal path over one live graph — the disposable Ory containers are
-function-scoped, so the whole journey runs in a single test: generated
-platform accounts register once through the real roster boundary over
-`SqlBindingStore` + the Ory graph the `managed_services` factory selects;
-bilateral consent over the real holder routes and the real Signal transport
-parser/consent seam binds four distinct accounts; session exchange/check, scoped
-management and the registered portal data routes hold for the right viewers;
-revocation and holder-exact unlink refuse afterwards.
-
-Locally minted `Nora-Authentication` assertions stand in for provider
-callbacks — generated gateway evidence only, never provider or browser proof.
-The recording sender stands in for the signal-cli push side only; no store,
-backend or registry is substituted.
-"""
+"""The managed identity journey over real SQL and pinned Kratos and Keto, in one test because
+the containers live for one: accounts register through the roster route, consent binds four of
+them, and sessions, scoped management and readable rooms then hold for the right people.
+Generated `AccountAuthentication` values stand in for provider callbacks and the recording
+sender for signal-cli's push; no store, backend or registry is substituted."""
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import re
 import time
@@ -27,12 +15,10 @@ from pathlib import Path
 from uuid import uuid4
 
 import aiohttp
-import jwt
 import pytest
 import sqlalchemy as sa
 from aiohttp import web
 
-from nora.app.documents_service import rooms_named
 from nora.config_identity import ManagedOryConfig
 from nora.domain.access_contract import (
     MANAGEMENT_ACTIONS,
@@ -42,55 +28,46 @@ from nora.domain.access_contract import (
     Statement,
     authored,
 )
-from nora.domain.documents import RevisionIn
+from nora.domain.account_linking import LinkState
+from nora.domain.authentication import AccountAuthentication
 from nora.domain.identity import Identifier
-from nora.domain.managed import Verdict, room_scope_id
-from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
-from nora.infra.sql.documents import SqlDocumentStore
+from nora.domain.managed import Outcome, OutcomeStatus, Verdict, room_scope_id
+from nora.domain.management import (
+    AccessChange,
+    Actor,
+    ActorKind,
+    Operation,
+    Scope,
+    ScopeKind,
+    Target,
+    TargetKind,
+)
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.otp import SqlOtpStore
 from nora.obs.metrics import Metrics
-from nora.people import AccountSessions, PortalScopes, wire
-from nora.people.app.holder_link import HolderLinkService
+from nora.people import (
+    AccountSessions,
+    HolderLinkService,
+    HumanManagement,
+    ViewerScopes,
+    viewer_scopes,
+    wire,
+)
 from nora.persons import Persons
 from nora.platform.signal.consent import SignalLinkConsent, SignalLinkDelivery
 from nora.policy import load_policy
 from nora.testing import FakeRecordStore
 from nora.testing.fakes import FakeAdapter
-from nora.web.api import register_web_routes
-from nora.web.holder_links import register_holder_routes
-from nora.web.managed_viewer import register_managed_viewer
 from nora.web.management_api import ProvisioningCredential, register_management_routes
-from nora.web.management_auth import (
-    ASSERTION_AUDIENCE,
-    ASSERTION_TYPE,
-    AuthenticationIssuer,
-    AuthenticationVerifier,
-)
-from nora.web.management_sessions import register_session_routes
-from nora.web.otp import register_otp_routes
 from tests.doctrine_helpers import build_test_doctrine_store
 from tests.fakes import RequestThenSend
 from tests.integration.managed_ory import ory as ory
-from tests.web.test_api import NO_SKILLS_DIR
 
-EXCHANGE, CHECK = "/app/v1/management/auth/exchange", "/app/v1/management/auth/check"
-OPERATIONS, ROSTERS = "/app/v1/management/operations", "/app/v1/management/rosters"
-REQUESTS, UNLINK = "/app/v1/holder/link-requests", "/app/v1/holder/unlink"
-DOCUMENTS = "/app/v1/documents"
-OTP_REQUEST, OTP_VERIFY = "/app/v1/otp/request", "/app/v1/otp/verify"
-
-KEY = b"generated-journey-gateway-key-with-32bytes"
-GATEWAY = AuthenticationIssuer("generated-gateway", KEY, {
-    "discord_oauth": "generated-discord-client", "telegram_oidc": "generated-telegram-client",
-    "signal_code": "nora-otp", "whatsapp_code": "nora-otp",
-})
+ROSTERS = "/app/v1/management/rosters"
 
 SERVICE_NUMBER = "+85290000099"
-OTP_TOKEN = "generated-otp-api-token"  # noqa: S105 -- generated fixture credential
 BRIDGE_TOKEN = "generated-bridge-token"  # noqa: S105 -- generated fixture credential
 BEARER = {"Authorization": f"Bearer {BRIDGE_TOKEN}"}
-OTP_AUTH = {"Authorization": f"Bearer {OTP_TOKEN}"}
 
 UNIT_A, UNIT_B = "generated-unit-a", "generated-unit-b"
 UNIT_SCOPE_A = Scope(ScopeKind.UNIT, UNIT_A)
@@ -140,30 +117,18 @@ CREDENTIAL = ProvisioningCredential(
           sources={"signal", "discord", "telegram"}),
     BRIDGE_TOKEN, frozenset({ROOM_A, ROOM_B, ROOM_C}))
 METHOD = {"signal": "signal_code", "discord": "discord_oauth", "telegram": "telegram_oidc"}
+PROOF_ISSUER = {"signal": "nora-otp", "discord": "generated-discord-client",
+                "telegram": "generated-telegram-client"}
+DONE, DENIED = OutcomeStatus.COMPLETE, OutcomeStatus.DENIED
 
 
-def claims(*, account: Identifier, purpose: str, method="discord_oauth",
-           path=EXCHANGE, body=b"", http="POST", authenticated_at=None,
-           binding=None):
-    now = int(time.time())
-    value = {"iss": GATEWAY.name, "aud": ASSERTION_AUDIENCE, "sub": str(uuid4()),
-             "jti": str(uuid4()), "iat": now, "exp": now + 60,
-             "account": {"platform": account.platform, "kind": account.kind,
-                         "value": account.value},
-             "authentication_method": method,
-             "proof_issuer": GATEWAY.methods[method],
-             "authenticated_at": authenticated_at if authenticated_at is not None else now,
-             "purpose": purpose, "method": http, "path": path,
-             "body_sha256": hashlib.sha256(body).hexdigest()}
-    if binding is not None:
-        value["binding"] = binding
-    return value
-
-
-def auth(value) -> dict[str, str]:
-    token = jwt.encode(value, KEY, algorithm="HS256",
-                       headers={"kid": GATEWAY.name, "typ": ASSERTION_TYPE})
-    return {"Authorization": "Nora-Authentication " + token}
+def authentication(account: Identifier, *, purpose, at=None, binding=None):
+    """What the sign-in boundary hands on once it has checked who holds `account`."""
+    return AccountAuthentication(
+        issuer="generated-gateway", session_id=str(uuid4()), account=account,
+        method=METHOD[account.platform], proof_issuer=PROOF_ISSUER[account.platform],
+        authenticated_at=at or datetime.now(UTC).replace(microsecond=0),
+        purpose=purpose, binding=binding)
 
 
 def ident_json(account: Identifier) -> dict[str, str]:
@@ -206,8 +171,7 @@ class _Sender:
 
 
 class _World:
-    def __init__(self, engine, services, holder, client, consent, sender,
-                 adapter, documents):
+    def __init__(self, engine, services, holder, client, consent, sender, adapter, otp):
         self.engine = engine
         self.services = services
         self.holder = holder
@@ -215,8 +179,12 @@ class _World:
         self.consent = consent
         self.sender = sender
         self.adapter = adapter
-        self.documents = documents
-        self.sessions: dict[str, dict] = {}
+        self.otp = otp
+        self.account_sessions = AccountSessions(services.bindings, services.registry)
+        self.human = HumanManagement(
+            services.bindings, services.registry, services.registration, services.authority,
+            services.scoped_profile)
+        self.sessions: dict[str, object] = {}
         self.evidence: list[dict] = []
 
     def note(self, step: str, **fields) -> None:
@@ -227,68 +195,37 @@ class _World:
         assert record is not None, f"{account} is not bound"
         return record.person_id
 
-    async def exchange(self, account: Identifier, *, method="discord_oauth",
-                       authenticated_at=None) -> dict:
-        body = b"{}"
-        response = await self.client.post(
-            EXCHANGE, data=body,
-            headers=auth(claims(account=account, purpose="sign_in", method=method,
-                                path=EXCHANGE, body=body,
-                                authenticated_at=authenticated_at)))
-        assert response.status == 200, await response.text()
-        binding = (await response.json())["binding"]
-        self.sessions[account.value] = binding
-        return binding
+    async def exchange(self, account: Identifier, *, at=None, binding=None):
+        """Signs `account` in and keeps the session's binding."""
+        result = await self.account_sessions.check(
+            authentication(account, purpose="sign_in", at=at, binding=binding))
+        assert result.verdict is Verdict.ALLOWED
+        self.sessions[account.value] = result.principal.binding
+        return result.principal.binding
 
-    async def check(self, account: Identifier) -> int:
-        return (await self.client.post(
-            CHECK, data=b"",
-            headers=auth(claims(account=account, purpose="session",
-                                method=METHOD[account.platform], path=CHECK,
-                                body=b"",
-                                binding=self.sessions[account.value])))).status
+    def session(self, account: Identifier) -> AccountAuthentication:
+        return authentication(account, purpose="session", binding=self.sessions[account.value])
 
-    def session_headers(self, account: Identifier, *, path, body=b"", http="POST"):
-        return auth(claims(account=account, purpose="session",
-                           method=METHOD[account.platform], path=path,
-                           body=body, http=http,
-                           binding=self.sessions[account.value]))
+    async def check(self, account: Identifier) -> Verdict:
+        return (await self.account_sessions.check(self.session(account))).verdict
 
-    def sign_in_headers(self, account: Identifier, *, method, path, body=b"",
-                        http="POST"):
-        # A `_code` sign-in is only well-formed with its receipt binding.
-        binding = (self.sessions.get(account.value)
-                   if method.endswith("_code") else None)
-        return auth(claims(account=account, purpose="sign_in", method=method,
-                           path=path, body=body, http=http, binding=binding))
+    async def rooms(self, person_id: str) -> set[str]:
+        """The rooms `person_id` may read, by the read every door route asks."""
+        scopes = await viewer_scopes(person_id, topology=self.services.topology,
+                                     authority=self.services.authority)
+        assert isinstance(scopes, ViewerScopes)
+        return {room for _, room in scopes.rooms}
 
-    async def otp_sign_in(self, phone: Identifier) -> dict:
-        """A real code challenge through the OTP routes over the SQL store —
-        the receipt's authentication and binding feed the session exchange."""
-        request = await self.client.post(
-            OTP_REQUEST, headers=OTP_AUTH,
-            json={"identifier": phone.value, "platform": "signal",
-                  "purpose": "sign_in"})
-        assert request.status == 202
-        challenge_id = (await request.json())["challengeId"]
+    async def otp_sign_in(self, phone: Identifier):
+        """A real code challenge over the SQL store; what it proves feeds the sign-in."""
+        challenge = await self.otp.request(
+            identifier=phone.value, platform="signal", purpose="sign_in")
         code = re.search(r"\b(\d{6})\b", self.adapter.sent[-1][1]).group(1)
-        verified = await self.client.post(
-            OTP_VERIFY, headers=OTP_AUTH,
-            json={"challengeId": challenge_id, "code": code, "purpose": "sign_in"})
-        assert verified.status == 200, await verified.text()
-        receipt = (await verified.json())["managedIdentity"]
-        body = b"{}"
-        response = await self.client.post(
-            EXCHANGE, data=body,
-            headers=auth(claims(
-                account=phone, purpose="sign_in", method="signal_code",
-                path=EXCHANGE, body=body,
-                authenticated_at=receipt["authentication"]["authenticatedAt"],
-                binding=receipt["binding"])))
-        assert response.status == 200, await response.text()
-        binding = (await response.json())["binding"]
-        self.sessions[phone.value] = binding
-        return binding
+        verified = await self.otp.verify_account(
+            challenge_id=challenge, code=code, purpose="sign_in")
+        assert verified is not None
+        return await self.exchange(
+            phone, at=verified.verified_at.replace(microsecond=0), binding=verified.binding)
 
 
 @pytest.fixture
@@ -340,33 +277,10 @@ async def world(pg_module_url, ory, aiohttp_client, tmp_path):
                 metrics=Metrics(), secret=b"generated-otp-key",
                 ttl=timedelta(minutes=5), max_attempts=5, max_per_hour=20,
                 max_per_day=40, clock=lambda: datetime.now(UTC))
-            documents = SqlDocumentStore(engine)
             app = web.Application()
-            register_web_routes(
-                app, store=FakeRecordStore(),
-
-                persons=Persons(by_person={}, index={}),
-                started_at=0.0, presence=None, presence_circles=(),
-                skills_dir=NO_SKILLS_DIR,
-                doctrine_store=doctrine, documents=documents,
-                rooms_of=lambda pid: rooms_named(policy, pid))
-            verifier = AuthenticationVerifier([GATEWAY])
-            register_session_routes(
-                app, sessions=AccountSessions(services.bindings, services.registry),
-                verifier=verifier)
-            register_holder_routes(app, holder=holder, verifier=verifier)
-            register_otp_routes(app, otp=otp, api_token=OTP_TOKEN)
-            register_management_routes(
-                app, services=services, credentials=(CREDENTIAL,),
-                authentication=verifier)
-            register_managed_viewer(
-                app, bindings=services.bindings, registry=services.registry,
-                scopes=PortalScopes(services.bindings, services.topology,
-                                    services.authority),
-                verifier=verifier)
+            register_management_routes(app, services=services, credentials=(CREDENTIAL,))
             client = await aiohttp_client(app)
-            journey = _World(engine, services, holder, client, consent, sender,
-                             adapter, documents)
+            journey = _World(engine, services, holder, client, consent, sender, adapter, otp)
             journey.now = now
             yield journey
     finally:
@@ -439,13 +353,10 @@ async def _register_accounts(world):
 
 
 async def _refuse_changed_request(world, request_id, survivor):
-    client = world.client
-    changed = json.dumps({"request_id": request_id, "receiving": ident_json(TG),
-                          "surviving_person": survivor}).encode()
-    refused = await client.post(
-        REQUESTS, data=changed,
-        headers=world.session_headers(SIG_A1, path=REQUESTS, body=changed))
-    assert refused.status == 403, await refused.text()
+    refused = await world.holder.request_link(
+        world.session(SIG_A1), request_id=request_id, receiving=TG, surviving_person=survivor)
+    assert isinstance(refused, Outcome) and refused.status is DENIED
+
 
 async def _seed_bootstrap(services, op, loser):
     unit_addr = await services.topology.address_of(UNIT_SCOPE_A)
@@ -462,84 +373,49 @@ async def _seed_bootstrap(services, op, loser):
 
 
 async def _link_first_pair(world, a1, a2, disc, tg, op):
-    client, services = world.client, world.services
+    holder, services = world.holder, world.services
     survivor, loser = a1, disc
     room_c_addr = await _seed_bootstrap(services, op, loser)
 
-    # Real Signal code sign-in through the OTP routes — authentication, not
-    # consent; the receipt feeds a signal_code assertion into exchange.
+    # Real Signal code sign-in: authentication, not consent.
     await world.otp_sign_in(SIG_A1)
-    await world.exchange(DISC, method="discord_oauth")
-    await world.exchange(TG, method="telegram_oidc")
-    await world.exchange(OP, method="discord_oauth")
-    assert await world.check(SIG_A1) == 200
-
-    # The assertion binds the exact request and the account's own method: a
-    # proof minted for another platform's method, another path or another
-    # body is refused at the verifier before it reaches sign-in.
-    body = b"{}"
-    assert (await client.post(
-        EXCHANGE, data=body,
-        headers=auth(claims(account=DISC, purpose="sign_in",
-                            method="telegram_oidc", path=EXCHANGE,
-                            body=body)))).status == 401
-    assert (await client.post(
-        EXCHANGE, data=b'{"forged":true}',
-        headers=auth(claims(account=DISC, purpose="sign_in",
-                            method="discord_oauth", path=EXCHANGE,
-                            body=body)))).status == 401
-    assert (await client.post(
-        EXCHANGE, data=body,
-        headers=auth(claims(account=DISC, purpose="sign_in",
-                            method="discord_oauth", path=CHECK,
-                            body=body)))).status == 401
+    for account in (DISC, TG, OP):
+        await world.exchange(account)
+    assert await world.check(SIG_A1) is Verdict.ALLOWED
 
     request_id = f"generated-link-{uuid4().hex[:8]}"
-    body = json.dumps({"request_id": request_id, "receiving": ident_json(DISC),
-                       "surviving_person": survivor}).encode()
-    created = await client.post(
-        REQUESTS, data=body,
-        headers=world.session_headers(SIG_A1, path=REQUESTS, body=body))
-    assert created.status == 200, await created.text()
-    initiating_nonce = (await created.json())["request"]["challenge"]["nonce"]
+    created = await holder.request_link(
+        world.session(SIG_A1), request_id=request_id, receiving=DISC, surviving_person=survivor)
+    assert not isinstance(created, Outcome), created
+    initiating_nonce = created.nonce
     await _refuse_changed_request(world, request_id, survivor)
 
-    view_path = f"{REQUESTS}/{request_id}"
-    received = await client.get(
-        view_path, headers=world.session_headers(DISC, path=view_path, http="GET"))
-    assert received.status == 200
-    receiving_nonce = (await received.json())["request"]["challenge"]["nonce"]
+    received = await holder.view_link(world.session(DISC), request_id=request_id)
+    assert not isinstance(received, Outcome), received
+    receiving_nonce = received.nonce
     assert receiving_nonce != initiating_nonce
-    assert (await client.get(
-        view_path, headers=world.session_headers(TG, path=view_path,
-                                                 http="GET"))).status == 403
+    foreign_view = await holder.view_link(world.session(TG), request_id=request_id)
+    assert isinstance(foreign_view, Outcome) and foreign_view.status is DENIED
 
-    decisions = f"{REQUESTS}/{request_id}/decisions"
-
-    async def decide(account, *, nonce, method, purpose="sign_in"):
-        decision = json.dumps({"operation_id": f"op-{uuid4()}",
-                               "action": "approve", "nonce": nonce}).encode()
-        headers = (world.session_headers(account, path=decisions, body=decision)
-                   if purpose == "session" else world.sign_in_headers(
-                       account, method=method, path=decisions, body=decision))
-        return await client.post(decisions, data=decision, headers=headers)
+    async def decide(account, *, nonce, purpose="sign_in"):
+        proof = (world.session(account) if purpose == "session" else authentication(
+            account, purpose="sign_in", binding=world.sessions[account.value]
+            if account.platform == "signal" else None))
+        return await holder.decide(proof, operation_id=f"op-{uuid4()}", request_id=request_id,
+                                   action="approve", nonce=nonce)
 
     # A retained session is never consent; a code sign-in is authentication
     # only. Per-request clock captures place actual gateway/transport proof
     # instants inside the request window without sleeping or changing guards.
     world.now[0] = datetime.now(UTC) + timedelta(seconds=5)
-    assert (await decide(SIG_A1, nonce=initiating_nonce, method="signal_code",
-                         purpose="session")).status == 401
     assert (await decide(SIG_A1, nonce=initiating_nonce,
-                         method="signal_code")).status == 403
+                         purpose="session")).outcome.detail == "fresh-authentication-required"
+    assert (await decide(SIG_A1, nonce=initiating_nonce)).outcome.status is DENIED
     # A wrong nonce, the other side's forwarded nonce, and a foreign party's
     # fresh proof are all denied — the request stays pending.
-    assert (await decide(DISC, nonce="generated-wrong",
-                         method="discord_oauth")).status == 403
-    assert (await decide(DISC, nonce=initiating_nonce,
-                         method="discord_oauth")).status == 403
-    assert (await decide(TG, nonce=receiving_nonce,
-                         method="telegram_oidc")).status == 403
+    assert (await decide(DISC, nonce="generated-wrong")).outcome.status is DENIED
+    assert (await decide(DISC, nonce=initiating_nonce)).outcome.status is DENIED
+    assert (await decide(TG, nonce=receiving_nonce)).outcome.status is DENIED
 
     # Room text never becomes a decision (not consumed); a non-party sender's
     # private envelope is consumed and denied without touching the request.
@@ -556,18 +432,17 @@ async def _link_first_pair(world, a1, a2, disc, tg, op):
     # request is untouched. The valid private approval below is the control.
     foreign = envelope(sender_number=SIG_A2.value, request_id=request_id,
                        nonce=receiving_nonce, sender_uuid=A2_ACI)
-    pending = (await (await client.get(
-        view_path, headers=world.session_headers(
-            SIG_A1, path=view_path, http="GET"))).json())["request"]["approved"]
+    async def approved():
+        view = await holder.view_link(world.session(SIG_A1), request_id=request_id)
+        return {side.value for side in view.approved}
+
+    assert await approved() == set()
     replies = len(world.sender.sent)
     assert await world.consent.dispatch(foreign) is True
     assert [(target.conversation_id, text)
             for target, text in world.sender.sent[replies:]] == [
         (A2_ACI, f"Link request {request_id} refused: not-a-party.")]
-    assert (await (await client.get(
-        view_path, headers=world.session_headers(
-            SIG_A1, path=view_path, http="GET"))).json()
-            )["request"]["approved"] == pending == []
+    assert await approved() == set()
 
     # Signal consents through the private parser and exact sender binding.
     assert await world.consent.dispatch(
@@ -576,14 +451,11 @@ async def _link_first_pair(world, a1, a2, disc, tg, op):
     target, text = world.sender.sent[-1]
     assert (target.conversation_id, text) == (
         FOREIGN_ACI, f"Approval recorded for link request {request_id}.")
-    view = (await (await client.get(
-        view_path, headers=world.session_headers(SIG_A1, path=view_path,
-                                                 http="GET"))).json())
-    assert view["request"]["approved"] == ["initiating"]
+    assert await approved() == {"initiating"}
     # The receiving side consents over a fresh provider re-authentication.
-    response = await decide(DISC, nonce=receiving_nonce, method="discord_oauth")
-    assert response.status == 200, await response.text()
-    assert (await response.json())["state"] == "committed"
+    decided = await decide(DISC, nonce=receiving_nonce)
+    assert decided.outcome.status is DONE, decided
+    assert decided.state is LinkState.COMMITTED
 
     # Bindings, canonical redirect, live Keto and retired Kratos agree.
     assert (await services.bindings.record_for(account=DISC)).person_id == survivor
@@ -600,14 +472,14 @@ async def _link_first_pair(world, a1, a2, disc, tg, op):
     assert not (await services.authority.check(
         scope=ROOM_C, person_id=survivor, permit="view")).allowed
     # Both retained sessions become stale after the ownership commit.
-    assert await world.check(DISC) == 403
-    assert await world.check(SIG_A1) == 403
+    assert await world.check(DISC) is Verdict.DENIED
+    assert await world.check(SIG_A1) is Verdict.DENIED
     await world.otp_sign_in(SIG_A1)
-    assert await world.check(SIG_A1) == 200
+    assert await world.check(SIG_A1) is Verdict.ALLOWED
     # A fresh sign-in for the losing account lands on the survivor — the
     # stable redirect every later consumer sees.
-    redirected = await world.exchange(DISC, method="discord_oauth")
-    assert redirected["person_id"] == survivor
+    redirected = await world.exchange(DISC)
+    assert redirected.person_id == survivor
     # The link touched only its pair: the same-platform sibling is untouched.
     assert (await services.bindings.record_for(account=SIG_A2)).person_id == a2
     world.note("link", request_id=request_id, survivor=survivor,
@@ -615,74 +487,32 @@ async def _link_first_pair(world, a1, a2, disc, tg, op):
 
 
 
-async def _manage_portal(world, a1, a2, disc, tg, op):
-    client, services = world.client, world.services
-    survivor = a1
-
-    # Scoped reads, scoped management and current revocation.
-    sha = "d" * 64
-
-    def revision(title):
-        return RevisionIn(title=title, spec={"version": 1, "root": {
-            "type": "Page", "props": {"title": title}, "children": []}},
-            text=title, sha256=sha, media=(), written_by="generated")
-
-    for room, title in (("generated-room-a", "A note"), ("generated-room-c", "C note"),
-                        ("generated-room-b", "B note")):
-        await world.documents.create(document_id=uuid4(), platform="signal",
-            conversation_id=room, created_by="generated", revision=revision(title))
-
-    async def documents(account, person_id):
-        path = f"{DOCUMENTS}?personId={person_id}"
-        return await client.get(
-            path, headers=world.session_headers(account, path=path, http="GET"))
-
-    # The survivor's portal shows its unit's member rooms — ROOM_C is its own
-    # moved restriction, so deny wins there too.
-    survivor_docs = await documents(SIG_A1, survivor)
-    assert survivor_docs.status == 200
-    assert {d["title"] for d in (await survivor_docs.json())["documents"]} == {"A note"}
-    tg_docs = await documents(TG, tg)
-    assert {d["title"] for d in (await tg_docs.json())["documents"]} == {
-        "B note", "C note"}
-    # No cross-viewer selection, no anonymous or service-bearer reach.
-    assert (await documents(SIG_A1, tg)).status == 403
-    assert (await client.get(f"{DOCUMENTS}?personId={survivor}")).status == 401
-    assert (await client.get(
-        f"{DOCUMENTS}?personId={survivor}", headers=BEARER)).status == 401
+async def _manage_access(world, a1, a2, disc, tg, op):
+    """Scoped reads, scoped management and current revocation."""
+    services = world.services
+    # The survivor reads its unit's member rooms. ROOM_C is its own moved
+    # restriction, so deny wins there too.
+    assert await world.rooms(a1) == {"generated-room-a"}
+    assert await world.rooms(tg) == {"generated-room-b", "generated-room-c"}
 
     await world.otp_sign_in(SIG_A2)
 
-    def access_op(person_id, scope, allow):
-        return json.dumps({
-            "operation_id": f"op-{uuid4()}",
-            "kind": "grant_access" if allow else "revoke_access",
-            "target": {"kind": "scope", "scope": {"kind": "room", "id": scope.id}},
-            "payload": {"effect": "allow", "subject": {"id": person_id},
-                        "actions": ["speak", "view"]},
-            "observed_revisions": {"authority": "observed"}}).encode()
+    async def change(person_id, scope, *, allow):
+        operation = Operation(
+            operation_id=f"op-{uuid4()}", kind="grant_access" if allow else "revoke_access",
+            actor=Actor(ActorKind.OPERATOR, person_id=op, scope=scope),
+            target=Target(TargetKind.SCOPE, scope=scope),
+            payload=AccessChange(Effect.ALLOW, Identity(person_id),
+                                 frozenset({Action.SPEAK, Action.VIEW})),
+            observed_revisions={"authority": "observed"})
+        return (await world.human.apply(operation, world.session(OP))).status
 
-    # Delegated access changes preserve roster support; sibling scope
-    # and service-bearer operator requests refuse.
-    body = access_op(tg, ROOM_A, True)
-    assert (await client.post(
-        OPERATIONS, data=body,
-        headers=world.session_headers(OP, path=OPERATIONS, body=body))).status == 200
-    assert (await services.authority.check(
-        scope=ROOM_A, person_id=tg, permit="view")).allowed
-    body = access_op(tg, ROOM_A, False)
-    assert (await client.post(
-        OPERATIONS, data=body,
-        headers=world.session_headers(OP, path=OPERATIONS, body=body))).status == 200
-    assert not (await services.authority.check(
-        scope=ROOM_A, person_id=tg, permit="view")).allowed
-    denied = access_op(tg, ROOM_B, False)
-    assert (await client.post(
-        OPERATIONS, data=denied,
-        headers=world.session_headers(OP, path=OPERATIONS, body=denied))).status == 403
-    # A service bearer cannot mint a scoped human operation: the closed
-    # vocabulary refuses a service-actor `revoke_access` at decode.
-    assert (await client.post(OPERATIONS, data=denied, headers=BEARER)).status == 400
+    # Delegated access changes preserve roster support; a sibling scope refuses.
+    for allow in (True, False):
+        assert await change(tg, ROOM_A, allow=allow) is DONE
+        assert (await services.authority.check(
+            scope=ROOM_A, person_id=tg, permit="view")).allowed is allow
+    assert await change(tg, ROOM_B, allow=False) is DENIED
 
     # Current revocation: drop the delegation and the SAME kind of operation
     # refuses, even though the operator's session remains valid.
@@ -693,38 +523,29 @@ async def _manage_portal(world, a1, a2, disc, tg, op):
                       for a in MANAGEMENT_ACTIONS),
         operation_id="revoke-journey-op")
     await services.authority.publish()
-    body = access_op(a1, ROOM_A, False)
-    assert (await client.post(
-        OPERATIONS, data=body,
-        headers=world.session_headers(OP, path=OPERATIONS, body=body))).status == 403
-    assert await world.check(OP) == 200
+    assert await change(a1, ROOM_A, allow=False) is DENIED
+    assert await world.check(OP) is Verdict.ALLOWED
 
-    world.note("management-portal", operator_scope=UNIT_A,
+    world.note("management", operator_scope=UNIT_A,
                revocation="delegation-drop+unlink", unlink="session-dead")
 
 
-
 async def _link_additional_account(world, account, former, survivor):
-    client, services = world.client, world.services
+    holder, services = world.holder, world.services
     world.now[0] = datetime.now(UTC).replace(microsecond=0)
     await world.otp_sign_in(SIG_A1)
     if account.platform == "signal":
         await world.otp_sign_in(account)
     else:
-        await world.exchange(account, method=METHOD[account.platform])
+        await world.exchange(account)
     request_id = f"generated-link-{uuid4().hex[:8]}"
-    body = json.dumps({"request_id": request_id, "receiving": ident_json(account),
-                       "surviving_person": survivor}).encode()
-    response = await client.post(
-        REQUESTS, data=body,
-        headers=world.session_headers(SIG_A1, path=REQUESTS, body=body))
-    assert response.status == 200, await response.text()
-    initiating_nonce = (await response.json())["request"]["challenge"]["nonce"]
-    path = f"{REQUESTS}/{request_id}"
-    response = await client.get(
-        path, headers=world.session_headers(account, path=path, http="GET"))
-    assert response.status == 200, await response.text()
-    receiving_nonce = (await response.json())["request"]["challenge"]["nonce"]
+    created = await holder.request_link(
+        world.session(SIG_A1), request_id=request_id, receiving=account,
+        surviving_person=survivor)
+    assert not isinstance(created, Outcome), created
+    received = await holder.view_link(world.session(account), request_id=request_id)
+    assert not isinstance(received, Outcome), received
+    initiating_nonce, receiving_nonce = created.nonce, received.nonce
     assert receiving_nonce != initiating_nonce
     world.now[0] = datetime.now(UTC) + timedelta(seconds=5)
     assert await world.consent.dispatch(envelope(
@@ -736,18 +557,16 @@ async def _link_additional_account(world, account, former, survivor):
             sender_number=account.value, request_id=request_id,
             nonce=receiving_nonce)) is True
     else:
-        decisions = f"{path}/decisions"
-        body = json.dumps({"operation_id": f"op-{uuid4()}",
-                           "action": "approve", "nonce": receiving_nonce}).encode()
-        response = await client.post(decisions, data=body, headers=world.sign_in_headers(
-            account, method=METHOD[account.platform], path=decisions, body=body))
-        assert response.status == 200, await response.text()
-        assert (await response.json())["state"] == "committed"
+        decided = await holder.decide(
+            authentication(account, purpose="sign_in"), operation_id=f"op-{uuid4()}",
+            request_id=request_id, action="approve", nonce=receiving_nonce)
+        assert decided.outcome.status is DONE, decided
+        assert decided.state is LinkState.COMMITTED
     assert await world.person_id(account) == survivor
     assert await services.bindings.canonical_person(former) == survivor
     assert (await services.registry.identity_state(external_id=former)).verdict is Verdict.DENIED
-    assert await world.check(account) == 403
-    assert await world.check(SIG_A1) == 403
+    assert await world.check(account) is Verdict.DENIED
+    assert await world.check(SIG_A1) is Verdict.DENIED
 
 
 async def _four_account_readback(world, survivor, former_ids):
@@ -760,17 +579,12 @@ async def _four_account_readback(world, survivor, former_ids):
         assert await services.bindings.canonical_person(old) == survivor
     assert await world.person_id(OP) != survivor
     for account in (SIG_A1, SIG_A2):
-        assert (await world.otp_sign_in(account))["person_id"] == survivor
+        assert (await world.otp_sign_in(account)).person_id == survivor
     for account in (DISC, TG):
-        binding = await world.exchange(account, method=METHOD[account.platform])
-        assert binding["person_id"] == survivor
+        assert (await world.exchange(account)).person_id == survivor
     for account in (SIG_A1, SIG_A2, DISC, TG):
-        assert await world.check(account) == 200
-        path = f"{DOCUMENTS}?personId={survivor}"
-        response = await world.client.get(
-            path, headers=world.session_headers(account, path=path, http="GET"))
-        assert response.status == 200, await response.text()
-        assert {d["title"] for d in (await response.json())["documents"]} == {"A note", "B note"}
+        assert await world.check(account) is Verdict.ALLOWED
+    assert await world.rooms(survivor) == {"generated-room-a", "generated-room-b"}
     assert not (await services.authority.check(
         scope=ROOM_C, person_id=survivor, permit="view")).allowed
     assert not (await services.authority.check(
@@ -780,37 +594,28 @@ async def _four_account_readback(world, survivor, former_ids):
 
 
 async def _unlink_one_account(world, survivor):
-    client, services = world.client, world.services
-    body = json.dumps({"operation_id": f"op-{uuid4()}",
-                       "expected_person": await world.person_id(OP)}).encode()
-    response = await client.post(
-        UNLINK, data=body,
-        headers=world.session_headers(SIG_A2, path=UNLINK, body=body))
-    assert response.status == 403
-    body = json.dumps({"operation_id": f"op-{uuid4()}",
-                       "expected_person": survivor}).encode()
-    response = await client.post(
-        UNLINK, data=body,
-        headers=world.session_headers(SIG_A2, path=UNLINK, body=body))
-    assert response.status == 200, await response.text()
+    services = world.services
+
+    async def unlink(expected_person):
+        return (await world.holder.unlink(
+            world.session(SIG_A2), operation_id=f"op-{uuid4()}",
+            expected_person=expected_person)).status
+
+    assert await unlink(await world.person_id(OP)) is DENIED
+    assert await unlink(survivor) is DONE
     assert await services.bindings.record_for(account=SIG_A2) is None
-    assert await world.check(SIG_A2) == 403
-    path = f"{DOCUMENTS}?personId={survivor}"
-    assert (await client.get(path, headers=world.session_headers(
-        SIG_A2, path=path, http="GET"))).status == 403
+    assert await world.check(SIG_A2) is Verdict.DENIED
     for account in (SIG_A1, DISC, TG):
         assert await world.person_id(account) == survivor
     await world.otp_sign_in(SIG_A1)
-    assert await world.check(SIG_A1) == 200
-    assert (await client.get(path, headers=world.session_headers(
-        SIG_A1, path=path, http="GET"))).status == 200
+    assert await world.check(SIG_A1) is Verdict.ALLOWED
     world.note("unlink", removed_accounts=1, surviving_accounts=3)
 
 
 async def test_managed_identity_journey(world):
     ids = await _register_accounts(world)
     await _link_first_pair(world, *ids)
-    await _manage_portal(world, *ids)
+    await _manage_access(world, *ids)
     a1, a2, disc, tg, _ = ids
     await _link_additional_account(world, TG, tg, a1)
     await _link_additional_account(world, SIG_A2, a2, a1)

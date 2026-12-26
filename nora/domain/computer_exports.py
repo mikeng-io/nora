@@ -53,7 +53,7 @@ ARTIFACT_ID_CHARS = 12
 _ARTIFACT_ID = re.compile(r"[0-9a-f]{12}")
 
 #: What a file nothing else recognises leaves as: the portal serves it with
-#: `nosniff` as a download (`nora.web.artifacts`), so it is inert there.
+#: `nosniff` as a download, so it is inert there.
 OPAQUE = "application/octet-stream"
 
 #: The one media type that never leaves: a page is the document path's.

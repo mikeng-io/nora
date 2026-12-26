@@ -5883,11 +5883,11 @@
     "tables": "message_delete, messages",
     "purpose": "Fold deletion lifecycle without emitting its marker or payload.",
     "guard": "excused",
-    "proof": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
+    "proof": "The public API door serves a person's own claims. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
     "reclassification": {
       "from": "off-e6",
       "to": "excused",
-      "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
+      "reason": "The public API door serves a person's own claims. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
       "owner": "06455c99d48e5e727e47"
     },
@@ -5910,11 +5910,11 @@
     "tables": "message_delete, messages",
     "purpose": "Fold deletion lifecycle without emitting its marker or payload.",
     "guard": "excused",
-    "proof": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
+    "proof": "The public API door serves a person's own claims. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
     "reclassification": {
       "from": "off-e6",
       "to": "excused",
-      "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
+      "reason": "The public API door serves a person's own claims. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
       "owner": "06455c99d48e5e727e47"
     },

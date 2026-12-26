@@ -169,6 +169,21 @@ async def test_private_secret_mounts_the_real_registration_service(configuration
     assert len(await managed.bindings.memberships_for("generated-person")) == 1
 
 
+async def test_settings_of_the_retired_sign_in_start_nora_and_mount_nothing(
+    configuration, aiohttp_client,
+):
+    """An installation that still names an authentication issuer needs no key for it."""
+    cfg = configuration(SETTINGS[:SETTINGS.index("[identity.provisioning")] + '''
+[identity.authentication.generated_portal]
+key_env = "NORA_TEST_ABSENT_KEY"
+methods = {discord_oauth = "generated-client"}
+''', secret=None)
+    app = web.Application()
+    await mount_management(app, cfg=cfg, services=services())
+    client = await aiohttp_client(app)
+    assert (await client.post(PATH)).status == 404
+
+
 async def test_private_api_registration_and_an_identical_retry_use_the_real_database(
     configuration, aiohttp_client, sql_services,
 ):
