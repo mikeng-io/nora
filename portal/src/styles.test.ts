@@ -43,6 +43,11 @@ test("the menu on a phone is moved by the browser alone, and ends unseen, which 
   const moves = [...css.matchAll(/@keyframes menu-(?:in|out) \{ (?:from|to) \{ ([^}]*)\} \}/g)].map(([, sets]) => [...sets!.matchAll(/([\w-]+):/g)].map((m) => m[1]));
   expect(moves).toEqual([["opacity", "transform"], ["opacity", "transform"]]);
   expect(css).toMatch(/@keyframes menu-out \{ to \{ opacity: 0;/);
+  expect(css).toMatch(/\.rail \.lg-menu-card\[data-phase=open\] \{ animation: menu-in /);
+  // What the library sets anew for each frame has no say while it does.
+  const held = (of: string) => [...css.split(`.rail .lg-menu-card[data-morphing] ${of} {`)[1]!.split("}")[0]!.matchAll(/([\w-]+): [^;]*!important/g)].map((m) => m[1]);
+  expect(held(".lg-menu-surface.lg-glass")).toEqual(["--lg-landed", "width", "height", "transform", "border-radius", "opacity"]);
+  expect(held(".lg-menu-content")).toEqual(["transform", "opacity", "filter", "clip-path"]);
 });
 
 test("no rule on the screen looks through all of the page from its top, for then whatever is added anywhere has all of it styled anew", () => {
