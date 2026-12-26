@@ -29,7 +29,7 @@ small tree of its own. So the list never reaches the step that thinks.
 
 | step | who | is given | does | leaves |
 |---|---|---|---|---|
-| **gather** | code | everything waiting in the unit, what she wants whose day has come, and places in the graph that look out of order | brings back the [area](cycle.md#the-area) of each, and puts those whose areas meet into one gathering | gatherings |
+| **gather** | code; the model only to ask what a want means now | everything waiting in the unit, what she wants whose day has come, and places in the graph that look out of order | brings back the [area](cycle.md#the-area) of each, and puts those whose areas meet into one gathering | gatherings |
 | **notice** | model, one quick look | every gathering in short, and what is **in mind** | says which deserve thought and what each touches; joins two that belong together | the chosen ones, in order; the others are passed over |
 | **think** | model, one gathering at a time | that gathering with its whole area, and what it touches | joins, concludes, changes, expects; looks back where it holds something she did or expected; puts it in order | beliefs, desires, guesses, lessons |
 | **intend** | model, once, after all thinking | what changed, the desires it touches, [what is between the people](relations.md), her open intentions, what she can do | commits, changes, ends or leaves | intentions |
@@ -154,8 +154,8 @@ see what was joined.
 ## Intend
 
 **She starts with what she wants here, and what she could do for it** ([initiative](cycle.md#initiative)).
-Then comes what others asked for. What to do is decided once, over everything that was understood, because one act may serve two
-gatherings and two acts may be one too many. Then each promise, finished job and open intention that
+Then comes what others asked for. What to do is decided once, over everything that was understood,
+because one act may serve two gatherings and two acts may be one too many. Then each promise, finished job and open intention that
 was touched is answered as well ([loop](loop.md#what-a-pass-leaves)).
 
 - An intention **[rests on](graph.md#intentions) the desire it is for**, as on the beliefs that make
