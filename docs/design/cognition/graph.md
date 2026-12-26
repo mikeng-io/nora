@@ -195,7 +195,7 @@ Either form carries:
 **Outcomes.** An achieve intention ends with a verdict: **achieved** (its done-when was
 met), **dropped** (its drop-when was met), **leaked** (its time passed with
 neither, while every source that could have closed it was healthy) or
-**unknown** (its time passed and a source it depended on was not healthy).
+**unknown** (its time passed and a source it depended on was not healthy, or nobody answered).
 An outage is never a leak.
 
 - A recurring series ends achieved only when every occurrence has its own fulfilling
@@ -228,7 +228,7 @@ close and names that item as the witness; code derives the closed-by edge only
 if that person wrote it, in that room, after the intention was opened, and it
 still stands. Whether it says yes is Nora's reading; that they said it is
 observed. A no is a drop citing the item. Nothing else ends the wait, so such an
-intention carries a deadline, and one nobody answers leaks like any other.
+intention carries a deadline, and one nobody answers ends unknown: silence is no answer.
 
 **The reading that would reopen this**: sampled closes whose named item does not
 say yes; then an independent judge confirms the answer before the verdict counts.
@@ -244,7 +244,7 @@ deadline may be a drop-when or the end of an intention's window, never its
 done-when. When a **drop-when** deadline passes, the intention is dropped. When
 the **window** of a typed achieve intention ends with neither its done-when nor
 its drop-when met, it is leaked — or unknown, if a source it depended on was
-unhealthy. Untyped and maintain intentions keep their own endings below.
+unhealthy or it waited for a person's answer. Untyped and maintain intentions keep their own endings below.
 
 A condition in none of these forms is **untyped** and cannot close
 mechanically. An untyped achieve intention must carry a deadline; when it

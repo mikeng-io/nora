@@ -137,12 +137,13 @@ the next wake. A stimulus's room never decides which wake takes it, except a
 [direct room](../identity/direct-messages.md), whose stimuli and source-rule
 accounting are claimed and tracked apart. Only a closed outcome consumes its
 claims, except a deed still owed an [answer](loop.md#what-a-pass-leaves), and charges the primary triggering rule's source cooldown and daily cap;
-a failed, cancelled, expired or bounded pass leaves its claims pending. Durable
+a failed, cancelled, expired or bounded pass leaves pending what it did not finish. Durable
 rows bounded by the replay clock — never process memory — reconstruct pending
 work, in-flight state and per-source trigger history after a restart or in
 replay.
 
-**A later look is an intention's review time.** When a pass wants to return to
+**A later look at a matter is an intention's review time**; [looking around](reflection.md#looking-around) is not
+about one matter and needs no intention. When a pass wants to return to
 a matter, it commits or revises an intention with a review time; once due, the
 next pass reads the subjects as they are then. There is no separate self-wake.
 
@@ -195,13 +196,15 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - Starting one executor process never cancels or fails live work owned by
   another process; only work whose lease has expired enters recovery.
 - A wake that closes with a deed unanswered consumes everything else it claimed
-  and releases that deed, in one step. A failed or bounded wake releases all it
-  claimed, and the answers it gave still stand. A deed that a set number of
+  and releases that deed, in one step. A failed or bounded wake releases what belongs to the
+  gatherings it did not finish, and the answers it gave still stand. A deed that a set number of
   wakes left unanswered is parked for the operator alone, never with its batch.
 - A proactive pass that ends in recorded silence settles its occurrence, not its
   intention: the intention closes only on the act its condition names.
 - A late pass cannot close over work a later one has claimed.
-- Reaching a round, token or time bound is a failed pass, not a normal end.
+- Reaching a round, token or time bound is a failed pass, not a normal end. A wake settles
+  [each gathering by itself](reflection.md#what-holds-the-steps-together): those it finished are closed
+  and only the others' claims are released, to come first in the next wake.
   What was admitted stays durable and is safe to meet again on retry.
 - A claimed stimulus that the wake's scope may not read is closed alone with that
   reason, but only when the refusal is certain, judged at the row's current

@@ -107,6 +107,10 @@ databases of their own on the same server.
 5. Later the **reflection loop** reads what happened, revises what Nora believes and
    settles what she had promised.
 
+Not everything begins with a message. At a rhythm of her own Nora also
+[looks around](../cognition/reflection.md#looking-around) with what she wants, and what she then decides to do
+takes the same path from step 3.
+
 A message written in the portal takes the same path from step 2: the public door records it
 with the turn it is owed, and the main process answers it.
 

@@ -44,7 +44,8 @@ brief Nora writes once.
 | deliverable | what done looks like |
 
 Code adds the room, requester, originating pass, the other rooms that pass had looked into, and the
-time; the model never chooses them. One renderer
+time; the model never chooses them. A job of Nora's own idea has no requester: it names the
+[intention](../cognition/graph.md#intentions) it serves and reports to that. One renderer
 makes the prompt, and every block says what it is and who wrote it, so "the operator decided" is
 distinguishable from "Nora assumed". The brief is kept whole.
 

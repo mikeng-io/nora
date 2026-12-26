@@ -21,7 +21,7 @@ every link of that chain is in the graph.
 |---|---|---|
 | **outcome** | the verdict on an intention | code |
 | **revision** | a lesson, learned skill or claim created or revised, citing verdicts | model proposes, code admits |
-| **retrieval** | the lesson or track record pushed into a comparable decision, or the learned skill offered in its unit's catalogue | code, by prefetch and assembly |
+| **retrieval** | the lesson or track record pushed into a comparable decision, one about how to act towards people into every such decision, or the learned skill offered in its unit's catalogue | code, by prefetch and assembly |
 | **declared dependence** | the new intention's rests-on edge to it | model proposes, code admits |
 | **use** | the lesson, learned skill or track record changed the later decision | an independent judge, reading the later input, decision and act |
 
@@ -57,12 +57,19 @@ children. A lesson whose contradiction outruns its support is
 put before the next wake pass to revise or retire. A lesson or learned skill
 the operator retired is not relearned from evidence no newer than that retirement.
 
+**A lesson keeps what taught it.** What was hard to learn looks like clutter to a pass that did not
+live it: why nobody jokes about Ana's exam, why the client is never written to on a Friday. So
+before a lesson or learned skill is shortened, joined with another or replaced, what taught it is
+read again, and the new version keeps those links. It ends when what came of it speaks against it,
+when its evidence no longer holds or when the operator retires it, never because it looks unneeded.
+
 ## What Nora learns about
 
 | about | stage | from | lands as |
 |---|---|---|---|
 | the world | orient | items and aggregates | claims, read as profiles and likes |
 | her own practice | study | verdicts and corrections | lessons |
+| what she wants | study | what came of things for the people she is with | [desires of her own](cycle.md#where-her-wants-come-from) |
 | how she gets things done | study | requests answered the same way, a person's teaching | learned skills |
 | how far a lesson or learned skill holds | none: computed | verdicts resting on it | its support and contradiction |
 
@@ -75,9 +82,9 @@ worth keeping.
 
 - **Induced from deeds that got the result.** A deed counts when its pass
   answered an active member's request through the tools the skill names and
-  nobody replied to that answer within a day, or when it closed an achieve
-  intention achieved. An ordinary request has no verdict of its own, so an
-  answer left standing is the evidence that it worked. Learn proposes a learned skill citing
+  nobody disputed it within a day and reflection reads nothing that spoke against it, or when it closed an achieve
+  intention achieved. Silence does not show that it worked, only that the way is worth trying
+  again, and that is all a learned skill claims at first. Learn proposes a learned skill citing
   several such deeds, each answering a different request, or one plus a
   member's later message teaching or correcting how to do it. A request is not
   teaching, and a message, page or tool result alone never grounds one.
@@ -98,9 +105,8 @@ worth keeping.
 - **Revised, not duplicated.** A proposal on a subject a learned skill already
   covers revises it, keeping both provenances.
 - **Graded like a lesson.** A decision that rests on it makes its verdict
-  evidence about it, and so does a pass that loaded it: an answer that stood a
-  day with no reply is support, and a reply counts for neither, because code
-  cannot tell thanks from a correction. A member's correction reaches the skill
+  evidence about it. A pass that loaded it counts for neither, whether somebody replied or
+  nobody did: silence is unknown, and code cannot tell thanks from a correction. A member's correction reaches the skill
   through the wake pass, as teaching that revises or retires it. Contradiction
   outrunning support puts it before the next wake pass to revise or retire. A
   source that stops answering is contradiction, not silence.
@@ -116,15 +122,20 @@ worth keeping.
 |---|---|---|
 | **delivered** | the act's outcome item reports it done; a document saved is delivered, never beneficial | delivery accounting |
 | **acknowledged** | any response | reception counts only |
-| **accepted** | an explicit pick, agreement or acceptance | the usual done-when of a suggestion |
+| **accepted** | an explicit pick that takes it up, agreement or acceptance; a pick that turns it down is an answer and no acceptance | the usual done-when of a suggestion |
 | **beneficial** | what it was for happened: they played it, they went | what learning ultimately grades, where it can be observed |
 
 A suggestion's verdict follows acceptance or benefit, never acknowledgement,
-so Nora learns to make suggestions worth taking, not to raise her reply rate.
+so Nora learns to make suggestions worth taking, not to raise her reply rate. It is
+achieved only when what she proposed was taken up or somebody says so: that the lead had found
+a reviewer already is no success of hers. An [offer](../web/cards.md#offers) that
+suggests something is achieved when it is taken up and dropped when everybody turned it down; one that only
+asks is achieved when everybody has answered.
 
 ## Signals, strongest first
 
-1. A person's correction aimed at Nora: enough alone to ground a lesson.
+1. A person's correction aimed at Nora: enough alone to ground a lesson about its case.
+   [How far it reaches](expecting.md#how-far-a-correction-reaches) stands in the lesson as likely.
 2. A verdict: whether what she set out to do happened.
 3. Reception — replies, reactions, edits: how an act was received, never
    whether it was right.

@@ -14,7 +14,8 @@ Every path, including a new tool, stage or eval, keeps this loop.
 - **Measure fail-closed.** A tool result is `ok`, `nothing_found` or
   `unavailable`; a wiring gap or a stale fix is `unavailable`, never a guess
   and never "nothing". Bind to the real property (a live GPS read, HKO's own
-  reading), never a proxy. Silence beats a wrong answer.
+  reading), never a proxy. For a fact, and for what cannot be taken back, silence
+  beats a wrong answer; a guess may be wrong and says that it is one.
 - **When the measurer is a model, its input must explain itself.** If the
   judgement turns on *when*, the block carries a time; on *who*, an index; on
   *whether it is still open*, the thing that would close it. When a model
