@@ -2159,12 +2159,16 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 @media (max-width: 639px), (max-width: 1099px) and (max-height: 580px) {
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
   .rail { position: fixed; inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }
+  /* Its own layer only as the menu changes the page, or the new page lies over the button until it has come. At any other time the name would keep the glass inside from frosting the page. */
+  :root:active-view-transition-type(menu) .rail { view-transition-name: rail; }
   .rail > * { pointer-events: auto; }
   #opening { padding-left: 0; } .o-top { height: 38px; } .o-page { padding-inline: max(24px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-right)); }
   .o-menu { inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; width: 54px; height: 54px; border-radius: 99px; background: var(--raised); box-shadow: var(--shadow); }
   /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
   .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
   .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--p2) 94%, transparent); }
+  /* To frost the page anew for each size of a sheet that is almost solid costs frames, and nobody sees it while it moves. */
+  .rail .lg-menu-card[data-morphing] .lg-menu-surface.lg-glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
   /* The same rows as beside a wide page: a plate under the place that is open, and Nora on her own. Both weigh less than the
      library's rules for a row under a pointer or a sliding finger, whose highlight they would cover. */
   .rail .lg-menu-item { min-height: 34px; font-weight: 500; }

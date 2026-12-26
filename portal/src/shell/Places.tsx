@@ -1,7 +1,7 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Menu } from "glisse";
 import { ArrowUpRight, FileText, Gamepad2, Music2, Settings, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
-import type { ReactNode, TouchEvent } from "react";
+import { useRef, type ReactNode, type TouchEvent } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { Wrote } from "../conversation/Wrote";
 import { talk } from "../conversation/state";
@@ -44,19 +44,31 @@ export const isAt = (p: Place, path: string) => path === p.to || p.under.some((u
 /** The menu acts as the finger lifts and is gone; the browser's own click would then press whatever lay under it. */
 export const onlyOnce = (e: TouchEvent) => { if ((e.target as Element).closest(".lg-menu-item")) e.preventDefault(); };
 
+/** Once the menu has closed, or is opened anew, or is gone with a phone that was turned. A page that is drawn while the menu still moves holds it still halfway. */
+function closed(menu: HTMLElement, then: () => void) {
+  requestAnimationFrame(() => (menu.isConnected && menu.querySelector(".lg-menu-card[data-phase=leaving]") ? closed(menu, then) : then()));
+}
+
 /** On a phone the places are behind one round button at the thumb. Nora is nearest to it, and opens over whatever is there. */
 export function Places({ path, manages }: { path: string; manages: boolean }) {
-  const navigate = useNavigate(), wrote = talk.wrote.use();
+  const navigate = useNavigate(), router = useRouter(), wrote = talk.wrote.use(), menu = useRef<HTMLDivElement>(null);
+  // What the page needs is asked for as the menu closes, so the wait for the one is spent on the other.
+  const go = (to: Place["to"] | "/settings") => {
+    const step = () => router.history.location.state.__TSR_index, from = step();
+    void router.preloadRoute({ to });
+    // Whoever went elsewhere meanwhile, as with Back, stays there. A page that only puts its own address right is no such step.
+    closed(menu.current!, () => { if (step() === from) void navigate({ to, viewTransition: { types: ["menu"] } }); });
+  };
   const places = usePlaces(manages), apps = useApps().map(({ name, url }) => ({ label: <span><AppName name={name} /></span>, icon: appIcon, onSelect: (): void => openApp(url) }));
   // The library's rows take no state of their own, so which one is open is also said in words.
   const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}{label === "nav.status" && <Lamp />}{label === "nav.music" && <SoundMark />}{here && <span className="sr"> {t("nav.here")}</span>}</span>;
   return (
-    <div onTouchEnd={onlyOnce}>
+    <div ref={menu} onTouchEnd={onlyOnce}>
       <Menu
         aria-label={parts([t("nav.label"), wrote && t("talk.wrote")])} icon={<><Strands /><Wrote /></>}
         items={[
-          ...places.flatMap((p) => [{ label: named(p.label, isAt(p, path)), icon: p.icon, onSelect: (): void => void navigate({ to: p.to, viewTransition: true }) }, ...(p.to === APPS_AFTER ? apps : [])]),
-          { label: named("nav.settings", path === "/settings"), icon: icon(Settings), onSelect: () => void navigate({ to: "/settings", viewTransition: true }) },
+          ...places.flatMap((p) => [{ label: named(p.label, isAt(p, path)), icon: p.icon, onSelect: (): void => go(p.to) }, ...(p.to === APPS_AFTER ? apps : [])]),
+          { label: named("nav.settings", path === "/settings"), icon: icon(Settings), onSelect: () => go("/settings") },
           "separator" as const,
           { label: <span>Nora<Wrote /></span>, icon: <img src={emblem} alt="" />, onSelect: () => talk.open.set(true) },
         ]}
