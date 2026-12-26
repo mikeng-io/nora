@@ -57,8 +57,8 @@ def _put(into: dict, values: dict) -> None:
 
 
 def portal_origin() -> str:
-    """Where people open the web app. The stack cannot tell it to the function that serves it, and
-    writes it down where that function may read it."""
+    """Where people open the web app. CloudFront's own address the stack cannot tell to the
+    function behind it, and writes it down where that function may read it."""
     return os.environ.get("PORTAL") or boto3.client("ssm").get_parameter(
         Name=os.environ["PORTAL_NAME"])["Parameter"]["Value"]
 

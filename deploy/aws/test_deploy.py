@@ -38,7 +38,7 @@ class Desk:
 
 @pytest.fixture
 def desk(tmp_path, written, monkeypatch) -> Desk:
-    for name in ("REGION", "STACK", "MODE", "DELETE_DATA", "NORA_IMAGE", "PORTAL_IMAGE",
+    for name in ("REGION", "STACK", "MODE", "DOMAIN", "DELETE_DATA", "NORA_IMAGE", "PORTAL_IMAGE",
                  "DATABASE_URL", "AWS_PROFILE"):
         monkeypatch.delenv(name, raising=False)
     bin_, folder = tmp_path / "bin", tmp_path / "files"
@@ -72,7 +72,7 @@ def test_the_first_up_makes_everything_in_order_and_says_what_is_left(desk, make
     [image] = desk.tools.pushed()
     assert _values(desk) == {
         "DatabaseAddress": ADDRESS, "ImageUri": image, "FilesVersion": f"{1:032d}", "Mode": "live",
-        "ComputerZone": "",
+        "ComputerZone": "", "Domain": "", "Certificate": "",
         "NoraFiles": f"arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:nora-files-madeup"}
     held = json.loads(desk.aws.secrets["nora-files"]["versions"][0])
     assert held["config.toml"] == FILES["config.toml"].removeprefix("# mine\n\n")
@@ -89,6 +89,7 @@ def test_the_first_up_makes_everything_in_order_and_says_what_is_left(desk, make
     assert said.index(ACCOUNT) < said.index(REGION) < said.index("from here on AWS is changed")
     assert "https://made-up.cloudfront.net/self-service/methods/oidc/callback" in said
     assert "https://events.lambda-url.on.aws/telegram" in said
+    assert "CNAME" not in said and "passkey is lost" not in said
 
 
 def test_a_second_up_changes_nothing_and_asks_for_no_address(desk, make, capsys):
@@ -188,6 +189,87 @@ def test_an_account_without_room_for_another_network_is_told_so(desk, make):
     desk.aws.fails = [("Nowhere", "The maximum number of VPCs has been reached.")]
     with pytest.raises(SystemExit, match="room for 5 networks"):
         make("up")
+
+
+DOMAIN, OTHER = "nora.example.org", "ash.example.org"
+
+
+def _certificate(desk: Desk, *names: str, region: str = "us-east-1", state: str = "ISSUED",
+                 kind: str = "RSA_2048") -> str:
+    arn = f"arn:aws:acm:{region}:{ACCOUNT}:certificate/{len(desk.aws.certificates)}"
+    desk.aws.certificates[region, arn] = ([*names], state, kind)
+    return arn
+
+
+@pytest.mark.parametrize(("names", "kind"), [
+    (["example.org", DOMAIN], "RSA_2048"), (["*.example.org"], "RSA_2048"),
+    ([DOMAIN], "EC_prime256v1")])  # which AWS does not name unless it is asked for
+def test_a_domain_gets_its_issued_certificate_and_its_record_is_said_last(
+    desk, make, capsys, names, kind,
+):
+    for other in ("a.test", "b.test"):  # so that the right one is on a later page
+        _certificate(desk, other)
+    arn = _certificate(desk, *names, kind=kind)
+    make("up", DOMAIN="Nora.Example.org")
+    assert (_values(desk)["Domain"], _values(desk)["Certificate"]) == (DOMAIN, arn)
+    said = capsys.readouterr().out
+    assert f"CNAME, {DOMAIN} -> made-up.cloudfront.net\n" in said
+    assert f"https://{DOMAIN}/self-service/methods/oidc/callback" in said
+    assert "passkey is lost" not in said  # there was none before
+
+
+def test_without_a_certificate_that_fits_up_says_how_to_ask_and_changes_nothing(desk, make):
+    _certificate(desk, DOMAIN, region=REGION)
+    _certificate(desk, DOMAIN, state="PENDING_VALIDATION")
+    _certificate(desk, "example.org", "*.nora.example.org", "*.org")
+    with pytest.raises(SystemExit, match="no issued certificate") as stopped:
+        make("up", DOMAIN=DOMAIN)
+    assert ("aws acm request-certificate --region us-east-1 --validation-method DNS "
+            f"--domain-name {DOMAIN}\n") in str(stopped.value)
+    assert desk.aws.changes == []
+
+
+def test_a_later_up_keeps_the_domain_and_the_certificate(desk, make, capsys):
+    arn = _certificate(desk, "*.example.org")
+    make("up", DOMAIN=DOMAIN)
+    newer = _certificate(desk, DOMAIN)
+    desk.aws.certificates = dict(reversed(desk.aws.certificates.items()))
+    desk.aws.changes.clear()
+    capsys.readouterr()
+    make("up")
+    assert f"CNAME, {DOMAIN} ->" in capsys.readouterr().out
+    make("up", DOMAIN=DOMAIN)
+    assert desk.aws.changes == []
+    del desk.aws.certificates["us-east-1", arn]
+    make("up", DOMAIN=DOMAIN)
+    assert _values(desk)["Certificate"] == newer
+    assert "passkey is lost" not in capsys.readouterr().out
+
+
+def test_another_domain_says_what_is_lost_first_and_reaches_the_functions(desk, make, capsys):
+    """They start from a snapshot that has the old address, until their files have a new version."""
+    _certificate(desk, "*.example.org")
+    make("up")
+    before = "https://made-up.cloudfront.net"
+    for number, domain in enumerate((DOMAIN, OTHER), start=2):
+        desk.aws.changes.clear()
+        capsys.readouterr()
+        make("up", DOMAIN=domain)
+        said = capsys.readouterr().out
+        now = f"https://{domain}"
+        assert f"from {before} to {now}. Every passkey is lost" in said
+        assert said.index("passkey is lost") < said.index("from here on AWS is changed")
+        assert [name for name, _ in desk.aws.changes] == ["put_secret_value", "update_stack"]
+        assert _values(desk)["FilesVersion"] == f"{number:032d}"
+        before = now
+
+
+def test_down_leaves_the_certificate(desk, make):
+    _certificate(desk, DOMAIN)
+    make("up", MODE="test", DOMAIN=DOMAIN)
+    make("down")
+    assert len(desk.aws.certificates) == 1
+    assert not [name for name, _ in desk.aws.changes if "certificate" in name]
 
 
 def test_the_template_passes_through_a_bucket_of_its_own_and_holds_no_secret(desk, make):
@@ -345,6 +427,9 @@ def test_a_handover_from_other_files_is_no_failure_and_is_not_called_finished(de
     ({"DATABASE_ADDRESS": ""}, "DATABASE_ADDRESS"),
     ({"FILES": ""}, "FILES="),
     ({"MODE": "dev"}, "live or test"),
+    *(({"DOMAIN": wrong}, "DOMAIN must be a whole name") for wrong in (
+        "https://nora.example.org", "nora.example.org/", "nora", "*.example.org", "-a.example.org",
+        "nora_1.example.org", "192.0.2.1", f"{'a' * 64}.org", f"{'a.' * 127}org")),
     ({"STACK": "Nora/../x"}, "STACK is at most"),
     ({"check_files.py": (1, "Telegram refused the bot token")}, "refused the bot token"),
     ({"handoff.py plan": (2, "refused: invalid-policy-file")}, "invalid-policy-file"),

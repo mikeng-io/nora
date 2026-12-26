@@ -72,6 +72,9 @@ class Account:
         self.falls_back = False  # the next new task does not start, and AWS keeps the old one
         self.fails: list[tuple[str, str]] = []  # what goes wrong in the next stack, and why
         self.lines: list[str] = []  # what the functions wrote into their log
+        self.region = ""  # that the call went to
+        #: By their Region and ARN: the names on each, its state, and the kind of its key.
+        self.certificates: dict[tuple[str, str], tuple[list[str], str, str]] = {}
         self.stays = ""  # the state the next deletion of a stack ends in, when it fails
 
     def session(self, region_name: str | None = None) -> boto3.Session:
@@ -82,7 +85,8 @@ class Account:
         def remember(params, model, **_):
             given[model.name] = dict(params)
 
-        def answer(model, **_):
+        def answer(model, request_signer, **_):
+            self.region = request_signer.region_name
             ask = given.pop(model.name)
             name = re.sub(r"(?<!^)(?=[A-Z])", "_", model.name).lower()
             if "-template-" in ask.get("Bucket", ""):
@@ -229,12 +233,14 @@ class Account:
             self._event(stack, logical, f"{did}_FAILED", reason)
         stack["StackStatus"] = undone if self.fails else f"{did}_COMPLETE"
         self.fails = []
-        door = "https://made-up.cloudfront.net"
+        host = "made-up.cloudfront.net"
+        given = {each["ParameterKey"]: each["ParameterValue"] for each in stack["Parameters"]}
         sign_in = "[identity.managed]\n" + "".join(
             f'{name}_url = "{API}/{name.replace("_", "-")}"\n'
             for name in ("kratos_admin", "kratos_public", "keto_read", "keto_write"))
         stack["Outputs"] = [{"OutputKey": key, "OutputValue": value} for key, value in {
-            "PublicDoorAddress": door, "SignInToml": sign_in,
+            "PublicDoorAddress": f"https://{given.get('Domain') or host}", "CloudFrontHost": host,
+            "SignInToml": sign_in,
             "TelegramAddress": "https://events.lambda-url.on.aws/telegram"}.items()]
         return {"StackId": stack["StackId"]}
 
@@ -301,6 +307,16 @@ class Account:
     def delete_secret(self, SecretId, ForceDeleteWithoutRecovery):
         assert ForceDeleteWithoutRecovery
         del self.secrets[SecretId]
+
+    # --- Certificates, which each Region has for itself.
+
+    def list_certificates(self, CertificateStatuses, Includes=None, NextToken=None):
+        kinds = (Includes or {}).get("keyTypes", ["RSA_1024", "RSA_2048"])
+        return _pages([
+            {"CertificateArn": arn, "DomainName": names[0], "SubjectAlternativeNameSummaries": names}
+            for (region, arn), (names, state, kind) in self.certificates.items()
+            if region == self.region and state in CertificateStatuses and kind in kinds],
+            NextToken, "NextToken", "CertificateSummaryList")
 
     # --- Its registry.
 
