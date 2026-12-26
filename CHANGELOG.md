@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.0.35](https://github.com/mikeng-io/nora/compare/v8.0.34...v8.0.35) (2026-12-26)
+
+
+### Features
+
+* **aws:** open the web app at a domain of the installer's own ([c19c598](https://github.com/mikeng-io/nora/commit/c19c5984d7aa0bbac40488ad082b49b75a86380c))
+
+
+### Bug Fixes
+
+* **aws:** do not call a domain's record dead when it may lead elsewhere ([2904133](https://github.com/mikeng-io/nora/commit/2904133d34c022d2edd9bb7da3e63cb20d0a4d6d))
+* **aws:** say which DNS record keeps a domain from a new stack ([581ddc3](https://github.com/mikeng-io/nora/commit/581ddc3bae2a2bbfe154b6b5efb778226133adb6))
+* **social:** start the accounts sandbox's screen, keep its extension ([cf8c016](https://github.com/mikeng-io/nora/commit/cf8c0165c601bf21f0f373a3e4dd94789aeed739))
+
 ## [8.0.34](https://github.com/mikeng-io/nora/compare/v8.0.33...v8.0.34) (2026-12-26)
 
 
