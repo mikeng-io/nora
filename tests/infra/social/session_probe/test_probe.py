@@ -550,7 +550,7 @@ def test_the_marker_is_not_written_when_no_sync_happens(world, bridge_dir, tmp_p
 
 # ---- live checks -----------------------------------------------------------
 
-def test_live_check_runs_once_per_hour_across_runs_with_jitter(world, bridge_dir, tmp_path):
+def test_live_check_runs_twice_a_day_across_runs_with_jitter(world, bridge_dir, tmp_path):
     p, _ = make(world, bridge_dir, tmp_path)
     p.run_once()
     assert sorted(world.read_sites()) == ["linkedin", "twitter"]
@@ -558,7 +558,7 @@ def test_live_check_runs_once_per_hour_across_runs_with_jitter(world, bridge_dir
     world.now = NOW + timedelta(minutes=10)
     p.run_once()
     assert len(world.read_sites()) == 2                  # not repeated
-    world.now = NOW + timedelta(minutes=61)
+    world.now = NOW + timedelta(hours=12, minutes=1)
     p.run_once()
     assert len(world.read_sites()) == 4                  # due again
 

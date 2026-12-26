@@ -47,7 +47,7 @@ class ChromeState:
 
 
 class LiveCheck(Enum):
-    """Result of the hourly read of the own account, when one ran this cycle."""
+    """Result of a read of the own account, when one ran this cycle."""
 
     NOT_RUN = "not_run"
     LOGGED_IN = "logged_in"

@@ -78,7 +78,10 @@ class ProbeConfig:
     opencli_bin: str = "opencli"
     #: Nora's Browser Bridge profile alias; see `SocialBridge.__init__`.
     opencli_profile: str = "nora"
-    live_interval: timedelta = timedelta(hours=1)
+    #: Each read shows the site an automated visitor, so they are rare. One that could not tell is
+    #: tried again soon: six of those in 12 hours are what the alert rule calls a blind probe.
+    live_interval: timedelta = timedelta(hours=12)
+    live_retry: timedelta = timedelta(hours=1)
     live_jitter_max: float = 20.0
 
     @property
@@ -189,6 +192,7 @@ class Probe:
     ) -> dict[Network, LiveCheck]:
         results: dict[Network, LiveCheck] = {}
         last = carry.get("last_live_check") or {}
+        failed = set(carry.get("live_failed") or ())
         for net in NETWORKS:
             if net not in OWN_READ or cookies.get(net) is None:
                 continue  # nothing to verify; the missing cookie is its own alert
@@ -196,12 +200,17 @@ class Probe:
                 prev = datetime.fromisoformat(last[net]) if net in last else None
             except ValueError:
                 prev = None
-            if prev is not None and now - prev < self._cfg.live_interval:
+            wait = self._cfg.live_retry if net in failed else self._cfg.live_interval
+            if prev is not None and now - prev < min(wait, self._cfg.live_interval):
                 continue
             self._sleep(self._jitter(self._cfg.live_jitter_max))
             results[net] = self._live_check(net)
             last[net] = now.isoformat()
+            failed.discard(net)
+            if results[net] is LiveCheck.ERROR:
+                failed.add(net)
         carry["last_live_check"] = last
+        carry["live_failed"] = sorted(failed)
         return results
 
     # ---- actions ----------------------------------------------------------
@@ -279,7 +288,7 @@ class Probe:
 
     def _emit_alerts(
         self, actions: list[Action], carry: dict[str, Any], now: datetime,
-        live: dict[Network, LiveCheck],
+        seen_well: Callable[[str, str], bool],
     ) -> list[str]:
         """Tell a finding once, when it begins, and again only after it was seen to end."""
         carry.pop("last_alerts", None)
@@ -305,12 +314,8 @@ class Probe:
                 delivered.append(key)
                 if msg.network != "probe":  # The alert rule counts these to see a blind probe.
                     told[key] = now.isoformat()
-        blind = any(isinstance(a, ErrorAction) and not a.reason.startswith("live_check_error:")
-                    for a in actions)
-        signed_in = {f"{net}:live_check_logged_out" for net, result in live.items()
-                     if result is LiveCheck.LOGGED_IN}
         for key in told.keys() - found:
-            if key in signed_in or not (blind or key.endswith(":live_check_logged_out")):
+            if seen_well(*key.split(":", 1)):
                 del told[key]
         return delivered
 
@@ -393,10 +398,18 @@ class Probe:
             # a moment, and that is the debounce's whole reason. Count afresh.
             carry["bridge_disconnected_runs"] = 0
 
+        def seen_well(net: str, reason: str) -> bool:
+            """Whether this run measured what the finding is about, and found it in order."""
+            if reason == "live_check_logged_out":
+                return {str(n): r for n, r in live.items()}.get(net) is LiveCheck.LOGGED_IN
+            if reason.startswith("chrome_session_"):
+                return chrome.readable
+            return raw_session == "authenticated" and bridge_connected is not False
+
         v = verdict(actions)
         record["decisions"] = [_describe(a) for a in actions]
         record["verdict"] = v
-        record["alerts_sent"] = self._emit_alerts(actions, carry, now, live)
+        record["alerts_sent"] = self._emit_alerts(actions, carry, now, seen_well)
         carry["attempts"] = next_attempts(
             history.consecutive_sync_attempts, carry.get("chrome_hash"), chrome_fp,
             bridge_session, synced, bridge_connected,

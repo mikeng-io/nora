@@ -34,7 +34,8 @@ It never logs in to anything. A dead session in Chrome needs a human in VNC.
    probe replace the bridge's jar with Chrome's. Both are the same account and
    the old jar is kept as `cookies.json.bak-*`; the worst case is Chrome's
    cookie already being revoked, which ends as an alert.
-3. At most once an hour per network (with jitter), reads something only the
+3. Every 12 hours per network (with jitter), and an hour after a read that
+   could not tell, reads something only the
    signed-in account gets: `opencli twitter timeline --type following --limit 1`
    and `opencli linkedin whoami`. An answer with content is «logged in». Only
    the site's own HTTP 401 is «logged out». Everything else is ERROR, OpenCLI's
@@ -144,6 +145,7 @@ channel — the retired `deploy/alert-bridge` path's replacement. Each
 `network:reason` is written once, when it begins, and again only after a run
 saw it end. A failed measurement (`network` = `probe`) is written every time:
 the rule pages when six of them fall into 12 hours, which means a blind probe.
+`bridge_stopped_by_probe_start_failed` is one of these.
 
 | reason | meaning |
 |---|---|

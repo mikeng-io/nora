@@ -1,4 +1,4 @@
-"""What the hourly own read says of a session, and how often a finding is told."""
+"""What the own read says of a session, and how often a finding is told."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 
 from nora.infra.social.session_probe.runner import RunResult
-from tests.infra.social.session_probe.test_probe import CHROME_SID, NOW, make
+from tests.infra.social.session_probe.test_probe import CHROME_SID, NOW, jar, make
 from tests.infra.social.session_probe.test_probe import bridge_dir as bridge_dir
 from tests.infra.social.session_probe.test_probe import world as world
 
@@ -87,3 +87,43 @@ def test_every_failed_measurement_is_written_so_the_rule_can_count_a_blind_probe
         world.now = NOW + timedelta(hours=hour, minutes=hour)
         p.run_once()
     assert [m.reason for m in world.sent] == ["live_check_error:x"] * 6
+
+
+def test_a_cookie_that_goes_missing_again_is_told_while_the_bridge_is_unreadable(
+    world, bridge_dir, tmp_path,
+):
+    world.health = "nonsense"
+    told = []
+    for step, present in enumerate([False, False, True, False]):
+        p, _ = make(world, bridge_dir, tmp_path, chrome=jar(x=present))
+        world.now = NOW + timedelta(minutes=10 * step)
+        told += [(step, a) for a in p.run_once()[1]["alerts_sent"] if a.startswith("x:")]
+    assert told == [(0, "x:chrome_session_missing"), (3, "x:chrome_session_missing")]
+
+
+def test_a_disconnected_bridge_is_told_once_across_a_run_that_could_not_reach_it(
+    world, bridge_dir, tmp_path,
+):
+    (bridge_dir / "cookies.json").write_text(json.dumps({"sessionid": CHROME_SID}))
+    p, _ = make(world, bridge_dir, tmp_path)
+    down = '{"session":"authenticated","connected":false}'
+    told = []
+    for step, health in enumerate([down, down, "nonsense", down, down,
+                                   '{"session":"authenticated","connected":true}', down, down]):
+        world.health = health
+        world.now = NOW + timedelta(minutes=10 * step)
+        told += [step for a in p.run_once()[1]["alerts_sent"] if a.startswith("instagram:")]
+    assert told == [1, 7]
+
+
+def test_after_an_answer_the_next_read_waits_for_half_a_day(world, bridge_dir, tmp_path):
+    p, _ = make(world, bridge_dir, tmp_path)
+    world.own_read["twitter"] = RunResult(69, "", "Browser Bridge is not connected")
+    read_at = []
+    for hour in range(16):
+        if hour == 2:
+            world.own_read.clear()
+        world.now = NOW + timedelta(hours=hour)
+        if "x" in p.run_once()[1]["live"]:
+            read_at.append(hour)
+    assert read_at == [0, 1, 2, 14]
