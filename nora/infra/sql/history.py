@@ -311,7 +311,7 @@ NOT_RESTORED: dict[str, str] = {
     # closed claims and retractions; `snapshot_at.seed` rebuilds it from the
     # restored rows exactly as `view` would lazily seed it.
     "stimulus_pending": "derived; snapshot_at.seed rebuilds it",
-    "source_health_stretch": "derived; a trigger makes it from the restored readings",
+    "source_health_stretch": "derived; snapshot_at folds it from the restored readings",
     # 0105_memory_index: a projection of the stores above, so a restore leaves
     # it empty and `memory_index_state` reads `never` until a rebuild.
     "graph_search": "derived; rebuild_graph_search from the restored graph",

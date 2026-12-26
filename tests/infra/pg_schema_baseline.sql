@@ -57,6 +57,8 @@ $$;
 $$;
 $$;
 $$;
+$$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -145,7 +147,9 @@ $q$, rows_query) INTO content;
 ) WITH ORDINALITY AS l(leaf, ord)
 ) c(k)),
 ) compared WINDOW told AS (PARTITION BY source, scope ORDER BY at_ms, id)
+) compared WINDOW told AS (PARTITION BY source, scope ORDER BY at_ms, id)
 ) p
+) parted GROUP BY source, scope, outcome, part ORDER BY source, scope, part;
 ) parted GROUP BY source, scope, outcome, part ORDER BY source, scope, part;
 ) s ON true
 ))
@@ -1587,6 +1591,8 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -1596,6 +1602,7 @@ AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -2600,7 +2607,9 @@ CREATE FUNCTION public.nora_refuse_act_mutation() RETURNS trigger
 CREATE FUNCTION public.nora_rollup_input_revoked() RETURNS trigger
 CREATE FUNCTION public.nora_row_history() RETURNS trigger
 CREATE FUNCTION public.nora_row_history_refuse_truncate() RETURNS trigger
+CREATE FUNCTION public.nora_source_health_fold() RETURNS void
 CREATE FUNCTION public.nora_source_health_stretch() RETURNS trigger
+CREATE FUNCTION public.nora_source_health_told(p_source text, p_scope text, p_outcome text, p_at bigint) RETURNS void
 CREATE FUNCTION public.nora_sync_forgotten_media() RETURNS trigger
 CREATE FUNCTION public.nora_sync_hidden_message_media() RETURNS trigger
 CREATE INDEX idx_activity_admitted ON public.activity_admission USING btree (person_id, admitted_at);
@@ -3330,7 +3339,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.unit_place FO
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.version_announcements FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.video_readings FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.watch_result FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
-CREATE TRIGGER nora_source_health_stretch AFTER INSERT ON public.source_health FOR EACH ROW EXECUTE FUNCTION public.nora_source_health_stretch();
+CREATE TRIGGER nora_source_health_stretch AFTER INSERT ON public.source_health FOR EACH ROW WHEN ((current_setting('nora.row_history'::text, true) IS DISTINCT FROM 'off'::text)) EXECUTE FUNCTION public.nora_source_health_stretch();
 CREATE TRIGGER rollup_input_forgotten AFTER INSERT OR UPDATE OF state, targets ON public.forget_request FOR EACH ROW WHEN ((new.state = 'live'::text)) EXECUTE FUNCTION public.nora_rollup_input_revoked();
 CREATE TRIGGER rollup_message_hidden AFTER UPDATE OF hidden_at, state ON public.messages FOR EACH ROW WHEN ((((new.hidden_at IS NOT NULL) AND (old.hidden_at IS DISTINCT FROM new.hidden_at)) OR ((new.state = 'hidden'::text) AND (old.state IS DISTINCT FROM new.state)))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
 CREATE TRIGGER rollup_message_hidden_on_insert AFTER INSERT ON public.messages FOR EACH ROW WHEN (((new.hidden_at IS NOT NULL) OR (new.state = 'hidden'::text))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
@@ -3413,6 +3422,7 @@ DELETE FROM graph_search WHERE unit = p_unit AND graph_id = p_id;
 DELETE FROM graph_search WHERE unit = p_unit AND graph_id = p_id;
 DELETE FROM graph_search search USING media_item mi
 DELETE FROM source_health_stretch s
+DELETE FROM source_health_stretch;
 ELSE
 ELSE
 ELSE
@@ -3437,6 +3447,7 @@ ELSIF TG_OP = 'DELETE' THEN
 ELSIF TG_TABLE_NAME = 'messages' THEN
 ELSIF source IS NOT NULL THEN
 ELSIF source NOT IN ('presence_stays', 'presence_trips', 'presence_derived_places', 'presence_places', 'presence_corridors', 'presence_occupancy', 'presence_place_rhythm') OR source IS NULL THEN
+END
 END
 END
 END
@@ -3623,22 +3634,22 @@ FROM rollup_outing a JOIN rollup_build b ON b.id = a.build_id
 FROM rollup_response a JOIN rollup_build b ON b.id = a.build_id
 FROM rollup_tie a JOIN rollup_build b ON b.id = a.build_id
 FROM rollup_tie a JOIN rollup_build b ON b.id = a.build_id
-FROM source_health WHERE source = NEW.source AND scope = NEW.scope AND at_ms BETWEEN low AND high
+FROM source_health h WHERE h.source = p_source AND h.scope = p_scope AND h.at_ms BETWEEN low AND high
+FROM source_health h WHERE true
 FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
 FULL JOIN (SELECT * FROM new_rows LIMIT 10000) n USING (unit, id)
+IF (SELECT count(*) = 1 AND min(near.outcome) = p_outcome FROM (
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
 IF EXISTS (SELECT FROM claim
 IF NEW.build_id IS DISTINCT FROM current_build THEN RETURN NULL; END IF;
 IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at
 IF NEW.hidden_at IS NULL AND NEW.state <> 'hidden' THEN
 IF NEW.hidden_at IS NULL AND NEW.state <> 'hidden' THEN
-IF NEW.outcome = newest.outcome AND NEW.at_ms - newest.until_ms <= 300000 THEN
-IF NEW.outcome = newest.outcome AND NEW.at_ms >= newest.from_ms THEN
 IF NEW.state = 'live' AND (
 IF NEW.status = 'current' AND OLD.status IS DISTINCT FROM NEW.status THEN
 IF NOT EXISTS (SELECT FROM registry WHERE id = NEW.id AND unit = NEW.unit
 IF NOT EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_graph) THEN
-IF NOT FOUND OR NEW.at_ms > newest.until_ms THEN
+IF NOT FOUND OR p_at > newest.until_ms THEN
 IF NOT nora_graph_notice_send(p_kind, head || body || tail) THEN
 IF NOT p_restored THEN
 IF NOT visible THEN
@@ -3702,6 +3713,7 @@ IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_keys IS NULL THEN
 IF p_native_message IS NOT NULL THEN
+IF p_outcome = newest.outcome AND p_at - newest.until_ms <= 300000 THEN
 IF p_source = 'activity_event' AND image->>'event' <> 'milestone' THEN
 IF p_source = 'nora_act_outcome' THEN image := nora_document_image(p_unit, p_id); ELSIF p_source IN ('presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing') THEN
 IF p_source IS DISTINCT FROM 'graph_exchange' THEN
@@ -3789,6 +3801,7 @@ INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INSERT INTO source_health_stretch (source, scope, outcome, from_ms, until_ms)
 INSERT INTO source_health_stretch (source, scope, outcome, from_ms, until_ms)
+INSERT INTO source_health_stretch (source, scope, outcome, from_ms, until_ms)
 INTO item USING p_unit, p_graph;
 INTO keys
 INTO keys
@@ -3838,7 +3851,9 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
+LANGUAGE plpgsql
 LANGUAGE plpgsql STRICT
+LANGUAGE sql
 LANGUAGE sql
 LANGUAGE sql
 LANGUAGE sql
@@ -4026,13 +4041,15 @@ OR NEW.person_id IS DISTINCT FROM OLD.person_id
 OR NEW.ts IS DISTINCT FROM OLD.ts
 OR NOT EXISTS (SELECT FROM registry r
 OR at_ms - lag(at_ms) OVER told > 300000 AS begins
+OR at_ms - lag(at_ms) OVER told > 300000 AS begins
 OR current_setting('nora.row_history', true) IS NULL THEN
 OR nora_graph_revoked(NEW.unit, NEW.replaces)
 ORDER BY h.recorded_at DESC, h.id DESC LIMIT 1;
 ORDER BY id DESC LIMIT 1), 'active') = 'active'
 ORDER BY o.id LIMIT 1
 ORDER BY revision DESC LIMIT 1) r ON true
-ORDER BY s.from_ms DESC, s.id DESC LIMIT 1 FOR UPDATE;
+ORDER BY s.from_ms DESC, s.id DESC LIMIT 1;
+ORDER BY s.from_ms DESC, s.id DESC LIMIT 3) near
 PERFORM FROM documents WHERE id = substring(dest FROM 10)::uuid FOR UPDATE;
 PERFORM extraction_retire(NEW.id);
 PERFORM extraction_retire(NEW.message_id);
@@ -4068,9 +4085,11 @@ PERFORM nora_mark_aggregate_target(NEW.unit, target, NULL, instant, false);
 PERFORM nora_mark_message_rollups(p_unit, NULL, p_at, p_restored, 'rollup_daybook');
 PERFORM nora_mark_message_rollups(p_unit, item, p_at, p_restored, NULL);
 PERFORM nora_mark_presence_rollups(
+PERFORM nora_source_health_told(NEW.source, NEW.scope, NEW.outcome, NEW.at_ms);
 PERFORM pg_advisory_xact_lock(190197);
 PERFORM pg_advisory_xact_lock(190203);
 PERFORM pg_advisory_xact_lock(190203);
+PERFORM pg_advisory_xact_lock(hashtext(p_source), hashtext(p_scope));
 PERFORM pg_advisory_xact_lock(hashtextextended(NEW.unit, 190193));
 PERFORM pg_advisory_xact_lock(hashtextextended(p_unit, 190193));
 PERFORM pg_notify('nora_changes', p_payload);
@@ -4116,12 +4135,12 @@ RETURN NULL;
 RETURN NULL;
 RETURN NULL;
 RETURN NULL;
-RETURN NULL;
-RETURN NULL;
 RETURN OLD;
 RETURN false;
 RETURN true;
 RETURN true;
+RETURN;
+RETURN;
 RETURN;
 RETURN;
 RETURN;
@@ -4136,6 +4155,7 @@ SELECT
 SELECT '', 'rollup_build', id::text, id, p_at, false FROM rollup_build
 SELECT (p_item->>'id')::bigint AS id, p_item->>'platform' AS platform,
 SELECT * INTO newest FROM source_health_stretch s
+SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
 SELECT ARRAY(
 SELECT CASE
@@ -4197,6 +4217,7 @@ SELECT id FROM claim WHERE unit = p_unit AND id = p_id
 SELECT id FROM family
 SELECT id FROM preceding
 SELECT id, source, scope, outcome, at_ms,
+SELECT id, source, scope, outcome, at_ms,
 SELECT jsonb_agg(DISTINCT jsonb_build_array(c.unit, jsonb_build_array(
 SELECT jsonb_agg(DISTINCT jsonb_build_array(e.unit, jsonb_build_array(
 SELECT jsonb_agg(DISTINCT jsonb_build_array(i.unit, jsonb_build_array(
@@ -4221,7 +4242,9 @@ SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
 SELECT pg_advisory_xact_lock(781507, 0);
 SELECT pg_advisory_xact_lock(hashtextextended(
 SELECT place.label FROM presence_derived_places place
+SELECT s.outcome, s.until_ms FROM source_health_stretch s
 SELECT set_config('nora.graph_visibility', 'held', true);
+SELECT source, scope, outcome, min(at_ms), max(at_ms) FROM (
 SELECT source, scope, outcome, min(at_ms), max(at_ms) FROM (
 SELECT string_agg(leaf #>> '{}', ' ' ORDER BY f.ord, l.ord)
 SELECT table_name INTO source FROM registry WHERE unit = p_unit AND id = p_graph;
@@ -4405,8 +4428,8 @@ UPDATE extraction_queue SET extraction_id = NULL
 UPDATE registry SET table_name = candidates[1]
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
-UPDATE source_health_stretch SET until_ms = NEW.at_ms WHERE id = newest.id;
-VALUES (NEW.source, NEW.scope, NEW.outcome, NEW.at_ms, NEW.at_ms);
+UPDATE source_health_stretch SET until_ms = p_at WHERE id = newest.id;
+VALUES (p_source, p_scope, p_outcome, p_at, p_at);
 VALUES (p_unit, p_id, candidate.text, candidate.table_name, candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
 VALUES (p_unit, p_id, p_source, candidate.text, candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
 VALUES (p_unit, p_id, p_source, coalesce(candidate.text, ''), candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
@@ -4478,6 +4501,7 @@ WHERE m.id = (item->>'message_id')::bigint;
 WHERE m.unit = p_unit AND m.graph_id = ANY(p_targets)
 WHERE mi.unit = p_unit AND mi.graph_id = p_id AND mi.state = 'live';
 WHERE n.state = 'live' LIMIT 10000) t
+WHERE near.until_ms >= p_at) THEN
 WHERE nora_graph_notice_shown(%L, n.state, n.exposure, %s)
 WHERE nora_graph_notice_shown(%L, o.state, o.exposure, %s)
 WHERE nora_graph_notice_shown('claim', c.state, c.exposure, c.part)
@@ -4496,8 +4520,9 @@ WHERE r.sha256 = p_sha AND (p_unit IS NULL OR r.unit = p_unit))
 WHERE r.unit = p_unit AND r.graph_id = p_id
 WHERE r.unit = p_unit AND r.state = 'tombstoned'
 WHERE r.unit IN (coalesce(p_unit, ''), '')
-WHERE s.source = NEW.source AND s.scope = NEW.scope
-WHERE s.source = NEW.source AND s.scope = NEW.scope
+WHERE s.source = p_source AND s.scope = p_scope
+WHERE s.source = p_source AND s.scope = p_scope
+WHERE s.source = p_source AND s.scope = p_scope AND s.from_ms <= p_at
 WHERE s.unit = p_unit AND s.graph_id = p_id
 WHERE s.unit = p_unit AND s.graph_id = p_id
 WHERE s.unit = p_unit AND s.graph_id = p_id
@@ -4517,6 +4542,7 @@ WHERE unit = p_unit AND id = ANY(members) AND state = 'hidden')
 WHERE unit = p_unit AND state = 'live' AND targets && members) THEN
 WHERE was IS NOT NULL AND now IS NULL
 WHERE was IS NOT NULL AND was IS DISTINCT FROM now
+WINDOW told AS (PARTITION BY source, scope ORDER BY at_ms, id)
 WINDOW told AS (PARTITION BY source, scope ORDER BY at_ms, id)
 WITH ORDINALITY AS headings(node, ord)),
 WITH RECURSIVE preceding(id) AS (
@@ -5454,7 +5480,7 @@ height integer,
 held_until timestamp with time zone NOT NULL
 held_until timestamp with time zone NOT NULL
 hidden_at bigint,
-high bigint := NEW.at_ms + 300000;
+high bigint := p_at + 300000;
 historical boolean DEFAULT false CONSTRAINT memory_work_item_historical_not_null NOT NULL,
 historical boolean DEFAULT false NOT NULL
 history_setting := current_setting('nora.row_history', true);
@@ -5945,7 +5971,7 @@ logical_now_ms bigint NOT NULL,
 lost_intention text
 lost_room text,
 lost_tools integer DEFAULT 0 NOT NULL,
-low bigint := NEW.at_ms - 300000;
+low bigint := p_at - 300000;
 m.hidden_at IS NOT NULL OR EXISTS (
 made_at bigint NOT NULL,
 made_at bigint NOT NULL,
@@ -6334,6 +6360,7 @@ origin_room text,
 original_height integer,
 original_sha256 text NOT NULL,
 original_width integer,
+outcome IS DISTINCT FROM lag(outcome) OVER told
 outcome IS DISTINCT FROM lag(outcome) OVER told
 outcome text DEFAULT ''::text NOT NULL,
 outcome text DEFAULT 'started'::text NOT NULL,

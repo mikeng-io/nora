@@ -24,7 +24,7 @@ from nora.domain.source_health import (
     RecordedPart,
     Stretch,
 )
-from nora.infra.sql.schema import SOURCE_HEALTH_STRETCH
+from nora.infra.sql.schema_source_health import SOURCE_HEALTH_STRETCH
 
 _DAY_MS = 86_400_000
 #: The furthest back the interruptions of a part go.

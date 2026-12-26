@@ -19,13 +19,8 @@ from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import lock_claim_unit
-from nora.infra.sql.schema import (
-    MESSAGES,
-    METADATA,
-    SOCIAL_ITEM,
-    SOURCE_HEALTH,
-    SOURCE_HEALTH_STRETCH,
-)
+from nora.infra.sql.schema import MESSAGES, METADATA, SOCIAL_ITEM, SOURCE_HEALTH
+from nora.infra.sql.schema_source_health import SOURCE_HEALTH_STRETCH
 from nora.infra.sql.source_coverage import epoch_millis
 from nora.memory import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
 
@@ -263,11 +258,12 @@ async def _expire_readings(conn: AsyncConnection, now: datetime, days: int) -> i
     gone = sa.delete(SOURCE_HEALTH).where(
         h.at_ms < epoch_millis(now - timedelta(days=days)),
     ).returning(h.at_ms, h.units).cte("gone")
-    # What was told of them goes too: a stretch over the horizon begins at it from now on.
+    # What was told of them goes too: a stretch over the horizon begins at its first reading left.
     s, horizon = SOURCE_HEALTH_STRETCH.c, epoch_millis(now - timedelta(days=days))
     await conn.execute(sa.delete(SOURCE_HEALTH_STRETCH).where(s.until_ms < horizon))
     await conn.execute(sa.update(SOURCE_HEALTH_STRETCH).where(
-        s.from_ms < horizon).values(from_ms=horizon))
+        s.from_ms < horizon).values(from_ms=sa.select(sa.func.min(h.at_ms)).where(
+            h.source == s.source, h.scope == s.scope, h.at_ms >= horizon).scalar_subquery()))
     unit = sa.func.unnest(gone.c.units).table_valued("unit").render_derived()
     at = sa.func.to_timestamp(sa.cast(gone.c.at_ms, sa.Numeric) / 1000)
     removed = sa.select(sa.func.count()).select_from(gone).scalar_subquery()
