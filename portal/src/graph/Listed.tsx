@@ -47,7 +47,13 @@ export function Listed({ held, kinds, open, who, pick, close }: { held: Held; ki
   /** Whether some of her own sentences are still on their way, which a search may yet find. */
   const unread = useMemo(() => !!text.trim() && rows.some((k) => !k.read && (k.row.kind === "claim" || k.row.kind === "intention")), [rows, text, text && came]), waits = none && unread; // eslint-disable-line react-hooks/exhaustive-deps
   // Where nothing is found in what was read, it looks further back by itself, a part at a time, as far as there is anything: once whoever writes rests.
-  useEffect(() => { if (!none || waits || end || back) return; const soon = setTimeout(() => held.earlier(graph.since), RESTS); return () => clearTimeout(soon); }, [held, none, waits, end, back, graph.since, text]);
+  const looked = useRef<string>(undefined);
+  useEffect(() => {
+    if (!none || waits || end || back) return;
+    if (looked.current === text) return held.earlier(graph.since);
+    const soon = setTimeout(() => { looked.current = text; held.earlier(graph.since); }, RESTS);
+    return () => clearTimeout(soon);
+  }, [held, none, waits, end, back, graph.since, text]);
   // Where the search box does not take the keyboard by itself, the list does: what had it is hidden behind the list.
   const [writes] = useState(() => !!close && matchMedia("(hover: hover)").matches);
   useEffect(() => { if (close && !writes) heading.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps

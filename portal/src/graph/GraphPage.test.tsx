@@ -601,6 +601,10 @@ test("a search that finds nothing goes further back by itself, and the list says
   await type("zebra");
   await pass(500);
   expect(find(".glist").textContent).not.toContain("Nothing here has those words");
+  // It rests only for whoever writes, not between one part and the next, or the words would come and go.
+  const said = new Set<string>();
+  for (let i = 0; i < 80; i++) { await pass(100); said.add(find(".glist > [role=status]").textContent!); }
+  expect([...said]).toEqual(["Nothing so far. Reading further back…", "Nothing here has those words."]);
   await pass(60_000);
   expect(find(".glist").textContent).toContain("Nothing here has those words");
   expect(find("#glistpart").textContent).not.toContain("goes back to");
@@ -613,8 +617,12 @@ test("where it cannot go further back, a search says how far it looked and leave
   await pass(5_000);
   expect(find(".glist").textContent).toMatch(/Nothing since \d+ \w+/);
   expect(find(".glist > .b").textContent).toBe("Read further back");
+  // Once it can be read again, the button that was pressed stays while it is.
+  nora.shut = Infinity;
+  nora.takes = 5_000;
+  await pass(61_000);
   await click(find(".glist > .b"));
-  expect(document.activeElement).toBe(find(".glist > .b"));
+  expect([find(".glist > .b").getAttribute("aria-disabled"), document.activeElement]).toEqual(["true", find(".glist > .b")]);
 });
 
 test("a search that finds its words once they come reads nothing further back", async () => {
