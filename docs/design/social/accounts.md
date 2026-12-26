@@ -23,7 +23,7 @@ A messaging account stays with its [bridge](../platform/README.md).
 | part | responsibility |
 |---|---|
 | **social bridge** | the service Nora asks for a read. It holds the read-only allowlist, chooses the reader, judges whether a session lives, signs in and reports health. No model runs in it |
-| **accounts sandbox** | OpenCLI and one Chrome profile with the sessions. It reaches the listed sites and nothing of Nora's, and answers the social bridge alone |
+| **accounts sandbox** | OpenCLI and one Chrome profile with the sessions. It reaches the listed sites and nothing of Nora's. It answers the social bridge alone, and shows its screen to the operator alone, over the private network |
 | **sandbox service** | on the host, starts the sandbox and starts it again, as it does for [her computer](../computer/sandbox.md#runtime). Only it may |
 | **free public reader** | Monid's free endpoints, the fallback |
 
@@ -33,9 +33,10 @@ A messaging account stays with its [bridge](../platform/README.md).
   allowed reads, its addresses and its sign-in, never by a reader written here.
 - **The free public reader second, and only when the first cannot answer.** Private, refused and not
   found are answers and are not asked again elsewhere, as for a [page](public-web.md#fetch-backends).
-  It serves public content on the sites it offers for free.
+  It serves public content on the sites it offers for free, and never Instagram, whose bridge is
+  its only source.
 - **Free means free.** Code calls only the provider's free endpoints, because past their daily limit
-  the provider goes on to paid ones.
+  the provider goes on to paid ones, and the account there holds no money.
 - **What goes outside obeys the egress rules** ([boundaries](../cognition/boundaries.md)): a private
   person's name or handle is not sent to the fallback.
 - **The result names its reader**, and both share one result shape.
@@ -53,7 +54,8 @@ A messaging account stays with its [bridge](../platform/README.md).
   the account's [halt](actions.md#1-isolated-write-bridge-independent-authorisation-and-durable-halt)
   stands.
 - **A person is asked for what only a person can give:** a captcha, a checkpoint, a proof of identity,
-  or a code sent by message or e-mail. The operator is told once for each change. A code of an
+  or a code sent by message or e-mail. The operator is told once for each change, opens
+  the browser's screen and does it there. A code of an
   authenticator is made by the social bridge.
 
 ## Repair
@@ -70,6 +72,8 @@ answer within a time limit; that a connection opens proves nothing.
 
 ## Boundaries
 
+- **Every caller proves itself.** Nora, the Instagram bridge and the operator each hold a
+  [credential of their own](../api/callers.md#her-services) at the social bridge, and it holds one at the sandbox.
 - **The credentials are the social bridge's.** They reach the sandbox only while a sign-in is typed,
   into that site's own sign-in page, and are not kept there. No answer, health report, log, trace or
   picture carries a credential or a session. A credential is never an argument of a command, because
@@ -82,7 +86,7 @@ answer within a time limit; that a connection opens proves nothing.
   not the host.
 - **Instagram is read through its [bridge](../platform/instagram.md)**, which already holds Nora's
   messages there. Its session is born in this sandbox, and the social bridge hands it to that
-  bridge alone.
+  bridge alone, by the credential it calls with.
 
 ## Why this shape
 

@@ -8,9 +8,9 @@ owns: []
 
 - **Status:** accepted (operator, 2026-12-26)
 - **Date:** 2026-12-26
-- **Supersedes in part:** decisions 3 and 4 of
-  [0022](0022-noras-browser-is-headed-chrome-with-a-vault-fill-broker.md), for logged-in profiles and
-  their credentials
+- **Supersedes in part:** decisions 2, 3, 4 and 6 of
+  [0022](0022-noras-browser-is-headed-chrome-with-a-vault-fill-broker.md), in what they say of
+  logged-in profiles: their network, their credentials, their place and who sees their screen
 - **Design:** [own site accounts](../design/social/accounts.md)
 - **Index:** none until the behaviour lands
 - **Work:** mikeng-io/nora-work#243
@@ -38,11 +38,11 @@ by Nora herself and repairing itself, and then for less machinery than the first
 1. **One sandbox of its own** holds the signed-in browser for all her site accounts. It is neither the
    host nor her computer.
 2. **OpenCLI reads every site.** Monid's free endpoints are the fallback, where they have the site and
-   the content is public. Nothing paid.
+   the content is public. Nothing paid. Instagram has no fallback.
 3. **The existing social bridge stays the only caller**, and moves into the release. It takes the
    credentials from `secret.toml`, which the operator fills, and does the sign-in in fixed code.
 4. **Nora signs in herself on every site, once for each lost session.** A captcha, a checkpoint, a proof
-   of identity or a code sent to a person goes to the operator.
+   of identity or a code sent to a person goes to the operator, who opens the browser's screen.
 5. **Three repairs, in order:** start the sandbox again, sign in, use the fallback. Then the operator.
 6. **Instagram's reads stay on its bridge.** Only the origin of its session moves.
 
