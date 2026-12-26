@@ -748,7 +748,7 @@ def test_complete_image_build_uses_selected_source_version_and_channel(
     bundle.main()
     manifest = json.loads(Path('release-output/release.json').read_text())
     assert manifest['channel'] == selected['channel']
-    assert load('komodo_deploy').expected_images(manifest) == manifest['services']
+    assert load('komodo_deploy').expected_images(manifest).items() <= manifest['services'].items()
 
 
 def write_image_receipts(bundle, directory, version, commit, channel):

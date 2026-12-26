@@ -25,14 +25,14 @@ REGISTRY = 'ghcr.io/mikeng-io/nora-'
 COHORT = {
     'http-egress': 'http-egress',
     'nora': 'nora', 'presence': 'nora', 'analytics': 'nora',
-    'app': 'app', 'stt': 'stt', 'voice-wake': 'voice-wake',
+    'stt': 'stt', 'voice-wake': 'voice-wake',
     'voice-sidecar': 'voice-sidecar', 'signal-bridge': 'signal-bridge',
     'discord-bridge': 'discord-bridge',
     'whatsapp-bridge': 'whatsapp-bridge', 'instagram-bridge': 'instagram-bridge',
     'bridge-projection': 'bridge-projection',
 }
-# Released before the site moved out: accepted for rollback, never applied.
-RETIRED = {'site': 'site'}
+# Services of earlier releases: accepted for rollback, never applied, and their containers removed.
+RETIRED = {'site': 'site', 'app': 'app'}
 ORY_EXTENSION = 'x-nora-ory'
 ORY_LABEL = 'io.nora.release.ory=true'
 ORY_CONSUMERS = ('nora', 'presence', 'analytics')
@@ -513,6 +513,8 @@ def social_overlays(prefix: list[str], config: dict, nora: str, directory: Path)
 def teardown_switched_off(project: str, *, portal: object, issuer: object, social: dict,
                           ory: bool) -> None:
     """Take away what an earlier release ran and this one does not."""
+    for service in RETIRED:
+        remove_labelled(project, service, f'com.docker.compose.service={service}')
     if not portal:
         teardown_portal(project)
     if not issuer:

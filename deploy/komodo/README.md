@@ -439,10 +439,25 @@ The public site is no longer a Nora service (ADR 0039). The installed
 `komodo_deploy.py` needs this release's version before the first site-free
 release can apply; the old wrapper refuses it. The updated wrapper still
 accepts a release that lists `site`, for rollback, and never starts it. Remove
-`--site` and the `site` monitoring exclusion from the Stack, then the old
-container with `docker rm -f nora-site`, and route `/` on the instance's
+`--site` and the `site` monitoring exclusion from the Stack, and route `/` on the instance's
 hostname to the portal. A release older than the split cannot be rebuilt from
 its tag; roll back by selecting its existing image bundle.
+
+## The old web app leaves the cohort
+
+The first release without the service `app` needs this version of both files beside
+each other on the host, `komodo_deploy.py` and `secret_delivery.py`: a wrapper from
+before refuses that release before it stops anything. Install them first; with them a
+release that still lists `app` applies as before.
+
+- **Its container goes.** Every deployment removes what is left of a service that has
+  left, `nora-app` here. Its volume, `app-downloads`, stays until an operator removes it.
+- **Rollback** to a release that lists `app` works and does not start it. That release's
+  Compose file still asks for `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`,
+  `AUTH_SECRET`, `AUTH_URL` and `LEGAL_CONTACT`, so keep them on the host while such a
+  release is one to go back to. A later release ignores them.
+- **A file in `compose.d/` that names `app`** must lose that part first, or Compose
+  refuses the whole of it.
 
 ## Shared HTTP egress cohort (implementation candidate, 2026-11-05)
 

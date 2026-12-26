@@ -153,7 +153,7 @@ def test_app_only_release_preserves_bridge_and_publisher_containers(
            control, runtime)
     first = copy.deepcopy(fixture.table)
     assert first, 'release did not create the cohort'
-    missing = {s for s in manifest_v1['services'] if s not in first}
+    missing = {s for s in wrapper.expected_images(manifest_v1) if s not in first}
     assert not missing, f'unstarted services: {sorted(missing)}'
 
     # The next release changes the app image alone — an app-only source diff.
