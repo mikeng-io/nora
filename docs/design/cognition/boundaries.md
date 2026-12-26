@@ -39,7 +39,8 @@ authored text, the scope of every row, and what may leave Nora.
 
 Nora is an entity like any other. Her acts are items, beliefs about her are
 claims, and her commitments are intentions. Her profile and lessons need
-people's responses to her acts, never only her own earlier words.
+people's responses to her acts, never only her own earlier words. Her three
+[first wants](cycle.md#where-her-wants-come-from) are doctrine and no claims; only those that grew are.
 
 ## Scope
 

@@ -228,7 +228,7 @@ close and names that item as the witness; code derives the closed-by edge only
 if that person wrote it, in that room, after the intention was opened, and it
 still stands. Whether it says yes is Nora's reading; that they said it is
 observed. A no is a drop citing the item. Nothing else ends the wait, so such an
-intention carries a deadline, and one nobody answers leaks like any other.
+intention carries a deadline, and one nobody answers ends unknown: silence is no answer.
 
 **The reading that would reopen this**: sampled closes whose named item does not
 say yes; then an independent judge confirms the answer before the verdict counts.

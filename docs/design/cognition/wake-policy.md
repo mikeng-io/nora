@@ -113,7 +113,8 @@ parameter inherits the unit default:
   next pass started for another reason, and starts one itself only after waiting
   its sweep ceiling. While it waits it counts toward no batch. A deadline starts
   a pass on time. A grade is news, also when it says that what was expected did not
-  come: it is ordinary and may start one.
+  come: it is ordinary and may start one. [Looking around](reflection.md#looking-around) joins a pass that
+  runs near its time and else starts one; after finding nothing the next is later.
 - **Non-blocking across sources.** Pending wake-capable stimuli are partitioned
   by their resolved source wake rule. The unit wakes as soon as **any** group
   satisfies its own quiet window, batch or age trigger and passes its own source

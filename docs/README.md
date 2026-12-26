@@ -38,7 +38,7 @@
 | design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
-| design | [design/cognition/reflection.md](design/cognition/reflection.md) | how one reflection runs the Cognitive Cycle: gather, notice, think, intend, settle |
+| design | [design/cognition/reflection.md](design/cognition/reflection.md) | how one reflection runs the Cognitive Cycle: gather, notice, think, settle; how Nora looks around by herself |
 | design | [design/cognition/relations.md](design/cognition/relations.md) | what is between people, as something Nora understands like she understands a person |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |

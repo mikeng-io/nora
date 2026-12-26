@@ -80,7 +80,7 @@
 | clasp emblem | the project's mark, Nora's Bauhinia clasp as a crest: one shape in petal with its stamens in one cut, never drawn as her |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | client sign-in | what a client other than the browser holds to call one Nora for a person: standard OAuth issued by that Nora's own Ory Hydra, approved by the person in the browser, listed with their devices and ended there |  | [design/api/callers.md](design/api/callers.md) |
 | cognition | the whole of it: the Cognitive Graph, which is the state, and the Cognitive Cycle, which moves it, run by two loops; the graph alone neither thinks nor acts |  | [design/cognition/README.md](design/cognition/README.md) |
-| Cognitive Cycle | how one thing that happens changes what Nora knows and does, and how what comes of it returns; the loops run it, the graph is its state |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
+| Cognitive Cycle | how what happens and what Nora wants change what she knows and does, and how what comes of it returns; the loops run it, the graph is its state |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | Cognitive Graph | Nora's one cognitive state and only memory: rows and edges, each with a basis, a scope and provenance |  | [design/cognition/README.md](design/cognition/README.md) |
 | command line | the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running |  | [design/api/callers.md](design/api/callers.md) |
 | comment and docstring standard | limits and content rules for comments and docstrings a change adds or edits |  | [engineering/comments.md](engineering/comments.md) |
@@ -163,7 +163,7 @@
 | fresh proof | a proof of control made moments ago, required before an act that a borrowed device must not perform |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | front door | the production ingress paths through which every evaluation input enters Nora |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | gallery | the part of Circle that shows held pictures and videos with the people and things recognised in them, where a person may correct what is said about their own face |  | [design/web/gallery.md](design/web/gallery.md) |
-| gathering | one part of what came in, put together by code because the areas its changes land in meet; what a reflection thinks about, instead of single changes |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
+| gathering | one part of what came in, put together because the areas its changes land in meet; what a reflection thinks about, instead of single changes |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | grant store | the store that holds the statements in force as grants and evaluates every access question |  | [design/identity/access.md](design/identity/access.md) |
 | graph moment | the one moment the graph place shows, from the first day it holds to now; what came later is not drawn |  | [design/web/graph.md](design/web/graph.md) |
 | graph place | the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads |  | [design/web/graph.md](design/web/graph.md) |
@@ -180,7 +180,7 @@
 | identity area |  |  | [design/identity/README.md](design/identity/README.md) |
 | identity resolution | mapping a platform account to its registered identity through a verified platform identifier |  | [design/identity/identity.md](design/identity/identity.md) |
 | identity suspension |  |  | [design/identity/identity.md](design/identity/identity.md) |
-| in mind | the desires, predictions and open questions near what came in, and Nora's own desires always; what a change is held against to tell whether it matters |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
+| in mind | Nora's own wants, what the people near what came in want, what she expects and what she wants to find out; what a change is held against to tell whether it matters |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | initiative | Nora doing something because she wants it, with nobody asking and nothing having happened; its limit is the harm it could do |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | injection | a word the code never uses for context assembly; a block is assembled, never injected |  | [engineering/conventions.md](engineering/conventions.md) |
 | instagram bridge | the only door to Instagram, holding its one session for both messaging and social reads |  | [design/platform/instagram.md](design/platform/instagram.md) |
@@ -212,6 +212,7 @@
 | live policy change |  |  | [design/identity/resources.md](design/identity/resources.md) |
 | live structured data |  |  | [design/location/README.md](design/location/README.md) |
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
+| looking around | Nora looking at how things stand with the people and matters around her, with what she wants, at a rhythm of her own and without anything having happened |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | main process | the one process that takes in events, runs both loops and delivers; called Nora wherever no other process is meant |  | [design/system/README.md](design/system/README.md) |
 | Manage | the place in the portal that shows the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so |  | [design/web/manage.md](design/web/manage.md) |
@@ -239,7 +240,7 @@
 | Nora's API | the one interface through which every caller, the portal and the command line included, reads Nora or tells her something |  | [design/api/README.md](design/api/README.md) |
 | Nora's own accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | normalized message | the one typed value every platform's inbound message becomes, and the only form the app reads |  | [design/conversation/README.md](design/conversation/README.md) |
-| noticing | telling, of all that landed, what deserves thought: what touches a desire, contradicts a prediction, answers something open or lands where nothing is held |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
+| noticing | telling, of all that landed, what deserves thought: what touches a want, contradicts a prediction, answers something open or keeps coming back with no note |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | notified device | a browser of one session of a person's that they let be told that Nora wrote to the portal while nobody looks at it |  | [design/web/chat.md](design/web/chat.md) |
 | nudge | the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | occasion | any place a prompt reaches a model; each one is declared and assembled, never hand-built |  | [design/agent/README.md](design/agent/README.md) |

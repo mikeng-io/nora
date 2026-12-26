@@ -118,7 +118,9 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   workplaces current in its window, a few of each kind, never an unlabeled place
   and never a co-location member's; any other place is reached by search.
 - **wake, in parts**: each claimed change is an anchor of its own, and what the changes share makes them
-  a [gathering](reflection.md#gather). Its area is searched with the words of what came in, never with none.
+  a [gathering](reflection.md#gather). Its area is searched with the words of what came in; what has none, such as an
+  arrival, by its people, place and time. [Looking around](reflection.md#looking-around) starts from a view of how
+  things stand and not from a search, and what is taken up from it is an anchor like any other.
 - **review**: the rows due for verification or grading and a bounded window
   of later evidence about each.
 

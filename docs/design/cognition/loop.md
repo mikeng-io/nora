@@ -79,7 +79,7 @@ poller and the condition matcher. Every other stage runs inside a pass.
 | | **report** | code | writes operator-exposure counts and tensions |
 
 For each [gathering](reflection.md#gather) orient repeats prefetch → discover → link → rediscover until
-nothing new connects or a bound stops it. Study repeats on its timescales.
+nothing new connects or a bound stops it, and *decide* follows in the same thought. Study repeats on its timescales.
 
 ## Stage rules
 
@@ -110,7 +110,7 @@ nothing new connects or a bound stops it. Study repeats on its timescales.
 |---|---|---|
 | observe | shared: ingest records every item, the pass's own tool calls and sends included | shared |
 | orient | reads only: prefetch and pull over understanding | forms and revises understanding: entities, claims |
-| decide | commit for what the reply promises; a proactive pass revises or closes the intention it delivered | commits and re-judges every other intention, a pass's leftovers included: reconsider, close stale, schedule, watch |
+| decide | commit for what the reply promises, something of her own among it; a proactive pass revises or closes the intention it delivered | commits and re-judges every other intention, a pass's leftovers included: reconsider, close stale, schedule, watch |
 | act | every act a person sees or uses, delivered or silent | none a person sees; it may work on her own [computer and browser](surface.md) |
 | study | none | learn; the review pass verifies, grades and reports |
 | writes | committed rows | inferred rows; committed rows through its own decide |
@@ -290,7 +290,7 @@ reach outward and take their results back in.
 
 **Stimuli**: every change [observation](observation.md#stimuli) lists. Code
 surfaces a stimulus; the model decides whether it means anything. Nothing calls a model
-because a clock advanced; a day she set for what she [wants](cycle.md#initiative) is hers.
+because a clock advanced, but for her own [looking around](reflection.md#looking-around).
 
 **Watches**: a maintain intention names outside sources; code polls them while
 it holds; results enter through observe, where code alone decides what fires.

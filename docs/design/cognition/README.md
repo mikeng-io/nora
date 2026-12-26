@@ -70,12 +70,12 @@ decide. A prediction is where the two meet: she makes it, and the world answers 
 They are joined, and the joins make it a mind:
 
 - An event **matters** when it touches a desire, and is then
-  [noticed](cycle.md#noticing). Without one, nothing says why Nora should care.
+  [noticed](reflection.md#notice). Without one, nothing says why Nora should care.
 - An intention is there to **fulfil** a desire and **rests on** beliefs; it is
   looked at again when either changes.
 - An outcome **corrects** the belief, the intention and the prediction it came
   from.
-- Nora has **desires of her own**, which [grow](cycle.md#growing) from a seed in
+- Nora has **desires of her own**, which [grow](cycle.md#where-her-wants-come-from) from a seed in
   her doctrine and from what she lives through. With none she could only obey or
   stay silent.
 - **What she does follows from what she wants and what she believes.** Desires
@@ -103,10 +103,10 @@ part is [emergence](emergence.md).
 |---|---|
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
 | [claims](claims.md) | profile parts, situations, how a claim ends, the belief and its label, what something new does, support and precedence, disputes and decay |
-| [Cognitive Cycle](cycle.md) | remembering and understanding, the movements, initiative, the area, consolidation, who runs it |
+| [Cognitive Cycle](cycle.md) | the movements, initiative, where her wants come from, growing, the area |
 | [relations](relations.md) | what is between people: how it is held, learned by trying, and comes to mind before she speaks |
-| [expecting](expecting.md) | what a belief expects, when a miss counts, and how she finds out by herself that she was wrong |
-| [reflection](reflection.md) | how one reflection runs the cycle: gather, notice, think, intend, settle; putting her own mind in order |
+| [expecting](expecting.md) | what a belief expects, how she finds out by herself that she was wrong, and how far a correction reaches |
+| [reflection](reflection.md) | how one reflection runs the cycle: gather, notice, think, settle; looking around by herself; putting her own mind in order |
 | [acts](acts.md) | the act envelope; delegated work |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | [loops](loop.md) | OODAS, the engagement and reflection loops, what Nora will, can and did do, actions, passes, what a pass leaves, following up across passes, what keeps them open |

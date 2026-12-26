@@ -142,7 +142,8 @@ rows bounded by the replay clock — never process memory — reconstruct pendin
 work, in-flight state and per-source trigger history after a restart or in
 replay.
 
-**A later look is an intention's review time.** When a pass wants to return to
+**A later look at a matter is an intention's review time**; [looking around](reflection.md#looking-around) is not
+about one matter and needs no intention. When a pass wants to return to
 a matter, it commits or revises an intention with a review time; once due, the
 next pass reads the subjects as they are then. There is no separate self-wake.
 
@@ -195,8 +196,8 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - Starting one executor process never cancels or fails live work owned by
   another process; only work whose lease has expired enters recovery.
 - A wake that closes with a deed unanswered consumes everything else it claimed
-  and releases that deed, in one step. A failed or bounded wake releases all it
-  claimed, and the answers it gave still stand. A deed that a set number of
+  and releases that deed, in one step. A failed or bounded wake releases what belongs to the
+  gatherings it did not finish, and the answers it gave still stand. A deed that a set number of
   wakes left unanswered is parked for the operator alone, never with its batch.
 - A proactive pass that ends in recorded silence settles its occurrence, not its
   intention: the intention closes only on the act its condition names.
