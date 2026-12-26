@@ -238,7 +238,8 @@ changed, and one each for the change stream's listener, readiness and the lock a
 account change holds. It runs no migration: it is ready only while its database's
 schema is not behind its image, and Kratos (admin and public) and Keto answer. `GET`
 or `HEAD` on `/live` and `/ready` answer anyone at its root and name nothing; while
-it is not ready, every other request is unavailable. Policy and identity reload as
+it is not ready, every other request has it ask them once more, and is unavailable when
+one still does not answer. Policy and identity reload as
 they do in Nora. It records the circle audiences it serves, as Nora does. It keeps
 metrics but does not serve them.
 
