@@ -33,8 +33,11 @@ def clients(
     if cfg.social.enabled:
         from nora.infra.social import OpenCliBridgeClient
 
+        accounts = cfg.social.accounts
         opencli_client = OpenCliBridgeClient(
-            bridge_url=cfg.social.bridge_url,
+            bridge_url=accounts.bridge_url if accounts.enabled else cfg.social.bridge_url,
+            credential=(
+                cfg.credentials.get(accounts.credential_env, "") if accounts.enabled else ""),
             timeout_seconds=cfg.social.timeout_seconds,
             content_max_chars=cfg.social.content_max_chars,
         )

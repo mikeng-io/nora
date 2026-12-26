@@ -145,6 +145,10 @@ Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
 [managed activation and recovery prerequisites](runbook.md#managed-identity-activation-and-recovery).
 
+Under managed identity with `[presence] enabled = true`, set `[presence] managed_circle_ids`
+to the circles the presence service should track. When it is empty, the presence
+service refuses to start (`managed presence requires explicit circle selection`).
+
 ## The database connection
 
 An installation that says nothing migrates at every start, keeps connections in a
@@ -238,7 +242,8 @@ changed, and one each for the change stream's listener, readiness and the lock a
 account change holds. It runs no migration: it is ready only while its database's
 schema is not behind its image, and Kratos (admin and public) and Keto answer. `GET`
 or `HEAD` on `/live` and `/ready` answer anyone at its root and name nothing; while
-it is not ready, every other request is unavailable. Policy and identity reload as
+it is not ready, every other request has it ask them once more, and is unavailable when
+one still does not answer. Policy and identity reload as
 they do in Nora. It records the circle audiences it serves, as Nora does. It keeps
 metrics but does not serve them.
 
@@ -499,6 +504,8 @@ gaps of the past are told as `unknown`.
 base_url = "https://gateway.example.invalid/v1"
 api_key_env = "PRIMARY_KEY"
 api = "openai-chat-completions"
+# Optional: headers = { "x-custom" = "value" }, session_header = "x-session-id",
+#           accepts = ["image", "audio", "video"]
 
 [providers.secondary]
 base_url = "https://inference.example.invalid/v1"
@@ -519,15 +526,22 @@ Provider names are arbitrary. Models are opaque endpoint IDs. Without provider,
 a route uses the default endpoint; without model it uses the existing purpose
 model or default model on that endpoint. Selecting another provider requires an
 explicit model. Unknown providers and active unsupported formats are rejected.
-OmniRoute remains supported through legacy llm base_url/api_key_env or a named
+OpenAI-compatible providers may declare optional static `headers` (credential
+headers such as `Authorization`, `Proxy-Authorization`, `x-api-key`, `api-key`,
+`x-goog-api-key`, `x-auth-token`, and `Cookie` are refused — put keys in
+`api_key_env` / `secret.toml`), a per-request opaque `session_header` name, and
+`accepts` (any subset of `"image"`, `"audio"`, `"video"`; default is all three). Any
+endpoint works through legacy `[llm]` `base_url`/`api_key_env` or a named
 provider. There is no fallback routing. `anthropic-messages`, `openai-responses`
 and `openresponses` are inactive format examples, not supported transports.
 
 Route purposes: tag, proactive, summons, browse, vision,
 speech_format, reaction, standing, lesson_check, dreamer,
 subagent, eval_judge. Image generation keeps its
-existing OAuth provider lanes. Media describers may select a named provider;
-legacy kimi/opencode-go keep their direct session-aware transport. Host model
+existing OAuth provider lanes. Media describers (`[media.describe.<modality>]`)
+inherit `[model_routes.vision]` (or `[llm]`) when `provider` is empty, or select
+any declared `[providers.<name>]` whose `accepts` includes that modality;
+undeclared provider names are refused at start. Host model
 measurement scripts accept `--config` to select the same purpose routes; explicit
 legacy endpoint flags remain available without that option.
 
@@ -542,11 +556,9 @@ region = "ap-southeast-1"
 
 [llm]
 provider = "aws"
-model = "global.amazon.nova-2-lite-v1:0"
-reasoning_effort = "none"
-
-[model_routes.dreamer]
 model = "global.amazon.ergo-1.0"
+reasoning_effort = "low"
+max_tokens = 16000
 
 [dreamer]
 reasoning_effort = "low"
@@ -582,10 +594,11 @@ start:
   from 0 to 1. Nora asks AWS to [keep the start of a
   prompt](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html) for five
   minutes, and pays less for what it reads there again.
-- **Ergo 1.0**: not for conversation turns. `max_tokens` from 8192 to 131072,
+- **Ergo 1.0**: `max_tokens` from 8192 to 131072,
   any effort but `none`, and the effort changes nothing. Its temperature is never
   sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
-  the conversation runs on Nova.
+  the conversation runs on Nova. AWS's pages do not say that it can be made to call a
+  tool, which a conversation needs; it was seen to, each time it was asked.
 
 ## Claims without a title
 
@@ -841,6 +854,8 @@ picker; neither setting enables or chooses the agent's reaction.
 | VOICE_OWNER_CREDENTIAL, VOICE_OWNER_RECOGNISER | credentials: a second such pair | each audio controller has the credential and reports with it to VOICE_OWNER_URL; discord-bridge has the recogniser, or in direct mode a service in `[api.services]` | the next song starts by itself |
 | VOICE_WAKE_CREDENTIAL | credentials; its recogniser is the one `[api.services.voice-wake]` names | the wake gate alone | its `/ready` answers 200, and `nora_wake_utterances_total{outcome="complete"}` rises after a woken utterance |
 | VOICE_CONTROLLER_OPERATOR_RECOGNISER | credentials, optional, of a pair of its own | each audio controller: recognises an operator who reads its health by hand | `system/health` answers that credential |
+| SOCIAL_BRIDGE_CREDENTIAL / `[social.accounts] credential_env`, SOCIAL_BRIDGE_RECOGNISER | credentials: a pair printed by `nora auth service` | with `[social.accounts]` enabled, Nora has the credential and the social bridge the recogniser; without them the release is refused | X answers a read |
+| ACCOUNTS_SANDBOX_CREDENTIAL, ACCOUNTS_SANDBOX_RECOGNISER | credentials: a second such pair | the social bridge has the credential, the [accounts sandbox](../../deploy/accounts-sandbox/README.md) on the host the recogniser; never Nora | the bridge's `/health` says `"sandbox": "ok"` after a read |
 | NORA_SOCIAL_WRITE_TOKEN, NORA_SOCIAL_ACTION_SECRET | credentials | Nora and the social write bridge ([runbook](runbook.md#the-social-write-bridge)) | an act reaches the bridge |
 | NORA_SOCIAL_RECOVERY_TOKEN, NORA_INSTAGRAM_WRITE_TOKEN | credentials | the social write bridge alone, and instagram-bridge the second; never Nora | the halt can be read; instagram-bridge logs `social writes` enabled |
 | NORA_OPERATOR_TOKEN | credentials | Nora only (private API door on 127.0.0.1:9110, which stays closed while this is empty and no service is registered); a value in a service credential's form stops the start | `nora get health` inside the container |
@@ -855,7 +870,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON | credentials (inline JSON or host `.json` canonicalized by `secret_delivery`) | Nora Vertex AI image generation and Gemini TTS (`[google_cloud]`); projected via `secret_delivery` | signed JWT token mint + Vertex image/TTS smoke test |
 | NORA_OTP_*, MEDIA_ENCRYPTION_KEY | credentials | Nora; the public API door receives NORA_OTP_SECRET and the media key; the old portal only the OTP API bearer | OTP round trip / synthetic media round trip |
 | SENTRY_DSN, LANGFUSE_OTLP_HEADERS | credentials | configured observability readers | accepted synthetic event / authenticated trace read |
-| KIMI_CODE_API_KEY, OPENCODE_GO_API_KEY | credentials | direct media clients; existing headers retained | synthetic request transport test; authorized media readback |
+| `[providers.<name>] api_key_env` | credentials | named OpenAI-compatible model and media providers; projected via `secret_delivery` | synthetic request transport test; authorized media readback |
 | XAI_OAUTH_REFRESH_TOKEN, OPENAI_CODEX_REFRESH_TOKEN | credentials bootstrap only | Nora; existing state/*.json current chain | OAuth contract and keeper tests; state file retained |
 | NORA_COMPUTER_TOKEN | credentials | host lifecycle resolves only this key; forwards only COMPUTERD_TOKEN | authenticated computer lifecycle status, then existing command canary |
 | operational script credential reads | common resolver | host-local Python process | synthetic/offline input tests; never print resolved mappings |
@@ -879,6 +894,9 @@ Docker inspect environments, generated files or diagnostics. Native infra remain
 outside the release-owned image cohort. No shared secret-file mounts are added.
 
 ## Platform bridges and the admission projection
+
+To connect, verify or disconnect a single platform on a release host, see
+[platforms.md](platforms.md).
 
 Each `[platforms.<p>]` section carries `mode`, `account_key`, `base_url` and
 `enabled`. `mode = "bridge"` selects the durable deployment shape — the
@@ -916,8 +934,7 @@ credentials delivered through `secret.toml`/`.env`.
 
 ## Host migration and installed files
 
-Parent must run on the configured host alias **norty**; no host was accessed by
-the builder. Native Komodo `nora-releases` owns deployment.
+Native Komodo `nora-releases` owns deployment.
 The installed wrapper lives outside the fetched clone. Under its existing shared
 deployment lock, back up and replace the installed `komodo_deploy.py` together
 with sibling `secret_delivery.py`; retain `verify-deploy.py` and the wrapper's
@@ -1005,12 +1022,12 @@ mappings, hashes or Docker environments. A fresh Python file read alone proves
 neither process configuration nor functional behavior: require StartedAt after
 promotion and a relevant successful operation from the running process.
 
-For overnight acceptance parent must also verify the relevant actual paths:
+Also verify the relevant actual paths after a change:
 Nora model occasion and its trace/model route, read-only DB query, authenticated
 bridge read, presence refresh if enabled, portal login, computer status, and
 image OAuth keeper refresh outcome without any paid image generation. Check
 keeper metrics and current-chain persistence; health alone cannot prove these.
-No live success is claimed by offline tests.
+Offline tests do not prove live success.
 
 On failure restore backed-up private files under the installed lock and recreate
 only affected readers through native Stack. Keep current OAuth state unless a

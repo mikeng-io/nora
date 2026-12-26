@@ -407,6 +407,14 @@ def seed_pass_shown(ids: Iterable[str]) -> None:
         active.shown.update(ids)
 
 
+def seed_pass_rooms(rooms: Mapping[str, str]) -> None:
+    """Name each room's entity as this pass's blocks name the room, `rooms` giving its key."""
+    active = _active_pass.get()
+    if active is not None:
+        active.handles.update({graph_id: room_handle(key) for graph_id, key in rooms.items()})
+        active.shown.update(rooms)
+
+
 def record_commit_status(status: str) -> None:
     active = _active_pass.get()
     if active is not None:

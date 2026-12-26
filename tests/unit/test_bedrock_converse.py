@@ -177,6 +177,16 @@ async def test_a_named_tool_and_no_tool_take_converses_form():
     assert "toolConfig" not in wire.requests[1]
 
 
+async def test_ergo_can_be_made_to_call_a_tool_while_it_reasons():
+    wire = BedrockWire(answer({"text": "a"}), answer({"text": "b"}))
+    model = _source(wire, ERGO, tool_choice="required", reasoning_effort="low",
+                    max_tokens=8192).create()
+    await _call(model)
+    assert tool_choice.force(model, "message_send")
+    await _call(model)
+    assert [*map(_choice, wire.requests)] == [{"any": {}}, {"tool": {"name": "message_send"}}]
+
+
 async def test_she_reads_no_em_dash_and_her_past_calls_are_verbatim():
     wire = BedrockWire(answer({"text": "a"}))
     said = {"toolUseId": "t1", "name": "message_send", "input": {"text": f"one {DASH} two"}}
@@ -388,7 +398,6 @@ async def test_the_run_budgets_deadline_ends_a_stalled_stream():
 
 
 @pytest.mark.parametrize(("model", "spec", "named"), [
-    (ERGO, {"tool_choice": "required", "reasoning_effort": "low"}, "required tool"),
     (NOVA, {"tool_choice": "required", "reasoning_effort": "low"}, 'reasoning_effort to "none"'),
     (ERGO, {"reasoning_effort": "none"}, "reasoning_effort = 'none'"),
     (NOVA, {"reasoning_effort": "high"}, "reasoning_effort = 'high'"),
@@ -426,7 +435,7 @@ def test_every_listed_region_may_call_its_profile(facts):
 
 
 def test_a_forced_tool_a_running_model_does_not_take_leaves_its_choice_alone():
-    model = _source(BedrockWire(), ERGO, reasoning_effort="low").create()
+    model = _source(BedrockWire(), NOVA, reasoning_effort="low").create()
     assert not tool_choice.force(model, "message_send")
     assert model.get_config()["params"]["tool_choice"] == tool_choice.AFTER_SPEAKING
 

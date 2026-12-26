@@ -22,10 +22,14 @@ retrieval, not voice transcription at ingest, not generation.
 - **Preprocessing** normalises media into bounded visual and audio inputs and
   keeps the source's identity, duration and coverage. A provider's redaction
   or an invented duration never replaces the source.
-- **The describer boundary** picks a model and transport that can accept the
-  modality. A provider that cannot accept one never receives it as text and is
-  never treated as having read it. A missing credential is unavailable, never a
-  silent fallback.
+- **The describer boundary** (`VisionClient`, `ProviderConfig`) routes each
+  modality to a configured OpenAI-compatible endpoint that declares it can
+  accept that modality. Endpoints are named in configuration, never hard-coded
+  by vendor or gateway. A provider that cannot accept a modality is refused at
+  start, a missing credential is unavailable, and a response whose safety
+  filter refused the item, returned no choices, or whose reported prompt token
+  count shows audio or video was dropped before reaching the model is
+  unavailable — never retried into an invented description.
 - **Windowed reading** cuts long media into ordered windows and reads them with
   bounded fan-out. Windows degrade one at a time.
 - **Audio** is read alongside the picture: speech, lyrics, on-screen text,

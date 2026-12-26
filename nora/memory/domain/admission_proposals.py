@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
@@ -211,6 +211,12 @@ class CreateClaim(ProposalFields):
     part_of_day: str | None = None
     #: Where a plan takes place.
     places: tuple[EventPlace, ...] = ()
+    #: The day a situation has to be done by, and who owes it to whom: a person or `nora`.
+    due: date | None = None
+    owed_by: str | None = None
+    owed_to: str | None = None
+    #: When a fact comes back, as `comes_back` writes it.
+    repeats: Mapping[str, object] | None = None
     #: The parts a revision says nothing about: see `revisions`.
     unnamed: frozenset[str] = frozenset()
     #: When it was told, where the operator only dates it. Any other writer tells it now.

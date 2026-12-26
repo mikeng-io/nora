@@ -83,7 +83,6 @@
 | comparability keys | the case versions, judge lock, k and source cut that must be equal across compared runs, together with each arm's subject SHA bound to its own approved plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | computer | the machine where model-influenced commands, files and browser actions run, outside Nora's trust |  | [design/computer/README.md](design/computer/README.md) |
 | computer backup | the host archives of every scope's workspace, taken on a schedule and before a destructive lifecycle action |  | [operations/backup-and-upgrade.md](operations/backup-and-upgrade.md) |
-| computer cutover | the paused, backed-up, verified move of room workspaces into unit workspaces |  | [operations/computer-unit-migration.md](operations/computer-unit-migration.md) |
 | computer scope | the binding that owns one computer's workspace, sessions and browser |  | [design/computer/README.md](design/computer/README.md) |
 | computer session | one task continuing across passes, derived from observed events and never model-written |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
 | consent to recognition | a person's own yes or no to being recognised, or, where the operator includes members, that they have not said no |  | [design/media/consent.md](design/media/consent.md) |
@@ -101,7 +100,6 @@
 | coverage | the statement of what a platform, account mode and field could and could not report for an observation |  | [design/platform/observations.md](design/platform/observations.md) |
 | culture | a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | custody completes before the record promises bytes | a handle exists only for bytes Nora holds |  | [design/media/custody.md](design/media/custody.md) |
-| cutover catch-up | the joining of production's data at the stop with the graph of the finished copy, in one new database |  | [operations/graph-cutover.md](operations/graph-cutover.md) |
 | DEC-n | a decision that holds now, one row; a row that no longer holds is deleted and its number never reused |  | [design/decisions.md](design/decisions.md) |
 | decorative test | a test that stays green when the code it names is reverted, and so proves nothing |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | deed | what one pass did and how it ended, folded by code from the pass's items into one aggregate that links to them |  | [design/cognition/observation.md](design/cognition/observation.md) |
@@ -158,10 +156,7 @@
 | fresh proof | a proof of control made moments ago, required before an act that a borrowed device must not perform |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | front door | the production ingress paths through which every evaluation input enters Nora |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | gallery | the part of Circle that shows held pictures and videos with the people and things recognised in them, where a person may correct what is said about their own face |  | [design/web/gallery.md](design/web/gallery.md) |
-| gap arrival | an item that should wake a reflection and has no stimulus in the finished copy |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | grant store | the store that holds the statements in force as grants and evaluates every access question |  | [design/identity/access.md](design/identity/access.md) |
-| graph cutover | the stopped, backed-up, verified replacement of a pre-graph production database by a copy of itself that carries the backfill's graph |  | [operations/graph-cutover.md](operations/graph-cutover.md) |
-| graph import | copying everything the backfill's passes made from the finished copy into a freshly registered copy of production |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | graph moment | the one moment the graph place shows, from the first day it holds to now; what came later is not drawn |  | [design/web/graph.md](design/web/graph.md) |
 | graph place | the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads |  | [design/web/graph.md](design/web/graph.md) |
 | group music | the one list of songs a group plays together from the portal: what sounds now, what comes next and what was played |  | [design/web/music.md](design/web/music.md) |
@@ -180,6 +175,7 @@
 | instagram bridge | the only door to Instagram, holding its one session for both messaging and social reads |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram id spaces | messaging people, social accounts, usernames and thread references, which are distinct types and never inferred from one another |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram reader | the read-only reader for profiles, stories, post lists and individual posts through the instagram bridge |  | [design/social/instagram.md](design/social/instagram.md) |
+| installation readiness | what paths exist to run Nora today and the exact gaps that block a stranger's clean-host first install |  | [operations/install.md](operations/install.md) |
 | intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped | promise | [design/cognition/graph.md](design/cognition/graph.md) |
 | intentions and situations | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and the open situations, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | interruption | a recorded stretch of time in which a part of Nora was slow or down |  | [design/web/status.md](design/web/status.md) |
@@ -261,6 +257,7 @@
 | placement | the class of a prompt statement, by what makes it true: law, seed, practice, capability or situation |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
 | platform account | one provider-side registration with one or more typed identifiers, held by one identity |  | [design/identity/identity.md](design/identity/identity.md) |
 | platform bridge | the independent process that holds one platform account and turns its native traffic into Nora's typed events |  | [design/platform/README.md](design/platform/README.md) |
+| platform connection | the prerequisites, per-service credentials, config, apply, checks and disconnect steps for each chat platform and Discord voice |  | [operations/platforms.md](operations/platforms.md) |
 | platform contract | the single send, react, read, operate and custody interface every bridge offers the app |  | [design/platform/README.md](design/platform/README.md) |
 | platform operation | one of a platform's own calls, under its own name and parameters, that changes a room or its server instead of speaking in it |  | [design/platform/administration.md](design/platform/administration.md) |
 | platform state | the live, degraded or disabled state of each platform |  | [design/platform/liveness.md](design/platform/liveness.md) |

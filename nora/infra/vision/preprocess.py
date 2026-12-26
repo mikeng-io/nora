@@ -20,7 +20,8 @@ log = logging.getLogger("nora.vision.preprocess")
 # Deliberately modest: vision models are trained on ~1MP inputs; anything
 # beyond that is pure token spend for no comprehension gain.
 IMAGE_MAX_DIMENSION = 1600          # longest edge, px
-IMAGE_JPEG_QUALITY = 85             # q85 vs q100: ~4x smaller, no visible diff
+# ffmpeg's mjpeg `-q:v` runs 2 (best) to 31 (worst); 3 matches high-quality JPEG well under 8 MiB.
+IMAGE_JPEG_QUALITY = 3
 VIDEO_MAX_DIMENSION = 720           # longest edge, px
 VIDEO_FPS_CAP = 24                  # ~1.3x token cut vs 30fps, no motion lost
 # Use the single-view cap only for preprocessing because a clipped preview cannot establish full
@@ -244,11 +245,15 @@ _HOST_GAPS = ("decoder", "codec", "unsupported", "not supported", "no such file"
 
 
 class FrameExtractionError(RuntimeError):
-    """No frame; `input_fault` only when ffmpeg's diagnostics positively name the input."""
+    """No frame; `input_fault` only when ffmpeg's diagnostics positively name the input, `past_end`
+    when it read the clip without complaint and no picture was left at that moment."""
 
-    def __init__(self, message: str, *, input_fault: bool = False) -> None:
+    def __init__(
+        self, message: str, *, input_fault: bool = False, past_end: bool = False,
+    ) -> None:
         super().__init__(message)
         self.input_fault = input_fault
+        self.past_end = past_end
 
 
 def _input_fault(err: bytes) -> bool:
@@ -274,7 +279,8 @@ async def extract_frame(
         return out
     # An unrecognised refusal is never the input's: a host gap must stay counted.
     raise FrameExtractionError(f"ffmpeg exited {returncode} without a frame",
-                               input_fault=returncode > 0 and _input_fault(err))
+                               input_fault=returncode > 0 and _input_fault(err),
+                               past_end=returncode == 0 and not err.strip())
 
 
 def frame_args(at_seconds: float) -> list[str]:
@@ -430,6 +436,21 @@ async def cut_video(
         reason="" if windows else "ffmpeg",
         degraded=degraded,
     )
+
+
+def preprocessed_media_type(
+    original_type: str, *, original: bytes, output: bytes,
+) -> str:
+    """Return the true MIME type of `preprocess_media`'s output, preserving the original on
+    passthrough or fallback."""
+    if output is original:
+        return original_type
+    top = str(original_type).partition("/")[0].lower()
+    if top == "image":
+        return "image/jpeg"
+    if top == "video":
+        return "video/mp4"
+    return original_type
 
 
 async def preprocess_media(

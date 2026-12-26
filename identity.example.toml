@@ -14,8 +14,18 @@ name = "Miles"
 # Hold access while retaining account resolution and identity records.
 # suspended = true
 
+# `uuid` is Signal's ACI. Nora reads it from the envelope and `nora persons pending`
+# prints it next to the sender name you recognise; it keeps matching when a phone
+# number is hidden.
 [[persons.miles.signal]]
 phone = "+85212345678"
+uuid  = "a1000001-0000-4000-8000-000000000001"
+
+# Discord: enable Developer Mode, right-click the person and copy User ID.
+# Multiple Discord accounts use one [[persons.<id>.discord]] block each, with `label`.
+
+# [[persons.miles.discord]]
+# user_id = "100000000000000003"
 
 # Optional. After renaming a [persons.<id>] key, list the old id(s) here so
 # data recorded under them still resolves to this person. A former id may not

@@ -33,7 +33,13 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
-from nora.config_models import BEDROCK, ModelRoute, ProviderConfig, check_bedrock_purposes
+from nora.config_models import (
+    BEDROCK,
+    ModelRoute,
+    ProviderConfig,
+    check_bedrock_purposes,
+    validate_media_providers,
+)
 from nora.config_plugins import (
     PluginsConfig,
     active_plugins,
@@ -44,7 +50,11 @@ from nora.config_plugins import (
 from nora.config_recognition import RecognitionConfig as RecognitionConfig
 from nora.config_search import SearchConfig
 from nora.config_skills import SkillsConfig
-from nora.config_social_actions import SocialActionsConfig
+from nora.config_social_actions import (
+    AccountsSandboxConfig,
+    LinkedInSocialConfig,
+    SocialActionsConfig,
+)
 from nora.config_telegram import TelegramPlatformConfig
 from nora.config_tracing import TracingConfig
 from nora.config_wake import WakeConfig
@@ -327,9 +337,8 @@ class DescriberConfig(BaseModel):
 
     enabled: bool = False
     model: str = ""
-    # A direct provider exists because OmniRoute drops `video_url` content blocks.
-    provider: str = "omniroute"
-    api_key_env: str = ""
+    # Empty inherits `[model_routes.vision]` (or `[llm]`); otherwise names `[providers.<name>]`.
+    provider: str = ""
     # Only video chunks; at the chunk cap, provenance and description record truncation.
     chunk_seconds: int = 30
     chunk_max: int = 30
@@ -396,9 +405,9 @@ class MediaConfig(BaseModel):
     timeout_seconds: float = 8.0
 
     # Reading an image through a model is separate from retaining its bytes.
-    vision_model: str = "opencode-go/mimo-v2.5"
-    # Generous, because MiMo reasons before it answers and a transcription of a
-    # busy screenshot is long — but capped, so one description cannot eat a turn.
+    vision_model: str = ""
+    # Generous, because reasoning shares the output budget and transcribing a
+    # busy screenshot is long — capped so one description cannot eat a turn.
     vision_max_tokens: int = 1024
     vision_reasoning_effort: str = "low"
     # A blob safe to store may be too large for a model request; 8 MiB is a ~10.7 MiB body.
@@ -651,15 +660,6 @@ class InstagramSocialConfig(BaseModel):
         return self
 
 
-class LinkedInSocialConfig(BaseModel):
-    """LinkedIn reads through the host's OpenCLI session. Off by default because it reads
-    a logged-in account's view: use a dedicated account with profile viewing private."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-
-
 class SocialPollConfig(BaseModel):
     """Poll member accounts for new social content before fetching details."""
 
@@ -715,16 +715,16 @@ class SocialConfig(BaseModel):
     story_media_keep_max_days: int = Field(default=30, ge=1)
     instagram: InstagramSocialConfig = Field(default_factory=InstagramSocialConfig)
     linkedin: LinkedInSocialConfig = Field(default_factory=LinkedInSocialConfig)
+    accounts: AccountsSandboxConfig = Field(default_factory=AccountsSandboxConfig)
     poll: SocialPollConfig = Field(default_factory=SocialPollConfig)
     actions: SocialActionsConfig = Field(default_factory=SocialActionsConfig)
 
     @model_validator(mode="after")
-    def _linkedin_needs_the_opencli_bridge(self) -> SocialConfig:
-        if self.linkedin.enabled and not self.enabled:
-            raise ValueError(
-                "[social.linkedin] enabled needs [social] enabled: LinkedIn is "
-                "read through the same host-side OpenCLI bridge as X"
-            )
+    def _what_reads_through_the_bridge_needs_it(self) -> SocialConfig:
+        for name in ("linkedin", "accounts"):
+            if getattr(self, name).enabled and not self.enabled:
+                raise ValueError(f"[social.{name}] enabled needs [social] enabled: LinkedIn is "
+                                 "read through the same bridge as X")
         return self
 
     @model_validator(mode="after")
@@ -1873,15 +1873,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
                 raise ValueError("unknown model route provider")
             if route.provider and route.provider != self.llm.provider and not route.model:
                 raise ValueError("a changed provider requires an explicit model")
-        for modality in ("image", "audio", "video"):
-            describer = self.media.describer_for(modality)
-            if describer and describer.provider not in {"omniroute", "kimi", "opencode-go"}:
-                if describer.provider not in self.providers:
-                    raise ValueError("unknown media model provider")
-                if describer.enabled and not describer.model:
-                    raise ValueError("a media provider requires an explicit model")
-                if self.providers[describer.provider].api == BEDROCK:
-                    raise ValueError("a media provider must be openai-chat-completions")
+        validate_media_providers(self)
         check_bedrock_purposes(self)
         return self
 
@@ -2215,6 +2207,8 @@ def load(
             for endpoint in (default, *routed):
                 if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
                     require(cfg.credentials, endpoint.api_key_env)
+            if cfg.social.accounts.enabled:
+                require(cfg.credentials, cfg.social.accounts.credential_env)
             cfg.api.check_secrets(cfg.credentials, starting=starting)
     except ValueError as exc:  # a SecretError, or a service secret `check_secrets` refuses
         raise ConfigError(str(exc)) from None

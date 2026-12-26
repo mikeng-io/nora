@@ -35,10 +35,12 @@ class OpenCliBridgeClient(SocialProvider):
         bridge_url: str = "http://127.0.0.1:19826",
         timeout_seconds: float = 90.0,
         content_max_chars: int = 4000,
+        credential: str = "",
     ) -> None:
         self._bridge_url = bridge_url
         self._timeout_seconds = timeout_seconds
         self._content_max_chars = content_max_chars
+        self._headers = {"Authorization": f"Bearer {credential}"} if credential else None
 
     async def read(
         self, *, platform: str, what: str, target: str, limit: int,
@@ -58,7 +60,8 @@ class OpenCliBridgeClient(SocialProvider):
         timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
         async with (
             aiohttp.ClientSession(timeout=timeout) as session,
-            session.post(f"{self._bridge_url}/read", json=body) as response,
+            session.post(
+                f"{self._bridge_url}/read", json=body, headers=self._headers) as response,
         ):
             text = await response.text()
             if response.status != 200:

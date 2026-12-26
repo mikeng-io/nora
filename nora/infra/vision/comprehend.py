@@ -16,7 +16,13 @@ from nora.domain.media import parse_media_type
 from nora.domain.ports import MediaDescription
 from nora.domain.turn_deadline import look_seconds_left, seconds_left
 
-from .client import VIDEO_READ_SECONDS, VISION_WINDOW_CONCURRENCY, VisionClient, VisionResult
+from .client import (
+    VIDEO_READ_SECONDS,
+    VISION_WINDOW_CONCURRENCY,
+    MediaRefusalError,
+    VisionClient,
+    VisionResult,
+)
 from .preprocess import (
     VIDEO_CHUNK_SECONDS,
     VIDEO_MAX_CHUNKS,
@@ -24,6 +30,7 @@ from .preprocess import (
     VideoWindow,
     cut_video,
     preprocess_media,
+    preprocessed_media_type,
 )
 
 log = logging.getLogger("nora.vision.comprehend")
@@ -203,11 +210,12 @@ class MediaComprehender:
     ) -> MediaDescription:
         question = _framed(context, COMPREHEND_QUESTIONS.get(label) or COMPREHEND_QUESTIONS[top])
         view = await preprocess_media(data, media_type)
+        sent_type = preprocessed_media_type(media_type, original=data, output=view)
         result = await self._client.describe(
-            data=view, media_type=media_type,
+            data=view, media_type=sent_type,
             prompt=f"{question}\n\n{_SHAPE}",
             model=model,
-            provider=self._providers.get(top, "omniroute"),
+            provider=self._providers.get(top, ""),
             max_bytes=self._max_bytes.get(top) or None,
         )
         if not result.available:
@@ -232,10 +240,11 @@ class MediaComprehender:
         )
         if not cut.windows:
             return MediaDescription(available=False, reason=cut.reason or "ffmpeg")
-        segments, read = await read_video_windows(
-            cut=cut, media_type=media_type,
-            ask=lambda chunk, windows: self._client.describe(
-                data=chunk, media_type=media_type,
+        reasons: list[str] = []
+
+        async def _ask_window(chunk: bytes, windows: int) -> VisionResult:
+            res = await self._client.describe(
+                data=chunk, media_type="video/mp4",
                 # The SERIAL factor for this read, threaded from the only place
                 # that knows it: `cut_video` has just run, the client was built
                 # a process ago. See `client.derive_vision_timeout`.
@@ -245,14 +254,25 @@ class MediaComprehender:
                     "Answer in plain prose, not JSON."
                 ),
                 model=model,
-                provider=self._providers.get("video", "omniroute"),
+                provider=self._providers.get("video", ""),
                 max_bytes=self._max_bytes.get("video") or None,
-            ),
+            )
+            if not res.available and res.reason:
+                reasons.append(res.reason)
+            return res
+
+        segments, read = await read_video_windows(
+            cut=cut, media_type="video/mp4", ask=_ask_window,
         )
         if not read:
-            # Leave the cache untouched when every window fails because a later sighting should
-            # retry the read.
-            return MediaDescription(available=False, reason="vision")
+            # Leave the cache untouched when every window fails; preserve refusal as final
+            # only when every cut window itself returned a refusal (never on mixed timeouts).
+            all_refused = (
+                len(reasons) == len(cut.windows)
+                and all(r == "refused" for r in reasons)
+            )
+            reason = "refused" if all_refused else "vision"
+            return MediaDescription(available=False, reason=reason)
         content = "\n".join(segments)
         title, description = await self._synthesize(content)
         # Keep provenance local because concurrent attachments share this interpreter.
@@ -297,6 +317,9 @@ class MediaComprehender:
                 text=wrap_outside_text("media_text", _SUMMARIZE_SOURCE, text),
                 model=self._text_model,
             )
+        except MediaRefusalError:
+            log.warning("media summarize refused by provider")
+            return MediaDescription(available=False, reason="refused")
         except Exception:
             log.exception("media summarize raised; degrading to unavailable")
             return MediaDescription(available=False, reason="error")

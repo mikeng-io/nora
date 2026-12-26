@@ -13,7 +13,7 @@ from typing import Any
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.memory.domain.conditions import IdentityEvent, awaited_person, decode_condition
-from nora.memory.domain.matters import MATTERS, is_matter, on_list
+from nora.memory.domain.matters import MATTERS, is_matter, on_list, stored_day
 from nora.memory.domain.operations import StopRefusal
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
@@ -54,7 +54,8 @@ def is_open_matter(row: GraphRow, resting: Iterable[GraphRow], now: datetime) ->
     sort = _text(image, "sort")
     return is_open(row) and is_situation(row) and is_matter(
         sort, aware_instant(image.get("valid_from")), row.valid_to, now,
-        held=any(is_open_intention(source) for source in resting))
+        held=any(is_open_intention(source) for source in resting),
+        due=stored_day(image.get("due")))
 
 
 def said_at(row: GraphRow) -> datetime | None:
@@ -68,8 +69,9 @@ def is_past(
     """Whether a matter is no longer going on, though nobody closed it. `newer` are its parts:
     what was said of one was said of the matter."""
     times = [at for one in (row, *newer) if (at := said_at(one)) is not None]
-    return not on_list(aware_instant((row.image or {}).get("valid_from")), row.valid_to,
-                       max(times, default=None), now,
+    image = row.image or {}
+    return not on_list(aware_instant(image.get("valid_from")), row.valid_to,
+                       max(times, default=None), now, due=stored_day(image.get("due")),
                        held=any(is_open_intention(source) for source in resting))
 
 

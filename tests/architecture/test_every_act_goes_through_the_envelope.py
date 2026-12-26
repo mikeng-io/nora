@@ -362,6 +362,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/presence_refresh.py': {'HttpLocationRefresher.refresh session.post self._url': 1},
  'infra/routes/http.py': {'post_json session.post url': 1},
  'infra/search/_http.py': {'post_json session.post url': 1},
+ 'infra/social/accounts_sandbox.py': {'AccountsSandbox._post session.post self._url + path': 1},
  'infra/social/action_client.py': {"InstagramSocialActionAdapter._post session.post f'{self._base_url}{path}'": 1},
  'infra/social/bridge_client.py': {"OpenCliBridgeClient._read session.post f'{self._bridge_url}/read'": 1},
  'infra/social/bridge_server.py': {'_spawn_opencli asyncio.create_subprocess_exec': 1},
@@ -385,6 +386,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                             'SqlDocumentStore.create sa.insert DOCUMENT_REVISION': 1,
                             'SqlDocumentStore.create publish': 1},
  'infra/sql/item_retention.py': {'_expire_readings sa.delete SOURCE_HEALTH': 1,
+                                 '_expire_readings sa.delete SOURCE_HEALTH_STRETCH': 1,
                                  'tombstone_items sa.delete table': 1},
  # Notices in Nora's own change feed, on the writer's transaction.
  'infra/sql/attachment_notices.py': {'_tell publish': 1},

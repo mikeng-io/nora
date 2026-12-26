@@ -152,7 +152,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2221
+  "file_lines": 2218
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -971,7 +971,7 @@
  },
  "tests/test_vision.py": {
   "comment_blocks": 8,
-  "file_lines": 1018,
+  "file_lines": 1009,
   "internal_docstrings": 2
  },
  "tests/test_web_fetch_tool.py": {

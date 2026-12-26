@@ -246,6 +246,18 @@ def base_script(name: str, revision: str, directory: Path) -> ModuleType:
     return module
 
 
+SOCIAL_BRIDGE = "SOCIAL_BRIDGE_CREDENTIAL"
+_GONE_ENV = ("KIMI_CODE_API_KEY", "OPENCODE_GO_API_KEY")
+
+
+def _allow_database_settings(old_db, new_db):
+    if not old_db.get("command"):
+        assert new_db.pop("shm_size")
+        new_db["command"] = old_db.get("command")
+    for db in (old_db, new_db):  # a larger cache of its own
+        db["command"] = [arg for arg in db["command"] or () if "shared_buffers" not in arg]
+
+
 def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_property):
     path, manifest, runtime, variables = release
     revision = base_sha()
@@ -270,7 +282,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Fourteen changes independent of Ory are allowed only forward, from a base that predates them.
+    # Fifteen changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -295,11 +307,11 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     if "face-recogniser" not in old_model["networks"]:
         new_model["networks"].pop("face-recogniser")
         new_nora["networks"].pop("face-recogniser")
-    for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET"):
+    for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET", SOCIAL_BRIDGE):
         if name not in old_nora["environment"]:
             assert new_nora["environment"].pop(name) == ""
-    # The position provider's login left Nora's process: only the collector signs in there.
-    for name in [n for n in old_nora["environment"] if n.startswith("LIFE360_")]:
+    # Position-provider logins and retired hard-coded media-lane keys left Nora's compose env.
+    for name in [n for n in old_nora["environment"] if n.startswith("LIFE360_") or n in _GONE_ENV]:
         if name not in new_nora["environment"]:
             assert old_nora["environment"].pop(name) == ""
     if "NORA_PRESENCE_DIRECTORY_KEY" not in old_model["services"]["presence"]["environment"]:
@@ -310,10 +322,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     for name in ("INSTAGRAM_LIKE_DOC_ID", "INSTAGRAM_UNLIKE_DOC_ID"):
         if name not in old_bridge:
             assert new_bridge.pop(name) == ""
-    old_db, new_db = old_model["services"]["db"], new_model["services"]["db"]
-    if not old_db.get("command"):
-        assert new_db.pop("shm_size")
-        new_db["command"] = old_db.get("command")
+    _allow_database_settings(old_model["services"]["db"], new_model["services"]["db"])
     # What a page waits for is never swapped, and the embedder has room for what it holds.
     for name in ("nora", "db", "presence", "embedder", "face-recogniser", "voice-wake", "redis"):
         before, after = old_model["services"].get(name, {}), new_model["services"].get(name, {})

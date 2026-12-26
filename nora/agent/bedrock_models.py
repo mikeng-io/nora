@@ -1,7 +1,7 @@
 """What differs between Amazon's models on Bedrock. Beside each value is the AWS page that states
 it, under docs.aws.amazon.com/bedrock/latest/userguide/ or, from `nova2-userguide`, /nova/latest/.
 A model not listed is refused: nothing is known about what it accepts. Where AWS's pages do not
-settle a question, the value is the one that refuses."""
+settle a question, the value is what the model was seen to do, or else the one that refuses."""
 
 from __future__ import annotations
 
@@ -107,8 +107,11 @@ MODELS = (
         # Every value but `none` is accepted and none changes how much it reasons.
         efforts=("low", "medium", "high", "xhigh", "max"),  # model-card-amazon-ergo-1-0.html
         sends_effort=False,  # model-card-amazon-ergo-1-0.html
-        forces_tool=False,  # not established; tool-use-client-side.html
-        forces_tool_reasoning=False,  # not established; tool-use-client-side.html
+        # AWS's API reference names other makers and Nova for a named tool, and not Ergo. Asked on
+        # 26 December 2026 with words that tempt it not to, it used a tool in all 30 calls that
+        # required any, the right one in all 30 that named one, and one in 15 of 30 left free.
+        forces_tool=True,
+        forces_tool_reasoning=True,
         temperature=None,  # not established; model-card-amazon-ergo-1-0.html
         min_output_tokens=8_192,  # model-card-amazon-ergo-1-0-coding-tools.html
         max_output_tokens=131_072,  # model-card-amazon-ergo-1-0.html

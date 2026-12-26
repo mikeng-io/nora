@@ -154,7 +154,7 @@ async def test_the_newest_message_of_a_platform_is_found_over_all_its_rooms(door
 
 async def test_a_record_that_cannot_be_read_is_unavailable_and_never_off(door: Door) -> None:
     async with door.engine.begin() as conn:
-        await conn.execute(sa.text("DROP TABLE source_health CASCADE"))
+        await conn.execute(sa.text("DROP TABLE source_health_stretch CASCADE"))
     found = await door.get("unitadmin")
     assert (found["outcome"], found["payload"]) == ("unavailable", None)
 

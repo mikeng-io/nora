@@ -1,6 +1,6 @@
 """Of the full test runs of master's pushes, keep the oldest at work and the newest.
 
-Every merge starts one, of twelve machines. A few merges close together took every machine for
+Every merge starts one, of sixteen machines. A few merges close together took every machine for
 most of an hour. A later push's run tests the same code and more.
 """
 

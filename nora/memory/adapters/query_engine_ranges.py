@@ -1,14 +1,16 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import date, datetime
 from functools import cache, lru_cache
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.time_text import ZONE
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -230,17 +232,21 @@ def ties(unit: str, at: datetime) -> sa.CTE:
         tied, sa.and_(later.c.unit == unit, later.c.replaces == tied.c.id))))
 
 
+def _day_of(at: datetime) -> date:
+    return at.astimezone(ZoneInfo(ZONE)).date()
+
+
 def matter_at(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
     """`is_matter` in SQL, for a claim's columns and the unit's `ties`."""
     return sa.or_(claim.sort.in_(MATTERS), sa.and_(claim.sort.is_(None), sa.or_(
-        claim.valid_from > at, claim.valid_to > at,
+        claim.valid_from > at, claim.valid_to > at, claim.due >= _day_of(at),
         sa.exists().where(tied.c.id == claim.id, tied.c.said == _HELD))))
 
 
 def listed(claim: Any, at: datetime, tied: sa.CTE) -> sa.ColumnElement[bool]:
     """`on_list` in SQL, for a matter's columns: a word of one of its parts counts for it."""
     return sa.or_(claim.valid_to > at, sa.and_(claim.valid_to.is_(None), sa.or_(
-        claim.valid_from > at - SILENT_FOR,
+        claim.valid_from > at - SILENT_FOR, claim.due >= _day_of(at - SILENT_FOR),
         sa.func.coalesce(claim.occurred_at, claim.asserted_at) > at - SILENT_FOR,
         sa.exists().where(tied.c.id == claim.id))))
 
@@ -266,7 +272,9 @@ async def open_anchor_ids(
     ).order_by(c.id)
     if with_event:
         intentions = intentions.where(i.event.is_not(None))
-        situations = situations.where(c.sort == PLAN, c.valid_from.is_not(None))
+        situations = situations.where(sa.or_(
+            sa.and_(c.sort == PLAN, c.valid_from.is_not(None)),
+            sa.and_(c.sort.in_(MATTERS), c.due.is_not(None))))
     return (tuple(await conn.scalars(intentions.limit(cap))),
             tuple(await conn.scalars(situations.limit(cap))))
 

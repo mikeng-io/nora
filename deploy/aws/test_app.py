@@ -19,8 +19,8 @@ IN_THE_BUCKET = {"Fn::Join": ["", [BUCKET_ARN, "/*"]]}
 #: Not its `Ref`, which AWS documents as this and which is the ID.
 COMPUTER_ARN = {"Fn::GetAtt": ["Computer", "CodeInterpreterArn"]}
 ORY = Path(__file__).resolve().parents[1] / "ory"
-#: The host in the web app's address, which is CloudFront's.
-HOST = {"Fn::GetAtt": ["WebApp", "DomainName"]}
+#: The host in the web app's address: the installer's own domain, or else CloudFront's.
+HOST = {"Fn::If": ["HasDomain", {"Ref": "Domain"}, {"Fn::GetAtt": ["WebApp", "DomainName"]}]}
 
 #: The one she answers with, and the one she reflects with.
 MODELS = ("amazon.nova-2-lite-v1:0", "amazon.ergo-1.0")
@@ -134,7 +134,7 @@ def test_the_outputs_are_the_config_and_each_policy(template):
                 if made["Type"] == "AWS::IAM::ManagedPolicy"}
     assert set(outputs) == {"ConfigToml", "WritePolicy", "DoorPolicy", "SignInToml",
                             "SignInPolicy", "SignInAdminPolicy", "PublicDoorAddress",
-                            "WorkQueue", "TelegramAddress"}
+                            "WorkQueue", "TelegramAddress", "CloudFrontHost"}
     assert outputs["ConfigToml"] == {"Fn::Join": ["", [
         '[media.rustfs]\nenabled = true\nregion = "', {"Ref": "AWS::Region"},
         '"\nbucket = "', BUCKET, '"\n']]}
@@ -153,7 +153,8 @@ def test_the_outputs_are_the_config_and_each_policy(template):
 
 def test_the_database_address_is_not_shown(template):
     assert set(template["Parameters"]) == {
-        "DatabaseAddress", "ImageUri", "NoraFiles", "FilesVersion", "Mode", "ComputerZone"}
+        "DatabaseAddress", "ImageUri", "NoraFiles", "FilesVersion", "Mode", "ComputerZone",
+        "Domain", "Certificate"}
     address = template["Parameters"]["DatabaseAddress"]
     assert (address["Type"], address["NoEcho"]) == ("String", True)
     assert "Default" not in address and "ROLE:PASSWORD@HOST" in address["ConstraintDescription"]
@@ -222,7 +223,7 @@ def test_no_credential_is_in_the_plain_environment_or_an_output(template, contai
     assert [[value["Name"] for value in each] for each in plain] == [
         [], ["SETTINGS", "HELD"], ["SETTINGS", "HELD"], ["SETTINGS"]]
     # They are plain text, and the one reference in them is the web app's address.
-    assert set(_references(plain)) == {"WebApp"}
+    assert set(_references(plain)) == {"WebApp", "Domain"}
     shown = json.dumps([template["Outputs"], plain, [c["Command"] for c in containers.values()]])
     assert not [name for name in secret if name in shown]
     assert "resolve:" not in json.dumps(template)
@@ -495,11 +496,12 @@ def test_her_work_alone_may_use_the_computer_and_only_this_one(template):
 
 def test_the_web_apps_address_is_told_or_read_and_makes_no_circle(template):
     """The sign-in service and the functions after it are told. The one that the address leads to
-    cannot be: it reads what the stack wrote down, by a name that is another for each stack."""
+    is told a domain only: CloudFront's address it reads by a name that is another for each stack."""
     told = {name: each["Environment"]["Variables"].get("PORTAL")
             for name, each in _functions(template).items()}
     address = {"Fn::Join": ["", ["https://", HOST]]}
-    assert told == {"PublicDoor": None, "Work": address, "Events": address,
+    own = {"Fn::Join": ["", ["https://", {"Ref": "Domain"}]]}
+    assert told == {"PublicDoor": {"Fn::If": ["HasDomain", own, {"Ref": "AWS::NoValue"}]}, "Work": address, "Events": address,
                     "Migrate": "https://localhost"}  # it runs before there is one
     assert template["Outputs"]["PublicDoorAddress"]["Value"] == address
     name = "web-app-${AWS::StackName}"

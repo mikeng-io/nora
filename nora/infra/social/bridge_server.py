@@ -16,6 +16,10 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.web.v1.services import Services
+
+from .accounts_sandbox import AccountsSandbox
+
 log = logging.getLogger("nora.social.bridge")
 
 # Freeze command selection to the OpenCLI 1.8.7 read allowlist so request data cannot introduce
@@ -195,6 +199,13 @@ def _source_url(site: str, command: str, target_arg: str) -> str | None:
     return None
 
 
+def _unwrap(data: Any) -> Any:
+    """What OpenCLI 2 puts in an `{ok, data}` envelope and 1.8 said bare."""
+    if isinstance(data, dict) and data.get("ok") is True and "data" in data:
+        return data["data"]
+    return data
+
+
 class SocialBridge:
     """The `/health` + `/read` request handlers, with the OpenCLI subprocess
     spawn behind an injected `runner` (test-seam policy: collaborators through
@@ -208,28 +219,46 @@ class SocialBridge:
         # OpenCLI's own browser-command timeout is 60 s; 75 leaves it room to answer.
         timeout_seconds: float = 75.0,
         runner: Runner | None = None,
+        callers: Services | None = None,
+        sandbox: AccountsSandbox | None = None,
     ) -> None:
         # Specify Nora's browser profile because the OpenCLI default can select another session.
         if not opencli_profile.strip():
             raise ValueError("opencli_profile must name Nora's Browser Bridge profile")
-        self._opencli_bin = opencli_bin
-        self._opencli_profile = opencli_profile.strip()
+        if sandbox is not None and (callers is None or not callers):
+            raise ValueError("a bridge to the accounts sandbox must know its callers")
+        # The sandbox has one browser and starts OpenCLI itself.
+        self._opencli = [] if sandbox is not None else [
+            opencli_bin, "--profile", opencli_profile.strip()]
+        self._callers = callers
+        self._sandbox = sandbox
         self._timeout_seconds = timeout_seconds
-        self._runner: Runner = runner if runner is not None else _spawn_opencli
+        self._runner: Runner = sandbox or runner or _spawn_opencli
 
     def app(self) -> web.Application:
         app = web.Application()
         app.router.add_get("/health", self.health)
         app.router.add_post("/read", self.read)
+        if self._sandbox is not None:
+            app.on_cleanup.append(self._close)
         return app
 
+    async def _close(self, _app: web.Application) -> None:
+        if self._sandbox is not None:
+            await self._sandbox.close()
+
     async def health(self, request: web.Request) -> web.Response:
-        return web.json_response({"ok": True})
+        if self._sandbox is None:
+            return web.json_response({"ok": True})
+        return web.json_response({"ok": True, "sandbox": self._sandbox.health})
 
     async def read(self, request: web.Request) -> web.Response:
         """Revalidate request fields before constructing an allowlisted read so callers cannot
         rely on bypassing the tool.
         """
+        if self._callers is not None and self._callers.identify(
+                request.headers.get("Authorization")) is None:
+            return web.json_response({"status": "unavailable", "note": "not signed in"}, status=401)
         try:
             body: Any = await request.json()
         except json.JSONDecodeError:
@@ -256,8 +285,7 @@ class SocialBridge:
             self._clamp_limit(body.get("limit", 5)),
             _LIMIT_CEILINGS.get((site, command), _LIMIT_MAX),
         )
-        argv = [self._opencli_bin, "--profile", self._opencli_profile,
-                site, command, *_target_args(site, command, target_arg)]
+        argv = [*self._opencli, site, command, *_target_args(site, command, target_arg)]
         if (site, command) in _LIMIT_COMMANDS:
             argv += ["--limit", str(limit)]
         argv += ["-f", "json"]
@@ -271,7 +299,7 @@ class SocialBridge:
             log.warning("opencli %s %s exited %s", site, command, returncode)
             return web.json_response({"status": "unavailable"})
         try:
-            data: Any = json.loads(stdout)
+            data: Any = _unwrap(json.loads(stdout))
         except ValueError:
             log.warning("opencli %s %s returned non-JSON on exit 0", site, command)
             return web.json_response({"status": "unavailable"})

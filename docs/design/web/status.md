@@ -83,6 +83,10 @@ the same way.
 - **It shows what Nora recorded**: every change of state, and in between a sign of life whatever the
   state is, so silence means that nobody recorded. The page asks nothing of a bridge itself, so
   looking at it costs her nothing.
+- **It is told from stretches.** Beside the readings stands one line for each stretch in which a
+  source said the same without a silence, made with the reading itself. The page reads only those, so
+  ninety days cost what changed in them and not how often somebody looked. A proof about what a unit
+  could know still rests on the readings.
 - **A part is judged by whether its source answered, never by a person's account.** While a source
   answers, whoever links, unlinks, leaves or hides an account changes nothing here, or everybody
   would be told of it. While it fails, one of them can move the state, because a source that nobody

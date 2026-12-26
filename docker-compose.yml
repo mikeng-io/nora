@@ -12,6 +12,8 @@ services:
   redis:
     image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
     container_name: nora-redis
+    mem_limit: 512m  # never swapped; it holds 33 MB and grew by 0.3 a day
+    memswap_limit: 513m
     mem_reservation: 64m
     restart: unless-stopped
     networks: [nora]
@@ -422,8 +424,8 @@ services:
     # `daemon-reload` (any package update) gives the running container all the swap there is.
     mem_limit: 3g
     memswap_limit: 3073m
-    # What the server takes from others first. It counts only as far as `system.slice` is
-    # protected too (docs/operations/runbook.md).
+    # What the server takes from others first, where its kernel keeps to it
+    # (docs/operations/runbook.md, 9b).
     mem_reservation: 512m
     build:
       context: .
@@ -510,6 +512,8 @@ services:
       - DISCORD_BRIDGE_CREDENTIAL=${DISCORD_BRIDGE_CREDENTIAL:-}
       - WHATSAPP_BRIDGE_CREDENTIAL=${WHATSAPP_BRIDGE_CREDENTIAL:-}
       - INSTAGRAM_BRIDGE_CREDENTIAL=${INSTAGRAM_BRIDGE_CREDENTIAL:-}
+      # What the social bridge knows Nora by, with [social.accounts] enabled.
+      - SOCIAL_BRIDGE_CREDENTIAL=${SOCIAL_BRIDGE_CREDENTIAL:-}
       # With [platforms.discord] mode = "direct" Nora asks the audio controllers herself and needs
       # VOICE_CONTROLLER_CREDENTIAL here too. scripts/secret_delivery.py adds it then, and only then.
       # Operator bearer for Nora's private API door on 127.0.0.1:9110 (nora service only).
@@ -600,17 +604,9 @@ services:
       #   Unset means GIF tools are unavailable; it must be explicitly passed
       #   because Compose does not inherit host .env values into a service.
       - GIPHY_API_KEY=${GIPHY_API_KEY:-}
-      #   KIMI_CODE_API_KEY — the DIRECT media-describer lane ([media.describe.*]
-      #   provider="kimi", 2026-08-30): `api.kimi.com/coding/v1`, used for VIDEO
-      #   because OmniRoute drops `video_url` content blocks. Optional: a kimi
-      #   provider whose key is unset answers `unavailable`, never a silent
-      #   omniroute fallback — but a deployment that enables video MUST set it.
-      - KIMI_CODE_API_KEY=${KIMI_CODE_API_KEY:-}
-      #   OPENCODE_GO_API_KEY — the OpenCode Go DIRECT describer lane
-      #   (provider="opencode-go", DEC-197): MiMo v2.6 Flash for video with
-      #   sound and for audio. Same OPTIONAL posture: unset means those
-      #   modalities answer `unavailable`, never an omniroute fallback.
-      - OPENCODE_GO_API_KEY=${OPENCODE_GO_API_KEY:-}
+      #   Additional OpenAI-compatible model/media providers declared under
+      #   `[providers.<name>]` in config.toml receive their `api_key_env`
+      #   credentials through the secret-delivery projection.
       #   XAI_OAUTH_REFRESH_TOKEN — the xAI image-generation lane (DEC-137).
       #   Written by `nora xai-login` (device flow) into the host `.env`;
       #   passed through here so the container can refresh access tokens
@@ -1127,7 +1123,7 @@ services:
   db:
     mem_limit: 4g
     memswap_limit: 4097m  # a cache that was swapped out is read from the disk twice
-    mem_reservation: 2g  # the files a first page reads; it held 2.5 GB on a quiet evening
+    mem_reservation: 2g
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     init: true
     restart: unless-stopped
@@ -1139,7 +1135,9 @@ services:
     shm_size: 256m
     command:
       - postgres
-      - -cshared_buffers=768MB
+      # Nobody can take this from it, unlike its files in the memory of the server
+      # (docs/operations/runbook.md, 9b). What is asked for often is about this much.
+      - -cshared_buffers=2GB
       - -cwork_mem=16MB
       - -ctemp_file_limit=10GB
       - -cshared_preload_libraries=pg_stat_statements
@@ -1605,6 +1603,43 @@ x-nora-social-write:
   volumes:
     social-write-state: {}
 
+# The social bridge on the accounts sandbox (docs/design/social/accounts.md). The release wrapper
+# adds it only with `[social.accounts] enabled`, from Nora's own image. The sandbox itself is the host's (deploy/accounts-sandbox).
+x-nora-accounts:
+  services:
+    social-bridge:
+      image: nora:latest
+      container_name: nora-social-bridge
+      labels:
+        io.nora.release.accounts: "true"
+      restart: unless-stopped
+      networks: [nora]
+      entrypoint: ["/app/.venv/bin/python", "-m", "nora.infra.social"]
+      command: []
+      environment:
+        NORA_SOCIAL_BRIDGE_RECOGNISER: ${SOCIAL_BRIDGE_RECOGNISER:-}
+        NORA_ACCOUNTS_SANDBOX_CREDENTIAL: ${ACCOUNTS_SANDBOX_CREDENTIAL:-}
+        NORA_ACCOUNTS_SANDBOX_URL: http://172.17.0.1:18766
+        NORA_SOCIAL_BRIDGE_HOST: 0.0.0.0
+        TZ: Asia/Hong_Kong
+      read_only: true
+      tmpfs: ["/tmp:size=16m"]
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 128
+      mem_limit: 512m
+      healthcheck:
+        # Whether it serves. A silent sandbox is told in the answer: restarting this mends nothing.
+        test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:19826/health"]
+        interval: 30s
+        timeout: 5s
+        start_period: 30s
+        start_interval: 2s
+        retries: 3
+      logging:
+        driver: json-file
+        options: {max-size: "10m", max-file: "3"}
+
 # The release wrapper materialises this extension only with deploy_ory enabled.
 # Compose interpolates extensions too. Escape literal dollars for both readers.
 x-nora-ory:
@@ -1652,6 +1687,8 @@ x-nora-ory:
 
     kratos:
       image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+      mem_limit: 512m  # the three used 72, 52 and 31 MB at most: a limit so that none is swapped
+      memswap_limit: 513m
       mem_reservation: 128m
       labels: *ory-label
       networks: [ory]
@@ -1685,6 +1722,8 @@ x-nora-ory:
 
     keto:
       image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+      mem_limit: 512m
+      memswap_limit: 513m
       mem_reservation: 128m
       labels: *ory-label
       # The write listener binds to the address that `keto-write` names, on `ory` alone.
@@ -2211,6 +2250,8 @@ x-nora-issuer:
 
     hydra:
       image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+      mem_limit: 512m
+      memswap_limit: 513m
       mem_reservation: 64m
       labels: *issuer-label
       networks: [ory-issuer]

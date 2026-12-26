@@ -575,11 +575,7 @@ class SqlGraphRead:
             reuse = self._reuse
             known = {} if reuse is None else reuse.structure
             unread = tuple(key for key in ids if key not in known)
-            tables = {} if reuse is None else reuse.tables
-            routes, versions = await read_live_structure(
-                self._conn, self._unit, unread, self._time,
-                sources={key: tables[key] for key in unread if key in tables})
-            admitted = await self._admit(routes, versions)
+            admitted = await self._read_live(unread, {} if reuse is None else reuse.tables)
             if reuse is not None:
                 reuse.remember_structure(admitted)
                 return {**{key: known[key] for key in ids if key in known}, **admitted}
@@ -592,6 +588,12 @@ class SqlGraphRead:
             self._time,
             content=False,
         )
+        return await self._admit(routes, versions)
+
+    async def _read_live(self, ids: tuple[str, ...], tables: Mapping[str, str]) -> _Admitted:
+        routes, versions = await read_live_structure(
+            self._conn, self._unit, ids, self._time,
+            sources={key: tables[key] for key in ids if key in tables})
         return await self._admit(routes, versions)
 
     async def _admit_with_endpoints(self, ids: tuple[str, ...]) -> tuple[_Admitted, _Admitted]:

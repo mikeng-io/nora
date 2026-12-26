@@ -680,8 +680,7 @@ The tracing backend, its endpoint and how to read a span back are owned by
 container by `docker-compose.yml`.
 
 **Design points worth not breaking:**
-- The exporter is **HTTP/protobuf**, not gRPC. Langfuse does not speak the gRPC OTLP
-  protocol, and the gRPC exporter package is not installed.
+- The exporter is **HTTP/protobuf**, not gRPC; the gRPC exporter package is not installed.
 - `headers_env` names an environment **variable**, never the value (DEC-8). There is no
   `${VAR}` interpolation in this config system.
 - Compose passes `LANGFUSE_OTLP_HEADERS` with `:-` (optional), not `:?` (required),
@@ -949,7 +948,7 @@ One tree. If it is not under `~/workspace/nora/`, Nora does not own it.
 
 ```
 ~/workspace/nora/
-  docker-compose.yml        every service: nora, db, signal-cli, whatsapp-bridge,
+  docker-compose.yml        every service: nora, db, signal-bridge, whatsapp-bridge,
                             presence, analytics, rustfs, stt,
                             telemetry-backend overlays live in compose.d/ (nora-observability)
   deploy/signal-cli/        Dockerfile + fetch.sh (16K; the 115MB tarball is
@@ -1072,7 +1071,7 @@ approval; this section does not authorize host actions.
   `GET /api/v1/check` — per `signal-cli-jsonrpc(5)`, shipped in the image:
 
   ```bash
-  docker exec signal-cli sh -c 'zcat /opt/signal-cli-0.14.7/man/man5/signal-cli-jsonrpc.5.gz'
+  docker exec signal-bridge sh -c 'zcat /opt/signal-cli-0.14.7/man/man5/signal-cli-jsonrpc.5.gz'
   ```
 
   `/api/v1/accounts` answers 404. Note that `/api/v1/check`, not `/health`, is the daemon's own liveness route.
@@ -1110,16 +1109,19 @@ approval; this section does not authorize host actions.
 
 ## 9b. "The first page after a quiet hour is slow": what stays in memory
 
-Two settings in `docker-compose.yml`, and one on the host.
+What holds, and what does not:
 
 - `memswap_limit` 1 MB above `mem_limit`: the service is not swapped out. Never make them
   equal. Docker tells systemd nothing about a zero, and the next `systemctl daemon-reload`
   (a package or snap update does one) then gives the running container unlimited swap.
   `stt` is still equal: the deploy script of an earlier release accepts nothing else.
-- `mem_reservation`: the memory the kernel takes back last, as long as others have some. It
-  has no effect until the parent, `system.slice`, holds at least the same total, 3200 MB:
-  `sudo systemctl set-property system.slice MemoryLow=3200M` (kept across restarts; undo
-  with `MemoryLow=0`).
+- `shared_buffers`, 2 GB: the database's own cache. With no swap the kernel cannot take it.
+  The files that the database reads beside it, it can.
+- `mem_reservation` is a wish. Where `/sys/kernel/mm/lru_gen/enabled` is not `0x0000`, the
+  kernel puts such a service last once and then takes from it all the same: on 26 December the
+  database fell to half its 2 GB, and `low` in its `memory.events` counted 262,876 times. It
+  has no effect at all until the parent, `system.slice`, holds the same total:
+  `sudo systemctl set-property system.slice MemoryLow=3200M` (undo with `MemoryLow=0`).
 
 What is in force, against what Docker was asked for:
 
@@ -1139,12 +1141,33 @@ limits of these reach the running container only by hand, and restart nothing:
 
 ```bash
 docker update --memory 4g --memory-swap 4097m --memory-reservation 2g nora-db-1
-docker update --memory-reservation 64m nora-redis
+docker update --memory 512m --memory-swap 513m --memory-reservation 64m nora-redis
 ```
+
+`shared_buffers` needs a restart of the database, some seconds in which Nora answers nobody.
+Pick a minute when no release and no backup runs, and check that 1.5 GB is free or cache (a container made from today's Compose file has the
+value already):
+
+```bash
+docker exec nora-db-1 psql -U nora -d postgres -c "ALTER SYSTEM SET shared_buffers = '2GB'"
+docker exec nora-db-1 psql -U nora -d postgres -c CHECKPOINT   # so that it stops at once
+docker restart --time 60 nora-db-1
+until docker exec nora-db-1 pg_isready -q -h 127.0.0.1 -U nora; do sleep 1; done
+docker exec nora-db-1 psql -U nora -d postgres -Atc 'SHOW shared_buffers'
+curl -fsS http://127.0.0.1:9100/health > /dev/null && echo healthy
+```
+
+Nora and the others connect again by themselves; restart one only if its health does not come
+back within two minutes. The way back is the same with `768MB`; if the database does not start,
+put that value into the volume's `postgresql.auto.conf` and start it. A container that was made
+from the Compose file takes the value on its command line before both, so change it there and
+make the container again.
 
 ## 10. "The social desktop: VNC, Chrome, OpenCLI"
 
-The browser runtime behind the X and LinkedIn tools is four pieces on the
+With `[social.accounts]` enabled none of this serves X and LinkedIn: see
+[the accounts sandbox](../../deploy/accounts-sandbox/README.md). Without it, the browser runtime
+behind the X and LinkedIn tools is four pieces on the
 host, all systemd **user** services or user installs — none of them is the
 Nora container, and Nora runs fine with all of them down (the tool answers
 `unavailable`). See [Configuration](configuration.md) and [the content-filter decision](../adr/0030-content-filters-are-disabled-by-default-and-reversible.md).

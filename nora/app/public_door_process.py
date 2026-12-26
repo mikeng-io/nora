@@ -2,7 +2,8 @@
 
 It loads configuration, policy and doctrine, opens one engine with a small pool and a statement
 limit, builds the door's parts and serves them. It runs no migration. It answers liveness and
-readiness at its root without a caller; while it is not ready every other request is unavailable.
+readiness at its root without a caller; while it is not ready, every other request asks again first
+and is unavailable when it still is not.
 """
 
 from __future__ import annotations
@@ -114,7 +115,8 @@ def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
 
 class Readiness:
     """Whether the door may answer: every probe passes and the boot reads are done. Asked again
-    on an interval; a dependency that fails makes it not ready until it answers again."""
+    on an interval, and by a request that finds it not ready: where the process is frozen between
+    requests, the interval alone may never finish a round, and a round that was frozen fails."""
 
     def __init__(
         self, probes: dict[str, Probe], *, boot: Callable[[], Awaitable[object]],
@@ -124,9 +126,24 @@ class Readiness:
         self._booted = False
         self.ready = False
         self._failing: tuple[str, ...] = ()
+        self._asking, self._begun, self._ending = asyncio.Lock(), 0, False
 
     async def check(self) -> bool:
+        """Ask in a round of its own, once the one that runs has ended."""
+        async with self._asking:
+            return await self._round()
+
+    async def recheck(self) -> bool:
+        """The answer of a round begun after this call, which all who wait for one share."""
+        before = self._begun
+        async with self._asking:
+            if self._begun > before or self._ending:
+                return self.ready
+            return await self._round()
+
+    async def _round(self) -> bool:
         """Ask every probe at once, then the boot reads once they pass; publish the answer."""
+        self._begun += 1
         names = tuple(self._probes)
         asked = [asyncio.ensure_future(self._ask(self._probes[name])) for name in names]
         try:
@@ -160,9 +177,12 @@ class Readiness:
             return False
 
     async def run(self, interval: float = READINESS_SECONDS) -> None:
-        while True:
-            await asyncio.sleep(interval)
-            await self.check()
+        try:
+            while True:
+                await asyncio.sleep(interval)
+                await self.check()
+        finally:
+            self._ending = True  # a request that waits must not hold up the stop with a new round
 
 
 def with_health(app: web.Application, readiness: Readiness) -> web.Application:
@@ -177,7 +197,8 @@ def with_health(app: web.Application, readiness: Readiness) -> web.Application:
 
 def health_gate(readiness: Readiness) -> Middleware:
     """A middleware, placed before the door's, that answers liveness and readiness to anyone,
-    naming nothing, and answers every other request unavailable while the door is not ready."""
+    naming nothing, and answers every other request unavailable while the door is not ready, which
+    it asks again first."""
 
     @web.middleware
     async def _gate(
@@ -189,7 +210,7 @@ def health_gate(readiness: Readiness) -> Middleware:
         if asked and request.path == READY_PATH:
             return web.json_response({"ready": readiness.ready},
                                      status=200 if readiness.ready else 503)
-        if not readiness.ready:
+        if not readiness.ready and not await readiness.recheck():
             return unavailable_auth(no_store=True)
         return await handler(request)
 

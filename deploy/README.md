@@ -111,31 +111,15 @@ they do not read `secret.toml`. Host exec uses the
 
 ## First installation and checkout use
 
-A complete supported clean-host walkthrough remains tracked in
-[issue #368](https://github.com/mikeng-io/nora/issues/368). The installed Komodo
-procedure assumes an existing runtime; it is not a first-install recipe.
-The old Signal-only bootstrap commands named the retired standalone service
-and are removed rather than presented as a working installation path.
+What exists today and every gap blocking a clean-host first install live in
+[install.md](../docs/operations/install.md) ([issue #368](https://github.com/mikeng-io/nora/issues/368)).
+The installed Komodo procedure assumes an existing runtime; it is not a
+first-install recipe. What each process is for is in the
+[system design](../docs/design/system/README.md).
 
-What each process is for is in the [system design](../docs/design/system/README.md).
-Two things hold for every installation today: Nora refuses to start with Signal
-disabled, whichever other platforms are on, and Compose resolves the variables of
-every platform, so those you do not use still need a value. Docker Engine 28 or later
-is needed even without Firecrawl, because `http-egress`, which the web app starts
-after, joins the scraper's isolated network.
-
-Prepare private `config.toml`, `identity.toml`, `policy.toml` and credential
-sources from their examples. Provision an OpenAI-compatible model endpoint
-and the selected platform accounts. Configure endpoints for bridge mode. Preserve platform session directories and
-use generated credentials, never example identities or production data in Git.
-Disabling an integration in config does not remove its Compose interpolation
-requirements or dependencies. A selected-platform bootstrap must account for
-those requirements before it can be called supported.
-
-The root file remains available for deliberate local source builds. `make build`
-builds the local Nora image; it does not publish or deploy a release. Bare Compose
-requires an environment sufficient for interpolation and does not read
-`secret.toml`. Name the services you start rather than running the root project whole.
+The root Compose file remains available for deliberate local source builds.
+`make build` builds the local Nora image; it does not publish or deploy a
+release. Name the services you start rather than running the root project whole.
 
 ## Upgrades, recovery and fetching
 

@@ -8,15 +8,19 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.identity import room_handle
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH, INTENTION
-from nora.memory import ActAuthority, act_pass, graph_handles, wire
+from nora.memory import ActAuthority, ReadingRoom, act_pass, graph_handles, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown, resolve_graph_handle
+from nora.memory.domain.pass_inputs import WakeInput
 from nora.obs.metrics import Metrics
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE
+from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_pass_leftovers import CONTEXT
-from tests.infra.test_retrieval_scope import AT, PERSON, UNIT
+from tests.infra.test_retrieval_scope import AT, DM, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import service, slots
 from tests.test_room_tools import _call
@@ -603,3 +607,29 @@ async def test_unrooted_citation_names_only_the_rejected_handle(scenario):
     assert refusal["reason"] == "unrooted_citation"
     assert handle in refusal["note"] and key not in refusal["note"]
     assert "observed-source" not in refusal["note"]
+
+
+async def test_a_claim_links_to_a_room_by_the_name_the_prompt_shows(scenario):
+    room, sealed = f"{UNIT}:room:{'1' * 64}", f"{UNIT}:room:{'2' * 64}"
+    await scenario.item("observed-source")
+    await scenario.entity(room, pointer_kind="room", pointer_ref=ROOM)
+    await scenario.entity(sealed, pointer_kind="room", pointer_ref=DM)
+    whole_unit = replace(
+        SCOPE, room=ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
+    from_sealed = WakeInput((GraphStimulus(
+        UNIT, "new_item", "observed-source", NOW, "messages", DM),))
+    with wake_scope("observed-source"):
+        assembled = await _assembler(scenario).assemble(
+            "wake", from_sealed, (), whole_unit, NOW)
+        assert assembled.status != "unavailable", assembled.cause
+        linked, refused = [
+            (await propose(scenario, [claim_payload(about=[about(room_handle(key))])]))[
+                "operations"][0]
+            for key in (f"signal:{ROOM}", f"signal:{DM}")
+        ]
+    assert linked["status"] == "admitted", linked
+    assert (refused["reason"], refused["field"]) == ("illegal_endpoints", "target")
+    async with scenario.engine.connect() as conn:
+        assert (await conn.execute(sa.select(EDGE.c.dst_id).where(
+            EDGE.c.src_id == linked["id"], EDGE.c.type == "about",
+        ))).scalars().all() == [room]

@@ -1,0 +1,14 @@
+# The sandbox service of docs/design/social/accounts.md. A USER unit for the account that ran
+# `sbx login`. Install: deploy/accounts-sandbox/README.md.
+[Unit]
+Description=Nora's own site accounts: OpenCLI and one Chrome in an sbx microVM
+
+[Service]
+Type=simple
+ExecStart=%h/nora-accounts/nora-accounts serve
+Restart=always
+RestartSec=5
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

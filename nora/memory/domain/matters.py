@@ -9,9 +9,11 @@ import re
 from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, tzinfo
+from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Final, Literal
+from zoneinfo import ZoneInfo
 
+from nora.domain.time_text import ZONE
 from nora.memory.domain.situation_ends import EXCHANGE_AGE
 
 PLAN: Final = "plan"
@@ -34,25 +36,44 @@ def stated_sort(word: object) -> str | None:
 
 def is_matter(
     sort: str | None, valid_from: datetime | None, valid_to: datetime | None, now: datetime, *,
-    held: bool,
+    held: bool, due: date | None = None,
 ) -> bool:
     """Whether an open situation is a matter. One nobody gave a sort is while it is still to
-    begin or to end, or while an open intention rests on it (`held`)."""
+    begin, to end or to be done, or while an open intention rests on it (`held`)."""
     if sort is not None:
         return sort in MATTERS
-    return held or any(at is not None and at > now for at in (valid_from, valid_to))
+    return held or any(at is not None and at > now for at in (valid_from, valid_to, day_over(due)))
 
 
 def on_list(
     valid_from: datetime | None, valid_to: datetime | None, last_said: datetime | None,
-    now: datetime, *, held: bool = False,
+    now: datetime, *, held: bool = False, due: date | None = None,
 ) -> bool:
     """Whether an open matter is shown as one: until its end, and without one until it is quiet,
-    unless an open intention rests on it."""
+    unless an open intention rests on it. That it is overdue ends nothing."""
     if valid_to is not None:
         return valid_to > now
     return held or last_said is None or max(
-        last_said, valid_from or last_said) > now - SILENT_FOR
+        last_said, valid_from or last_said, day_over(due) or last_said) > now - SILENT_FOR
+
+
+def day_over(due: date | None) -> datetime | None:
+    """When the day something is due by is over; what is not done then is overdue."""
+    if due is None:
+        return None
+    return datetime.combine(due + timedelta(days=1), time(), ZoneInfo(ZONE))
+
+
+def overdue(due: date | None, now: datetime) -> bool:
+    return (over := day_over(due)) is not None and over <= now
+
+
+def stored_day(held: object) -> date | None:
+    """A day as a stored row says it."""
+    try:
+        return date.fromisoformat(held) if isinstance(held, str) else None
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)

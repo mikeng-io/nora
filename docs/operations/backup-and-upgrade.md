@@ -35,8 +35,9 @@ the keys in the settings. Take it together, prove it, and restore it together.
 | computer workspaces | their own archives, [below](#computer-workspaces) | files people made there |
 | computer controller | `~/.local/state/nora-computer`, `~/.config/nora/computer-lifecycle.toml` | scope endpoints, unsent audit events, its settings |
 | browser profile of the [social desktop](runbook.md#10-the-social-desktop-vnc-chrome-opencli) | `~/.local/share/nora-browser` | the Instagram, X and LinkedIn sign-ins |
+| browser profile of [Nora's own accounts](../../deploy/accounts-sandbox/README.md) (when installed) | inside its sandbox; `nora-accounts save` writes it to a file | her own X and LinkedIn sign-ins |
 
-The steps below take everything down to the social write state. Copy the last three yourself: they hold private
+The steps below take everything down to the social write state. Copy the last four yourself: they hold private
 files and signed-in sessions. Redis is not in the set; what matters there is also in PostgreSQL and the
 bridge journals.
 
@@ -312,8 +313,6 @@ its person had by then.
   a later release first starts on that database.
 - **There is no database to replace:** the answers are lost, and everybody the dump knows is turned off until they turn it on
   themselves. Nobody can tell who said no and is not in it, so keep `members = "asked"` then.
-
-Replacing a database from before the Cognitive Graph is not a restore: follow [the graph cutover](graph-cutover.md).
 
 ## Upgrades
 

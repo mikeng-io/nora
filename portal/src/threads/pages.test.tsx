@@ -72,7 +72,7 @@ afterEach(async () => {
 
 test("a reminder that is due by itself is told in its row, in what comes next and on its own page", async () => {
   await show(() => <ThreadsPage />);
-  await sees(() => expect(titles()).toHaveLength(7));
+  await sees(() => expect(titles()).toHaveLength(8));
   const row = [...box.querySelectorAll(".threads .row")].find((r) => r.textContent!.includes("passport"))!;
   expect([row.querySelector(".will-t")!.textContent, row.classList.contains("will")]).toEqual([expect.stringMatching(/09:00$/), true]);
   expect(box.querySelector(".steps")!.textContent).toContain("Remind you to renew your passport before Kyoto");
@@ -208,9 +208,9 @@ test("whose name Nora cannot tell is somebody, in a list, in a sentence and besi
 
 test("the list stands in two parts, what is ours and what Nora does for us", async () => {
   await show(() => <ThreadsPage />);
-  await sees(() => expect(titles()).toHaveLength(7));
+  await sees(() => expect(titles()).toHaveLength(8));
   const parts = [...box.querySelectorAll(".both-lists section")].map((s) => [s.querySelector("h2")!.textContent, s.querySelectorAll(".row").length]);
-  expect(parts).toEqual([["Ours", 6], ["Nora's", 1]]);
+  expect(parts).toEqual([["Ours", 7], ["Nora's", 1]]);
 });
 
 test("a time that has passed is not told in the list as one to come", async () => {
@@ -245,8 +245,35 @@ test("a plan says its day in its row, and then nothing says that nothing is plan
   const last = new Date(calendar.instant(day(3)) - 1).toISOString();
   for (const begun of [{ date: day(-4) }, { since: new Date(calendar.instant(day(-4), "18:11")).toISOString() }]) expect(await row({ ...begun, until: last })).toEqual([`Until ${name(day(2))}`, false]);
   expect((await row({ date: day(-1) }))[1]).toBe(true);
+  // What has to be done by a day is told as that, and as overdue when it has passed.
+  expect(await row({ date: day(3), due: true })).toEqual([`By ${name(day(3))}`, false]);
+  expect(await row({ date: day(0), due: true })).toEqual(["Due today", false]);
+  expect(await row({ date: day(-3), due: true, overdue: true })).toEqual([`Overdue, was due ${name(day(-3))}`, false]);
   expect((await row(null))[1]).toBe(true);
   await show(() => null);
+});
+
+test("a thread says who owes it to whom, as far as that was said", async () => {
+  const guide = sample("thread-guide"), { theo, you } = people;
+  const told = async (owed: object | null) => {
+    answers((path) => (path === ONE ? ok({ ...guide, owed: owed && { by: null, by_nora: false, to: null, to_nora: false, ...owed } }) : undefined));
+    await show(() => <ThreadPage id="thread-guide" />);
+    await sees(() => expect(box.querySelector(".acts")).toBeTruthy());
+    const said = [...box.querySelectorAll(".thread-top span")].map((e) => e.textContent!).find((line) => /^(owed|up to) /.test(line)) ?? null;
+    await act(async () => root.unmount());
+    vi.restoreAllMocks();
+    return said;
+  };
+  expect(await told({ by: theo, to: you })).toBe("owed by Theo to you");
+  expect(await told({ by_nora: true, to: theo })).toBe("owed by Nora to Theo");
+  expect(await told({ by: you })).toBe("up to you");
+  expect(await told({ to_nora: true })).toBe("owed to Nora");
+  expect(await told(null)).toBeNull();
+  // Once it has ended nobody owes it and no day waits for it.
+  answers((path) => (path === ONE ? ok({ ...guide, state: "settled", owed: { by: theo, by_nora: false, to: you, to_nora: false } }) : undefined));
+  await show(() => <ThreadPage id="thread-guide" />);
+  await sees(() => expect(box.querySelector(".thread-top")?.textContent).toContain("Settled"));
+  expect(box.querySelector(".thread-top")!.textContent).not.toMatch(/owed|By |Due|Overdue/);
 });
 
 test("of many notes of one matter the newest say how it stands, and the others wait behind Earlier", async () => {

@@ -22,6 +22,8 @@ from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.managed import CheckResult
 from nora.domain.whatsapp_jid import direct_identifier
 from nora.memory.adapters.lesson_tally import skill_tally_within
+from nora.memory.adapters.query_engine_classes import read_classed_rows
+from nora.memory.adapters.query_engine_clock import withheld_content
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_holdings import (
     holding_lines,
@@ -177,6 +179,7 @@ class _MemberSession(SqlGraphRead):
         self._places: dict[str, Place] = {}
         self._unplaced: set[str] = set()
         self._unsent: set[str] = set()
+        self._asked: set[str] = set()
         self._accounts = False
         self._sightings = False
         self.room_sightings = RoomSightings(conn, scope.unit, access)
@@ -207,6 +210,57 @@ class _MemberSession(SqlGraphRead):
         else:
             self._places[ref] = placed
 
+    async def _read_live(
+        self, ids: tuple[str, ...], tables: Mapping[str, str],
+    ) -> dict[str, tuple[RowRoute, Mapping[str, Any], bool]]:
+        """The rows of `ids` the member may see, each decided as the first of its class."""
+        rows = await read_classed_rows(self._conn, self._unit, ids, tables)
+        await self._ask_unsent(rows.versions)
+        heads = rows.heads(self._unsent)
+        first = frozenset(heads.values())
+        seen = await self._admit(
+            {key: rows.routes[key] for key in first},
+            {key: rows.versions[key] for key in first if key in rows.versions})
+        return {key: (route, rows.versions[key][0] if key in rows.versions else {}, held[2])
+                for key, route in rows.routes.items()
+                if (held := seen.get(heads[key])) is not None}
+
+    async def _finish(
+        self, chosen: tuple[str, ...],
+        admitted: Mapping[str, tuple[RowRoute, Mapping[str, Any], bool]],
+        projection: ReadProjection,
+    ) -> list[tuple[GraphRow, str | None]]:
+        """A row's shape was read with its limits; all else is as of a row with its content."""
+        if projection != "shape":
+            return await super()._finish(chosen, admitted, projection)
+        rows: list[tuple[GraphRow, str | None]] = []
+        for key in chosen:
+            route, image, removed = admitted[key]
+            if route.tombstoned:
+                continue
+            if removed or "reasoning" not in image:
+                raise GraphReadError("row_shape_unavailable")
+            withheld = withheld_content(image)
+            rows.append((self._project(
+                route, image, None if withheld else image, removed=False), withheld))
+        return rows
+
+    def know_tables(self, tables: Mapping[str, str]) -> None:
+        """The table of each id a statement of this read named, so that it is not looked up."""
+        if self._reuse is not None:
+            self._reuse.tables.update(tables)
+
+    async def _ask_unsent(
+        self, versions: Mapping[str, tuple[Mapping[str, Any], bool]],
+    ) -> None:
+        """Which of `versions` were never delivered, asked once of each."""
+        # Only a message, or what is of one, can be; most rows here are lines and claims.
+        keys = tuple(key for key, (image, revoked) in versions.items()
+                     if not revoked and key not in self._asked
+                     and image.get("kind") not in KIND_TABLES)
+        self._unsent |= await unsent_rows(self._conn, self._unit, keys)
+        self._asked.update(keys)
+
     async def _load_social_preferences(
         self, versions: Mapping[str, tuple[Mapping[str, Any], bool]],
     ) -> set[str]:
@@ -214,10 +268,7 @@ class _MemberSession(SqlGraphRead):
             blocked = await opted_out_rows(self._identity, versions, self._social)
         except Exception as exc:
             raise GraphReadError("access_view_unavailable") from exc
-        # Only a message, or what is of one, can be unsent; most rows here are lines and claims.
-        keys = tuple(key for key, (image, revoked) in versions.items()
-                     if not revoked and image.get("kind") not in KIND_TABLES)
-        self._unsent |= await unsent_rows(self._conn, self._unit, keys)
+        await self._ask_unsent(versions)
         for image, _ in versions.values():
             for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():
                 self._place(ref)
@@ -264,10 +315,8 @@ class _MemberSession(SqlGraphRead):
                 )
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        if self._reuse is not None:
-            self._reuse.tables.update(
-                (key, table) for table, ids in zip(("intention", "claim"), kinds, strict=True)
-                for key in ids)
+        self.know_tables({key: table for table, ids in zip(
+            ("intention", "claim"), kinds, strict=True) for key in ids})
         rows: list[GraphRow] = []
         partial = False
         for ids in kinds:
@@ -525,8 +574,7 @@ class _MemberSession(SqlGraphRead):
                 items = await newest_room_items(
                     self._conn, self._unit, room, min(since), self._time.clock, cap + 1,
                 )
-                if self._reuse is not None:
-                    self._reuse.tables.update((key, table) for key, _, table in items[:cap])
+                self.know_tables({key: table for key, _, table in items[:cap]})
                 admitted = await self._open(tuple(key for key, *_ in items[:cap]), "structure")
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))

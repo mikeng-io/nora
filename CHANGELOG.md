@@ -1,5 +1,84 @@
 # Changelog
 
+## [8.0.35](https://github.com/mikeng-io/nora/compare/v8.0.34...v8.0.35) (2026-12-26)
+
+
+### Features
+
+* **aws:** open the web app at a domain of the installer's own ([c19c598](https://github.com/mikeng-io/nora/commit/c19c5984d7aa0bbac40488ad082b49b75a86380c))
+
+
+### Bug Fixes
+
+* **aws:** do not call a domain's record dead when it may lead elsewhere ([2904133](https://github.com/mikeng-io/nora/commit/2904133d34c022d2edd9bb7da3e63cb20d0a4d6d))
+* **aws:** say which DNS record keeps a domain from a new stack ([581ddc3](https://github.com/mikeng-io/nora/commit/581ddc3bae2a2bbfe154b6b5efb778226133adb6))
+* **social:** start the accounts sandbox's screen, keep its extension ([cf8c016](https://github.com/mikeng-io/nora/commit/cf8c0165c601bf21f0f373a3e4dd94789aeed739))
+
+## [8.0.34](https://github.com/mikeng-io/nora/compare/v8.0.33...v8.0.34) (2026-12-26)
+
+
+### Features
+
+* **agent:** Amazon's Ergo can hold Nora's conversations on Bedrock ([1918519](https://github.com/mikeng-io/nora/commit/1918519ebc08a73fa694c295fdfe9ff2e6d873d0))
+* **social:** read X and LinkedIn through an accounts sandbox ([50a2551](https://github.com/mikeng-io/nora/commit/50a25515fc603f9ba5024201ba3bc792eb3e9040))
+
+
+### Bug Fixes
+
+* **compose:** give the database a cache that nobody can take ([35f606c](https://github.com/mikeng-io/nora/commit/35f606ca667e6045d0452f88d72d538c54d637d2))
+* **history:** leave a table out when the sample did not meet it ([a072219](https://github.com/mikeng-io/nora/commit/a0722198772e9bc10e5f8485e661194990f925ed))
+* **memory:** let a claim link to a room by the name its prompt shows ([f06a1fd](https://github.com/mikeng-io/nora/commit/f06a1fd8ed5c0a6a904cfeb18514b1b96723184f))
+* **social:** keep the sandbox's own environment, its screen and its stopped profile ([5309c32](https://github.com/mikeng-io/nora/commit/5309c3242c60d824dbf8c885763635df65a9838d))
+* tell an edit of Nora's own message as hers in the narrow read ([5353069](https://github.com/mikeng-io/nora/commit/5353069ff6d3566d7616e3c08f76fad46579b16d))
+
+
+### Performance
+
+* **history:** measure the change history from a sample, not the whole table ([35d26df](https://github.com/mikeng-io/nora/commit/35d26df9e4650a38005648cfe1bb8b0a4b041342))
+* read a member's rows narrowly and decide them by class ([29ee599](https://github.com/mikeng-io/nora/commit/29ee599dbb11e27be9b988069d4caa6514126f4f))
+
+## [8.0.33](https://github.com/mikeng-io/nora/compare/v8.0.32...v8.0.33) (2026-12-26)
+
+
+### Features
+
+* **media:** use generic OpenAI-compatible media providers with refusal and drop guards ([060bd91](https://github.com/mikeng-io/nora/commit/060bd91076fc0eacd3eb2029e0b24e39d04fda8c))
+* **memory:** let a fact say when it comes back ([9569ec5](https://github.com/mikeng-io/nora/commit/9569ec59730cd3c94d05a18e0df17d2424fb5a93))
+
+
+### Bug Fixes
+
+* **media:** allow minimal configs without [media] to load without a vision model ([50df2e5](https://github.com/mikeng-io/nora/commit/50df2e554c54958dd2e145877f977ba29582fca0))
+* **media:** keep the frames of a photo story whose music outlasts its picture ([b63dcf6](https://github.com/mikeng-io/nora/commit/b63dcf612ff4391975908c936d6f7528f6d99950))
+* **media:** let only the last sampled moment lie past the picture ([cbbca98](https://github.com/mikeng-io/nora/commit/cbbca987a4fd6ca51923623677845bac2a6927a4))
+* **media:** repair Round 1 review findings on drop guard, refusals and headers ([4a78acd](https://github.com/mikeng-io/nora/commit/4a78acdeeea15ffe70b43b45bd4a56f73c337a3f))
+* **media:** repair three affected-shard test failures on CI ([121cff2](https://github.com/mikeng-io/nora/commit/121cff2bdd8885001f14a37d15c92957298fc6c4))
+* **media:** use valid ffmpeg mjpeg quality and send true transcoded MIME type ([7aa57ba](https://github.com/mikeng-io/nora/commit/7aa57ba980cb8a6bc72f8fb0afa74d0a77ed5405))
+* **web:** a door that was frozen mid-check does not stay unavailable ([8ea9236](https://github.com/mikeng-io/nora/commit/8ea9236642443a4bce5d733bb0c8d58ab5e04114))
+* **web:** a waiting request does not hold up the door's stop ([89b8887](https://github.com/mikeng-io/nora/commit/89b8887ff0feb4289540b3b9890c1cf746855285))
+
+
+### Performance
+
+* **status:** keep polls going while the stretches are made, and tell late ones right ([ec3c0db](https://github.com/mikeng-io/nora/commit/ec3c0dbf1ffb0af104ef4f77da496e413bcb9763))
+* **status:** read ninety days from stretches, not from a million polls ([0538e38](https://github.com/mikeng-io/nora/commit/0538e3803aee78aae3ee368c8b87a4b8f03f24fd))
+
+## [8.0.32](https://github.com/mikeng-io/nora/compare/v8.0.31...v8.0.32) (2026-12-26)
+
+
+### Features
+
+* **memory:** keep by which day a matter is due and who owes it to whom ([f18b6be](https://github.com/mikeng-io/nora/commit/f18b6bebe50b26d034839e376c328a64567c4490))
+* **portal:** tell what is due, what is overdue and who owes it ([fff1cad](https://github.com/mikeng-io/nora/commit/fff1cadc76f4f75109f0f2bd5e9497cdb1211e79))
+
+
+### Bug Fixes
+
+* **memory:** refuse the last day there is as the day something is due ([27f9699](https://github.com/mikeng-io/nora/commit/27f9699cf6c5d226b0bcfffae6a086ab0d9a5425))
+* **memory:** send a due day back that cannot be read, instead of losing it ([4278618](https://github.com/mikeng-io/nora/commit/4278618c208e6b04abf70022107d8c355694b6cf))
+* **memory:** send the first day there is back as the day something is due ([c0a4c00](https://github.com/mikeng-io/nora/commit/c0a4c00dab5ee59bd156f89aab52e515859b0b46))
+* **portal:** say neither due nor owed of a thread that has ended ([59d7609](https://github.com/mikeng-io/nora/commit/59d7609323b691792f799b25c5a15dfe12d568bb))
+
 ## [8.0.31](https://github.com/mikeng-io/nora/compare/v8.0.30...v8.0.31) (2026-12-26)
 
 
