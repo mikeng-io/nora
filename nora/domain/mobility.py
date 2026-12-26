@@ -431,6 +431,10 @@ _HOME_MIN_NIGHTS_ABS = 8
 # Require a workday of cumulative dwell because incidental daytime visits can have a high share.
 _MIN_WORK_DWELL_MS = 8 * 3_600_000
 
+# That sum alone calls a daily lunch or gym stop work after a few weeks. Half a day's shift passes
+# this; a job of shorter days stays unlabeled, which is better than a made-up workplace.
+_MIN_USUAL_WORKDAY_MS = 3 * 3_600_000
+
 
 @dataclass(frozen=True)
 class LabelResult:
@@ -456,11 +460,9 @@ def _overlap_ms(a_start: int, a_end: int, b_start: int, b_end: int) -> int:
 def _windowed_dwell(
     stays: list[Stay], tz: ZoneInfo, start_hour: int, end_hour: int,
     *, weekdays_only: bool,
-) -> tuple[int, set[int], int | None]:
-    """Accumulate local-window overlap, distinct supporting days and latest support."""
-    total = 0
-    days: set[int] = set()
-    latest_day: int | None = None
+) -> dict[int, int]:
+    """Local-window overlap of each supporting day, by its midnight."""
+    days: dict[int, int] = {}
     for stay in stays:
         day_ms, midnight = _local_day_bounds_ms(stay.started_ts, tz)
         while day_ms <= stay.ended_ts:
@@ -471,13 +473,10 @@ def _windowed_dwell(
                     stay.started_ts, stay.ended_ts, window_start, window_end
                 )
                 if overlap > 0:
-                    total += overlap
-                    days.add(day_ms)
-                    if latest_day is None or day_ms > latest_day:
-                        latest_day = day_ms
+                    days[day_ms] = days.get(day_ms, 0) + overlap
             day_ms += _DAY_MS
             midnight += timedelta(days=1)
-    return total, days, latest_day
+    return days
 
 
 def hour_of_week(ts: int, tz_name: str) -> int:
@@ -522,13 +521,14 @@ def label_place(
     if total_dwell <= 0:
         return LabelResult(kind="unlabeled", confidence=0.0, most_recent_support_ts=None)
 
-    night_dwell, night_days, latest_night = _windowed_dwell(
+    night_days = _windowed_dwell(
         stays, tz, _NIGHT_START_HOUR, _NIGHT_END_HOUR, weekdays_only=False
     )
-    work_dwell, work_days, latest_work = _windowed_dwell(
+    work_days = _windowed_dwell(
         stays, tz, _WORK_START_HOUR, _WORK_END_HOUR, weekdays_only=True
     )
-    night_share = night_dwell / total_dwell
+    work_dwell = sum(work_days.values())
+    night_share = sum(night_days.values()) / total_dwell
     work_share = work_dwell / total_dwell
     distinct_days_observed = len({
         _local_day_bounds_ms(s.started_ts, tz)[0] for s in stays
@@ -548,6 +548,7 @@ def label_place(
         and night_share < 0.1
         and work_dwell >= _MIN_WORK_DWELL_MS
         and len(work_days) >= min_weekdays
+        and median(work_days.values()) >= _MIN_USUAL_WORKDAY_MS
     )
     if is_home and is_work:
         # A cluster cannot be both — carrying substantial dwell in BOTH
@@ -555,9 +556,9 @@ def label_place(
         # fail-closed labelling exists to catch. Never pick one arbitrarily.
         return LabelResult(kind="unlabeled", confidence=0.0, most_recent_support_ts=None)
     if is_home:
-        support = latest_night
+        support = max(night_days, default=None)
     elif is_work:
-        support = latest_work
+        support = max(work_days, default=None)
     else:
         return LabelResult(kind="unlabeled", confidence=0.0, most_recent_support_ts=None)
 
