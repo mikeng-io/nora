@@ -1,9 +1,8 @@
 """Cutover catch-up table rules, graph-ID reference catalogue, and pure translation helpers.
 
-One explicit rule classifies every table at schema head (`docs/operations/graph-cutover-catch-up.md`
-section "What is imported"), and one catalogue lists every column that holds or references a
-Cognitive Graph identifier (plain columns, arrays, structured content, receipts, forget-request
-targets, and history).
+One explicit rule classifies every table at schema head, and one catalogue lists every column that
+holds or references a Cognitive Graph identifier (plain columns, arrays, structured content,
+receipts, forget-request targets, and history).
 """
 
 from __future__ import annotations

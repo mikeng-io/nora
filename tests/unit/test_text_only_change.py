@@ -33,7 +33,7 @@ def test_a_document_named_in_a_test_or_helper_reaches_its_importers_without_a_re
     (["nora/skills/navigation/SKILL.md"], False),
     (["plugins/hk/nora_hk/skills/transit/SKILL.md"], False),
     (["docs/operations/runbook.md", "nora/config.py"], False),
-    (["docs/operations/identity-preview.toml"], False),
+    (["docs/operations/example.toml"], False),
     ([], False),
 ])
 def test_text_only_means_markdown_that_nothing_running_reads(paths, expected):
