@@ -33,7 +33,7 @@ function whole(thread: Open, now: Date): ThreadDetail {
   const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id]) ?? null;
   const said = thread.rests_on.map((r) => ({ ...r, room: r.part || !room ? null : roomRef(room) }));
   const next = thread.next.map((n) => ({ thread: null, ...n }));
-  return { ending: null, ended_at: null, changed_by: null, stoppable: false, stopped: false, event: null, offer: offerOn(thread.id, now), title: null, summary: null, since: null, until: null, sort: null, parts: [], whose: thread.kind === "situation" || thread.event ? "people" : "nora", ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(said), picture: said.filter((r) => r.attached.some((a) => a.picture)).sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))[0]?.attached.find((a) => a.picture)?.picture ?? null, next: named(next), room: room && roomRef(room) };
+  return { ending: null, ended_at: null, changed_by: null, stoppable: false, stopped: false, event: null, owed: null, offer: offerOn(thread.id, now), title: null, summary: null, since: null, until: null, sort: null, parts: [], whose: thread.kind === "situation" || thread.event ? "people" : "nora", ...thread, anchor: thread.id.replace("thread-", "row-"), rests_on: named(said), picture: said.filter((r) => r.attached.some((a) => a.picture)).sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))[0]?.attached.find((a) => a.picture)?.picture ?? null, next: named(next), room: room && roomRef(room) };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {
@@ -42,8 +42,8 @@ export function sampleThreads(now = clockNow()): ThreadDetail[] {
 }
 
 /** What takes place: its places by their keys on the sample's map, and only what of the time was said. */
-const event = (created_by: Schemas["PersonRef"], keys: string[], time: Partial<Schemas["ThreadEvent"]>): Schemas["ThreadEvent"] => ({
-  since: null, until: null, date: null, part_of_day: null, created_by, places: keys.map((key) => ({ id: `place-${key}`, name: PLACES[key]!.name, point: null, words: null })), ...time,
+const event = (created_by: Schemas["PersonRef"] | null, keys: string[], time: Partial<Schemas["ThreadEvent"]>): Schemas["ThreadEvent"] => ({
+  since: null, until: null, date: null, part_of_day: null, due: false, overdue: false, created_by, places: keys.map((key) => ({ id: `place-${key}`, name: PLACES[key]!.name, point: null, words: null })), ...time,
 });
 /** The open threads whose event lies in a span, in the order they begin. */
 export function sampleComing(since: string | null, until: string | null): ThreadDetail[] {
@@ -56,7 +56,7 @@ export function sampleComing(since: string | null, until: string | null): Thread
   }).sort((a, b) => a.from - b.from).map(({ th }) => th);
 }
 
-type Unsaid = "whose" | "sort" | "parts" | "title" | "summary" | "since" | "until" | "ending" | "ended_at" | "changed_by" | "stoppable" | "stopped" | "event" | "offer" | "picture";
+type Unsaid = "whose" | "sort" | "parts" | "title" | "summary" | "since" | "until" | "ending" | "ended_at" | "changed_by" | "stoppable" | "stopped" | "event" | "owed" | "offer" | "picture";
 type Open = Omit<ThreadDetail, Unsaid | "anchor" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, Unsaid>> & {
   rests_on: Row[];
   next: (Omit<Schemas["ThreadNext"], "id" | "thread"> & { thread?: string })[];
@@ -70,6 +70,7 @@ function threads(now: Date): Open[] {
   const monday = nextWeekday(1, now);
   const tuesday = nextWeekday(2, now);
   const wednesday = nextWeekday(3, now);
+  const friday = nextWeekday(5, now);
   const passportStopped = sampleState.stopped.has("thread-passport");
   return [
     {
@@ -232,6 +233,8 @@ function threads(now: Date): Open[] {
       state: "open",
       title: "Trail guide 2.0 waits for the client",
       summary: "The texts and maps are done; the ferry company has yet to approve the cover.",
+      event: event(null, [], { date: calendar.dateAt(Date.parse(at(friday, 9, 0, now))), due: true }),
+      owed: { by: you, by_nora: false, to: null, to_nora: false },
       text: "The second edition of the trail guide is done but for the cover, which the ferry company has yet to approve. The printer keeps a place for it until Friday. Whether a late yes still makes that date is not known.",
       people: [you, mei],
       changed_at: ago(27, now),
@@ -244,6 +247,27 @@ function threads(now: Date): Open[] {
         row({ text: "printer holds our slot till friday", by: you, at: ago(24 * 6, now) }),
       ],
       next: [{ text: "Ask Mei what the client said", people: [mei], next_delivery_at: at(wednesday, 10, 0, now) }],
+      happened: [],
+    },
+    {
+      id: "thread-tickets",
+      unit: UNIT,
+      kind: "situation",
+      sort: "ongoing",
+      state: "open",
+      title: "The ferry tickets are not paid back yet",
+      summary: "You paid for both ferry tickets; Theo pays his half back.",
+      text: "You paid for both ferry tickets. Theo said he would pay his half back within the week, and nothing shows that he has.",
+      event: event(null, [], { date: calendar.dateAt(now.getTime() - 3 * 86_400_000), due: true, overdue: true }),
+      owed: { by: theo, by_nora: false, to: you, to_nora: false },
+      people: [theo, you],
+      changed_at: ago(24 * 9, now),
+      asserted_at: ago(24 * 9, now),
+      next_delivery_at: null,
+      items_since: 3,
+      reasoning: "told",
+      rests_on: [row({ text: "will send you my half for the ferry this week!", by: theo, at: ago(24 * 9, now) })],
+      next: [],
       happened: [],
     },
     {
@@ -274,5 +298,6 @@ export const threadRoom: Record<string, string | null> = {
   "thread-passport": null,
   "thread-boiler": "room-flat",
   "thread-guide": "room-hikers",
+  "thread-tickets": "room-flat",
   "thread-taipei": "room-hikers",
 };

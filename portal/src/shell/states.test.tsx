@@ -253,7 +253,7 @@ test("where the rooms themselves are not read yet, what hangs on them is still t
 
 test("a thread the list has shown keeps its name while the rest of it is read, and the map has its shape beside its words", async () => {
   await show(() => <ThreadsPage />);
-  await vi.waitFor(() => onceDone(() => expect(count(".threads .row")).toBe(7)));
+  await vi.waitFor(() => onceDone(() => expect(count(".threads .row")).toBe(8)));
   const listed = client.getQueryData(["threads", "unit-sample"]);
   await act(async () => root.unmount());
   demo.answers.set("late");
@@ -365,13 +365,13 @@ test("the list of threads keeps its shape until it is known whether words wait a
   await tick();
   expect([count(".threads .row"), seen().late]).toEqual([0, ["Threads"]]);
   await act(async () => come());
-  await settles(() => expect([count(".threads .row"), seen().late]).toEqual([7, []]));
+  await settles(() => expect([count(".threads .row"), seen().late]).toEqual([8, []]));
 });
 
 test("a list that is there does not wait long for words that stay away", async () => {
   const come = held(/\/v1\/graph\/drafts$/, []);
   await show(() => <ThreadsPage />);
-  await settles(() => expect(count(".threads .row")).toBe(7));
+  await settles(() => expect(count(".threads .row")).toBe(8));
   await act(async () => come());
 });
 

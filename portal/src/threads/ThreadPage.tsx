@@ -39,6 +39,13 @@ const OUTCOME: Record<string, MessageKey> = {
 };
 const ended = (how: string) => (OUTCOME[how] ? t(OUTCOME[how]) : how);
 
+/** Who has to do it and for whom, as far as that was said and may be told. */
+function owedLine({ by, by_nora, to, to_nora }: Schemas["ThreadOwed"], names: ReturnType<typeof useNames>): string | null {
+  const who = by ? names([by], true) : by_nora ? "Nora" : null, whom = to ? names([to], true) : to_nora ? "Nora" : null;
+  if (who && whom) return t("thread.owed", { by: who, to: whom });
+  return who ? t("thread.owedBy", { by: who }) : whom && t("thread.owedTo", { to: whom });
+}
+
 export function ThreadPage({ id }: { id: string }) {
   const client = useQueryClient();
   const thread = useQuery(threadQuery(id));
@@ -50,13 +57,14 @@ export function ThreadPage({ id }: { id: string }) {
   const title = head ? threadName(head) : t("threads.untitled");
   const { places, toCome } = useThreadPlaces(head), onMap = useOnMap(id, places), told = head ? eventOf(head) : null;
   // A day that is over is no plan any more. Beside a thread that goes on it would stand alone and say nothing.
-  const day = dated(told), event = told && ((day && notOver(day)) || !day || told.places.length || told.invitation || head?.state === "settled") ? told : null;
+  // A day it is only due by has nothing to stand over, so it is told in the line under the name.
+  const day = dated(told), due = day && told!.due && !told!.places.length ? eventTime(day) : null, event = told && !due && ((day && notOver(day)) || !day || told.places.length || told.invitation || head?.state === "settled") ? told : null;
   /** Nora said that it is stopped, so that stands even before the thread is read again. */
   const [stopped, setStopped] = useState(false);
   const end = useRef<HTMLSpanElement>(null);
   useEffect(() => { if (stopped) end.current?.focus(); }, [stopped]);
   const over = stopped || head?.state === "settled", now = useNow(), span = head && spanTime(head, now);
-  const anchor = detail?.anchor;
+  const anchor = detail?.anchor, owes = head?.owed && owedLine(head.owed, names);
   /** She no longer names a question once it is closed. One that was read here stays, with what was picked. */
   const asked = useRef<Offer | null>(null), offer = (asked.current = detail?.offer ?? asked.current);
   /** Until the thread is read, what the list showed it asking says where things will stand. */
@@ -84,7 +92,8 @@ export function ThreadPage({ id }: { id: string }) {
             <Avatars people={head.people} />
             <span title={names(head.people)}>{fewNames(head.people)}</span>
             {head.room && <Link className="tag" to="/rooms/$id" params={{ id: head.room.id }} viewTransition><Where room={head.room} /></Link>}
-            {span && <span>{span}</span>}
+            {(due ?? span) && <span>{due ?? span}</span>}
+            {owes && <span>{owes}</span>}
             {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             {head.kind === "situation" && !over && <span>{aged(head)}</span>}
             {head.changed_by && !over && <span>{t("thread.changedBy", { name: names([head.changed_by], true) })}</span>}
