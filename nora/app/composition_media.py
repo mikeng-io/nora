@@ -12,7 +12,7 @@ from nora.app.bridge_endpoints import bridge_endpoint
 from nora.app.file_store import check_bucket, files_client, media_cipher
 from nora.app.oauth_keepalive import KeepaliveTiming, KeptLane, OAuthKeepalive
 from nora.app.startup import StartupError
-from nora.config import Config
+from nora.config import Config, DescriberConfig
 from nora.domain.ports import BlobStore, ImageGenerator
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.blobs.cipher import BlobCipher
@@ -28,13 +28,28 @@ from nora.platform.signal.media import SignalMediaSource
 log = logging.getLogger("nora.app.composition")
 
 
+def _active_describer(cfg: Config, modality: str) -> DescriberConfig | None:
+    """Return the describer when enabled and backed by its own model or `[model_routes.vision]`."""
+    describer = cfg.media.describer_for(modality)
+    if describer is None or not describer.enabled:
+        return None
+    vision_route = cfg.model_routes.get("vision")
+    if describer.model or (
+        modality == "image" and not describer.provider
+        and vision_route is not None and vision_route.model
+    ):
+        return describer
+    return None
+
+
 def _describe_models(cfg: Config) -> dict[str, str]:
     """Modality → the model that describes it, for every modality that CAN."""
     resolved = {}
+    vision_route = cfg.model_routes.get("vision")
     for modality in ("image", "audio", "video"):
-        describer = cfg.media.describer_for(modality)
-        if describer is not None and describer.enabled and describer.model:
-            if not describer.provider and "vision" in cfg.model_routes:
+        describer = _active_describer(cfg, modality)
+        if describer is not None:
+            if not describer.provider and vision_route is not None:
                 resolved[modality] = cfg.endpoint("vision", describer.model)[2]
             else:
                 resolved[modality] = describer.model
@@ -45,8 +60,8 @@ def _describe_providers(cfg: Config) -> dict[str, str]:
     """Modality → the named provider its describer uses, or empty for the default vision route."""
     resolved: dict[str, str] = {}
     for modality in ("image", "audio", "video"):
-        describer = cfg.media.describer_for(modality)
-        if describer is not None and describer.enabled and describer.model:
+        describer = _active_describer(cfg, modality)
+        if describer is not None:
             resolved[modality] = describer.provider
     return resolved
 
@@ -69,10 +84,8 @@ def _direct_describer_clients(cfg: Config) -> dict[str, AsyncOpenAI]:
         clients[name] = create_client(
             base_url=endpoint.base_url,
             api_key=api_key,
-            http_client=provider_http_client(
-                headers=endpoint.headers,
-                session_header=endpoint.session_header,
-            ),
+            default_headers=endpoint.headers,
+            http_client=provider_http_client(session_header=endpoint.session_header),
         )
     return clients
 
@@ -81,8 +94,8 @@ def _describe_max_bytes(cfg: Config) -> dict[str, int]:
     """Modality → the byte ceiling ITS describer is allowed to send."""
     resolved: dict[str, int] = {}
     for modality in ("image", "audio", "video"):
-        describer = cfg.media.describer_for(modality)
-        if describer is not None and describer.enabled and describer.model and describer.max_bytes:
+        describer = _active_describer(cfg, modality)
+        if describer is not None and describer.max_bytes:
             resolved[modality] = describer.max_bytes
     return resolved
 

@@ -521,9 +521,11 @@ Provider names are arbitrary. Models are opaque endpoint IDs. Without provider,
 a route uses the default endpoint; without model it uses the existing purpose
 model or default model on that endpoint. Selecting another provider requires an
 explicit model. Unknown providers and active unsupported formats are rejected.
-OpenAI-compatible providers may declare optional static `headers` (never
-`Authorization`), a per-request opaque `session_header` name, and `accepts`
-(any subset of `"image"`, `"audio"`, `"video"`; default is all three). Any
+OpenAI-compatible providers may declare optional static `headers` (credential
+headers such as `Authorization`, `Proxy-Authorization`, `x-api-key`, `api-key`,
+`x-goog-api-key`, `x-auth-token`, and `Cookie` are refused — put keys in
+`api_key_env` / `secret.toml`), a per-request opaque `session_header` name, and
+`accepts` (any subset of `"image"`, `"audio"`, `"video"`; default is all three). Any
 endpoint works through legacy `[llm]` `base_url`/`api_key_env` or a named
 provider. There is no fallback routing. `anthropic-messages`, `openai-responses`
 and `openresponses` are inactive format examples, not supported transports.
@@ -862,7 +864,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON | credentials (inline JSON or host `.json` canonicalized by `secret_delivery`) | Nora Vertex AI image generation and Gemini TTS (`[google_cloud]`); projected via `secret_delivery` | signed JWT token mint + Vertex image/TTS smoke test |
 | NORA_OTP_*, MEDIA_ENCRYPTION_KEY | credentials | Nora; the public API door receives NORA_OTP_SECRET and the media key; the old portal only the OTP API bearer | OTP round trip / synthetic media round trip |
 | SENTRY_DSN, LANGFUSE_OTLP_HEADERS | credentials | configured observability readers | accepted synthetic event / authenticated trace read |
-| KIMI_CODE_API_KEY, OPENCODE_GO_API_KEY | credentials | direct media clients; existing headers retained | synthetic request transport test; authorized media readback |
+| `[providers.<name>] api_key_env` | credentials | named OpenAI-compatible model and media providers; projected via `secret_delivery` | synthetic request transport test; authorized media readback |
 | XAI_OAUTH_REFRESH_TOKEN, OPENAI_CODEX_REFRESH_TOKEN | credentials bootstrap only | Nora; existing state/*.json current chain | OAuth contract and keeper tests; state file retained |
 | NORA_COMPUTER_TOKEN | credentials | host lifecycle resolves only this key; forwards only COMPUTERD_TOKEN | authenticated computer lifecycle status, then existing command canary |
 | operational script credential reads | common resolver | host-local Python process | synthetic/offline input tests; never print resolved mappings |

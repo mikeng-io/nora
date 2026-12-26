@@ -55,20 +55,14 @@ DEFAULT_DREAM_AGENT_NAME = "dreamer"
 RETRY_BACKOFF_FRACTION = 0.25
 
 
-def provider_http_client(
-    *, headers: Mapping[str, str] | None = None, session_header: str = "",
-) -> DefaultAsyncHttpxClient | None:
-    """Build a transport on the SDK default client when a provider declares extra headers
-    or a per-request opaque session header."""
-    static = dict(headers or {})
-    if not static and not session_header:
+def provider_http_client(*, session_header: str = "") -> DefaultAsyncHttpxClient | None:
+    """Build a transport on the SDK default client when a provider requires a per-request
+    opaque session header."""
+    if not session_header:
         return None
 
     async def _stamp(request: httpx.Request) -> None:
-        for key, value in static.items():
-            if key not in request.headers:
-                request.headers[key] = value
-        if session_header and session_header not in request.headers:
+        if session_header not in request.headers:
             request.headers[session_header] = f"ses_{uuid.uuid4().hex}"
 
     return DefaultAsyncHttpxClient(event_hooks={"request": [_stamp]})
@@ -76,12 +70,16 @@ def provider_http_client(
 
 def create_client(
     *, base_url: str, api_key: str, http_client: DefaultAsyncHttpxClient | None = None,
+    default_headers: Mapping[str, str] | None = None,
 ) -> AsyncOpenAI:
     """Allow transports to add headers the SDK omits. Reserve eval budget before each request so
     refusal prevents dispatch, then reconcile actual usage."""
     if not api_key:
         raise RuntimeError("api_key is empty — refusing to start")
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=http_client)
+    headers = dict(default_headers) if default_headers else None
+    client = AsyncOpenAI(
+        api_key=api_key, base_url=base_url, http_client=http_client, default_headers=headers,
+    )
     from nora.agent.run_budget_transport import gate_client
     return gate_client(client)
 
@@ -96,7 +94,8 @@ def connect(
         return BedrockConnection(region=region, timeout_seconds=timeout_seconds)
     return create_client(
         base_url=address, api_key=api_key,
-        http_client=provider_http_client(headers=headers, session_header=session_header),
+        default_headers=headers,
+        http_client=provider_http_client(session_header=session_header),
     )
 
 

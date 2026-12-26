@@ -22,7 +22,6 @@ _ROOT_PATHS = {
     "llm requires provider or base_url": "llm.base_url",
     "unknown model route provider": "model_routes",
     "a changed provider requires an explicit model": "model_routes",
-    "unknown media model provider": "media.describe",
     "a media provider requires an explicit model": "media.describe",
 }
 
@@ -72,7 +71,11 @@ def _config_paths(exc: ValidationError, tree: dict[str, Any], base: Path) -> lis
                          else section)
         else:
             stripped = message.removeprefix("Value error, ")
-            if stripped.startswith(("unknown media model provider", "media provider ")):
+            if stripped.startswith((
+                "unknown media model provider",
+                "media provider ",
+                "enabled image describer requires ",
+            )):
                 paths.append("media.describe")
             else:
                 paths.append(_ROOT_PATHS.get(stripped, "config.toml"))

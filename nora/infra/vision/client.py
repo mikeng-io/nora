@@ -88,10 +88,12 @@ _REFUSAL_FINISH_REASONS = frozenset({
     "content_filter", "safety", "recitation", "prohibited_content", "blocklist", "spii",
 })
 
-#: Minimum extra prompt tokens above the text prompt alone that prove audio or video bytes arrived.
+#: Minimum extra prompt tokens above a strict lower bound on text tokens that prove
+#: audio or video bytes arrived. Chosen below 1 s of audio (~32 tok/s) and 1 video frame (~70 tok)
+#: so short valid media is accepted when text and short media cannot be separated.
 _MIN_MEDIA_PROMPT_TOKENS = {
-    "audio": 45,
-    "video": 60,
+    "audio": 25,
+    "video": 45,
 }
 
 
@@ -104,10 +106,14 @@ class MediaPayloadDroppedError(Exception):
 
 
 def _checked(response: object, *, what: str) -> str:
-    """Raise on refusal or truncation because blocked or partial output is unavailable."""
-    choices = getattr(response, "choices", None) or []
-    if not choices:
-        raise MediaRefusalError(f"{what} returned no choices")
+    """Raise on refusal, error body or truncation because blocked output is unavailable."""
+    if getattr(response, "error", None):
+        raise RuntimeError(f"{what} returned an error payload")
+    choices = getattr(response, "choices", None)
+    if choices is None:
+        raise RuntimeError(f"{what} returned no choices field")
+    if len(choices) == 0:
+        raise MediaRefusalError(f"{what} returned empty choices")
     choice = choices[0]
     finish_reason = str(getattr(choice, "finish_reason", "") or "").strip().lower()
     if finish_reason == "length":
@@ -136,11 +142,16 @@ def _check_media_arrived(
     if min_media is None:
         return
     usage = getattr(response, "usage", None)
+    details = getattr(usage, "prompt_tokens_details", None)
+    if details is not None:
+        detail_count = getattr(details, f"{modality}_tokens", None)
+        if isinstance(detail_count, int) and detail_count > 0:
+            return
     prompt_tokens = getattr(usage, "prompt_tokens", None)
     if not isinstance(prompt_tokens, int) or prompt_tokens <= 0:
         return
-    # Conservative text-only estimate (~3 UTF-8 bytes/token covers English and CJK) plus framing.
-    expected_min = len(prompt.encode("utf-8")) // 3 + 15 + min_media
+    # Strict lower bound on text tokens (~5 UTF-8 bytes/token never overestimates English or CJK).
+    expected_min = len(prompt.encode("utf-8")) // 5 + min_media
     if prompt_tokens < expected_min:
         raise MediaPayloadDroppedError(
             f"{what} reported {prompt_tokens} prompt_tokens (< {expected_min} minimum for "

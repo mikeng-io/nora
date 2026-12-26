@@ -13,6 +13,15 @@ BEDROCK = "bedrock-converse"
 _REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-\d")
 MediaModality = Literal["image", "audio", "video"]
 ALL_MEDIA_MODALITIES: tuple[MediaModality, ...] = ("image", "audio", "video")
+_FORBIDDEN_HEADER_NAMES = frozenset({
+    "authorization", "proxy-authorization", "x-api-key", "api-key",
+    "x-goog-api-key", "x-auth-token", "cookie",
+})
+
+
+def _is_credential_header(name: str) -> bool:
+    low = name.lower()
+    return low in _FORBIDDEN_HEADER_NAMES or "api-key" in low or "apikey" in low
 
 
 class ProviderConfig(BaseModel):
@@ -52,11 +61,14 @@ class ProviderConfig(BaseModel):
             clean = key.strip()
             if not clean or clean != key:
                 raise ValueError(f"header name {key!r} must be non-empty without outer whitespace")
-            if clean.lower() == "authorization":
-                raise ValueError("Authorization belongs in api_key_env, never in provider headers")
+            if _is_credential_header(clean):
+                raise ValueError(
+                    f"credential header {key!r} belongs in api_key_env / secret.toml, "
+                    "never in provider headers"
+                )
         if self.session_header:
             clean = self.session_header.strip()
-            if clean != self.session_header or clean.lower() == "authorization":
+            if clean != self.session_header or _is_credential_header(clean):
                 raise ValueError(f"invalid session_header {self.session_header!r}")
         return self
 
@@ -77,6 +89,13 @@ class ModelRoute(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     provider: str = ""
     model: str = ""
+
+
+def provider_for(cfg: Any, purpose: str) -> ProviderConfig | None:
+    """Return the declared ProviderConfig for `purpose`, or None when using legacy [llm]."""
+    route = cfg.model_routes.get(purpose, ModelRoute())
+    name = route.provider or cfg.llm.provider
+    return cfg.providers.get(name) if name else None
 
 
 def validate_media_providers(cfg: Any) -> None:
@@ -102,12 +121,21 @@ def validate_media_providers(cfg: Any) -> None:
                 raise ValueError(
                     f"media provider {describer.provider!r} does not accept {modality}"
                 )
-        elif describer.enabled and inherited and inherited in cfg.providers:
-            endpoint = cfg.providers[inherited]
-            if endpoint.api != BEDROCK and modality not in endpoint.media_modalities:
+        elif describer.enabled:
+            if (
+                modality == "image" and cfg.media.enabled
+                and not describer.model and not vision_route.model
+            ):
                 raise ValueError(
-                    f"media provider {inherited!r} does not accept {modality}"
+                    "enabled image describer requires [media] vision_model, "
+                    "[media.describe.image] model, or [model_routes.vision] model"
                 )
+            if inherited and inherited in cfg.providers:
+                endpoint = cfg.providers[inherited]
+                if endpoint.api != BEDROCK and modality not in endpoint.media_modalities:
+                    raise ValueError(
+                        f"media provider {inherited!r} does not accept {modality}"
+                    )
 
 
 def check_bedrock_purposes(cfg: Any) -> None:
