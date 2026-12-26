@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from nora.domain.blocks import speaker_name
 from tests.architecture.source_scan import trees
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,6 +77,7 @@ def test_every_speaker_label_ends_in_the_same_fallback():
     """The DEC-80 half, which is the one a leak test alone would not catch: two
     renderers could both avoid `sender_id` and still disagree, which is exactly
     the two-name-spaces prompt the decision was made about."""
+    assert speaker_name() == _FALLBACK, "a call without `unknown=` is read as ending in it"
     wrong = _wrong_fallback(_speaker_chains())
     assert not wrong, (
         f'every speaker label ends `or "{_FALLBACK}"`. These do not; change '
@@ -120,10 +122,9 @@ def test_the_projection_is_preferred_over_the_profile_name():
         f"these prefer something over the identity name: {wrong}")
 
 
-#: Modules that name a speaker WITHOUT an `or`-chain through `person_name`, each
-#: with the reason. Every entry is invisible to the three assertions above, so
-#: this list is the exact size of this gate's blind spot — stated, rather than
-#: left for a review to find.
+#: Modules allowed to render `sender_name` itself, each with the reason. Not the whole blind
+#: spot: discovery reads `speaker_name(…)` calls and `or` chains with a `.person_name` part, the
+#: backstop below reads `.sender_name` inside an f-string, and any other spelling passes unseen.
 _NAMES_A_SPEAKER_ANOTHER_WAY = {
     "nora/obs/determination.py": (
         "reads the projection through `getattr(row, 'person_name', None)` "
