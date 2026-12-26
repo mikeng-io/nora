@@ -153,12 +153,13 @@ Host backup preserves scoped workspaces before destructive lifecycle actions and
 It is not an off-host guarantee, and it never publishes private browser profiles or credentials to the
 artifact catalog.
 
-The scheduled archive excludes every scope's `browser/` directory — a Chromium profile is a credential store —
-while the archive taken before a destructive lifecycle action is complete, browser profiles included, and
-stays host-private. It accounts for every regular file, including user-authored files in environments; unsafe
-links, sockets and FIFOs may be omitted only with exact receipts. Source inventory reconciles against actual
-entries and allowed omissions, so a missing regular file fails rather than creating a plausible-looking
-backup.
+The scheduled archive, and the one that `nora-computer destroy` takes first, leave out every scope's `browser/`
+directory: a Chromium profile is a credential store. **So a destroy loses those sign-ins.** Only
+`nora-computer scope backup` takes the whole workspace, browser included; keep that archive on the host.
+
+A scheduled archive accounts for every other regular file, including user-authored files in environments; unsafe links,
+sockets and FIFOs may be omitted only with exact receipts. Source inventory reconciles against actual entries and
+allowed omissions, so a missing regular file fails rather than creating a plausible-looking backup.
 
 Restore preserves scope ownership and content digests, recreates interpreter and runtime links through their
 owning tools and refuses unaccounted paths. A failed backup or restore leaves the prior archive and working
@@ -173,11 +174,11 @@ For exact `nora-computer backup`, `nora-computer restore`, timer setup and verif
 ## Restore
 
 This replaces what is there. Use the release that made the set (`images.txt`): an older one stops at a newer
-schema. The containers and volumes must exist, so on a new server install that release first and let it start once.
+schema. The containers and volumes must exist, so on a new server install that release first and let it start once. To undo
+an upgrade, select the older release on `deployments` first ([rollback](#rollback)), or the next deploy migrates again.
 
 **1. Put today's state aside.** Do steps 1 to 3 of [Take a backup](#take-a-backup) in a shell of its own. That
-set is the way back. If something is too damaged to be copied, leave that part out. Stay in that shell, with
-everything stopped and the lock held, and name both sets:
+set is the way back. Stay in that shell, with everything stopped and the lock held, and name both sets:
 
 ```bash
 ASIDE="$BACKUP"
@@ -185,9 +186,14 @@ BACKUP="$HOME/backups/nora-20260101T000000Z"   # the set to restore
 echo "way back: $ASIDE"
 ```
 
-**When a step fails or the script refuses,** that shell closes and the lock is free. Start nothing, and do not
-repeat step 1: it would list only the database as running. Remove the reason, open `bash` again, and go on at the
-step that failed:
+**When the copying itself fails,** because something is too damaged, open `bash` again and paste step 1 of the backup
+with the path it had printed as `BACKUP`, never the set to restore: copying would overwrite it. Do not repeat step 2.
+Delete the unfinished file, paste step 3 again without the damaged part (a database: take its name out of the first
+command), and then the block above.
+
+**When a later step fails or the script refuses,** that shell closes and the lock is free. Start nothing, and do not
+repeat step 1: it would list only the database as running. Remove the reason, open `bash` again, set `DATA` as you did
+before, and go on at the step that failed:
 
 ```bash
 set -euo pipefail
@@ -202,7 +208,7 @@ echo LOCKED
 ```
 
 To give up instead, set `BACKUP="$ASIDE"` there, do again every step that had begun to change something, the failed
-one included, and resume.
+one included, and resume. A database that the way back lacks is still there as `…_before_restore_…`: rename it back.
 
 **2. The database first.** The script may refuse, and then nothing has changed yet. On a **new server only**,
 give it the roles before that; `role "nora" already exists` is expected:
@@ -237,12 +243,16 @@ done
 containers hold on to the file itself.
 
 ```bash
-mkdir -p "$ASIDE/unpacked"
+rm -rf "$ASIDE/unpacked"
+mkdir "$ASIDE/unpacked"
 tar -C "$ASIDE/unpacked" -xf "$BACKUP/settings.tar"
 cp -R "$ASIDE/unpacked/." "$RUNTIME/"
 find "$DATA" -mindepth 1 -delete
 tar -C "$DATA" -xf "$BACKUP/data.tar"
 ```
+
+This brings back the old `config.toml`. If the script asked for `members = "asked"`, or said to keep recognition off,
+set that in it again now, before anything starts.
 
 **5. `state/`, only when it is lost or damaged.** It holds session keys and logins that change with every use.
 An older copy offers spent tokens again and can end the Signal, WhatsApp or image sign-in.
@@ -272,8 +282,9 @@ done
 BACKUP="$ASIDE"
 ```
 
-Run `DeployStack` once afterwards when Ory is installed: a new database lets every role in, and this closes it again.
-A role of your own, such as a monitor, then needs `GRANT CONNECT` on Ory's databases once more.
+Then run `DeployStack`, or without Komodo your usual `docker compose up -d`: a container that is only started keeps the passwords
+and keys it was made with, not the restored ones. It also closes Ory's new databases, which let every role in until
+then. A role of your own, such as a monitor, needs `GRANT CONNECT` on them once more.
 
 Then check `/health`, account linkage, one old picture and one permitted message. Keep the set put aside and the
 `…_before_restore_…` databases until all of that holds, then drop them.

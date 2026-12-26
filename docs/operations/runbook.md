@@ -267,7 +267,7 @@ or run native `DeployStack` manually. The wrapper refuses only an identical fail
 fingerprint and does not enforce version order. This does **not** roll back the
 database schema (migrations upgrade to head on startup) or host config. Check
 compatibility before selecting an older bundle; otherwise roll forward or use a
-coordinated database restore (section 9). Preserve failed-attempt evidence;
+[coordinated restore](backup-and-upgrade.md#restore). Preserve failed-attempt evidence;
 see [Komodo recovery](../../deploy/komodo/README.md#failure-and-recovery).
 
 `~/workspace/nora` is still the live runtime root for private config, `.env`,
