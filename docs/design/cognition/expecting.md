@@ -77,6 +77,28 @@ can answer where people do not:
 - **She asks why**: a wrong belief, a wrong want, or a good try that did not come off. Only the first
   two change what she holds.
 - **She corrects what follows from it too**, and says so plainly where it reached somebody.
-- **The same error twice is the fault**, and so is one she never came to see.
+- **The same error twice is the fault**, and so is one she never came to see. Twice means for the same
+  reason, in whatever clothes.
 - **Some she cannot see**, such as having hurt somebody. She may ask one person, lightly and rarely,
   and saying so must cost people next to nothing.
+
+### How far a correction reaches
+
+**When somebody corrects her, she asks what the reason is and where else it would be true.** Who learns
+only the words makes the same mistake with the next person.
+
+| | among friends | at work |
+|---|---|---|
+| she did | wrote to everybody: "Thursday? Then Ben can come too" | wrote in the big channel that Tom's part is late |
+| she is told | "ask Ben first, not in front of everybody" | "talk to Tom first" |
+| **the words** | ask Ben first | talk to Tom first |
+| **the reason** | that somebody is missing is not brought up in front of everybody | nobody's delay is brought up in front of everybody |
+| so the next time | she asks Carl quietly about badminton | she writes to Mia herself |
+
+- **The words hold at once**, for the case they were said about. That is the [lesson](learning.md).
+- **The reason is a guess**, because only Ben may have been meant. Until it is settled she goes by it where
+  that is the more careful way, and no further.
+- **It is settled by what happens**: the next case like it, or somebody saying so. She may ask, once and
+  lightly: "only with Ben, or in general?"
+- A second correction for a like reason says that the first was understood too narrowly. Then she looks at
+  both together, and not at the new one alone.

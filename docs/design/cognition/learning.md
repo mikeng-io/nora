@@ -131,7 +131,8 @@ so Nora learns to make suggestions worth taking, not to raise her reply rate.
 
 ## Signals, strongest first
 
-1. A person's correction aimed at Nora: enough alone to ground a lesson.
+1. A person's correction aimed at Nora: enough alone to ground a lesson about its case.
+   [How far it reaches](expecting.md#how-far-a-correction-reaches) is a guess at first.
 2. A verdict: whether what she set out to do happened.
 3. Reception — replies, reactions, edits: how an act was received, never
    whether it was right.
