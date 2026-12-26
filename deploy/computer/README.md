@@ -338,17 +338,17 @@ Two sbx limits to know when operating the VM:
   Check the count against the limit:
 
   ```bash
-  pid=$(pgrep -x gnome-keyring-daemon)
+  pid=$(pgrep -x gnome-keyring-d)
   ls "/proc/$pid/fd" | wc -l
   grep 'Max open files' "/proc/$pid/limits"
   ```
 
   To delay exhaustion, add a user systemd drop-in at
-  `~/.config/systemd/user/gnome-keyring-daemon.service.d/limitnofile.conf`:
+  `~/.config/systemd/user/gnome-keyring-daemon.service.d/nofile.conf`:
 
   ```ini
   [Service]
-  LimitNOFILE=4096
+  LimitNOFILE=65536
   ```
 
   Then run `systemctl --user daemon-reload && systemctl --user restart gnome-keyring-daemon.service`.
