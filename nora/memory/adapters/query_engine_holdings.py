@@ -114,7 +114,7 @@ def _room_key(index: int) -> str:
     return f"room_{index}"
 
 
-@functools.lru_cache(maxsize=16)  # ponytail: 1 to 4 MB each, one for each number of rooms
+@functools.lru_cache(maxsize=16)  # ponytail: up to 4 MB each, a few for each number of rooms
 def _candidates(rooms: int, roomless: bool, follows: bool) -> sa.Select[Any] | None:
     # It has a part per room and table: writing it anew for every page cost as much as answering it.
     refs = tuple(sa.bindparam(_room_key(index), type_=sa.Text) for index in range(rooms))
