@@ -1227,14 +1227,21 @@ What is in force, against what Docker was asked for:
 ```bash
 for i in $(docker ps -q --no-trunc); do
   d=/sys/fs/cgroup/system.slice/docker-$i.scope
-  docker inspect -f '{{.Name}} memory={{.HostConfig.Memory}} with_swap={{.HostConfig.MemorySwap}}' "$i"
+  docker inspect -f '{{.Name}} memory={{.HostConfig.Memory}} with_swap={{.HostConfig.MemorySwap}} reserved={{.HostConfig.MemoryReservation}}' "$i"
   echo "  swap allowed: $(cat $d/memory.swap.max)  protected: $(cat $d/memory.low)"
 done
 ```
 
 Put a lost limit back without a restart:
-`docker update --memory <bytes> --memory-swap <bytes + 1048576> <name>`. A release does not
-make the database's container again, so its changed limits always need this command.
+`docker update --memory <bytes> --memory-swap <bytes + 1048576> <name>`.
+
+A release does not make `db`, `redis`, `embedder` or `face-recogniser` again, so changed
+limits of these reach the running container only by hand, and restart nothing:
+
+```bash
+docker update --memory 4g --memory-swap 4097m --memory-reservation 2g nora-db-1
+docker update --memory-reservation 64m nora-redis
+```
 
 ## 10. "The social desktop: VNC, Chrome, OpenCLI"
 

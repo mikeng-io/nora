@@ -948,7 +948,7 @@ services:
       - "8080"
     cpus: 1.5  # it works through a backlog for hours, and people wait for the rest of the machine
     mem_limit: 5500m  # it holds 4.5 GB while it works, 4.8 at most
-    memswap_limit: 5500m
+    memswap_limit: 5501m
     volumes:
       - ${EMBEDDER_MODELS_DIR:-./models/embedder}:/models:ro
     healthcheck:
@@ -994,7 +994,7 @@ services:
       - FACE_TIMEOUT_SECONDS=10
     cpus: 2
     mem_limit: 1g
-    memswap_limit: 1g
+    memswap_limit: 1025m
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

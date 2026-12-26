@@ -49,8 +49,11 @@ def _limited(name: str) -> dict:
 #: What a page of the web app waits for, and the collector it shows.
 PAGE_PATH = ("nora", "public-door", "db", "presence")
 
+#: They read or look at what people send, with a model in memory.
+MODELS = ("embedder", "face-recogniser")
 
-@pytest.mark.parametrize("name", NO_SWAP_SERVICES + PAGE_PATH)
+
+@pytest.mark.parametrize("name", NO_SWAP_SERVICES + PAGE_PATH + MODELS)
 def test_a_service_somebody_waits_for_has_a_memory_limit_and_no_swap_beyond_it(name: str):
     service = _limited(name)
     assert "mem_limit" in service, f"{name} has no mem_limit"
