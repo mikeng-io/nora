@@ -177,8 +177,10 @@ def test_every_download_of_the_image_build_that_hangs_is_stopped_and_tried_once_
         assert len(downloads) == 2 * count, name
         for at in downloads[::2]:
             first, end, second = steps[at:at + 3]
-            assert (first['timeout-minutes'], first['continue-on-error']) == (1, True)
+            # A healthy download of the source takes up to 65 s.
+            limit = 2 if first['id'] == 'source' else 1
+            assert (first['timeout-minutes'], first['continue-on-error']) == (limit, True)
             assert end['run'] == "pkill -9 '^git' || true"
             assert end['if'] == second['if'] == f"steps.{first['id']}.outcome != 'success'"
             assert (first['uses'], first['with']) == (second['uses'], second['with'])
-            assert second['timeout-minutes'] == 2 and 'continue-on-error' not in second
+            assert second['timeout-minutes'] == limit + 1 and 'continue-on-error' not in second

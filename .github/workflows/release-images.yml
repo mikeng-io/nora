@@ -42,7 +42,7 @@ jobs:
       selection: ${{ steps.select.outputs.selection }}
     steps:
       # A download sometimes hangs for minutes, and the release waits for it: it gets a minute
-      # and one more try. A healthy one takes at most 40 seconds.
+      # and one more try. The source's whole history takes 30 to 65 s, so it gets two.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: whole
         timeout-minutes: 1
@@ -120,7 +120,7 @@ jobs:
       - &checkout_source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: source
-        timeout-minutes: 1
+        timeout-minutes: 2
         continue-on-error: true
         with: &source
           ref: ${{ fromJSON(needs.prepare.outputs.selection).commit }}
@@ -133,7 +133,7 @@ jobs:
       - &again_source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.source.outcome != 'success'
-        timeout-minutes: 2
+        timeout-minutes: 3
         with: *source
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
