@@ -246,6 +246,14 @@ def base_script(name: str, revision: str, directory: Path) -> ModuleType:
     return module
 
 
+def _allow_database_settings(old_db, new_db):
+    if not old_db.get("command"):
+        assert new_db.pop("shm_size")
+        new_db["command"] = old_db.get("command")
+    for db in (old_db, new_db):  # a larger cache of its own
+        db["command"] = [arg for arg in db["command"] or () if "shared_buffers" not in arg]
+
+
 def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_property):
     path, manifest, runtime, variables = release
     revision = base_sha()
@@ -310,12 +318,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     for name in ("INSTAGRAM_LIKE_DOC_ID", "INSTAGRAM_UNLIKE_DOC_ID"):
         if name not in old_bridge:
             assert new_bridge.pop(name) == ""
-    old_db, new_db = old_model["services"]["db"], new_model["services"]["db"]
-    if not old_db.get("command"):
-        assert new_db.pop("shm_size")
-        new_db["command"] = old_db.get("command")
-    for db in (old_db, new_db):  # a larger cache of its own
-        db["command"] = [arg for arg in db["command"] or () if "shared_buffers" not in arg]
+    _allow_database_settings(old_model["services"]["db"], new_model["services"]["db"])
     # What a page waits for is never swapped, and the embedder has room for what it holds.
     for name in ("nora", "db", "presence", "embedder", "face-recogniser", "voice-wake", "redis"):
         before, after = old_model["services"].get(name, {}), new_model["services"].get(name, {})
