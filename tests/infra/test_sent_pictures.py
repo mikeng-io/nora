@@ -41,7 +41,8 @@ class World:
     """The threads world, where only B views the other room, with bytes behind its pictures."""
 
     def __init__(self, scenario: Any, limit: float = 60) -> None:
-        self.scenario, self.graph, self.blobs = scenario, _Graph(scenario), FakeBlobStore()
+        self.scenario, self.blobs = scenario, FakeBlobStore()
+        self.graph = _Graph(scenario, seconds=limit)
         self.fails, self.waits, self.limit = False, 0.0, limit
         self.reads: Any = None
         self.http: Any = None

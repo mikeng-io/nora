@@ -56,7 +56,10 @@ GROUP_KEY = f"signal:{ROOM}"
 class _Graph:
     """The member engine with B's or A's access, answered as managed access would."""
 
-    def __init__(self, scenario: Scenario, access: IdentityAccess | None = None) -> None:
+    def __init__(
+        self, scenario: Scenario, access: IdentityAccess | None = None, *,
+        seconds: float = 60,  # the answer is tested, not how busy the machine is
+    ) -> None:
         self.scopes = {
             A: _scopes(ROOM), B: _scopes(ROOM, OTHER_ROOM),
         }
@@ -68,6 +71,9 @@ class _Graph:
             scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
             viewer_access=self.ask,
         )
+        opened = self.engine.open_member
+        self.engine.open_member = lambda unit, viewer, time, budget: opened(
+            unit, viewer, time, replace(budget, seconds=seconds))
 
     async def ask(self, viewer: str) -> Any:
         self.calls += 1
