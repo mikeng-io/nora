@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
-import tarfile
 from pathlib import Path
 
 import pytest
@@ -29,10 +27,12 @@ print(json.dumps({"rules":[{"resource_type":"network","decision":"allow",
 "applies_to":"sandbox:nora-accounts","resources":[h]} for h in held]}))' ;;
   "policy allow") echo "$6" >> rules ;;
   "run -d") touch exists ;;
-  "rm --force") rm -f exists rules ;;
-  "exec -e") echo "$ACCOUNTS_RECOGNISER" > given; sleep 1 ;;
-  "exec -i") [ -f load.fails ] && exit 1; cat > loaded ;;
-  "exec nora-accounts") cat profile.tgz ;;
+  "rm --force") rm -rf exists rules box; mkdir box ;;
+  "exec -e") echo "$ACCOUNTS_RECOGNISER" > given; exec sleep "$(cat lasts)" ;;
+  "exec -i") [ -f load.fails ] && exit 1
+     sh -c "$(echo "$6" | sed "s#/home/box#$FAKE/box#g")" ;;
+  "exec nora-accounts") [ -f save.fails ] && { echo no archive; exit 0; }
+     sh -c "$(echo "$5" | sed "s#/home/box#$FAKE/box#g")" ;;
 esac
 """
 
@@ -44,16 +44,20 @@ class Host:
         for folder in (self.fake, self.bin):
             folder.mkdir()
         self.program("sbx", SBX)
-        self.program("curl", '#!/bin/sh\necho \'{"service": "accountsd", "live": true}\'\n')
-        self.program("systemctl", '#!/bin/sh\n[ -f "$FAKE/unit.runs" ]\n')
+        (self.fake / "lasts").write_text("1")
+        self.program("curl", '#!/bin/sh\necho >> "$FAKE/looks"\n'
+                     '[ "$(wc -l < "$FAKE/looks")" -gt "$(cat "$FAKE/answers" || echo 999)" ] ||'
+                     ' echo \'{"service": "accountsd", "live": true}\'\n')
+        (self.fake / "unit").write_text("inactive")
+        self.program("systemctl", '#!/bin/sh\ncat "$FAKE/unit"\n')
         # macOS has no `timeout`; the script's own limits are not what is tested.
         self.program("timeout", '#!/bin/sh\nshift\nexec "$@"\n')
         (directory / "secret.toml").write_text(
             f'[credentials]\nACCOUNTS_SANDBOX_RECOGNISER = "{KNOWN}"\n')
-        (directory / "profile/Default").mkdir(parents=True)
-        (directory / "profile/Default/Cookies").write_text("session")
-        with tarfile.open(self.fake / "profile.tgz", "w:gz") as archive:
-            archive.add(directory / "profile", "profile")
+        self.cookies = self.fake / "box/profile/Default/Cookies"
+        self.cookies.parent.mkdir(parents=True)
+        self.cookies.write_text("session")
+        (self.fake / "box/.vnc-password").write_text("password")
         self.env = {
             "PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(directory),
             "FAKE": str(self.fake), "NORA_SECRET_FILE": str(directory / "secret.toml"),
@@ -94,6 +98,23 @@ def test_serve_makes_the_sandbox_opens_the_sites_alone_and_ends_with_it(host: Ho
 
 
 @NEEDS_BASH
+@pytest.mark.parametrize(("answers", "code"), [("2", 9), ("0", 8)])
+def test_serve_ends_when_the_machine_is_silent(host: Host, answers: str, code: int) -> None:
+    (host.fake / "lasts").write_text("30")
+    (host.fake / "answers").write_text(answers)
+    host.env["NORA_ACCOUNTS_START_LOOKS"] = "2"
+    assert host.run("serve").returncode == code
+
+
+@NEEDS_BASH
+def test_the_screen_is_published_where_the_settings_say(host: Host, tmp_path: Path) -> None:
+    (tmp_path / ".config").mkdir()
+    (tmp_path / ".config/nora-accounts.env").write_text("NORA_ACCOUNTS_SCREEN_IP=192.0.2.1\n")
+    host.run("serve")
+    assert "-p 192.0.2.1:5903:5900" in host.calls()
+
+
+@NEEDS_BASH
 def test_serve_starts_a_sandbox_that_is_there_again_and_adds_no_rule_twice(host: Host) -> None:
     host.run("serve")
     (host.fake / "calls").unlink()
@@ -110,12 +131,14 @@ def test_an_answer_of_sbx_that_cannot_be_read_makes_no_second_machine(host: Host
 
 
 @NEEDS_BASH
+@pytest.mark.parametrize("unit", ["active", ""])
 @pytest.mark.parametrize("words", [("save", "file"), ("load", "file"), ("recreate",)])
 def test_the_profile_is_left_alone_while_the_browser_runs(
-    host: Host, tmp_path: Path, words: tuple[str, ...],
+    host: Host, tmp_path: Path, words: tuple[str, ...], unit: str,
 ) -> None:
     host.exists()
-    (host.fake / "unit.runs").touch()
+    # An answer that cannot be had, as without a user bus, is no stopped unit either.
+    (host.fake / "unit").write_text(unit)
     (tmp_path / "file").touch() if words[0] == "load" else None
     done = host.run(words[0], *(str(tmp_path / word) for word in words[1:]))
     assert done.returncode == 4
@@ -126,7 +149,8 @@ def test_the_profile_is_left_alone_while_the_browser_runs(
 def test_recreate_carries_the_sessions_over_and_leaves_no_copy(host: Host) -> None:
     host.exists()
     assert host.run("recreate").returncode == 0
-    assert (host.fake / "loaded").read_bytes() == (host.fake / "profile.tgz").read_bytes()
+    assert "rm --force" in host.calls() and host.cookies.read_text() == "session"
+    assert (host.fake / "box/.vnc-password").read_text() == "password"
     assert not list(host.state.glob("profile-*"))
 
 
@@ -134,15 +158,18 @@ def test_recreate_carries_the_sessions_over_and_leaves_no_copy(host: Host) -> No
 def test_recreate_keeps_the_only_copy_when_it_cannot_be_put_back(host: Host) -> None:
     host.exists()
     (host.fake / "load.fails").touch()
-    assert host.run("recreate").returncode != 0
+    done = host.run("recreate")
     [kept] = host.state.glob("profile-*")
-    assert kept.read_bytes() == (host.fake / "profile.tgz").read_bytes()
+    assert done.returncode != 0 and str(kept) in done.stderr
     assert kept.stat().st_mode & 0o077 == 0
+    (host.fake / "load.fails").unlink()
+    assert host.run("load", str(kept)).returncode == 0
+    assert host.cookies.read_text() == "session"
 
 
 @NEEDS_BASH
 def test_recreate_removes_nothing_when_the_profile_could_not_be_saved(host: Host) -> None:
     host.exists()
-    (host.fake / "profile.tgz").write_text(json.dumps("no archive"))
+    (host.fake / "save.fails").touch()
     assert host.run("recreate").returncode != 0
     assert "rm --force" not in host.calls()

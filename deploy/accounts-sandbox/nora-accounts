@@ -13,6 +13,11 @@
 # save, load and recreate need the unit stopped: a browser that is running writes to its profile.
 set -uo pipefail   # no -e: every step checks its own result and says what failed
 
+# The unit's settings, so that a machine made by hand is the same: NAME=value lines.
+SETTINGS=${NORA_ACCOUNTS_SETTINGS:-$HOME/.config/nora-accounts.env}
+# shellcheck disable=SC1090
+[ ! -f "$SETTINGS" ] || . "$SETTINGS"
+
 NAME=${NORA_ACCOUNTS_NAME:-nora-accounts}
 IMAGE=${NORA_ACCOUNTS_IMAGE:-nora-accounts:latest}
 HOST_IP=${NORA_ACCOUNTS_HOST_IP:-172.17.0.1}   # docker0: containers reach it, the LAN does not
@@ -152,8 +157,10 @@ cmd_status() {
 }
 
 stopped() {
-    systemctl --user is-active --quiet "$UNIT" && die "stop the unit first: systemctl --user stop $UNIT" 4
-    return 0
+    case "$(systemctl --user is-active "$UNIT" 2>/dev/null)" in
+        inactive|failed) ;;
+        *) die "stop the unit first, and see that it is: systemctl --user stop $UNIT" 4 ;;
+    esac
 }
 
 cmd_build() {
@@ -204,7 +211,7 @@ cmd_recreate() {
     kept="$STATE_DIR/profile-$(date +%Y%m%dT%H%M%S).tgz"
     cmd_save "$kept"
     timeout 60 sbx rm --force "$NAME" </dev/null >/dev/null 2>&1 || die "the old machine stays; its profile is in $kept"
-    # From here the file is the only copy of the sessions: it goes last.
+    log "the only copy of the sessions is now $kept: if this stops, make the machine and load it"
     ensure
     cmd_load "$kept" && rm -f "$kept"
 }

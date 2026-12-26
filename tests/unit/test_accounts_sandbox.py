@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from aiohttp import ClientSession
+from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 
 from nora.domain.api import ContractName, ServiceRegistration
@@ -198,6 +198,28 @@ async def test_signed_out_is_an_answer_and_restarts_nothing(world) -> None:
     it.says("read", {"ok": False, "error": {"code": "AUTH_REQUIRED"}}, code=77)
     assert (await _read(url))["status"] == "unavailable"
     assert it.sandbox._repair is None and it.restarts == 0
+
+
+@pytest.mark.parametrize("answer", ["elsewhere", "endless"])
+async def test_an_answer_no_sandbox_gives_is_followed_nowhere(aiohttp_server, answer: str) -> None:
+    reached = []
+
+    async def run(_request: web.Request) -> web.Response:
+        if answer == "elsewhere":
+            raise web.HTTPTemporaryRedirect("/other")
+        return web.Response(body=b" " * 10_000_001 + b'{"code": 0, "out": "x", "err": ""}')
+
+    async def other(_request: web.Request) -> web.Response:
+        reached.append(1)
+        return web.json_response({"code": 0, "out": "x", "err": ""})
+
+    app = web.Application()
+    app.router.add_post("/run", run)
+    app.router.add_post("/other", other)
+    server = await aiohttp_server(app)
+    sandbox = AccountsSandbox(url=str(server.make_url("")), credential=BRIDGE)
+    assert await sandbox._ask("/run", {}, 5) == (None, "", "")
+    assert not reached
 
 
 async def test_a_sandbox_that_is_gone_makes_a_read_unavailable(world) -> None:

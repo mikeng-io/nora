@@ -7,7 +7,7 @@ nothing else of hers. `nora-accounts` is the only thing that starts it; the rele
 
 | file | what it is |
 |---|---|
-| `Dockerfile`, `chrome-policy.json` | the machine's image: Chrome and OpenCLI pinned, OpenCLI's extension put in by policy |
+| `Dockerfile`, `chrome-policy.json` | the machine's image: Chrome and OpenCLI pinned; OpenCLI's extension by policy from Chrome's store, which updates it |
 | `accountsd.py` | runs OpenCLI for the social bridge, one read at a time, and keeps Chrome up |
 | `nora-accounts`, `nora-accounts.service` | the sandbox service on the host |
 
@@ -30,7 +30,11 @@ Then `[social.accounts] enabled = true` in `config.toml`: the next deployment ru
 Nora reads through it. `false` goes back to `[social] bridge_url`.
 
 `NORA_ACCOUNTS_SCREEN_IP` is read when the machine is made. Without it no screen is published. The
-screen (VNC, port 5903) is where the operator does what a site asks of a person.
+screen (VNC, port 5903) is where the operator does what a site asks of a person. VNC uses eight
+characters of its password, so make them random.
+
+Before the switch, on the host: `sbx policy check network --sandbox nora-accounts` refuses
+`172.17.0.1:18765` and a site that is not listed, and `sudo -n true` fails for the machine's user.
 
 ## Look after it
 
@@ -40,7 +44,7 @@ screen (VNC, port 5903) is where the operator does what a site asks of a person.
   `systemctl --user restart nora-accounts`, then `journalctl --user -u nora-accounts`.
 - **A new Chrome or OpenCLI** comes with a release. Copy the folder again, `nora-accounts build`, stop the unit,
   `nora-accounts recreate`, start the unit. The profile is carried over. If it cannot be put back,
-  its only copy stays in `~/.local/state/nora-accounts` and the command says so.
+  its only copy stays in `~/.local/state/nora-accounts`, as the command says: `load` that file.
 - **`save` and `load`** move a profile. The file holds live sessions: keep it on the host, mode
   0600, and delete it afterwards.
 - **A site needs another address.** Add it to `EGRESS_ALLOW` in `nora-accounts`; every start adds

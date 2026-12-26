@@ -29,8 +29,8 @@ MAX_OUTPUT = 4_000_000
 #: no cost to the accounts.
 CHECK = ["auth", "status", "--site", "twitter,linkedin", "-f", "json"]
 CHECK_SECONDS = 15.0
-ENV = {"HOME": str(Path.home()), "PATH": os.environ.get("PATH", ""), "DISPLAY": DISPLAY,
-       "LANG": "C.UTF-8"}
+#: The machine's own environment, because sbx names its proxy there; without what `main` takes out.
+ENV = os.environ
 
 
 class OpenCli:
@@ -80,10 +80,11 @@ class Browser:
         quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
                  "stderr": subprocess.DEVNULL, "env": ENV, "start_new_session": True}
         lock = Path(f"/tmp/.X{DISPLAY[1:]}-lock")  # noqa: S108 -- the X server's own path
-        lock.unlink(missing_ok=True)
+        socket = Path(f"/tmp/.X11-unix/X{DISPLAY[1:]}")  # noqa: S108
+        for left in (lock, socket):  # by a machine that was stopped, not ended
+            left.unlink(missing_ok=True)
         subprocess.Popen(["Xvfb", DISPLAY, "-screen", "0", "1440x900x24", "-nolisten", "tcp"],
                          **quiet)
-        socket = Path(f"/tmp/.X11-unix/X{DISPLAY[1:]}")  # noqa: S108
         for _ in range(50):
             if socket.exists():
                 break
@@ -183,6 +184,7 @@ def handler(recogniser: bytes, opencli: OpenCli, restart) -> type[BaseHTTPReques
 
 def main() -> None:
     recogniser = recogniser_digest(os.environ.pop("ACCOUNTS_RECOGNISER", ""))
+    os.environ["DISPLAY"] = DISPLAY
     browser, over = Browser(), threading.Event()
     for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(number, lambda *_: over.set())

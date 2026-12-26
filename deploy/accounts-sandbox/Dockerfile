@@ -1,6 +1,6 @@
 # The accounts sandbox (docs/design/social/accounts.md): the image its sbx microVM boots, with
 # OpenCLI, one Chrome and nothing of Nora's. `nora-accounts build` builds it and loads it into sbx;
-# the host's Docker never runs it. Chrome and its extension are bumped here, by a release.
+# the host's Docker never runs it. Chrome and OpenCLI are bumped here, by a release.
 FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 ARG CHROME_VERSION=157.0.8103.38-1
 ARG CHROME_SHA256=a62b277dc03da2cff50cc04589deb66f6875be339c066d46adb49b49eedb629d
@@ -15,7 +15,7 @@ RUN apt-get -o Acquire::Retries=3 update \
     && rm -rf /tmp/chrome.deb /var/lib/apt/lists/* \
     && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 RUN npm install -g "@jackwener/opencli@${OPENCLI_VERSION}" && npm cache clean --force
-# OpenCLI's own extension, from the Chrome web store, so nobody has to install it by hand.
+# OpenCLI's own extension comes from the Chrome web store, which also updates it: it has no pin.
 COPY chrome-policy.json /etc/opt/chrome/policies/managed/nora.json
 RUN useradd -m -u 1500 box
 COPY accountsd.py /opt/accounts/accountsd.py

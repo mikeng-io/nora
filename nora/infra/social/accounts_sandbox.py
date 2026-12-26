@@ -15,6 +15,8 @@ log = logging.getLogger("nora.social.accounts")
 
 #: OpenCLI's and our own words for a browser that gave no answer; every other failure is the site's.
 _SILENT = frozenset({None, 69})
+#: A page of posts is far below it; the sandbox runs strangers' pages, so its answer is bounded.
+_MAX_ANSWER = 10_000_000
 
 Health = Literal["unknown", "ok", "restarting", "unavailable"]
 
@@ -76,10 +78,16 @@ class AccountsSandbox:
         timeout = aiohttp.ClientTimeout(total=seconds)
         async with (
             aiohttp.ClientSession(timeout=timeout, headers=self._headers) as session,
-            session.post(self._url + path, json=body) as response,
+            session.post(self._url + path, json=body, allow_redirects=False) as response,
         ):
-            response.raise_for_status()
-            said = json.loads(await response.text())
+            if response.status not in (200, 202):
+                raise ValueError(f"status {response.status}")
+            held = bytearray()
+            async for part in response.content.iter_chunked(65_536):
+                held += part
+                if len(held) > _MAX_ANSWER:
+                    raise ValueError("too long")
+            said = json.loads(held)
         if not isinstance(said, dict):
             raise ValueError("not an object")
         return said

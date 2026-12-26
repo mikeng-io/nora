@@ -5,8 +5,6 @@ Description=Nora's own site accounts: OpenCLI and one Chrome in an sbx microVM
 
 [Service]
 Type=simple
-# The operator's view of the screen: NORA_ACCOUNTS_SCREEN_IP, the host's address in the private network.
-EnvironmentFile=-%h/.config/nora-accounts.env
 ExecStart=%h/nora-accounts/nora-accounts serve
 Restart=always
 RestartSec=5
