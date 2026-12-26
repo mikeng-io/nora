@@ -1248,6 +1248,7 @@ export const hans: Catalogue = {
   "link.unknown": "Nora 暂时无法确定可以怎样处理它",
   "link.why.account_not_proved": "要在这里处理它，请用它登录",
   "link.signIn": "用它登录",
+  "link.signInWhy": "登录后可以在这里处理它。请先看清楚，这个浏览器开着的 {platform} 是你自己的账户。",
   "link.why.noSignIn": "暂时不能用它登录，所以不能在这里处理它",
   "link.why.account_not_linkable": "这类账户不能关联",
   "link.why.linking_not_set_up": "这个 Nora 没有设置关联账户的功能。",
