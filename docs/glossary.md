@@ -44,6 +44,7 @@
 | automatic registration | making an observed account an identity of its own, from a member list or on first speaking, which allows nothing by itself |  | [design/identity/registration.md](design/identity/registration.md) |
 | autoplay |  |  | [design/voice/music.md](design/voice/music.md) |
 | avatar reading | the items Nora attaches to a person's avatar from what she holds about them in this unit, which that person may hide |  | [design/web/world.md](design/web/world.md) |
+| backup set | the coordinated snapshot of PostgreSQL databases, object store, settings, state directories and optional volumes taken with writers stopped under the deploy lock |  | [operations/backup-and-upgrade.md](operations/backup-and-upgrade.md) |
 | basis | the first axis of every row and edge, how it is proven (authored, observed, computed, inferred or committed), which decides who may write it and how it is checked |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | behaviour case | a live case that measures one loop decision from a checkpoint, repeated for a rate |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | bilateral consent |  |  | [design/identity/linking.md](design/identity/linking.md) |
@@ -80,7 +81,7 @@
 | comment and docstring standard | limits and content rules for comments and docstrings a change adds or edits |  | [engineering/comments.md](engineering/comments.md) |
 | comparability keys | the case versions, judge lock, k and source cut that must be equal across compared runs, together with each arm's subject SHA bound to its own approved plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | computer | the machine where model-influenced commands, files and browser actions run, outside Nora's trust |  | [design/computer/README.md](design/computer/README.md) |
-| computer backup | the host archives of every scope's workspace, taken on a schedule and before a destructive lifecycle action |  | [operations/computer-backup.md](operations/computer-backup.md) |
+| computer backup | the host archives of every scope's workspace, taken on a schedule and before a destructive lifecycle action |  | [operations/backup-and-upgrade.md](operations/backup-and-upgrade.md) |
 | computer cutover | the paused, backed-up, verified move of room workspaces into unit workspaces |  | [operations/computer-unit-migration.md](operations/computer-unit-migration.md) |
 | computer scope | the binding that owns one computer's workspace, sessions and browser |  | [design/computer/README.md](design/computer/README.md) |
 | computer session | one task continuing across passes, derived from observed events and never model-written |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
