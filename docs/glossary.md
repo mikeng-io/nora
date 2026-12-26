@@ -34,8 +34,10 @@
 | API operation | a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back |  | [design/api/conventions.md](design/api/conventions.md) |
 | app | a site of its own that the installation names: it learns from the issuer who somebody is, by a name and a number made for it, and reaches nothing of Nora's |  | [design/api/callers.md](design/api/callers.md) |
 | approval | the operator's host-local authorization of a run plan or judge lock, held outside every agent worktree |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
+| area | the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | asked about | the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text |  | [design/web/chat.md](design/web/chat.md) |
 | assembler | the one renderer that walks an occasion's declared blocks |  | [design/agent/assembly.md](design/agent/assembly.md) |
+| association | judging which things in an area belong together, and why |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | at-most-once | a delivery fires once ever: one left claimed by a dead process resolves to failed and is never re-queued, so a lost delivery is visible and a doubled one never happens |  | [design/agenda/README.md](design/agenda/README.md) |
 | attacker profiles | A1 an unauthenticated internet user, A2 a non-roster person in a room or DM, A3 a signed-in roster member, A4 malicious web or tool content, A5 a compromised co-networked container |  | [design/security/README.md](design/security/README.md) |
 | attribute | which one thing about its subject a fact or a trait states, a word of one vocabulary, with its value alone in a few words |  | [design/cognition/claims.md](design/cognition/claims.md) |
@@ -48,6 +50,7 @@
 | backup set | the coordinated snapshot of PostgreSQL databases, object store, settings, state directories and optional volumes taken with writers stopped under the deploy lock |  | [operations/backup-and-upgrade.md](operations/backup-and-upgrade.md) |
 | basis | the first axis of every row and edge, how it is proven (authored, observed, computed, inferred or committed), which decides who may write it and how it is checked |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | behaviour case | a live case that measures one loop decision from a checkpoint, repeated for a rate |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
+| belief | what Nora takes to be so, with how she knows it, how sure she is and what is open |  | [design/cognition/README.md](design/cognition/README.md) |
 | bilateral consent |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | block | one declared unit of a pass's context, with a type, an order and a scope |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | block placement | whether a declared block sits in the cached header or the part rebuilt every turn; one volatile byte in the header ends the prefix-cache hit for everything after it |  | [design/agent/assembly.md](design/agent/assembly.md) |
@@ -77,6 +80,7 @@
 | clasp emblem | the project's mark, Nora's Bauhinia clasp as a crest: one shape in petal with its stamens in one cut, never drawn as her |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | client sign-in | what a client other than the browser holds to call one Nora for a person: standard OAuth issued by that Nora's own Ory Hydra, approved by the person in the browser, listed with their devices and ended there |  | [design/api/callers.md](design/api/callers.md) |
 | cognition | the Cognitive Graph worked by its two loops; the graph alone neither thinks nor acts |  | [design/cognition/README.md](design/cognition/README.md) |
+| cognitive cycle | how one thing that happens changes what Nora knows and does, and how what comes of it returns; the loops run it, the graph is its state |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | Cognitive Graph | Nora's one cognitive state and only memory: rows and edges, each with a basis, a scope and provenance |  | [design/cognition/README.md](design/cognition/README.md) |
 | command line | the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running |  | [design/api/callers.md](design/api/callers.md) |
 | comment and docstring standard | limits and content rules for comments and docstrings a change adds or edits |  | [engineering/comments.md](engineering/comments.md) |
@@ -85,7 +89,9 @@
 | computer backup | the host archives of every scope's workspace, taken on a schedule and before a destructive lifecycle action |  | [operations/backup-and-upgrade.md](operations/backup-and-upgrade.md) |
 | computer scope | the binding that owns one computer's workspace, sessions and browser |  | [design/computer/README.md](design/computer/README.md) |
 | computer session | one task continuing across passes, derived from observed events and never model-written |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
+| conclusion | what Nora takes to be behind things that belong together, held as a guess until events settle it |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | consent to recognition | a person's own yes or no to being recognised, or, where the operator includes members, that they have not said no |  | [design/media/consent.md](design/media/consent.md) |
+| consolidation | the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | context header | the authored framing that opens a pass's context, stating why the pass is awake and what context is already present |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | continuity | what carries a pass over a previous one is persisted context, never a retained agent |  | [design/agent/README.md](design/agent/README.md) |
 | contract | one namespace of Nora's API, named for what it holds, with one set of implementers and a stated set of callers |  | [design/api/README.md](design/api/README.md) |
@@ -108,6 +114,7 @@
 | delivery kind |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | delivery trigger | what makes a chosen-moment delivery due: a time, or a typed condition that code finds holding, with no model deciding that it fired |  | [design/agenda/README.md](design/agenda/README.md) |
 | derived document |  |  | [engineering/documents.md](engineering/documents.md) |
+| desire | what somebody wants to be so, whether or not anybody does something about it; never a commitment until Nora takes it on as an intention |  | [design/cognition/README.md](design/cognition/README.md) |
 | digital activity | online status, play, listening, voice and discrete platform milestones observed across adaptive activity sources, folded into a live head, bounded sessions and timeline queries |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
 | direct message scope |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | direct room | the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
@@ -294,6 +301,7 @@
 | reference | the numbers made from one picture of a face or a thing Nora has learned, which later pictures are compared with |  | [design/media/recognition.md](design/media/recognition.md) |
 | reflection loop | Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | registering a room from a chat |  |  | [design/identity/administration.md](design/identity/administration.md) |
+| remember | what Nora holds comes back by itself when something touches it; storing alone is not remembering |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | reminder | the scheduled delivery of an intention to its person or room, put to Nora as a request when it comes due and never a stored message replayed |  | [design/agenda/README.md](design/agenda/README.md) |
 | replay checkpoint | a saved snapshot of a trial's database copy at a decision point, from which behaviour cases start |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | requires | the deployment features a case needs, whose absence makes the trial ERROR, never a skip |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
@@ -396,6 +404,7 @@
 | turn | one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | unavailable world response | a typed unavailable result for a declared response with unknown history or a URL fetch with no matching world response |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | undeclared config-path dependency | a configured dependency call without a case binding or a declared route, making the trial ERROR |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| understand | Nora can say what a thing means, why, and what to expect next, and changes her mind when it turns out otherwise |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | unit | the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates | circle | [design/identity/resources.md](design/identity/resources.md) |
 | unit window | a span of recorded history replayed through a unit's production wake and proactive paths on a saved database copy |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | unlink |  |  | [design/identity/linking.md](design/identity/linking.md) |

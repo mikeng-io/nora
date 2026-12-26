@@ -29,6 +29,7 @@
 | design | [design/cognition/boundaries.md](design/cognition/boundaries.md) | the authority of authored text, scope and egress |
 | design | [design/cognition/claims.md](design/cognition/claims.md) | what a claim holds, what it is shown by, how it changes and how it ends; support and precedence, disputes and decay |
 | design | [design/cognition/context.md](design/cognition/context.md) | the four context layers and the presentation blocks for both loops |
+| design | [design/cognition/cycle.md](design/cognition/cycle.md) | how the Cognitive Graph and Nora's thinking move each other: one cycle that every loop runs on |
 | design | [design/cognition/emergence.md](design/cognition/emergence.md) | closed form over open content: capabilities through the generic loops |
 | design | [design/cognition/execution.md](design/cognition/execution.md) | executors, tool calls and their wait window, waking, replay, time and settlement |
 | design | [design/cognition/graph.md](design/cognition/graph.md) | basis and scope, the planes, the five kinds, intentions, edges and presentations |

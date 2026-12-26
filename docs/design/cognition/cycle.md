@@ -1,0 +1,128 @@
+---
+class: design
+subject: "how the Cognitive Graph and Nora's thinking move each other: one cycle that every loop runs on"
+owns:
+  - cognitive cycle: "how one thing that happens changes what Nora knows and does, and how what comes of it returns; the loops run it, the graph is its state"
+  - remember: "what Nora holds comes back by itself when something touches it; storing alone is not remembering"
+  - understand: "Nora can say what a thing means, why, and what to expect next, and changes her mind when it turns out otherwise"
+  - area: "the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see"
+  - consolidation: "the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop"
+  - association: "judging which things in an area belong together, and why"
+  - conclusion: "what Nora takes to be behind things that belong together, held as a guess until events settle it"
+area: cognition
+links:
+  - {to: docs/design/cognition/README.md, rel: uses}
+  - {to: docs/design/cognition/graph.md, rel: uses}
+---
+
+# The cognitive cycle
+
+Nora has to **remember** and to **understand**. The graph holds the state of her mind.
+The cognitive cycle is how that state moves. It belongs to neither loop: the
+[loops](loop.md) are two ways of running it.
+
+| layer | is |
+|---|---|
+| **graph** | the state |
+| **cognitive cycle** | how the state changes, and changes what she does |
+| **loops** | who runs it, when and how fast |
+
+Remembering without understanding is an archive. Understanding without remembering starts
+from nothing each time.
+
+What the state holds, belief, desire and intention among it, is [the frame of the whole
+design](README.md#what-the-graph-holds).
+
+## The cycle
+
+The examples are invented.
+
+| movement | what it does to the state | among friends | at work | stage |
+|---|---|---|---|---|
+| **happens** | an event enters | Ana plays until 04:00 and writes "tired again" | "review not started"; a ticket stays open | observe |
+| **lands** | it meets its area, and what is held there comes back | the game, Ben, the exam, earlier late nights | the project, the client, the last two delays | orient |
+| **means** | what belongs together is joined, and what is behind it concluded | late nights with Ben, tired by day | the review holds up the release | orient |
+| **changes** | what rests on it is looked at again, which opens the next area | Ben's "slept 3 hours" now fits | the promised date is in doubt | orient |
+| **expects** | what should be seen next, and by when | calmer after the exam on the 12th | the release moves again | orient |
+| **matters** | it touches a desire, and she takes something on or leaves it | no early plans for Saturday | the client should know before Friday | decide |
+| **acts** | she says or does something, or stays silent | suggests the afternoon | tells the project lead | act |
+| **returns** | what came of it is an event, and corrects what it came from | the 12th passes and Ana is still tired: it was not the exam | a reviewer is found and the date holds | observe, study |
+
+The [stages](loop.md#oodas) say who may write what; the movements say what happens to the
+state. *Lands* to *changes* repeats until nothing new connects or a bound stops it.
+**Consolidation** is *means* and *changes*, as reflection runs them.
+
+## The area
+
+An event is never the root of a search of its own. It lands among what is held, and what is
+near comes back:
+
+| near by | brings back | alone it misses |
+|---|---|---|
+| **link** | what is already joined to it: people, things, the notes that rest on it | what nobody joined yet |
+| **meaning** | what is alike, in other words or from another source | what belongs together without being alike |
+| **time** | what else the same people or things did around then | what lies far apart |
+
+- **Several events that land in one area are thought about together.** What they share is seen
+  only there.
+- **A point reached by several ways counts more** than one reached by one.
+- **A belief is a point like any other.** A trait, a topic or a guess is what shows where
+  several paths meet. Later events land on it, join it or change it.
+- An area is bounded by how near and how many, never by a fixed span of time.
+- It is cut to what the reader may see before it is brought back, and nothing hints at the rest.
+
+## Who runs it
+
+Everything Nora does reads the state, does something and leaves the state better. None of it
+has a memory of its own, and all of it brings back an area in the same way.
+
+| what she does | for | starts from | leaves |
+|---|---|---|---|
+| **takes in** | missing nothing | anything that happens | the event and its certain links |
+| **reflects** | understanding | new things in an area | traits, topics, guesses, situations, intentions |
+| **talks** | helping now, from what she knows | somebody speaks to her | what was said and promised |
+| **reaches out** | being of use before being asked | an intention that is due | what she did, or that she stayed silent |
+| **looks things up** | closing a gap | something open | what she found, as an event |
+| **does work** | finishing what was asked | a request or a plan | the result and how it ended |
+| **checks herself** | finding out whether she was right | an expected day that has come | right, wrong or unknown |
+| **learns** | doing better next time | outcomes, or a correction | a lesson or a skill |
+
+Talking runs the cycle fast and over little; reflecting runs it slowly and over much. One that
+finds nothing leaves that too.
+
+## Rules
+
+- **Only the world starts the cycle**: an event, or a time at which something expected did not
+  come. Her own conclusion never does, or she would confirm herself.
+- **A belief rests on events.** It may draw on other beliefs, and names the events behind it.
+- **A conclusion is a guess** until events settle it. Two possible causes are two guesses about
+  the same trait.
+- **A prediction closes the cycle.** With one she can be wrong, and only then can she learn.
+- **What returns goes to everything it came from**, not only to what was being checked.
+- **What she does not know is part of the state**: something open is held as open.
+- **Only what could change a later thought is kept.** A passing thought is not.
+- **Every source and every subject alike**: a person, a group, a project, a place, a thing. What
+  to look for is never listed ([emergence](emergence.md#code-computes-form-never-meaning)).
+- Code brings back the area and keeps the limits; what belongs together is Nora's to judge.
+
+## Why this shape
+
+- **A graph, not a tree.** Searching from each event, linking what is found and writing a note
+  gives every event a small tree of its own. What two trees share is never seen, and the next
+  event starts again.
+- **No levels.** Events, understanding and conclusions as floors one above the other would make a
+  trait an end. It is a place where things go on arriving.
+- **A cycle below the loops, not a third loop.** Written into reflection alone, talking and
+  checking would each grow their own way of remembering.
+- **Known ground.** Research on minds separates the same parts: a
+  [cognitive cycle](https://en.wikipedia.org/wiki/LIDA_(cognitive_architecture)) of understanding,
+  attending and acting; [memory as a network](https://en.wikipedia.org/wiki/Spreading_activation)
+  in which one thing wakes what is near it; [fast learning of single experiences beside slow learning
+  of structure](https://web.stanford.edu/~jlmcc/papers/KumaranHassabisMcClelland16FinalMS.pdf); and
+  [memories that change when what was expected does not come](https://pubmed.ncbi.nlm.nih.gov/31506189/).
+  [Belief, desire and intention](https://en.wikipedia.org/wiki/Belief%E2%80%93desire%E2%80%93intention_software_model)
+  is the known model of an agent that commits. They lend names and a direction, never proof
+  that the shape works for Nora.
+
+**The reading that would reopen this**: with the right area in front of her, Nora still joins
+nothing, or joins what does not belong together.

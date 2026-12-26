@@ -63,10 +63,10 @@ poller and the condition matcher. Every other stage runs inside a pass.
 | | **record** | code | writes the item |
 | | **compute** | code | recomputes affected aggregates and baselines, an ended pass's [deed](observation.md#deeds) among them; matches the item against open intentions' conditions, writes closed-by and makes an intention due when its delivery trigger holds |
 | | **stimulate** | code | makes the change a durable stimulus, urgent or not by its structure ([observation](observation.md#stimuli)); after an engagement pass that left a deed, one stimulus carrying it |
-| orient | **prefetch** | code | walks the graph from the pass's anchors and pushes that neighbourhood |
+| orient | **prefetch** | code | brings back the [area](cycle.md#the-area) that the pass's input lands in, from its anchors |
 | | **discover** | model | reads further through its read tools |
 | | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange and a play session reach the same entity; code admits them |
-| | **rediscover** | code → model | returns each admitted row's neighbours; discovery continues from them |
+| | **rediscover** | code → model | brings back the area each admitted row lands in; discovery continues from it |
 | decide | **deliberate** | model | weighs the situation against open intentions, due ones, ones whose rests-on changed, and track records |
 | | **commit** | model → code | proposes intentions; code admits them with a receipt |
 | | **schedule** | code | places due times, review times and watches |
