@@ -147,6 +147,7 @@ class SqlOpenSituations:
             sort=row["sort"], told_at=row["occurred_at"] or row["asserted_at"],
             **{"valid_from": row["valid_from"], "valid_to": row["valid_to"],
                "part_of_day": row["part_of_day"], "places": places_from_json(row["places"]),
+               "due": row["due"], "owed_by": row["owed_by"], "owed_to": row["owed_to"],
                **said},
         )
         return (Revise(base=claim_id, replacement=replacement),

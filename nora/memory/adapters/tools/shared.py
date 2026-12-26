@@ -108,11 +108,15 @@ _GRAPH_DISPUTE_NOT_FOUND: Mapping[str, str] = MappingProxyType(
 
 def what_is_left(stored: Stored) -> str:
     """What the writer of a revised claim has yet to say, or may have to take back."""
-    lacks = keeps = ""
+    lacks = keeps = nobody = ""
     if stored.unsaid:
         lacks = (f"Stored without its {' and '.join(stored.unsaid)}. Revise it now with this ID as "
                  "base, citing the same records, with its title and summary.")
     if stored.kept is not None:
         keeps = ("It still says {}: “{}”. If that no longer holds, revise it now with this ID as "
                  "base and give the value that does, or an empty one.").format(*stored.kept)
-    return " ".join(filter(None, (lacks, keeps)))
+    if stored.unknown_people:
+        nobody = (f"Stored without its {' and '.join(stored.unknown_people)}: nobody is known by "
+                  "that ID. If it is one of the people here, revise it with this ID as base and "
+                  "give their person ID, or nora.")
+    return " ".join(filter(None, (lacks, keeps, nobody)))

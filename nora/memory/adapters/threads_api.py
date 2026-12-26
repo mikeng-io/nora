@@ -44,6 +44,7 @@ from nora.memory.app.api_reads import (
     now_utc,
 )
 from nora.memory.app.offers import OfferReads
+from nora.memory.app.thread_owed import ShownOwed
 from nora.memory.app.threads import (
     ClaimState,
     MemberAccess,
@@ -201,6 +202,20 @@ class ThreadEvent(BaseModel):
     places: list[ThreadPlace] = Field(
         description="Where; several while the choice is open, none when nobody said.")
     created_by: PersonRef | None = Field(None, description="The person who asked for it.")
+    due: bool = Field(False, description=(
+        "Whether `date` is not when it takes place but the day it has to be done by."))
+    overdue: bool = Field(False, description=(
+        "Whether that day has passed and it is still open."))
+
+
+class ThreadOwed(BaseModel):
+    """Who gave their word on a matter or has to do it, and for whom. What is null and not Nora
+    was not said, or cannot be told."""
+
+    by: PersonRef | None = None
+    by_nora: bool = False
+    to: PersonRef | None = None
+    to_nora: bool = False
 
 
 class ThreadItem(BaseModel):
@@ -243,6 +258,7 @@ class ThreadItem(BaseModel):
     #: Whether a person's own `stop` ended it.
     stopped: bool
     event: ThreadEvent | None = None
+    owed: ThreadOwed | None = Field(None, description="Null where nobody owes it to anybody.")
     #: The open offer about it or a step below it: one the caller has still to answer before any
     #: other, then the one that closes first.
     offer: OfferItem | None = None
@@ -277,7 +293,13 @@ def _event(event: ShownEvent) -> ThreadEvent:
             point=PlacePoint(lat=place.point[0], lng=place.point[1]) if place.point else None,
         ) for place in event.places],
         created_by=PersonRef(id=by.id, name=by.name) if by else None,
+        due=event.due, overdue=event.overdue,
     )
+
+
+def _owed(owed: ShownOwed) -> ThreadOwed:
+    return ThreadOwed(by=person_ref(owed.by) if owed.by else None, by_nora=owed.by_nora,
+                      to=person_ref(owed.to) if owed.to else None, to_nora=owed.to_nora)
 
 
 def _header(shown: ShownThread) -> dict[str, Any]:
@@ -301,6 +323,7 @@ def _header(shown: ShownThread) -> dict[str, Any]:
         "ending": shown.ending, "ended_at": shown.ended_at,
         "stoppable": shown.stoppable, "stopped": shown.stopped,
         "event": _event(shown.event) if shown.event else None,
+        "owed": _owed(shown.owed) if shown.owed else None,
     }
 
 

@@ -15,8 +15,9 @@ import { Block, EventMark, Head, PlaceMark } from "./parts";
 
 export const titleOf = ({ title }: Pick<Event, "title">) => title ?? t("threads.untitled");
 
-/** "Tonight, 20:00", "Wednesday, 19:30", "Tuesday, in the morning", "Friday to Sunday", or the day alone while no more is known. */
+/** "Tonight, 20:00", "Wednesday, 19:30", "Tuesday, in the morning", "Friday to Sunday", or the day alone while no more is known. A day it has to be done by is told as that: "By Friday". */
 export function eventTime({ event, day }: Coming): string {
+  if (event.due) return event.overdue ? t("event.overdue", { day: dayLabel(startOf(day)) }) : day ? t("event.due", { day: dayLabel(startOf(day)) }) : t("event.dueToday");
   // Once it has begun on an earlier day, only its end is still to come.
   if (day < 0 && event.to) return t("span.until", { time: dayOrClock(event.to, true) });
   const at = beginsAt({ event, day });

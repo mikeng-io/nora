@@ -32,6 +32,8 @@ class Stored:
     #: say again.
     unsaid: tuple[str, ...] = ()
     kept: tuple[str, str] | None = None
+    #: Of a claim: who owes or is owed, where whoever its writer named is nobody known here.
+    unknown_people: tuple[str, ...] = ()
     #: The trigger an intention now runs by, which may not be the one its writer gave.
     trigger: object = field(default=None, compare=False)
 

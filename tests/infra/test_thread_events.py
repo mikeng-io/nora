@@ -195,7 +195,7 @@ async def test_a_thread_says_a_day_without_an_hour_and_who_asked(world, scenario
     read = await _threads(scenario, A, B).get_thread(A, thread_id=thread_address(UNIT, key))
     assert _to_item(read.payload).model_dump(mode="json")["event"] == {
         "since": None, "until": None, "date": "2027-03-28", "part_of_day": "evening",
-        "places": [], "created_by": {"id": B, "name": "B"}}
+        "places": [], "created_by": {"id": B, "name": "B"}, "due": False, "overdue": False}
     assert {person.id for person in read.payload.people} == {B}
     # The clocks go forward that night, so the day ends an hour earlier by UTC.
     ends = datetime(2027, 3, 28, 23, tzinfo=UTC)

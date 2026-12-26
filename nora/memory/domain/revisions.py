@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from nora.domain.prompt import HKT
 from nora.memory.domain.admission_proposals import CreateClaim, Proposal, Revise, RowFacts
@@ -15,7 +15,7 @@ from nora.memory.domain.events import EventPlace, places_from_json
 
 NAMES = ("title", "summary")
 KEPT = ("attribute", "value", "sort", "valid_from", "valid_to", "part_of_day", "places",
-        "prediction", "window_end")
+        "due", "owed_by", "owed_to", "prediction", "window_end")
 
 
 def read_revision(raw: Mapping[str, object]) -> tuple[dict[str, object], frozenset[str]]:
@@ -53,6 +53,27 @@ def with_what_it_keeps(proposal: Proposal, rows: Mapping[str, RowFacts]) -> Prop
     if "value" in kept and claim.value is not None:
         told.add("value")
     return replace(proposal, replacement=replace(claim, unnamed=frozenset(told)))
+
+
+def with_owed(
+    proposal: Proposal, people: Mapping[str, str | None], rows: Mapping[str, RowFacts],
+) -> tuple[Proposal, tuple[str, ...]]:
+    """The proposal with who owes and is owed by their ids, and which of the two its writer named
+    as nobody known here; that one stays empty. Whoever the revised claim held already may stay."""
+    claim = proposal.replacement if isinstance(proposal, Revise) else proposal
+    if not isinstance(claim, CreateClaim):
+        return proposal, ()
+    named = {name: said for name in ("owed_by", "owed_to")
+             if (said := getattr(claim, name)) is not None}
+    if not named:
+        return proposal, ()
+    base = rows.get(proposal.base) if isinstance(proposal, Revise) else None
+    held = base.parts if base is not None else {}
+    found = {name: people.get(said) or (said if held.get(name) == said else None)
+             for name, said in named.items()}
+    claim = replace(claim, **cast("dict[str, Any]", found))
+    return (replace(proposal, replacement=claim) if isinstance(proposal, Revise) else claim,
+            tuple(name for name, person in found.items() if person is None))
 
 
 def left_unsaid(proposal: Proposal) -> tuple[tuple[str, ...], tuple[str, str] | None]:
