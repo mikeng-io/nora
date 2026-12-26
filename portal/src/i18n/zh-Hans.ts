@@ -1687,6 +1687,7 @@ export const hans: Catalogue = {
   "proof.provider": "用 {platform} 登录",
   "proof.again": "登录后会返回这一页，但刚才想做的事不会自动完成，请再按一次。",
   "proof.undone": "你刚才想做的事还没有做。如果仍然想做，请再按一次。",
+  "proof.close": "关闭",
   "proof.leave": "不作更改",
   "proof.atHost": "你在这里有管理权限，所以只能用通行密钥或验证器应用确认，但你还没有。第一个要由管理这个 Nora 的人和你一起设置。没有作出任何更改。",
   "hostcode.label": "管理这个 Nora 的人给你的代码",

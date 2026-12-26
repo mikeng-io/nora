@@ -124,7 +124,7 @@ function OneAccount({ account, others, opened }: { account: Account; others: Acc
   return (
     <>
       <Row mark={<Brand of={platform} />} id={`c-${id}`} name={name} line={<>{label}{!signs && <>{label && why && <br />}{why}</>}</>}>
-        {signs && <Provider of={signs} go="link.signIn" next="/you?view=control" inside small={Button} about={`c-${id} c-${id}-line c-${id}-why`} />}
+        {signs && <Provider of={signs} go="link.signIn" next="/you?view=control" inside small about={`c-${id} c-${id}-line c-${id}-why`} />}
         {!!can?.length && <span className="ways">
           {can.includes("link") && <Button variant="outline" size="sm" aria-describedby={`c-${id} c-${id}-line`} aria-expanded={bringing} onClick={() => setBringing(!bringing)}>{t("link.begin")}</Button>}
           {can.includes("unlink") && !asked && <Button variant="outline" size="sm" aria-describedby={`c-${id} c-${id}-line`} autoFocus={asked === false} disabled={busy} onClick={() => setAsked(true)}>{t("link.unlink")}</Button>}

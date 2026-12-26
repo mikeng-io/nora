@@ -1,5 +1,6 @@
 import { KeyRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@portal/ui/button";
 import type { Schemas } from "../api/client";
 import { t, type MessageKey } from "../i18n";
 import { showPasskey, type Without } from "./webauthn";
@@ -32,7 +33,7 @@ export function Passkey({ go, check, done }: { go: MessageKey; check: (shown: Sc
   };
   return (
     <>
-      <button type="button" className="b pri" disabled={busy} onClick={() => void show()}><KeyRound className="i" aria-hidden="true" />{t(busy ? "proof.waits" : go)}</button>
+      <Button size="lg" disabled={busy} onClick={() => void show()}><KeyRound aria-hidden="true" />{t(busy ? "proof.waits" : go)}</Button>
       <Came to={came} />
     </>
   );

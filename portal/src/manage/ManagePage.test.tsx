@@ -8,8 +8,8 @@ import type { View } from "./views";
 
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a> }));
 // The glass window of the proof as a plain one: what is tried here is what it is given and what it does.
+vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 vi.mock("glisse", () => ({
-  Modal: ({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) => (open ? <div role="dialog">{children}<button onClick={() => onOpenChange(false)}>leave</button></div> : null),
 }));
 
 let root: Root | undefined, box: HTMLElement;
@@ -149,7 +149,7 @@ test("left when the proof is asked for half way, it is said that part of it was 
   manage.mockImplementationOnce(async () => ({ outcome: "complete", revision: "next" })).mockImplementationOnce(async () => "unproven");
   await make(button(at("#general"), "Talk"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
-  await press(button(box, "leave"));
+  await press(button(box, "Leave it as it is"));
   await sees(() => expect(at("#general").querySelector("[role=alert]")?.textContent).toContain("Only part of this was done"));
 });
 
@@ -158,7 +158,7 @@ test("without the proof nothing is changed, and nothing is said to have gone wro
   await press(row("Jonas").querySelector("button"));
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
-  await press(button(box, "leave"));
+  await press(button(box, "Leave it as it is"));
   expect(box.querySelector("[role=alert]")).toBeNull();
   expect(knots("Jonas")[1]).toBe("none");
 });
@@ -1283,7 +1283,7 @@ test("the pictures are switched for everybody once somebody proved who they are,
   await press(lever());
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   expect([sampleState.gallery.on, lever()!.getAttribute("aria-checked")]).toEqual([true, "true"]);
-  await press(button(box, "leave"));
+  await press(button(box, "Leave it as it is"));
   sampleState.signedInAgain = true;
   await sees(() => expect(lever()!.hasAttribute("disabled")).toBe(false));
   await press(lever());

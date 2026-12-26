@@ -1,10 +1,11 @@
 // Passkeys and the authenticator app, in the build that asks Nora. The browser's own window is a stand-in: what a real device does is not tried here.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-vi.mock("glisse", () => ({ SegmentedControl: () => null, Modal: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div role="dialog">{children}</div> : null) }));
+vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
+vi.mock("glisse", () => ({ SegmentedControl: () => null }));
 
 const WHEN = "2026-12-01T00:00:00Z";
 type Body = Record<string, unknown> & { kind?: string; id?: string };
