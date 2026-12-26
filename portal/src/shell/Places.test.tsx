@@ -3,8 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const { went, readied } = vi.hoisted(() => ({ went: vi.fn(), readied: vi.fn() }));
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => went, useRouter: () => ({ preloadRoute: readied }) }));
+const { went, readied, history } = vi.hoisted(() => ({ went: vi.fn(), readied: vi.fn(), history: { location: { href: "/" } } }));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => went, useRouter: () => ({ preloadRoute: readied, history }) }));
 
 import { q } from "../api/queries";
 import { ok, page } from "../api/sample/common";
@@ -33,6 +33,7 @@ beforeEach(() => {
   talk.open.set(false);
   went.mockClear();
   readied.mockClear();
+  history.location = { href: "/" };
 });
 afterEach(async () => { await act(async () => root.unmount()); at.remove(); vi.unstubAllGlobals(); });
 
@@ -70,6 +71,8 @@ test("the page changes once the menu has closed, for drawing it would hold the m
   expect([readied.mock.calls, went.mock.calls.length, card() !== null]).toEqual([[[{ to: "/circle" }]], 0, true]);
   await arrived(1);
   expect(there).toBeNull();
+  // The style sheet gives the button a layer of its own for this kind of change.
+  expect(went.mock.calls[0]).toEqual([{ to: "/circle", viewTransition: { types: ["menu"] } }]);
 });
 
 test("a place that was chosen is gone to although the menu is opened anew, or goes with a phone that is turned", async () => {
@@ -81,6 +84,16 @@ test("a place that was chosen is gone to although the menu is opened anew, or go
   choose("Music");
   await act(async () => root.render(null));
   await arrived(2);
+});
+
+test("whoever goes back before the menu has closed is not sent on", async () => {
+  await show("/status");
+  await act(async () => button().click());
+  choose("Circle");
+  history.location = { href: "/before" };
+  await vi.waitFor(() => onceDone(() => expect(card()).toBeNull()), { timeout: 5_000 });
+  await act(() => new Promise<void>((next) => requestAnimationFrame(() => requestAnimationFrame(() => next()))));
+  expect(went).not.toHaveBeenCalled();
 });
 
 test("a finger lifted from a row presses nothing that lay under it, and the button itself still opens", async () => {

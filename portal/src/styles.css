@@ -2158,7 +2158,9 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 /* a phone, held either way: the places are behind one round button */
 @media (max-width: 639px), (max-width: 1099px) and (max-height: 580px) {
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
-  .rail { position: fixed; inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; }
+  .rail { position: fixed; inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }
+  /* Its own layer only as the menu changes the page, or the new page lies over the button until it has come. At any other time the name would keep the glass inside from frosting the page. */
+  :root:active-view-transition-type(menu) .rail { view-transition-name: rail; }
   .rail > * { pointer-events: auto; }
   #opening { padding-left: 0; } .o-top { height: 38px; } .o-page { padding-inline: max(24px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-right)); }
   .o-menu { inset: auto max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) auto; width: 54px; height: 54px; border-radius: 99px; background: var(--raised); box-shadow: var(--shadow); }

@@ -33,9 +33,9 @@ test("the question about faces is not seen beside a window that asks something e
   expect(rules(css).find(({ of }) => of.includes(".faceask[data-under]"))?.sets).toContain("visibility: hidden");
 });
 
-test("the menu's button on a phone is a layer of its own as pages change, or the new page lies over it until it has come", () => {
-  expect(rules(css).find(({ of }) => of.includes(".rail"))?.sets).toContain("view-transition-name: rail");
-  expect([...css.matchAll(/\.rail \{[^}]*view-transition-name: none/g)]).toEqual([]);
+test("the menu's button on a phone is a layer of its own as the menu changes the page, and only then, for a named layer takes the frost from the glass inside", () => {
+  const names = [...css.matchAll(/([^{}\n]*\.rail) \{[^}]*view-transition-name: (\w+)/g)].map(([, of, name]) => [of!.trim(), name]);
+  expect(names).toEqual([[".rail", "rail"], [".rail", "none"], [":root:active-view-transition-type(menu) .rail", "rail"]]);
 });
 
 test("no rule on the screen looks through all of the page from its top, for then whatever is added anywhere has all of it styled anew", () => {

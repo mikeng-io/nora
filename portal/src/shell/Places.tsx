@@ -54,8 +54,10 @@ export function Places({ path, manages }: { path: string; manages: boolean }) {
   const navigate = useNavigate(), router = useRouter(), wrote = talk.wrote.use(), menu = useRef<HTMLDivElement>(null);
   // What the page needs is asked for as the menu closes, so the wait for the one is spent on the other.
   const go = (to: Place["to"] | "/settings") => {
+    const from = router.history.location.href;
     void router.preloadRoute({ to });
-    closed(menu.current!, () => void navigate({ to, viewTransition: true }));
+    // Whoever went elsewhere meanwhile, as with Back, stays there.
+    closed(menu.current!, () => { if (router.history.location.href === from) void navigate({ to, viewTransition: { types: ["menu"] } }); });
   };
   const places = usePlaces(manages), apps = useApps().map(({ name, url }) => ({ label: <span><AppName name={name} /></span>, icon: appIcon, onSelect: (): void => openApp(url) }));
   // The library's rows take no state of their own, so which one is open is also said in words.
