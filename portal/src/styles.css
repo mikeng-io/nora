@@ -84,7 +84,7 @@ p.danger { color: var(--bad); }
 
 /* Glass, for what floats over something that moves or scrolls. The material is glisse's; the colours are Nora's. */
 :root {
-  --lg-fill: var(--copper); --lg-on: var(--indigo); --lg-off: var(--p9); --lg-destructive: var(--bad); --lg-foreground: var(--ink);
+  --lg-fill: var(--copper); --lg-destructive: var(--bad); --lg-foreground: var(--ink);
   --lg-glass: color-mix(in oklab, var(--raised) 62%, transparent); --lg-field-glass: color-mix(in oklab, var(--raised) 58%, transparent);
   /* What a window lies on, where glisse has a grey of its own. */
   --lg-surface: color-mix(in oklab, var(--raised) 88%, transparent);
@@ -489,10 +489,10 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .sel option::checkmark { order: 1; margin-left: auto; color: var(--copper-t); }
 }
 .search { position: relative; max-width: 360px; }
-.search svg { position: absolute; left: 12px; top: 12px; color: var(--soft); pointer-events: none; }
+.search svg { position: absolute; left: 12px; top: calc(50% - 10px); color: var(--soft); pointer-events: none; }
 .search :is(.input, [data-slot=input]) { padding-left: 42px; }
 .finding { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; } .finding > .search { flex: 1 1 240px; }
-.further { display: flex; margin: 28px auto 0; }
+.further:is(*, [data-slot]) { display: flex; margin: 28px auto 0; }
 .filename { display: block; overflow-wrap: anywhere; text-align: left; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--p6); margin-bottom: 16px; }
 .tabs a, .tabs button { padding: 10px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-weight: 500; color: var(--soft); }
@@ -1544,6 +1544,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 :is(.gate, .proof) [data-slot=toggle-group-item] { flex: 1; }
 .addf [data-slot=toggle-group-item] { min-width: 139px; }
 .mtop .grounds { display: inline-flex; min-width: 102px; min-height: 40px; } .mtop [data-slot=toggle-group-item] { min-width: 48px; height: 36px; font-weight: 600; }
+@media (pointer: coarse) { .mtop .grounds { height: 44px; } .mtop [data-slot=toggle-group] { padding-block: 0; } }
 @container (max-width: 759px) { .addf [data-slot=toggle-group] { width: 100%; } .addf [data-slot=toggle-group-item] { flex: 1; min-width: 0; } .mtop .word { display: none; } }
 .row1 a:not(.b, [data-slot]) { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--p8); }
 .row1 b { font-weight: 550; }
@@ -2248,7 +2249,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .tacked[data-like=line] { flex: 1; } .tacked[data-like=line] > div { height: 1lh; }
 .tacked[data-like=leaves] { grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 28px 24px; margin-top: 20px; } .tacked[data-like=leaves] > div { height: 264px; }
 .tacked[data-like=talk] { gap: 12px; padding: 12px 0; } .tacked[data-like=talk] > div { height: 44px; } .tacked[data-like=talk] > div:nth-of-type(even) .react-loading-skeleton { margin-left: auto; }
-.tacked[data-like=map] { position: absolute; inset: 0; place-items: center; } .tacked[data-like=map] > div { height: auto; } .wheel { width: 32px; height: 32px; color: var(--soft); }
+.tacked[data-like=map] { position: absolute; inset: 0; place-items: center; } .tacked[data-like=map] > div { height: auto; } .wheel { width: 32px; height: 32px; color: var(--soft); animation: wheels 1s linear infinite; } @keyframes wheels { to { rotate: 1turn; } }
 /* Beside a wide page there is less room for each. */
 .rail .tacked { padding: 0 8px; } .rail .tacked > div { height: 46px; } .nstat .tacked { width: 120px; padding: 0; } .hail .tacked { width: min(260px, 100%); } .nstat .tacked > div { height: 18px; }
 /* A small sheet is drawn at half its size. */

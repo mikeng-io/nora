@@ -1,9 +1,10 @@
 import { Bookmark, Maximize, PartyPopper, Plus } from "lucide-react";
 import { Button, Glass } from "glisse";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { isDark } from "../shell/dark";
 import { useOffline } from "../shell/online";
+import { Late } from "../shell/Late";
 import { looks } from "../shell/looks";
 import { Avatar, hue, useNames } from "../shell/people";
 import { Waiting } from "../shell/states";
@@ -23,7 +24,7 @@ import { signal, usePeople } from "./signal";
 import { dayWords, staysFor } from "./words";
 
 /** The choice of how the ground is drawn comes by itself, for what draws it is large. */
-const Grounds = lazy(() => import("./Grounds"));
+const Grounds = lazy(() => import("./Grounds")), Nothing = () => null;
 
 const canDraw = () => !!document.createElement("canvas").getContext("webgl2");
 
@@ -106,7 +107,7 @@ export function CityMap() {
       <div className="mtop">
         <When down={down} />
         <div className="tools">
-          <span className="grounds"><Suspense><Grounds /></Suspense></span>
+          <span className="grounds"><Late without={Nothing}><Grounds /></Late></span>
           {!adding && (
             <Button icon={<Plus aria-hidden="true" />} aria-label={t("add.open")} onClick={() => startAdding("event")}><span className="word">{t("add.open")}</span></Button>
           )}

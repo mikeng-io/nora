@@ -3,7 +3,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-vi.mock("@tanstack/react-router", () => ({
+vi.mock("@tanstack/react-router", async (original) => ({
+  CatchBoundary: (await original<typeof import("@tanstack/react-router")>()).CatchBoundary,
   Link: ({ children, to, params, search, className }: { children: ReactNode; to: string; params?: { id: string }; search?: Record<string, string>; className?: string }) => <a className={className} href={to.replace("$id", params?.id ?? "") + (search ? `?${new URLSearchParams(search)}` : "")}>{children}</a>,
   useNavigate: () => () => {},
   useRouter: () => ({ history: { location: { state: {} } } }),

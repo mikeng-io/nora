@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, MapPin, MessageCircle } from "lucide-react";
-import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
+import { lazy, useEffect, useState, type CSSProperties } from "react";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { known, useWeek, type Week } from "../circle/data";
@@ -14,6 +14,7 @@ import { legName, spanOf, told, useWhereNow, whereabouts } from "../circle/words
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
 import { useNow } from "../now";
+import { Late } from "../shell/Late";
 import { Avatar, hue, nameOf } from "../shell/people";
 import { RoomLine } from "../shell/rooms";
 import { useMe } from "../shell/session";
@@ -25,6 +26,7 @@ import { ReadNotice } from "../threads/ReadNotice";
 import { Arches } from "../shell/icons";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { noMap, NotYet } from "./parts";
+import { StatisticsComing } from "./StatisticsComing";
 
 /** The last days come after the rest of the page, and so does what draws them. */
 const Statistics = lazy(() => import("./Statistics").then((m) => ({ default: m.Statistics })));
@@ -104,7 +106,7 @@ export function PersonPage({ id }: { id: string }) {
               {placing ? <div className="scene"><Waiting what={t("read.map")} like="map" /></div> : (
                 <>
                   {track && <Today week={week} track={track} />}
-                  {track && <Suspense><Statistics person={id} /></Suspense>}
+                  {track && <Late meanwhile={<StatisticsComing person={id} />}><Statistics person={id} /></Late>}
                   {places.length > 0 && (
                     <section className="blk">
                       <h2>{t("circle.places")}</h2>

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarDays, MapPin, MessageCircle, UsersRound, type LucideIcon } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, useEffect, useRef, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import type { MapPlace, Person } from "../api/proposed";
 import { q } from "../api/queries";
@@ -11,6 +11,8 @@ import { parts, t } from "../i18n";
 import { nowMs } from "../now";
 import { useAct } from "../shell/act";
 import { Glaze } from "../shell/Glaze";
+import { StatisticsComing } from "../people/StatisticsComing";
+import { Late } from "../shell/Late";
 import { Avatar, Avatars, hue, list, useNames } from "../shell/people";
 import { RoomLine, useRoomName } from "../shell/rooms";
 import { useMe } from "../shell/session";
@@ -62,7 +64,7 @@ export function Panel() {
   const track = person && (week.tracks(day).find((tr) => tr.person.id === person.id) ?? { person, legs: [] });
   // What was asked for is waited for, and nothing else is put in its place meanwhile.
   const waits = (!people && !error && (!!who || week.places === "waits")) || (!!place && !at && week.places === "waits") || (!!event && !coming && week.coming === "waits");
-  const body = adding ? <Suspense fallback={<Waiting many={4} />}><Add week={week} kind={adding} /></Suspense>
+  const body = adding ? <Late meanwhile={<Waiting many={4} />}><Add week={week} kind={adding} /></Late>
     : waits ? <Waiting what={t("read.map")} many={4} />
     : track ? <PersonDay week={week} track={track} />
     : at ? <PlaceView place={at} />
@@ -343,7 +345,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
           );
         })}
       </ol>}
-      {day === 0 && <Suspense><Statistics person={id} /></Suspense>}
+      {day === 0 && <Late meanwhile={<StatisticsComing person={id} />}><Statistics person={id} /></Late>}
       <div className="acts">
         <Link className="b" to="/people/$id" params={{ id: track.person.id }}>{t("circle.aboutPerson", { name })}</Link>
       </div>

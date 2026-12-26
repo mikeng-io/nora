@@ -76,7 +76,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   useEffect(() => { aimed.set(aims); return () => aimed.set(false); }, [aims]);
   // It may come only after the panel gave the keyboard to what was there before it.
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (document.activeElement === document.body) title.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { const on = document.activeElement; if (!on || on === document.body || on.closest(".marks")) title.current?.focus({ preventScroll: true }); }, []);
   const kinds = (["event", "place"] as const).filter((k) => k === "event" || week.places !== "unserved");
 
   const save = async () => {
