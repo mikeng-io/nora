@@ -12,6 +12,8 @@ services:
   redis:
     image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
     container_name: nora-redis
+    mem_limit: 512m  # never swapped; it holds 33 MB and grew by 0.3 a day
+    memswap_limit: 513m
     mem_reservation: 64m
     restart: unless-stopped
     networks: [nora]
@@ -422,8 +424,8 @@ services:
     # `daemon-reload` (any package update) gives the running container all the swap there is.
     mem_limit: 3g
     memswap_limit: 3073m
-    # What the server takes from others first. It counts only as far as `system.slice` is
-    # protected too (docs/operations/runbook.md).
+    # What the server takes from others first, where its kernel keeps to it
+    # (docs/operations/runbook.md, 9b).
     mem_reservation: 512m
     build:
       context: .
@@ -1119,7 +1121,7 @@ services:
   db:
     mem_limit: 4g
     memswap_limit: 4097m  # a cache that was swapped out is read from the disk twice
-    mem_reservation: 2g  # the files a first page reads; it held 2.5 GB on a quiet evening
+    mem_reservation: 2g
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     init: true
     restart: unless-stopped
@@ -1131,7 +1133,9 @@ services:
     shm_size: 256m
     command:
       - postgres
-      - -cshared_buffers=768MB
+      # Nobody can take this from it, unlike its files in the memory of the server
+      # (docs/operations/runbook.md, 9b). What is asked for often is about this much.
+      - -cshared_buffers=2GB
       - -cwork_mem=16MB
       - -ctemp_file_limit=10GB
       - -cshared_preload_libraries=pg_stat_statements
@@ -1644,6 +1648,8 @@ x-nora-ory:
 
     kratos:
       image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+      mem_limit: 512m  # the three used 72, 52 and 31 MB at most: a limit so that none is swapped
+      memswap_limit: 513m
       mem_reservation: 128m
       labels: *ory-label
       networks: [ory]
@@ -1677,6 +1683,8 @@ x-nora-ory:
 
     keto:
       image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+      mem_limit: 512m
+      memswap_limit: 513m
       mem_reservation: 128m
       labels: *ory-label
       # The write listener binds to the address that `keto-write` names, on `ory` alone.
@@ -2203,6 +2211,8 @@ x-nora-issuer:
 
     hydra:
       image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+      mem_limit: 512m
+      memswap_limit: 513m
       mem_reservation: 64m
       labels: *issuer-label
       networks: [ory-issuer]

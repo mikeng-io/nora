@@ -47,7 +47,7 @@ def _limited(name: str) -> dict:
 
 
 #: What a page of the web app waits for, and the collector it shows.
-PAGE_PATH = ("nora", "public-door", "db", "presence")
+PAGE_PATH = ("nora", "public-door", "db", "presence", "redis", "kratos", "keto", "hydra")
 
 #: They read or look at what people send, with a model in memory.
 MODELS = ("embedder", "face-recogniser")
@@ -71,6 +71,14 @@ def test_what_a_first_page_reads_is_taken_last():
     assert kept["db"] == 2048
     # `system.slice` on the server holds the same total; more than that is protected by nobody.
     assert sum(kept.values()) == 3200, kept
+
+
+def test_the_database_keeps_what_is_asked_for_often_in_its_own_cache():
+    """The kernel takes the files beside it whatever is reserved; with no swap it cannot take this.
+    Half of the limit is left for sorting, connections and the files of the moment."""
+    settings = [arg for arg in _limited("db")["command"] if "shared_buffers" in arg]
+    assert settings == ["-cshared_buffers=2GB"]
+    assert _bytes(_limited("db")["mem_limit"]) >= 2 * 2 * 1024**3
 
 
 def test_the_stt_limit_leaves_room_for_both_engines():
