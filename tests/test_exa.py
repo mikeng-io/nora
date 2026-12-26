@@ -134,7 +134,7 @@ async def exa():
         url=str(server.make_url("/search")),
         contents_url=str(server.make_url("/contents")),
         max_results=5, content_max_chars=1500, extract_max_chars=3000,
-        timeout_seconds=5.0,
+        timeout_seconds=30.0,  # no test waits for it; a slow machine must not reach it
     )
     yield fake, provider
     await server.close()
@@ -473,10 +473,10 @@ async def test_a_page_the_site_says_is_gone_is_not_retried_against_the_cache(exa
 
 async def test_the_live_crawl_gives_up_before_our_client_does(exa):
     """A client timeout is `unavailable` and never reaches the cache, so Exa's
-    own crawl limit is sent under `timeout_seconds` (5 s in this fixture)."""
+    own crawl limit is sent under `timeout_seconds` (30 s in this fixture)."""
     fake, provider = exa
     await provider.fetch(url="https://hko.gov.hk/x")
-    assert fake.contents_requests[0]["livecrawlTimeout"] == 1000
+    assert fake.contents_requests[0]["livecrawlTimeout"] == 26_000
     fake.mode = "live_fails"
     await provider.fetch(url="https://hko.gov.hk/x")
     assert "livecrawlTimeout" not in fake.contents_requests[-1]   # cache only
