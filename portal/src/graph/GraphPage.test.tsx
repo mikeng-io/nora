@@ -208,6 +208,13 @@ test("a message that is opened has the picture that came with it, beside its wor
   expect(find<HTMLImageElement>(".gself .came-pic img").alt).toBe(photo.description);
 });
 
+test("words that take long to read do not stand as a heading, and a few do", async () => {
+  await open([row("long", "item", "message", 1, { by: "ann", text: "we could go there ".repeat(20) }), row("short", "item", "message", 2, { by: "ann", text: "look" })], { row: "long" });
+  expect(find<HTMLElement>(".gself h2").dataset.long).toBe("true");
+  await act(async () => go({ row: "short" }));
+  expect(find<HTMLElement>(".gself h2").dataset.long).toBeUndefined();
+});
+
 test("a story waits at its first step until every word of it was read, and then goes on by itself", async () => {
   await open(matter(), { tell: "aim" }, { silent: "words" });
   const at = () => [...box.querySelectorAll(".greel li button")].findIndex((b) => b.hasAttribute("aria-current"));
