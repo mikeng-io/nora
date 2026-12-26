@@ -1,0 +1,72 @@
+"""The text of a question is written once and serves every member, on real Postgres. Whose it is,
+which rooms, which unit and when are bound each time, so no answer is ever another member's."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+
+import pytest
+
+from nora.memory.adapters import query_engine_holdings as holdings
+from nora.memory.adapters import query_engine_ranges as ranges
+from nora.memory.adapters import query_engine_told as told
+from nora.memory.adapters.query_engine_reuse import _live_contents
+from nora.memory.domain.holdings import Window
+from tests.infra.test_graph_holdings import NOW, ago, claim
+from tests.infra.test_graph_holdings import scenario as scenario
+from tests.infra.test_graph_threads import A, B
+from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
+
+SPAN = Window(ago(days=30), NOW + timedelta(days=1))
+
+
+async def _ask(scenario, viewer: str, room: str, *, unit: str = UNIT, span: Window = SPAN) -> set:
+    async with scenario.engine.connect() as conn:
+        found = await holdings.holding_candidates(
+            conn, unit, (f"signal:{room}",), False, {viewer}, span, None, 50)
+    return {key for _, key in found if key.startswith("claim:")}
+
+
+async def test_one_text_answers_two_members_each_with_their_own(scenario):
+    for viewer, room in ((A, ROOM), (B, OTHER_ROOM)):
+        await claim(scenario, f"claim:shared-{room}", room=room)
+        for place in (ROOM, OTHER_ROOM):
+            await claim(scenario, f"claim:fact-{viewer}-{place}", room=place, part="fact",
+                        identities=[viewer])
+    holdings._candidates.cache_clear()
+    of_a = {f"claim:shared-{ROOM}", f"claim:fact-{A}-{ROOM}"}
+    of_b = {f"claim:shared-{OTHER_ROOM}", f"claim:fact-{B}-{OTHER_ROOM}"}
+    assert await _ask(scenario, A, ROOM) == of_a
+    assert await _ask(scenario, B, OTHER_ROOM) == of_b
+    # Side by side, many times over, on connections of their own.
+    answers = await asyncio.gather(*(
+        _ask(scenario, *one) for one in ((A, ROOM), (B, OTHER_ROOM)) * 5))
+    assert answers == [of_a, of_b] * 5
+    assert holdings._candidates.cache_info().currsize == 1, "both were asked by the same text"
+    # Nor does it keep the unit or the time of whoever asked before.
+    assert await _ask(scenario, A, ROOM, unit="another unit") == set()
+    assert await _ask(scenario, A, ROOM, span=Window(ago(days=30), ago(days=20))) == set()
+    assert await _ask(scenario, A, ROOM) == of_a
+
+
+PAGE = {"holding_unit", "viewer_ids", "room_0", "room_1", "since", "until", "after_at",
+        "after_key", "cap"}
+
+
+@pytest.mark.parametrize(("text", "left_open"), [
+    (lambda: holdings._candidates(2, True, True), PAGE),
+    (holdings._facts, {"holding_unit", "native_ids"}),
+    (holdings._leaving, {"holding_unit", "sources", "after", "cap"}),
+    (told._alone, {"told_unit", "told_ids"}),
+    (told._saying_nothing, {"told_unit", "told_ids"}),
+    (ranges._unsent, {"unsent_unit", "unsent_keys"}),
+    (lambda: ranges._kinds(2), {"platform_0", "ref_0", "platform_1", "ref_1"}),
+    (lambda: _live_contents(("claim", "messages")),
+     {"graph_route_unit", "ids_claim", "ids_messages"}),
+])
+def test_a_kept_text_leaves_open_all_that_differs_between_questions(text, left_open):
+    """It holds no value of whoever asked, and Postgres refuses a question that lacks one."""
+    params = text().compile().params
+    assert {name for name, value in params.items() if value is None} == left_open
+    assert text() is text()
